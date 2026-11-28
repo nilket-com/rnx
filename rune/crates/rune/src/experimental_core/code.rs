@@ -9,6 +9,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 mod call_arity;
 mod escape;
+mod literal_bytes;
+pub(super) use literal_bytes::literal_bytes_descriptor;
 mod missing_methods;
 use missing_methods::MethodEntry;
 pub(crate) use missing_methods::{NativeBody, VEC_SORT};
@@ -858,6 +860,7 @@ pub(crate) const OBJECT_HAS_FIELD: u32 = FIRST_INTRINSIC_ID + 0x55;
 pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
+pub(super) const DISCARD_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfc;
 pub(crate) const OWN_CALLBACK: u32 = FIRST_INTRINSIC_ID + 0xfd;
 pub(crate) const QUALIFIED_CMP: u32 = FIRST_INTRINSIC_ID + 0xfe;
 pub(crate) const HOST_FUNCTION_CREATE: u32 = FIRST_INTRINSIC_ID + 0xff;
@@ -1219,6 +1222,10 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
 		id: VEC_WITH_CAPACITY,
 		arity: 1,
+	},
+	CertifiedIntrinsic {
+		id: DISCARD_LITERAL_BYTES,
+		arity: 0,
 	},
 ];
 pub(crate) const ANY_TYPE_OF: u32 = 0x8000_007c;
@@ -2111,6 +2118,9 @@ fn validate_operands(
 					let valid = if let Some(host) = host_binding(hosts, function) {
 						host.signature.valid() && args_len == u32::from(host.signature.arity)
 					} else {
+						if function == DISCARD_LITERAL_BYTES {
+							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
+						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
 					};
 					if !valid {
@@ -3541,7 +3551,7 @@ mod intrinsic_partition_tests {
 		// C18b3c adds two Vec constructors and C17f adds resize.
 		// C17c numeric intrinsics live outside this table.
 		// 0337 adds Readable, CheckCallback and CheckReturn.
-		assert_eq!(CERTIFIED_INTRINSICS.len(), 74);
+		assert_eq!(CERTIFIED_INTRINSICS.len(), 75);
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, DEBUG_LINES).is_none());
 		let debug = call_certificate(DEBUG_LINES).unwrap();
 		for arity in [0, 1, 2, u32::MAX] {

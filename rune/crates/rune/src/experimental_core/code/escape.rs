@@ -129,6 +129,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		// INSTANCE_METHOD can synthesize an own-code token only from Code.methods;
 		// may_escape checks that table before instructions. With no entry it fails.
 		INSTANCE_METHOD => Some(false),
+		// The leaf is released inside the call. Only unit reaches the destination.
+		DISCARD_LITERAL_BYTES => Some(false),
 		// Scalar results and forwarding from captures, variants, ranges, iterators,
 		// sort scratch or collection arguments; none manufactures a code ID.
 		OWN_CALLBACK | QUALIFIED_CMP | PRINT_RAW | DEBUG_LINES | VARIANT_SUCCESS

@@ -4,6 +4,18 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
+      "baseline": "b87c5a2562e85aa5ffd02b00875371bca1df75ba",
+      "old_sha256": "ea656353f127000eff91976b84199a502804e4f0e2b57bf7c112cb4de6f8196f",
+      "new_sha256": "9757fb9bf2cc6c82191da4b1aa8be61ac06f83dc658e6cde0db0e1cb9e49e6d8",
+      "adr": "plans/adr/0359_a_discarded_byte_string_literal_runs.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "fn",
         "receiver": "",
         "name": "enrich_error"

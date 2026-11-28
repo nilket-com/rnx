@@ -23,6 +23,7 @@ mod host_value_tests;
 mod hot;
 mod indexing;
 mod iter_terminals;
+mod literal_bytes;
 mod number_methods;
 mod object_index;
 #[cfg(test)]
@@ -193,8 +194,7 @@ enum Payload {
 		fields: Vec<(String, Value)>,
 		index: Option<Box<object_index::Index>>,
 	},
-	// This measured candidate deliberately has no production constructor.
-	#[cfg_attr(not(test), allow(dead_code))]
+	// A discarded literal owns this leaf only until its materializer releases it.
 	Bytes(Vec<u8>),
 }
 

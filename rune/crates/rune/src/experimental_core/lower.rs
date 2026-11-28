@@ -805,6 +805,20 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let span = expr.span;
 
 		match expr.kind {
+			E::Lit(hir::Lit::ByteStr(bytes)) => {
+				let args_start = self.function.pack_literal_bytes(bytes)?;
+				let out = self.slot()?;
+				self.emit(
+					Op::Call {
+						out,
+						function: super::code::DISCARD_LITERAL_BYTES,
+						args_start,
+						args_len: 0,
+					},
+					span,
+				)?;
+				Ok(())
+			}
 			E::Assign(assign) => self.assign(assign, span),
 			E::Binary(binary) if binary.op.is_assign() => self.compound_assign(binary, span),
 			E::Block(block) => self.block(block, Mode::Discard),

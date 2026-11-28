@@ -1261,6 +1261,16 @@ impl Executor {
 		if let Some(intrinsic) = crate::function::iter_terminal::Intrinsic::from_id(id) {
 			return self.terminal_call(store, function, base, out, intrinsic, args_start, args_len);
 		}
+		if id == super::code::DISCARD_LITERAL_BYTES {
+			let (words, length) =
+				super::code::literal_bytes_descriptor(&function.args, args_start, args_len)?;
+			store.discard_literal_bytes(words, length)?;
+			return self.put(
+				store,
+				base.checked_add(out as usize).ok_or_else(invalid)?,
+				Value::Unit,
+			);
+		}
 		if args_len != certificate.arity
 			|| !matches!(id, super::code::PRINT_RAW | super::code::VARIANT_SUCCESS)
 		{

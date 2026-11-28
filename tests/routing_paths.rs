@@ -168,6 +168,18 @@ fn the_layout_check_sees_the_decoy_when_it_is_compiled() {
 }
 
 #[test]
+fn file_discards_a_byte_string_without_falling_back() {
+	let root = scratch("discard-byte-string");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(args) { b"\0\xff"; 7 }"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
+	assert_eq!(fs::read(root.join("off-auto.stdout")).unwrap(), b"7\n");
+}
+
+#[test]
 fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	let root = scratch("module-refusal");
 	fs::write(
