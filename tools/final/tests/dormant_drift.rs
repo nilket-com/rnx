@@ -121,17 +121,16 @@ fn make_capture(
 }
 
 /// Ephemeral SSH signing key + `allowed_signers` for self-contained signed
-/// git fixture repositories (never touches user SSH keys).
+/// git fixture repositories (never touches user SSH keys). Owned by each
+/// fixture so `TempDir::drop` cleans it up when the test ends.
 struct TestSigningKey {
 	_dir: TempDir,
 	pub_key: PathBuf,
 	allowed_signers: PathBuf,
 }
 
-fn test_signing_key() -> &'static TestSigningKey {
-	use std::sync::OnceLock;
-	static KEY: OnceLock<TestSigningKey> = OnceLock::new();
-	KEY.get_or_init(|| {
+impl TestSigningKey {
+	fn new() -> Self {
 		let dir = TempDir::new("rnx-0355-sshkey");
 		let priv_key = dir.0.join("id_ed25519");
 		let status = Command::new("ssh-keygen")
@@ -144,12 +143,12 @@ fn test_signing_key() -> &'static TestSigningKey {
 		let pub_text = std::fs::read_to_string(&pub_key).unwrap();
 		let allowed_signers = dir.0.join("allowed_signers");
 		std::fs::write(&allowed_signers, format!("t@t {}\n", pub_text.trim())).unwrap();
-		TestSigningKey {
+		Self {
 			_dir: dir,
 			pub_key,
 			allowed_signers,
 		}
-	})
+	}
 }
 
 fn git_raw(dir: &Path, args: &[&str], sign: bool) -> String {
@@ -182,8 +181,7 @@ fn git_signed(dir: &Path, args: &[&str]) -> String {
 	git_raw(dir, args, true)
 }
 
-fn configure_signed_repo(dir: &Path) {
-	let key = test_signing_key();
+fn configure_signed_repo(dir: &Path, key: &TestSigningKey) {
 	git_in(dir, &["config", "user.email", "t@t"]);
 	git_in(dir, &["config", "user.name", "t"]);
 	git_in(dir, &["config", "gpg.format", "ssh"]);
@@ -219,6 +217,7 @@ fn blob_id_of_bytes(dir: &Path, bytes: &[u8]) -> String {
 }
 
 struct SignedFixture {
+	_key: TestSigningKey,
 	dir: TempDir,
 	base_rev: String,
 	pub_rev: String,
@@ -270,9 +269,10 @@ fn init_signed_repo_with_proof(
 	files_cand: &[(&str, &str)],
 	opts: &FixtureOpts,
 ) -> SignedFixture {
+	let key = TestSigningKey::new();
 	let dir = TempDir::new("rnx-0355-signed");
 	git_in(&dir.0, &["init", "-q"]);
-	configure_signed_repo(&dir.0);
+	configure_signed_repo(&dir.0, &key);
 
 	// Seed root commit with minimal ci/execute_guard so `base_rev` has a parent.
 	std::fs::create_dir_all(dir.0.join("ci/execute_guard/src")).unwrap();
@@ -437,6 +437,7 @@ fn init_signed_repo_with_proof(
 	let cand_rev = git_in(&dir.0, &["rev-parse", "HEAD"]);
 
 	SignedFixture {
+		_key: key,
 		dir,
 		base_rev,
 		pub_rev,
@@ -1483,9 +1484,10 @@ fn control5_reviewed_proof_pin_and_codex_bin_derive_refused() {
 	                           chmod_exec: Option<&str>,
 	                           mutate: &dyn Fn(&mut Value)|
 	 -> SignedFixture {
+		let key = TestSigningKey::new();
 		let dir = TempDir::new("rnx-0355-mutated");
 		git_in(&dir.0, &["init", "-q"]);
-		configure_signed_repo(&dir.0);
+		configure_signed_repo(&dir.0, &key);
 		std::fs::create_dir_all(dir.0.join("ci/execute_guard/src")).unwrap();
 		std::fs::write(
 			dir.0.join("ci/execute_guard/Cargo.toml"),
@@ -1575,6 +1577,7 @@ fn control5_reviewed_proof_pin_and_codex_bin_derive_refused() {
 		let cand_rev = git_in(&dir.0, &["rev-parse", "HEAD"]);
 
 		SignedFixture {
+			_key: key,
 			dir,
 			base_rev: base_rev.clone(),
 			pub_rev: base_rev,
@@ -1751,4 +1754,449 @@ fn control5_reviewed_proof_pin_and_codex_bin_derive_refused() {
 		},
 	);
 	check_refused(&fx_codex_derive, None, "missing dormant proof pin");
+}
+
+#[test]
+fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_cargo_home() {
+	// ADR 0358 Controls 1 & 2:
+	// - Public `sh tools/final/final.sh --revalidate --out <final_dir>` runs with an empty
+	//   `CARGO_HOME` and fetches the candidate-bound `ci/execute_guard` locked crates from a
+	//   local git dependency source (no network needed in `final-controls`).
+	// - When the working checkout's `ci/execute_guard` differs from `candidate`'s, replay still
+	//   builds and runs `candidate`'s checker and passes.
+	// - When `candidate`'s locked checker dependency cannot be fetched, controller bootstrap
+	//   still succeeds and the replay fails with the checker-fetch diagnostic specifically.
+	let key = TestSigningKey::new();
+
+	// 1. Local git dependency repository for the candidate's `ci/execute_guard`.
+	let dep_dir = TempDir::new("rnx-0358-guard-dep");
+	git_in(&dep_dir.0, &["init", "-q"]);
+	git_in(&dep_dir.0, &["config", "user.email", "t@t"]);
+	git_in(&dep_dir.0, &["config", "user.name", "t"]);
+	std::fs::create_dir_all(dep_dir.0.join("src")).unwrap();
+	std::fs::write(
+		dep_dir.0.join("Cargo.toml"),
+		"[package]\nname = \"local-guard-dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		dep_dir.0.join("src/lib.rs"),
+		"pub fn verdict() -> &'static str { \"PASS\" }\n",
+	)
+	.unwrap();
+	git_in(&dep_dir.0, &["add", "-A"]);
+	git_in(&dep_dir.0, &["commit", "-qm", "init local-guard-dep"]);
+	let dep_url = format!("file://{}", dep_dir.0.display());
+
+	// 2. Signed fixture checkout with real `tools/final/final.sh`, a thin zero-dep `rnx-final`
+	//    wrapper that execs the real compiled `rnx-final` binary, and a candidate-bound
+	//    `ci/execute_guard` that depends on `local-guard-dep` with a committed `Cargo.lock`.
+	let repo = TempDir::new("rnx-0358-checkout");
+	git_in(&repo.0, &["init", "-q"]);
+	configure_signed_repo(&repo.0, &key);
+
+	let real_script = Path::new(env!("CARGO_MANIFEST_DIR")).join("final.sh");
+	let real_bin = Path::new(env!("CARGO_BIN_EXE_rnx-final"));
+	std::fs::create_dir_all(repo.0.join("tools/final/src")).unwrap();
+	std::fs::copy(&real_script, repo.0.join("tools/final/final.sh")).unwrap();
+	std::fs::write(
+		repo.0.join("Cargo.toml"),
+		"[workspace]\nmembers = [\"tools/final\"]\nresolver = \"3\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("tools/final/Cargo.toml"),
+		"[package]\nname = \"rnx-final\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("tools/final/src/main.rs"),
+		format!(
+			"fn main() {{\n\tlet status = std::process::Command::new({:?})\n\t\t.args(std::env::args_os().skip(1))\n\t\t.status()\n\t\t.unwrap();\n\tstd::process::exit(status.code().unwrap_or(1));\n}}\n",
+			real_bin.to_string_lossy()
+		),
+	)
+	.unwrap();
+	// Fixture-owned temporary CARGO_HOME for preparatory Cargo calls so the
+	// caller's `~/.cargo/git/{db,checkouts}` is never polluted.
+	let prep_cargo_home = TempDir::new("rnx-0358-prep-cargo");
+
+	// Generate root Cargo.lock for the zero-dep workspace so `final.sh`'s `--locked` build passes.
+	let gen_root_lock = Command::new("cargo")
+		.args(["+1.98.1", "generate-lockfile", "--manifest-path"])
+		.arg(repo.0.join("Cargo.toml"))
+		.env("CARGO_HOME", &prep_cargo_home.0)
+		.env_remove("CARGO_NET_OFFLINE")
+		.status()
+		.unwrap();
+	assert!(gen_root_lock.success(), "generating root Cargo.lock failed");
+
+	std::fs::create_dir_all(repo.0.join("ci/execute_guard/src")).unwrap();
+	std::fs::write(
+		repo.0.join("ci/execute_guard/Cargo.toml"),
+		format!(
+			"[workspace]\n\n[package]\nname = \"rnx-execute-drift-guard\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\nlocal-guard-dep = {{ git = \"{dep_url}\" }}\n"
+		),
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("ci/execute_guard/src/main.rs"),
+		r#"fn main() {
+	println!("{}", local_guard_dep::verdict());
+	println!("VARIANT\theap::Payload::Bytes");
+	println!("VARIANT\theap::Type::Bytes");
+	println!("ARM\tsrc/heap.rs\tSelf : : Bytes ( _ )");
+	println!("ARM\tsrc/heap.rs\t| Payload : : Bytes ( _ )");
+}
+"#,
+	)
+	.unwrap();
+	let gen_guard_lock = Command::new("cargo")
+		.args(["+1.98.1", "generate-lockfile", "--manifest-path"])
+		.arg(repo.0.join("ci/execute_guard/Cargo.toml"))
+		.env("CARGO_HOME", &prep_cargo_home.0)
+		.env_remove("CARGO_NET_OFFLINE")
+		.status()
+		.unwrap();
+	assert!(
+		gen_guard_lock.success(),
+		"generating guard Cargo.lock failed"
+	);
+	git_in(&repo.0, &["add", "-A"]);
+	git_signed(&repo.0, &["commit", "-qm", "seed"]);
+
+	// Baseline commit.
+	std::fs::create_dir_all(repo.0.join("src")).unwrap();
+	std::fs::write(repo.0.join("src/heap.rs"), BASE_HEAP_RS).unwrap();
+	git_in(&repo.0, &["add", "-A"]);
+	git_signed(&repo.0, &["commit", "-qm", "impl: adr 0355 baseline"]);
+	let base_rev = git_in(&repo.0, &["rev-parse", "HEAD"]);
+
+	// Build reviewed proof for 0356.
+	let old_blob = blob_id_of_bytes(&repo.0, BASE_HEAP_RS.as_bytes());
+	let new_blob = blob_id_of_bytes(&repo.0, DORMANT_BYTES_HEAP_RS.as_bytes());
+	let proof_path = "tools/column/dormant/0356.json";
+	let proof = json!({
+		"schema": 1,
+		"record": "0356",
+		"kind": "representation_only",
+		"baseline": base_rev,
+		"delta": [{
+			"path": "src/heap.rs",
+			"old_mode": "100644",
+			"new_mode": "100644",
+			"old_blob": old_blob,
+			"new_blob": new_blob,
+		}],
+		"context": [{
+			"path": "src/heap.rs",
+			"blob": new_blob,
+		}],
+		"added_variants": ["heap::Payload::Bytes", "heap::Type::Bytes"],
+		"added_arms": [
+			{"file": "src/heap.rs", "pattern": "Self : : Bytes ( _ )"},
+			{"file": "src/heap.rs", "pattern": "| Payload : : Bytes ( _ )"},
+		],
+	});
+	let proof_bytes = serde_json::to_vec_pretty(&proof).unwrap();
+	let proof_sha256 = hex(&Sha256::digest(&proof_bytes));
+
+	// Signed plan commit pinning the proof.
+	std::fs::create_dir_all(repo.0.join("plans/adr")).unwrap();
+	std::fs::create_dir_all(repo.0.join("plans/impl")).unwrap();
+	std::fs::write(
+		repo.0.join("plans/adr/0356_test.md"),
+		"# ADR 0356\n\nStatus: Proposed\n",
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("plans/impl/0356_test.md"),
+		format!(
+			"# Implementation plan 0356\n\nStatus: Proposed\n\nDormant proof: `{proof_path}`\nDormant proof sha256: `{proof_sha256}`\n"
+		),
+	)
+	.unwrap();
+	git_in(&repo.0, &["add", "-A"]);
+	git_signed(&repo.0, &["commit", "-qm", "plan: adr 0356 test fetch"]);
+	let plan_rev = git_in(&repo.0, &["rev-parse", "HEAD"]);
+
+	// Signed impl commit with the change and proof file.
+	std::fs::write(repo.0.join("src/heap.rs"), DORMANT_BYTES_HEAP_RS).unwrap();
+	let pp = repo.0.join(proof_path);
+	std::fs::create_dir_all(pp.parent().unwrap()).unwrap();
+	std::fs::write(&pp, &proof_bytes).unwrap();
+	git_in(&repo.0, &["add", "-A"]);
+	git_signed(&repo.0, &["commit", "-qm", "impl: adr 0356 test fetch"]);
+	let cand_rev = git_in(&repo.0, &["rev-parse", "HEAD"]);
+
+	// 3. Build a complete released final directory with `accepted_layout_drift`.
+	// Build the fixture guard via a child command with `CARGO_NET_OFFLINE` removed so
+	// `control6` works even when `final-controls` itself runs under `CARGO_NET_OFFLINE=true`.
+	let guard_build_dir = TempDir::new("rnx-0358-guard-build");
+	let build_fixture_guard = Command::new("cargo")
+		.args(["+1.98.1", "build", "--locked", "--manifest-path"])
+		.arg(repo.0.join("ci/execute_guard/Cargo.toml"))
+		.arg("--target-dir")
+		.arg(&guard_build_dir.0)
+		.env("CARGO_HOME", &prep_cargo_home.0)
+		.env_remove("CARGO_NET_OFFLINE")
+		.status()
+		.unwrap();
+	assert!(
+		build_fixture_guard.success(),
+		"building fixture guard failed"
+	);
+	let fixture_guard_bin = guard_build_dir.0.join("debug/rnx-execute-drift-guard");
+	let mut policy = minimal_policy();
+	policy["anchor"] = json!(base_rev);
+	let anchor = make_capture(&base_rev, &policy, &"a".repeat(64), (0, 0), (0, 0));
+	let baseline = make_capture(&base_rev, &policy, &"a".repeat(64), (0, 0), (0, 0));
+	let candidate = make_capture(
+		&cand_rev,
+		&policy,
+		&"b".repeat(64),
+		(95_079, 475_411),
+		(-50_010, -250_054),
+	);
+	let raw = fr::score(&baseline, &candidate, Some(&anchor), &policy).unwrap();
+	let affected = drift::failing_row_ids(raw["per_record"].as_array().unwrap());
+	let witness = drift::structural_witness(
+		&repo.0,
+		&base_rev,
+		&cand_rev,
+		&fixture_guard_bin,
+		&baseline,
+		&candidate,
+		&policy,
+		&affected,
+	)
+	.unwrap();
+	let mut gate = drift::score_with_witness(
+		&baseline,
+		&candidate,
+		Some(&anchor),
+		&policy,
+		Some(&witness),
+		&repo.0,
+		&fixture_guard_bin,
+	)
+	.unwrap();
+	assert_eq!(gate["status"], "PASS");
+	assert_eq!(gate["effective_verdict"], "accepted_layout_drift");
+	gate["policy"] = policy.clone();
+	gate["baseline"] = baseline.clone();
+	gate["candidate"] = candidate.clone();
+
+	let final_dir = TempDir::new("rnx-0358-final");
+	let gate_dir = final_dir.0.join("fixed-route");
+	std::fs::create_dir_all(&gate_dir).unwrap();
+	let anchor_path = gate_dir.join("ANCHOR-EVIDENCE.json");
+	atomic_json(&anchor_path, &anchor).unwrap();
+	gate["anchor"] = json!(anchor_path.to_string_lossy());
+	let gate_path = gate_dir.join("RESULT.json");
+	atomic_json(&gate_path, &gate).unwrap();
+	let gate_sha = digest(&gate_path).unwrap();
+
+	let acc = json!({
+		"status": "PASS",
+		"candidate": cand_rev,
+		"acceptance_scope": "complete",
+		"mode": "ordinary",
+		"checks": [],
+		"seconds": 1.0,
+		"memory": {"tokens": "4", "events_before": null, "events_after": null}
+	});
+	let man = json!({
+		"schema": 1,
+		"candidate": cand_rev,
+		"acceptance_scope": "complete",
+		"roots": []
+	});
+	let sel = json!({
+		"schema": 1,
+		"scope": "complete",
+		"publication_eligible": true,
+		"record": {
+			"candidate": cand_rev,
+			"baseline": base_rev,
+			"plan": plan_rev,
+			"record": "0356",
+			"phase": "impl",
+			"paths": ["src/heap.rs"],
+			"required": ["fixed-route"]
+		},
+		"policy": "0358-test",
+		"source": "git",
+		"root": repo.0.to_string_lossy(),
+		"out": final_dir.0.to_string_lossy(),
+		"stages": []
+	});
+	atomic_json(&final_dir.0.join("ACCEPTANCE.json"), &acc).unwrap();
+	atomic_json(&final_dir.0.join("MANIFEST.json"), &man).unwrap();
+	atomic_json(&final_dir.0.join("SELECTION.json"), &sel).unwrap();
+	let acc_sha = digest(&final_dir.0.join("ACCEPTANCE.json")).unwrap();
+	let man_sha = digest(&final_dir.0.join("MANIFEST.json")).unwrap();
+	let rel = json!({
+		"status": "PASS",
+		"roots": [],
+		"acceptance_sha256": acc_sha,
+		"manifest_sha256": man_sha
+	});
+	atomic_json(&final_dir.0.join("RELEASE.json"), &rel).unwrap();
+	let rel_sha = digest(&final_dir.0.join("RELEASE.json")).unwrap();
+	let top = json!({
+		"status": "PASS",
+		"candidate": cand_rev,
+		"seconds": 1.0,
+		"checks": [],
+		"error": null,
+		"release_error": null,
+		"manifest_error": null,
+		"diagnostics_error": null,
+		"finalization": null,
+		"remote_context": null,
+		"acceptance_scope": "complete",
+		"complete_final": true,
+		"publication_eligible": true,
+		"free_bytes_before": 100,
+		"free_bytes_after": 100,
+		"records": {"ACCEPTANCE": acc_sha, "MANIFEST": man_sha, "RELEASE": rel_sha},
+		"effective_verdict": "accepted_layout_drift",
+		"fixed_route_sha256": gate_sha
+	});
+	atomic_json(&final_dir.0.join("RESULT.json"), &top).unwrap();
+
+	// Remove repo-local signer config so the public reader MUST discover signer settings
+	// from outside the repository (`XDG_CONFIG_HOME/git/config` with a relative-to-home
+	// `~/allowed_signers` path) and preserve them across the `HOME="$reader_dir"` switch.
+	git_in(&repo.0, &["config", "--unset", "gpg.format"]);
+	git_in(
+		&repo.0,
+		&["config", "--unset", "gpg.ssh.allowedsignersfile"],
+	);
+	let caller_home = TempDir::new("rnx-0358-caller-home");
+	let caller_xdg = TempDir::new("rnx-0358-caller-xdg");
+	std::fs::copy(&key.allowed_signers, caller_home.0.join("allowed_signers")).unwrap();
+	std::fs::create_dir_all(caller_xdg.0.join("git")).unwrap();
+	std::fs::write(
+		caller_xdg.0.join("git/config"),
+		"[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = ~/allowed_signers\n",
+	)
+	.unwrap();
+	let rustup_home = std::env::var_os("RUSTUP_HOME")
+		.map(PathBuf::from)
+		.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".rustup"));
+
+	let run_public_revalidate = || {
+		Command::new("sh")
+			.arg(repo.0.join("tools/final/final.sh"))
+			.args(["--revalidate", "--out"])
+			.arg(&final_dir.0)
+			.env("HOME", &caller_home.0)
+			.env("XDG_CONFIG_HOME", &caller_xdg.0)
+			.env("RUSTUP_HOME", &rustup_home)
+			.env_remove("GIT_CONFIG_GLOBAL")
+			// Reader mode fetches from our local `file://` git dep even when
+			// `final-controls` runs under `CARGO_NET_OFFLINE=true`.
+			.env_remove("CARGO_NET_OFFLINE")
+			.output()
+			.unwrap()
+	};
+
+	// Control 1: public `final.sh --revalidate` from an empty Cargo home PASSES,
+	// preserving XDG signer config and `~/allowed_signers` in the caller's Git context.
+	let ok1 = run_public_revalidate();
+	assert!(
+		ok1.status.success(),
+		"Control 1 public final.sh --revalidate failed:\nstdout: {}\nstderr: {}",
+		String::from_utf8_lossy(&ok1.stdout),
+		String::from_utf8_lossy(&ok1.stderr)
+	);
+	let stdout1 = String::from_utf8_lossy(&ok1.stdout);
+	assert!(
+		stdout1.trim().starts_with("PASS complete "),
+		"unexpected revalidate stdout: {stdout1}"
+	);
+
+	// Control 1b (revoked signer): adding `gpg.ssh.revocationFile` to the out-of-repo
+	// XDG config revoking the fixture signer MUST cause public `final.sh --revalidate` to fail.
+	let pub_key_text = std::fs::read_to_string(&key.pub_key).unwrap();
+	std::fs::write(
+		caller_home.0.join("revoked_signers"),
+		format!("{}\n", pub_key_text.trim()),
+	)
+	.unwrap();
+	std::fs::write(
+		caller_xdg.0.join("git/config"),
+		"[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = ~/allowed_signers\n\trevocationFile = ~/revoked_signers\n",
+	)
+	.unwrap();
+	let revoked = run_public_revalidate();
+	assert!(
+		!revoked.status.success(),
+		"Control 1b must refuse when fixture signer is listed in out-of-repo revocationFile"
+	);
+	let revoked_stderr = String::from_utf8_lossy(&revoked.stderr);
+	assert!(
+		revoked_stderr.contains("failed signature verification"),
+		"expected signature verification failure for revoked signer, got:\nstderr: {revoked_stderr}"
+	);
+
+	// Control 1c (repo-local `~/allowed_signers`): clear XDG signer config and set a
+	// repo-local `allowedSignersFile = ~/allowed_signers`; public `final.sh --revalidate`
+	// must still resolve `~/` against the caller's `HOME` and PASS.
+	std::fs::write(caller_xdg.0.join("git/config"), "[gpg]\n\tformat = ssh\n").unwrap();
+	git_in(
+		&repo.0,
+		&["config", "gpg.ssh.allowedsignersfile", "~/allowed_signers"],
+	);
+	let ok_repo_local_tilde = run_public_revalidate();
+	assert!(
+		ok_repo_local_tilde.status.success(),
+		"Control 1c repo-local ~/allowed_signers failed:\nstdout: {}\nstderr: {}",
+		String::from_utf8_lossy(&ok_repo_local_tilde.stdout),
+		String::from_utf8_lossy(&ok_repo_local_tilde.stderr)
+	);
+
+	// Control 2b: make the working checkout's `ci/execute_guard` manifest, lockfile, and
+	// source unfetchable/broken while candidate's signed tree still has the valid local dep.
+	// Replay must fetch and build from candidate's tree, never the working checkout's.
+	std::fs::write(
+		repo.0.join("ci/execute_guard/Cargo.toml"),
+		"[workspace]\n\n[package]\nname = \"rnx-execute-drift-guard\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\nmissing-working-dep = { git = \"file:///nonexistent-working-checkout-dep\" }\n",
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("ci/execute_guard/Cargo.lock"),
+		"version = 4\n\n[[package]]\nname = \"missing-working-dep\"\nversion = \"0.1.0\"\nsource = \"git+file:///nonexistent-working-checkout-dep#0000000000000000000000000000000000000000\"\n",
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("ci/execute_guard/src/main.rs"),
+		"compile_error!(\"working checkout checker must never be used\");\n",
+	)
+	.unwrap();
+	let ok2 = run_public_revalidate();
+	assert!(
+		ok2.status.success(),
+		"Control 2b replay used working checkout checker/manifest instead of candidate's:\nstdout: {}\nstderr: {}",
+		String::from_utf8_lossy(&ok2.stdout),
+		String::from_utf8_lossy(&ok2.stderr)
+	);
+
+	// Control 2a: when candidate's locked checker dependency cannot be fetched, controller
+	// bootstrap still succeeds and replay refuses with the checker-fetch diagnostic.
+	drop(dep_dir);
+	let fail = run_public_revalidate();
+	assert!(
+		!fail.status.success(),
+		"Control 2a must refuse when candidate checker crates cannot be fetched"
+	);
+	let stderr = String::from_utf8_lossy(&fail.stderr);
+	assert!(
+		stderr.contains("failed to fetch ci/execute_guard crates from bound candidate tree"),
+		"expected checker-fetch diagnostic, got:\nstdout: {}\nstderr: {}",
+		String::from_utf8_lossy(&fail.stdout),
+		stderr
+	);
 }

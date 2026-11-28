@@ -246,6 +246,16 @@ pub fn build_guard_from_revision(root: &Path, candidate: &str) -> Result<BuiltGu
 	}
 	ensure!(wrote, "ci/execute_guard missing at candidate {candidate}");
 	let manifest = src_dir.join("ci/execute_guard/Cargo.toml");
+	let fetch_status = Command::new("cargo")
+		.args(["+1.98.1", "fetch", "--locked", "--manifest-path"])
+		.arg(&manifest)
+		.status()?;
+	if !fetch_status.success() {
+		let _ = std::fs::remove_dir_all(&dir);
+		bail!(value_error(
+			"failed to fetch ci/execute_guard crates from bound candidate tree"
+		));
+	}
 	let status = Command::new("cargo")
 		.args([
 			"+1.98.1",

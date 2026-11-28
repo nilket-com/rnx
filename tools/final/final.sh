@@ -53,7 +53,7 @@ if $reader; then
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
 	export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME="$reader_dir/cargo"
-	export HOME="$reader_dir" XDG_CACHE_HOME="$reader_dir/cache" TMPDIR="$reader_dir/tmp"
+	export XDG_CACHE_HOME="$reader_dir/cache" TMPDIR="$reader_dir/tmp"
 	mkdir "$TMPDIR"
 	unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR
 	CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo +1.98.1 build --locked -p rnx-final --target-dir "$reader_dir/target"
