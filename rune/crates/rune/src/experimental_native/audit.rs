@@ -6,6 +6,8 @@
 //! explicit zero and `MIN / -1` branches in front of it still lowers to an x86 `idiv`
 //! (which raises #DE on those inputs) and to Cranelift trap sites, so a region with a
 //! runtime divisor is refused even though its branches make those paths unreachable.
+mod listing;
+
 use crate::experimental_core::region::abi::ExitRecord;
 use crate::experimental_core::region::{EntryClass, Region, MAX_REGION_CELLS};
 use cranelift_codegen::ir::{self, types, InstructionData, Opcode};
@@ -456,40 +458,11 @@ pub(crate) fn machine(code: &CompiledCode, vcode: &str) -> Result<Report, Findin
 	if calls != 0 {
 		return Err(Finding::Calls(calls));
 	}
-	if vcode.is_empty() {
-		return Err(Finding::Mnemonic("no lowered listing".into()));
-	}
-	let mut rip_relative = 0;
-	let mut stack = 0;
-	for line in vcode.lines() {
-		if line.contains("(%rip)") {
-			rip_relative += 1;
-			// Only a read of the constant pool is expected: never a store through %rip.
-			if line.trim_start().starts_with("mov") && line.trim_end().ends_with("(%rip)") {
-				return Err(Finding::Mnemonic(line.trim().into()));
-			}
-		}
-		if line.contains("(%rsp)") || line.contains("(%rbp)") {
-			stack += 1;
-		}
-		let lower = line.trim().to_ascii_lowercase();
-		let mnemonic = lower.split_whitespace().next().unwrap_or("");
-		let forbidden = mnemonic.starts_with("ud2")
-			|| mnemonic.contains("trap")
-			|| mnemonic.starts_with("call")
-			|| mnemonic.starts_with("idiv")
-			|| mnemonic.starts_with("div")
-			|| mnemonic.contains("probestack")
-			|| mnemonic.starts_with("jmp_unknown")
-			|| mnemonic.starts_with("return_call");
-		if forbidden {
-			return Err(Finding::Mnemonic(line.trim().into()));
-		}
-	}
+	let counts = listing::check(vcode).map_err(|line| Finding::Mnemonic(line.into()))?;
 	Ok(Report {
 		code_bytes: code.code_buffer().len(),
-		vcode_lines: vcode.lines().count(),
-		rip_relative,
-		stack,
+		vcode_lines: counts.lines,
+		rip_relative: counts.rip,
+		stack: counts.stack,
 	})
 }
