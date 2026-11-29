@@ -48,6 +48,32 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn raw_builder_cannot_return_a_bytes_leaf() {
+		let mut f = Function::new(1, 0).unwrap();
+		let start = f.pack_literal_bytes(b"x").unwrap();
+		let at = Location {
+			source: 0,
+			revision: 0,
+			start: 0,
+			end: 1,
+		};
+		f.push(
+			Op::Call {
+				out: 0,
+				function: BIND_LITERAL_BYTES,
+				args_start: start,
+				args_len: 0,
+			},
+			at,
+		)
+		.unwrap();
+		f.push(Op::Return { value: 0 }, at).unwrap();
+		let mut builder = Builder::default();
+		builder.push(f).unwrap();
+		assert!(matches!(builder.finish(),Err(e) if e.kind==ErrorKind::InvalidCode));
+	}
+
+	#[test]
 	fn seal_checks_byte_descriptor_and_its_destination() {
 		let build = |pool: &[u32], out, start, count| -> Result<Code> {
 			let mut f = Function::new(1, 0)?;

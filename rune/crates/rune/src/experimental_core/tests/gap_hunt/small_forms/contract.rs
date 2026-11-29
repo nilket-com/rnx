@@ -91,16 +91,16 @@ fn c12_with_admission(i: usize, row: &mut Json) {
 	let overlay: Json = serde_json::from_str(C12_ADMISSIONS).unwrap();
 	assert_eq!(overlay["schema"], 1);
 	let admissions = overlay["admissions"].as_array().unwrap();
-	assert_eq!(admissions.len(), 2);
+	assert_eq!(admissions.len(), 3);
 	assert_eq!(
 		admissions
 			.iter()
 			.map(|a| a["id"].as_str().unwrap())
 			.collect::<std::collections::BTreeSet<_>>(),
-		std::collections::BTreeSet::from(["101", "109"])
+		std::collections::BTreeSet::from(["101", "109", "110"])
 	);
 	if let Some(admission) = admissions.iter().find(|a| a["id"] == format!("{i:03}")) {
-		assert!(matches!(i, 101 | 109));
+		assert!(matches!(i, 101 | 109 | 110));
 		assert_eq!(row["label"], admission["label"]);
 		assert_eq!(row["source_sha256"], admission["source_sha256"]);
 		assert_eq!(row["policy"], admission["from_policy"]);

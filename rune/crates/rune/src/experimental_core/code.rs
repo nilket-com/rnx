@@ -860,6 +860,8 @@ pub(crate) const OBJECT_HAS_FIELD: u32 = FIRST_INTRINSIC_ID + 0x55;
 pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
+pub(super) const LOCAL_BYTES_LEN: u32 = FIRST_INTRINSIC_ID + 0xfa;
+pub(super) const BIND_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfb;
 pub(super) const DISCARD_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfc;
 pub(crate) const OWN_CALLBACK: u32 = FIRST_INTRINSIC_ID + 0xfd;
 pub(crate) const QUALIFIED_CMP: u32 = FIRST_INTRINSIC_ID + 0xfe;
@@ -1224,6 +1226,14 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 		arity: 1,
 	},
 	CertifiedIntrinsic {
+		id: LOCAL_BYTES_LEN,
+		arity: 1,
+	},
+	CertifiedIntrinsic {
+		id: BIND_LITERAL_BYTES,
+		arity: 0,
+	},
+	CertifiedIntrinsic {
 		id: DISCARD_LITERAL_BYTES,
 		arity: 0,
 	},
@@ -1361,6 +1371,21 @@ impl Builder {
 
 	#[cfg_attr(not(test), allow(dead_code))]
 	pub fn finish(self) -> Result<Code> {
+		// Only compiler lowering proves every use of a Bytes binding. The raw
+		// builder has no HIR proof and cannot introduce a Bytes slot.
+		for function in &self.functions {
+			for pc in 0..function.len() {
+				if matches!(
+					function.operation(pc)?,
+					Op::Call {
+						function: BIND_LITERAL_BYTES,
+						..
+					}
+				) {
+					return Err(invalid());
+				}
+			}
+		}
 		let mut code = self.finish_validated(&nominal_valid)?;
 		code.for_each_type_mut(&mut |_| {});
 		Ok(code)
@@ -2118,7 +2143,7 @@ fn validate_operands(
 					let valid = if let Some(host) = host_binding(hosts, function) {
 						host.signature.valid() && args_len == u32::from(host.signature.arity)
 					} else {
-						if function == DISCARD_LITERAL_BYTES {
+						if matches!(function, BIND_LITERAL_BYTES | DISCARD_LITERAL_BYTES) {
 							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
@@ -3551,7 +3576,7 @@ mod intrinsic_partition_tests {
 		// C18b3c adds two Vec constructors and C17f adds resize.
 		// C17c numeric intrinsics live outside this table.
 		// 0337 adds Readable, CheckCallback and CheckReturn.
-		assert_eq!(CERTIFIED_INTRINSICS.len(), 75);
+		assert_eq!(CERTIFIED_INTRINSICS.len(), 77);
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, DEBUG_LINES).is_none());
 		let debug = call_certificate(DEBUG_LINES).unwrap();
 		for arity in [0, 1, 2, u32::MAX] {

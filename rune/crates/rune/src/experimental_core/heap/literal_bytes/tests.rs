@@ -132,3 +132,145 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 		assert_eq!(&source[loc.start as usize..loc.end as usize], span);
 	}
 }
+
+#[test]
+fn length_locals_release_the_materialized_leaf_at_every_exit() {
+	use crate::experimental_core::execute::cancel_at_charge_for_test;
+	let cases = [
+		(
+			r#"pub fn main(){let a={let x=b"";x.len()}; let b={let x=b"ab";x.len()}; let x=b"\xff\x00a"; a+b+x.len()+x.len()}"#,
+			Ok(Value::U64(8)),
+			3,
+		),
+		(
+			r#"fn f(){let x=b"abc";return x.len()} pub fn main(){f()+f()}"#,
+			Ok(Value::U64(6)),
+			2,
+		),
+		(
+			r#"fn f(){let x=b"abc";let n=x.len();Err(n)?;Ok(99)} pub fn main(){match f(){Err(n)=>n,_=>0}}"#,
+			Ok(Value::U64(3)),
+			1,
+		),
+		(
+			r#"pub fn main(){let x=b"abc";x.len();panic!("expected")}"#,
+			Err(ErrorKind::Panic),
+			1,
+		),
+		(
+			r#"pub fn main(){let x=b"abc";x.len();loop {}}"#,
+			Err(ErrorKind::FuelExhausted),
+			1,
+		),
+		(
+			r#"pub fn main(){let x=b"abc";x.len();loop {}}"#,
+			Err(ErrorKind::Cancelled),
+			1,
+		),
+	];
+	for (source, expected, leaves) in cases {
+		let program = compile(source).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [false, true] {
+			// Three lexical blocks must fit successively in a one-entry store.
+			let limits = if leaves == 3 {
+				Limits {
+					entries: 1,
+					bytes: 3,
+				}
+			} else {
+				Limits::default()
+			};
+			let mut store = Store::new(limits).unwrap();
+			let mut executor = Executor::new().unwrap();
+			TRACE.replace(Some(std::vec::Vec::new()));
+			let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+			if expected == Err(ErrorKind::Cancelled) {
+				cancel_at_charge_for_test(Some(5));
+			}
+			let result = if sliced {
+				let mut call = entry.start_sliced(30).unwrap();
+				loop {
+					match call.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Complete(root) => break Ok(root),
+						SliceOutcome::Failed(error) => break Err(error),
+					}
+				}
+			} else {
+				entry.invoke(30)
+			};
+			cancel_at_charge_for_test(None);
+			let trace = TRACE.take().unwrap();
+			let actual = result
+				.map(|root| {
+					let v = store.import(&root).unwrap();
+					store.root_release(root).unwrap();
+					v
+				})
+				.map_err(|failure| {
+					assert!(failure.cleanup_error.is_none());
+					failure.error.kind
+				});
+			assert_eq!(actual, expected, "{source} sliced={sliced}");
+			assert_eq!(trace.len(), leaves);
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+
+#[test]
+fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
+	for tail in [
+		"x",
+		"let y=x; y.len()",
+		"foo(x)",
+		"[x]",
+		"(x,)",
+		"#{v:x}",
+		"|| x",
+		"move || x",
+		"match x {_=>0}",
+		"x.clone()",
+		"x.len(1)",
+		"x[0]",
+		"x=b\"\"; 0",
+		"x()",
+		"if false {foo(x)}; 0",
+	] {
+		let source =
+			std::format!(r#"fn foo(v){{0}} pub fn main(){{let x=b"xy"; x.len(); {tail}}}"#);
+		let err = compile(&source).err().expect("escape must refuse");
+		let loc = err.location.unwrap();
+		assert_eq!(
+			(err.refusal, &source[loc.start as usize..loc.end as usize]),
+			(Some(Refusal::ByteStr), r#"b"xy""#),
+			"{tail}"
+		);
+	}
+}
+
+#[test]
+fn session_and_its_helpers_do_not_admit_bytes_locals() {
+	use crate::experimental_core::domain::ProgramDomain;
+	let c = Context::with_default_modules().unwrap();
+	for text in [
+		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
+		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
+	] {
+		let mut domain = ProgramDomain::new(
+			Default::default(),
+			Default::default(),
+			c.execution_runtime().unwrap(),
+		)
+		.unwrap();
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(text).unwrap()).unwrap();
+		let err = domain
+			.compile_session(&c, &mut sources, &mut Diagnostics::new(), 0, &[], &[])
+			.err()
+			.unwrap();
+		assert_eq!(err.refusal, Some(Refusal::ByteStr));
+		assert!(err.location.is_some());
+	}
+}

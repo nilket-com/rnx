@@ -998,7 +998,7 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::RangeTo => "range",
 			Type::Iterator => "builtin iterator",
 			Type::Function => "same-program function",
-			Type::Bytes => "discarded literal payload; no Root type",
+			Type::Bytes => "discarded or length-only local literal; no Root type",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");

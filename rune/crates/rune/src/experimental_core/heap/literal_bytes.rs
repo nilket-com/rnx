@@ -1,10 +1,14 @@
-//! A discarded literal never enters a script slot, even for hand-built code.
+//! Literal Bytes leaves, owned by one proven local or discarded immediately.
 use super::*;
 
 impl Store {
 	#[cold]
 	#[inline(never)]
-	pub(crate) fn discard_literal_bytes(&mut self, words: &[u32], length: usize) -> Result<()> {
+	pub(crate) fn materialize_literal_bytes(
+		&mut self,
+		words: &[u32],
+		length: usize,
+	) -> Result<Value> {
 		// The checked code descriptor bounds the copy by the sealed code budget.
 		self.admission_room(length)?;
 		let mut bytes = Vec::try_with_capacity(length)?;
@@ -15,7 +19,17 @@ impl Store {
 		let value = self.admit(Payload::Bytes(bytes))?;
 		#[cfg(test)]
 		tests::observe(self, value);
-		self.release(value)
+		Ok(value)
+	}
+
+	pub(crate) fn local_bytes_len(&self, value: Value) -> Result<Value> {
+		let Value::Heap(handle) = value else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Payload::Bytes(bytes) = self.payload(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		Ok(Value::U64(bytes.len() as u64))
 	}
 }
 

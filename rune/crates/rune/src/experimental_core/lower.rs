@@ -11,6 +11,7 @@
 mod adapter_escape;
 mod async_blocks;
 mod dynamic_methods;
+mod literal_bytes;
 pub(super) use dynamic_methods::native_function as native_method_function;
 pub(super) mod host_callables;
 mod iter_terminals;
@@ -119,9 +120,11 @@ pub(crate) fn function(
 	proofs: &mut super::frontend::receiver_proofs::Proofs,
 	body_hash: Hash,
 	opaque: Option<&super::frontend::opaque::Proof>,
+	file_locals: bool,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
 	let mut cx = Lower {
+		file_locals,
 		await_policy,
 		opaque,
 		self_binding: self_receiver.and_then(|receiver| {
@@ -227,6 +230,7 @@ struct Loop {
 }
 
 struct Lower<'a, 'hir> {
+	file_locals: bool,
 	await_policy: AwaitPolicy,
 	opaque: Option<&'a super::frontend::opaque::Proof>,
 	proofs: &'a mut super::frontend::receiver_proofs::Proofs,
@@ -491,6 +495,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn block_body(&mut self, block: &hir::Block<'hir>, mode: Mode) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
+		let mut length_only = None;
 
 		for statement in block.statements {
 			match statement {
@@ -498,7 +503,22 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					// The local owns its slot until the block ends; nothing can read
 					// the slot before the initializer has written it.
 					let slot = self.slot()?;
-					self.expr_into(local.expr, slot)?;
+					if let (
+						hir::ExprKind::Lit(hir::Lit::ByteStr(bytes)),
+						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }),
+					) = (self.exprs.get(local.expr).kind, local.pat.pat.kind)
+					{
+						self.bind_literal_bytes(
+							block,
+							&mut length_only,
+							local.expr,
+							*variable,
+							bytes,
+							slot,
+						)?;
+					} else {
+						self.expr_into(local.expr, slot)?;
+					}
 					self.pattern_local(&local.pat, slot)?;
 					if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
 						local.pat.pat.kind
@@ -2804,6 +2824,21 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if hash == Hash::ident("len") && hash == name_hash && call.args.is_empty() {
+			if let Some(slot) = self.local_bytes_slot(target, span)? {
+				let (args_start, args_len) = self.function.arguments(&[slot])?;
+				self.emit(
+					Op::Call {
+						out,
+						function: super::code::LOCAL_BYTES_LEN,
+						args_start,
+						args_len,
+					},
+					span,
+				)?;
+				return Ok(());
+			}
+		}
 		let callback = (hash == name_hash)
 			.then(|| crate::function::variant::Callback::from_name(hash))
 			.flatten();

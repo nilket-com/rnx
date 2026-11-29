@@ -18,6 +18,15 @@
       "policy": "Exact",
       "basis": "Exact match to the source-bound live stock projection; the former CallClosure refusal is recorded in the policy.",
       "stock_projected_sha256": "0a305a53b1533749503d49745ac3de66efabb3e9c9e3558312ce41d85d9603c5"
+    },
+    {
+      "id": "110",
+      "label": "deferred/bytes-refusal",
+      "source_sha256": "0dd59ac54b196dd9a6a2460d293f4969efc8c64ba5b039f17115552c8601e7c2",
+      "from_policy": "Refused-surface",
+      "policy": "Exact",
+      "basis": "ADR 0362 admits the local byte-string length. Compare the result, effects, cleanup and reuse against live stock.",
+      "stock_projected_sha256": "892becab9a4be2c9231ab9993c58e09e08a5819097451667f8753a1c5ec02582"
     }
   ]
 }

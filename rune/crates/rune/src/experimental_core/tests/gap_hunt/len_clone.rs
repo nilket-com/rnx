@@ -343,7 +343,7 @@ fn contract() {
 		let actual: Vec<_> = run.record.split('\t').collect();
 		let pieces: Vec<_> = label.split('/').collect();
 		let refusal = if pieces[0] == "method" {
-			if pieces[1] == "bytes" {
+			if pieces[1] == "bytes" && pieces[2] != "len" {
 				Some("Some(ByteStr)")
 			} else if matches!(pieces[2], "len-extra" | "clone-extra")
 				&& !matches!(pieces[1], "tuple-struct" | "unit-struct")
@@ -391,7 +391,7 @@ fn contract() {
 			"stderr drift: {label}"
 		);
 	}
-	assert_eq!(coverage, 51);
+	assert_eq!(coverage, 50);
 	assert_eq!(presented, 1);
 	super::contract_completed("fresh", generated.len());
 }

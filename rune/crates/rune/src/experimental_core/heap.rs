@@ -194,7 +194,7 @@ enum Payload {
 		fields: Vec<(String, Value)>,
 		index: Option<Box<object_index::Index>>,
 	},
-	// A discarded literal owns this leaf only until its materializer releases it.
+	// Only discard and a compiler-proven local length read can use this leaf.
 	Bytes(Vec<u8>),
 }
 

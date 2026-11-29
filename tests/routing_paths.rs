@@ -180,6 +180,18 @@ fn file_discards_a_byte_string_without_falling_back() {
 }
 
 #[test]
+fn file_reads_the_length_of_a_local_byte_string() {
+	let root = scratch("local-byte-length");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(args) { let x=b"ab"; x.len() }"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
+	assert_eq!(fs::read(root.join("off-auto.stdout")).unwrap(), b"2\n");
+}
+
+#[test]
 fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	let root = scratch("module-refusal");
 	fs::write(
@@ -189,6 +201,16 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	.unwrap();
 	fs::write(root.join("helper.rn"), "pub fn value(){let x=b\"abc\";42}").unwrap();
 	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	fs::write(
+		root.join("helper.rn"),
+		r#"pub fn value(){let x=b"abc";x.clone();42}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	assert_eq!(
+		fs::read(root.join("off-legacy.stdout")).unwrap(),
+		b"once\n42\n"
+	);
 	let debug = run(&root, &[], false, false, &["--debug-source"], "source");
 	assert_eq!(debug.stdout, b"once\n42\n");
 	let text = String::from_utf8(debug.stderr).unwrap();

@@ -785,6 +785,7 @@ impl Collector {
 			&mut self.proofs,
 			hash,
 			opaque.as_ref(),
+			self.opaque_session.is_none(),
 			if matches!(body_kind, BodyKind::FileAsyncMain) {
 				super::lower::AwaitPolicy::FileHost
 			} else if self.opaque_session.is_some()

@@ -615,6 +615,7 @@ impl Lower<'_, '_> {
 impl<'hir> Lower<'_, 'hir> {
 	pub(super) fn callable_frame(&mut self, arity: u32) -> Result<Lower<'_, 'hir>> {
 		let mut cx = Lower {
+			file_locals: false,
 			function: Function::new(arity.max(1), arity)?,
 			next: 0,
 			high: 0,
