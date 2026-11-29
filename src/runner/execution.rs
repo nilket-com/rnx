@@ -208,7 +208,25 @@ fn invoke(
 	lifecycle: &crate::lifecycle::Lifecycle,
 ) -> Option<i32> {
 	let args = [argv];
-	let prepared = match executor.prepare(program, store, entry, &args) {
+	use rune::experimental_core::execute::{PreparedByteFile, PreparedInvocation};
+	enum Prepared<'a> {
+		Ordinary(PreparedInvocation<'a>),
+		Bytes(PreparedByteFile<'a>),
+	}
+	enum Output {
+		Root(Root),
+		Bytes(Result<String, String>),
+	}
+	let preparation = if program.returns_file_bytes() {
+		executor
+			.prepare_byte_file(program, store, entry, &args)
+			.map(Prepared::Bytes)
+	} else {
+		executor
+			.prepare(program, store, entry, &args)
+			.map(Prepared::Ordinary)
+	};
+	let prepared = match preparation {
 		Ok(prepared) => prepared,
 		Err(PrepareError::Refused(refusal)) => {
 			options.refused(refusal, refusal.name(), None);
@@ -242,9 +260,31 @@ fn invoke(
 		unplaced("error", &error);
 		return Some(1);
 	}
-	let outcome = match mode {
-		FileEntry::Sync => Ok(Some(driver.run_sync(|| prepared.invoke(budget)))),
-		FileEntry::Async => awaiting::run(&mut driver, prepared, budget),
+	let outcome = match prepared {
+		Prepared::Bytes(file) => {
+			let limits = crate::format::Limits::complete();
+			Ok(Some(
+				driver
+					.run_sync(|| {
+						file.invoke(budget, limits.string_bytes, |prefix, len| {
+							crate::format::execution::file_bytes(
+								prefix,
+								len,
+								&limits,
+								presentation::stdout(),
+							)
+						})
+					})
+					.map(|result| {
+						Output::Bytes(result.map_err(|e| e.operation.to_string()).and_then(|s| s))
+					}),
+			))
+		}
+		Prepared::Ordinary(prepared) => match mode {
+			FileEntry::Sync => Ok(Some(driver.run_sync(|| prepared.invoke(budget)))),
+			FileEntry::Async => awaiting::run(&mut driver, prepared, budget),
+		}
+		.map(|result| result.map(|run| run.map(Output::Root))),
 	};
 	if let Err(error) = lifecycle.finish(!matches!(outcome, Ok(Some(Ok(_))))) {
 		unplaced("error", &error);
@@ -252,7 +292,15 @@ fn invoke(
 	}
 	drop(driver);
 	let root = match outcome {
-		Ok(Some(Ok(root))) => root,
+		Ok(Some(Ok(Output::Root(root)))) => root,
+		Ok(Some(Ok(Output::Bytes(Ok(text))))) => {
+			println!("{text}");
+			return Some(0);
+		}
+		Ok(Some(Ok(Output::Bytes(Err(reason))))) => {
+			unplaced("error", &cannot_show(&reason));
+			return Some(1);
+		}
 		Ok(Some(Err(error))) => {
 			report_failure(&error, program, budget);
 			return Some(1);

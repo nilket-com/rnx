@@ -370,6 +370,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	use crate::experimental_core::domain::ProgramDomain;
 	let c = Context::with_default_modules().unwrap();
 	for text in [
+		r#"fn f(){let b=b"ab";b.clone()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let t="abc";let b=t.into_bytes();let n=b.len();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
 		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
@@ -616,3 +617,5 @@ fn converted_and_literal_debug_bytes_obey_output_limits_in_both_drivers() {
 		}
 	}
 }
+
+mod returns;

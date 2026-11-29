@@ -6,6 +6,30 @@
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
+        "name": "prepare"
+      },
+      "baseline": "3939a06db26269d94fbf3c59a76b27afe4b59d69",
+      "old_sha256": "814bc63bb9e045fb60fd79c0f714d7014a62eefcd578986d5ab364efbc37b402",
+      "new_sha256": "2b3c6898012486c3d268f42c7d2d1cab0521d18e83ce67da921fbe1b15d500cb",
+      "adr": "plans/adr/0367_a_script_returns_a_byte_string_clone.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
+      "baseline": "3939a06db26269d94fbf3c59a76b27afe4b59d69",
+      "old_sha256": "f9591f4aca3fe119c7789090099723454a85c822ea387f6af0aeef58e49436f9",
+      "new_sha256": "ae062e449883003ced077c7f8f1a4460075e3f869c016d4260b78d64b233f027",
+      "adr": "plans/adr/0367_a_script_returns_a_byte_string_clone.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
         "name": "fixed_intrinsic"
       },
       "baseline": "cde763569af05f985a4cb96bf776ff0471469f1a",

@@ -121,10 +121,12 @@ pub(crate) fn function(
 	body_hash: Hash,
 	opaque: Option<&super::frontend::opaque::Proof>,
 	file_locals: bool,
+	clone_tail: Option<hir::ExprId>,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
 	let mut cx = Lower {
 		file_locals,
+		clone_tail,
 		await_policy,
 		opaque,
 		self_binding: self_receiver.and_then(|receiver| {
@@ -230,6 +232,7 @@ struct Loop {
 }
 
 struct Lower<'a, 'hir> {
+	clone_tail: Option<hir::ExprId>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
 	opaque: Option<&'a super::frontend::opaque::Proof>,
@@ -2828,7 +2831,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		if hash == name_hash
 			&& ((call.args.is_empty()
-				&& (hash == Hash::ident("len") || hash == Hash::ident("capacity")))
+				&& (hash == Hash::ident("len")
+					|| hash == Hash::ident("capacity")
+					|| hash == Hash::ident("clone")))
 				|| (call.args.len() == 1 && hash == Hash::ident("push")))
 		{
 			if let Some(slot) = self.local_bytes_slot(target, span)? {
@@ -2841,7 +2846,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					)
 				} else {
 					(
-						if hash == Hash::ident("capacity") {
+						if hash == Hash::ident("clone") {
+							self.transaction.byte_clone = Some(self.byte_clone_refusal(target)?);
+							super::code::CLONE_LOCAL_BYTES
+						} else if hash == Hash::ident("capacity") {
 							super::code::LOCAL_BYTES_CAPACITY
 						} else {
 							super::code::LOCAL_BYTES_LEN

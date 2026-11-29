@@ -860,6 +860,7 @@ pub(crate) const OBJECT_HAS_FIELD: u32 = FIRST_INTRINSIC_ID + 0x55;
 pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
+pub(super) const CLONE_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf5;
 pub(super) const STRING_INTO_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf6;
 pub(super) const LOCAL_BYTES_CAPACITY: u32 = FIRST_INTRINSIC_ID + 0xf7;
 pub(super) const LOCAL_BYTES_PUSH: u32 = FIRST_INTRINSIC_ID + 0xf8;
@@ -1230,6 +1231,10 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 		arity: 1,
 	},
 	CertifiedIntrinsic {
+		id: CLONE_LOCAL_BYTES,
+		arity: 1,
+	},
+	CertifiedIntrinsic {
 		id: STRING_INTO_LOCAL_BYTES,
 		arity: 1,
 	},
@@ -1398,8 +1403,8 @@ impl Builder {
 				if matches!(
 					function.operation(pc)?,
 					Op::Call {
-						function: BIND_LITERAL_BYTES
-							| STRING_INTO_LOCAL_BYTES
+						function: CLONE_LOCAL_BYTES
+							| BIND_LITERAL_BYTES | STRING_INTO_LOCAL_BYTES
 							| MATCH_LITERAL_BYTES | LOCAL_BYTES_PUSH,
 						..
 					}
@@ -1561,6 +1566,7 @@ impl Builder {
 /// separately supplied Staging. The public Builder seal remains strict.
 #[derive(Default)]
 pub(crate) struct CompileTransaction {
+	pub(super) byte_clone: Option<Error>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
 	staging: nominal::Staging,
@@ -3600,7 +3606,7 @@ mod intrinsic_partition_tests {
 		// C18b3c adds two Vec constructors and C17f adds resize.
 		// C17c numeric intrinsics live outside this table.
 		// 0337 adds Readable, CheckCallback and CheckReturn.
-		assert_eq!(CERTIFIED_INTRINSICS.len(), 81);
+		assert_eq!(CERTIFIED_INTRINSICS.len(), 82);
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, DEBUG_LINES).is_none());
 		let debug = call_certificate(DEBUG_LINES).unwrap();
 		for arity in [0, 1, 2, u32::MAX] {
@@ -3644,6 +3650,7 @@ mod intrinsic_partition_tests {
 		);
 		for (id, arity) in [
 			(MATCH_LITERAL_BYTES, 1),
+			(CLONE_LOCAL_BYTES, 1),
 			(LOCAL_BYTES_PUSH, 2),
 			(LOCAL_BYTES_CAPACITY, 1),
 			(STRING_INTO_LOCAL_BYTES, 1),

@@ -93,6 +93,18 @@ impl Store {
 		Ok(())
 	}
 
+	/// Stock copies the live slice, even if the source has spare capacity.
+	pub(crate) fn clone_local_bytes(&mut self, source: Value) -> Result<Value> {
+		let length = self.local_bytes(source)?.len();
+		self.admission_room(length)?;
+		let mut copy = Vec::try_with_capacity(length)?;
+		copy.try_extend_from_slice(self.local_bytes(source)?)?;
+		let result = self.admit(Payload::Bytes(copy))?;
+		#[cfg(test)]
+		tests::observe(self, result);
+		Ok(result)
+	}
+
 	pub(crate) fn local_bytes(&self, value: Value) -> Result<&Vec<u8>> {
 		let Value::Heap(handle) = value else {
 			return Err(err(ErrorKind::InvalidCode));

@@ -341,6 +341,32 @@ fn contract() {
 		);
 		assert_no_addresses(label, &run.record, &run.stdout, &run.stderr);
 		let actual: Vec<_> = run.record.split('\t').collect();
+		if label == "method/bytes/clone" {
+			// The generic entry remains refused. Exercise this very source through
+			// the file-only observer and compare its bytes to the stock Debug field.
+			let context = Context::with_default_modules().unwrap();
+			let (program, _) = frontend::compile_file(
+				&mut super::sources(&path, "main"),
+				&context,
+				&mut Diagnostics::new(),
+				1,
+			)
+			.unwrap();
+			let id = program.function(Hash::type_hash(["main"])).unwrap();
+			let mut store = Store::new(Limits::default()).unwrap();
+			let text = Executor::new()
+				.unwrap()
+				.prepare_byte_file(&program, &mut store, id, &[])
+				.unwrap()
+				.invoke(FUEL, 2, |bytes, len| {
+					assert_eq!(bytes.len(), len);
+					format!("{bytes:?}")
+				})
+				.unwrap()
+				.unwrap();
+			assert_eq!(text, unhex(stock.record.split('\t').nth(4).unwrap()));
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
 		let pieces: Vec<_> = label.split('/').collect();
 		let refusal = if pieces[0] == "method" {
 			if pieces[1] == "bytes"

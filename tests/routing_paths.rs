@@ -1110,3 +1110,31 @@ fn qualified_clone_and_reduction_follow_the_selected_handler() {
 		);
 	}
 }
+
+#[test]
+fn file_byte_clone_returns_through_named_calls_only() {
+	let root = scratch("file-byte-clone");
+	let entry = root.join("main.rn");
+	fs::write(
+		&entry,
+		r#"fn leaf(){let x=b"\x00\xff\"\\";x.clone()}
+	fn relay(){leaf()} pub fn main(args){println!("once");relay()}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
+	assert_eq!(
+		fs::read(root.join("off-auto.stdout")).unwrap(),
+		b"once\nb\"\\x00\\xff\\\"\\\\\"\n"
+	);
+	fs::write(
+		&entry,
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}
+	pub fn main(args){println!("once");relay().len()}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	assert_eq!(
+		fs::read(root.join("off-auto.stdout")).unwrap(),
+		b"once\n2\n"
+	);
+}

@@ -18,6 +18,28 @@ pub(crate) fn document(
 	limits: &Limits,
 	styled: bool,
 ) -> Result<(String, Vec<presentation::Span>), String> {
+	document_with(fields, limits, styled, |r| r.node(Node::Execution(node), 1))
+}
+
+pub(crate) fn file_bytes(
+	bytes: &[u8],
+	len: usize,
+	limits: &Limits,
+	styled: bool,
+) -> Result<String, String> {
+	let (text, spans) = document_with(None, limits, styled, |r| {
+		r.marked(Style::Literal, |r| r.bytes(bytes, len));
+		Ok(())
+	})?;
+	Ok(presentation::paint(&text, &spans, styled).into_owned())
+}
+
+fn document_with(
+	fields: Option<&Fields>,
+	limits: &Limits,
+	styled: bool,
+	write: impl FnOnce(&mut Renderer<'_>) -> Result<(), String>,
+) -> Result<(String, Vec<presentation::Span>), String> {
 	let mut renderer = Renderer {
 		out: String::new(),
 		spans: Vec::new(),
@@ -29,7 +51,7 @@ pub(crate) fn document(
 		work: Work::default(),
 		failure: None,
 	};
-	renderer.node(Node::Execution(node), 1)?;
+	write(&mut renderer)?;
 	if let Some(reason) = renderer.failure {
 		return Err(reason);
 	}
@@ -114,6 +136,24 @@ mod tests {
 		value::Type,
 	};
 	use rune::{Context, Diagnostics, Hash, Source, Sources};
+	#[test]
+	fn file_byte_prefix_uses_stock_escaping_and_omitted_length() {
+		let bytes = [b'a', b'"', b'\\', 0, 255];
+		let limits = Limits::complete();
+		assert_eq!(
+			file_bytes(&bytes, bytes.len(), &limits, false).unwrap(),
+			r#"b"a\"\\\x00\xff""#
+		);
+		let short = Limits {
+			string_bytes: 1,
+			..limits
+		};
+		assert_eq!(
+			file_bytes(&bytes[..1], bytes.len(), &short, false).unwrap(),
+			"b\"a\"…(+4 bytes)"
+		);
+	}
+
 	fn sources(text: &str) -> Sources {
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(text).unwrap()).unwrap();

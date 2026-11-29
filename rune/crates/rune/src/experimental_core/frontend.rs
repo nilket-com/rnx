@@ -65,6 +65,7 @@ pub struct Program {
 	pub(crate) formatting: FormatAuthority,
 	pub(crate) code: Code,
 	functions: Vec<Hash>,
+	pub(super) byte_file_main: Option<u32>,
 	entry_ineligible: Vec<u32>,
 	pub(crate) sources: Vec<SourceRecord>,
 }
@@ -77,6 +78,7 @@ impl Program {
 			code,
 			formatting: FormatAuthority::new(None, false),
 			functions: Vec::new(),
+			byte_file_main: None,
 			entry_ineligible: Vec::new(),
 			sources: Vec::new(),
 		}
@@ -102,6 +104,11 @@ impl Program {
 	/// Source records for rendering error locations after frontend teardown.
 	pub fn sources(&self) -> &[SourceRecord] {
 		&self.sources
+	}
+
+	/// Whether this program has a certified synchronous byte-result file entry.
+	pub fn returns_file_bytes(&self) -> bool {
+		self.byte_file_main.is_some()
 	}
 
 	/// Whether a function id may be invoked directly by a host.
@@ -138,6 +145,7 @@ impl Program {
 	}
 }
 
+mod byte_returns;
 pub(crate) mod opaque;
 pub(crate) mod receiver_proofs;
 
@@ -179,6 +187,7 @@ pub(crate) struct Collector {
 	async_block_value: Option<(Location, bool)>,
 	retained_async_move: Option<(Location, crate::alloc::String)>,
 	async_block_control: Option<(Location, crate::compile::ErrorKind)>,
+	byte_returns: byte_returns::Returns,
 	source_uses: Vec<Hash>,
 	self_proofs: Vec<(u32, Hash, Hash, Location)>,
 	proofs: receiver_proofs::Proofs,
@@ -606,6 +615,16 @@ impl Collector {
 				return Err(error);
 			}
 		};
+		let tail = if matches!(self.file_entry, Some(FileEntry::Sync))
+			&& receiver.is_none()
+			&& method.is_none()
+			&& matches!(body_kind, BodyKind::PublicFileMain | BodyKind::Function)
+			&& !constants.async_functions.contains(&hash)
+		{
+			self.byte_returns.tail(hash, exprs, item)?
+		} else {
+			None
+		};
 		let revision = self.revision;
 		let entries = &mut self.entries;
 		let sort_helper = &mut self.sort_helper;
@@ -786,6 +805,7 @@ impl Collector {
 			hash,
 			opaque.as_ref(),
 			self.opaque_session.is_none(),
+			tail,
 			if matches!(body_kind, BodyKind::FileAsyncMain) {
 				super::lower::AwaitPolicy::FileHost
 			} else if self.opaque_session.is_some()
@@ -818,6 +838,9 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
+		if let Some(at) = self.transaction.byte_clone.take() {
+			self.byte_returns.producers.try_push((hash, at))?;
+		}
 		self.entries[id as usize].1 = Some(function);
 		if matches!(body_kind, BodyKind::FileAsyncMain) {
 			self.file_entry = Some(FileEntry::Async);
@@ -835,6 +858,12 @@ impl Collector {
 			"unresolved receiver site at sealing"
 		);
 		let mut entry_ineligible = self.proof_entries;
+		let byte_file_main = self.byte_returns.seal(
+			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
+			&self.source_uses,
+			&self.entries,
+			&mut entry_ineligible,
+		)?;
 		for &id in self.transaction.callable_ids.values() {
 			entry_ineligible.try_push(id)?;
 		}
@@ -880,6 +909,7 @@ impl Collector {
 			formatting,
 			code: self.transaction.finish()?,
 			functions,
+			byte_file_main,
 			entry_ineligible,
 			sources: Vec::new(),
 		})
@@ -1124,6 +1154,7 @@ pub(super) fn compile_with_entry(
 		async_block_value: None,
 		retained_async_move: None,
 		async_block_control: None,
+		byte_returns: Default::default(),
 		source_uses: Vec::new(),
 		self_proofs: Vec::new(),
 		proofs: receiver_proofs::Proofs::default(),

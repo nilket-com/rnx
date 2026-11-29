@@ -33,6 +33,7 @@ fn byte_match_arms(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>) -> bool {
 fn eligible_byte_bindings(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
+	clone_tail: Option<hir::ExprId>,
 ) -> Result<HashSet<hir::Variable>> {
 	let mut forbidden = HashSet::new();
 	let mut reads = HashSet::new();
@@ -55,7 +56,8 @@ fn eligible_byte_bindings(
 					} if hash == name_hash
 						&& ((c.args.is_empty()
 							&& (hash == Hash::ident("len")
-								|| hash == Hash::ident("capacity")))
+								|| hash == Hash::ident("capacity")
+								|| (Some(id) == clone_tail && hash == Hash::ident("clone"))))
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
 						if let Some(var) = receiver(exprs, target) {
@@ -156,7 +158,7 @@ impl Lower<'_, '_> {
 		}
 		let eligible = match eligible {
 			Some(set) => set,
-			None => eligible.insert(eligible_byte_bindings(self.exprs, block)?),
+			None => eligible.insert(eligible_byte_bindings(self.exprs, block, self.clone_tail)?),
 		};
 		if !eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
@@ -226,6 +228,26 @@ impl Lower<'_, '_> {
 		(matches!(self.exprs.get(*init).kind, E::Lit(hir::Lit::ByteStr(_)))
 			|| self.conversion_source(*init).is_some())
 		.then_some(var)
+	}
+
+	/// Retain the original initializer's diagnostic until all callers are sealed.
+	pub(super) fn byte_clone_refusal(&self, target: hir::ExprId) -> Result<Error> {
+		let var = self
+			.local_bytes_binding(target)
+			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "clone receiver"))?;
+		let (_, init) = self
+			.text_bindings
+			.iter()
+			.rev()
+			.find(|(v, _)| *v == var)
+			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "clone initializer"))?;
+		let expr = self.exprs.get(*init);
+		let class = if matches!(expr.kind, E::Lit(hir::Lit::ByteStr(_))) {
+			Refusal::ByteStr
+		} else {
+			Refusal::Method
+		};
+		Ok(self.refused(expr.span, class))
 	}
 
 	pub(super) fn local_bytes_slot(&self, target: hir::ExprId, span: Span) -> Result<Option<u32>> {

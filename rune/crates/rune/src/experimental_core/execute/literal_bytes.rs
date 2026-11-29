@@ -21,7 +21,8 @@ impl Executor {
 			.filter(|&n| n < self.slots.len())
 			.ok_or_else(invalid)?;
 		use super::super::code::{
-			LOCAL_BYTES_CAPACITY, LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES, STRING_INTO_LOCAL_BYTES,
+			CLONE_LOCAL_BYTES, LOCAL_BYTES_CAPACITY, LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES,
+			STRING_INTO_LOCAL_BYTES,
 		};
 		let result = if id == super::super::code::LOCAL_BYTES_PUSH {
 			if args_len != 2 {
@@ -43,7 +44,11 @@ impl Executor {
 			Value::Unit
 		} else if matches!(
 			id,
-			LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES | LOCAL_BYTES_CAPACITY | STRING_INTO_LOCAL_BYTES
+			CLONE_LOCAL_BYTES
+				| LOCAL_BYTES_LEN
+				| MATCH_LITERAL_BYTES
+				| LOCAL_BYTES_CAPACITY
+				| STRING_INTO_LOCAL_BYTES
 		) {
 			if args_len != 1 {
 				return Err(invalid());
@@ -65,6 +70,8 @@ impl Executor {
 							.copied()
 							.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
 				)
+			} else if id == CLONE_LOCAL_BYTES {
+				store.clone_local_bytes(value)?
 			} else if id == STRING_INTO_LOCAL_BYTES {
 				store.string_into_local_bytes(value)?
 			} else if id == LOCAL_BYTES_CAPACITY {
@@ -84,5 +91,90 @@ impl Executor {
 			}
 		};
 		self.put(store, dest, result)
+	}
+}
+
+/// Prepared synchronous file entry whose only result observer borrows bytes.
+pub struct PreparedByteFile<'a>(PreparedInvocation<'a>);
+
+impl Executor {
+	/// Only a file's certified outer main may bypass its generic-entry refusal.
+	pub fn prepare_byte_file<'a>(
+		&'a mut self,
+		program: &'a Program,
+		store: &'a mut Store,
+		function: u32,
+		args: &'a [&'a Root],
+	) -> core::result::Result<PreparedByteFile<'a>, PrepareError> {
+		if program.byte_file_main != Some(function) {
+			return Err(PrepareError::Refused(super::super::error::Refusal::Entry));
+		}
+		self.prepare_entry(program, store, function, args, None)
+			.map(PreparedByteFile)
+	}
+}
+
+/// Keeps the file result rooted for the observation, including unwinding.
+struct ByteRoot<'a> {
+	store: &'a mut Store,
+	root: Option<Root>,
+}
+
+impl Drop for ByteRoot<'_> {
+	fn drop(&mut self) {
+		if let Some(root) = self.root.take() {
+			let _ = self.store.root_release(root);
+		}
+	}
+}
+
+impl<'a> PreparedByteFile<'a> {
+	/// Enter through the same non-generic dispatcher as every other prepared
+	/// call. Keep the store borrow after the invocation to release its root.
+	#[allow(clippy::result_large_err)]
+	fn run(self, work: usize) -> core::result::Result<ByteRoot<'a>, Failure> {
+		let entry = self.0;
+		let root = PreparedInvocation {
+			store: &mut *entry.store,
+			..entry
+		}
+		.invoke(work)?;
+		Ok(ByteRoot {
+			store: entry.store,
+			root: Some(root),
+		})
+	}
+
+	/// Observe at most `limit` bytes together with the full length. Neither
+	/// the root nor the store leaves the invocation.
+	#[allow(clippy::result_large_err)]
+	pub fn invoke<T>(
+		self,
+		work: usize,
+		limit: usize,
+		observe: impl FnOnce(&[u8], usize) -> T,
+	) -> core::result::Result<Result<T>, Failure> {
+		let mut guard = self.run(work)?;
+		let result = guard
+			.store
+			.import(guard.root.as_ref().unwrap())
+			.and_then(|value| guard.store.local_bytes(value))
+			.map(|bytes| observe(&bytes[..limit.min(bytes.len())], bytes.len()));
+		let released = guard.store.root_release(guard.root.take().unwrap());
+		if let Err(
+			super::super::value::ReleaseError::Refused { error, .. }
+			| super::super::value::ReleaseError::Failed(error),
+		) = released
+		{
+			return Ok(Err(error));
+		}
+		Ok(result)
+	}
+}
+
+#[cfg(test)]
+impl<'a> PreparedByteFile<'a> {
+	pub(crate) fn for_slicing_test(self) -> PreparedInvocation<'a> {
+		self.0
 	}
 }

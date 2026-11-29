@@ -27,6 +27,7 @@ mod cross;
 mod literal_bytes;
 #[cfg(test)]
 pub(crate) use cross::inject_stage as inject_cross_stage;
+pub use literal_bytes::PreparedByteFile;
 pub use sliced::{SliceOutcome, SlicedInvocation};
 
 const MAX_FRAMES: usize = {
@@ -610,6 +611,17 @@ impl Executor {
 		function: u32,
 		args: &'a [&'a Root],
 	) -> core::result::Result<PreparedInvocation<'a>, PrepareError> {
+		self.prepare_entry(program, store, function, args, Some(program))
+	}
+
+	fn prepare_entry<'a>(
+		&'a mut self,
+		program: &'a Program,
+		store: &'a mut Store,
+		function: u32,
+		args: &'a [&'a Root],
+		entry_policy: Option<&Program>,
+	) -> core::result::Result<PreparedInvocation<'a>, PrepareError> {
 		if store.is_closed() {
 			return Err(error(ErrorKind::ClosedStore).into());
 		}
@@ -635,7 +647,7 @@ impl Executor {
 		// This is a read-only admission operation. Classify its explicit refusal,
 		// not a runtime ErrorKind, and never run this mapping after execution.
 		self.validate_format_entry(
-			Some(program),
+			entry_policy,
 			(&program.code, function),
 			program.formatting.as_ref(),
 			store,
@@ -1262,8 +1274,7 @@ impl Executor {
 		if let Some(intrinsic) = crate::function::iter_terminal::Intrinsic::from_id(id) {
 			return self.terminal_call(store, function, base, out, intrinsic, args_start, args_len);
 		}
-		if (super::code::STRING_INTO_LOCAL_BYTES..=super::code::DISCARD_LITERAL_BYTES).contains(&id)
-		{
+		if (super::code::CLONE_LOCAL_BYTES..=super::code::DISCARD_LITERAL_BYTES).contains(&id) {
 			return self.literal_bytes_call(store, function, base, out, id, args_start, args_len);
 		}
 		if args_len != certificate.arity
