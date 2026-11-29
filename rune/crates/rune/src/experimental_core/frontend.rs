@@ -646,7 +646,13 @@ impl Collector {
 			revision,
 			&mut |request, at| {
 				let hash = match request {
-					super::lower::Resolve::Script(hash) => hash,
+					super::lower::Resolve::Script(hash) => {
+						if constants.generators.contains_key(&hash) {
+							return Err(Error::refused(Refusal::Yield).at(at));
+						}
+						hash
+					}
+					super::lower::Resolve::GeneratorStep(hash) => hash,
 					super::lower::Resolve::ScriptAwait {
 						hash: target,
 						refusal,
@@ -742,6 +748,7 @@ impl Collector {
 							super::lower::Resolve::Sort => &mut *sort_helper,
 							super::lower::Resolve::Any => &mut *any_helper,
 							super::lower::Resolve::Script(_)
+							| super::lower::Resolve::GeneratorStep(_)
 							| super::lower::Resolve::AsyncHost { .. }
 							| super::lower::Resolve::ScriptAwait { .. }
 							| super::lower::Resolve::AsyncBlockValue { .. }
@@ -761,6 +768,7 @@ impl Collector {
 								super::lower::small_forms::any_function()?
 							}
 							super::lower::Resolve::Script(_)
+							| super::lower::Resolve::GeneratorStep(_)
 							| super::lower::Resolve::AsyncHost { .. }
 							| super::lower::Resolve::ScriptAwait { .. }
 							| super::lower::Resolve::AsyncBlockValue { .. }
@@ -841,6 +849,11 @@ impl Collector {
 		if let Some(at) = self.transaction.byte_clone.take() {
 			self.byte_returns.producers.try_push((hash, at))?;
 		}
+		if constants.generators.contains_key(&hash) {
+			self.transaction
+				.generators
+				.try_push((id, hash, function_at))?;
+		}
 		self.entries[id as usize].1 = Some(function);
 		if matches!(body_kind, BodyKind::FileAsyncMain) {
 			self.file_entry = Some(FileEntry::Async);
@@ -858,6 +871,11 @@ impl Collector {
 			"unresolved receiver site at sealing"
 		);
 		let mut entry_ineligible = self.proof_entries;
+		self.transaction.seal_generators(
+			&self.entries,
+			&self.source_uses,
+			&mut entry_ineligible,
+		)?;
 		let byte_file_main = self.byte_returns.seal(
 			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
 			&self.source_uses,

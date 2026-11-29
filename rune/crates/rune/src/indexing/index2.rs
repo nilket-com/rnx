@@ -652,6 +652,17 @@ impl<'a> Processor<'a> {
 				.try_insert(idx.q.pool.item_type_hash(item_meta.item))?;
 		}
 
+		#[cfg(feature = "execution")]
+		if idx.q.inner.collecting
+			&& matches!(call, crate::runtime::Call::Generator)
+			&& idx.item.impl_item.is_none()
+		{
+			idx.q
+				.inner
+				.generators
+				.try_insert(idx.q.pool.item_type_hash(item_meta.item), args.len())?;
+		}
+
 		if let (Some(span), Some(_nested_span)) = (attrs.test, nested_item) {
 			idx.error(Error::new(
 				span,

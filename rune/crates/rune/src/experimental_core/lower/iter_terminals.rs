@@ -840,7 +840,7 @@ impl<'hir> Lower<'_, 'hir> {
 		Ok(())
 	}
 
-	fn literal(&mut self, value: Value, span: Span) -> Result<u32> {
+	pub(super) fn literal(&mut self, value: Value, span: Span) -> Result<u32> {
 		let out = self.slot()?;
 		self.emit(Op::Literal { out, value }, span)?;
 		Ok(out)

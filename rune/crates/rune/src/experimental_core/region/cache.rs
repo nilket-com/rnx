@@ -1604,6 +1604,11 @@ fn unreserve(id: u32, mapped: usize, metadata: usize) {
 /// regions already loaded from it (the batch build dropped the whole function's regions; both are
 /// fallbacks, and such errors are allocation failures or invalid code).
 fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> Checkout {
+	// The continuation lives in interpreted script slots. Until native code has
+	// a suspension contract, a program with these private steps is interpreted.
+	if code.interpreted_generators {
+		return Checkout::Interpret { no_regions: true };
+	}
 	let functions = code.functions();
 	let mut b = Build {
 		id: code.id(),

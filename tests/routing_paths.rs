@@ -1138,3 +1138,65 @@ fn file_byte_clone_returns_through_named_calls_only() {
 		b"once\n2\n"
 	);
 }
+
+#[test]
+fn file_generator_drives_only_a_direct_for_consumer() {
+	let root = scratch("direct-generator");
+	let entry = root.join("main.rn");
+	for (body, route, expected) in [
+		(
+			"let sum=0; for x in g() {sum+=x;} sum",
+			"rnx: engine=execution ",
+			"once\n3\n",
+		),
+		(
+			"let gen=g(); gen.next().unwrap()",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
+		(
+			"let gen=g(); for x in gen { return x; } 0",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
+		("take(g())", "rnx: engine=legacy refusal=", "once\n1\n"),
+		(
+			"g().iter().collect::<Vec>().len()",
+			"rnx: engine=legacy refusal=",
+			"once\n2\n",
+		),
+		(
+			"if let std::ops::generator::GeneratorState::Yielded(x)=g().resume(()) {x} else {0}",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
+		(
+			"let c=|| {yield 4;}; for x in c(){return x;} 0",
+			"rnx: engine=legacy refusal=",
+			"once\n4\n",
+		),
+		(
+			"for x in g(){for y in g(){return x+y;}} 0",
+			"rnx: engine=legacy refusal=",
+			"once\n2\n",
+		),
+	] {
+		let helper = if body == "take(g())" {
+			"fn take(gen) { gen.next().unwrap() }"
+		} else {
+			""
+		};
+		fs::write(
+			&entry,
+			format!(
+				"fn g(){{yield 1;yield 2;}} {helper} pub fn main(args){{println!(\"once\"); {body} }}"
+			),
+		)
+		.unwrap();
+		verify(&root, &[], route);
+		assert_eq!(
+			fs::read(root.join("off-auto.stdout")).unwrap(),
+			expected.as_bytes()
+		);
+	}
+}

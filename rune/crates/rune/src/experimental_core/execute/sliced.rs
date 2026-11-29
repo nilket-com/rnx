@@ -83,6 +83,14 @@ impl<'a> PreparedInvocation<'a> {
 }
 
 impl SlicedInvocation<'_> {
+	#[cfg(test)]
+	pub(crate) fn before_call(&self, target: u32) -> bool {
+		let Some(frame) = self.executor.frames.last() else { return false };
+		self.program.code.function(frame.function)
+			.and_then(|f| f.cached_ref(frame.pc))
+			.is_some_and(|ins| matches!(ins.op, Op::Call { function, .. } if function == target))
+	}
+
 	/// Hard work remaining. Resuming never replenishes it.
 	pub fn remaining_work(&self) -> usize {
 		self.remaining

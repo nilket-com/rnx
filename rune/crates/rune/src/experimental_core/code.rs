@@ -9,6 +9,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 mod call_arity;
 mod escape;
+mod generators;
 mod literal_bytes;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
@@ -1325,6 +1326,7 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 
 /// Sealed host descriptors and absence proofs are immutable in length.
 pub struct Code {
+	pub(super) interpreted_generators: bool,
 	callables: crate::alloc::Box<[(u32, HostCallable)]>,
 	/// Process-unique, never 0 (the lowerer's "unstamped" marker), never
 	/// reused: a function token names the program it indexes by this.
@@ -1551,6 +1553,7 @@ impl Builder {
 		}
 
 		Ok(Code {
+			interpreted_generators: false,
 			callables: self.callables.try_into_boxed_slice()?,
 			id,
 			functions: self.functions,
@@ -1566,6 +1569,8 @@ impl Builder {
 /// separately supplied Staging. The public Builder seal remains strict.
 #[derive(Default)]
 pub(crate) struct CompileTransaction {
+	pub(super) generators: Vec<(u32, crate::Hash, Location)>,
+	generator_drives: Vec<generators::Drive>,
 	pub(super) byte_clone: Option<Error>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
@@ -1638,6 +1643,7 @@ impl CompileTransaction {
 		let mut code = self
 			.builder
 			.finish_validated(&|tag| tag.nominal().is_none_or(|n| self.staging.valid(n)))?;
+		code.interpreted_generators = !self.generators.is_empty();
 		// All validation, decoded allocation, audit and remap allocation precede
 		// global publication. No Result-returning operation follows publication.
 		for f in &code.functions {

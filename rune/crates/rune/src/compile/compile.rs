@@ -527,6 +527,8 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 					}
 					if !matches!(f.call, crate::runtime::Call::Immediate)
 						&& !(async_function && admits_async)
+						&& !(matches!(f.call, crate::runtime::Call::Generator)
+							&& self.q.inner.generators.contains_key(&hash))
 					{
 						let operation = if async_function {
 							crate::experimental_core::error::Refusal::AsyncFunction

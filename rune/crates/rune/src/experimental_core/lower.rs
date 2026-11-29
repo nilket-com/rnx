@@ -13,6 +13,7 @@ mod async_blocks;
 mod dynamic_methods;
 mod literal_bytes;
 pub(super) use dynamic_methods::native_function as native_method_function;
+mod generators;
 pub(super) mod host_callables;
 mod iter_terminals;
 mod missing_methods;
@@ -30,6 +31,7 @@ mod vec_constructors;
 mod vec_resize;
 pub(crate) enum Resolve {
 	Script(Hash),
+	GeneratorStep(Hash),
 	AsyncHost {
 		hash: Hash,
 		refusal: Refusal,
@@ -124,7 +126,9 @@ pub(crate) fn function(
 	clone_tail: Option<hir::ExprId>,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
+	let producer = constants.generators.contains_key(&body_hash);
 	let mut cx = Lower {
+		resume_points: Vec::new(),
 		file_locals,
 		clone_tail,
 		await_policy,
@@ -157,6 +161,11 @@ pub(crate) fn function(
 		pool,
 		transaction,
 	};
+	// A step takes a private (resume point, saved slots) tuple in slot zero.
+	if producer {
+		cx.slot()?;
+		cx.emit(Op::Jump { target: 0 }, item.span)?;
+	}
 	for &variable in captures {
 		let slot = cx.slot()?;
 		cx.raise(slot);
@@ -177,7 +186,10 @@ pub(crate) fn function(
 		}
 	}
 
-	cx.function.parameters = cx.next;
+	cx.function.parameters = if producer { 1 } else { cx.next };
+	if producer {
+		cx.restore_generator_slots(cx.next, item.span)?;
+	}
 	// Reserve every incoming argument before allocating extraction slots.
 	// Destructuring consumes only its retained argument root.
 	for (index, arg) in item.args.iter().enumerate() {
@@ -186,12 +198,15 @@ pub(crate) fn function(
 			pat.pat.kind,
 			hir::PatKind::Ignore | hir::PatKind::Path(hir::PatPathKind::Ident { .. })
 		) {
-			cx.pattern_local(pat, (captures.len() + index) as u32)?;
+			cx.pattern_local(pat, (captures.len() + index + usize::from(producer)) as u32)?;
 		}
 	}
 	cx.block(&item.body, Mode::Return)?;
 	if !cx.adapter_sites.is_empty() {
 		cx.check_adapter_uses(item)?;
+	}
+	if producer {
+		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
 	for (descriptor, words) in core::mem::take(&mut cx.format_specs) {
@@ -232,6 +247,7 @@ struct Loop {
 }
 
 struct Lower<'a, 'hir> {
+	resume_points: Vec<u32>,
 	clone_tail: Option<hir::ExprId>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
@@ -1266,6 +1282,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	}
 
 	fn for_(&mut self, for_: &hir::ExprFor<'hir>, out: Option<u32>, span: Span) -> Result<()> {
+		if !self.constants.generators.is_empty() {
+			if let Some((hash, call)) = self.generator_call(for_.iter) {
+				return self.generator_for(for_, out, hash, call, span);
+			}
+		}
 		if self.pipeline_is_origin(for_.iter) {
 			return self.pipeline_for(for_, out, span);
 		}
@@ -1394,6 +1415,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			E::If(conditional) => self.conditional(conditional, Some(out), span),
 			E::Match(hir) => self.pattern_match(hir, Some(out), span),
 			E::AsyncBlock(block) => self.refuse_async_block(block.do_move, span),
+			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
+				self.generator_yield(value, out, span)
+			}
 			E::Yield(_) => Err(self.refused(span, Refusal::Yield)),
 			E::Await(value) => self.await_host(value, out, span),
 			E::Select(_) => Err(self.refused(span, Refusal::Select)),
