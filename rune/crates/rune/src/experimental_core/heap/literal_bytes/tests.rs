@@ -342,6 +342,10 @@ fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
 		r#"match x { b"never" if foo(x)=>1, _=>2 }"#,
 		r#"match x { _=>0, b"xy"=>|| x }"#,
 		r#"match x { b"xy"=>0, 1=>0 }"#,
+		"x.push(x)",
+		"x.push({foo(x);1})",
+		"x.push()",
+		"x.push(1,2)",
 		"x.clone()",
 		"x.len(1)",
 		"x[0]",
@@ -369,6 +373,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
 		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"fn f(){match b"x" { b"x"=>1,_=>0 }} pub fn main(s){let n=f();(#{},n)}"#,
+		r#"pub fn main(s){let x=b"";let n=x.push(1);(#{},n)}"#,
 		r#"pub fn main(s){let x=b"";let n=match x { b""=>1,_=>0 };(#{},n)}"#,
 	] {
 		let mut domain = ProgramDomain::new(
@@ -386,4 +391,85 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 		assert_eq!(err.refusal, Some(Refusal::ByteStr));
 		assert!(err.location.is_some());
 	}
+}
+
+#[test]
+fn push_converts_the_argument_once_and_releases_on_every_exit() {
+	let cases = [
+		(
+			r#"pub fn main(){let x=b"";x.push(255u64)}"#,
+			Ok(Value::Unit),
+		),
+		(
+			r#"pub fn main(){let x=b"\xff";let n=0;x.push({n+=1;0});x.push(x.len());match x {b"\xff\0\x02"=>n,_=>0}}"#,
+			Ok(Value::I64(1)),
+		),
+		(
+			r#"pub fn main(){let x=b"a";x.push(b'b');return x.len()}"#,
+			Ok(Value::U64(2)),
+		),
+		(
+			r#"fn f(){let x=b"";x.push(1u8);Err(4)?;Ok(0)} pub fn main(){match f(){Err(n)=>n,_=>0}}"#,
+			Ok(Value::I64(4)),
+		),
+		(
+			r#"pub fn main(){let x=b"a";x.push(0);panic!("stop")}"#,
+			Err(ErrorKind::Panic),
+		),
+		(
+			r#"pub fn main(){let x=b"";x.push(1);loop{}}"#,
+			Err(ErrorKind::FuelExhausted),
+		),
+		(
+			r#"pub fn main(){let x=b"";x.push(1);loop{}}"#,
+			Err(ErrorKind::Cancelled),
+		),
+	];
+	for (source, expected) in cases {
+		assert_leaf_case(source, expected, 1, Limits::default());
+	}
+	for (args, expected) in [
+		(
+			&[
+				"-1",
+				"256",
+				"256u64",
+				"9223372036854775807",
+				"18446744073709551615u64",
+			][..],
+			ErrorKind::IntegerCoercion,
+		),
+		(
+			&["'A'", "1.0", "true", r#""s""#, "()", "[1]", "None"][..],
+			ErrorKind::Type,
+		),
+	] {
+		for arg in args {
+			let source = std::format!(r#"pub fn main(){{let x=b"";x.push({arg})}}"#);
+
+			assert_leaf_case(&source, Err(expected), 1, Limits::default());
+		}
+	}
+	assert_leaf_case(
+		r#"pub fn main(){let x=b"a";x.push(0)}"#,
+		Err(ErrorKind::StoreCapacity),
+		1,
+		one_slot(1),
+	);
+}
+
+#[test]
+fn failed_byte_growth_keeps_contents_and_accounting() {
+	let mut store = Store::new(one_slot(2)).unwrap();
+	let x = store.materialize_literal_bytes(&[97], 1).unwrap();
+	store.push_local_byte(x, Value::U64(255)).unwrap();
+	assert_eq!(store.payload_bytes(), 2);
+	assert_eq!(
+		store.push_local_byte(x, Value::I64(0)).unwrap_err().kind,
+		ErrorKind::StoreCapacity
+	);
+	assert_eq!(store.local_bytes(x).unwrap(), b"a\xff");
+	assert_eq!(store.payload_bytes(), 2);
+	store.release(x).unwrap();
+	assert_eq!((store.payload_bytes(), store.live_entries()), (0, 0));
 }

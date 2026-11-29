@@ -21,7 +21,25 @@ impl Executor {
 			.filter(|&n| n < self.slots.len())
 			.ok_or_else(invalid)?;
 		use super::super::code::{LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES};
-		let result = if matches!(id, LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES) {
+		let result = if id == super::super::code::LOCAL_BYTES_PUSH {
+			if args_len != 2 {
+				return Err(invalid());
+			}
+			let start = args_start as usize;
+			let pair = function
+				.args
+				.get(start..)
+				.and_then(|args| args.first_chunk::<2>())
+				.ok_or_else(invalid)?;
+			let read = |slot: u32| {
+				base.checked_add(slot as usize)
+					.and_then(|index| self.slots.get(index))
+					.copied()
+					.ok_or_else(invalid)
+			};
+			store.push_local_byte(read(pair[0])?, read(pair[1])?)?;
+			Value::Unit
+		} else if matches!(id, LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES) {
 			if args_len != 1 {
 				return Err(invalid());
 			}

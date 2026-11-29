@@ -50,9 +50,15 @@ fn eligible_byte_bindings(
 						target,
 						hash,
 						name_hash,
-					} if c.args.is_empty() && hash == Hash::ident("len") && hash == name_hash => {
+					} if hash == name_hash
+						&& ((c.args.is_empty() && hash == Hash::ident("len"))
+							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
+					{
 						if let Some(var) = receiver(exprs, target) {
 							reads.try_insert(var)?;
+							for &argument in c.args {
+								pending.try_push(argument)?;
+							}
 							continue;
 						}
 					}

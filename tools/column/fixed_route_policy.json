@@ -8,6 +8,18 @@
         "receiver": "Executor",
         "name": "fixed_intrinsic"
       },
+      "baseline": "e2bf78bca492b088a3f9b4b0ee6519cd812077b4",
+      "old_sha256": "463a507f51f0df2cf3f0c67af65ab025d33ff4c566f398d35db95e4841c2d152",
+      "new_sha256": "9f782780065414d27d82bf2daecfe7c16ad819cdfc203834dec66fbe06ee3153",
+      "adr": "plans/adr/0364_a_local_byte_string_accepts_push.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
       "baseline": "aed4a26ff680362909b15378426291b775bdfe32",
       "old_sha256": "7286762c078b65e81a6d9035c91b0b1bd2abfb9a84939006496ac17662a8f9e9",
       "new_sha256": "463a507f51f0df2cf3f0c67af65ab025d33ff4c566f398d35db95e4841c2d152",

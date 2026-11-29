@@ -93,6 +93,7 @@ pub enum IntTarget {
 	U32,
 	I32,
 	Usize,
+	U8,
 }
 
 /// An integer operand exactly as the script supplied it.
@@ -704,6 +705,7 @@ impl fmt::Display for IntTarget {
 			Self::U32 => "u32",
 			Self::I32 => "i32",
 			Self::Usize => "usize",
+			Self::U8 => "u8",
 		})
 	}
 }

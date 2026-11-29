@@ -152,6 +152,7 @@ pub(super) fn primary_kind(
 				IntTarget::U32 => (u32::try_from(wide).is_ok(), "u32"),
 				IntTarget::I32 => (i32::try_from(wide).is_ok(), "i32"),
 				IntTarget::Usize => (usize::try_from(wide).is_ok(), "usize"),
+				IntTarget::U8 => (u8::try_from(wide).is_ok(), "u8"),
 			};
 			if fits {
 				return None;

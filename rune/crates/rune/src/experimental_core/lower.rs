@@ -890,6 +890,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					&& call.args.len() == 1
 					&& !self.constants.method_script.closed(hash) =>
 			{
+				// A proven Bytes receiver uses the same private call in value and statement positions.
+				if self.local_bytes_slot(target, span)?.is_some() {
+					return Ok(false);
+				}
 				let slots = self.operands(&[target, call.args[0]])?;
 				self.emit(
 					Op::Push {
@@ -2824,13 +2828,28 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		if hash == Hash::ident("len") && hash == name_hash && call.args.is_empty() {
+		if hash == name_hash
+			&& ((call.args.is_empty() && hash == Hash::ident("len"))
+				|| (call.args.len() == 1 && hash == Hash::ident("push")))
+		{
 			if let Some(slot) = self.local_bytes_slot(target, span)? {
-				let (args_start, args_len) = self.function.arguments(&[slot])?;
+				let (function, (args_start, args_len)) = if let &[argument] = call.args {
+					// The proof excludes rebinding or moving the receiver in the argument.
+					let rhs = self.operand(argument)?;
+					(
+						super::code::LOCAL_BYTES_PUSH,
+						self.function.arguments(&[slot, rhs])?,
+					)
+				} else {
+					(
+						super::code::LOCAL_BYTES_LEN,
+						self.function.arguments(&[slot])?,
+					)
+				};
 				self.emit(
 					Op::Call {
 						out,
-						function: super::code::LOCAL_BYTES_LEN,
+						function,
 						args_start,
 						args_len,
 					},
