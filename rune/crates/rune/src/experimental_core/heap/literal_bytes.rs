@@ -22,6 +22,28 @@ impl Store {
 		Ok(value)
 	}
 
+	/// Transfer ownership to a fresh handle so every alias of the source sees
+	/// the same moved String. The backing allocation and its charge stay paired.
+	pub(crate) fn string_into_local_bytes(&mut self, source: Value) -> Result<Value> {
+		use super::super::error::MovedAccess;
+		self.argument(source, 0, MovedAccess::Take)?;
+		if self.tag(source)? != Type::String {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		let dest = self.take_capture(source)?;
+		let Value::Heap(handle) = dest else {
+			unreachable!()
+		};
+		let payload = self.mutable(handle)?;
+		let Payload::String(text) = payload else {
+			unreachable!()
+		};
+		*payload = Payload::Bytes(core::mem::take(text).into_bytes());
+		#[cfg(test)]
+		tests::observe(self, dest);
+		Ok(dest)
+	}
+
 	pub(crate) fn push_local_byte(&mut self, receiver: Value, argument: Value) -> Result<()> {
 		use super::super::error::{Detail, HostCause, IntTarget, IntValue};
 		let Some(integer) = IntValue::of(argument) else {
@@ -59,7 +81,7 @@ impl Store {
 			.len()
 			.checked_mul(2)
 			.ok_or_else(|| err(ErrorKind::Overflow))?
-			.max(1);
+			.max(8); // Rune Vec<u8> minimum nonzero capacity.
 		let total = self.replacement_bytes(handle, capacity)?;
 		let Payload::Bytes(bytes) = self.mutable(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
@@ -71,7 +93,7 @@ impl Store {
 		Ok(())
 	}
 
-	pub(crate) fn local_bytes(&self, value: Value) -> Result<&[u8]> {
+	pub(crate) fn local_bytes(&self, value: Value) -> Result<&Vec<u8>> {
 		let Value::Heap(handle) = value else {
 			return Err(err(ErrorKind::InvalidCode));
 		};

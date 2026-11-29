@@ -132,6 +132,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		// Literal operations cannot produce a function token.
 		DISCARD_LITERAL_BYTES
 		| BIND_LITERAL_BYTES
+		| LOCAL_BYTES_CAPACITY
+		| STRING_INTO_LOCAL_BYTES
 		| LOCAL_BYTES_LEN
 		| MATCH_LITERAL_BYTES
 		| LOCAL_BYTES_PUSH => Some(false),

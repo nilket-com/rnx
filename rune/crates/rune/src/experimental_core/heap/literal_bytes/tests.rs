@@ -370,6 +370,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	use crate::experimental_core::domain::ProgramDomain;
 	let c = Context::with_default_modules().unwrap();
 	for text in [
+		r#"pub fn main(s){let t="abc";let b=t.into_bytes();let n=b.len();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
 		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"fn f(){match b"x" { b"x"=>1,_=>0 }} pub fn main(s){let n=f();(#{},n)}"#,
@@ -388,7 +389,14 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 			.compile_session(&c, &mut sources, &mut Diagnostics::new(), 0, &[], &[])
 			.err()
 			.unwrap();
-		assert_eq!(err.refusal, Some(Refusal::ByteStr));
+		assert_eq!(
+			err.refusal,
+			Some(if text.contains("into_bytes") {
+				Refusal::Method
+			} else {
+				Refusal::ByteStr
+			})
+		);
 		assert!(err.location.is_some());
 	}
 }
@@ -460,16 +468,151 @@ fn push_converts_the_argument_once_and_releases_on_every_exit() {
 
 #[test]
 fn failed_byte_growth_keeps_contents_and_accounting() {
-	let mut store = Store::new(one_slot(2)).unwrap();
+	let mut store = Store::new(one_slot(8)).unwrap();
 	let x = store.materialize_literal_bytes(&[97], 1).unwrap();
 	store.push_local_byte(x, Value::U64(255)).unwrap();
-	assert_eq!(store.payload_bytes(), 2);
+	assert_eq!(store.payload_bytes(), 8);
+	for _ in 2..8 {
+		store.push_local_byte(x, Value::I64(0)).unwrap();
+	}
 	assert_eq!(
 		store.push_local_byte(x, Value::I64(0)).unwrap_err().kind,
 		ErrorKind::StoreCapacity
 	);
-	assert_eq!(store.local_bytes(x).unwrap(), b"a\xff");
-	assert_eq!(store.payload_bytes(), 2);
+	assert_eq!(
+		store.local_bytes(x).unwrap().as_slice(),
+		b"a\xff\0\0\0\0\0\0"
+	);
+	assert_eq!(store.payload_bytes(), 8);
 	store.release(x).unwrap();
 	assert_eq!((store.payload_bytes(), store.live_entries()), (0, 0));
+}
+
+#[test]
+fn conversion_moves_the_allocation_and_charge_and_invalidates_string_aliases() {
+	let mut store = Store::new(Limits {
+		entries: 2,
+		bytes: 42,
+	})
+	.unwrap();
+	let mut text = String::try_with_capacity(42).unwrap();
+	text.try_push_str("é").unwrap();
+	let address = text.as_ptr();
+	let source = store.string_owned(text).unwrap();
+	store.retain(source).unwrap();
+	assert_eq!(store.payload_bytes(), 42);
+	let dest = store.string_into_local_bytes(source).unwrap();
+	let bytes = store.local_bytes(dest).unwrap();
+	assert_eq!(
+		(bytes.as_slice(), bytes.capacity(), bytes.as_ptr()),
+		("é".as_bytes(), 42, address)
+	);
+	assert_eq!(store.payload_bytes(), 42);
+	assert_eq!(
+		store.text(source).unwrap_err().kind,
+		ErrorKind::AccessConflict
+	);
+	store.push_local_byte(dest, Value::U64(0)).unwrap();
+	assert_eq!(store.payload_bytes(), 42);
+	for v in [source, source, dest] {
+		store.release(v).unwrap();
+	}
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn converted_locals_release_on_return_failure_exhaustion_and_cancellation() {
+	for (body, result) in [
+		("return b.len()", Ok(Value::U64(2))),
+		("let n=b.len(); Err(n)?; Ok(0)", Ok(Value::U64(2))),
+		("b.len();panic!(\"stop\")", Err(ErrorKind::Panic)),
+		("b.len();loop{}", Err(ErrorKind::FuelExhausted)),
+		("b.len();loop{}", Err(ErrorKind::Cancelled)),
+	] {
+		let source=std::format!("fn f(){{let s=\"ab\";let b=s.into_bytes();{body}}} pub fn main(){{match f(){{Err(n)=>n, other=>other}}}}");
+		assert_leaf_case(&source, result, 1, Limits::default());
+	}
+}
+
+#[test]
+fn only_a_proven_local_string_and_its_checked_uses_admit_conversion() {
+	for source in [
+		r#"pub fn main(s){let b=s.into_bytes();b.len()}"#,
+		r#"pub fn main(){let b="abc".into_bytes();b.len()}"#,
+		r#"pub fn main(){let s="abc";s.into_bytes()}"#,
+		r#"pub fn main(){let s="abc";s=7;let b=s.into_bytes();b.len()}"#,
+		r#"pub fn main(){let s="abc";let b=s.into_bytes();b}"#,
+		r#"pub fn main(){let s="abc";let b=s.into_bytes();dbg!([b]);b.len()}"#,
+		r#"pub fn main(){let s="abc";let b=s.into_bytes();let f=::std::io::dbg;f(b)}"#,
+		r#"pub fn main(){let s="abc";let b=s.into_bytes();|| b.len()}"#,
+		r#"pub fn main(){let s="abc";let b=s.into_bytes();b.clone()}"#,
+	] {
+		let err = compile(source).err().expect(source);
+		assert_eq!(err.kind, ErrorKind::Unsupported, "{source}");
+		assert!(err.location.is_some(), "{source}");
+	}
+}
+
+#[test]
+fn converted_and_literal_debug_bytes_obey_output_limits_in_both_drivers() {
+	let cases = [
+		(
+			r#"let s=String::new();let b=s.into_bytes();dbg!(b,b.len(),b.capacity());match b{b""=>1,_=>0}"#,
+			"[]\n0\n0\n",
+		),
+		(
+			r#"let s="é";let b=s.into_bytes();dbg!(b,b.len(),b.capacity());match b{b"\xc3\xa9"=>1,_=>0}"#,
+			"[195, 169]\n2\n2\n",
+		),
+		(
+			r#"let s=String::with_capacity(42);s.push('a');let alias=s;let b=s.into_bytes();b.push(98);dbg!(b,b.len(),b.capacity(),is_readable(alias));match b{b"ab"=>1,_=>0}"#,
+			"[97, 98]\n2\n42\nfalse\n",
+		),
+		(
+			r#"let s=String::with_capacity(42);s.push('a');s.shrink_to_fit();let b=s.into_bytes();dbg!(b,b.len(),b.capacity());b.push(98);dbg!(b.capacity());match b{b"ab"=>1,_=>0}"#,
+			"[97]\n1\n1\n8\n",
+		),
+		(r#"let b=b"\xff";dbg!(b,b.capacity());1"#, "[255]\n1\n"),
+	];
+	for (body, output) in cases {
+		let source = std::format!("pub fn main(){{{body}}}");
+		let program = compile(&source).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [false, true] {
+			for limited in [false, true] {
+				let mut executor = Executor::new().unwrap();
+				executor.test_output = Some(std::vec::Vec::new());
+				if limited {
+					executor.set_format_limits(FormatLimits {
+						bytes: 1,
+						..Default::default()
+					});
+				}
+				let mut store = Store::new(Limits::default()).unwrap();
+				let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+				let result = if sliced {
+					let mut run = entry.start_sliced(200).unwrap();
+					loop {
+						match run.resume(NonZeroUsize::MIN) {
+							SliceOutcome::Limited => continue,
+							SliceOutcome::Complete(root) => break Ok(root),
+							SliceOutcome::Failed(err) => break Err(err),
+						}
+					}
+				} else {
+					entry.invoke(200)
+				};
+				if limited {
+					assert_eq!(result.unwrap_err().error.kind, ErrorKind::FormatLimit);
+					assert_eq!(executor.test_output.as_deref(), Some(b"".as_slice()));
+				} else {
+					let root = result.unwrap();
+					assert_eq!(store.import(&root).unwrap(), Value::I64(1));
+					store.root_release(root).unwrap();
+					assert_eq!(executor.test_output.as_deref(), Some(output.as_bytes()));
+				}
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			}
+		}
+	}
 }

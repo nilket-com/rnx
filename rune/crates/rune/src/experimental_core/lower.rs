@@ -503,20 +503,18 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					// The local owns its slot until the block ends; nothing can read
 					// the slot before the initializer has written it.
 					let slot = self.slot()?;
-					if let (
-						hir::ExprKind::Lit(hir::Lit::ByteStr(bytes)),
-						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }),
-					) = (self.exprs.get(local.expr).kind, local.pat.pat.kind)
-					{
-						self.bind_literal_bytes(
-							block,
-							&mut byte_locals,
-							local.expr,
-							*variable,
-							bytes,
-							slot,
-						)?;
-					} else {
+					let bound = match local.pat.pat.kind {
+						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => self
+							.bind_local_bytes(
+								block,
+								&mut byte_locals,
+								local.expr,
+								*variable,
+								slot,
+							)?,
+						_ => false,
+					};
+					if !bound {
 						self.expr_into(local.expr, slot)?;
 					}
 					self.pattern_local(&local.pat, slot)?;
@@ -2829,7 +2827,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		if hash == name_hash
-			&& ((call.args.is_empty() && hash == Hash::ident("len"))
+			&& ((call.args.is_empty()
+				&& (hash == Hash::ident("len") || hash == Hash::ident("capacity")))
 				|| (call.args.len() == 1 && hash == Hash::ident("push")))
 		{
 			if let Some(slot) = self.local_bytes_slot(target, span)? {
@@ -2842,7 +2841,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					)
 				} else {
 					(
-						super::code::LOCAL_BYTES_LEN,
+						if hash == Hash::ident("capacity") {
+							super::code::LOCAL_BYTES_CAPACITY
+						} else {
+							super::code::LOCAL_BYTES_LEN
+						},
 						self.function.arguments(&[slot])?,
 					)
 				};

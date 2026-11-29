@@ -651,6 +651,8 @@ fn debug_supplement(out: &Path) {
 	let scratch = Scratch(out.join("scratch"));
 	fs::create_dir(&scratch.0).unwrap();
 	for (n, (label, source)) in [
+		// The three file-corpus entries share the strings.rn body.
+		("string-into-bytes", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/xtask/corpus/0185-c2-l1/scripts/00177.compiled.rn"))),
 		("forms", r#"struct S{x} struct T(a,b); enum E{U,V(v),W{x}} pub fn main(){dbg!(i64, std::cmp::Ordering::Less, S{x:1},T(1.0,-0.0),E::U,E::V(1),E::W{x:2},`hello ${7}`);42}"#),
 		("alias", r#"pub fn main(){let r=2..4;let a=[r];let b=a;dbg!(a,b,[a,b]);42}"#),
 		("closure", r#"pub fn main(){let x=4;let f=|n|n+x;dbg!(f,[f]);42}"#),
@@ -668,7 +670,7 @@ fn debug_supplement(out: &Path) {
 		}
 		assert_eq!(stock.record,fresh.record,"{label}");
 		match label {
-			"forms"=>assert_eq!(fresh.stdout,stock.stdout),
+			"forms" | "string-into-bytes"=>assert_eq!(fresh.stdout,stock.stdout),
 			"cycle"=>{
 				assert_eq!(fresh.stdout,b"\nrunning 1 test\n[<cycle>]\n");
 				let (shape, ids)=debug_identities(&stock.stdout," object at 0x");

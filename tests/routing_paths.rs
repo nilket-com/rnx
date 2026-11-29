@@ -223,6 +223,16 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		fs::read(root.join("off-legacy.stdout")).unwrap(),
 		b"once\n42\n"
 	);
+	fs::write(
+		root.join("helper.rn"),
+		r#"pub fn value(){let s="abc";let x=s.into_bytes();let copy=x.clone();42}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=Method");
+	assert_eq!(
+		fs::read(root.join("off-auto.stdout")).unwrap(),
+		b"once\n42\n"
+	);
 	let debug = run(&root, &[], false, false, &["--debug-source"], "source");
 	assert_eq!(debug.stdout, b"once\n42\n");
 	let text = String::from_utf8(debug.stderr).unwrap();

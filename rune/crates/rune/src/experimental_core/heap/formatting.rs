@@ -960,6 +960,9 @@ impl Store {
 					sink.formatted(format_args!("native function (0x{identity:x})"))?;
 				}
 				Payload::Host { .. } => return Err(self.no_display(value)),
+				Payload::Bytes(bytes) if sink.debug_line => {
+					sink.formatted(format_args!("{:?}", bytes.as_slice()))?;
+				}
 				Payload::String(text) if debug => {
 					sink.formatted(format_args!("{:?}", text.as_str()))?
 				}

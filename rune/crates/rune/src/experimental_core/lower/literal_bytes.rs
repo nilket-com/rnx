@@ -4,6 +4,8 @@ use super::*;
 use crate::alloc::HashSet;
 use hir::ExprKind as E;
 
+const DEBUG: Hash = crate::hash!(::std::io::dbg);
+
 fn receiver(exprs: &hir::Exprs<'_>, mut id: hir::ExprId) -> Option<hir::Variable> {
 	loop {
 		match exprs.get(id).kind {
@@ -51,7 +53,9 @@ fn eligible_byte_bindings(
 						hash,
 						name_hash,
 					} if hash == name_hash
-						&& ((c.args.is_empty() && hash == Hash::ident("len"))
+						&& ((c.args.is_empty()
+							&& (hash == Hash::ident("len")
+								|| hash == Hash::ident("capacity")))
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
 						if let Some(var) = receiver(exprs, target) {
@@ -61,6 +65,16 @@ fn eligible_byte_bindings(
 							}
 							continue;
 						}
+					}
+					hir::Call::Meta { hash: DEBUG } => {
+						for &argument in c.args {
+							if let Some(var) = receiver(exprs, argument) {
+								reads.try_insert(var)?;
+							} else {
+								pending.try_push(argument)?;
+							}
+						}
+						continue;
 					}
 					hir::Call::Var { name } => {
 						forbidden.try_insert(name)?;
@@ -101,30 +115,68 @@ fn eligible_byte_bindings(
 }
 
 impl Lower<'_, '_> {
-	#[cold]
-	#[inline(never)]
-	#[allow(clippy::too_many_arguments)]
-	pub(super) fn bind_literal_bytes(
+	fn conversion_source(&self, id: hir::ExprId) -> Option<hir::Variable> {
+		let E::Call(call) = self.exprs.get(id).kind else {
+			return None;
+		};
+		let hir::Call::Associated {
+			target,
+			hash,
+			name_hash,
+		} = call.call
+		else {
+			return None;
+		};
+		if hash != name_hash || hash != Hash::ident("into_bytes") || !call.args.is_empty() {
+			return None;
+		}
+		let var = receiver(self.exprs, target)?;
+		self.proven_string(target, &mut 128).then_some(var)
+	}
+
+	pub(super) fn bind_local_bytes(
 		&mut self,
 		block: &hir::Block<'_>,
 		eligible: &mut Option<HashSet<hir::Variable>>,
 		id: hir::ExprId,
 		var: hir::Variable,
-		bytes: &[u8],
 		out: u32,
-	) -> Result<()> {
-		let span = self.exprs.get(id).span;
+	) -> Result<bool> {
+		let expr = *self.exprs.get(id);
+		let (source, refusal) = match expr.kind {
+			E::Lit(hir::Lit::ByteStr(_)) => (None, Refusal::ByteStr),
+			E::Call(_) => match self.conversion_source(id) {
+				Some(source) => (Some(source), Refusal::Method),
+				None => return Ok(false),
+			},
+			_ => return Ok(false),
+		};
 		if !self.file_locals || !self.context.has_default_modules() {
-			return Err(self.refused(span, Refusal::ByteStr));
+			return Err(self.refused(expr.span, refusal));
 		}
 		let eligible = match eligible {
 			Some(set) => set,
 			None => eligible.insert(eligible_byte_bindings(self.exprs, block)?),
 		};
 		if !eligible.contains(&var) {
-			return Err(self.refused(span, Refusal::ByteStr));
+			return Err(self.refused(expr.span, refusal));
 		}
-		self.emit_bytes_binding(bytes, out, span)
+		if let Some(source) = source {
+			let slot = self.variable(source, expr.span)?;
+			let (args_start, args_len) = self.function.arguments(&[slot])?;
+			self.emit(
+				Op::Call {
+					out,
+					function: super::super::code::STRING_INTO_LOCAL_BYTES,
+					args_start,
+					args_len,
+				},
+				expr.span,
+			)?;
+		} else if let E::Lit(hir::Lit::ByteStr(bytes)) = expr.kind {
+			self.emit_bytes_binding(bytes, out, expr.span)?;
+		}
+		Ok(true)
 	}
 
 	fn emit_bytes_binding(&mut self, bytes: &[u8], out: u32, span: Span) -> Result<()> {
@@ -171,7 +223,9 @@ impl Lower<'_, '_> {
 	fn local_bytes_binding(&self, target: hir::ExprId) -> Option<hir::Variable> {
 		let var = receiver(self.exprs, target)?;
 		let (_, init) = self.text_bindings.iter().rev().find(|(v, _)| *v == var)?;
-		matches!(self.exprs.get(*init).kind, E::Lit(hir::Lit::ByteStr(_))).then_some(var)
+		(matches!(self.exprs.get(*init).kind, E::Lit(hir::Lit::ByteStr(_)))
+			|| self.conversion_source(*init).is_some())
+		.then_some(var)
 	}
 
 	pub(super) fn local_bytes_slot(&self, target: hir::ExprId, span: Span) -> Result<Option<u32>> {

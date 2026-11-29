@@ -20,7 +20,9 @@ impl Executor {
 			.checked_add(out as usize)
 			.filter(|&n| n < self.slots.len())
 			.ok_or_else(invalid)?;
-		use super::super::code::{LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES};
+		use super::super::code::{
+			LOCAL_BYTES_CAPACITY, LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES, STRING_INTO_LOCAL_BYTES,
+		};
 		let result = if id == super::super::code::LOCAL_BYTES_PUSH {
 			if args_len != 2 {
 				return Err(invalid());
@@ -39,7 +41,10 @@ impl Executor {
 			};
 			store.push_local_byte(read(pair[0])?, read(pair[1])?)?;
 			Value::Unit
-		} else if matches!(id, LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES) {
+		} else if matches!(
+			id,
+			LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES | LOCAL_BYTES_CAPACITY | STRING_INTO_LOCAL_BYTES
+		) {
 			if args_len != 1 {
 				return Err(invalid());
 			}
@@ -60,6 +65,10 @@ impl Executor {
 							.copied()
 							.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
 				)
+			} else if id == STRING_INTO_LOCAL_BYTES {
+				store.string_into_local_bytes(value)?
+			} else if id == LOCAL_BYTES_CAPACITY {
+				Value::U64(store.local_bytes(value)?.capacity() as u64)
 			} else {
 				Value::U64(store.local_bytes(value)?.len() as u64)
 			}
