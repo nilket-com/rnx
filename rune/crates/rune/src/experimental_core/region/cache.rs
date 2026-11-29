@@ -1036,6 +1036,21 @@ struct BuildGuard {
 	armed: bool,
 }
 
+impl BuildGuard {
+	/// Reborrow the cache only after analysis, compilation and loading finish.
+	fn publish(mut self, install: impl FnOnce(&mut Resident)) -> bool {
+		self.armed = false;
+		CACHE.with(|cache| {
+			let mut cache = cache.borrow_mut();
+			let Some(index) = cache.position(self.code) else {
+				return false;
+			};
+			install(&mut cache.entries[index].resident);
+			true
+		})
+	}
+}
+
 impl Drop for BuildGuard {
 	fn drop(&mut self) {
 		if !self.armed {
@@ -1140,60 +1155,11 @@ pub(crate) fn checkout(code: &Code) -> Checkout {
 		}
 	};
 
-	let mut marker = BuildGuard {
+	let marker = BuildGuard {
 		code: id,
 		armed: true,
 	};
-	let limits = limits();
-	let Built {
-		regions,
-		recursive,
-		lookup,
-		method_ready,
-		method_lookup,
-		mut descriptor,
-	} = build(code, enabled, &limits);
-	marker.armed = false;
-
-	CACHE.with(|cache| {
-		let mut cache = cache.borrow_mut();
-		let Some(index) = cache.position(id) else {
-			return Checkout::Interpret { no_regions: false };
-		};
-		let entry = &mut cache.entries[index];
-		if regions.summary.loaded == 0 {
-			let no_regions = regions.summary.regions == 0;
-			entry.resident = Resident::Empty(regions.summary);
-			return Checkout::Interpret { no_regions };
-		}
-		// Reserved and charged before any mapping. With length == capacity == 1,
-		// boxing and conversion to an array reuse that allocation.
-		debug_assert_eq!(descriptor.capacity(), 1);
-		descriptor.push(if !method_ready.is_empty() {
-			ProgramDescriptor::Methods(MethodProgram {
-				loops: regions,
-				scalar: recursive,
-				scalar_lookup: lookup,
-				methods: method_ready,
-				lookup: method_lookup,
-			})
-		} else if !recursive.is_empty() {
-			ProgramDescriptor::Recursion(RecursiveProgram {
-				loops: regions,
-				recursive,
-				lookup,
-			})
-		} else {
-			ProgramDescriptor::Loops(regions)
-		});
-		let Ok(program) = descriptor.into_boxed_slice().try_into() else {
-			unreachable!("one descriptor")
-		};
-		entry.resident = Resident::CheckedOut;
-		Checkout::Native(Guard {
-			program: Some(program),
-		})
-	})
+	build(code, enabled, &limits(), marker)
 }
 
 /// Builds (or finds) the regions of `code` on this thread without running anything, and
@@ -1637,16 +1603,7 @@ fn unreserve(id: u32, mapped: usize, metadata: usize) {
 /// (2) an analysis error in a header stops that function's later headers but keeps the
 /// regions already loaded from it (the batch build dropped the whole function's regions; both are
 /// fallbacks, and such errors are allocation failures or invalid code).
-struct Built {
-	regions: ProgramRegions,
-	recursive: StdVec<RecursiveReady>,
-	lookup: StdVec<u32>,
-	method_ready: StdVec<MethodReady>,
-	method_lookup: StdVec<u32>,
-	descriptor: StdVec<ProgramDescriptor>,
-}
-
-fn build(code: &Code, enabled: Enabled, limits: &Limits) -> Built {
+fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> Checkout {
 	let functions = code.functions();
 	let mut b = Build {
 		id: code.id(),
@@ -1848,6 +1805,14 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits) -> Built {
 	TEST_COUNTERS.with(|c| c.build_end_used.set(Some(budget.used())));
 
 	summary.analysis_ns = elapsed_ns(started).saturating_sub(summary.compile_ns + summary.load_ns);
+	if summary.loaded == 0 {
+		// Only the cached Empty entry needs these counts. Publish them from
+		// this frame instead of returning a summary-sized union to checkout.
+		let published = marker.publish(|resident| *resident = Resident::Empty(summary));
+		return Checkout::Interpret {
+			no_regions: published && summary.regions == 0,
+		};
+	}
 	let ready = b.ready;
 
 	// Lookup tables: by function, then by header pc. Exact capacities (`region_metadata`
@@ -1869,21 +1834,43 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits) -> Built {
 		}
 	}
 
-	Built {
-		regions: ProgramRegions {
-			collections: ready.iter().any(|r| r.region.collection.is_some()),
-			code: b.id,
-			functions,
-			headers,
-			ready,
-			summary,
-		},
-		recursive: b.recursive,
-		lookup: b.recursive_lookup,
-		method_ready: b.method_ready,
-		method_lookup: b.method_lookup,
-		descriptor: b.descriptor,
+	let regions = ProgramRegions {
+		collections: ready.iter().any(|r| r.region.collection.is_some()),
+		code: b.id,
+		functions,
+		headers,
+		ready,
+		summary,
+	};
+	// The one descriptor slot was reserved and charged before any mapping.
+	// Finish it here so checkout only transfers the owner on a successful build.
+	debug_assert_eq!(b.descriptor.capacity(), 1);
+	b.descriptor.push(if !b.method_ready.is_empty() {
+		ProgramDescriptor::Methods(MethodProgram {
+			loops: regions,
+			scalar: b.recursive,
+			scalar_lookup: b.recursive_lookup,
+			methods: b.method_ready,
+			lookup: b.method_lookup,
+		})
+	} else if !b.recursive.is_empty() {
+		ProgramDescriptor::Recursion(RecursiveProgram {
+			loops: regions,
+			recursive: b.recursive,
+			lookup: b.recursive_lookup,
+		})
+	} else {
+		ProgramDescriptor::Loops(regions)
+	});
+	let Ok(program) = b.descriptor.into_boxed_slice().try_into() else {
+		unreachable!("one descriptor")
+	};
+	if !marker.publish(|resident| *resident = Resident::CheckedOut) {
+		return Checkout::Interpret { no_regions: false };
 	}
+	Checkout::Native(Guard {
+		program: Some(program),
+	})
 }
 
 // --------------------------------------------------------------------- test seams

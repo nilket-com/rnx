@@ -1323,8 +1323,15 @@ fn child_in_flight() {
 
 	// (a) A nested checkout while checked out runs interpreted and builds nothing.
 	let (_, b0) = cache::counters_for_test();
-	let outer = cache::checkout(code);
-	assert!(matches!(outer, Checkout::Native(_)));
+	let Checkout::Native(outer) = cache::checkout(code) else {
+		std::panic!("loop program did not load");
+	};
+	assert!(matches!(
+		outer.program(),
+		cache::ProgramDescriptor::Loops(_)
+	));
+	let address = core::ptr::from_ref(outer.program());
+	let cold = cache::cache_state_for_test();
 	assert!(matches!(
 		cache::checkout(code),
 		Checkout::Interpret { no_regions: false }
@@ -1336,7 +1343,12 @@ fn child_in_flight() {
 	assert_eq!(cache::cache_state_for_test().3, 1, "one in-flight marker");
 	drop(outer);
 	assert_eq!(cache::cache_state_for_test().3, 0);
-	assert!(matches!(cache::checkout(code), Checkout::Native(_)));
+	let Checkout::Native(warm) = cache::checkout(code) else {
+		std::panic!("loop program was not retained");
+	};
+	assert_eq!(core::ptr::from_ref(warm.program()), address);
+	assert_eq!(cache::cache_state_for_test(), cold);
+	drop(warm);
 	assert_eq!(cache::counters_for_test().1, b0 + 1);
 
 	// (b) A panic during a build (outside the compile's catch_unwind) leaves no marker.
