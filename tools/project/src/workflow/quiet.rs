@@ -586,6 +586,13 @@ mod tests {
 		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
+	// Both callers run in an isolated child. Its outer watchdog also covers
+	// a fixture that never writes or a drain that never consumes its output.
+	fn wait_for_captured(capture: &Capture, marker: &str) {
+		while !capture.sinks.lock().unwrap().tail_text().contains(marker) {
+			std::thread::sleep(std::time::Duration::from_millis(10));
+		}
+	}
 	/// Cancellation while the pipes are full: the child's group is killed as
 	/// 0063's handling does, it is reaped, the report holds the drained tail,
 	/// and this process's streams are restored.
@@ -618,7 +625,7 @@ mod tests {
 			.spawn()
 			.unwrap();
 		register(child.id() as i32);
-		std::thread::sleep(std::time::Duration::from_millis(300));
+		wait_for_captured(&c, "flooding");
 		unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
 		let status = child.wait().unwrap();
 		assert!(!status.success());
@@ -661,36 +668,38 @@ mod tests {
 		let dir = temp("linger");
 		let mut c = Capture::begin().unwrap();
 		c.attach_log(&dir, "header");
-		let mut lingering = Command::new("sh")
-			.arg("-c")
-			.arg("echo early; sleep 30")
-			.stdin(Stdio::null())
+		let mut lingering = Command::new("cat")
+			.stdin(Stdio::piped())
 			.process_group(0)
 			.spawn()
 			.unwrap();
-		register(lingering.id() as i32);
-		std::thread::sleep(std::time::Duration::from_millis(200));
-		let start = Instant::now();
+		let pgid = lingering.id() as i32;
+		register(pgid);
+		let mut input = lingering.stdin.take().unwrap();
+		input.write_all(b"early\n").unwrap();
+		wait_for_captured(&c, "early");
+
+		// The writer can reach EOF only after this thread releases its input.
+		// A finish that joins the drain would deadlock until the outer watchdog.
 		let message = c
 			.finish(Err("failed".into()), "build/attach", "")
 			.unwrap_err();
 		assert!(
-			start.elapsed() < std::time::Duration::from_secs(8),
-			"{:?}",
-			start.elapsed()
+			lingering.try_wait().unwrap().is_none(),
+			"writer exited early"
 		);
 		assert!(
 			message.contains("early") && message.contains("[output still arriving"),
 			"{message}"
 		);
-		// Clean up the whole group, the `sleep` descendant included, and prove it gone.
-		unsafe { libc::kill(-(lingering.id() as i32), libc::SIGKILL) };
-		lingering.wait().unwrap();
-		let deadline = Instant::now() + std::time::Duration::from_secs(5);
-		while unsafe { libc::kill(-(lingering.id() as i32), 0) } == 0 && Instant::now() < deadline {
-			std::thread::sleep(std::time::Duration::from_millis(20));
-		}
-		assert_eq!(unsafe { libc::kill(-(lingering.id() as i32), 0) }, -1);
+		drop(input);
+		assert!(lingering.wait().unwrap().success());
+		// cat is the group's only member; wait has reaped it.
+		assert_eq!(unsafe { libc::kill(-pgid, 0) }, -1);
+		assert_eq!(
+			std::io::Error::last_os_error().raw_os_error(),
+			Some(libc::ESRCH)
+		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 	// ---- record 0138: one child process per capture test ----
@@ -756,9 +765,6 @@ mod tests {
 
 	struct Report {
 		result: Result<(Vec<u8>, Vec<u8>), String>,
-		/// The helper's own time, from after it holds `ONE_CHILD`: waiting
-		/// behind other isolated children isn't the child's time.
-		elapsed: std::time::Duration,
 		/// The process groups the parent killed: registered fixtures, then
 		/// the child's own.
 		killed: Vec<i32>,
@@ -772,7 +778,7 @@ mod tests {
 	/// both streams drained into bounded tails, one deadline for the whole
 	/// call, and parent-owned cleanup.
 	fn run_isolated(path: &str, selector: &str, deadline: std::time::Duration) -> Report {
-		run_isolated_with(path, selector, deadline, || (), |_| ()).0
+		run_isolated_with(path, selector, deadline, |_| (), |_| ()).0
 	}
 
 	/// As `run_isolated`, with `admitted` run once this caller holds the
@@ -787,7 +793,7 @@ mod tests {
 		path: &str,
 		selector: &str,
 		deadline: std::time::Duration,
-		admitted: impl FnOnce() -> T,
+		admitted: impl FnOnce(Instant) -> T,
 		collect: impl FnOnce(&Path) -> U,
 	) -> (Report, T, Option<U>) {
 		use std::os::unix::process::CommandExt;
@@ -800,7 +806,7 @@ mod tests {
 		let dir = parent_dir(path);
 		let _ = std::fs::remove_dir_all(&dir);
 		std::fs::create_dir_all(&dir).unwrap();
-		let hooked = admitted();
+		let hooked = admitted(start);
 		let mut child = Command::new(std::env::current_exe().unwrap())
 			.args([
 				"--exact",
@@ -877,7 +883,6 @@ mod tests {
 						result: Err(format!(
 							"quiet test child {path} timed out after {deadline:?}; killed"
 						)),
-						elapsed: start.elapsed(),
 						killed,
 					},
 					hooked,
@@ -902,7 +907,6 @@ mod tests {
 					result: Err(format!(
 						"quiet test child {path}: a descendant kept the child's output open past {deadline:?}"
 					)),
-					elapsed: start.elapsed(),
 					killed,
 				},
 				hooked,
@@ -918,21 +922,13 @@ mod tests {
 				String::from_utf8_lossy(&stderr)
 			))
 		};
-		(
-			Report {
-				result,
-				elapsed: start.elapsed(),
-				killed,
-			},
-			hooked,
-			collected,
-		)
+		(Report { result, killed }, hooked, collected)
 	}
 
-	/// A process group is gone: signalling it finds nothing (polled briefly,
-	/// as a SIGKILLed group may take a moment to be reaped by init).
+	/// An orphaned fixture may still be waiting for init to reap it.
+	/// Wait for ESRCH, using the suite watchdog to bound a real leak.
 	fn gone(pgid: i32) -> bool {
-		let deadline = Instant::now() + std::time::Duration::from_secs(5);
+		let deadline = Instant::now() + DEADLINE;
 		loop {
 			if unsafe { libc::kill(-pgid, 0) } == -1
 				&& std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
@@ -1004,11 +1000,6 @@ mod tests {
 		);
 		let e = r.result.unwrap_err();
 		assert!(e.contains("timed out"), "{e}");
-		assert!(
-			r.elapsed < std::time::Duration::from_secs(10),
-			"{:?}",
-			r.elapsed
-		);
 		assert!(r.killed.iter().all(|&g| gone(g)));
 	}
 
@@ -1047,11 +1038,6 @@ mod tests {
 			e.contains("a descendant kept the child's output open"),
 			"{e}"
 		);
-		assert!(
-			r.elapsed < std::time::Duration::from_secs(10),
-			"{:?}",
-			r.elapsed
-		);
 		// clean up the stray, which the helper could not know about
 		let file = std::env::temp_dir().join(format!("rnx-quiet-stray-{}", std::process::id()));
 		let pid: i32 = std::fs::read_to_string(&file)
@@ -1072,15 +1058,15 @@ mod tests {
 	fn helper_fixture_lingering_then_panics() {
 		child_only("helper_fixture_lingering_then_panics", || {
 			use std::os::unix::process::CommandExt;
-			let lingering = Command::new("sh")
-				.arg("-c")
-				.arg("echo early; sleep 30")
+			// Outlive the helper's deadline. A missed group kill must leave
+			// the pipe open when the helper tries to collect its tails.
+			let lingering = Command::new("sleep")
+				.arg("120")
 				.stdin(Stdio::null())
 				.process_group(0)
 				.spawn()
 				.unwrap();
 			register(lingering.id() as i32);
-			std::thread::sleep(std::time::Duration::from_millis(200));
 			panic!("a planted failure after starting a lingering fixture");
 		});
 	}
@@ -1093,12 +1079,6 @@ mod tests {
 		);
 		let e = r.result.unwrap_err();
 		assert!(e.contains("a planted failure after starting"), "{e}");
-		// prompt: the lingering fixture's pipe was closed by its killing
-		assert!(
-			r.elapsed < std::time::Duration::from_secs(10),
-			"{:?}",
-			r.elapsed
-		);
 		assert_eq!(r.killed.len(), 2, "{:?}", r.killed);
 		assert!(r.killed.iter().all(|&g| gone(g)), "{:?}", r.killed);
 		assert!(!parent_dir("helper_fixture_lingering_then_panics").exists());
@@ -1173,24 +1153,25 @@ mod tests {
 			// parent reads it under the slot before removing the directory
 		});
 	}
-	/// The isolated non-leak run, its handshake bounded by `handshake` from
+	/// The isolated non-leak run, its handshake bounded from
 	/// the moment the child is admitted (review round 1), and its log read
 	/// under the slot from this invocation's own directory (review round 2).
-	fn non_leak_log(handshake: std::time::Duration) -> String {
+	fn non_leak_log(on_admit: impl FnOnce(Instant)) -> String {
 		let dir = parent_dir("leak_fixture_isolated");
 		let (r, writer, log) = run_isolated_with(
 			"leak_fixture_isolated",
 			"leak_fixture_isolated",
 			DEADLINE,
-			move || {
+			move |admitted_at| {
+				on_admit(admitted_at);
 				// the parent writes its marker while the child's capture is open
 				std::thread::spawn(move || {
-					let deadline = Instant::now() + handshake;
+					let deadline = admitted_at + DEADLINE;
 					while !dir.join("capturing").exists() {
 						if Instant::now() > deadline {
 							// unblock the child, then fail
 							let _ = std::fs::write(dir.join("written"), b"");
-							panic!("the child never captured within {handshake:?} of admission");
+							panic!("the child never captured within {DEADLINE:?} of admission");
 						}
 						std::thread::sleep(std::time::Duration::from_millis(10));
 					}
@@ -1209,47 +1190,50 @@ mod tests {
 		assert!(log.starts_with("header\n"), "{log}");
 		assert!(!log.contains("FOREIGN-MARKER-FROM-THE-PARENT"), "{log}");
 	}
-	fn non_leak(handshake: std::time::Duration) {
-		no_foreign_marker(&non_leak_log(handshake));
+	fn non_leak() {
+		no_foreign_marker(&non_leak_log(|_| ()));
 	}
 	#[test]
 	fn an_isolated_capture_does_not_capture_the_parents_output() {
-		non_leak(std::time::Duration::from_secs(20));
+		non_leak();
 	}
-	/// Review round 1: queueing behind another child doesn't count against
-	/// the handshake. The slot is held for 3 s by another thread; the
-	/// handshake's 2 s bound starts only at admission, so it passes.
+	/// The handshake uses the helper's actual start instant, recorded after
+	/// the contended slot becomes available.
 	#[test]
 	fn queued_admission_does_not_start_the_handshake_clock() {
-		let (held, holding) = std::sync::mpsc::channel();
-		let holder = std::thread::spawn(move || {
-			let _slot = ONE_CHILD.lock().unwrap_or_else(|e| e.into_inner());
-			held.send(()).unwrap();
-			std::thread::sleep(std::time::Duration::from_secs(3));
+		let slot = ONE_CHILD.lock().unwrap_or_else(|e| e.into_inner());
+		let (queued, waiting) = std::sync::mpsc::channel();
+		let (release, released) = std::sync::mpsc::channel();
+		let worker = std::thread::spawn(move || {
+			assert!(matches!(
+				ONE_CHILD.try_lock(),
+				Err(std::sync::TryLockError::WouldBlock)
+			));
+			queued.send(()).unwrap();
+			no_foreign_marker(&non_leak_log(|admitted_at| {
+				assert!(admitted_at >= released.recv().unwrap());
+			}));
 		});
-		holding.recv().unwrap();
-		let start = Instant::now();
-		non_leak(std::time::Duration::from_secs(2));
-		assert!(
-			start.elapsed() >= std::time::Duration::from_secs(3),
-			"it queued"
-		);
-		holder.join().unwrap();
+		waiting.recv().unwrap();
+		release.send(Instant::now()).unwrap();
+		drop(slot);
+		worker.join().unwrap();
 	}
-	/// Review round 2: two invocations never share what a child leaves. The
-	/// first pauses 3 s after its run returns while a second runs entirely
-	/// within that pause; the first's log is still its own.
+	/// Hold the first result until the second invocation has finished.
+	/// Each consumer must retain its own log.
 	#[test]
 	fn overlapping_consumers_each_keep_their_own_log() {
 		let (returned, waiting) = std::sync::mpsc::channel();
+		let (finished, second) = std::sync::mpsc::channel();
 		let first = std::thread::spawn(move || {
-			let log = non_leak_log(std::time::Duration::from_secs(20));
+			let log = non_leak_log(|_| ());
 			returned.send(()).unwrap();
-			std::thread::sleep(std::time::Duration::from_secs(3));
+			second.recv().unwrap();
 			no_foreign_marker(&log);
 		});
 		waiting.recv().unwrap();
-		non_leak(std::time::Duration::from_secs(20));
+		non_leak();
+		finished.send(()).unwrap();
 		first.join().unwrap();
 	}
 
