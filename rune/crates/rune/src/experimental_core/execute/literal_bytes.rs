@@ -20,13 +20,31 @@ impl Executor {
 			.checked_add(out as usize)
 			.filter(|&n| n < self.slots.len())
 			.ok_or_else(invalid)?;
-		let result = if id == super::super::code::LOCAL_BYTES_LEN {
+		use super::super::code::{LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES};
+		let result = if matches!(id, LOCAL_BYTES_LEN | MATCH_LITERAL_BYTES) {
 			if args_len != 1 {
 				return Err(invalid());
 			}
 			let arg = *function.args.get(args_start as usize).ok_or_else(invalid)?;
 			let index = base.checked_add(arg as usize).ok_or_else(invalid)?;
-			store.local_bytes_len(*self.slots.get(index).ok_or_else(invalid)?)?
+			let value = *self.slots.get(index).ok_or_else(invalid)?;
+			if id == MATCH_LITERAL_BYTES {
+				let (words, len) = super::super::code::byte_pattern_descriptor(
+					&function.args,
+					args_start,
+					args_len,
+				)?;
+				let bytes = store.local_bytes(value)?;
+				Value::Bool(
+					bytes.len() == len
+						&& bytes
+							.iter()
+							.copied()
+							.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
+				)
+			} else {
+				Value::U64(store.local_bytes(value)?.len() as u64)
+			}
 		} else {
 			let (words, length) =
 				super::super::code::literal_bytes_descriptor(&function.args, args_start, args_len)?;

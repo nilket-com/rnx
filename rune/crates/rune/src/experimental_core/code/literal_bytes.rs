@@ -25,7 +25,7 @@ impl Function {
 	}
 }
 
-/// Only DISCARD_LITERAL_BYTES interprets the empty operand list's starting offset.
+/// For literal producers the empty operand list starts at the packed length.
 pub(in crate::experimental_core) fn literal_bytes_descriptor(
 	pool: &[u32],
 	start: u32,
@@ -43,9 +43,40 @@ pub(in crate::experimental_core) fn literal_bytes_descriptor(
 	Ok((words, len))
 }
 
+/// The only slot operand precedes the inline pattern. The seal checks the slot
+/// through the ordinary Call arguments and the descriptor against the pool prefix.
+pub(in crate::experimental_core) fn byte_pattern_descriptor(
+	pool: &[u32],
+	start: u32,
+	count: u32,
+) -> Result<(&[u32], usize)> {
+	if count != 1 {
+		return Err(invalid());
+	}
+	literal_bytes_descriptor(pool, start.checked_add(1).ok_or_else(invalid)?, 0)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn pattern_operand_precedes_the_packed_bytes() {
+		let pool = [7, 5, u32::from_le_bytes(*b"abcd"), 0xff];
+		assert_eq!(
+			byte_pattern_descriptor(&pool, 0, 1).unwrap(),
+			(&pool[2..], 5)
+		);
+		for (pool, start, count) in [
+			(&pool[..3], 0, 1),
+			(&pool[..], 0, 0),
+			(&pool[..], 0, 2),
+			(&pool[..1], 0, 1),
+			(&pool[..], u32::MAX, 1),
+		] {
+			assert!(byte_pattern_descriptor(pool, start, count).is_err());
+		}
+	}
 
 	#[test]
 	fn raw_builder_cannot_return_a_bytes_leaf() {

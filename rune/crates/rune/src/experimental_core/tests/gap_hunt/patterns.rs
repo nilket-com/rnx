@@ -607,7 +607,8 @@ fn inventory() {
 fn expected_refusal(label: &str) -> Option<&'static str> {
 	if matches!(
 		label,
-		"flow/mixed-result"
+		"deferred/bytes"
+			| "flow/mixed-result"
 			| "flow/mixed-object"
 			| "deferred/result-ok"
 			| "deferred/result-err"
@@ -629,8 +630,6 @@ fn expected_refusal(label: &str) -> Option<&'static str> {
 		Some("Some(Pattern)")
 	} else if label.starts_with("access/option/") || label == "life/W1-parent-move" {
 		Some("Some(Method)")
-	} else if label == "deferred/bytes" {
-		Some("Some(ByteStr)")
 	} else if label.starts_with("deferred/")
 		|| label.starts_with("flow/mixed-")
 		|| label == "paths/enum"
@@ -792,7 +791,7 @@ fn contract() {
 	}
 	assert_eq!(
 		(equal, presentation, refused, full_budget),
-		(271, 3, 11, 63)
+		(272, 3, 10, 63)
 	);
 	fs::write(out.join("summary.txt"),format!("{equal} exact stock parity;{presentation} source-pinned policy-presentation;{refused} declared refusals;{full_budget} full-execution-budget source checks (no numeric budget parity)\n")).unwrap();
 	contract_completed("fresh", 348);

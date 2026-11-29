@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 mod call_arity;
 mod escape;
 mod literal_bytes;
-pub(super) use literal_bytes::literal_bytes_descriptor;
+pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
 use missing_methods::MethodEntry;
 pub(crate) use missing_methods::{NativeBody, VEC_SORT};
@@ -860,6 +860,7 @@ pub(crate) const OBJECT_HAS_FIELD: u32 = FIRST_INTRINSIC_ID + 0x55;
 pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
+pub(super) const MATCH_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf9;
 pub(super) const LOCAL_BYTES_LEN: u32 = FIRST_INTRINSIC_ID + 0xfa;
 pub(super) const BIND_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfb;
 pub(super) const DISCARD_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfc;
@@ -1226,6 +1227,10 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 		arity: 1,
 	},
 	CertifiedIntrinsic {
+		id: MATCH_LITERAL_BYTES,
+		arity: 1,
+	},
+	CertifiedIntrinsic {
 		id: LOCAL_BYTES_LEN,
 		arity: 1,
 	},
@@ -1378,7 +1383,7 @@ impl Builder {
 				if matches!(
 					function.operation(pc)?,
 					Op::Call {
-						function: BIND_LITERAL_BYTES,
+						function: BIND_LITERAL_BYTES | MATCH_LITERAL_BYTES,
 						..
 					}
 				) {
@@ -2145,6 +2150,8 @@ fn validate_operands(
 					} else {
 						if matches!(function, BIND_LITERAL_BYTES | DISCARD_LITERAL_BYTES) {
 							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
+						} else if function == MATCH_LITERAL_BYTES {
+							byte_pattern_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
 					};
@@ -3576,7 +3583,7 @@ mod intrinsic_partition_tests {
 		// C18b3c adds two Vec constructors and C17f adds resize.
 		// C17c numeric intrinsics live outside this table.
 		// 0337 adds Readable, CheckCallback and CheckReturn.
-		assert_eq!(CERTIFIED_INTRINSICS.len(), 77);
+		assert_eq!(CERTIFIED_INTRINSICS.len(), 78);
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, DEBUG_LINES).is_none());
 		let debug = call_certificate(DEBUG_LINES).unwrap();
 		for arity in [0, 1, 2, u32::MAX] {
@@ -3619,6 +3626,7 @@ mod intrinsic_partition_tests {
 			2
 		);
 		for (id, arity) in [
+			(MATCH_LITERAL_BYTES, 1),
 			(PRINT_RAW, 1),
 			(VARIANT_SUCCESS, 1),
 			(VariantOp::Readable.id(), 1),

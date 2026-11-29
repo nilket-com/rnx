@@ -22,14 +22,14 @@ impl Store {
 		Ok(value)
 	}
 
-	pub(crate) fn local_bytes_len(&self, value: Value) -> Result<Value> {
+	pub(crate) fn local_bytes(&self, value: Value) -> Result<&[u8]> {
 		let Value::Heap(handle) = value else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		let Payload::Bytes(bytes) = self.payload(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		Ok(Value::U64(bytes.len() as u64))
+		Ok(bytes)
 	}
 }
 

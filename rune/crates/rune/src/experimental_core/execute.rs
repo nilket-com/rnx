@@ -1262,7 +1262,7 @@ impl Executor {
 		if let Some(intrinsic) = crate::function::iter_terminal::Intrinsic::from_id(id) {
 			return self.terminal_call(store, function, base, out, intrinsic, args_start, args_len);
 		}
-		if (super::code::LOCAL_BYTES_LEN..=super::code::DISCARD_LITERAL_BYTES).contains(&id) {
+		if (super::code::MATCH_LITERAL_BYTES..=super::code::DISCARD_LITERAL_BYTES).contains(&id) {
 			return self.literal_bytes_call(store, function, base, out, id, args_start, args_len);
 		}
 		if args_len != certificate.arity

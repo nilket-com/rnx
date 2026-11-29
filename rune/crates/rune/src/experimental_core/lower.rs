@@ -495,7 +495,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn block_body(&mut self, block: &hir::Block<'hir>, mode: Mode) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
-		let mut length_only = None;
+		let mut byte_locals = None;
 
 		for statement in block.statements {
 			match statement {
@@ -510,7 +510,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					{
 						self.bind_literal_bytes(
 							block,
-							&mut length_only,
+							&mut byte_locals,
 							local.expr,
 							*variable,
 							bytes,

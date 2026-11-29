@@ -135,7 +135,6 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 
 #[test]
 fn length_locals_release_the_materialized_leaf_at_every_exit() {
-	use crate::experimental_core::execute::cancel_at_charge_for_test;
 	let cases = [
 		(
 			r#"pub fn main(){let a={let x=b"";x.len()}; let b={let x=b"ab";x.len()}; let x=b"\xff\x00a"; a+b+x.len()+x.len()}"#,
@@ -169,53 +168,161 @@ fn length_locals_release_the_materialized_leaf_at_every_exit() {
 		),
 	];
 	for (source, expected, leaves) in cases {
-		let program = compile(source).unwrap();
-		let main = program.function(Hash::type_hash(["main"])).unwrap();
-		for sliced in [false, true] {
-			// Three lexical blocks must fit successively in a one-entry store.
-			let limits = if leaves == 3 {
-				Limits {
-					entries: 1,
-					bytes: 3,
-				}
+		assert_leaf_case(
+			source,
+			expected,
+			leaves,
+			if leaves == 3 {
+				one_slot(3)
 			} else {
 				Limits::default()
-			};
-			let mut store = Store::new(limits).unwrap();
-			let mut executor = Executor::new().unwrap();
-			TRACE.replace(Some(std::vec::Vec::new()));
-			let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
-			if expected == Err(ErrorKind::Cancelled) {
-				cancel_at_charge_for_test(Some(5));
-			}
-			let result = if sliced {
-				let mut call = entry.start_sliced(30).unwrap();
-				loop {
-					match call.resume(NonZeroUsize::MIN) {
-						SliceOutcome::Limited => continue,
-						SliceOutcome::Complete(root) => break Ok(root),
-						SliceOutcome::Failed(error) => break Err(error),
-					}
-				}
-			} else {
-				entry.invoke(30)
-			};
-			cancel_at_charge_for_test(None);
-			let trace = TRACE.take().unwrap();
-			let actual = result
-				.map(|root| {
-					let v = store.import(&root).unwrap();
-					store.root_release(root).unwrap();
-					v
-				})
-				.map_err(|failure| {
-					assert!(failure.cleanup_error.is_none());
-					failure.error.kind
-				});
-			assert_eq!(actual, expected, "{source} sliced={sliced}");
-			assert_eq!(trace.len(), leaves);
-			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			},
+		);
+	}
+}
+
+fn one_slot(bytes: usize) -> Limits {
+	Limits { entries: 1, bytes }
+}
+
+fn assert_leaf_case(
+	source: &str,
+	expected: core::result::Result<Value, ErrorKind>,
+	leaves: usize,
+	limits: Limits,
+) {
+	use crate::experimental_core::execute::cancel_at_charge_for_test;
+	let program = compile(source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	for sliced in [false, true] {
+		let mut store = Store::new(limits).unwrap();
+		let mut executor = Executor::new().unwrap();
+		TRACE.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+		if expected == Err(ErrorKind::Cancelled) {
+			cancel_at_charge_for_test(Some(5));
 		}
+		let result = if sliced {
+			let mut call = entry.start_sliced(30).unwrap();
+			loop {
+				match call.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => continue,
+					SliceOutcome::Complete(root) => break Ok(root),
+					SliceOutcome::Failed(error) => break Err(error),
+				}
+			}
+		} else {
+			entry.invoke(30)
+		};
+		cancel_at_charge_for_test(None);
+		let trace = TRACE.take().unwrap();
+		let actual = result
+			.map(|root| {
+				let v = store.import(&root).unwrap();
+				store.root_release(root).unwrap();
+				v
+			})
+			.map_err(|failure| {
+				assert!(failure.cleanup_error.is_none());
+				failure.error.kind
+			});
+		assert_eq!(actual, expected, "{source} sliced={sliced}");
+		assert_eq!(trace.len(), leaves);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+#[test]
+fn byte_patterns_test_the_slot_at_run_time() {
+	use crate::experimental_core::code::{Op, MATCH_LITERAL_BYTES};
+	for source in [
+		r#"pub fn main(){ match b"" { b""=>1,_=>0 } }"#,
+		r#"pub fn main(){ let x=b"z";match x { b"z"=>1,_=>0 } }"#,
+	] {
+		let program = compile(source).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let f = program.code.function(main).unwrap();
+		assert_eq!(
+			(0..f.len())
+				.filter(|&pc| matches!(
+					f.operation(pc).unwrap(),
+					Op::Call {
+						function: MATCH_LITERAL_BYTES,
+						..
+					}
+				))
+				.count(),
+			1
+		);
+		assert_leaf_case(source, Ok(Value::I64(1)), 1, one_slot(1));
+	}
+}
+
+#[test]
+fn byte_pattern_misses_guards_and_exits_release_the_scrutinee() {
+	let cases = [
+		(
+			r#"pub fn main(){let log=0;let x=b"abcd\xff\0";let n=match (x) {
+				b"abcd\xff" if {log+=100;true}=>0,
+				b"abcd\xfe\0" if {log+=100;true}=>0,
+				b"abcd\xff\0" if {log+=1;false}=>0,
+				b"abcd\xff\0" if {log+=2;true}=>4,_=>0
+			};if log==3 && n==4 {x.len()}else{0u64}}"#,
+			Ok(Value::U64(6)),
+			1,
+			one_slot(6),
+		),
+		(
+			r#"pub fn main(){match b"abc" {b"abd"=>1}}"#,
+			Ok(Value::Unit),
+			1,
+			one_slot(3),
+		),
+		(
+			r#"pub fn main(){let x=b"x";match x {_=>1}}"#,
+			Ok(Value::I64(1)),
+			1,
+			one_slot(1),
+		),
+		(
+			r#"pub fn main(){match b"a" {b"a"=>return 7,_=>0}}"#,
+			Ok(Value::I64(7)),
+			1,
+			one_slot(1),
+		),
+		(
+			r#"fn f(){match b"a" {b"a"=>Err(4)?,_=>0};Ok(0)} pub fn main(){match f(){Err(n)=>n,_=>0}}"#,
+			Ok(Value::I64(4)),
+			1,
+			Limits::default(),
+		),
+		(
+			r#"pub fn main(){match b"a" {b"a"=>panic!("match"),_=>0}}"#,
+			Err(ErrorKind::Panic),
+			1,
+			Limits::default(),
+		),
+		(
+			r#"pub fn main(){match b"a" {b"a"=>loop {},_=>0}}"#,
+			Err(ErrorKind::FuelExhausted),
+			1,
+			one_slot(1),
+		),
+		(
+			r#"pub fn main(){match b"a" {b"a"=>loop {},_=>0}}"#,
+			Err(ErrorKind::Cancelled),
+			1,
+			one_slot(1),
+		),
+		(
+			r#"pub fn main(){match b"abc" {b"abc"=>1,_=>0}}"#,
+			Err(ErrorKind::StoreCapacity),
+			0,
+			one_slot(2),
+		),
+	];
+	for (source, expected, leaves, budget) in cases {
+		assert_leaf_case(source, expected, leaves, budget);
 	}
 }
 
@@ -230,7 +337,11 @@ fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
 		"#{v:x}",
 		"|| x",
 		"move || x",
-		"match x {_=>0}",
+		"match x { y=>0 }",
+		r#"match x { b"xy"=>0, _=>foo(x) }"#,
+		r#"match x { b"never" if foo(x)=>1, _=>2 }"#,
+		r#"match x { _=>0, b"xy"=>|| x }"#,
+		r#"match x { b"xy"=>0, 1=>0 }"#,
 		"x.clone()",
 		"x.len(1)",
 		"x[0]",
@@ -257,6 +368,8 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	for text in [
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
 		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
+		r#"fn f(){match b"x" { b"x"=>1,_=>0 }} pub fn main(s){let n=f();(#{},n)}"#,
+		r#"pub fn main(s){let x=b"";let n=match x { b""=>1,_=>0 };(#{},n)}"#,
 	] {
 		let mut domain = ProgramDomain::new(
 			Default::default(),

@@ -207,6 +207,12 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	)
 	.unwrap();
 	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	fs::write(
+		root.join("helper.rn"),
+		r#"pub fn value(){let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
 	assert_eq!(
 		fs::read(root.join("off-legacy.stdout")).unwrap(),
 		b"once\n42\n"

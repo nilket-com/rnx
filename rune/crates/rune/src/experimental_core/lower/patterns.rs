@@ -598,6 +598,30 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
+	#[cold]
+	fn byte_pattern_arm(&mut self, pat: &hir::PatBinding<'hir>, root: u32) -> Result<Vec<Miss>> {
+		let mut misses = Vec::new();
+		if let hir::PatKind::Lit(id) = pat.pat.kind {
+			let hir::ExprKind::Lit(hir::Lit::ByteStr(bytes)) = self.exprs.get(id).kind else {
+				return Err(self.refused(pat.pat.span, Refusal::Match));
+			};
+			let (args_start, args_len) = self.function.arguments(&[root])?;
+			self.function.pack_literal_bytes(bytes)?;
+			let condition = self.slot()?;
+			self.emit(
+				Op::Call {
+					out: condition,
+					function: super::super::code::MATCH_LITERAL_BYTES,
+					args_start,
+					args_len,
+				},
+				pat.pat.span,
+			)?;
+			self.pattern_require(condition, true, &mut misses, pat.pat.span)?;
+		}
+		Ok(misses)
+	}
+
 	pub(super) fn pattern_match(
 		&mut self,
 		hir: &hir::ExprMatch<'hir>,
@@ -606,7 +630,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
-		let root = self.pattern_root(hir.expr, Refusal::Match)?;
+		let byte_root = self.byte_match_root(hir)?;
+		let root = match byte_root {
+			Some(slot) => slot,
+			None => self.pattern_root(hir.expr, Refusal::Match)?,
+		};
 		let count = hir
 			.branches
 			.iter()
@@ -617,9 +645,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let mut ends = Vec::new();
 		for arm in hir.branches {
 			let arm_mark = self.next;
-			let misses = self
-				.pattern_tree(&arm.pat, root, &linear)
-				.map_err(|e| self.pattern_refusal(e, Refusal::Match, span))?;
+			let misses = if byte_root.is_some() {
+				self.byte_pattern_arm(&arm.pat, root)?
+			} else {
+				self.pattern_tree(&arm.pat, root, &linear)
+					.map_err(|e| self.pattern_refusal(e, Refusal::Match, span))?
+			};
 			let test_cleanup = self.pattern_dirty(arm_mark)?;
 			self.pop_to(arm_mark, arm.pat.pat.span)?;
 			self.pattern_bindings(&arm.pat, &linear)?;

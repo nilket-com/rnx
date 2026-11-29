@@ -14,12 +14,26 @@ fn receiver(exprs: &hir::Exprs<'_>, mut id: hir::ExprId) -> Option<hir::Variable
 	}
 }
 
-fn length_only_bindings(
+fn byte_match_arms(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>) -> bool {
+	m.branches.iter().all(|arm| {
+		arm.pat.names.is_empty()
+			&& match arm.pat.pat.kind {
+				hir::PatKind::Ignore => true,
+				hir::PatKind::Lit(id) => matches!(
+					exprs.get_checked(id).map(|e| e.kind),
+					Some(E::Lit(hir::Lit::ByteStr(_)))
+				),
+				_ => false,
+			}
+	})
+}
+
+fn eligible_byte_bindings(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
 ) -> Result<HashSet<hir::Variable>> {
 	let mut forbidden = HashSet::new();
-	let mut lengths = HashSet::new();
+	let mut reads = HashSet::new();
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
@@ -38,7 +52,7 @@ fn length_only_bindings(
 						name_hash,
 					} if c.args.is_empty() && hash == Hash::ident("len") && hash == name_hash => {
 						if let Some(var) = receiver(exprs, target) {
-							lengths.try_insert(var)?;
+							reads.try_insert(var)?;
 							continue;
 						}
 					}
@@ -48,6 +62,20 @@ fn length_only_bindings(
 					_ => {}
 				}
 				super::super::hir_walk::children(kind, &mut pending)?;
+			}
+			E::Match(m) => {
+				if let Some(var) = receiver(exprs, m.expr).filter(|_| byte_match_arms(exprs, m)) {
+					reads.try_insert(var)?;
+					// Exempt only the scrutinee. Even an unreachable arm can capture or return it.
+					for arm in m.branches {
+						if let Some(id) = arm.condition {
+							pending.try_push(id)?;
+						}
+						pending.try_push(arm.body)?;
+					}
+				} else {
+					super::super::hir_walk::children(kind, &mut pending)?;
+				}
 			}
 			E::CallClosure(c) => {
 				for &var in c.captures {
@@ -62,8 +90,8 @@ fn length_only_bindings(
 			_ => super::super::hir_walk::children(kind, &mut pending)?,
 		}
 	}
-	lengths.retain(|var| !forbidden.contains(var));
-	Ok(lengths)
+	reads.retain(|var| !forbidden.contains(var));
+	Ok(reads)
 }
 
 impl Lower<'_, '_> {
@@ -85,11 +113,15 @@ impl Lower<'_, '_> {
 		}
 		let eligible = match eligible {
 			Some(set) => set,
-			None => eligible.insert(length_only_bindings(self.exprs, block)?),
+			None => eligible.insert(eligible_byte_bindings(self.exprs, block)?),
 		};
 		if !eligible.contains(&var) {
 			return Err(self.refused(span, Refusal::ByteStr));
 		}
+		self.emit_bytes_binding(bytes, out, span)
+	}
+
+	fn emit_bytes_binding(&mut self, bytes: &[u8], out: u32, span: Span) -> Result<()> {
 		let args_start = self.function.pack_literal_bytes(bytes)?;
 		self.emit(
 			Op::Call {
@@ -101,6 +133,33 @@ impl Lower<'_, '_> {
 			span,
 		)?;
 		Ok(())
+	}
+
+	pub(super) fn byte_match_root(&mut self, m: &hir::ExprMatch<'_>) -> Result<Option<u32>> {
+		if !self.file_locals || !self.context.has_default_modules() {
+			return Ok(None);
+		}
+		let mut id = m.expr;
+		let mut groups = 0;
+		while let E::Group(inner) = self.exprs.get(id).kind {
+			groups += 1;
+			if self.depth + groups >= 128 {
+				return Ok(None); // pattern_root reports the existing depth refusal.
+			}
+			id = inner;
+		}
+		let expr = *self.exprs.get(id);
+		match expr.kind {
+			E::Lit(hir::Lit::ByteStr(bytes)) if byte_match_arms(self.exprs, m) => {
+				let slot = self.slot()?;
+				self.emit_bytes_binding(bytes, slot, expr.span)?;
+				Ok(Some(slot))
+			}
+			E::Variable(_) => Ok(self
+				.local_bytes_slot(id, expr.span)?
+				.filter(|_| byte_match_arms(self.exprs, m))),
+			_ => Ok(None),
+		}
 	}
 
 	fn local_bytes_binding(&self, target: hir::ExprId) -> Option<hir::Variable> {
