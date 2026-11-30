@@ -80,6 +80,19 @@ pub fn collect_tail(){
 }
 pub fn empty_collect(){seq(3,0).iter().collect::<Vec>().len()}
 pub fn collect_error(){failing().iter().collect::<Vec>()}
+fn captured(fail) {
+    let values=[6,7];
+    let add=|x| values[0]+x;
+    yield add(1);
+    yield (add)(2);
+    yield add(3);
+    if fail {panic!("producer-error");}
+    if add(4)==10 { println!("finished"); }
+}
+pub fn closure_sum(){let n=0; for x in captured(false){println!("item");n+=x;} n}
+pub fn closure_break(){for x in captured(false){return x;} 0}
+pub fn closure_error(){for x in captured(true){}}
+
 
 "#;
 
@@ -100,6 +113,14 @@ fn generator_loop_lifetime_and_effect_order() {
 					Some(16),
 					"producer\nconsumer\nproducer\nconsumer\ndone\nproducer\ndone\n",
 				),
+				(
+					"closure_sum",
+					10000,
+					Some(24),
+					"item\nitem\nitem\nfinished\n",
+				),
+				("closure_break", 10000, Some(7), ""),
+				("closure_error", 10000, None, ""),
 				("early", 10000, Some(3), "producer\n"),
 				(
 					"held",
@@ -151,18 +172,20 @@ fn generator_loop_lifetime_and_effect_order() {
 						} else {
 							assert_eq!(f.error.kind, ErrorKind::Panic);
 							let at = f.error.location.unwrap();
-							let text = if matches!(name, "held_error" | "collect_error") {
-								"producer-error"
-							} else {
-								"consumer"
-							};
+							let text =
+								if matches!(name, "held_error" | "collect_error" | "closure_error")
+								{
+									"producer-error"
+								} else {
+									"consumer"
+								};
 							assert!(SOURCE[at.start as usize..at.end as usize].contains(text));
 						}
 					}
 					_ => ::core::panic!("unexpected outcome for {name}"),
 				}
 				assert_eq!(ex.test_output.unwrap(), output.as_bytes());
-				assert_eq!(store.live_entries(), 0);
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 			}
 		}
 	}
@@ -172,7 +195,7 @@ fn generator_loop_lifetime_and_effect_order() {
 #[cfg_attr(miri, ignore = "exhaustively checks every charged cut")]
 fn generator_loop_cancellation_releases_every_live_slot() {
 	let p = compile(SOURCE).unwrap();
-	for name in ["main", "held", "send", "collect_tail"] {
+	for name in ["main", "held", "send", "collect_tail", "closure_sum"] {
 		let id = p.function(Hash::type_hash([name])).unwrap();
 		for native in [false, true] {
 			for cancel in [false, true] {
@@ -202,7 +225,11 @@ fn generator_loop_cancellation_releases_every_live_slot() {
 					if let Some(r) = root {
 						store.root_release(r).unwrap();
 					}
-					assert_eq!(store.live_entries(), 0, "{name} cut {cut}");
+					assert_eq!(
+						(store.live_entries(), store.payload_bytes()),
+						(0, 0),
+						"{name} cut {cut}"
+					);
 					if done {
 						break;
 					}
@@ -271,7 +298,7 @@ fn generator_created_then_abandoned_before_first_next() {
 	}
 	drop(run);
 	assert_eq!(ex.test_output.unwrap(), b"argument\n");
-	assert_eq!(store.live_entries(), 0);
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 }
 
 #[test]
@@ -280,6 +307,7 @@ fn hard_fuel_exhaustion_after_yield_matches_the_sliced_location() {
 	let p = compile(SOURCE).unwrap();
 	for (name, prefix) in [
 		("main", b"producer\nconsumer\n".as_slice()),
+		("closure_sum", b"item\n".as_slice()),
 		("send", b"send\n".as_slice()),
 		("collect_tail", b"producer\ncollect\n".as_slice()),
 		("held", b"producer\nproducer\nconsumer\n".as_slice()),
@@ -311,7 +339,7 @@ fn hard_fuel_exhaustion_after_yield_matches_the_sliced_location() {
 				drop(run);
 				assert_eq!(failure.error.kind, ErrorKind::FuelExhausted);
 				assert!(failure.cleanup_error.is_none());
-				assert_eq!(store.live_entries(), 0);
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 				let at = failure.error.location.unwrap();
 				if ex.test_output.as_deref() == Some(prefix) {
 					let mut ex = Executor::new().unwrap();
@@ -348,6 +376,32 @@ fn implicit_feedback_refuses_observed_yield_at_its_source() {
 		assert_eq!(e.refusal, Some(super::super::error::Refusal::Yield));
 		let at = e.location.unwrap();
 		assert_eq!(&src[at.start as usize..at.end as usize], "yield 1");
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn generator_closure_requires_an_unescaped_fixed_target() {
+	for producer in [
+		"yield incoming();",
+		"let a=||n; let b=a; yield a();",
+		"let a=||n; let other=||a(); yield a();",
+		"let a=||n; if false {a=incoming;} yield a();",
+		"let a=||n; yield a(); return a;",
+		"let a=||drive(n); yield a();",
+		"let a=plain; yield a();",
+	] {
+		let src=std::format!("fn plain(){{1}} fn drive(n){{if n<0 {{for x in gen(plain,n){{return x;}}}} 1}} fn gen(incoming,n){{{producer}}} pub fn main(){{for x in gen(plain,1){{return x;}} 0}}");
+		let err = compile(&src)
+			.err()
+			.unwrap_or_else(|| ::core::panic!("admitted {producer}"));
+		assert_eq!(
+			err.refusal,
+			Some(super::super::error::Refusal::Yield),
+			"{producer}"
+		);
+		let at = err.location.unwrap();
+		assert!(at.end > at.start && src.get(at.start as usize..at.end as usize).is_some());
 	}
 }
 

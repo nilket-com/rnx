@@ -146,6 +146,21 @@ pub(crate) struct VariantShape<'a> {
 
 impl QueryInner<'_> {
 	#[cfg(feature = "execution")]
+	pub(crate) fn is_sync_closure(&self, hash: Hash) -> bool {
+		self.meta.values().any(|m| {
+			!m.context
+				&& m.hash == hash
+				&& matches!(
+					m.kind,
+					meta::Kind::Closure {
+						call: crate::runtime::Call::Immediate,
+						..
+					}
+				)
+		})
+	}
+
+	#[cfg(feature = "execution")]
 	pub(crate) fn constant_function(&self, id: ItemId) -> Option<&ConstFn<'_>> {
 		self.const_fns.get(&id).map(|f| f.as_ref())
 	}

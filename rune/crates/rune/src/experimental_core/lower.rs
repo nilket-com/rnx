@@ -210,6 +210,7 @@ pub(crate) fn function(
 		cx.check_adapter_uses(item)?;
 	}
 	if producer {
+		cx.seal_local_closures(&item.body)?;
 		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
@@ -2691,26 +2692,27 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
+	// Keep indirect-call temporaries off the recursive named-call lowering stack.
 	#[inline(never)]
-	fn call_expression(
-		&mut self,
-		call: &hir::ExprCall<'_>,
-		mut callee: hir::ExprId,
-		out: u32,
-		span: Span,
-	) -> Result<()> {
-		// Parentheses preserve stock's late read of a plain variable. Other
-		// expression callees own a snapshot before argument evaluation.
-		while let hir::ExprKind::Group(inner) = self.exprs.get(callee).kind {
-			callee = inner;
-		}
-		let value = match self.exprs.get(callee).kind {
-			hir::ExprKind::Variable(name) => self.variable(name, span)?,
-			_ => self.expr(callee)?,
+	fn call_indirect(&mut self, call: &hir::ExprCall<'_>, out: u32, span: Span) -> Result<()> {
+		// Read plain variables after argument evaluation, including through
+		// parentheses. Other callees produce a snapshot before the arguments.
+		let (value, binding) = match call.call {
+			hir::Call::Var { name } => (self.variable(name, span)?, Some(name)),
+			hir::Call::Expr { mut expr } => {
+				while let hir::ExprKind::Group(inner) = self.exprs.get(expr).kind {
+					expr = inner;
+				}
+				match self.exprs.get(expr).kind {
+					hir::ExprKind::Variable(name) => (self.variable(name, span)?, Some(name)),
+					_ => (self.expr(expr)?, None),
+				}
+			}
+			_ => return Err(Error::new(ErrorKind::InvalidCode, "indirect callee")),
 		};
 		let args = self.operands(call.args)?;
 		let (args_start, args_len) = self.function.arguments(&args)?;
-		self.emit(
+		let pc = self.emit(
 			Op::CallValue {
 				out,
 				value,
@@ -2719,30 +2721,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			},
 			span,
 		)?;
+		if let Some(name) = binding {
+			self.record_step_call(name, pc)?;
+		}
 		Ok(())
 	}
 
 	#[inline(never)]
 	fn call_non_variant(&mut self, call: &hir::ExprCall<'_>, out: u32, span: Span) -> Result<()> {
-		if let hir::Call::Var { name } = call.call {
-			// The callee token is read when the call executes, after the arguments.
-			let value = self.variable(name, span)?;
-			let args = self.operands(call.args)?;
-			let (args_start, args_len) = self.function.arguments(&args)?;
-			self.emit(
-				Op::CallValue {
-					out,
-					value,
-					args_start,
-					args_len,
-				},
-				span,
-			)?;
-			return Ok(());
-		}
-
-		if let hir::Call::Expr { expr } = call.call {
-			return self.call_expression(call, expr, out, span);
+		if matches!(call.call, hir::Call::Var { .. } | hir::Call::Expr { .. }) {
+			return self.call_indirect(call, out, span);
 		}
 
 		if let hir::Call::Associated {

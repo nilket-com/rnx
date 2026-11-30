@@ -10,6 +10,7 @@ use crate::TypeHash;
 pub(super) struct Locals {
 	bindings: Vec<(hir::Variable, u32, u32)>, // binding, private packet slot, step
 	next_count: usize,
+	closure_calls: Vec<(hir::Variable, u32)>,
 }
 
 fn receiver(exprs: &hir::Exprs<'_>, mut target: hir::ExprId) -> Option<hir::Variable> {
@@ -131,6 +132,82 @@ fn forbidden_uses(
 }
 
 impl<'hir> Lower<'_, 'hir> {
+	fn generator_local_state(&mut self) -> Result<&mut Locals> {
+		Ok(match &mut self.generator_locals {
+			Some(locals) => locals,
+			slot @ None => slot.insert(
+				crate::alloc::Box::try_new(Locals::default()).map_err(crate::alloc::Error::from)?,
+			),
+		})
+	}
+
+	pub(super) fn record_step_call(&mut self, name: hir::Variable, pc: u32) -> Result<()> {
+		if self.constants.generators.contains_key(&self.body_hash) {
+			self.generator_local_state()?
+				.closure_calls
+				.try_push((name, pc))?;
+		}
+		Ok(())
+	}
+
+	// A closure binding may appear only as a plain callee. Assignment, return,
+	// capture, or any other read (even on a dead branch) invalidates all its calls.
+	pub(super) fn seal_local_closures(&mut self, block: &hir::Block<'_>) -> Result<()> {
+		use hir::ExprKind as E;
+		let Some(locals) = &self.generator_locals else {
+			return Ok(());
+		};
+		if locals.closure_calls.is_empty() {
+			return Ok(());
+		}
+		let mut forbidden = HashSet::new();
+		let mut pending = Vec::new();
+		super::super::hir_walk::block(block, &mut pending)?;
+		while let Some(id) = pending.pop() {
+			match self.exprs.get(id).kind {
+				E::Variable(v) => {
+					forbidden.try_insert(v)?;
+				}
+				E::CallClosure(c) => {
+					for v in c.captures {
+						forbidden.try_insert(*v)?;
+					}
+				}
+				E::AsyncBlock(c) => {
+					for v in c.captures {
+						forbidden.try_insert(*v)?;
+					}
+				}
+				E::Call(c) if matches!(c.call, hir::Call::Expr { expr } if receiver(self.exprs, expr).is_some()) =>
+				{
+					pending.try_extend_from_slice(c.args)?;
+				}
+				kind => super::super::hir_walk::children(kind, &mut pending)?,
+			}
+		}
+		for &(v, pc) in &locals.closure_calls {
+			if forbidden.contains(&v) {
+				continue;
+			}
+			let Some(&(_, mut init)) = self.text_bindings.iter().find(|(var, _)| *var == v) else {
+				continue;
+			};
+			while let E::Group(inner) = self.exprs.get(init).kind {
+				init = inner;
+			}
+			let target = match self.exprs.get(init).kind {
+				E::CallClosure(c) => c.hash,
+				E::Fn(hash) => hash,
+				_ => continue,
+			};
+			if self.constants.is_sync_closure(target) {
+				self.transaction
+					.generator_closure_call(self.body_hash, pc, target)?;
+			}
+		}
+		Ok(())
+	}
+
 	pub(super) fn generator_call(
 		&self,
 		mut id: hir::ExprId,
@@ -334,13 +411,9 @@ impl<'hir> Lower<'_, 'hir> {
 			return Err(self.refused(span, Refusal::Yield));
 		}
 		let step = self.generator_packet(hash, call, slot, span)?;
-		let locals = match &mut self.generator_locals {
-			Some(locals) => locals,
-			slot @ None => slot.insert(
-				crate::alloc::Box::try_new(Locals::default()).map_err(crate::alloc::Error::from)?,
-			),
-		};
-		locals.bindings.try_push((var, slot, step))?;
+		self.generator_local_state()?
+			.bindings
+			.try_push((var, slot, step))?;
 		Ok(true)
 	}
 

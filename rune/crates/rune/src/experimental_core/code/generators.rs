@@ -8,6 +8,11 @@ pub(super) enum Drive {
 	Source(u32, Location),
 	Implicit(u32),
 	Feedback(Hash, Location),
+	ClosureCall {
+		owner: Hash,
+		pc: u32,
+		target: Hash,
+	},
 	Consumer {
 		owner: Hash,
 		body: core::ops::Range<u32>,
@@ -29,6 +34,17 @@ impl CompileTransaction {
 
 	pub(in crate::experimental_core) fn implicit_generator(&mut self, step: u32) -> Result<()> {
 		self.generator_drives.try_push(Drive::Implicit(step))?;
+		Ok(())
+	}
+
+	pub(in crate::experimental_core) fn generator_closure_call(
+		&mut self,
+		owner: Hash,
+		pc: u32,
+		target: Hash,
+	) -> Result<()> {
+		self.generator_drives
+			.try_push(Drive::ClosureCall { owner, pc, target })?;
 		Ok(())
 	}
 
@@ -91,15 +107,24 @@ impl CompileTransaction {
 			}
 			internal.try_push(id)?;
 			steps.try_insert(id)?;
-			jobs.try_push(id)?;
+			jobs.try_push((id, None))?;
 		}
 		let mut seen = crate::alloc::HashSet::new();
+		let mut closures = crate::alloc::HashMap::new();
 		for drive in &self.generator_drives {
 			let (owner, range, at) = match drive {
 				Drive::Source(step, at) => {
 					if !steps.contains(step) {
 						return Err(super::Error::refused(Refusal::Yield).at(*at));
 					}
+					continue;
+				}
+				Drive::ClosureCall { owner, pc, target } => {
+					let id = entries
+						.iter()
+						.position(|e| e.0 == *target)
+						.ok_or_else(super::invalid)?;
+					closures.try_insert((*owner, *pc), id as u32)?;
 					continue;
 				}
 				Drive::Implicit(_) | Drive::Feedback(..) => continue,
@@ -113,19 +138,26 @@ impl CompileTransaction {
 			// From the first yield until the body ends, another generator
 			// cannot be driven, even through an indirect helper or recursion.
 			for pc in range.clone() {
-				inspect(body, pc as usize, entries.len(), &steps, &mut jobs)?;
+				inspect(
+					body,
+					pc as usize,
+					entries.len(),
+					&steps,
+					&mut jobs,
+					None,
+					None,
+				)?;
 			}
 		}
-		while let Some(id) = jobs.pop() {
+		while let Some((id, at)) = jobs.pop() {
 			if !seen.try_insert(id)? {
 				continue;
 			}
-			let body = entries
-				.get(id as usize)
-				.and_then(|e| e.1.as_ref())
-				.ok_or_else(super::invalid)?;
+			let entry = entries.get(id as usize).ok_or_else(super::invalid)?;
+			let body = entry.1.as_ref().ok_or_else(super::invalid)?;
 			for pc in 0..body.len() {
-				inspect(body, pc, entries.len(), &steps, &mut jobs)?;
+				let closure = closures.get(&(entry.0, pc as u32)).copied();
+				inspect(body, pc, entries.len(), &steps, &mut jobs, closure, at)?;
 			}
 		}
 		Ok(())
@@ -137,21 +169,27 @@ fn inspect(
 	pc: usize,
 	count: usize,
 	steps: &crate::alloc::HashSet<u32>,
-	jobs: &mut Vec<u32>,
+	jobs: &mut Vec<(u32, Option<Location>)>,
+	closure: Option<u32>,
+	at: Option<Location>,
 ) -> Result<()> {
-	match body.operation(pc)? {
-		Op::CallValue { .. }
-		| Op::Call {
-			function: super::INSTANCE_METHOD,
-			..
-		} => (),
-		Op::Call { function, .. } if steps.contains(&function) => (),
-		Op::Call { function, .. } if (function as usize) < count => {
-			jobs.try_push(function)?;
-			return Ok(());
+	let (function, at) = match body.operation(pc)? {
+		Op::CallValue { .. } => {
+			let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
+			let target = closure
+				.ok_or_else(|| super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)))?;
+			(target, Some(site))
 		}
+		Op::Call { function, .. } => (function, at),
 		_ => return Ok(()),
+	};
+	if steps.contains(&function) || function == super::INSTANCE_METHOD {
+		let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
+		return Err(super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)));
 	}
-	Err(super::Error::refused(Refusal::Yield)
-		.at(*body.locations.get(pc).ok_or_else(super::invalid)?))
+	if (function as usize) < count {
+		// Attribute a transitive refusal to the local call that needed the proof.
+		jobs.try_push((function, at))?;
+	}
+	Ok(())
 }

@@ -1227,6 +1227,43 @@ fn file_generator_drives_a_direct_loop_or_local_next() {
 }
 
 #[test]
+fn file_generator_calls_a_local_closure_across_yields() {
+	let root = scratch("generator-closure");
+	for (producer, route, output) in [
+		(
+			"let give=||n+1; yield give(); yield give(); yield give();",
+			"rnx: engine=execution ",
+			"once\n3\n",
+		),
+		(
+			"let give=||1; yield give();",
+			"rnx: engine=execution ",
+			"once\n1\n",
+		),
+		(
+			"yield incoming();",
+			"rnx: engine=legacy refusal=Yield",
+			"once\n1\n",
+		),
+		(
+			"let give=||drive(n); yield give();",
+			"rnx: engine=legacy refusal=Yield",
+			"once\n1\n",
+		),
+	] {
+		let src = format!(
+			"fn plain(){{1}} fn gen(incoming,n){{{producer}}} fn drive(n){{if n<0 {{for x in gen(plain,0){{return x;}}}} 1}} pub fn main(args){{println!(\"once\");let sum=0;for x in gen(plain,0){{sum+=x;}} sum}}"
+		);
+		fs::write(root.join("main.rn"), src).unwrap();
+		verify(&root, &[], route);
+		assert_eq!(
+			fs::read(root.join("off-auto.stdout")).unwrap(),
+			output.as_bytes()
+		);
+	}
+}
+
+#[test]
 fn implicit_generator_feedback_keeps_stock_empty() {
 	let root = scratch("generator-feedback");
 	for consumer in [
