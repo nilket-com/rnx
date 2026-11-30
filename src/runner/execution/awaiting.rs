@@ -133,9 +133,19 @@ mod tests {
 				"f()",
 			),
 			(
-				"async fn f(){7} pub async fn main(){let x=f(); select {v=x => v}}",
+				"async fn f(){7} pub async fn main(){let x=f(); select {v=x => v, _=x => 2}}",
 				Refusal::AwaitRequired,
 				"f()",
+			),
+			(
+				"pub async fn main(){let bad=effect(42); let good=id(7); select {v=bad=>v,v=good=>v}} async fn effect(x){let y=x; y} async fn id(x){x}",
+				Refusal::AwaitRequired,
+				"effect(42)",
+			),
+			(
+				"async fn id(x){x} pub async fn main(){let bad=id(42); select {v=bad=>v}; bad.await}",
+				Refusal::AwaitRequired,
+				"id(42)",
 			),
 			(
 				"async fn f(){7} pub async fn main(){let h=f; h().await}",
@@ -195,84 +205,128 @@ mod tests {
 			let source = format!(
 				"async fn leaf(arg) {{ let buf=[arg]; {body} }} async fn outer() {{ let pending=leaf([7]); let retained=[1]; pending.await }} pub async fn main() {{ outer().await }}"
 			);
-			let (program, _) =
-				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
-					.unwrap();
-			let main = program.function(Hash::type_hash(["main"])).unwrap();
-			for native in [false, true] {
-				let mut executor = Executor::with_limits(ExecutorLimits {
-					frames: 8,
-					..ExecutorLimits::default()
-				})
+			assert_async_cleanup(&context, &source, 1024, 8, outcome);
+		}
+	}
+
+	#[test]
+	fn ready_select_releases_live_losers_on_every_exit() {
+		let context = Context::with_default_modules().unwrap();
+		for (body, fuel, frames, outcome) in [
+			(
+				"let x=select {v=a=>v,v=b=>v}; let y=select {v=b=>v,v=a=>v}; x[0]+y[0]",
+				1024,
+				8,
+				None,
+			),
+			("select {v=a=>return v,v=b=>return v}", 1024, 8, None),
+			(
+				"select {_=a=>1/0,_=b=>1/0}",
+				1024,
+				8,
+				Some(ErrorKind::DivisionByZero),
+			),
+			// The loop shares its finite fuel across repeated drives and exhaustion.
+			(
+				"loop { select {_=a=>(),_=b=>(),default=>()}; }",
+				64,
+				8,
+				Some(ErrorKind::FuelExhausted),
+			),
+			// There is only room for main. Eagerly entering either callee fails.
+			("if false { select {_=a=>1,_=b=>2}; } 0", 1024, 1, None),
+		] {
+			let source = format!(
+				"async fn id(v){{v}} pub async fn main(){{let a=id([7]); let b=id([8]); {body}}}"
+			);
+			assert_async_cleanup(&context, &source, fuel, frames, outcome);
+		}
+	}
+
+	fn assert_async_cleanup(
+		context: &Context,
+		source: &str,
+		fuel: usize,
+		frames: usize,
+		outcome: Option<ErrorKind>,
+	) {
+		let (program, _) =
+			frontend::compile_file(&mut sources(source), context, &mut Diagnostics::new(), 1)
 				.unwrap();
-				executor.set_native_enabled(native);
-				let mut store = Store::new(Limits::default()).unwrap();
-				match executor
-					.prepare(&program, &mut store, main, &[])
-					.unwrap()
-					.invoke(1024)
-				{
-					Ok(root) => {
-						assert_eq!(outcome, None);
-						store.root_release(root).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for native in [false, true] {
+			let mut executor = Executor::with_limits(ExecutorLimits {
+				frames,
+				..ExecutorLimits::default()
+			})
+			.unwrap();
+			executor.set_native_enabled(native);
+			let mut store = Store::new(Limits::default()).unwrap();
+			match executor
+				.prepare(&program, &mut store, main, &[])
+				.unwrap()
+				.invoke(fuel)
+			{
+				Ok(root) => {
+					assert_eq!(outcome, None);
+					store.root_release(root).unwrap();
+				}
+				Err(failure) => {
+					assert_eq!(Some(failure.error.kind), outcome);
+					assert!(failure.cleanup_error.is_none());
+				}
+			}
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+
+			// Visit every suspension boundary, including after the leaf owns
+			// its buffer. Abandon and cancel from that same boundary.
+			for cut in 0..256 {
+				let mut settled = false;
+				for cancel in [false, true] {
+					let mut invocation = executor
+						.prepare(&program, &mut store, main, &[])
+						.unwrap()
+						.start_sliced(fuel)
+						.unwrap();
+					let mut result = SliceOutcome::Limited;
+					for _ in 0..cut {
+						result = invocation.resume(NonZeroUsize::MIN);
+						if !matches!(result, SliceOutcome::Limited) {
+							break;
+						}
 					}
-					Err(failure) => {
-						assert_eq!(Some(failure.error.kind), outcome);
+					if cancel && matches!(result, SliceOutcome::Limited) {
+						let failure = invocation.cancel();
+						assert_eq!(failure.error.kind, ErrorKind::Cancelled);
 						assert!(failure.cleanup_error.is_none());
 					}
-				}
-				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
-
-				// Visit every suspension boundary, including after the leaf owns
-				// its buffer. Abandon and cancel from that same boundary.
-				for cut in 0..256 {
-					let mut settled = false;
-					for cancel in [false, true] {
-						let mut invocation = executor
-							.prepare(&program, &mut store, main, &[])
-							.unwrap()
-							.start_sliced(1024)
-							.unwrap();
-						let mut result = SliceOutcome::Limited;
-						for _ in 0..cut {
-							result = invocation.resume(NonZeroUsize::MIN);
-							if !matches!(result, SliceOutcome::Limited) {
-								break;
-							}
+					drop(invocation);
+					match result {
+						SliceOutcome::Complete(root) => {
+							assert_eq!(outcome, None);
+							store.root_release(root).unwrap();
+							settled = true;
 						}
-						if cancel && matches!(result, SliceOutcome::Limited) {
-							let failure = invocation.cancel();
-							assert_eq!(failure.error.kind, ErrorKind::Cancelled);
+						SliceOutcome::Failed(failure) => {
+							assert_eq!(Some(failure.error.kind), outcome);
 							assert!(failure.cleanup_error.is_none());
+							settled = true;
 						}
-						drop(invocation);
-						match result {
-							SliceOutcome::Complete(root) => {
-								assert_eq!(outcome, None);
-								store.root_release(root).unwrap();
-								settled = true;
-							}
-							SliceOutcome::Failed(failure) => {
-								assert_eq!(Some(failure.error.kind), outcome);
-								assert!(failure.cleanup_error.is_none());
-								settled = true;
-							}
-							SliceOutcome::Limited => {}
-						}
-						assert!(executor.is_idle());
-						assert_eq!(
-							(store.live_entries(), store.payload_bytes()),
-							(0, 0),
-							"{body} at {cut}"
-						);
+						SliceOutcome::Limited => {}
 					}
-					if settled {
-						break;
-					}
-					assert!(cut < 255, "the witness must reach a terminal boundary");
+					assert!(executor.is_idle());
+					assert_eq!(
+						(store.live_entries(), store.payload_bytes()),
+						(0, 0),
+						"{source} at {cut}"
+					);
 				}
-				store.close().unwrap();
+				if settled {
+					break;
+				}
+				assert!(cut < 255, "the witness must reach a terminal boundary");
 			}
+			store.close().unwrap();
 		}
 	}
 

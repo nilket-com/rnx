@@ -1,20 +1,31 @@
 //! A confined named call owns its evaluated arguments in private frame slots.
-//! Only the statically unique await site can read those slots.
+//! A single await site or repeated selects on the binding can consume them.
 use super::super::hir_walk;
 use super::*;
 use crate::alloc::{Box, HashMap};
 
-pub(super) struct HeldCall {
+#[derive(Clone, Copy)]
+struct HeldCall {
 	function: u32,
 	args_start: u32,
 	args_len: u32,
 	first_slot: u32,
 }
 
-pub(super) type Sites = HashMap<hir::ExprId, HeldCall>;
-// An absent binding is unused. Some(id) is one non-repeating await operand;
-// None records any other use, including a capture or a second await.
-pub(super) type Uses = HashMap<hir::Variable, Option<hir::ExprId>>;
+#[derive(Default)]
+pub(super) struct Sites {
+	awaits: HashMap<hir::ExprId, HeldCall>,
+	selected: HashMap<hir::Variable, (HeldCall, u32)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Use {
+	Await(hir::ExprId),
+	Select,
+	Forbidden,
+}
+
+pub(super) type Uses = HashMap<hir::Variable, Use>;
 
 fn ungroup(exprs: &hir::Exprs<'_>, mut id: hir::ExprId) -> hir::ExprId {
 	while let hir::ExprKind::Group(inner) = exprs.get(id).kind {
@@ -38,23 +49,46 @@ fn uses(exprs: &hir::Exprs<'_>, block: &hir::Block<'_>) -> Result<Uses> {
 		match kind {
 			E::Await(operand) if !repeats => {
 				if let E::Variable(v) = exprs.get(ungroup(exprs, operand)).kind {
-					let site = (!found.contains_key(&v)).then_some(operand);
+					let site = if found.contains_key(&v) {
+						Use::Forbidden
+					} else {
+						Use::Await(operand)
+					};
 					found.try_insert(v, site)?;
 				} else {
 					once.try_push(operand)?;
 				}
 			}
+			E::Select(select) => {
+				let pending = if repeats { &mut repeated } else { &mut once };
+				let mut distinct = crate::alloc::HashSet::new();
+				for &operand in select.exprs {
+					if let E::Variable(v) = exprs.get(ungroup(exprs, operand)).kind {
+						let legal = distinct.try_insert(v)?
+							&& matches!(found.get(&v), None | Some(Use::Select));
+						found.try_insert(v, if legal { Use::Select } else { Use::Forbidden })?;
+					} else {
+						pending.try_push(operand)?;
+					}
+				}
+				for arm in select.branches {
+					pending.try_push(arm.body)?;
+				}
+				if let Some(default) = select.default {
+					pending.try_push(default)?;
+				}
+			}
 			E::Variable(v) => {
-				found.try_insert(v, None)?;
+				found.try_insert(v, Use::Forbidden)?;
 			}
 			E::CallClosure(c) => {
 				for &v in c.captures {
-					found.try_insert(v, None)?;
+					found.try_insert(v, Use::Forbidden)?;
 				}
 			}
 			E::AsyncBlock(c) => {
 				for &v in c.captures {
-					found.try_insert(v, None)?;
+					found.try_insert(v, Use::Forbidden)?;
 				}
 			}
 			E::Loop(_) => hir_walk::children(kind, &mut repeated)?,
@@ -65,7 +99,7 @@ fn uses(exprs: &hir::Exprs<'_>, block: &hir::Block<'_>) -> Result<Uses> {
 			_ => {
 				if let E::Call(c) = kind {
 					if let hir::Call::Var { name } = c.call {
-						found.try_insert(name, None)?;
+						found.try_insert(name, Use::Forbidden)?;
 					}
 				}
 				hir_walk::children(kind, if repeats { &mut repeated } else { &mut once })?;
@@ -75,7 +109,7 @@ fn uses(exprs: &hir::Exprs<'_>, block: &hir::Block<'_>) -> Result<Uses> {
 	Ok(found)
 }
 
-impl Lower<'_, '_> {
+impl<'hir> Lower<'_, 'hir> {
 	pub(super) fn bind_held_call(
 		&mut self,
 		local: &hir::Local<'_>,
@@ -100,11 +134,13 @@ impl Lower<'_, '_> {
 			Some(uses) => uses,
 			None => facts.insert(uses(self.exprs, block)?),
 		};
-		let site = match uses.get(variable) {
-			Some(None) => return Ok(false), // ordinary lowering supplies the located refusal
-			Some(Some(id)) => Some(*id),
-			None => None,
-		};
+		let usage = uses.get(variable).copied();
+		if matches!(usage, Some(Use::Forbidden))
+			|| (matches!(usage, Some(Use::Select))
+				&& !matches!(self.await_policy, AwaitPolicy::File))
+		{
+			return Ok(false); // ordinary lowering supplies the located refusal
+		}
 		let at = self.location(expr.span);
 		let function = (self.resolve)(Resolve::Script(hash), at)?;
 		let first_slot = self.next;
@@ -116,24 +152,40 @@ impl Lower<'_, '_> {
 		let (args_start, args_len) = self.function.arguments(&args)?;
 		self.transaction
 			.require_parameters(function, args_len, at)?;
-		if let Some(site) = site {
-			let sites = match &mut self.held_calls {
-				Some(sites) => sites,
-				slot @ None => {
-					slot.insert(Box::try_new(Sites::new()).map_err(crate::alloc::Error::from)?)
-				}
-			};
-			sites.try_insert(
-				site,
-				HeldCall {
-					function,
-					args_start,
-					args_len,
-					first_slot,
-				},
-			)?;
+		let call = HeldCall {
+			function,
+			args_start,
+			args_len,
+			first_slot,
+		};
+		match usage {
+			Some(Use::Await(site)) => {
+				self.sites()?.awaits.try_insert(site, call)?;
+			}
+			Some(Use::Select) => {
+				self.transaction.require_select_producer(function, at)?;
+				let live = self.slot()?;
+				self.emit(
+					Op::Literal {
+						out: live,
+						value: Value::Bool(true),
+					},
+					expr.span,
+				)?;
+				self.sites()?.selected.try_insert(*variable, (call, live))?;
+			}
+			_ => {}
 		}
 		Ok(true)
+	}
+
+	fn sites(&mut self) -> Result<&mut Sites> {
+		Ok(match &mut self.held_calls {
+			Some(sites) => sites,
+			slot @ None => {
+				slot.insert(Box::try_new(Sites::default()).map_err(crate::alloc::Error::from)?)
+			}
+		})
 	}
 
 	pub(super) fn drive_held_call(
@@ -145,16 +197,22 @@ impl Lower<'_, '_> {
 		let Some(call) = self
 			.held_calls
 			.as_ref()
-			.and_then(|sites| sites.get(&operand))
+			.and_then(|sites| sites.awaits.get(&operand))
+			.copied()
 		else {
 			return Ok(false);
 		};
+		self.drive_saved_call(call, out, span)?;
+		Ok(true)
+	}
+
+	fn drive_saved_call(&mut self, call: HeldCall, out: u32, span: Span) -> Result<()> {
 		let HeldCall {
 			function,
 			args_start,
 			args_len,
 			first_slot,
-		} = *call;
+		} = call;
 		let at = self.location(span);
 		let call = self.transaction.script_call(function, args_len, at)?;
 		self.emit(call.op(out, args_start), span)?;
@@ -163,6 +221,65 @@ impl Lower<'_, '_> {
 				self.emit(Op::Release { value }, span)?;
 			}
 		}
-		Ok(true)
+		Ok(())
+	}
+
+	pub(super) fn select_ready(
+		&mut self,
+		select: &hir::ExprSelect<'hir>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		if !matches!(self.await_policy, AwaitPolicy::File)
+			|| select.exprs.is_empty()
+			|| select.exprs.len() != select.branches.len()
+		{
+			return Err(self.refused(span, Refusal::Select));
+		}
+		let mut ends = Vec::new();
+		for (&operand, arm) in select.exprs.iter().zip(select.branches) {
+			let hir::ExprKind::Variable(v) = self.exprs.get(ungroup(self.exprs, operand)).kind
+			else {
+				return Err(self.refused(span, Refusal::Select));
+			};
+			let Some((call, live)) = self
+				.held_calls
+				.as_ref()
+				.and_then(|s| s.selected.get(&v))
+				.copied()
+			else {
+				return Err(self.refused(span, Refusal::Select));
+			};
+			let test = self.emit(Op::Jump { target: 0 }, span)?;
+			let yes = self.pc();
+			let result = self.slot()?;
+			self.drive_saved_call(call, result, self.exprs.get(operand).span)?;
+			self.emit(
+				Op::Literal {
+					out: live,
+					value: Value::Bool(false),
+				},
+				span,
+			)?;
+			ends.try_push(self.select_arm(arm, result, out)?)?;
+			self.function.patch(
+				test,
+				Op::Branch {
+					condition: live,
+					yes,
+					no: self.pc(),
+				},
+			)?;
+		}
+		if let Some(default) = select.default {
+			self.expr_into(default, out)?;
+		} else {
+			self.unit_into(out, span)?;
+		}
+		let end = self.pc();
+		for jump in ends {
+			self.function.patch(jump, Op::Jump { target: end })?;
+		}
+		Ok(())
 	}
 }

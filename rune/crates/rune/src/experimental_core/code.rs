@@ -11,6 +11,7 @@ mod call_arity;
 mod escape;
 mod generators;
 mod literal_bytes;
+mod ready_select;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
 use missing_methods::MethodEntry;
@@ -1574,6 +1575,7 @@ impl Builder {
 /// separately supplied Staging. The public Builder seal remains strict.
 #[derive(Default)]
 pub(crate) struct CompileTransaction {
+	select: Option<crate::alloc::Box<ready_select::Readiness>>,
 	pub(super) generators: Vec<(u32, crate::Hash, Location)>,
 	generator_drives: Vec<generators::Drive>,
 	pub(super) byte_clone: Option<Error>,

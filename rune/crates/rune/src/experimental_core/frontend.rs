@@ -587,6 +587,9 @@ impl Collector {
 			return Err(Error::new(ErrorKind::InvalidCode, "duplicate function"));
 		}
 
+		if matches!(body_kind, BodyKind::FileAsync { .. }) {
+			self.transaction.observe_select_producer(id, exprs, item)?;
+		}
 		self.checked_main |= uses_checked;
 		let proof = if uses_checked {
 			opaque::analyze(exprs, item, context, None, false, captures).map(Some)
@@ -902,6 +905,7 @@ impl Collector {
 		// A function value a C17e chain calls with the wrong argument count
 		// refuses the program, so stock raises its error only if it is called.
 		let entries = &self.entries;
+		self.transaction.check_select_producers()?;
 		if let Some(at) = self.transaction.wrong_parameters(|id| {
 			entries
 				.get(id as usize)

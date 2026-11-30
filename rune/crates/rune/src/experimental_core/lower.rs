@@ -1458,7 +1458,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 			E::Yield(_) => Err(self.refused(span, Refusal::Yield)),
 			E::Await(value) => self.await_host(value, out, span),
-			E::Select(_) => Err(self.refused(span, Refusal::Select)),
+			E::Select(select) => self.select_ready(select, out, span),
 			E::CallClosure(_) => self.inner_call_closure(&expr, out),
 
 			E::Format(_) => Err(self.refused(span, Refusal::Format)),

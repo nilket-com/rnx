@@ -671,6 +671,31 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok((self.pattern_root(expr, Refusal::Condition)?, None))
 	}
 
+	/// On a pattern miss the winning future has already completed. Continue
+	/// with the remaining live operands, dropping the result and pattern temps.
+	pub(super) fn select_arm(
+		&mut self,
+		arm: &hir::ExprSelectBranch<'hir>,
+		result: u32,
+		out: u32,
+	) -> Result<u32> {
+		let vars = self.variables.len();
+		let span = arm.pat.pat.span;
+		let linear = self.pattern_slots(arm.pat.names.len())?;
+		let misses = self.pattern_tree(&arm.pat, result, &linear)?;
+		let cleanup = self.pattern_dirty(result)?;
+		self.pattern_bindings(&arm.pat, &linear)?;
+		self.expr_into(arm.body, out)?;
+		self.variables.truncate(vars);
+		self.pop_to(result, span)?;
+		let end = self.emit(Op::Jump { target: 0 }, span)?;
+		if !misses.is_empty() {
+			self.pattern_patch(&misses, self.pc())?;
+			self.pattern_release(&cleanup, span)?;
+		}
+		Ok(end)
+	}
+
 	pub(super) fn pattern_match(
 		&mut self,
 		hir: &hir::ExprMatch<'hir>,

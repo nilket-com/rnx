@@ -434,6 +434,119 @@ pub async fn main(_) {
 }
 
 #[test]
+fn both_public_select_entries_run_on_the_execution_engine() {
+	let module = include_str!("../rune/crates/rune/tests/select.rn");
+	for entry in ["select_branches", "select_with_defaults"] {
+		let source = format!("{module}\npub async fn main(_) {{ {entry}().await }}");
+		let path = script("select-module.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
+		assert!(stock.stdout.is_empty() && stock.stderr.is_empty());
+		for mode in ["on", "off"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			assert_eq!(ran.code, stock.code, "{}", ran.stderr);
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(
+				ran.stderr,
+				format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
+			);
+		}
+	}
+}
+
+#[test]
+fn selects_share_completion_across_sites_and_only_drive_the_winner() {
+	let source = r#"
+async fn id(x) { return x; }
+async fn constant() { 43 }
+pub async fn main(_) {
+    let v = [41];
+    let a = id(v);
+    let b = constant();
+    v[0] = 42;
+    let x = select { n=a => {assert_eq!(n[0],42); n[0]}, n=b => {assert_eq!(n,43); n} };
+    let y = select { n=b => {assert_eq!(n,43); n}, n=a => {assert_eq!(n[0],42); n[0]} };
+    assert_eq!(x+y,85);
+    let z = select { _=a => 1, _=b => 2 };
+    assert_eq!(z,());
+    let defaults=0;
+    for _ in 0..2 {
+        select { _=a => panic!("already completed"), default => {defaults+=1;} };
+    }
+    defaults
+}"#;
+	for (text, expect) in [
+		(source, "2\n"),
+		(
+			"async fn id(x){x} pub async fn main(_){let a=id(7);let b=id(9); select { 0=a => 1, n=b => n }}",
+			"9\n",
+		),
+	] {
+		let path = script("ready-select.rn", text);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
+		assert_eq!(stock.stdout, expect);
+		for mode in ["on", "off"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			assert_eq!(ran.code, stock.code, "{}", ran.stderr);
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(
+				ran.stderr,
+				format!(
+					"rnx: engine=execution native-requested={mode}\n{}",
+					stock.stderr
+				)
+			);
+		}
+	}
+}
+
+#[test]
+fn selects_outside_the_ready_proof_refuse_before_the_first_effect() {
+	for body in [
+		"let a=pause(); let b=id(7); select {x=a=>x,x=b=>x}",
+		"let a=pause(); let b=id(7); select {x=a=>x,x=b=>x,default=>0}",
+		"let a=id(7); select {x=a=>x,y=a=>y}",
+		"let a=id(7); let b=a; select {x=b=>x}",
+		"let a=id(7); select {x=a=>x}; a.await",
+		"let a=id(7); select {x=a=>x}; pass(a)",
+		"let a=work(7); select {x=a=>x}",
+	] {
+		let source = format!(
+			"async fn id(x){{x}} async fn work(x){{x+1}} async fn pause(){{time::sleep(1).await?;7}} fn pass(_){{7}} pub async fn main(_){{println!(\"once\");{body}}}"
+		);
+		let path = script("select-refusal.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(
+			stock.stdout.lines().filter(|s| *s == "once").count(),
+			1,
+			"{body}: {}",
+			stock.stderr
+		);
+		for mode in ["on", "off"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			let (route, diagnostics) = ran.stderr.split_once('\n').unwrap();
+			assert_eq!(route, "rnx: engine=legacy refusal=AwaitRequired", "{body}");
+			assert_eq!(ran.code, stock.code);
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(diagnostics, stock.stderr);
+		}
+	}
+}
+
+#[test]
 fn each_loop_iteration_can_create_and_await_its_own_call() {
 	let path = script(
 		"each.rn",
@@ -524,7 +637,7 @@ fn other_file_async_forms_decline_before_effects() {
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let alias = pending; alias.await }",
 		"async fn helper() { 7 } fn pass(x) {x} pub async fn main(_) { println!(\"once\"); let p=helper(); pass(p).await }",
 		"async fn helper() { 7 } fn make() {let p=helper(); return p;} pub async fn main(_) { println!(\"once\"); make().await }",
-		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let p=helper(); select {x=p => x} }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let p=helper(); let q=p; select {x=q => x} }",
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let f = helper; f().await }",
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let get = || pending; get().await }",
 		"async fn helper() { 7 } fn handle() { helper() } pub async fn main(_) { println!(\"once\"); handle().await }",
