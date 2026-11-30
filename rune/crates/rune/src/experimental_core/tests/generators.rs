@@ -59,6 +59,28 @@ pub fn held_break() {
 pub fn held_return() { let a=seq(4, 3); while let Some(x)=a.next(){return x;} 0 }
 fn failing(){let live=[42]; yield live[0]; println!("failed"); panic!("producer-error");}
 pub fn held_error(){let a=failing(); a.next(); a.next();}
+fn feed(){
+    let data=[9];
+    let x=yield 1;
+    let last=yield x;
+    data[0]+last
+}
+pub fn send() {
+    use std::ops::generator::GeneratorState;
+    let v=feed();let total=0;
+    if let GeneratorState::Yielded(x)=v.resume(77){total+=x;}
+    println!("send");
+    match v.resume(4){GeneratorState::Yielded(x)=>total+=x,GeneratorState::Complete(_)=>panic!("unexpected")};
+    if let GeneratorState::Complete(x)=v.resume(0){total+=x;}
+    total
+}
+pub fn collect_tail(){
+    let v=seq(3,3);v.next();println!("collect");
+    let tail=v.iter().collect::<Vec>();tail[0]+tail[1]
+}
+pub fn empty_collect(){seq(3,0).iter().collect::<Vec>().len()}
+pub fn collect_error(){failing().iter().collect::<Vec>()}
+
 "#;
 
 #[test]
@@ -85,6 +107,14 @@ fn generator_loop_lifetime_and_effect_order() {
 					Some(24),
 					"producer\nproducer\nconsumer\nproducer\ndone\nproducer\ndone\n",
 				),
+				("send", 10000, Some(14), "send\n"),
+				(
+					"collect_tail",
+					10000,
+					Some(9),
+					"producer\ncollect\nproducer\nproducer\ndone\n",
+				),
+				("collect_error", 10000, None, "failed\n"),
 				("held_break", 10000, Some(3), "producer\n"),
 				("held_return", 10000, Some(4), "producer\n"),
 				("held_error", 10000, None, "failed\n"),
@@ -121,7 +151,7 @@ fn generator_loop_lifetime_and_effect_order() {
 						} else {
 							assert_eq!(f.error.kind, ErrorKind::Panic);
 							let at = f.error.location.unwrap();
-							let text = if name == "held_error" {
+							let text = if matches!(name, "held_error" | "collect_error") {
 								"producer-error"
 							} else {
 								"consumer"
@@ -142,7 +172,7 @@ fn generator_loop_lifetime_and_effect_order() {
 #[cfg_attr(miri, ignore = "exhaustively checks every charged cut")]
 fn generator_loop_cancellation_releases_every_live_slot() {
 	let p = compile(SOURCE).unwrap();
-	for name in ["main", "held"] {
+	for name in ["main", "held", "send", "collect_tail"] {
 		let id = p.function(Hash::type_hash([name])).unwrap();
 		for native in [false, true] {
 			for cancel in [false, true] {
@@ -190,11 +220,12 @@ fn generator_loop_refuses_other_ingresses() {
 		"let x=g(); for i in x {}",
 		"return g();",
 		"f(g())",
-		"g().iter().collect::<Vec>()",
 		"g().next()",
 		"g().resume(())",
 		"let v=g(); v.resume(())",
-		"let v=g(); v.iter().collect::<Vec>()",
+		"let v=g(); match v.resume(()) {_=>1}",
+		"let v=g(); let s=v.resume(());dbg!(s);",
+		"let v=g(); v.iter().skip(1).collect::<Vec>()",
 		"let v=g(); return v",
 		"let v=g(); f(v)",
 		"let v=g(); [v]",
@@ -249,6 +280,8 @@ fn hard_fuel_exhaustion_after_yield_matches_the_sliced_location() {
 	let p = compile(SOURCE).unwrap();
 	for (name, prefix) in [
 		("main", b"producer\nconsumer\n".as_slice()),
+		("send", b"send\n".as_slice()),
+		("collect_tail", b"producer\ncollect\n".as_slice()),
 		("held", b"producer\nproducer\nconsumer\n".as_slice()),
 	] {
 		let id = p.function(Hash::type_hash([name])).unwrap();
@@ -315,5 +348,51 @@ fn implicit_feedback_refuses_observed_yield_at_its_source() {
 		assert_eq!(e.refusal, Some(super::super::error::Refusal::Yield));
 		let at = e.location.unwrap();
 		assert_eq!(&src[at.start as usize..at.end as usize], "yield 1");
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "runs both drivers to the collection limit")]
+fn generator_collect_obeys_the_store_limit() {
+	let p=compile("fn seq(n){let i=0;while i<n {yield i;i+=1;}} pub fn empty(){seq(0).iter().collect::<Vec>().len()} pub fn long(){seq(257).iter().collect::<Vec>().len()}").unwrap();
+	for native in [false, true] {
+		for sliced in [false, true] {
+			for (name, bytes, expected) in [
+				("empty", 4096, Some(0)),
+				("long", 4096, None),
+				("long", 65536, Some(257)),
+			] {
+				let mut store = Store::new(Limits { entries: 64, bytes }).unwrap();
+				let mut ex = Executor::new().unwrap();
+				ex.set_native_enabled(native);
+				let id = p.function(Hash::type_hash([name])).unwrap();
+				let call = ex.prepare(&p, &mut store, id, &[]).unwrap();
+				let result = if sliced {
+					let mut run = call.start_sliced(100_000).unwrap();
+					loop {
+						match run.resume(NonZeroUsize::new(13).unwrap()) {
+							SliceOutcome::Complete(root) => break Ok(root),
+							SliceOutcome::Failed(f) => break Err(f),
+							SliceOutcome::Limited => (),
+						}
+					}
+				} else {
+					call.invoke(100_000)
+				};
+				match expected {
+					Some(n) => {
+						let root = result.unwrap();
+						assert_eq!(store.root_scalar(&root).unwrap(), Some(Scalar::U64(n)));
+						store.root_release(root).unwrap();
+					}
+					None => {
+						let failure = result.unwrap_err();
+						assert_eq!(failure.error.kind, ErrorKind::StoreCapacity);
+						assert!(failure.cleanup_error.is_none());
+					}
+				}
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			}
+		}
 	}
 }

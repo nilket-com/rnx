@@ -6,6 +6,8 @@ use crate::Hash;
 
 pub(super) enum Drive {
 	Source(u32, Location),
+	Implicit(u32),
+	Feedback(Hash, Location),
 	Consumer {
 		owner: Hash,
 		body: core::ops::Range<u32>,
@@ -22,6 +24,21 @@ impl CompileTransaction {
 		at: Location,
 	) -> Result<()> {
 		self.generator_drives.try_push(Drive::Source(step, at))?;
+		Ok(())
+	}
+
+	pub(in crate::experimental_core) fn implicit_generator(&mut self, step: u32) -> Result<()> {
+		self.generator_drives.try_push(Drive::Implicit(step))?;
+		Ok(())
+	}
+
+	pub(in crate::experimental_core) fn generator_feedback(
+		&mut self,
+		producer: Hash,
+		at: Location,
+	) -> Result<()> {
+		self.generator_drives
+			.try_push(Drive::Feedback(producer, at))?;
 		Ok(())
 	}
 
@@ -59,6 +76,19 @@ impl CompileTransaction {
 			{
 				return Err(super::Error::refused(Refusal::Yield).at(at));
 			}
+			if self
+				.generator_drives
+				.iter()
+				.any(|d| matches!(d,Drive::Implicit(step) if *step==id))
+			{
+				if let Some(Drive::Feedback(_, site)) = self
+					.generator_drives
+					.iter()
+					.find(|d| matches!(d, Drive::Feedback(producer, _) if *producer==hash))
+				{
+					return Err(super::Error::refused(Refusal::Yield).at(*site));
+				}
+			}
 			internal.try_push(id)?;
 			steps.try_insert(id)?;
 			jobs.try_push(id)?;
@@ -72,6 +102,7 @@ impl CompileTransaction {
 					}
 					continue;
 				}
+				Drive::Implicit(_) | Drive::Feedback(..) => continue,
 				Drive::Consumer { owner, body, at } => (owner, body, at),
 			};
 			let body = entries

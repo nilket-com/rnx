@@ -1,9 +1,10 @@
 //! A confined generator is an ordinary interpreted step function. Only its
 //! driving loop or proven local can reach it. Slot zero carries a private tuple shared with
-//! that loop: (next resume point, saved frame slots). No executor or store
+//! its driver: (next resume point, saved frame slots, feedback). No executor or store
 //! borrows cross a yield, and ordinary frame unwinding owns all cleanup.
 use super::*;
 use crate::alloc::HashSet;
+use crate::TypeHash;
 
 #[derive(Default)]
 pub(super) struct Locals {
@@ -36,8 +37,56 @@ fn next_receiver(exprs: &hir::Exprs<'_>, call: &hir::ExprCall<'_>) -> Option<hir
 	receiver(exprs, target)
 }
 
-// A handle can be discarded unused. Its only permitted read is the receiver
-// edge of a plain zero-argument next; even a dead branch or capture counts.
+fn resume_receiver(
+	exprs: &hir::Exprs<'_>,
+	call: &hir::ExprCall<'_>,
+) -> Option<(hir::Variable, hir::ExprId)> {
+	let hir::Call::Associated {
+		target,
+		hash,
+		name_hash,
+	} = call.call
+	else {
+		return None;
+	};
+	let &[input] = call.args else { return None };
+	if hash != Hash::ident("resume") || name_hash != hash {
+		return None;
+	}
+	Some((receiver(exprs, target)?, input))
+}
+
+fn iter_source(exprs: &hir::Exprs<'_>, call: &hir::ExprCall<'_>) -> Option<hir::ExprId> {
+	let hir::Call::Associated {
+		target,
+		hash,
+		name_hash,
+	} = call.call
+	else {
+		return None;
+	};
+	if !call.args.is_empty()
+		|| name_hash != Hash::ident("collect")
+		|| hash != name_hash.with_function_parameters(Hash::parameters([crate::runtime::Vec::HASH]))
+	{
+		return None;
+	}
+	let hir::ExprKind::Call(iter) = exprs.get(target).kind else {
+		return None;
+	};
+	let hir::Call::Associated {
+		target,
+		hash,
+		name_hash,
+	} = iter.call
+	else {
+		return None;
+	};
+	(iter.args.is_empty() && hash == Hash::ident("iter") && hash == name_hash).then_some(target)
+}
+
+// A handle can be discarded unused. It is private to the recognized advancement
+// and collection edges; even a dead branch or capture counts.
 fn forbidden_uses(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
@@ -53,6 +102,13 @@ fn forbidden_uses(
 			}
 			E::Call(c) if next_receiver(exprs, c).is_some() => {}
 			E::Call(c) => {
+				if let Some((_, input)) = resume_receiver(exprs, c) {
+					pending.try_push(input)?;
+					continue;
+				}
+				if iter_source(exprs, c).is_some_and(|src| receiver(exprs, src).is_some()) {
+					continue;
+				}
 				if let hir::Call::Var { name } = c.call {
 					forbidden.try_insert(name)?;
 				}
@@ -138,7 +194,12 @@ impl<'hir> Lower<'_, 'hir> {
 
 	// The saved tuple is inaccessible to script. Drop its ownership before
 	// returning to any user operation (including a second suspension).
-	pub(super) fn restore_generator_slots(&mut self, end: u32, span: Span) -> Result<()> {
+	pub(super) fn restore_generator_slots(
+		&mut self,
+		end: u32,
+		feedback: Option<u32>,
+		span: Span,
+	) -> Result<()> {
 		let mark = self.next;
 		let saved = self.slot()?;
 		self.read_tuple_slot(saved, 0, 1, span)?;
@@ -147,12 +208,25 @@ impl<'hir> Lower<'_, 'hir> {
 		}
 		let empty = self.literal(Value::Unit, span)?;
 		self.write_tuple_slot(0, 1, empty, span)?;
+		if let Some(out) = feedback {
+			self.read_tuple_slot(out, 0, 2, span)?;
+		}
+		self.write_tuple_slot(0, 2, empty, span)?;
 		let completed = self.literal(Value::I64(-1), span)?;
 		self.write_tuple_slot(0, 0, completed, span)?;
 		self.pop_to(mark, span)
 	}
 
-	pub(super) fn generator_yield(&mut self, value: Option<hir::ExprId>, span: Span) -> Result<()> {
+	pub(super) fn generator_yield(
+		&mut self,
+		value: Option<hir::ExprId>,
+		feedback: Option<u32>,
+		span: Span,
+	) -> Result<()> {
+		if feedback.is_some() {
+			self.transaction
+				.generator_feedback(self.body_hash, self.location(span))?;
+		}
 		let live = self.next;
 		let item = match value {
 			Some(id) => self.operand(id)?,
@@ -170,7 +244,7 @@ impl<'hir> Lower<'_, 'hir> {
 		self.emit(Op::Return { value: item }, span)?;
 		self.forget_to(live);
 		self.resume_points.try_push(self.pc())?;
-		self.restore_generator_slots(live, span)
+		self.restore_generator_slots(live, feedback, span)
 	}
 
 	pub(super) fn finish_generator(&mut self, span: Span) -> Result<()> {
@@ -234,7 +308,8 @@ impl<'hir> Lower<'_, 'hir> {
 		let saved = self.slot()?;
 		self.tuple(saved, &args, span)?;
 		let initial = self.literal(Value::I64(0), span)?;
-		self.tuple(packet, &[initial, saved], span)?;
+		let feedback = self.literal(Value::Unit, span)?;
+		self.tuple(packet, &[initial, saved, feedback], span)?;
 		self.pop_to(temps, span)?;
 		Ok(step)
 	}
@@ -315,6 +390,13 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<bool> {
 		let Some(var) = next_receiver(self.exprs, call) else {
+			// Valid resume expressions have already been consumed by pattern lowering.
+			if resume_receiver(self.exprs, call)
+				.and_then(|(v, _)| self.local_cursor(v))
+				.is_some()
+			{
+				return Err(self.refused(span, Refusal::Yield));
+			}
 			return Ok(false);
 		};
 		let Some(locals) = self.generator_locals.as_mut() else {
@@ -325,11 +407,14 @@ impl<'hir> Lower<'_, 'hir> {
 			return Ok(false);
 		};
 		locals.next_count += 1;
+		self.transaction.implicit_generator(step)?;
 		let mark = self.next;
 		let item = self.slot()?;
 		let state = self.slot()?;
 		let done = self.slot()?;
 		let end_marker = self.literal(Value::I64(-1), span)?;
+		let empty = self.literal(Value::Unit, span)?;
+		self.write_tuple_slot(packet, 2, empty, span)?;
 		self.completed(done, state, packet, end_marker, span)?;
 		let was_spent = self.emit(Op::Jump { target: 0 }, span)?;
 		self.step_generator(item, packet, step, span)?;
@@ -370,6 +455,154 @@ impl<'hir> Lower<'_, 'hir> {
 		Ok(true)
 	}
 
+	fn local_cursor(&self, var: hir::Variable) -> Option<(u32, u32)> {
+		self.generator_locals
+			.as_ref()?
+			.bindings
+			.iter()
+			.find_map(|&(v, packet, step)| (v == var).then_some((packet, step)))
+	}
+
+	// Only pattern lowering receives these two slots; no script value encodes the state.
+	pub(super) fn resume_pattern_root(&mut self, id: hir::ExprId) -> Result<Option<(u32, u32)>> {
+		if self.generator_locals.is_none() {
+			return Ok(None);
+		}
+		let expr = self.exprs.get(id);
+		let hir::ExprKind::Call(call) = expr.kind else {
+			return Ok(None);
+		};
+		let Some((var, input)) = resume_receiver(self.exprs, call) else {
+			return Ok(None);
+		};
+		let Some((packet, step)) = self.local_cursor(var) else {
+			return Ok(None);
+		};
+		let span = expr.span;
+		let item = self.slot()?;
+		let done = self.slot()?;
+		let mark = self.next;
+		// Evaluate the argument even on first entry, on moved access and on exhaustion.
+		let input = self.operand(input)?;
+		self.write_tuple_slot(packet, 2, input, span)?;
+		let state = self.slot()?;
+		let end = self.literal(Value::I64(-1), span)?;
+		self.completed(done, state, packet, end, span)?;
+		let check = self.emit(Op::Jump { target: 0 }, span)?;
+		self.emit(
+			Op::Call {
+				out: item,
+				function: super::super::code::GENERATOR_COMPLETE,
+				args_start: 0,
+				args_len: 0,
+			},
+			span,
+		)?;
+		self.function.patch(
+			check,
+			Op::Branch {
+				condition: done,
+				yes: check + 1,
+				no: self.pc(),
+			},
+		)?;
+		self.step_generator(item, packet, step, span)?;
+		self.completed(done, state, packet, end, span)?;
+		self.pop_to(mark, span)?;
+		if let Some(locals) = self.generator_locals.as_mut() {
+			locals.next_count += 1;
+		}
+		Ok(Some((item, done)))
+	}
+
+	pub(super) fn collect_site(&self, call: &hir::ExprCall<'_>) -> Option<(hir::ExprId, Span)> {
+		let src = iter_source(self.exprs, call)?;
+		let hir::Call::Associated { target, .. } = call.call else {
+			return None;
+		};
+		if !self.context.has_default_modules()
+			|| (self.generator_call(src).is_none()
+				&& receiver(self.exprs, src)
+					.and_then(|v| self.local_cursor(v))
+					.is_none())
+		{
+			return None;
+		}
+		Some((src, self.exprs.get(target).span))
+	}
+
+	pub(super) fn generator_collect(
+		&mut self,
+		src: hir::ExprId,
+		iter_span: Span,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let mark = self.next;
+		let (packet, step) = if let Some((packet, step)) =
+			receiver(self.exprs, src).and_then(|v| self.local_cursor(v))
+		{
+			let taken = self.slot()?;
+			let (args_start, args_len) = self.function.arguments(&[packet])?;
+			self.emit(
+				Op::Call {
+					out: taken,
+					function: super::super::code::CAPTURE_TAKE,
+					args_start,
+					args_len,
+				},
+				iter_span,
+			)?;
+			(taken, step)
+		} else if let Some((hash, init)) = self.generator_call(src) {
+			let packet = self.slot()?;
+			let step = self.generator_packet(hash, init, packet, self.exprs.get(src).span)?;
+			(packet, step)
+		} else {
+			return Err(self.refused(iter_span, Refusal::Yield));
+		};
+		self.transaction.implicit_generator(step)?;
+		self.emit(
+			Op::List {
+				out,
+				tag: Type::Vec,
+				args_start: 0,
+				args_len: 0,
+			},
+			span,
+		)?;
+		let item = self.slot()?;
+		let state = self.slot()?;
+		let done = self.slot()?;
+		let end = self.literal(Value::I64(-1), span)?;
+		self.completed(done, state, packet, end, span)?;
+		let already_done = self.emit(Op::Jump { target: 0 }, span)?;
+		let start = self.pc();
+		self.step_generator(item, packet, step, span)?;
+		self.completed(done, state, packet, end, span)?;
+		let just_done = self.emit(Op::Jump { target: 0 }, span)?;
+		self.emit(
+			Op::Push {
+				value: out,
+				new: item,
+			},
+			span,
+		)?;
+		self.emit(Op::Jump { target: start }, span)?;
+		for pc in [already_done, just_done] {
+			self.function.patch(
+				pc,
+				Op::Branch {
+					condition: done,
+					yes: self.pc(),
+					no: pc + 1,
+				},
+			)?;
+		}
+		self.pop_to(mark, span)?;
+		Ok(())
+	}
+
 	pub(super) fn generator_for(
 		&mut self,
 		for_: &hir::ExprFor<'hir>,
@@ -385,6 +618,7 @@ impl<'hir> Lower<'_, 'hir> {
 		let vars = self.variables.len();
 		let packet = self.slot()?;
 		let step = self.generator_packet(hash, call, packet, self.exprs.get(for_.iter).span)?;
+		self.transaction.implicit_generator(step)?;
 
 		let item = self.slot()?;
 		let end_marker = self.literal(Value::I64(-1), span)?;

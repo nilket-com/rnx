@@ -189,7 +189,7 @@ pub(crate) fn function(
 
 	cx.function.parameters = if producer { 1 } else { cx.next };
 	if producer {
-		cx.restore_generator_slots(cx.next, item.span)?;
+		cx.restore_generator_slots(cx.next, None, item.span)?;
 	}
 	// Reserve every incoming argument before allocating extraction slots.
 	// Destructuring consumes only its retained argument root.
@@ -862,7 +862,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 		match expr.kind {
 			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
-				self.generator_yield(value, span)
+				self.generator_yield(value, None, span)
 			}
 			E::Lit(hir::Lit::ByteStr(bytes)) => {
 				let args_start = self.function.pack_literal_bytes(bytes)?;
@@ -1442,8 +1442,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			E::If(conditional) => self.conditional(conditional, Some(out), span),
 			E::Match(hir) => self.pattern_match(hir, Some(out), span),
 			E::AsyncBlock(block) => self.refuse_async_block(block.do_move, span),
-			// Implicit resume supplies stock's empty sentinel. Only effect-position
-			// yields may discard it; a value-position yield must keep fallback.
+			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
+				self.generator_yield(value, Some(out), span)
+			}
 			E::Yield(_) => Err(self.refused(span, Refusal::Yield)),
 			E::Await(value) => self.await_host(value, out, span),
 			E::Select(_) => Err(self.refused(span, Refusal::Select)),

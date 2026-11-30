@@ -6,6 +6,18 @@
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
+      "baseline": "5624ca294e8273c4ba31cd1c205fec1648fa5ffd",
+      "old_sha256": "ae062e449883003ced077c7f8f1a4460075e3f869c016d4260b78d64b233f027",
+      "new_sha256": "a72325912a020365830131480d9491d1096519b39e63f3b730189ef5360e5843",
+      "adr": "plans/adr/0370_a_generator_resumes_and_collects.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
         "name": "prepare"
       },
       "baseline": "3939a06db26269d94fbf3c59a76b27afe4b59d69",

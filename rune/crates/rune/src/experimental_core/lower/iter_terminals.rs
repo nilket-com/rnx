@@ -73,6 +73,7 @@ impl Chain {
 /// A call site with a cold chain lowering.
 #[derive(Clone, Copy)]
 pub(super) enum Site {
+	GeneratorCollect(hir::ExprId, Span),
 	/// A `std::iter::range(start, end)` value.
 	Range,
 	/// The consumer of a direct chain.
@@ -269,6 +270,11 @@ impl<'hir> Lower<'_, 'hir> {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn chain_site(&self, call: &hir::ExprCall<'_>) -> Option<Site> {
+		if !self.constants.generators.is_empty() {
+			if let Some((src, iter_span)) = self.collect_site(call) {
+				return Some(Site::GeneratorCollect(src, iter_span));
+			}
+		}
 		if matches!(call.call, hir::Call::Meta { hash } if hash == RANGE) {
 			return Some(Site::Range);
 		}
@@ -289,6 +295,9 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		match site {
+			Site::GeneratorCollect(src, iter_span) => {
+				self.generator_collect(src, iter_span, out, span)
+			}
 			Site::Range => self.call_range(call, out, span),
 			Site::Terminal(end, target) => self.call_terminal(call, end, target, out, span),
 			Site::Text(target, method) => self.call_pipeline(call, target, method, out, span),

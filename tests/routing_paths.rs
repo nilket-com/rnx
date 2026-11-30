@@ -1187,7 +1187,7 @@ fn file_generator_drives_a_direct_loop_or_local_next() {
 		),
 		(
 			"g().iter().collect::<Vec>().len()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n2\n",
 		),
 		(
@@ -1244,6 +1244,92 @@ fn implicit_generator_feedback_keeps_stock_empty() {
 		assert_eq!(
 			fs::read(root.join("off-auto.stdout")).unwrap(),
 			b"once\n1\n<empty>\n"
+		);
+	}
+}
+
+#[test]
+fn resume_state_and_consuming_collect_match_stock() {
+	let root = scratch("generator-resume");
+	let entry = root.join("main.rn");
+	let state = "use std::ops::generator::GeneratorState;";
+	let g = "fn g(){yield 1;yield 2;9}";
+	let effect = "fn input(){println!(\"input\");77}";
+	for (producer, body, route, expected, success) in [
+		(
+			"fn g(){let a=yield 1;yield a;9}",
+			"let v=g(); if let GeneratorState::Complete(x)=v.resume(input()) {dbg!(x);} else {println!(\"miss\");} match v.resume(4){GeneratorState::Complete(x)=>dbg!(x),GeneratorState::Yielded(x)=>dbg!(x)}; if let GeneratorState::Complete(x)=v.resume(()){dbg!(x);}",
+			"execution",
+			"once\ninput\nmiss\n4\n9\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();dbg!(v.next());if let GeneratorState::Yielded(x)=v.resume(4){dbg!(x);} dbg!(v.next());",
+			"execution",
+			"once\nSome(1)\n2\nNone\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();v.next();v.next();v.next();if let GeneratorState::Complete(x)=v.resume(input()){dbg!(x);}",
+			"execution",
+			"once\ninput\n",
+			false,
+		),
+		(
+			g,
+			"let v=g();v.next();dbg!(v.iter().collect::<Vec>());v.next()",
+			"execution",
+			"once\n[2]\n",
+			false,
+		),
+		(
+			g,
+			"dbg!(g().iter().collect::<Vec>());",
+			"execution",
+			"once\n[1, 2]\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();let state=v.resume(());dbg!(state);",
+			"legacy refusal=",
+			"once\nYielded(1)\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();dbg!(v.resume(()));",
+			"legacy refusal=",
+			"once\nYielded(1)\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();enum User{Yielded(field)} if let User::Yielded(x)=v.resume(()) {dbg!(x);}",
+			"legacy refusal=",
+			"once\n",
+			true,
+		),
+		(
+			g,
+			"let v=g();dbg!(v.iter().skip(1).collect::<Vec>());",
+			"legacy refusal=",
+			"once\n[2]\n",
+			true,
+		),
+	] {
+		fs::write(
+			&entry,
+			format!("{state} {producer} {effect} pub fn main(args){{println!(\"once\");{body}}}"),
+		)
+		.unwrap();
+		verify_outcome(&root, &[], &format!("rnx: engine={route}"), success);
+		assert_eq!(
+			fs::read(root.join("off-auto.stdout")).unwrap(),
+			expected.as_bytes(),
+			"{body}"
 		);
 	}
 }

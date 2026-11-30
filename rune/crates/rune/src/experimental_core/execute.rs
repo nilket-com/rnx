@@ -1133,6 +1133,9 @@ impl Executor {
 		let invalid = || error(ErrorKind::InvalidCode);
 
 		let certificate = code.intrinsic(id).ok_or_else(invalid)?;
+		if id == super::code::GENERATOR_COMPLETE && args_len == 0 {
+			return Err(error(ErrorKind::AccessConflict).with_detail(Detail::GeneratorComplete));
+		}
 		if id == super::code::OWN_CALLBACK {
 			let end = args_start.checked_add(args_len).ok_or_else(invalid)?;
 			let [value, index] = function

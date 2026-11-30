@@ -622,6 +622,55 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(misses)
 	}
 
+	fn state_pattern(
+		&mut self,
+		binding: &hir::PatBinding<'hir>,
+		item: u32,
+		done: u32,
+		linear: &[u32],
+		fallback: bool,
+	) -> Result<Vec<Miss>> {
+		let span = binding.pat.span;
+		if fallback && matches!(binding.pat.kind, hir::PatKind::Ignore) {
+			return Ok(Vec::new());
+		}
+		let hir::PatKind::Sequence(seq) = binding.pat.kind else {
+			return Err(self.refused(span, Refusal::Pattern));
+		};
+		let hir::PatSequenceKind::Type { hash, variant_hash } = seq.kind else {
+			return Err(self.refused(span, Refusal::Pattern));
+		};
+		let complete =
+			variant_hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Complete);
+		if hash != crate::hash_in!(crate, ::std::ops::generator::GeneratorState)
+			|| (!complete
+				&& variant_hash
+					!= crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded))
+		{
+			return Err(self.refused(span, Refusal::Pattern));
+		}
+		let [payload] = seq.items else {
+			return Err(self.refused(span, Refusal::Pattern));
+		};
+		let mut misses = Vec::new();
+		self.pattern_require(done, complete, &mut misses, span)?;
+		match payload.kind {
+			hir::PatKind::Ignore => (),
+			hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => {
+				self.pattern_name(*variable, item, binding.names, linear, span)?
+			}
+			_ => return Err(self.refused(payload.span, Refusal::Pattern)),
+		}
+		Ok(misses)
+	}
+
+	fn conditional_root(&mut self, expr: hir::ExprId) -> Result<(u32, Option<u32>)> {
+		if let Some((item, done)) = self.resume_pattern_root(expr)? {
+			return Ok((item, Some(done)));
+		}
+		Ok((self.pattern_root(expr, Refusal::Condition)?, None))
+	}
+
 	pub(super) fn pattern_match(
 		&mut self,
 		hir: &hir::ExprMatch<'hir>,
@@ -631,9 +680,19 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let vars = self.variables.len();
 		let mark = self.next;
 		let byte_root = self.byte_match_root(hir)?;
-		let root = match byte_root {
-			Some(slot) => slot,
-			None => self.pattern_root(hir.expr, Refusal::Match)?,
+		let state = self.resume_pattern_root(hir.expr)?;
+		if state.is_some()
+			&& hir
+				.branches
+				.iter()
+				.all(|arm| matches!(arm.pat.pat.kind, hir::PatKind::Ignore))
+		{
+			return Err(self.refused(span, Refusal::Match));
+		}
+		let root = match (byte_root, state) {
+			(_, Some((item, _))) => item,
+			(Some(slot), _) => slot,
+			_ => self.pattern_root(hir.expr, Refusal::Match)?,
 		};
 		let count = hir
 			.branches
@@ -645,7 +704,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let mut ends = Vec::new();
 		for arm in hir.branches {
 			let arm_mark = self.next;
-			let misses = if byte_root.is_some() {
+			let misses = if let Some((item, done)) = state {
+				self.state_pattern(&arm.pat, item, done, &linear, true)?
+			} else if byte_root.is_some() {
 				self.byte_pattern_arm(&arm.pat, root)?
 			} else {
 				self.pattern_tree(&arm.pat, root, &linear)
@@ -735,10 +796,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					(misses, cleanup)
 				}
 				hir::Condition::ExprLet(let_) => {
-					let root = self.pattern_root(let_.expr, Refusal::Condition)?;
-					let misses = self
-						.pattern_tree(&let_.pat, root, &linear)
-						.map_err(|e| self.pattern_refusal(e, Refusal::Condition, span))?;
+					let (root, state) = self.conditional_root(let_.expr)?;
+					let misses = match state {
+						Some(done) => self.state_pattern(&let_.pat, root, done, &linear, false),
+						None => self.pattern_tree(&let_.pat, root, &linear),
+					}
+					.map_err(|e| self.pattern_refusal(e, Refusal::Condition, span))?;
 					let cleanup = self.pattern_dirty(temps)?;
 					self.pop_to(temps, let_.pat.pat.span)?;
 					self.pattern_bindings(&let_.pat, &linear)?;
@@ -802,11 +865,13 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			valued: true,
 		})?;
 		let prior_next = self.generator_next_count();
-		let root = self.pattern_root(let_.expr, Refusal::Condition)?;
+		let (root, state) = self.conditional_root(let_.expr)?;
 		let temps = self.next;
-		let misses = self
-			.pattern_tree(&let_.pat, root, &linear)
-			.map_err(|e| self.pattern_refusal(e, Refusal::Condition, span))?;
+		let misses = match state {
+			Some(done) => self.state_pattern(&let_.pat, root, done, &linear, false),
+			None => self.pattern_tree(&let_.pat, root, &linear),
+		}
+		.map_err(|e| self.pattern_refusal(e, Refusal::Condition, span))?;
 		let cleanup = self.pattern_dirty(temps)?;
 		self.pop_to(temps, let_.pat.pat.span)?;
 		self.pattern_bindings(&let_.pat, &linear)?;

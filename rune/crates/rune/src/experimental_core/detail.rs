@@ -410,6 +410,7 @@ pub enum Detail {
 	},
 	/// Stock Vec constructor layout exceeds the allocator addressable limit.
 	CapacityOverflow,
+	GeneratorComplete,
 }
 
 impl Detail {
@@ -799,6 +800,9 @@ impl fmt::Display for Message<'_> {
 				},
 				messages::Operand(&operand),
 			),
+			GeneratorComplete => {
+				fmt::Display::fmt(&crate::runtime::VmErrorKind::GeneratorComplete, f)
+			}
 			ExpectedBool { found } => messages::expected_type(f, TypeName::Bool, found),
 			CapacityOverflow => f.write_str("Capacity overflow"),
 			ValueDepth => f.write_str("Value is nested too deeply to walk, limit is 64"),
@@ -1050,6 +1054,11 @@ mod tests {
 	#[test]
 	fn owned_layout_stays_within_budget_including_io_payload() {
 		use core::mem::{align_of, size_of};
+		// Hot success paths rely on zero being the default error detail.
+		assert_eq!(
+			std::format!("{:?}", core::mem::discriminant(&Detail::None)),
+			"Discriminant(0)"
+		);
 		assert!(size_of::<Detail>() <= 32);
 		assert_eq!(
 			[
