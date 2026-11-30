@@ -373,6 +373,117 @@ pub async fn main(_) {{ outer().await }}"
 }
 
 #[test]
+fn a_held_call_owns_its_arguments_but_starts_its_body_at_await() {
+	let source = r#"
+fn mark(n, v) { println!("{}", n); v }
+async fn read(v, n) {
+    println!("body");
+    time::sleep(1).await?;
+    v[0] + n
+}
+pub async fn main(_) {
+    let v = [1];
+    let alias = v;
+    let n = 4;
+    let pending = read(mark(1, v), mark(2, n));
+    v = [100];
+    n = 100;
+    alias[0] = 7;
+    println!("between");
+    (pending).await
+}"#;
+	for (text, code, stdout) in [
+		(source.to_owned(), 0, "1\n2\nbetween\nbody\n11\n"),
+		(
+			source.replace("v[0] + n", "v[0] / 0"),
+			1,
+			"1\n2\nbetween\nbody\n",
+		),
+		(
+			source.replace("(pending).await", "return 9;"),
+			0,
+			"1\n2\nbetween\n9\n",
+		),
+		(
+			source.replace("(pending).await", "1/0"),
+			1,
+			"1\n2\nbetween\n",
+		),
+	] {
+		let path = script("held.rn", &text);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(code), "{}", stock.stderr);
+		assert_eq!(stock.stdout, stdout);
+		for mode in ["off", "on"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			assert_eq!(ran.code, stock.code);
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(
+				ran.stderr,
+				format!(
+					"rnx: engine=execution native-requested={mode}\n{}",
+					stock.stderr
+				)
+			);
+		}
+	}
+}
+
+#[test]
+fn each_loop_iteration_can_create_and_await_its_own_call() {
+	let path = script(
+		"each.rn",
+		"async fn identity(x){x} pub async fn main(_) { let sum=0; for i in 0..4 { let f=identity(i); if i!=1 { sum += f.await; } } sum }",
+	);
+	let path = path.to_str().unwrap();
+	let stock = rnx(&["run", "--engine=legacy", path], None);
+	assert_eq!(stock.stdout, "5\n");
+	for mode in ["off", "on"] {
+		let auto = rnx(
+			&["run", "--debug-engine", &format!("--native={mode}"), path],
+			None,
+		);
+		assert_eq!(auto.code, Some(0), "{}", auto.stderr);
+		assert_eq!(auto.code, stock.code);
+		assert_eq!(auto.stdout, stock.stdout);
+		assert_eq!(
+			auto.stderr,
+			format!(
+				"rnx: engine=execution native-requested={mode}\n{}",
+				stock.stderr
+			)
+		);
+	}
+}
+
+#[test]
+fn a_repeated_drive_falls_back_before_the_first_effect() {
+	for body in ["f.await; f.await", "for i in 0..2 { f.await; }"] {
+		let path = script(
+			"twice.rn",
+			&format!(
+				"async fn work() {{ 3 }} pub async fn main(_) {{ println!(\"once\"); let f=work(); {body} }}"
+			),
+		);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let ran = rnx(&["run", "--debug-engine", path], None);
+		assert_eq!(ran.code, Some(1));
+		assert_eq!(ran.code, stock.code);
+		assert_eq!(ran.stdout, "once\n");
+		assert_eq!(ran.stdout, stock.stdout);
+		assert_eq!(
+			ran.stderr,
+			format!("rnx: engine=legacy refusal=AwaitRequired\n{}", stock.stderr)
+		);
+	}
+}
+
+#[test]
 fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 	for (body, stdout) in [
 		("loop {}", ""),
@@ -383,7 +494,9 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 	] {
 		let path = script(
 			"budget.rn",
-			&format!("async fn leaf() {{ {body} }} pub async fn main(_) {{ leaf().await }}"),
+			&format!(
+				"async fn leaf() {{ {body} }} pub async fn main(_) {{ let p=leaf(); p.await }}"
+			),
 		);
 		let path = path.to_str().unwrap();
 		let old = rnx(
@@ -408,9 +521,12 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 #[test]
 fn other_file_async_forms_decline_before_effects() {
 	for source in [
-		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); pending.await }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let alias = pending; alias.await }",
+		"async fn helper() { 7 } fn pass(x) {x} pub async fn main(_) { println!(\"once\"); let p=helper(); pass(p).await }",
+		"async fn helper() { 7 } fn make() {let p=helper(); return p;} pub async fn main(_) { println!(\"once\"); make().await }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let p=helper(); select {x=p => x} }",
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let f = helper; f().await }",
-		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let _unused = helper(); 7 }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let get = || pending; get().await }",
 		"async fn helper() { 7 } fn handle() { helper() } pub async fn main(_) { println!(\"once\"); handle().await }",
 		"pub async fn main(_) { println!(\"once\"); let f = async || 7; f().await }",
 		"async fn stream() {yield 1;} pub fn main(_) { println!(\"once\"); let _pending = stream(); 7 }",
@@ -468,7 +584,7 @@ fn an_execution_file_interrupts_a_pending_host_wait_without_retrying() {
 		let path = script(
 			"interrupt-wait.rn",
 			&format!(
-				"async fn leaf() {{ println!(\"once\"); http::get({url:?}).await?.body }} async fn outer() {{ leaf().await }} pub async fn main(_) {{ outer().await }}"
+				"async fn leaf() {{ println!(\"once\"); http::get({url:?}).await?.body }} async fn outer() {{ let pending = leaf(); pending.await }} pub async fn main(_) {{ outer().await }}"
 			),
 		);
 		let args = ["run", "--debug-engine", flag, path.to_str().unwrap()];

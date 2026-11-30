@@ -617,6 +617,7 @@ impl<'hir> Lower<'_, 'hir> {
 		let mut cx = Lower {
 			resume_points: Vec::new(),
 			generator_locals: None,
+			held_calls: None,
 			file_locals: false,
 			clone_tail: None,
 			function: Function::new(arity.max(1), arity)?,

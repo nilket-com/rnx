@@ -14,6 +14,7 @@ mod dynamic_methods;
 mod literal_bytes;
 pub(super) use dynamic_methods::native_function as native_method_function;
 mod generators;
+mod held_await;
 pub(super) mod host_callables;
 mod iter_terminals;
 mod missing_methods;
@@ -100,6 +101,7 @@ use crate::{hir, Hash};
 #[derive(Clone, Copy)]
 pub(crate) enum AwaitPolicy {
 	Refuse,
+	FileSync,
 	File,
 	Session,
 }
@@ -130,6 +132,7 @@ pub(crate) fn function(
 	let mut cx = Lower {
 		resume_points: Vec::new(),
 		generator_locals: None,
+		held_calls: None,
 		file_locals,
 		clone_tail,
 		await_policy,
@@ -250,6 +253,7 @@ struct Loop {
 struct Lower<'a, 'hir> {
 	resume_points: Vec<u32>,
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
+	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
 	clone_tail: Option<hir::ExprId>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
@@ -516,6 +520,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn block_body(&mut self, block: &hir::Block<'hir>, mode: Mode) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
+		let mut held_uses = None;
 		let mut byte_locals = None;
 		let mut forbidden_generator_uses = None;
 
@@ -524,6 +529,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				hir::Stmt::Local(local) => {
 					// The local owns its slot until the block ends; nothing can read
 					// the slot before the initializer has written it.
+					if matches!(self.await_policy, AwaitPolicy::File | AwaitPolicy::FileSync)
+						&& !self.constants.async_functions.is_empty()
+						&& self.bind_held_call(local, block, &mut held_uses)?
+					{
+						continue;
+					}
 					let slot = self.slot()?;
 					if !self.constants.generators.is_empty() {
 						if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
@@ -2458,8 +2469,14 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 	#[inline(never)]
 	fn await_host(&mut self, value: hir::ExprId, out: u32, span: Span) -> Result<()> {
-		if matches!(self.await_policy, AwaitPolicy::Refuse) {
+		if matches!(
+			self.await_policy,
+			AwaitPolicy::Refuse | AwaitPolicy::FileSync
+		) {
 			return Err(self.refused(span, Refusal::Await));
+		}
+		if self.held_calls.is_some() && self.drive_held_call(value, out, span)? {
+			return Ok(());
 		}
 		let mut expr = self.exprs.get(value);
 		while let hir::ExprKind::Group(inner) = expr.kind {

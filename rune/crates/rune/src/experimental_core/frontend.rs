@@ -822,6 +822,8 @@ impl Collector {
 					|| constants.async_functions.contains(&hash))
 			{
 				super::lower::AwaitPolicy::Session
+			} else if self.file_entry.is_some() {
+				super::lower::AwaitPolicy::FileSync
 			} else {
 				super::lower::AwaitPolicy::Refuse
 			},
