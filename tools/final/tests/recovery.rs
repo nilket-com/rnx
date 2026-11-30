@@ -10,7 +10,11 @@ use rnx_final::guardian::{self, Process, read_record, start_ticks};
 use rnx_final::receipt::invocation_id;
 use rnx_final::scheduler::{Resources, Targets};
 use serde_json::{Map, Value, json};
+use std::fs::{File, OpenOptions};
+use std::io::Read as _;
+use std::os::fd::AsRawFd as _;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -56,8 +60,8 @@ impl Hooks for OneStage {
 	}
 }
 
-fn checkout(label: &str) -> PathBuf {
-	let root = std::env::temp_dir().join(format!("rnx-final-recovery-{label}-{}", invocation_id()));
+fn checkout() -> PathBuf {
+	let root = std::env::temp_dir().join(format!("rnx-final-recovery-{}", invocation_id()));
 	std::fs::create_dir(&root).unwrap();
 	let root = root.canonicalize().unwrap();
 	assert!(
@@ -74,22 +78,7 @@ fn checkout(label: &str) -> PathBuf {
 	root
 }
 
-fn wait_for(path: &Path) {
-	for _ in 0..1000 {
-		if std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
-			return;
-		}
-		std::thread::sleep(Duration::from_millis(10));
-	}
-	panic!("{} never appeared", path.display());
-}
-
-/// Run as the killed controller when the variable is set.
-fn controller_child() -> bool {
-	let Ok(root) = std::env::var("RNX_RECOVERY_CONTROLLER") else {
-		return false;
-	};
-	let root = PathBuf::from(root);
+fn run_controller(root: PathBuf) -> ! {
 	let settings = Settings {
 		root: root.clone(),
 		out: root.join("final"),
@@ -104,18 +93,144 @@ fn controller_child() -> bool {
 		hooks: Arc::new(OneStage),
 		tokens: Some(2),
 	};
-	let _ = controller::run(&settings);
-	true
+	panic!(
+		"controller returned before the test killed it: {:#?}",
+		controller::run(&settings)
+	);
 }
 
-fn start_controller(test: &str, root: &Path) -> std::process::Child {
-	let pids = root.join("pids");
-	std::fs::write(root.join("test_a.py"), format!("import subprocess, time\np = subprocess.Popen(['sleep', '1000'], start_new_session=True)\nopen({:?}, 'w').write(str(p.pid))\ntime.sleep(1000)\n", pids.to_string_lossy())).unwrap();
-	std::process::Command::new(std::env::current_exe().unwrap())
-		.args(["--exact", test, "--nocapture", "--test-threads=1"])
-		.env("RNX_RECOVERY_CONTROLLER", root)
-		.spawn()
-		.unwrap()
+/// Run the assertions in their own process under a subreaper. It only drains
+/// after that process exits, so a panic cannot strand even a detached sleep,
+/// and its cleanup cannot stand in for the recovery being tested.
+fn recovery_case(test: &str, check: fn(&Path, &mut Child, Process)) {
+	if let Some(root) = std::env::var_os("RNX_RECOVERY_CONTROLLER") {
+		run_controller(root.into());
+	}
+	if std::env::var_os("RNX_RECOVERY_CASE").is_some() {
+		let root = std::env::current_dir().unwrap();
+		let mut ready = readiness_fifo(&root);
+		let mut controller = Command::new(std::env::current_exe().unwrap())
+			.args(["--exact", test, "--nocapture", "--test-threads=1"])
+			.env("RNX_RECOVERY_CONTROLLER", &root)
+			.spawn()
+			.unwrap();
+		let grandchild = wait_for_stage(&mut ready, &mut controller);
+		check(&root, &mut controller, grandchild);
+		std::fs::write(root.join("checked"), test).unwrap();
+		return;
+	}
+	let root = checkout();
+	let log = File::create(root.join("fixture.log")).unwrap();
+	let command = [
+		std::env::current_exe()
+			.unwrap()
+			.to_str()
+			.unwrap()
+			.to_owned(),
+		"--exact".into(),
+		test.into(),
+		"--nocapture".into(),
+		"--test-threads=1".into(),
+	];
+	// The nested controller owns its own two-token pool. Give it no outer
+	// stage flags, routing paths or jobserver environment.
+	let mut env: Vec<_> = ["PATH", "HOME", "TMPDIR"]
+		.into_iter()
+		.filter_map(|key| std::env::var_os(key).map(|value| (key.into(), value)))
+		.collect();
+	env.push(("RNX_RECOVERY_CASE".into(), "1".into()));
+	let outcome = guardian::spawn(
+		Path::new(env!("CARGO_BIN_EXE_rnx-final")),
+		&root,
+		&command,
+		&root,
+		&env,
+		log.try_clone().unwrap(),
+		log,
+	)
+	.unwrap()
+	.wait(None)
+	.unwrap();
+	let output = std::fs::read_to_string(root.join("fixture.log")).unwrap();
+	// An --exact filter matching no test also returns success.
+	let checked = std::fs::read_to_string(root.join("checked")).is_ok_and(|name| name == test);
+	let registry = root.join("target/final-owners");
+	if registry.is_dir() {
+		// The enclosing guardian has now drained the entire fixture, including
+		// writers deliberately left outside the stage group by the refusal test.
+		assert!(
+			read_record(&outcome.record)
+				.unwrap()
+				.completion
+				.value()
+				.is_some()
+		);
+		evidence::recover(&registry, |_, _| Ok(())).unwrap();
+	}
+	std::fs::remove_dir_all(&root).unwrap();
+	assert!(
+		outcome.status == 0 && outcome.stopped.is_none() && checked,
+		"{outcome:?}\n{output}"
+	);
+}
+
+fn readiness_fifo(root: &Path) -> File {
+	let fifo = root.join("pids");
+	assert!(
+		Command::new("mkfifo")
+			.arg(&fifo)
+			.status()
+			.unwrap()
+			.success()
+	);
+	// On Linux opening both ends lets the reader start before the writer.
+	let ready = OpenOptions::new()
+		.read(true)
+		.write(true)
+		.open(fifo)
+		.unwrap();
+	std::fs::write(
+		root.join("test_a.py"),
+		r#"import signal, subprocess
+p = subprocess.Popen(['sleep', 'infinity'], start_new_session=True)
+with open('pids', 'wb', buffering=0) as ready:
+    ready.write(p.pid.to_bytes(4, 'little'))
+signal.pause()
+"#,
+	)
+	.unwrap();
+	ready
+}
+
+fn wait_for_stage(ready: &mut File, controller: &mut Child) -> Process {
+	let controller_fd = guardian::pidfd(controller.id() as i32).unwrap();
+	let mut fds = [controller_fd.as_raw_fd(), ready.as_raw_fd()].map(|fd| libc::pollfd {
+		fd,
+		events: libc::POLLIN,
+		revents: 0,
+	});
+	loop {
+		// SAFETY: both descriptors are live and the array has two entries.
+		if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } >= 0 {
+			break;
+		}
+		let error = std::io::Error::last_os_error();
+		assert_eq!(error.kind(), std::io::ErrorKind::Interrupted, "{error}");
+	}
+	if fds[0].revents != 0 {
+		panic!(
+			"controller exited before stage readiness: {}",
+			controller.wait().unwrap()
+		);
+	}
+	assert_eq!(fds[1].revents, libc::POLLIN);
+	let mut bytes = [0; 4];
+	ready.read_exact(&mut bytes).unwrap();
+	let pid = i32::from_le_bytes(bytes);
+	Process {
+		pid,
+		started: start_ticks(pid).expect("detached sleep exists at readiness"),
+	}
 }
 
 fn ledger(root: &Path) -> (PathBuf, Ledger) {
@@ -148,27 +263,16 @@ fn guard_record(groups: &Path) -> PathBuf {
 
 #[test]
 fn a_killed_controller_is_recovered_only_after_its_stage_is_drained() {
-	if controller_child() {
-		return;
-	}
-	let root = checkout("killed");
-	let mut controller = start_controller(
+	recovery_case(
 		"a_killed_controller_is_recovered_only_after_its_stage_is_drained",
-		&root,
+		assert_drained,
 	);
-	wait_for(&root.join("pids"));
-	let grandchild: i32 = std::fs::read_to_string(root.join("pids"))
-		.unwrap()
-		.trim()
-		.parse()
-		.unwrap();
-	let grandchild = Process {
-		pid: grandchild,
-		started: start_ticks(grandchild).unwrap(),
-	};
+}
+
+fn assert_drained(root: &Path, controller: &mut Child, grandchild: Process) {
 	controller.kill().unwrap();
 	controller.wait().unwrap();
-	let (_, row) = ledger(&root);
+	let (_, row) = ledger(root);
 	let routing = PathBuf::from(&row.roots[0].path);
 	assert!(routing.exists());
 	// Recovery drains first: when the drain step runs, the root is still there.
@@ -186,32 +290,20 @@ fn a_killed_controller_is_recovered_only_after_its_stage_is_drained() {
 		"(grandchild alive, root present) when the drain returned"
 	);
 	assert!(!routing.exists(), "the root is released after the drain");
-	let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_guardian_killed_without_its_record_makes_recovery_refuse() {
-	if controller_child() {
-		return;
-	}
-	let root = checkout("guardian");
-	let mut controller = start_controller(
+	recovery_case(
 		"a_guardian_killed_without_its_record_makes_recovery_refuse",
-		&root,
+		assert_refused,
 	);
-	wait_for(&root.join("pids"));
-	let (_, row) = ledger(&root);
+}
+
+fn assert_refused(root: &Path, controller: &mut Child, grandchild: Process) {
+	let (_, row) = ledger(root);
 	let groups = PathBuf::from(&row.groups);
 	let record = read_record(&guard_record(&groups)).unwrap();
-	let grandchild: i32 = std::fs::read_to_string(root.join("pids"))
-		.unwrap()
-		.trim()
-		.parse()
-		.unwrap();
-	let grandchild = Process {
-		pid: grandchild,
-		started: start_ticks(grandchild).unwrap(),
-	};
 	// Pin all three fixture processes while the stage is waiting.
 	let stage = record.stage.value().unwrap();
 	let processes = [&record.guardian, stage, &grandchild];
@@ -233,10 +325,14 @@ fn a_guardian_killed_without_its_record_makes_recovery_refuse() {
 	);
 	// Recovery already drained the stage group. This fixture also owns the
 	// detached sleep. Wait for every writer before releasing its ledger.
+	assert!(
+		guardian::wait_exit(&handles[1], Some(Duration::ZERO)).unwrap(),
+		"recovery returned with a live stage"
+	);
 	assert!(guardian::signal(&grandchild, libc::SIGKILL).unwrap());
 	let receipts = evidence::recover(&root.join("target/final-owners"), |_, _| {
 		for handle in &handles {
-			anyhow::ensure!(guardian::wait_exit(handle, Some(Duration::from_secs(10)))?);
+			anyhow::ensure!(guardian::wait_exit(handle, None)?);
 		}
 		Ok(())
 	})
@@ -249,5 +345,4 @@ fn a_guardian_killed_without_its_record_makes_recovery_refuse() {
 			entry.path
 		);
 	}
-	std::fs::remove_dir_all(&root).unwrap();
 }
