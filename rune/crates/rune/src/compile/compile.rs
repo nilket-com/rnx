@@ -331,13 +331,14 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 					}
 					let hash = self.q.pool.item_type_hash(item_meta.item);
 					let async_function = matches!(f.call, crate::runtime::Call::Async);
-					let file_async_main = async_function
-						&& collector.allows_file_async_main()
+					let named_file_async = async_function
+						&& collector.allows_file_async_functions()
 						&& f.impl_item.is_none()
-						&& matches!(&f.ast, FunctionAst::Node(..))
-						&& hash == crate::Hash::type_hash(["main"])
-						&& item_meta.is_public(self.q.pool);
-					let admits_async = collector.allows_async_functions() || file_async_main;
+						&& matches!(&f.ast, FunctionAst::Node(..));
+					let root_main = named_file_async && hash == crate::Hash::type_hash(["main"]);
+					let file_async =
+						named_file_async && (!root_main || item_meta.is_public(self.q.pool));
+					let admits_async = collector.allows_async_functions() || file_async;
 					// Copy bounded summaries while every body in this HIR arena is
 					// available, before lowering can stop at its first refusal.
 					collector
@@ -424,8 +425,10 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 					collector
 						.lower(
 							hash,
-							if file_async_main {
-								crate::experimental_core::frontend::BodyKind::FileAsyncMain
+							if file_async {
+								crate::experimental_core::frontend::BodyKind::FileAsync {
+									root_main,
+								}
 							} else if collector.allows_checked_file_main()
 								&& matches!(f.call, crate::runtime::Call::Immediate)
 								&& f.impl_item.is_none() && matches!(

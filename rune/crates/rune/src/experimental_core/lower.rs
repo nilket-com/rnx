@@ -100,7 +100,7 @@ use crate::{hir, Hash};
 #[derive(Clone, Copy)]
 pub(crate) enum AwaitPolicy {
 	Refuse,
-	FileHost,
+	File,
 	Session,
 }
 
@@ -2482,11 +2482,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(self.refused(span, Refusal::Await));
 		};
 		if self.constants.async_functions.contains(&hash) {
-			return if matches!(self.await_policy, AwaitPolicy::Session) {
-				self.await_script(call, hash, out, span)
-			} else {
-				self.refuse_script_await(hash, Refusal::Await, expr.span)
-			};
+			return self.await_script(call, hash, out, span);
 		}
 		if !self.context.host_requires_await(hash) {
 			if self.pool.item_for_hash(hash).is_some()

@@ -333,6 +333,46 @@ fn a_file_waits_on_the_execution_engine_and_keeps_argv_and_errors() {
 }
 
 #[test]
+fn named_file_awaits_evaluate_arguments_once_and_keep_the_inner_error_site() {
+	for (tail, code, stdout) in [
+		("return a + b;", 0, "1\n2\n3\n"),
+		("return 1 / 0;", 1, "1\n2\n"),
+	] {
+		let source = format!(
+			"fn mark(x) {{ println!(\"{{}}\", x); x }}
+async fn inner(a, b) {{
+    time::sleep(1).await?;
+    if a < b {{ {tail} }}
+    99
+}}
+async fn outer() {{ inner(mark(1), mark(2)).await }}
+pub async fn main(_) {{ outer().await }}"
+		);
+		let path = script("nested.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(code), "{}", stock.stderr);
+		assert_eq!(stock.stdout, stdout);
+		for mode in ["on", "off"] {
+			let flag = format!("--native={mode}");
+			let ran = rnx(&["run", &flag, "--debug-engine", path], None);
+			let (route, diagnostic) = ran.stderr.split_once('\n').unwrap();
+			assert_eq!(
+				route,
+				format!("rnx: engine=execution native-requested={mode}")
+			);
+			assert_eq!(ran.code, stock.code, "{diagnostic}");
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(diagnostic, stock.stderr);
+			if code == 1 {
+				assert!(diagnostic.contains("line 4, column"), "{diagnostic}");
+				assert!(diagnostic.contains("Division by zero"), "{diagnostic}");
+			}
+		}
+	}
+}
+
+#[test]
 fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 	for (body, stdout) in [
 		("loop {}", ""),
@@ -341,7 +381,10 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 			"waited\n",
 		),
 	] {
-		let path = script("budget.rn", &format!("pub async fn main(_) {{ {body} }}"));
+		let path = script(
+			"budget.rn",
+			&format!("async fn leaf() {{ {body} }} pub async fn main(_) {{ leaf().await }}"),
+		);
 		let path = path.to_str().unwrap();
 		let old = rnx(
 			&["run", "--engine=legacy", "--budget", "100000", path],
@@ -365,7 +408,13 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 #[test]
 fn other_file_async_forms_decline_before_effects() {
 	for source in [
-		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); helper().await }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); pending.await }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let f = helper; f().await }",
+		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let _unused = helper(); 7 }",
+		"async fn helper() { 7 } fn handle() { helper() } pub async fn main(_) { println!(\"once\"); handle().await }",
+		"pub async fn main(_) { println!(\"once\"); let f = async || 7; f().await }",
+		"async fn stream() {yield 1;} pub fn main(_) { println!(\"once\"); let _pending = stream(); 7 }",
+		"async fn unused() { (async { 8 }).await } pub fn main(_) { println!(\"once\"); 7 }",
 		"pub async fn main(_) { println!(\"once\"); (async { 7 }).await }",
 		"pub async fn main(_) { println!(\"once\"); let _pending = time::sleep(1); 7 }",
 		"pub async fn main(_) { println!(\"once\"); select { _ = time::sleep(1) => 7 } }",
@@ -380,28 +429,49 @@ fn other_file_async_forms_decline_before_effects() {
 		);
 		assert_eq!(ran.code, Some(0), "{source}: {}", ran.stderr);
 		assert_eq!(ran.stdout, "once\n7\n", "{source}");
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, ran.code);
+		assert_eq!(stock.stdout, ran.stdout);
+		assert_eq!(stock.stderr, ran.stderr.split_once('\n').unwrap().1);
 	}
 }
 
 #[test]
+fn awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect() {
+	let path = script(
+		"wrong-target.rn",
+		"fn value() { 7 } pub async fn main(_) { println!(\"once\"); value().await }",
+	);
+	let path = path.to_str().unwrap();
+	let stock = rnx(&["run", "--engine=legacy", path], None);
+	let auto = rnx(&["run", "--debug-engine", path], None);
+	assert_eq!(auto.code, Some(1));
+	assert_eq!(stock.code, auto.code);
+	assert_eq!(auto.stdout, "once\n");
+	assert_eq!(stock.stdout, auto.stdout);
+	assert!(stock.stderr.contains("INTO_FUTURE"));
+	assert_eq!(
+		auto.stderr,
+		format!("rnx: engine=legacy refusal=Await\n{}", stock.stderr)
+	);
+}
+
+#[test]
 fn an_execution_file_interrupts_a_pending_host_wait_without_retrying() {
-	for (legacy, engine) in [
-		(true, "rnx: engine=legacy"),
-		(false, "rnx: engine=execution native-requested=on"),
+	for (flag, engine) in [
+		("--engine=legacy", "rnx: engine=legacy"),
+		("--native=off", "rnx: engine=execution native-requested=off"),
+		("--native=on", "rnx: engine=execution native-requested=on"),
 	] {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}/wait", listener.local_addr().unwrap());
 		let path = script(
 			"interrupt-wait.rn",
 			&format!(
-				"pub async fn main(_) {{ println!(\"once\"); http::get({url:?}).await?.body }}"
+				"async fn leaf() {{ println!(\"once\"); http::get({url:?}).await?.body }} async fn outer() {{ leaf().await }} pub async fn main(_) {{ outer().await }}"
 			),
 		);
-		let mut args = vec!["run", "--debug-engine"];
-		if legacy {
-			args.push("--engine=legacy");
-		}
-		args.push(path.to_str().unwrap());
+		let args = ["run", "--debug-engine", flag, path.to_str().unwrap()];
 		let ran = interrupt(&args, None, Signal::WhenRequest(listener));
 		assert_eq!(ran.code, Some(130), "{engine}: {}", ran.stderr);
 		assert_eq!(ran.stdout, "once\n", "{engine}");
@@ -413,25 +483,29 @@ fn an_execution_file_interrupts_a_pending_host_wait_without_retrying() {
 fn an_execution_file_interrupts_a_running_loop_between_slices() {
 	let path = script(
 		"interrupt-loop.rn",
-		"pub async fn main(_) { println!(\"ready\"); loop {} }",
+		"async fn leaf() { println!(\"ready\"); loop {} } async fn outer() { leaf().await } pub async fn main(_) { outer().await }",
 	);
-	let ran = interrupt(
-		&[
-			"run",
-			"--debug-engine",
-			"--budget",
-			"2000000000",
-			path.to_str().unwrap(),
-		],
-		None,
-		Signal::WhenLoopRuns,
-	);
-	assert_eq!(ran.code, Some(130), "{}", ran.stderr);
-	assert_eq!(ran.stdout, "ready\n");
-	assert_eq!(
-		ran.stderr,
-		"rnx: engine=execution native-requested=on\ninterrupted\n"
-	);
+	for mode in ["on", "off"] {
+		let flag = format!("--native={mode}");
+		let ran = interrupt(
+			&[
+				"run",
+				"--debug-engine",
+				&flag,
+				"--budget",
+				"2000000000",
+				path.to_str().unwrap(),
+			],
+			None,
+			Signal::WhenLoopRuns,
+		);
+		assert_eq!(ran.code, Some(130), "{}", ran.stderr);
+		assert_eq!(ran.stdout, "ready\n");
+		assert_eq!(
+			ran.stderr,
+			format!("rnx: engine=execution native-requested={mode}\ninterrupted\n")
+		);
+	}
 }
 
 #[test]

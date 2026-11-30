@@ -154,14 +154,14 @@ pub(crate) mod receiver_proofs;
 pub(crate) enum BodyKind {
 	Function,
 	PublicFileMain,
-	FileAsyncMain,
+	FileAsync { root_main: bool },
 	Closure { owner: Hash },
 	AsyncBlock { owner: Hash },
 }
 impl BodyKind {
 	fn owner(self, hash: Hash) -> Hash {
 		match self {
-			Self::Function | Self::PublicFileMain | Self::FileAsyncMain => hash,
+			Self::Function | Self::PublicFileMain | Self::FileAsync { .. } => hash,
 			Self::Closure { owner } | Self::AsyncBlock { owner } => owner,
 		}
 	}
@@ -203,7 +203,7 @@ impl Collector {
 		self.checked_files
 	}
 
-	pub(crate) fn allows_file_async_main(&self) -> bool {
+	pub(crate) fn allows_file_async_functions(&self) -> bool {
 		self.file_entry.is_some()
 	}
 
@@ -814,8 +814,8 @@ impl Collector {
 			opaque.as_ref(),
 			self.opaque_session.is_none(),
 			tail,
-			if matches!(body_kind, BodyKind::FileAsyncMain) {
-				super::lower::AwaitPolicy::FileHost
+			if matches!(body_kind, BodyKind::FileAsync { .. }) {
+				super::lower::AwaitPolicy::File
 			} else if self.opaque_session.is_some()
 				&& (matches!(body_kind, BodyKind::AsyncBlock { .. })
 					|| hash == Hash::type_hash(["main"])
@@ -855,7 +855,7 @@ impl Collector {
 				.try_push((id, hash, function_at))?;
 		}
 		self.entries[id as usize].1 = Some(function);
-		if matches!(body_kind, BodyKind::FileAsyncMain) {
+		if matches!(body_kind, BodyKind::FileAsync { root_main: true }) {
 			self.file_entry = Some(FileEntry::Async);
 		}
 		Ok(())
@@ -986,8 +986,9 @@ pub enum FileEntry {
 	Async,
 }
 
-/// Compile for the file runner. A declared public async `main` may directly
-/// await enrolled host functions in its own body.
+/// Compile for the file runner. Named async functions may directly await one
+/// another and enrolled host calls. A public async root `main` selects the
+/// waiting driver.
 pub fn compile_file(
 	sources: &mut Sources,
 	context: &Context,

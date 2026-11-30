@@ -47,7 +47,7 @@ mod tests {
 	use super::*;
 	use rune::experimental_core::{
 		error::{ErrorKind, Refusal},
-		execute::Executor,
+		execute::{Executor, ExecutorLimits},
 		frontend,
 		heap::{Limits, Store},
 	};
@@ -86,11 +86,157 @@ mod tests {
 	}
 
 	#[test]
+	fn file_entry_uses_the_root_convention_and_validates_unused_helpers() {
+		let context = Context::with_default_modules().unwrap();
+		let (_program, mode) = frontend::compile_file(
+			&mut sources("mod nested { pub async fn main() { 7 } } pub fn main() { 9 }"),
+			&context,
+			&mut Diagnostics::new(),
+			1,
+		)
+		.unwrap();
+		assert!(matches!(mode, frontend::FileEntry::Sync));
+		for (source, refusal, site) in [
+			(
+				"async fn f(){7} pub async fn main(){let x=f(); x.await}",
+				Refusal::AwaitRequired,
+				"f()",
+			),
+			(
+				"async fn f(){7} pub async fn main(){let h=f; h().await}",
+				Refusal::FutureValue,
+				"f",
+			),
+			(
+				"async fn f(){7} pub fn main(){f()}",
+				Refusal::AwaitRequired,
+				"f()",
+			),
+			(
+				"fn f(){7} pub async fn main(){f().await}",
+				Refusal::Await,
+				"f()",
+			),
+			(
+				"async fn unused(){(async {7}).await} pub fn main(){7}",
+				Refusal::AsyncBlock,
+				"async {7}",
+			),
+			(
+				"pub async fn main(){let h=async || 7; h().await}",
+				Refusal::CallClosure,
+				"async || 7",
+			),
+			(
+				"async fn stream(){yield 1;} pub fn main(){let _s=stream(); 7}",
+				Refusal::Yield,
+				"yield 1",
+			),
+			(
+				"async fn f(){7} pub async fn main(){select { x=f() => x }}",
+				Refusal::Select,
+				"select",
+			),
+		] {
+			let error =
+				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
+					.err()
+					.unwrap();
+			assert_eq!(error.refusal, Some(refusal), "{source}: {error:?}");
+			let at = error.location.unwrap();
+			let span = &source[at.start as usize..at.end as usize];
+			assert!(span.contains(site), "{source}: {refusal:?} at {span:?}");
+		}
+	}
+
+	#[test]
+	fn named_file_awaits_unwind_every_live_frame() {
+		let context = Context::with_default_modules().unwrap();
+		for (body, outcome) in [
+			("buf", None),
+			("1 / 0", Some(ErrorKind::DivisionByZero)),
+			("leaf(buf).await", Some(ErrorKind::FrameCapacity)),
+		] {
+			let source = format!(
+				"async fn leaf(arg) {{ let buf=[arg]; {body} }} async fn outer() {{ leaf([7]).await }} pub async fn main() {{ outer().await }}"
+			);
+			let (program, _) =
+				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
+					.unwrap();
+			let main = program.function(Hash::type_hash(["main"])).unwrap();
+			for native in [false, true] {
+				let mut executor = Executor::with_limits(ExecutorLimits {
+					frames: 8,
+					..ExecutorLimits::default()
+				})
+				.unwrap();
+				executor.set_native_enabled(native);
+				let mut store = Store::new(Limits::default()).unwrap();
+				// Visit every suspension boundary, including after the leaf owns
+				// its buffer. Abandon and cancel from that same boundary.
+				for cut in 0..256 {
+					let mut settled = false;
+					for cancel in [false, true] {
+						let mut invocation = executor
+							.prepare(&program, &mut store, main, &[])
+							.unwrap()
+							.start_sliced(1024)
+							.unwrap();
+						let mut result = SliceOutcome::Limited;
+						for _ in 0..cut {
+							result = invocation.resume(NonZeroUsize::MIN);
+							if !matches!(result, SliceOutcome::Limited) {
+								break;
+							}
+						}
+						if cancel && matches!(result, SliceOutcome::Limited) {
+							let failure = invocation.cancel();
+							assert_eq!(failure.error.kind, ErrorKind::Cancelled);
+							assert!(failure.cleanup_error.is_none());
+						}
+						drop(invocation);
+						match result {
+							SliceOutcome::Complete(root) => {
+								assert_eq!(outcome, None);
+								store.root_release(root).unwrap();
+								settled = true;
+							}
+							SliceOutcome::Failed(failure) => {
+								assert_eq!(Some(failure.error.kind), outcome);
+								assert!(failure.cleanup_error.is_none());
+								settled = true;
+							}
+							SliceOutcome::Limited => {}
+						}
+						assert!(executor.is_idle());
+						assert_eq!(
+							(store.live_entries(), store.payload_bytes()),
+							(0, 0),
+							"{body} at {cut}"
+						);
+					}
+					if settled {
+						break;
+					}
+					assert!(cut < 255, "the witness must reach a terminal boundary");
+				}
+				store.close().unwrap();
+			}
+		}
+	}
+
+	#[test]
 	fn a_settled_value_or_unrelated_error_wins_over_a_late_interrupt() {
 		let context = Context::with_default_modules().unwrap();
 		for (source, fails) in [
-			("pub async fn main() { 7 }", false),
-			("pub async fn main() { 1 / 0 }", true),
+			(
+				"async fn leaf(){7} pub async fn main() { leaf().await }",
+				false,
+			),
+			(
+				"async fn leaf(){1/0} pub async fn main() { leaf().await }",
+				true,
+			),
 		] {
 			let (program, mode) =
 				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
