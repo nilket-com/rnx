@@ -318,7 +318,9 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 									continue;
 								}
 								if collector.allows_held_closure(c) {
-									SecondaryPolicy::HeldAsyncClosure
+									SecondaryPolicy::HeldAsyncClosure {
+										arity: c.hir.args.len(),
+									}
 								} else {
 									SecondaryPolicy::Refused(
 										crate::experimental_core::error::Refusal::CallClosure,

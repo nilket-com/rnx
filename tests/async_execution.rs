@@ -477,21 +477,92 @@ pub async fn main(_) {
 }
 
 #[test]
+fn async_closure_callbacks_use_the_literal_environment_and_wait_for_the_call() {
+	let source = r#"
+fn arg(x){ println!("arg {}", x); x }
+async fn apply(cb) {
+    println!("enter");
+    cb(arg(1)).await + cb(arg(2)).await
+}
+async fn unused(_) { 5 }
+pub async fn main(_) {
+    let n=12;
+    let pending=apply(async |x| { println!("body"); x+n });
+    n=30;
+    println!("between");
+    let result=pending.await;
+    result + unused(async || { println!("unused"); 1 }).await
+}
+"#;
+	let path = script("async-callback.rn", source);
+	let path = path.to_str().unwrap();
+	let stock = rnx(&["run", "--engine=legacy", path], None);
+	assert_eq!(stock.code, Some(0), "{}", stock.stderr);
+	assert_eq!(
+		stock.stdout,
+		"between\nenter\narg 1\nbody\narg 2\nbody\n32\n"
+	);
+	for mode in ["on", "off"] {
+		let ran = rnx(
+			&["run", "--debug-engine", &format!("--native={mode}"), path],
+			None,
+		);
+		assert_eq!(
+			(ran.code, ran.stdout.as_str()),
+			(stock.code, stock.stdout.as_str()),
+			"{}",
+			ran.stderr
+		);
+		assert_eq!(
+			ran.stderr,
+			format!(
+				"rnx: engine=execution native-requested={mode}\n{}",
+				stock.stderr
+			)
+		);
+	}
+}
+
+#[test]
 fn async_closure_forms_outside_the_held_call_proof_fall_back_before_effects() {
-	for body in [
-		"let f=(async || {time::sleep(1).await?; 7})(); f.await",
-		"let f=(async || 7)(); f.await; f.await",
-		"let f=(async || 7)(); let alias=f; alias.await",
-		"let n=7; let f=(async || n)(); f.await",
-		"let c=async || 7; let f=c(); f.await",
-		"call(async || 7).await",
+	for (body, helpers) in [
+		("let f=(async || {time::sleep(1).await?; 7})(); f.await", ""),
+		("let f=(async || 7)(); f.await; f.await", ""),
+		("let f=(async || 7)(); let alias=f; alias.await", ""),
+		("let n=7; let f=(async || n)(); f.await", ""),
+		("let c=async || 7; let f=c(); f.await", ""),
+		(
+			"call(async || 7).await",
+			"async fn call(cb){let other=cb;other().await}",
+		),
+		(
+			"call(async || {time::sleep(1).await?; 7}).await",
+			"async fn call(cb){cb().await}",
+		),
+		(
+			"let cb=async || 7; apply(cb).await",
+			"async fn apply(cb){cb().await}",
+		),
+		("give(async || 7).await; 7", "async fn give(cb){cb}"),
+		(
+			"keep(async || 7).await",
+			"async fn keep(cb){let stored=[cb];7}",
+		),
+		(
+			"forward(async || 7).await",
+			"async fn apply(cb){cb().await} async fn forward(cb){apply(cb).await}",
+		),
+		(
+			"unawaited(async || 7).await",
+			"async fn unawaited(cb){let pending=cb();pending.await}",
+		),
+		(
+			"to_host(async || 7).await",
+			"async fn to_host(cb){std::mem::drop(cb);7}",
+		),
+		("pass(async || 7)", "fn pass(_){7}"),
 	] {
-		let source = format!("pub async fn main(_){{println!(\"once\");{body}}}");
-		let source = if body.starts_with("call(") {
-			format!("{source} async fn call(cb){{cb().await}}")
-		} else {
-			source
-		};
+		let source = format!("pub async fn main(_){{println!(\"once\");{body}}} {helpers}");
 		let path = script("closure-fallback.rn", &source);
 		let path = path.to_str().unwrap();
 		let stock = rnx(&["run", "--engine=legacy", path], None);

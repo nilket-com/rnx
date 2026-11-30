@@ -6,6 +6,7 @@ use crate::hir;
 
 #[derive(Default)]
 pub(super) struct Readiness {
+	pub(super) callbacks: async_callbacks::Callbacks,
 	producers: HashSet<u32>,
 	required: Vec<(u32, Location)>,
 }
@@ -40,7 +41,7 @@ fn returns_first_poll(exprs: &hir::Exprs<'_>, item: &hir::ItemFn<'_>) -> bool {
 }
 
 impl CompileTransaction {
-	fn readiness(&mut self) -> Result<&mut Readiness> {
+	pub(super) fn readiness(&mut self) -> Result<&mut Readiness> {
 		Ok(match &mut self.select {
 			Some(proof) => proof,
 			slot @ None => {

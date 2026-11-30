@@ -134,7 +134,10 @@ impl<'hir> Lower<'_, 'hir> {
 				};
 				if !self.secondary.iter().any(|(h, p)| {
 					*h == hash
-						&& matches!(p, super::super::frontend::SecondaryPolicy::HeldAsyncClosure)
+						&& matches!(
+							p,
+							super::super::frontend::SecondaryPolicy::HeldAsyncClosure { .. }
+						)
 				}) {
 					return Ok(false);
 				}
@@ -158,9 +161,17 @@ impl<'hir> Lower<'_, 'hir> {
 		let function = (self.resolve)(target, at)?;
 		let first_slot = self.next;
 		let mut args = Vec::try_with_capacity(call.args.len())?;
-		for &arg in call.args {
+		for (index, &arg) in call.args.iter().enumerate() {
 			// Even a bare local must be snapshotted before it can be rebound.
-			args.try_push(self.expr(arg)?)?;
+			let slot = match call.call {
+				hir::Call::Meta { hash }
+					if matches!(self.await_policy, AwaitPolicy::File | AwaitPolicy::FileSync) =>
+				{
+					self.named_async_argument(hash, index, arg, true)?
+				}
+				_ => self.expr(arg)?,
+			};
+			args.try_push(slot)?;
 		}
 		let (args_start, args_len) = self.function.arguments(&args)?;
 		self.transaction

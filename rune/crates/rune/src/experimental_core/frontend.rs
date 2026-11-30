@@ -171,14 +171,14 @@ impl BodyKind {
 #[derive(Clone, Copy)]
 pub(crate) enum SecondaryPolicy {
 	Refused(Refusal),
-	HeldAsyncClosure,
+	HeldAsyncClosure { arity: usize },
 }
 
 impl SecondaryPolicy {
 	fn refusal(self) -> Refusal {
 		match self {
 			Self::Refused(reason) => reason,
-			Self::HeldAsyncClosure => Refusal::CallClosure,
+			Self::HeldAsyncClosure { .. } => Refusal::CallClosure,
 		}
 	}
 }
@@ -224,9 +224,7 @@ impl Collector {
 	}
 
 	pub(crate) fn allows_held_closure(&self, closure: &crate::query::Closure<'_>) -> bool {
-		self.allows_file_async_functions()
-			&& matches!(closure.call, crate::runtime::Call::Async)
-			&& closure.hir.captures.is_empty()
+		self.allows_file_async_functions() && matches!(closure.call, crate::runtime::Call::Async)
 	}
 
 	pub(crate) fn record_failure(&mut self, error: Error) {
@@ -611,6 +609,8 @@ impl Collector {
 
 		if matches!(body_kind, BodyKind::FileAsync { .. }) {
 			self.transaction.observe_select_producer(id, exprs, item)?;
+			self.transaction
+				.observe_callback_parameters(hash, id, exprs, item, function_at)?;
 		}
 		self.checked_main |= uses_checked;
 		let proof = if uses_checked {
@@ -667,7 +667,7 @@ impl Collector {
 		if matches!(body_kind, BodyKind::Closure { .. })
 			&& secondary
 				.iter()
-				.any(|(h, p)| *h == hash && matches!(p, SecondaryPolicy::HeldAsyncClosure))
+				.any(|(h, p)| *h == hash && matches!(p, SecondaryPolicy::HeldAsyncClosure { .. }))
 		{
 			self.proof_entries.try_push(id)?;
 		}
@@ -820,7 +820,8 @@ impl Collector {
 					}
 				};
 				if let Some((_, policy)) = secondary.iter().find(|(h, _)| *h == hash) {
-					if !(held_closure && matches!(policy, SecondaryPolicy::HeldAsyncClosure)) {
+					if !(held_closure && matches!(policy, SecondaryPolicy::HeldAsyncClosure { .. }))
+					{
 						return Err(Error::refused(policy.refusal()).at(at));
 					}
 				} else if held_closure {
@@ -915,6 +916,7 @@ impl Collector {
 			"unresolved receiver site at sealing"
 		);
 		let mut entry_ineligible = self.proof_entries;
+		self.transaction.seal_callbacks(&mut entry_ineligible)?;
 		self.transaction.seal_generators(
 			&self.entries,
 			&self.source_uses,

@@ -268,6 +268,69 @@ mod tests {
 	}
 
 	#[test]
+	fn async_closure_callbacks_unwind_the_capture_on_every_exit() {
+		let context = Context::with_default_modules().unwrap();
+		for (body, fuel, frames, outcome) in [
+			("[n,x]", 1024, 8, None),
+			("1/0", 1024, 8, Some(ErrorKind::DivisionByZero)),
+			("loop {}", 64, 8, Some(ErrorKind::FuelExhausted)),
+			("[n,x]", 1024, 2, Some(ErrorKind::FrameCapacity)),
+		] {
+			let source = format!(
+				"async fn invoke(cb){{cb([1]).await}} pub async fn main(){{let n=[7]; invoke(async |x|{{let buf=[n,x];{body}}}).await}}"
+			);
+			assert_async_cleanup(&context, &source, fuel, frames, outcome);
+		}
+	}
+
+	#[test]
+	fn callback_parameters_require_literals_at_every_incoming_call() {
+		let context = Context::with_default_modules().unwrap();
+		for source in [
+			"async fn f(cb){cb(1).await} pub async fn main(){f(async |x| x).await; f(7).await}",
+			"async fn f(cb){cb(1).await} pub async fn main(){let unused=f(7); f(async |x| x).await}",
+			"async fn f(cb){cb(1).await} pub async fn main(){f(async || 7).await}",
+			"async fn f(cb){cb(1).await} pub async fn main(){7}",
+			"async fn f(cb){let alias=||cb; cb(1).await} pub async fn main(){f(async |x| x).await}",
+			"async fn f(cb){cb(1).await} pub async fn main(){let v=async |x|x; f(v).await}",
+		] {
+			let err =
+				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
+					.err()
+					.expect(source);
+			assert!(
+				matches!(err.refusal, Some(Refusal::CallClosure | Refusal::Await)),
+				"{source}: {err:?}"
+			);
+			let at = err.location.unwrap();
+			assert!(at.end > at.start);
+		}
+		for body in ["cb(1).await", "7"] {
+			let source =
+				format!("pub async fn f(cb){{{body}}} pub async fn main(){{f(async |x| x).await}}");
+			let (program, _) =
+				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
+					.unwrap();
+			let main = program.function(Hash::type_hash(["main"])).unwrap();
+			let f = program.function(Hash::type_hash(["f"])).unwrap();
+			assert!(program.entry_eligible(main));
+			assert!(!program.entry_eligible(f));
+			let mut store = Store::new(Limits::default()).unwrap();
+			let value = store.root_i64(7);
+			let mut exec = Executor::new().unwrap();
+			let failure = exec
+				.prepare(&program, &mut store, f, &[&value])
+				.err()
+				.unwrap();
+			assert!(matches!(
+				failure,
+				rune::experimental_core::execute::PrepareError::Refused(Refusal::Entry)
+			));
+			store.root_release(value).unwrap();
+		}
+	}
+
+	#[test]
 	fn a_held_async_closure_releases_its_arguments_and_body_frame_on_every_exit() {
 		let context = Context::with_default_modules().unwrap();
 		for (body, use_site, fuel, frames, outcome) in [

@@ -1482,6 +1482,17 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		};
 		let at = self.location(span);
 		let id = (self.resolve)(Resolve::Script(closure.hash), at)?;
+		self.make_closure(closure, id, out, span)
+	}
+
+	#[cold]
+	fn make_closure(
+		&mut self,
+		closure: &hir::ExprCallClosure<'_>,
+		id: u32,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
 		if !closure.captures.is_empty() {
 			let mut captured = Vec::try_with_capacity(closure.captures.len())?;
 			for &variable in closure.captures {
@@ -2455,6 +2466,53 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Err(self.refused(span, refusal))
 	}
 
+	// Only a literal at this named argument may produce a private callback.
+	fn named_async_argument(
+		&mut self,
+		owner: Hash,
+		index: usize,
+		arg: hir::ExprId,
+		snapshot: bool,
+	) -> Result<u32> {
+		let expr = super::code::async_callbacks::ungroup(self.exprs, arg);
+		let hash = match expr.kind {
+			hir::ExprKind::Fn(hash) => Some(hash),
+			hir::ExprKind::CallClosure(c) => Some(c.hash),
+			_ => None,
+		};
+		let literal = self.secondary.iter().find_map(|(h, p)| match p {
+			super::frontend::SecondaryPolicy::HeldAsyncClosure { arity } if Some(*h) == hash => {
+				Some((*h, *arity))
+			}
+			_ => None,
+		});
+		let at = self.location(expr.span);
+		self.transaction
+			.record_callback_argument(owner, index, literal.map(|(_, n)| n), at)?;
+		let Some((hash, _)) = literal else {
+			return if snapshot {
+				self.expr(arg)
+			} else {
+				self.operand(arg)
+			};
+		};
+		let id = (self.resolve)(Resolve::HeldClosure(hash), at)?;
+		let out = self.slot()?;
+		if let hir::ExprKind::CallClosure(c) = expr.kind {
+			self.make_closure(c, id, out, expr.span)?;
+			self.pop_to(out + 1, expr.span)?;
+		} else {
+			self.emit(
+				Op::Literal {
+					out,
+					value: Value::Function { code: 0, id },
+				},
+				expr.span,
+			)?;
+		}
+		Ok(out)
+	}
+
 	// A script await is a normal iterative call. No future can escape this site.
 	#[inline(never)]
 	fn await_script(
@@ -2466,7 +2524,18 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		let at = self.location(span);
 		let function = (self.resolve)(Resolve::Script(hash), at)?;
-		let args = self.operands(call.args)?;
+		let args = if matches!(self.await_policy, AwaitPolicy::File) {
+			let mut slots = Vec::try_with_capacity(call.args.len())?;
+			for (index, &arg) in call.args.iter().enumerate() {
+				let snapshot = call.args[index + 1..]
+					.iter()
+					.any(|later| !self.writes_nothing(*later));
+				slots.try_push(self.named_async_argument(hash, index, arg, snapshot)?)?;
+			}
+			slots
+		} else {
+			self.operands(call.args)?
+		};
 		let (args_start, args_len) = self.function.arguments(&args)?;
 		let call = self.transaction.script_call(function, args_len, at)?;
 		self.emit(call.op(out, args_start), span)?;
@@ -2503,6 +2572,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		};
 		if let Some((_, cursor)) = self.stream_next(call) {
 			return self.advance_next(cursor, out, span);
+		}
+		if matches!(self.await_policy, AwaitPolicy::File)
+			&& super::code::async_callbacks::variable_callee(self.exprs, call.call)
+				.is_some_and(|v| self.transaction.callback_parameter(self.body_hash, v))
+		{
+			return self.call_indirect(call, out, span);
 		}
 		let hir::Call::Meta { hash } = call.call else {
 			return Err(self.refused(span, Refusal::Await));

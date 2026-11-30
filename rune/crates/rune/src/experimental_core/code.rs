@@ -7,6 +7,7 @@ use super::value::{Type, Value};
 use crate::alloc::{String, Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 
+pub(super) mod async_callbacks;
 mod call_arity;
 mod escape;
 mod generators;
