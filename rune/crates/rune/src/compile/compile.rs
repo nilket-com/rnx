@@ -309,14 +309,21 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 
 				#[cfg(feature = "execution")]
 				if let Some(collector) = self.collector.as_deref_mut() {
-					let mut refused_functions = Vec::new();
+					use crate::experimental_core::frontend::SecondaryPolicy;
+					let mut secondary = Vec::new();
 					for build in &secondary_builds {
-						let operation = match &build.build {
+						let policy = match &build.build {
 							SecondaryBuild::Closure(c) => {
 								if matches!(c.call, crate::runtime::Call::Immediate) {
 									continue;
 								}
-								crate::experimental_core::error::Refusal::CallClosure
+								if collector.allows_held_closure(c) {
+									SecondaryPolicy::HeldAsyncClosure
+								} else {
+									SecondaryPolicy::Refused(
+										crate::experimental_core::error::Refusal::CallClosure,
+									)
+								}
 							}
 							SecondaryBuild::AsyncBlock(b) => {
 								if collector.allows_async_functions()
@@ -324,13 +331,13 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								{
 									continue;
 								}
-								crate::experimental_core::error::Refusal::AsyncBlock
+								SecondaryPolicy::Refused(
+									crate::experimental_core::error::Refusal::AsyncBlock,
+								)
 							}
 						};
-						refused_functions.try_push((
-							self.q.pool.item_type_hash(build.item_meta.item),
-							operation,
-						))?;
+						secondary
+							.try_push((self.q.pool.item_type_hash(build.item_meta.item), policy))?;
 					}
 					let hash = self.q.pool.item_type_hash(item_meta.item);
 					let async_function = matches!(f.call, crate::runtime::Call::Async);
@@ -378,7 +385,8 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						}
 
 						if let SecondaryBuild::Closure(c) = &build.build {
-							if matches!(c.call, crate::runtime::Call::Immediate) {
+							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
+							if immediate || collector.allows_held_closure(c) {
 								let closure_hash = self.q.pool.item_type_hash(build.item_meta.item);
 								let closure = hir::ItemFn {
 									span: c.hir.span,
@@ -396,7 +404,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										hash,
 										closure_hash,
 										None,
-										true,
+										immediate,
 										&exprs,
 										&closure,
 										c.hir.captures,
@@ -452,7 +460,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 							self.q.inner,
 							self.q.pool,
 							self.q.context,
-							&refused_functions,
+							&secondary,
 						)
 						.map_err(|e| {
 							let at = e
@@ -481,7 +489,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.inner,
 										self.q.pool,
 										self.q.context,
-										&refused_functions,
+										&secondary,
 									)
 									.map_err(|e| {
 										let at = e
@@ -494,7 +502,8 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						}
 
 						if let SecondaryBuild::Closure(c) = &build.build {
-							if matches!(c.call, crate::runtime::Call::Immediate) {
+							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
+							if immediate || collector.allows_held_closure(c) {
 								let closure = hir::ItemFn {
 									span: c.hir.span,
 									args: c.hir.args,
@@ -525,7 +534,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.inner,
 										self.q.pool,
 										self.q.context,
-										&refused_functions,
+										&secondary,
 									)
 									.map_err(|e| collector.compile_error(e, c.hir.span))?;
 							}

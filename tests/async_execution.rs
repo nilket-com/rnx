@@ -434,6 +434,92 @@ pub async fn main(_) {
 }
 
 #[test]
+fn an_immediate_async_closure_starts_only_when_awaited() {
+	let held = r#"
+fn mark(n) { println!("{}", n); n }
+pub async fn main(_) {
+	let n=4;
+	let pending=(async |x,y| { println!("body"); x+y })(mark(n),mark(7));
+	n=100;
+	println!("between");
+	pending.await
+}"#;
+	for (source, stdout) in [
+		(
+			"pub async fn main(_){let future=(async || {11})(); let out=future.await; out}"
+				.to_owned(),
+			"11\n",
+		),
+		(held.to_owned(), "4\n7\nbetween\nbody\n11\n"),
+		(held.replace("pending.await", "9"), "4\n7\nbetween\n9\n"),
+	] {
+		let path = script("held-closure.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
+		assert_eq!(stock.stdout, stdout);
+		for mode in ["off", "on"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			assert_eq!(ran.code, stock.code, "{}", ran.stderr);
+			assert_eq!(ran.stdout, stock.stdout);
+			assert_eq!(
+				ran.stderr,
+				format!(
+					"rnx: engine=execution native-requested={mode}\n{}",
+					stock.stderr
+				)
+			);
+		}
+	}
+}
+
+#[test]
+fn async_closure_forms_outside_the_held_call_proof_fall_back_before_effects() {
+	for body in [
+		"let f=(async || {time::sleep(1).await?; 7})(); f.await",
+		"let f=(async || 7)(); f.await; f.await",
+		"let f=(async || 7)(); let alias=f; alias.await",
+		"let n=7; let f=(async || n)(); f.await",
+		"let c=async || 7; let f=c(); f.await",
+		"call(async || 7).await",
+	] {
+		let source = format!("pub async fn main(_){{println!(\"once\");{body}}}");
+		let source = if body.starts_with("call(") {
+			format!("{source} async fn call(cb){{cb().await}}")
+		} else {
+			source
+		};
+		let path = script("closure-fallback.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(
+			stock.stdout.lines().filter(|s| *s == "once").count(),
+			1,
+			"{body}: {}",
+			stock.stderr
+		);
+		for mode in ["off", "on"] {
+			let ran = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			let (route, diagnostics) = ran.stderr.split_once('\n').unwrap();
+			assert!(
+				route.starts_with("rnx: engine=legacy refusal="),
+				"{body}: {route}"
+			);
+			assert_eq!(
+				(ran.code, &ran.stdout, diagnostics),
+				(stock.code, &stock.stdout, stock.stderr.as_str())
+			);
+		}
+	}
+}
+
+#[test]
 fn public_select_and_stream_entries_run_on_the_execution_engine() {
 	let select = include_str!("../rune/crates/rune/tests/select.rn");
 	let streams = include_str!("../rune/crates/rune/tests/streams.rn");

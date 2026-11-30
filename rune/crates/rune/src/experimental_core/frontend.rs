@@ -167,6 +167,22 @@ impl BodyKind {
 	}
 }
 
+/// Entry policy for secondary bodies that cannot be called as ordinary script values.
+#[derive(Clone, Copy)]
+pub(crate) enum SecondaryPolicy {
+	Refused(Refusal),
+	HeldAsyncClosure,
+}
+
+impl SecondaryPolicy {
+	fn refusal(self) -> Refusal {
+		match self {
+			Self::Refused(reason) => reason,
+			Self::HeldAsyncClosure => Refusal::CallClosure,
+		}
+	}
+}
+
 pub(crate) struct Collector {
 	checked_files: bool,
 	checked_main: bool,
@@ -205,6 +221,12 @@ impl Collector {
 
 	pub(crate) fn allows_file_async_functions(&self) -> bool {
 		self.file_entry.is_some()
+	}
+
+	pub(crate) fn allows_held_closure(&self, closure: &crate::query::Closure<'_>) -> bool {
+		self.allows_file_async_functions()
+			&& matches!(closure.call, crate::runtime::Call::Async)
+			&& closure.hir.captures.is_empty()
 	}
 
 	pub(crate) fn record_failure(&mut self, error: Error) {
@@ -288,7 +310,7 @@ impl Collector {
 		query: &crate::query::QueryInner<'_>,
 		pool: &Pool,
 		context: &Context,
-		refused: &[(Hash, Refusal)],
+		secondary: &[(Hash, SecondaryPolicy)],
 	) -> Result<()> {
 		let item = crate::hir::ItemFn {
 			span: block.block.span,
@@ -306,7 +328,7 @@ impl Collector {
 			query,
 			pool,
 			context,
-			refused,
+			secondary,
 		);
 		let Err(error) = result else { return result };
 		if error.refusal != Some(Refusal::LoopControl) {
@@ -487,7 +509,7 @@ impl Collector {
 		constants: &crate::query::QueryInner<'_>,
 		pool: &Pool,
 		context: &Context,
-		refused_functions: &[(Hash, Refusal)],
+		secondary: &[(Hash, SecondaryPolicy)],
 	) -> Result<()> {
 		let file_main = self.checked_files
 			&& matches!(body_kind, BodyKind::PublicFileMain)
@@ -641,6 +663,14 @@ impl Collector {
 		let moved_error = core::cell::Cell::new(None);
 		let invalid_break = core::cell::Cell::new(None);
 		let self_proof = core::cell::Cell::new(None);
+		// The host cannot invoke an anonymous async body directly by function id.
+		if matches!(body_kind, BodyKind::Closure { .. })
+			&& secondary
+				.iter()
+				.any(|(h, p)| *h == hash && matches!(p, SecondaryPolicy::HeldAsyncClosure))
+		{
+			self.proof_entries.try_push(id)?;
+		}
 		let result = super::lower::function(
 			exprs,
 			item,
@@ -648,6 +678,7 @@ impl Collector {
 			source,
 			revision,
 			&mut |request, at| {
+				let held_closure = matches!(request, super::lower::Resolve::HeldClosure(_));
 				let hash = match request {
 					super::lower::Resolve::Script(hash) => {
 						if constants.generators.contains_key(&hash) {
@@ -655,7 +686,8 @@ impl Collector {
 						}
 						hash
 					}
-					super::lower::Resolve::GeneratorStep(hash) => hash,
+					super::lower::Resolve::GeneratorStep(hash)
+					| super::lower::Resolve::HeldClosure(hash) => hash,
 					super::lower::Resolve::ScriptAwait {
 						hash: target,
 						refusal,
@@ -751,6 +783,7 @@ impl Collector {
 							super::lower::Resolve::Sort => &mut *sort_helper,
 							super::lower::Resolve::Any => &mut *any_helper,
 							super::lower::Resolve::Script(_)
+							| super::lower::Resolve::HeldClosure(_)
 							| super::lower::Resolve::GeneratorStep(_)
 							| super::lower::Resolve::AsyncHost { .. }
 							| super::lower::Resolve::ScriptAwait { .. }
@@ -771,6 +804,7 @@ impl Collector {
 								super::lower::small_forms::any_function()?
 							}
 							super::lower::Resolve::Script(_)
+							| super::lower::Resolve::HeldClosure(_)
 							| super::lower::Resolve::GeneratorStep(_)
 							| super::lower::Resolve::AsyncHost { .. }
 							| super::lower::Resolve::ScriptAwait { .. }
@@ -785,8 +819,12 @@ impl Collector {
 						return Ok(id);
 					}
 				};
-				if let Some((_, operation)) = refused_functions.iter().find(|(h, _)| *h == hash) {
-					return Err(Error::refused(*operation).at(at));
+				if let Some((_, policy)) = secondary.iter().find(|(h, _)| *h == hash) {
+					if !(held_closure && matches!(policy, SecondaryPolicy::HeldAsyncClosure)) {
+						return Err(Error::refused(policy.refusal()).at(at));
+					}
+				} else if held_closure {
+					return Err(Error::refused(Refusal::CallClosure).at(at));
 				}
 
 				if context.lookup_function(hash).is_some() {
@@ -805,6 +843,7 @@ impl Collector {
 				Ok(id)
 			},
 			constants,
+			secondary,
 			pool,
 			context,
 			&mut self.transaction,
@@ -1322,3 +1361,22 @@ mod vector_sort_and_held;
 
 #[cfg(test)]
 mod host_callable_tests;
+
+#[cfg(test)]
+#[test]
+fn a_held_async_closure_body_is_private_to_its_await() {
+	let context = Context::with_default_modules().unwrap();
+	let mut sources = Sources::new();
+	sources
+		.insert(
+			crate::Source::memory("pub async fn main(){let f=(async || 11)(); f.await}").unwrap(),
+		)
+		.unwrap();
+	let (program, _) = compile_file(&mut sources, &context, &mut Diagnostics::new(), 1).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	assert_eq!(program.functions.len(), 2);
+	for id in 0..2 {
+		assert!(program.code.function(id).is_some());
+		assert_eq!(program.entry_eligible(id), id == main);
+	}
+}

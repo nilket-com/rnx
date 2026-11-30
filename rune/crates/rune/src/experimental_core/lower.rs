@@ -32,6 +32,7 @@ mod vec_constructors;
 mod vec_resize;
 pub(crate) enum Resolve {
 	Script(Hash),
+	HeldClosure(Hash),
 	GeneratorStep(Hash),
 	AsyncHost {
 		hash: Hash,
@@ -114,6 +115,7 @@ pub(crate) fn function(
 	revision: u64,
 	resolve: &mut dyn FnMut(Resolve, Location) -> Result<u32>,
 	constants: &crate::query::QueryInner<'_>,
+	secondary: &[(Hash, super::frontend::SecondaryPolicy)],
 	pool: &crate::compile::Pool,
 	context: &crate::Context,
 	transaction: &mut CompileTransaction,
@@ -133,6 +135,7 @@ pub(crate) fn function(
 		resume_points: Vec::new(),
 		generator_locals: None,
 		held_calls: None,
+		secondary,
 		file_locals,
 		clone_tail,
 		await_policy,
@@ -255,6 +258,7 @@ struct Lower<'a, 'hir> {
 	resume_points: Vec<u32>,
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
 	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
+	secondary: &'a [(Hash, super::frontend::SecondaryPolicy)],
 	clone_tail: Option<hir::ExprId>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
@@ -531,7 +535,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					// The local owns its slot until the block ends; nothing can read
 					// the slot before the initializer has written it.
 					if matches!(self.await_policy, AwaitPolicy::File | AwaitPolicy::FileSync)
-						&& !self.constants.async_functions.is_empty()
+						&& (!self.constants.async_functions.is_empty()
+							|| !self.secondary.is_empty())
 						&& self.bind_held_call(local, block, &mut held_uses)?
 					{
 						continue;

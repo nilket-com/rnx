@@ -1,5 +1,5 @@
-//! A confined named call owns its evaluated arguments in private frame slots.
-//! A single await site or repeated selects on the binding can consume them.
+//! A confined call owns its evaluated arguments in private frame slots.
+//! One await site can drive the call. Eligible named calls also support select.
 use super::super::hir_walk;
 use super::*;
 use crate::alloc::{Box, HashMap};
@@ -124,12 +124,24 @@ impl<'hir> Lower<'_, 'hir> {
 		let hir::ExprKind::Call(call) = expr.kind else {
 			return Ok(false);
 		};
-		let hir::Call::Meta { hash } = call.call else {
-			return Ok(false);
+		let target = match call.call {
+			hir::Call::Meta { hash } if self.constants.async_functions.contains(&hash) => {
+				Resolve::Script(hash)
+			}
+			hir::Call::Expr { expr } => {
+				let hir::ExprKind::Fn(hash) = self.exprs.get(ungroup(self.exprs, expr)).kind else {
+					return Ok(false);
+				};
+				if !self.secondary.iter().any(|(h, p)| {
+					*h == hash
+						&& matches!(p, super::super::frontend::SecondaryPolicy::HeldAsyncClosure)
+				}) {
+					return Ok(false);
+				}
+				Resolve::HeldClosure(hash)
+			}
+			_ => return Ok(false),
 		};
-		if !self.constants.async_functions.contains(&hash) {
-			return Ok(false);
-		}
 		let uses = match facts {
 			Some(uses) => uses,
 			None => facts.insert(uses(self.exprs, block)?),
@@ -137,12 +149,13 @@ impl<'hir> Lower<'_, 'hir> {
 		let usage = uses.get(variable).copied();
 		if matches!(usage, Some(Use::Forbidden))
 			|| (matches!(usage, Some(Use::Select))
-				&& !matches!(self.await_policy, AwaitPolicy::File))
+				&& (matches!(target, Resolve::HeldClosure(_))
+					|| !matches!(self.await_policy, AwaitPolicy::File)))
 		{
 			return Ok(false); // ordinary lowering supplies the located refusal
 		}
 		let at = self.location(expr.span);
-		let function = (self.resolve)(Resolve::Script(hash), at)?;
+		let function = (self.resolve)(target, at)?;
 		let first_slot = self.next;
 		let mut args = Vec::try_with_capacity(call.args.len())?;
 		for &arg in call.args {

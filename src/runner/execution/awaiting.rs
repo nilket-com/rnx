@@ -225,6 +225,85 @@ mod tests {
 	}
 
 	#[test]
+	fn an_unproved_async_closure_has_a_located_frontend_refusal() {
+		let mut context = Context::with_default_modules().unwrap();
+		crate::time::install(&mut context).unwrap();
+		for (body, refusal, site) in [
+			(
+				"let f=(async || {time::sleep(1).await?;7})(); f.await",
+				Refusal::Await,
+				"time::sleep(1).await?",
+			),
+			(
+				"let f=(async || 7)(); f.await; f.await",
+				Refusal::CallClosure,
+				"async || 7",
+			),
+			(
+				"let f=(async || 7)(); let alias=f; alias.await",
+				Refusal::CallClosure,
+				"async || 7",
+			),
+			(
+				"let n=7; let f=(async || n)(); f.await",
+				Refusal::CallClosure,
+				"async || n",
+			),
+			(
+				"let c=async || 7; let f=c(); f.await",
+				Refusal::CallClosure,
+				"async || 7",
+			),
+			("pass(async || 7)", Refusal::CallClosure, "async || 7"),
+		] {
+			let source = format!("pub async fn main(){{{body}}} fn pass(_){{7}}");
+			let error =
+				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
+					.err()
+					.unwrap();
+			assert_eq!(error.refusal, Some(refusal), "{body}: {error:?}");
+			let at = error.location.unwrap();
+			assert_eq!(&source[at.start as usize..at.end as usize], site);
+		}
+	}
+
+	#[test]
+	fn a_held_async_closure_releases_its_arguments_and_body_frame_on_every_exit() {
+		let context = Context::with_default_modules().unwrap();
+		for (body, use_site, fuel, frames, outcome) in [
+			("arg", "pending.await", 1024, 8, None),
+			("1 / 0", "7", 1024, 1, None),
+			("arg", "1 / 0", 1024, 8, Some(ErrorKind::DivisionByZero)),
+			(
+				"1 / 0",
+				"pending.await",
+				1024,
+				8,
+				Some(ErrorKind::DivisionByZero),
+			),
+			(
+				"loop {}",
+				"pending.await",
+				64,
+				8,
+				Some(ErrorKind::FuelExhausted),
+			),
+			(
+				"arg",
+				"pending.await",
+				1024,
+				1,
+				Some(ErrorKind::FrameCapacity),
+			),
+		] {
+			let source = format!(
+				"pub async fn main(){{let pending=(async |arg| {{let buf=[arg]; {body}}})([7]);{use_site}}}"
+			);
+			assert_async_cleanup(&context, &source, fuel, frames, outcome);
+		}
+	}
+
+	#[test]
 	fn ready_select_releases_live_losers_on_every_exit() {
 		let context = Context::with_default_modules().unwrap();
 		for (body, fuel, frames, outcome) in [
