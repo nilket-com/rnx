@@ -44,6 +44,9 @@ pub(crate) fn compile(
 	#[cfg(feature = "execution")]
 	{
 		inner.collecting = collector.is_some();
+		inner.file_streams = collector
+			.as_ref()
+			.is_some_and(|c| c.allows_file_async_functions());
 	}
 
 	let q = Query::new(
@@ -530,8 +533,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 					}
 					if !matches!(f.call, crate::runtime::Call::Immediate)
 						&& !(async_function && admits_async)
-						&& !(matches!(f.call, crate::runtime::Call::Generator)
-							&& self.q.inner.generators.contains_key(&hash))
+						&& !self.q.inner.generators.contains_key(&hash)
 					{
 						let operation = if async_function {
 							crate::experimental_core::error::Refusal::AsyncFunction

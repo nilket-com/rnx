@@ -8,9 +8,29 @@ use crate::TypeHash;
 
 #[derive(Default)]
 pub(super) struct Locals {
-	bindings: Vec<(hir::Variable, u32, u32)>, // binding, private packet slot, step
+	bindings: Vec<(hir::Variable, Cursor)>,
 	next_count: usize,
 	closure_calls: Vec<(hir::Variable, u32)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Cursor {
+	packet: u32,
+	step: u32,
+	stream: bool,
+}
+
+fn call_at<'hir>(
+	exprs: &hir::Exprs<'hir>,
+	mut id: hir::ExprId,
+) -> Option<&'hir hir::ExprCall<'hir>> {
+	loop {
+		match exprs.get(id).kind {
+			hir::ExprKind::Group(inner) => id = inner,
+			hir::ExprKind::Call(call) => return Some(call),
+			_ => return None,
+		}
+	}
 }
 
 fn receiver(exprs: &hir::Exprs<'_>, mut target: hir::ExprId) -> Option<hir::Variable> {
@@ -91,6 +111,7 @@ fn iter_source(exprs: &hir::Exprs<'_>, call: &hir::ExprCall<'_>) -> Option<hir::
 fn forbidden_uses(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
+	stream: bool,
 ) -> Result<HashSet<hir::Variable>> {
 	use hir::ExprKind as E;
 	let mut pending = Vec::new();
@@ -101,13 +122,43 @@ fn forbidden_uses(
 			E::Variable(v) => {
 				forbidden.try_insert(v)?;
 			}
-			E::Call(c) if next_receiver(exprs, c).is_some() => {}
+			E::Await(id) if stream => {
+				if let Some(call) = call_at(exprs, id) {
+					if next_receiver(exprs, call).is_some() {
+						continue;
+					}
+					if let Some((_, input)) = resume_receiver(exprs, call) {
+						pending.try_push(input)?;
+						continue;
+					}
+				}
+				pending.try_push(id)?;
+			}
+			E::Select(select) if stream => {
+				for &id in select.exprs {
+					if call_at(exprs, id)
+						.and_then(|c| next_receiver(exprs, c))
+						.is_none()
+					{
+						pending.try_push(id)?;
+					}
+				}
+				for arm in select.branches {
+					pending.try_push(arm.body)?;
+				}
+				if let Some(default) = select.default {
+					pending.try_push(default)?;
+				}
+			}
+			E::Call(c) if !stream && next_receiver(exprs, c).is_some() => {}
 			E::Call(c) => {
-				if let Some((_, input)) = resume_receiver(exprs, c) {
+				if let Some((_, input)) = resume_receiver(exprs, c).filter(|_| !stream) {
 					pending.try_push(input)?;
 					continue;
 				}
-				if iter_source(exprs, c).is_some_and(|src| receiver(exprs, src).is_some()) {
+				if !stream
+					&& iter_source(exprs, c).is_some_and(|src| receiver(exprs, src).is_some())
+				{
 					continue;
 				}
 				if let hir::Call::Var { name } = c.call {
@@ -210,21 +261,23 @@ impl<'hir> Lower<'_, 'hir> {
 
 	pub(super) fn generator_call(
 		&self,
-		mut id: hir::ExprId,
+		id: hir::ExprId,
 	) -> Option<(Hash, &'hir hir::ExprCall<'hir>)> {
-		while let hir::ExprKind::Group(inner) = self.exprs.get(id).kind {
-			id = inner;
-		}
-		let hir::ExprKind::Call(call) = self.exprs.get(id).kind else {
-			return None;
-		};
+		let (hash, call, stream) = self.step_constructor(id)?;
+		(!stream).then_some((hash, call))
+	}
+
+	fn step_constructor(&self, id: hir::ExprId) -> Option<(Hash, &'hir hir::ExprCall<'hir>, bool)> {
+		let call = call_at(self.exprs, id)?;
 		let hir::Call::Meta { hash } = call.call else {
 			return None;
 		};
-		self.constants
-			.generators
-			.contains_key(&hash)
-			.then_some((hash, call))
+		let (_, convention) = self.constants.generators.get(&hash)?;
+		Some((
+			hash,
+			call,
+			matches!(convention, crate::runtime::Call::Stream),
+		))
 	}
 
 	fn tuple(&mut self, out: u32, values: &[u32], span: Span) -> Result<()> {
@@ -373,7 +426,7 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<u32> {
 		if self.constants.generators.contains_key(&self.body_hash)
-			|| self.constants.generators.get(&hash) != Some(&call.args.len())
+			|| self.constants.generators.get(&hash).map(|entry| entry.0) != Some(call.args.len())
 		{
 			return Err(self.refused(span, Refusal::Yield));
 		}
@@ -394,26 +447,37 @@ impl<'hir> Lower<'_, 'hir> {
 	pub(super) fn bind_generator(
 		&mut self,
 		block: &hir::Block<'_>,
-		forbidden: &mut Option<HashSet<hir::Variable>>,
+		forbidden: &mut Option<(bool, HashSet<hir::Variable>)>,
 		id: hir::ExprId,
 		var: hir::Variable,
 		slot: u32,
 	) -> Result<bool> {
-		let Some((hash, call)) = self.generator_call(id) else {
+		let Some((hash, call, stream)) = self.step_constructor(id) else {
 			return Ok(false);
 		};
 		let span = self.exprs.get(id).span;
-		let forbidden = match forbidden {
-			Some(set) => set,
-			None => forbidden.insert(forbidden_uses(self.exprs, block)?),
-		};
-		if forbidden.contains(&var) || !self.context.has_default_modules() {
+		if stream && !matches!(self.await_policy, AwaitPolicy::File) {
+			return Err(self.refused(span, Refusal::Yield));
+		}
+		if forbidden.as_ref().is_none_or(|(kind, _)| *kind != stream) {
+			*forbidden = Some((stream, forbidden_uses(self.exprs, block, stream)?));
+		}
+		if forbidden
+			.as_ref()
+			.is_some_and(|(_, set)| set.contains(&var))
+			|| !self.context.has_default_modules()
+		{
 			return Err(self.refused(span, Refusal::Yield));
 		}
 		let step = self.generator_packet(hash, call, slot, span)?;
-		self.generator_local_state()?
-			.bindings
-			.try_push((var, slot, step))?;
+		self.generator_local_state()?.bindings.try_push((
+			var,
+			Cursor {
+				packet: slot,
+				step,
+				stream,
+			},
+		))?;
 		Ok(true)
 	}
 
@@ -472,14 +536,25 @@ impl<'hir> Lower<'_, 'hir> {
 			}
 			return Ok(false);
 		};
-		let Some(locals) = self.generator_locals.as_mut() else {
+		let Some(cursor) = self.local_cursor(var) else {
 			return Ok(false);
 		};
-		let Some(&(_, packet, step)) = locals.bindings.iter().rev().find(|(v, _, _)| *v == var)
-		else {
-			return Ok(false);
-		};
-		locals.next_count += 1;
+		if cursor.stream {
+			return Err(self.refused(span, Refusal::Yield));
+		}
+		self.generator_local_state()?.next_count += 1;
+		self.advance_next(cursor, out, span)?;
+		Ok(true)
+	}
+
+	pub(super) fn stream_next(&self, call: &hir::ExprCall<'_>) -> Option<(hir::Variable, Cursor)> {
+		let var = next_receiver(self.exprs, call)?;
+		let cursor = self.local_cursor(var)?;
+		cursor.stream.then_some((var, cursor))
+	}
+
+	pub(super) fn advance_next(&mut self, cursor: Cursor, out: u32, span: Span) -> Result<()> {
+		let Cursor { packet, step, .. } = cursor;
 		self.transaction.implicit_generator(step)?;
 		let mark = self.next;
 		let item = self.slot()?;
@@ -524,16 +599,15 @@ impl<'hir> Lower<'_, 'hir> {
 			span,
 		)?;
 		self.function.patch(skip, Op::Jump { target: self.pc() })?;
-		self.pop_to(mark, span)?;
-		Ok(true)
+		self.pop_to(mark, span)
 	}
 
-	fn local_cursor(&self, var: hir::Variable) -> Option<(u32, u32)> {
+	fn local_cursor(&self, var: hir::Variable) -> Option<Cursor> {
 		self.generator_locals
 			.as_ref()?
 			.bindings
 			.iter()
-			.find_map(|&(v, packet, step)| (v == var).then_some((packet, step)))
+			.find_map(|&(v, cursor)| (v == var).then_some(cursor))
 	}
 
 	// Only pattern lowering receives these two slots; no script value encodes the state.
@@ -542,15 +616,29 @@ impl<'hir> Lower<'_, 'hir> {
 			return Ok(None);
 		}
 		let expr = self.exprs.get(id);
-		let hir::ExprKind::Call(call) = expr.kind else {
+		let (site, awaited) = match expr.kind {
+			hir::ExprKind::Await(inner) if matches!(self.await_policy, AwaitPolicy::File) => {
+				(inner, true)
+			}
+			_ => (id, false),
+		};
+		let Some(call) = call_at(self.exprs, site) else {
 			return Ok(None);
 		};
 		let Some((var, input)) = resume_receiver(self.exprs, call) else {
 			return Ok(None);
 		};
-		let Some((packet, step)) = self.local_cursor(var) else {
+		let Some(Cursor {
+			packet,
+			step,
+			stream,
+		}) = self.local_cursor(var)
+		else {
 			return Ok(None);
 		};
+		if stream != awaited {
+			return Err(self.refused(expr.span, Refusal::Yield));
+		}
 		let span = expr.span;
 		let item = self.slot()?;
 		let done = self.slot()?;
@@ -582,8 +670,8 @@ impl<'hir> Lower<'_, 'hir> {
 		self.step_generator(item, packet, step, span)?;
 		self.completed(done, state, packet, end, span)?;
 		self.pop_to(mark, span)?;
-		if let Some(locals) = self.generator_locals.as_mut() {
-			locals.next_count += 1;
+		if !stream {
+			self.generator_local_state()?.next_count += 1;
 		}
 		Ok(Some((item, done)))
 	}
@@ -597,6 +685,7 @@ impl<'hir> Lower<'_, 'hir> {
 			|| (self.generator_call(src).is_none()
 				&& receiver(self.exprs, src)
 					.and_then(|v| self.local_cursor(v))
+					.filter(|c| !c.stream)
 					.is_none())
 		{
 			return None;
@@ -612,8 +701,11 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		let mark = self.next;
-		let (packet, step) = if let Some((packet, step)) =
-			receiver(self.exprs, src).and_then(|v| self.local_cursor(v))
+		let (packet, step) = if let Some(Cursor {
+			packet,
+			step,
+			stream: false,
+		}) = receiver(self.exprs, src).and_then(|v| self.local_cursor(v))
 		{
 			let taken = self.slot()?;
 			let (args_start, args_len) = self.function.arguments(&[packet])?;

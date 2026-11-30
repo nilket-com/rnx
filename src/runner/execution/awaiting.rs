@@ -175,7 +175,22 @@ mod tests {
 			(
 				"async fn stream(){yield 1;} pub fn main(){let _s=stream(); 7}",
 				Refusal::Yield,
-				"yield 1",
+				"stream()",
+			),
+			(
+				"async fn s(){yield 1;} pub async fn main(){let a=s();let f=a.next();f.await}",
+				Refusal::Yield,
+				"s()",
+			),
+			(
+				"async fn s(){yield 1;} pub async fn main(){let a=s();let b=a;b.next().await}",
+				Refusal::Yield,
+				"s()",
+			),
+			(
+				"async fn s(){yield 1;} pub async fn main(){let a=s();select{_=a.next()=>(),_=a.next()=>()}}",
+				Refusal::Select,
+				"a.next()",
 			),
 			(
 				"async fn f(){7} pub async fn main(){select { x=f() => x }}",
@@ -241,6 +256,43 @@ mod tests {
 			);
 			assert_async_cleanup(&context, &source, fuel, frames, outcome);
 		}
+	}
+
+	#[test]
+	fn stream_packets_unwind_on_every_exit() {
+		let context = Context::with_default_modules().unwrap();
+		for (body, fuel, outcome) in [
+			("a.next().await; a.next().await; a.next().await", 1024, None),
+			(
+				"select {_=a.next()=>return 1, _=b.next()=>return 2}",
+				1024,
+				None,
+			),
+			(
+				"a.next().await; b.next().await; 1/0",
+				1024,
+				Some(ErrorKind::DivisionByZero),
+			),
+			(
+				"loop { a.next().await; }",
+				100,
+				Some(ErrorKind::FuelExhausted),
+			),
+			("a.next().await; 7", 1024, None),
+		] {
+			let source = format!(
+				"async fn seq(v){{let held=[v];yield held[0]; held}} pub async fn main(){{let a=seq([7]);let b=seq([9]);{body}}}"
+			);
+			assert_async_cleanup(&context, &source, fuel, 8, outcome);
+		}
+		let exhausted = "use std::ops::generator::GeneratorState; async fn seq(){let arg=yield [1];arg} pub async fn main(){let s=seq();if let GeneratorState::Yielded(v)=s.resume(()).await {v[0];} if let GeneratorState::Complete(v)=s.resume([7]).await {v[0];} if let GeneratorState::Complete(v)=s.resume([8]).await {v[0];}}";
+		assert_async_cleanup(
+			&context,
+			exhausted,
+			1024,
+			8,
+			Some(ErrorKind::AccessConflict),
+		);
 	}
 
 	fn assert_async_cleanup(

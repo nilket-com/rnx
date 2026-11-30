@@ -654,13 +654,14 @@ impl<'a> Processor<'a> {
 
 		#[cfg(feature = "execution")]
 		if idx.q.inner.collecting
-			&& matches!(call, crate::runtime::Call::Generator)
+			&& (matches!(call, crate::runtime::Call::Generator)
+				|| (idx.q.inner.file_streams && matches!(call, crate::runtime::Call::Stream)))
 			&& idx.item.impl_item.is_none()
 		{
-			idx.q
-				.inner
-				.generators
-				.try_insert(idx.q.pool.item_type_hash(item_meta.item), args.len())?;
+			idx.q.inner.generators.try_insert(
+				idx.q.pool.item_type_hash(item_meta.item),
+				(args.len(), call),
+			)?;
 		}
 
 		if let (Some(span), Some(_nested_span)) = (attrs.test, nested_item) {

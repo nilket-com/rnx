@@ -2496,6 +2496,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let hir::ExprKind::Call(call) = expr.kind else {
 			return Err(self.refused(span, Refusal::Await));
 		};
+		if let Some((_, cursor)) = self.stream_next(call) {
+			return self.advance_next(cursor, out, span);
+		}
 		let hir::Call::Meta { hash } = call.call else {
 			return Err(self.refused(span, Refusal::Await));
 		};

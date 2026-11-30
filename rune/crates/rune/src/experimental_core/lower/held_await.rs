@@ -224,6 +224,49 @@ impl<'hir> Lower<'_, 'hir> {
 		Ok(())
 	}
 
+	// A fresh operation keeps an exclusive loan until it completes or select
+	// exits. A winning arm can use its own stream again. Any other selected
+	// stream might still be on loan; leave that case to the ordinary runtime.
+	fn select_streams(
+		&mut self,
+		select: &hir::ExprSelect<'hir>,
+		out: u32,
+		ends: &mut Vec<u32>,
+	) -> Result<()> {
+		let mut streams = Vec::try_with_capacity(select.exprs.len())?;
+		let mut selected = crate::alloc::HashSet::new();
+		for &operand in select.exprs {
+			let site = self.exprs.get(ungroup(self.exprs, operand));
+			let hir::ExprKind::Call(call) = site.kind else {
+				return Err(self.refused(site.span, Refusal::Select));
+			};
+			let (var, cursor) = self
+				.stream_next(call)
+				.ok_or_else(|| self.refused(site.span, Refusal::Select))?;
+			if !selected.try_insert(var)? {
+				return Err(self.refused(site.span, Refusal::Select));
+			}
+			streams.try_push((var, cursor, site.span))?;
+		}
+		for ((winner, cursor, site), arm) in streams.into_iter().zip(select.branches) {
+			let mut pending = Vec::new();
+			pending.try_push(arm.body)?;
+			while let Some(id) = pending.pop() {
+				let expr = self.exprs.get(id);
+				if let hir::ExprKind::Variable(v) = expr.kind {
+					if v != winner && selected.contains(&v) {
+						return Err(self.refused(expr.span, Refusal::Select));
+					}
+				}
+				hir_walk::children(expr.kind, &mut pending)?;
+			}
+			let result = self.slot()?;
+			self.advance_next(cursor, result, site)?;
+			ends.try_push(self.select_arm(arm, result, out)?)?;
+		}
+		Ok(())
+	}
+
 	pub(super) fn select_ready(
 		&mut self,
 		select: &hir::ExprSelect<'hir>,
@@ -237,39 +280,46 @@ impl<'hir> Lower<'_, 'hir> {
 			return Err(self.refused(span, Refusal::Select));
 		}
 		let mut ends = Vec::new();
-		for (&operand, arm) in select.exprs.iter().zip(select.branches) {
-			let hir::ExprKind::Variable(v) = self.exprs.get(ungroup(self.exprs, operand)).kind
-			else {
-				return Err(self.refused(span, Refusal::Select));
-			};
-			let Some((call, live)) = self
-				.held_calls
-				.as_ref()
-				.and_then(|s| s.selected.get(&v))
-				.copied()
-			else {
-				return Err(self.refused(span, Refusal::Select));
-			};
-			let test = self.emit(Op::Jump { target: 0 }, span)?;
-			let yes = self.pc();
-			let result = self.slot()?;
-			self.drive_saved_call(call, result, self.exprs.get(operand).span)?;
-			self.emit(
-				Op::Literal {
-					out: live,
-					value: Value::Bool(false),
-				},
-				span,
-			)?;
-			ends.try_push(self.select_arm(arm, result, out)?)?;
-			self.function.patch(
-				test,
-				Op::Branch {
-					condition: live,
-					yes,
-					no: self.pc(),
-				},
-			)?;
+		if matches!(
+			self.exprs.get(ungroup(self.exprs, select.exprs[0])).kind,
+			hir::ExprKind::Call(call) if self.stream_next(call).is_some()
+		) {
+			self.select_streams(select, out, &mut ends)?;
+		} else {
+			for (&operand, arm) in select.exprs.iter().zip(select.branches) {
+				let hir::ExprKind::Variable(v) = self.exprs.get(ungroup(self.exprs, operand)).kind
+				else {
+					return Err(self.refused(span, Refusal::Select));
+				};
+				let Some((call, live)) = self
+					.held_calls
+					.as_ref()
+					.and_then(|s| s.selected.get(&v))
+					.copied()
+				else {
+					return Err(self.refused(span, Refusal::Select));
+				};
+				let test = self.emit(Op::Jump { target: 0 }, span)?;
+				let yes = self.pc();
+				let result = self.slot()?;
+				self.drive_saved_call(call, result, self.exprs.get(operand).span)?;
+				self.emit(
+					Op::Literal {
+						out: live,
+						value: Value::Bool(false),
+					},
+					span,
+				)?;
+				ends.try_push(self.select_arm(arm, result, out)?)?;
+				self.function.patch(
+					test,
+					Op::Branch {
+						condition: live,
+						yes,
+						no: self.pc(),
+					},
+				)?;
+			}
 		}
 		if let Some(default) = select.default {
 			self.expr_into(default, out)?;

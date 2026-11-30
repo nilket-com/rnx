@@ -434,9 +434,16 @@ pub async fn main(_) {
 }
 
 #[test]
-fn both_public_select_entries_run_on_the_execution_engine() {
-	let module = include_str!("../rune/crates/rune/tests/select.rn");
-	for entry in ["select_branches", "select_with_defaults"] {
+fn public_select_and_stream_entries_run_on_the_execution_engine() {
+	let select = include_str!("../rune/crates/rune/tests/select.rn");
+	let streams = include_str!("../rune/crates/rune/tests/streams.rn");
+	for (module, entry) in [
+		(select, "select_branches"),
+		(select, "select_with_defaults"),
+		(streams, "select_streams"),
+		(streams, "test_simple_stream"),
+		(streams, "test_resume"),
+	] {
 		let source = format!("{module}\npub async fn main(_) {{ {entry}().await }}");
 		let path = script("select-module.rn", &source);
 		let path = path.to_str().unwrap();
@@ -454,6 +461,95 @@ fn both_public_select_entries_run_on_the_execution_engine() {
 				ran.stderr,
 				format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
 			);
+		}
+	}
+}
+
+#[test]
+fn stream_select_drops_losers_and_resume_preserves_feedback() {
+	let source = r#"
+use std::ops::generator::GeneratorState;
+async fn seq(n,v) { v[0]+=1; yield n; yield n+1; }
+async fn feedback(){let input=yield 3; input}
+pub async fn main(_) {
+	let steps=[0];
+	let a=seq(1,steps);let b=seq(5,steps);
+	let winner=select { Some(x)=a.next()=>{assert_eq!(x,1);1},Some(y)=b.next()=>{assert_eq!(y,5);5} };
+	assert_eq!(steps[0],1);
+	if winner==1 {
+		assert_eq!(b.next().await,Some(5)); assert_eq!(a.next().await,Some(2));
+	} else {
+		assert_eq!(a.next().await,Some(1)); assert_eq!(b.next().await,Some(6));
+	}
+	assert_eq!(steps[0],2);
+	while let Some(x)=a.next().await {assert_eq!(x,2);}
+	while let Some(y)=b.next().await {assert_eq!(y,6);}
+	assert_eq!(a.next().await,None);assert_eq!(a.next().await,None);
+	let fresh=seq(9,steps);
+	assert_eq!(select {Some(_)=a.next()=>0,Some(x)=fresh.next()=>x},9);
+	assert_eq!(select {None=a.next()=>8,default=>0},8);
+	let same=select {_=fresh.next()=>fresh.next().await};
+	assert_eq!(same,None);
+	let g=feedback();
+	if let GeneratorState::Complete(_)=g.resume(()).await {panic!("expected yield");} else {}
+	if let GeneratorState::Complete(x)=g.resume(17).await {assert_eq!(x,17);} else {panic!("expected completion");}
+}"#;
+	let path = script("stream-select.rn", source);
+	let path = path.to_str().unwrap();
+	for mode in ["off", "on"] {
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
+		let actual = rnx(
+			&["run", "--debug-engine", &format!("--native={mode}"), path],
+			None,
+		);
+		assert_eq!(actual.code, stock.code, "{}", actual.stderr);
+		assert_eq!(actual.stdout, stock.stdout);
+		assert_eq!(
+			actual.stderr,
+			format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
+		);
+	}
+}
+
+#[test]
+fn unsupported_streams_fall_back_before_effects() {
+	for (step, body, either_arm_fails) in [
+		("time::sleep(1).await?;yield 7;", "a.next().await;", false),
+		("yield 7;", "let b=a;b.next().await;", false),
+		("yield 7;", "let pending=a.next();pending.await;", false),
+		("yield 7;", "select{_=a.next()=>(),_=a.next()=>()};", false),
+		(
+			"yield 7;",
+			"let b=s();select{_=a.next()=>b.next().await,_=b.next()=>a.next().await};",
+			true,
+		),
+	] {
+		let source = format!(
+			"async fn s(){{{step}}} pub async fn main(_){{println!(\"once\");let a=s();{body}}}"
+		);
+		let path = script("unsupported-stream.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.stdout, "once\n");
+		let actual = rnx(&["run", "--debug-engine", path], None);
+		let (route, diagnostic) = actual.stderr.split_once('\n').unwrap();
+		assert!(
+			route.starts_with("rnx: engine=legacy refusal="),
+			"{body}: {route}"
+		);
+		assert_eq!(stock.code, actual.code);
+		assert_eq!(stock.stdout, actual.stdout);
+		if either_arm_fails {
+			// Either arm can win; its attempted borrow of the loser must fail.
+			for error in [stock.stderr.as_str(), diagnostic] {
+				assert!(
+					error.contains("Cannot write the receiver: it is being written"),
+					"{error}"
+				);
+			}
+		} else {
+			assert_eq!(stock.stderr, diagnostic);
 		}
 	}
 }
