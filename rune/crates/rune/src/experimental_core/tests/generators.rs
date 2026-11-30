@@ -36,6 +36,29 @@ pub fn main() {
 }
 pub fn early() { for x in seq(3, 3) { return x; } 0 }
 pub fn broken() { for x in seq(1, 3) { panic!("consumer"); } }
+
+pub fn held() {
+	let abandoned = seq([999], 1);
+	let a = seq(10, 2);
+	let b = seq(1, 2);
+	let sum = a.next().unwrap() + b.next().unwrap();
+	println!("consumer");
+	while let Some(n) = a.next() { sum += n; }
+	sum += b.next().unwrap();
+	if a.next().is_some() || a.next().is_some() { panic!("spent"); }
+	let empty = seq(5, 0);
+	if empty.next().is_some() || empty.next().is_some() { panic!("empty"); }
+	sum
+}
+pub fn held_break() {
+	let a = seq(3, 3);
+	let n = 0;
+	while let Some(x) = a.next() { n = x; break; }
+	n
+}
+pub fn held_return() { let a=seq(4, 3); while let Some(x)=a.next(){return x;} 0 }
+fn failing(){let live=[42]; yield live[0]; println!("failed"); panic!("producer-error");}
+pub fn held_error(){let a=failing(); a.next(); a.next();}
 "#;
 
 #[test]
@@ -56,6 +79,15 @@ fn generator_loop_lifetime_and_effect_order() {
 					"producer\nconsumer\nproducer\nconsumer\ndone\nproducer\ndone\n",
 				),
 				("early", 10000, Some(3), "producer\n"),
+				(
+					"held",
+					10000,
+					Some(24),
+					"producer\nproducer\nconsumer\nproducer\ndone\nproducer\ndone\n",
+				),
+				("held_break", 10000, Some(3), "producer\n"),
+				("held_return", 10000, Some(4), "producer\n"),
+				("held_error", 10000, None, "failed\n"),
 				("broken", 10000, None, "producer\n"),
 				("main", 1, None, ""),
 			] {
@@ -89,7 +121,12 @@ fn generator_loop_lifetime_and_effect_order() {
 						} else {
 							assert_eq!(f.error.kind, ErrorKind::Panic);
 							let at = f.error.location.unwrap();
-							assert!(SOURCE[at.start as usize..at.end as usize].contains("consumer"));
+							let text = if name == "held_error" {
+								"producer-error"
+							} else {
+								"consumer"
+							};
+							assert!(SOURCE[at.start as usize..at.end as usize].contains(text));
 						}
 					}
 					_ => ::core::panic!("unexpected outcome for {name}"),
@@ -105,40 +142,42 @@ fn generator_loop_lifetime_and_effect_order() {
 #[cfg_attr(miri, ignore = "exhaustively checks every charged cut")]
 fn generator_loop_cancellation_releases_every_live_slot() {
 	let p = compile(SOURCE).unwrap();
-	let id = p.function(Hash::type_hash(["main"])).unwrap();
-	for native in [false, true] {
-		for cancel in [false, true] {
-			for cut in 0..1000 {
-				let mut store = Store::new(Limits::default()).unwrap();
-				let mut ex = Executor::new().unwrap();
-				ex.set_native_enabled(native);
-				ex.test_output = Some(std::vec::Vec::new());
-				let mut s = ex
-					.prepare(&p, &mut store, id, &[])
-					.unwrap()
-					.start_sliced(10000)
-					.unwrap();
-				let mut root = None;
-				if let Some(slice) = NonZeroUsize::new(cut) {
-					match s.resume(slice) {
-						SliceOutcome::Limited => (),
-						SliceOutcome::Complete(r) => root = Some(r),
-						SliceOutcome::Failed(f) => ::core::panic!("{f:?}"),
+	for name in ["main", "held"] {
+		let id = p.function(Hash::type_hash([name])).unwrap();
+		for native in [false, true] {
+			for cancel in [false, true] {
+				for cut in 0..1000 {
+					let mut store = Store::new(Limits::default()).unwrap();
+					let mut ex = Executor::new().unwrap();
+					ex.set_native_enabled(native);
+					ex.test_output = Some(std::vec::Vec::new());
+					let mut s = ex
+						.prepare(&p, &mut store, id, &[])
+						.unwrap()
+						.start_sliced(10000)
+						.unwrap();
+					let mut root = None;
+					if let Some(slice) = NonZeroUsize::new(cut) {
+						match s.resume(slice) {
+							SliceOutcome::Limited => (),
+							SliceOutcome::Complete(r) => root = Some(r),
+							SliceOutcome::Failed(f) => ::core::panic!("{f:?}"),
+						}
 					}
+					if cancel && root.is_none() {
+						assert_eq!(s.cancel().error.kind, ErrorKind::Cancelled);
+					}
+					drop(s);
+					let done = root.is_some();
+					if let Some(r) = root {
+						store.root_release(r).unwrap();
+					}
+					assert_eq!(store.live_entries(), 0, "{name} cut {cut}");
+					if done {
+						break;
+					}
+					assert!(cut < 999);
 				}
-				if cancel && root.is_none() {
-					assert_eq!(s.cancel().error.kind, ErrorKind::Cancelled);
-				}
-				drop(s);
-				let done = root.is_some();
-				if let Some(r) = root {
-					store.root_release(r).unwrap();
-				}
-				assert_eq!(store.live_entries(), 0, "cut {cut}");
-				if done {
-					break;
-				}
-				assert!(cut < 999);
 			}
 		}
 	}
@@ -154,6 +193,15 @@ fn generator_loop_refuses_other_ingresses() {
 		"g().iter().collect::<Vec>()",
 		"g().next()",
 		"g().resume(())",
+		"let v=g(); v.resume(())",
+		"let v=g(); v.iter().collect::<Vec>()",
+		"let v=g(); return v",
+		"let v=g(); f(v)",
+		"let v=g(); [v]",
+		"let v=g(); let alias=v; alias.next()",
+		"let v=g(); let capture=|| v.next(); capture()",
+		"let v=g(); while let Some(x)=v.next(){drive();}",
+		"let v=g(); for x in g(){v.next();}",
 		"let f=g; for i in f() {}",
 		"let f=|| {yield 1;}; for x in f() {}",
 		"for i in g() { for j in g() {} }",
@@ -199,51 +247,73 @@ fn generator_created_then_abandoned_before_first_next() {
 #[cfg_attr(miri, ignore = "runs both drivers up to suspension")]
 fn hard_fuel_exhaustion_after_yield_matches_the_sliced_location() {
 	let p = compile(SOURCE).unwrap();
-	let id = p.function(Hash::type_hash(["main"])).unwrap();
-	for native in [false, true] {
-		// Find the cut after the first consumer effect while a live vector
-		// is held. The consumed hard budget is identical across drivers.
-		let mut witnessed = false;
-		for fuel in 1..500 {
-			let mut store = Store::new(Limits::default()).unwrap();
-			let mut ex = Executor::new().unwrap();
-			ex.set_native_enabled(native);
-			ex.test_output = Some(std::vec::Vec::new());
-			let mut run = ex
-				.prepare(&p, &mut store, id, &[])
-				.unwrap()
-				.start_sliced(fuel)
-				.unwrap();
-			let failure = loop {
-				match run.resume(NonZeroUsize::MIN) {
-					SliceOutcome::Limited => (),
-					SliceOutcome::Failed(f) => break f,
-					SliceOutcome::Complete(_) => ::core::panic!("missed the suspended consumer"),
-				}
-			};
-			drop(run);
-			assert_eq!(failure.error.kind, ErrorKind::FuelExhausted);
-			assert!(failure.cleanup_error.is_none());
-			assert_eq!(store.live_entries(), 0);
-			let at = failure.error.location.unwrap();
-			if ex.test_output.as_deref() == Some(b"producer\nconsumer\n") {
+	for (name, prefix) in [
+		("main", b"producer\nconsumer\n".as_slice()),
+		("held", b"producer\nproducer\nconsumer\n".as_slice()),
+	] {
+		let id = p.function(Hash::type_hash([name])).unwrap();
+		for native in [false, true] {
+			// Find the cut after the first consumer effect while a live vector
+			// is held. The consumed hard budget is identical across drivers.
+			let mut witnessed = false;
+			for fuel in 1..500 {
+				let mut store = Store::new(Limits::default()).unwrap();
 				let mut ex = Executor::new().unwrap();
 				ex.set_native_enabled(native);
 				ex.test_output = Some(std::vec::Vec::new());
-				let failure = ex
+				let mut run = ex
 					.prepare(&p, &mut store, id, &[])
 					.unwrap()
-					.invoke(fuel)
-					.unwrap_err();
+					.start_sliced(fuel)
+					.unwrap();
+				let failure = loop {
+					match run.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => (),
+						SliceOutcome::Failed(f) => break f,
+						SliceOutcome::Complete(_) => {
+							::core::panic!("missed the suspended consumer")
+						}
+					}
+				};
+				drop(run);
 				assert_eq!(failure.error.kind, ErrorKind::FuelExhausted);
-				assert_eq!(failure.error.location, Some(at));
 				assert!(failure.cleanup_error.is_none());
-				assert_eq!(ex.test_output.unwrap(), b"producer\nconsumer\n");
 				assert_eq!(store.live_entries(), 0);
-				witnessed = true;
-				break;
+				let at = failure.error.location.unwrap();
+				if ex.test_output.as_deref() == Some(prefix) {
+					let mut ex = Executor::new().unwrap();
+					ex.set_native_enabled(native);
+					ex.test_output = Some(std::vec::Vec::new());
+					let failure = ex
+						.prepare(&p, &mut store, id, &[])
+						.unwrap()
+						.invoke(fuel)
+						.unwrap_err();
+					assert_eq!(failure.error.kind, ErrorKind::FuelExhausted);
+					assert_eq!(failure.error.location, Some(at));
+					assert!(failure.cleanup_error.is_none());
+					assert_eq!(ex.test_output.unwrap(), prefix);
+					assert_eq!(store.live_entries(), 0);
+					witnessed = true;
+					break;
+				}
 			}
+			assert!(witnessed);
 		}
-		assert!(witnessed);
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn implicit_feedback_refuses_observed_yield_at_its_source() {
+	for consumer in [
+		"for x in g() { dbg!(x); }",
+		"let h=g(); h.next(); h.next();",
+	] {
+		let src=std::format!("fn g(){{let sent=yield 1; yield sent;}} pub fn main(){{println!(\"once\");{consumer}}}");
+		let e = compile(&src).err().expect("value-position yield admitted");
+		assert_eq!(e.refusal, Some(super::super::error::Refusal::Yield));
+		let at = e.location.unwrap();
+		assert_eq!(&src[at.start as usize..at.end as usize], "yield 1");
 	}
 }

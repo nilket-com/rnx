@@ -801,6 +801,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			breaks: Vec::new(),
 			valued: true,
 		})?;
+		let prior_next = self.generator_next_count();
 		let root = self.pattern_root(let_.expr, Refusal::Condition)?;
 		let temps = self.next;
 		let misses = self
@@ -813,7 +814,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.last_mut()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "pattern loop context"))?
 			.cleanup = self.next;
+		let drives = self.generator_next_count() != prior_next;
+		let body_start = self.pc();
 		self.block(&hir.body, Mode::Discard)?;
+		if drives {
+			self.protect_generator_consumer(body_start, span)?;
+		}
 		self.emit(Op::Jump { target: start }, span)?;
 		let miss = self.pc();
 		self.pattern_patch(&misses, miss)?;

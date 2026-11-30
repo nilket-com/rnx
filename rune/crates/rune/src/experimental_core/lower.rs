@@ -129,6 +129,7 @@ pub(crate) fn function(
 	let producer = constants.generators.contains_key(&body_hash);
 	let mut cx = Lower {
 		resume_points: Vec::new(),
+		generator_locals: None,
 		file_locals,
 		clone_tail,
 		await_policy,
@@ -248,6 +249,7 @@ struct Loop {
 
 struct Lower<'a, 'hir> {
 	resume_points: Vec<u32>,
+	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
 	clone_tail: Option<hir::ExprId>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
@@ -515,6 +517,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let vars = self.variables.len();
 		let mark = self.next;
 		let mut byte_locals = None;
+		let mut forbidden_generator_uses = None;
 
 		for statement in block.statements {
 			match statement {
@@ -522,6 +525,22 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					// The local owns its slot until the block ends; nothing can read
 					// the slot before the initializer has written it.
 					let slot = self.slot()?;
+					if !self.constants.generators.is_empty() {
+						if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
+							local.pat.pat.kind
+						{
+							if self.bind_generator(
+								block,
+								&mut forbidden_generator_uses,
+								local.expr,
+								*variable,
+								slot,
+							)? {
+								// The private packet never enters ordinary variable lookup.
+								continue;
+							}
+						}
+					}
 					let bound = match local.pat.pat.kind {
 						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => self
 							.bind_local_bytes(
@@ -842,6 +861,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let span = expr.span;
 
 		match expr.kind {
+			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
+				self.generator_yield(value, span)
+			}
 			E::Lit(hir::Lit::ByteStr(bytes)) => {
 				let args_start = self.function.pack_literal_bytes(bytes)?;
 				let out = self.slot()?;
@@ -1238,6 +1260,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			breaks: Vec::new(),
 			valued: true,
 		})?;
+		let prior_next = self.generator_next_count();
 		let condition = if let Some(condition) = loop_.condition {
 			let hir::Condition::Expr(_, id) = condition else {
 				return Err(self.refused(span, Refusal::Condition));
@@ -1254,8 +1277,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.last_mut()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "loop context"))?
 			.cleanup = self.next;
+		let drives = self.generator_next_count() != prior_next;
 		let body_start = self.pc();
 		self.block(&loop_.body, Mode::Discard)?;
+		if drives {
+			self.protect_generator_consumer(body_start, span)?;
+		}
 		self.emit(Op::Jump { target: start }, span)?;
 		let end = self.pc();
 
@@ -1415,9 +1442,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			E::If(conditional) => self.conditional(conditional, Some(out), span),
 			E::Match(hir) => self.pattern_match(hir, Some(out), span),
 			E::AsyncBlock(block) => self.refuse_async_block(block.do_move, span),
-			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
-				self.generator_yield(value, out, span)
-			}
+			// Implicit resume supplies stock's empty sentinel. Only effect-position
+			// yields may discard it; a value-position yield must keep fallback.
 			E::Yield(_) => Err(self.refused(span, Refusal::Yield)),
 			E::Await(value) => self.await_host(value, out, span),
 			E::Select(_) => Err(self.refused(span, Refusal::Select)),
@@ -2853,6 +2879,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if self.generator_locals.is_some() && self.local_generator_next(call, out, span)? {
+			return Ok(());
+		}
 		if hash == name_hash
 			&& ((call.args.is_empty()
 				&& (hash == Hash::ident("len")

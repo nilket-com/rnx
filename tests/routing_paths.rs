@@ -1140,7 +1140,7 @@ fn file_byte_clone_returns_through_named_calls_only() {
 }
 
 #[test]
-fn file_generator_drives_only_a_direct_for_consumer() {
+fn file_generator_drives_a_direct_loop_or_local_next() {
 	let root = scratch("direct-generator");
 	let entry = root.join("main.rn");
 	for (body, route, expected) in [
@@ -1151,7 +1151,7 @@ fn file_generator_drives_only_a_direct_for_consumer() {
 		),
 		(
 			"let gen=g(); gen.next().unwrap()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
@@ -1159,7 +1159,32 @@ fn file_generator_drives_only_a_direct_for_consumer() {
 			"rnx: engine=legacy refusal=",
 			"once\n1\n",
 		),
+		(
+			"let v=g(); let s=0; while let Some(x)=v.next(){s+=x;} s",
+			"rnx: engine=execution ",
+			"once\n3\n",
+		),
+		(
+			"let v=g(); let alias=v; alias.next().unwrap()",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
+		(
+			"let v=g(); let f=||v.next(); f().unwrap()",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
+		(
+			"let v=g(); [v][0].next().unwrap()",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
 		("take(g())", "rnx: engine=legacy refusal=", "once\n1\n"),
+		(
+			"make().next().unwrap()",
+			"rnx: engine=legacy refusal=",
+			"once\n1\n",
+		),
 		(
 			"g().iter().collect::<Vec>().len()",
 			"rnx: engine=legacy refusal=",
@@ -1181,10 +1206,10 @@ fn file_generator_drives_only_a_direct_for_consumer() {
 			"once\n2\n",
 		),
 	] {
-		let helper = if body == "take(g())" {
-			"fn take(gen) { gen.next().unwrap() }"
-		} else {
-			""
+		let helper = match body {
+			"take(g())" => "fn take(gen) { gen.next().unwrap() }",
+			"make().next().unwrap()" => "fn make() { let gen=g(); gen }",
+			_ => "",
 		};
 		fs::write(
 			&entry,
@@ -1197,6 +1222,28 @@ fn file_generator_drives_only_a_direct_for_consumer() {
 		assert_eq!(
 			fs::read(root.join("off-auto.stdout")).unwrap(),
 			expected.as_bytes()
+		);
+	}
+}
+
+#[test]
+fn implicit_generator_feedback_keeps_stock_empty() {
+	let root = scratch("generator-feedback");
+	for consumer in [
+		"for x in g(){dbg!(x);}",
+		"let v=g();dbg!(v.next().unwrap());dbg!(v.next().unwrap());",
+	] {
+		fs::write(
+			root.join("main.rn"),
+			format!(
+				"fn g(){{let sent=yield 1;yield sent;}} pub fn main(args){{println!(\"once\");{consumer}}}"
+			),
+		)
+		.unwrap();
+		verify(&root, &[], "rnx: engine=legacy refusal=Yield");
+		assert_eq!(
+			fs::read(root.join("off-auto.stdout")).unwrap(),
+			b"once\n1\n<empty>\n"
 		);
 	}
 }

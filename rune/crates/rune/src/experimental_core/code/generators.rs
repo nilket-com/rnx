@@ -4,32 +4,35 @@ use super::{CompileTransaction, Function, Op};
 use crate::alloc::Vec;
 use crate::Hash;
 
-pub(super) struct Drive {
-	owner: Hash,
-	step: u32,
-	header: u32,
-	end: u32,
-	at: Location,
+pub(super) enum Drive {
+	Source(u32, Location),
+	Consumer {
+		owner: Hash,
+		body: core::ops::Range<u32>,
+		at: Location,
+	},
 }
 
 type Entry = (Hash, Option<Function>, Option<Location>);
 
 impl CompileTransaction {
-	pub(in crate::experimental_core) fn generator_drive(
+	pub(in crate::experimental_core) fn generator_source(
 		&mut self,
-		owner: Hash,
 		step: u32,
-		header: u32,
-		end: u32,
 		at: Location,
 	) -> Result<()> {
-		self.generator_drives.try_push(Drive {
-			owner,
-			step,
-			header,
-			end,
-			at,
-		})?;
+		self.generator_drives.try_push(Drive::Source(step, at))?;
+		Ok(())
+	}
+
+	pub(in crate::experimental_core) fn generator_consumer(
+		&mut self,
+		owner: Hash,
+		body: core::ops::Range<u32>,
+		at: Location,
+	) -> Result<()> {
+		self.generator_drives
+			.try_push(Drive::Consumer { owner, body, at })?;
 		Ok(())
 	}
 
@@ -45,14 +48,14 @@ impl CompileTransaction {
 		let mut steps = crate::alloc::HashSet::new();
 		let mut jobs = Vec::new();
 		for &(id, hash, at) in &self.generators {
-			let loops = self
+			let sources = self
 				.generator_drives
 				.iter()
-				.filter(|d| d.step == id)
+				.filter(|d| matches!(d, Drive::Source(step, _) if *step == id))
 				.count();
-			if loops == 0
+			if sources == 0
 				|| hash == Hash::type_hash(["main"])
-				|| loops != uses.iter().filter(|&&used| used == hash).count()
+				|| sources != uses.iter().filter(|&&used| used == hash).count()
 			{
 				return Err(super::Error::refused(Refusal::Yield).at(at));
 			}
@@ -62,17 +65,23 @@ impl CompileTransaction {
 		}
 		let mut seen = crate::alloc::HashSet::new();
 		for drive in &self.generator_drives {
+			let (owner, range, at) = match drive {
+				Drive::Source(step, at) => {
+					if !steps.contains(step) {
+						return Err(super::Error::refused(Refusal::Yield).at(*at));
+					}
+					continue;
+				}
+				Drive::Consumer { owner, body, at } => (owner, body, at),
+			};
 			let body = entries
 				.iter()
-				.find(|e| e.0 == drive.owner)
+				.find(|e| e.0 == *owner)
 				.and_then(|e| e.1.as_ref())
-				.ok_or_else(super::invalid)?;
-			if !steps.contains(&drive.step) {
-				return Err(super::Error::refused(Refusal::Yield).at(drive.at));
-			}
+				.ok_or_else(|| super::invalid().at(*at))?;
 			// From the first yield until the body ends, another generator
 			// cannot be driven, even through an indirect helper or recursion.
-			for pc in drive.header + 1..drive.end {
+			for pc in range.clone() {
 				inspect(body, pc as usize, entries.len(), &steps, &mut jobs)?;
 			}
 		}

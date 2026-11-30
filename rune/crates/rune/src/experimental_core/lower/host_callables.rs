@@ -616,6 +616,7 @@ impl<'hir> Lower<'_, 'hir> {
 	pub(super) fn callable_frame(&mut self, arity: u32) -> Result<Lower<'_, 'hir>> {
 		let mut cx = Lower {
 			resume_points: Vec::new(),
+			generator_locals: None,
 			file_locals: false,
 			clone_tail: None,
 			function: Function::new(arity.max(1), arity)?,

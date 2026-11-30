@@ -1,8 +1,78 @@
 //! A confined generator is an ordinary interpreted step function. Only its
-//! driving loop can reach it. Slot zero carries a private tuple shared with
+//! driving loop or proven local can reach it. Slot zero carries a private tuple shared with
 //! that loop: (next resume point, saved frame slots). No executor or store
 //! borrows cross a yield, and ordinary frame unwinding owns all cleanup.
 use super::*;
+use crate::alloc::HashSet;
+
+#[derive(Default)]
+pub(super) struct Locals {
+	bindings: Vec<(hir::Variable, u32, u32)>, // binding, private packet slot, step
+	next_count: usize,
+}
+
+fn receiver(exprs: &hir::Exprs<'_>, mut target: hir::ExprId) -> Option<hir::Variable> {
+	loop {
+		match exprs.get(target).kind {
+			hir::ExprKind::Variable(v) => return Some(v),
+			hir::ExprKind::Group(inner) => target = inner,
+			_ => return None,
+		}
+	}
+}
+
+fn next_receiver(exprs: &hir::Exprs<'_>, call: &hir::ExprCall<'_>) -> Option<hir::Variable> {
+	let hir::Call::Associated {
+		target,
+		hash,
+		name_hash,
+	} = call.call
+	else {
+		return None;
+	};
+	if hash != Hash::ident("next") || name_hash != hash || !call.args.is_empty() {
+		return None;
+	}
+	receiver(exprs, target)
+}
+
+// A handle can be discarded unused. Its only permitted read is the receiver
+// edge of a plain zero-argument next; even a dead branch or capture counts.
+fn forbidden_uses(
+	exprs: &hir::Exprs<'_>,
+	block: &hir::Block<'_>,
+) -> Result<HashSet<hir::Variable>> {
+	use hir::ExprKind as E;
+	let mut pending = Vec::new();
+	let mut forbidden = HashSet::new();
+	super::super::hir_walk::block(block, &mut pending)?;
+	while let Some(id) = pending.pop() {
+		match exprs.get(id).kind {
+			E::Variable(v) => {
+				forbidden.try_insert(v)?;
+			}
+			E::Call(c) if next_receiver(exprs, c).is_some() => {}
+			E::Call(c) => {
+				if let hir::Call::Var { name } = c.call {
+					forbidden.try_insert(name)?;
+				}
+				super::super::hir_walk::children(E::Call(c), &mut pending)?;
+			}
+			E::CallClosure(c) => {
+				for &v in c.captures {
+					forbidden.try_insert(v)?;
+				}
+			}
+			E::AsyncBlock(c) => {
+				for &v in c.captures {
+					forbidden.try_insert(v)?;
+				}
+			}
+			kind => super::super::hir_walk::children(kind, &mut pending)?,
+		}
+	}
+	Ok(forbidden)
+}
 
 impl<'hir> Lower<'_, 'hir> {
 	pub(super) fn generator_call(
@@ -82,12 +152,7 @@ impl<'hir> Lower<'_, 'hir> {
 		self.pop_to(mark, span)
 	}
 
-	pub(super) fn generator_yield(
-		&mut self,
-		value: Option<hir::ExprId>,
-		out: u32,
-		span: Span,
-	) -> Result<()> {
+	pub(super) fn generator_yield(&mut self, value: Option<hir::ExprId>, span: Span) -> Result<()> {
 		let live = self.next;
 		let item = match value {
 			Some(id) => self.operand(id)?,
@@ -105,8 +170,7 @@ impl<'hir> Lower<'_, 'hir> {
 		self.emit(Op::Return { value: item }, span)?;
 		self.forget_to(live);
 		self.resume_points.try_push(self.pc())?;
-		self.restore_generator_slots(live, span)?;
-		self.unit_into(out, span)
+		self.restore_generator_slots(live, span)
 	}
 
 	pub(super) fn finish_generator(&mut self, span: Span) -> Result<()> {
@@ -150,27 +214,21 @@ impl<'hir> Lower<'_, 'hir> {
 		Ok(())
 	}
 
-	pub(super) fn generator_for(
+	fn generator_packet(
 		&mut self,
-		for_: &hir::ExprFor<'hir>,
-		out: Option<u32>,
 		hash: Hash,
 		call: &hir::ExprCall<'hir>,
+		packet: u32,
 		span: Span,
-	) -> Result<()> {
+	) -> Result<u32> {
 		if self.constants.generators.contains_key(&self.body_hash)
 			|| self.constants.generators.get(&hash) != Some(&call.args.len())
 		{
 			return Err(self.refused(span, Refusal::Yield));
 		}
-		if let Some(out) = out {
-			self.unit_into(out, span)?;
-		}
-		let at = self.location(self.exprs.get(for_.iter).span);
+		let at = self.location(span);
 		let step = (self.resolve)(Resolve::GeneratorStep(hash), at)?;
-		let mark = self.next;
-		let vars = self.variables.len();
-		let packet = self.slot()?;
+		self.transaction.generator_source(step, at)?;
 		let temps = self.next;
 		let args = self.operands(call.args)?;
 		let saved = self.slot()?;
@@ -178,15 +236,58 @@ impl<'hir> Lower<'_, 'hir> {
 		let initial = self.literal(Value::I64(0), span)?;
 		self.tuple(packet, &[initial, saved], span)?;
 		self.pop_to(temps, span)?;
+		Ok(step)
+	}
 
-		let item = self.slot()?;
-		let end_marker = self.literal(Value::I64(-1), span)?;
-		let state = self.slot()?;
-		let done = self.slot()?;
-		let header = self.pc();
-		let (args_start, _) = self.function.arguments(&[packet])?;
-		let invoke = self.transaction.script_call(step, 1, at)?;
-		self.emit(invoke.op(item, args_start), span)?;
+	pub(super) fn bind_generator(
+		&mut self,
+		block: &hir::Block<'_>,
+		forbidden: &mut Option<HashSet<hir::Variable>>,
+		id: hir::ExprId,
+		var: hir::Variable,
+		slot: u32,
+	) -> Result<bool> {
+		let Some((hash, call)) = self.generator_call(id) else {
+			return Ok(false);
+		};
+		let span = self.exprs.get(id).span;
+		let forbidden = match forbidden {
+			Some(set) => set,
+			None => forbidden.insert(forbidden_uses(self.exprs, block)?),
+		};
+		if forbidden.contains(&var) || !self.context.has_default_modules() {
+			return Err(self.refused(span, Refusal::Yield));
+		}
+		let step = self.generator_packet(hash, call, slot, span)?;
+		let locals = match &mut self.generator_locals {
+			Some(locals) => locals,
+			slot @ None => slot.insert(
+				crate::alloc::Box::try_new(Locals::default()).map_err(crate::alloc::Error::from)?,
+			),
+		};
+		locals.bindings.try_push((var, slot, step))?;
+		Ok(true)
+	}
+
+	pub(super) fn generator_next_count(&self) -> usize {
+		self.generator_locals
+			.as_ref()
+			.map_or(0, |locals| locals.next_count)
+	}
+
+	pub(super) fn protect_generator_consumer(&mut self, start: u32, span: Span) -> Result<()> {
+		self.transaction
+			.generator_consumer(self.body_hash, start..self.pc(), self.location(span))
+	}
+
+	fn completed(
+		&mut self,
+		done: u32,
+		state: u32,
+		packet: u32,
+		end_marker: u32,
+		span: Span,
+	) -> Result<()> {
 		self.read_tuple_slot(state, packet, 0, span)?;
 		self.emit(
 			Op::Binary {
@@ -197,6 +298,101 @@ impl<'hir> Lower<'_, 'hir> {
 			},
 			span,
 		)?;
+		Ok(())
+	}
+
+	fn step_generator(&mut self, item: u32, packet: u32, step: u32, span: Span) -> Result<()> {
+		let (start, _) = self.function.arguments(&[packet])?;
+		let invoke = self.transaction.script_call(step, 1, self.location(span))?;
+		self.emit(invoke.op(item, start), span)?;
+		Ok(())
+	}
+
+	pub(super) fn local_generator_next(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let Some(var) = next_receiver(self.exprs, call) else {
+			return Ok(false);
+		};
+		let Some(locals) = self.generator_locals.as_mut() else {
+			return Ok(false);
+		};
+		let Some(&(_, packet, step)) = locals.bindings.iter().rev().find(|(v, _, _)| *v == var)
+		else {
+			return Ok(false);
+		};
+		locals.next_count += 1;
+		let mark = self.next;
+		let item = self.slot()?;
+		let state = self.slot()?;
+		let done = self.slot()?;
+		let end_marker = self.literal(Value::I64(-1), span)?;
+		self.completed(done, state, packet, end_marker, span)?;
+		let was_spent = self.emit(Op::Jump { target: 0 }, span)?;
+		self.step_generator(item, packet, step, span)?;
+		self.completed(done, state, packet, end_marker, span)?;
+		let just_spent = self.emit(Op::Jump { target: 0 }, span)?;
+		self.emit(
+			Op::Variant {
+				out,
+				tag: Type::Option,
+				success: true,
+				payload: Some(item),
+			},
+			span,
+		)?;
+		let skip = self.emit(Op::Jump { target: 0 }, span)?;
+		let none = self.pc();
+		for pc in [was_spent, just_spent] {
+			self.function.patch(
+				pc,
+				Op::Branch {
+					condition: done,
+					yes: none,
+					no: pc + 1,
+				},
+			)?;
+		}
+		self.emit(
+			Op::Variant {
+				out,
+				tag: Type::Option,
+				success: false,
+				payload: None,
+			},
+			span,
+		)?;
+		self.function.patch(skip, Op::Jump { target: self.pc() })?;
+		self.pop_to(mark, span)?;
+		Ok(true)
+	}
+
+	pub(super) fn generator_for(
+		&mut self,
+		for_: &hir::ExprFor<'hir>,
+		out: Option<u32>,
+		hash: Hash,
+		call: &hir::ExprCall<'hir>,
+		span: Span,
+	) -> Result<()> {
+		if let Some(out) = out {
+			self.unit_into(out, span)?;
+		}
+		let mark = self.next;
+		let vars = self.variables.len();
+		let packet = self.slot()?;
+		let step = self.generator_packet(hash, call, packet, self.exprs.get(for_.iter).span)?;
+
+		let item = self.slot()?;
+		let end_marker = self.literal(Value::I64(-1), span)?;
+		let state = self.slot()?;
+		let done = self.slot()?;
+		let header = self.pc();
+		self.step_generator(item, packet, step, span)?;
+		self.completed(done, state, packet, end_marker, span)?;
 		let branch = self.emit(
 			Op::Branch {
 				condition: done,
@@ -235,8 +431,11 @@ impl<'hir> Lower<'_, 'hir> {
 		{
 			self.function.patch(pc, Op::Jump { target: end })?;
 		}
-		self.transaction
-			.generator_drive(self.body_hash, step, header, end, at)?;
+		self.transaction.generator_consumer(
+			self.body_hash,
+			header + 1..end,
+			self.location(span),
+		)?;
 		// A completed step can return a heap value even when a successful
 		// destructuring path had already released a yielded item.
 		self.raise(item);
