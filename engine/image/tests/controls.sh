@@ -82,4 +82,14 @@ PERF_BUILDID_DIR=/nonexistent "$out/eligibility" "$out/ordinary.rn" 1
 
 printf '%s\n' 'pub fn main(args){let m=candle::Mlp::load("model")?; let alias=m; alias.dims(); m.dims(); Ok(())}' >"$out/model.rn"
 cc -std=c11 -Wall -Wextra -Werror ${control_flag:+"$control_flag"} "$src/tests/adapter_contracts.c" -L"$out/tagged" "-Wl,-rpath,$out/tagged" -lengine_image -o "$out/adapter-contracts"
-"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn"
+cat >"$out/export.rn" <<'RUNE'
+pub fn main(args) {
+	let f=polars::read_csv("csv",[])?;
+	let d=f.to_dense(["a"],"f32")?;
+	let t=candle::Tensor::from_dense(d)?;
+	let block=t.to_dense(["score"])?;
+	if t.rank()!=2 || block.shape()!=(64,1) { panic!("wrong output"); }
+	Ok(())
+}
+RUNE
+"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn" "$out/export.rn"

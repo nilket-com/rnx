@@ -25,6 +25,13 @@ pub fn convert(d: &Dense, credit: usize) -> Result<Result<Tensor, String>, Limit
 pub fn apply(model: &Mlp, x: &Tensor, credit: usize) -> Result<Result<Tensor, String>, Limit> {
 	dense_credit::forward(model, x, credit)
 }
+pub fn export(
+	t: &Tensor,
+	names: rune::host::NameSelection,
+	credit: usize,
+) -> Result<Result<Dense, String>, Limit> {
+	checked_export(t, names, credit)
+}
 pub fn display(t: &Tensor) -> String {
 	display::render(&t.0)
 }

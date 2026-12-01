@@ -134,3 +134,8 @@ for body in 'candle::Mlp::load(args[0])?.dims()' 'polars::read_csv(args[0],[("id
 	cmp "$tmp/want" "$tmp/got"
 	cmp "$tmp/stock-error" "$tmp/err"
 done
+mkdir "$tmp/file-product"
+cp "$(dirname "$plain")/libengine_image.so" "$tmp/file-product/"
+archive=$(sed -n '3s/^[^ ]*  //p' "$(dirname "$plain")/artifacts.sha256")
+sh "$here/../../launcher/link.sh" "$tmp/file-product" "$archive" "$tmp/file-product"
+sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"

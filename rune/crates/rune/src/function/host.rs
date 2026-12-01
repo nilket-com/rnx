@@ -49,7 +49,7 @@ pub(crate) mod shared_producer;
 pub use awaiting::AwaitHostFunction;
 pub use owned_output::{OutputNode, OwnedOutputSource, OwnedTreeOutput};
 pub use owned_tree::{OwnedTreeInput, TreeKind, TreeNode};
-pub use shared_producer::{ColumnSelection, FloatDtype, SelectionError};
+pub use shared_producer::{ColumnSelection, FloatDtype, NameSelection, SelectionError};
 /// Closed scalar/optional/result shapes and two concrete dynamic output certificates.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,11 +228,16 @@ impl TryClone for HostSignature {
 	}
 }
 impl HostSignature {
-	pub(crate) fn file_pair(self) -> bool {
-		use HostType::{OpaqueShared, Unit};
-		self.arity == 2
-			&& self.arguments == [OpaqueShared, OpaqueShared, Unit, Unit]
-			&& self.output == HostOutputKind::OpaqueResultString
+	pub(crate) fn file_method_argument(self) -> Option<HostType> {
+		use HostType::{OpaqueShared, OwnedTreeInput, Unit};
+		match (self.arity, self.arguments, self.output) {
+			(
+				2,
+				[OpaqueShared, arg @ (OpaqueShared | OwnedTreeInput), Unit, Unit],
+				HostOutputKind::OpaqueResultString,
+			) => Some(arg),
+			_ => None,
+		}
 	}
 	pub(crate) fn shared_producer(self) -> bool {
 		use HostType::{OpaqueShared, OwnedTreeInput, String, Unit};
@@ -240,7 +245,7 @@ impl HostSignature {
 			&& matches!(
 				(self.arity, self.arguments),
 				(1, [OpaqueShared, Unit, Unit, Unit])
-					| (2, [OpaqueShared, OpaqueShared, Unit, Unit])
+					| (2, [OpaqueShared, OpaqueShared | OwnedTreeInput, Unit, Unit])
 					| (3, [OpaqueShared, OwnedTreeInput, String, Unit])
 			)
 	}

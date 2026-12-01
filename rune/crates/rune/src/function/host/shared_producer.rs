@@ -75,6 +75,10 @@ pub enum SelectionError {
 	Dtype(std::string::String),
 }
 
+/// A bounded projection of a script vector for a synchronous file producer.
+#[derive(crate::Any, Debug)]
+pub struct NameSelection(pub Result<std::vec::Vec<std::string::String>, SelectionError>);
+
 #[derive(crate::Any, Debug)]
 pub struct ColumnSelection(
 	pub Result<(std::vec::Vec<std::string::String>, FloatDtype), SelectionError>,

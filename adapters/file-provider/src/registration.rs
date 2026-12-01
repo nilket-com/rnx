@@ -38,7 +38,7 @@ fn write_header<'a>(
 			("session-error-text", "::polars::Error", "", "", "") => (17, 5, 0),
 			(
 				"csv" | "panic-csv" | "columns" | "convert" | "load" | "forward" | "unary"
-				| "integer" | "pair" | "triple" | "text" | "names" | "display",
+				| "named-producer" | "integer" | "pair" | "triple" | "text" | "names" | "display",
 				..,
 			) => continue,
 			_ => return Err(format!("unsupported file declaration: {row}").into()),

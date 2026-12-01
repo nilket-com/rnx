@@ -58,6 +58,7 @@ enum Operation {
 	Csv,
 	Width,
 	Columns,
+	Export,
 	Shape,
 	Names,
 	Dtype,
@@ -155,6 +156,14 @@ impl Owner {
 				Operation::Unary(method),
 			);
 		}
+		add(
+			"to_dense",
+			abi::NAMED_PRODUCER,
+			TENSOR,
+			0,
+			DENSE,
+			Operation::Export,
+		);
 		if panic {
 			for d in &mut owner.declarations {
 				if d.shape == abi::CSV {
@@ -283,6 +292,11 @@ impl Owner {
 				inputs::columns(i)?,
 				i.credit,
 			)??)),
+			Export => Answer::Owned(Value::Dense(candle::export(
+				tensor(i.receiver)?,
+				inputs::names(i)?,
+				i.credit,
+			)??)),
 			Shape => {
 				let d = dense(i.receiver)?;
 				Answer::Numbers([d.rows() as i64, d.columns() as i64, 0])
@@ -368,6 +382,29 @@ unsafe extern "C" fn invoke(
 				.map_err(|_| Failure::Protocol)?;
 			for n in values {
 				write!(file, "{:08x} ", n.to_bits()).map_err(|_| Failure::Protocol)?
+			}
+			writeln!(file).map_err(|_| Failure::Protocol)?;
+		}
+		#[cfg(feature = "image-controls")]
+		if let Answer::Owned(Value::Dense(d)) = &answer
+			&& matches!(
+				owner.operations.get((id - 1) as usize),
+				Some(Operation::Export)
+			) && let Some(path) = std::env::var_os("RNX_TEST_DENSE_CELLS")
+		{
+			use std::io::Write;
+			let mut file = std::fs::File::create(path).map_err(|_| Failure::Protocol)?;
+			match d.data() {
+				interchange::Data::F32(v) => {
+					for x in v.iter() {
+						write!(file, "{:08x} ", x.to_bits()).map_err(|_| Failure::Protocol)?;
+					}
+				}
+				interchange::Data::F64(v) => {
+					for x in v.iter() {
+						write!(file, "{:016x} ", x.to_bits()).map_err(|_| Failure::Protocol)?;
+					}
+				}
 			}
 			writeln!(file).map_err(|_| Failure::Protocol)?;
 		}

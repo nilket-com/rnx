@@ -1,5 +1,7 @@
 use crate::provider_abi as abi;
-use rnx::rune::host::{ColumnSelection, FloatDtype, OwnedTreeInput, SelectionError, TreeKind};
+use rnx::rune::host::{
+	ColumnSelection, FloatDtype, NameSelection, OwnedTreeInput, SelectionError, TreeKind,
+};
 use std::ffi::c_void;
 
 unsafe extern "C" fn node(cookie: *const c_void, index: usize, out: *mut abi::Node) -> i32 {
@@ -51,14 +53,50 @@ pub fn with_columns<T, E>(
 where
 	E: From<rnx::rune::host::OpaqueProducerLimit>,
 {
+	let (names, dtype) = match &select.0 {
+		Ok((names, dtype)) => (
+			Ok(names.as_slice()),
+			match dtype {
+				FloatDtype::F32 => 32,
+				FloatDtype::F64 => 64,
+			},
+		),
+		Err(e) => (Err(e), 0),
+	};
+	with_selection(token, names, dtype, credit, f)
+}
+
+pub fn with_names<T, E>(
+	token: u64,
+	names: &NameSelection,
+	credit: usize,
+	f: impl FnOnce(&abi::Input) -> Result<T, E>,
+) -> Result<T, E>
+where
+	E: From<rnx::rune::host::OpaqueProducerLimit>,
+{
+	with_selection(token, names.0.as_deref(), 0, credit, f)
+}
+
+fn with_selection<T, E>(
+	token: u64,
+	names: Result<&[String], &SelectionError>,
+	dtype: u32,
+	credit: usize,
+	f: impl FnOnce(&abi::Input) -> Result<T, E>,
+) -> Result<T, E>
+where
+	E: From<rnx::rune::host::OpaqueProducerLimit>,
+{
 	let mut input = abi::Input {
+		dtype,
 		receiver: token,
 		credit,
 		..Default::default()
 	};
 	let spans: Vec<_>;
-	match &select.0 {
-		Ok((names, dtype)) => {
+	match names {
+		Ok(names) => {
 			let limit = rnx::rune::host::OpaqueProducerLimit;
 			// Both the wire spans and the provider's reconstructed selection are
 			// live during conversion. The original packet is already charged.
@@ -81,10 +119,6 @@ where
 			spans = storage;
 			input.names = spans.as_ptr();
 			input.count = spans.len();
-			input.dtype = match dtype {
-				FloatDtype::F32 => 32,
-				FloatDtype::F64 => 64,
-			};
 		}
 		Err(SelectionError::NotNames) => input.selection = 1,
 		Err(SelectionError::Count(n)) => {

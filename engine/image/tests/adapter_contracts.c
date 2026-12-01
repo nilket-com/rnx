@@ -105,8 +105,92 @@ static void exercise(const char *path, int mode) {
 	assert(rnx_engine_adapters_open_observed_v1(&r,&first)==RNX_INVALID);
 #endif
 }
+/* Use distinct tokens even for the two Dense values. Each allocation must
+ * transfer exactly one release obligation, including a result over credit. */
+struct export_counts {
+	unsigned live, made, dropped, seen_rank;
+	int oversized;
+};
+static void export_release(void *cookie, uint64_t token) {
+	struct export_counts *c=cookie;
+	assert(token>=1 && token<=4 && (c->live & (1u<<token)));
+	c->live &= ~(1u<<token);
+	++c->dropped;
+}
+static void export_call(void *cookie,uint32_t id,const struct rnx_adapter_input *i,void *sink,rnx_emit emit) {
+	struct export_counts *c=cookie;
+	struct rnx_adapter_output out={.outcome=RNX_VALUE};
+	uint32_t kind=0;
+	switch (id) {
+	case 1: kind=RNX_FRAME; break;
+	case 3: assert(i->receiver==1 && i->dtype==32); kind=RNX_DENSE; break;
+	case 4: assert(i->argument==2); kind=RNX_TENSOR; break;
+	case 16:
+		assert(i->receiver==3 && (c->live & (1u<<3)) && !i->argument &&
+			!i->selection && !i->dtype && i->count==1 && i->names[0].len==5 &&
+			!memcmp(i->names[0].data,"score",5));
+		kind=RNX_DENSE;
+		break;
+	case 7:
+		assert(i->receiver==3 && (c->live & (1u<<3)));
+		++c->seen_rank;
+		out.integers[0]=2;
+		break;
+	case 9:
+		assert(i->receiver==4 && (c->live & (1u<<4)));
+		out.integers[0]=64; out.integers[1]=1;
+		break;
+	default: assert(0);
+	}
+	if (kind) {
+		unsigned token=++c->made;
+		assert(token<=4);
+		c->live |= 1u<<token;
+		out.payload=(struct rnx_created){token,kind,token==4 && c->oversized ? SIZE_MAX : 32,0};
+	}
+	emit(sink,&out);
+}
+static void exercise_export(const char *path, int oversized) {
+	struct rnx_declaration rows[sizeof(declarations)/sizeof(*declarations)+1];
+	memcpy(rows,declarations,sizeof(declarations));
+	size_t last=sizeof(rows)/sizeof(*rows)-1;
+	rows[last]=(struct rnx_declaration)ENTRY("to_dense",16,RNX_NAMED_PRODUCER,RNX_TENSOR,0,RNX_DENSE);
+	struct export_counts counts={.oversized=oversized};
+	struct rnx_adapter_provider provider={&counts,rows,last,export_call,export_release};
+	struct rnx_response out={0};
+	struct rnx_adapter_request r={.version=3,.size=sizeof(r),.operation=RNX_OPEN,.output=&out,.provider=&provider};
+	/* An older provider still opens; its absent export is refused before effects. */
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.context=out.handle; r.operation=RNX_COMPILE; r.provider=NULL;
+	r.path=(const uint8_t *)path; r.path_len=strlen(path);
+	assert(rnx_engine_adapters_v3(&r)==RNX_REFUSED && counts.made==0);
+	r.operation=RNX_CLOSE; r.path=NULL; r.path_len=0;
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.context=(struct rnx_handle){0}; r.operation=RNX_OPEN; r.provider=&provider;
+	++provider.count;
+	rows[last].result=RNX_FRAME;
+	assert(rnx_engine_adapters_v3(&r)==RNX_REFUSED);
+	rows[last].result=RNX_DENSE;
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.context=out.handle; r.operation=RNX_COMPILE; r.provider=NULL;
+	r.path=(const uint8_t *)path; r.path_len=strlen(path);
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.child=out.handle; r.operation=RNX_PREPARE; r.path=NULL; r.path_len=0;
+	r.bytes=1<<20;
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.child=out.handle; r.bytes=0; r.operation=RNX_DRIVE; r.fuel=10000;
+	assert(rnx_engine_adapters_v3(&r)==(oversized ? RNX_FAILED : RNX_OK));
+	r.operation=RNX_RELEASE_INVOCATION; r.fuel=0;
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	r.operation=RNX_CLOSE; r.child=(struct rnx_handle){0};
+	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+	assert(counts.made==4 && counts.dropped==4 && !counts.live &&
+		counts.seen_rank==(unsigned)!oversized);
+}
 int main(int argc,char **argv) {
-	assert(argc==3);
+	assert(argc==4);
+	exercise_export(argv[3],0);
+	exercise_export(argv[3],1);
 	struct counts counts={0};
 	struct rnx_adapter_provider provider={&counts,declarations,sizeof(declarations)/sizeof(*declarations),op,put};
 	int32_t exit_code=-1;

@@ -63,6 +63,7 @@ impl Projection {
 				Fact::ResultOfNative(native.hash)
 			}
 			(Self::Success, Fact::ResultOfNative(hash)) => Fact::Exact(hash),
+			(Self::Error, Fact::ResultOfNative(_)) => Fact::Plain,
 			(Self::Method(name), Fact::Exact(receiver)) => context
 				.opaque
 				.method_errors
@@ -566,6 +567,27 @@ impl Builder<'_, '_> {
 			.is_some_and(|handler| handler.same_allocation(&registered.witness))
 	}
 
+	// The names producer returns Result<native, String>. Only a direct,
+	// exhaustive match projects these two payloads. Other producers keep
+	// their existing consumption rules.
+	fn named_file_result(&self, expr: &hir::Expr<'_>, facts: &[Fact]) -> bool {
+		let hir::ExprKind::Call(call) = expr.kind else {
+			return false;
+		};
+		let hir::Call::Associated { target, hash, .. } = call.call else {
+			return false;
+		};
+		let Some(Fact::Exact(receiver)) = facts.get(target.index()) else {
+			return false;
+		};
+		self.context
+			.host(Hash::associated_function(*receiver, hash))
+			.is_some_and(|binding| {
+				binding.signature.file_method_argument()
+					== Some(crate::host::HostType::OwnedTreeInput)
+			})
+	}
+
 	fn validate(
 		&self,
 		item: &hir::ItemFn<'_>,
@@ -621,11 +643,13 @@ impl Builder<'_, '_> {
 			if !self.owned[i] {
 				continue;
 			}
-			// The opaque Result itself is temporary. Only the direct checked '?'
-			// is allowed to consume it, so it cannot enter the REPL state envelope.
+			// The opaque Result must be consumed directly at its checked site.
 			if matches!(facts.get(i), Some(Fact::ResultOfNative(_)))
 				&& !self.nodes[i].unwrapped
 				&& self.nodes[i].typed_use != Some(TypedUse::Try)
+				&& !(file_main
+					&& self.nodes[i].typed_use == Some(TypedUse::Match)
+					&& self.named_file_result(e, facts))
 			{
 				return Err(fail(e.span, Refusal::OpaqueOperation));
 			}
@@ -699,15 +723,17 @@ impl Builder<'_, '_> {
 											return Err(fail(e.span, Refusal::OpaqueEntry));
 										}
 										0
-									} else if self
+									} else if let Some(argument) = self
 										.context
 										.host(key)
-										.is_some_and(|b| b.signature.file_pair())
+										.and_then(|b| b.signature.file_method_argument())
 									{
 										if !file_main {
 											return Err(fail(e.span, Refusal::OpaqueEntry));
 										}
-										pair_argument = Some(output);
+										if argument == crate::host::HostType::OpaqueShared {
+											pair_argument = Some(output);
+										}
 										1
 									} else {
 										2
@@ -877,7 +903,10 @@ impl Builder<'_, '_> {
 					}
 				}
 				E::Match(m) => {
-					if !matches!(facts.get(m.expr.index()), Some(Fact::NativeErrorResult(_))) {
+					if !matches!(
+						facts.get(m.expr.index()),
+						Some(Fact::NativeErrorResult(_) | Fact::ResultOfNative(_))
+					) {
 						p(m.expr, Refusal::OpaquePattern)?;
 					}
 					for b in m.branches {

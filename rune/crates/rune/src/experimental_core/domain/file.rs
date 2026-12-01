@@ -125,6 +125,11 @@ impl FileModules {
 						([OpaqueShared, OwnedTreeInput, String], Out::OpaqueResultString, None) => {
 							"columns"
 						}
+						([OpaqueShared, OwnedTreeInput], Out::OpaqueResultString, None)
+							if reader =>
+						{
+							"named-producer"
+						}
 						([OpaqueShared, OpaqueShared], Out::OpaqueResultString, None) if reader => {
 							"forward"
 						}
@@ -202,7 +207,7 @@ impl FileModules {
 			if context.opaque.producer_inputs.contains_key(&binding.hash)
 				|| (context.opaque.producer_outputs.contains_key(&binding.hash)
 					&& unary.is_none()
-					&& !binding.signature.file_pair())
+					&& binding.signature.file_method_argument().is_none())
 			{
 				continue;
 			}

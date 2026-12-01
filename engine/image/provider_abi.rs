@@ -111,6 +111,7 @@ pub const TRIPLE: u32 = 9;
 pub const TEXT: u32 = 10;
 pub const NAMES: u32 = 11;
 pub const DISPLAY: u32 = 12;
+pub const NAMED_PRODUCER: u32 = 18;
 
 pub const VALUE: u32 = 1;
 pub const INNER_ERR: u32 = 2;

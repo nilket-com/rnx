@@ -1,5 +1,7 @@
 use super::*;
-use crate::host::{shared_producer::ProducerReceiver, ColumnSelection, FloatDtype, SelectionError};
+use crate::host::{
+	shared_producer::ProducerReceiver, ColumnSelection, FloatDtype, NameSelection, SelectionError,
+};
 use std::string::String as Text;
 use std::vec::Vec as List;
 
@@ -36,15 +38,13 @@ fn copy_name(name: &str) -> Result<Text> {
 	Ok(copy)
 }
 
-fn project(
-	store: &Store,
+fn validate_names<'a>(
+	store: &'a Store,
 	names: Value,
-	dtype: &str,
 	credit: &mut usize,
-) -> Result<ColumnSelection> {
-	use core::fmt::Write;
+) -> Result<core::result::Result<(&'a [Value], usize), SelectionError>> {
 	use SelectionError::*;
-	let invalid = |reason| Ok(ColumnSelection(Err(reason)));
+	let invalid = |reason| Ok(Err(reason));
 	let Some(items) = store.producer_names(names)? else {
 		return invalid(NotNames);
 	};
@@ -85,6 +85,35 @@ fn project(
 		charge(credit, name.len())?;
 		return invalid(Duplicate(copy_name(name)?));
 	}
+	Ok(Ok((items, strings)))
+}
+
+fn copy_names(
+	store: &Store,
+	items: &[Value],
+	strings: usize,
+	credit: &mut usize,
+) -> Result<List<Text>> {
+	charge(credit, items.len() * size_of::<Text>() + strings)?;
+	let mut selected = List::new();
+	selected.try_reserve_exact(items.len()).map_err(|_| cap())?;
+	for &item in items {
+		selected.push(copy_name(store.text(item)?)?);
+	}
+	Ok(selected)
+}
+
+fn project(
+	store: &Store,
+	names: Value,
+	dtype: &str,
+	credit: &mut usize,
+) -> Result<ColumnSelection> {
+	use core::fmt::Write;
+	let (items, strings) = match validate_names(store, names, credit)? {
+		Ok(valid) => valid,
+		Err(e) => return Ok(ColumnSelection(Err(e))),
+	};
 	let dtype = match dtype {
 		"f32" => FloatDtype::F32,
 		"f64" => FloatDtype::F64,
@@ -95,16 +124,13 @@ fn project(
 			let mut quoted = Text::new();
 			quoted.try_reserve_exact(size.0).map_err(|_| cap())?;
 			write!(&mut quoted, "{other:?}").map_err(|_| cap())?;
-			return invalid(Dtype(quoted));
+			return Ok(ColumnSelection(Err(SelectionError::Dtype(quoted))));
 		}
 	};
-	charge(credit, items.len() * size_of::<Text>() + strings)?;
-	let mut selected = List::new();
-	selected.try_reserve_exact(items.len()).map_err(|_| cap())?;
-	for &item in items {
-		selected.push(copy_name(store.text(item)?)?);
-	}
-	Ok(ColumnSelection(Ok((selected, dtype))))
+	Ok(ColumnSelection(Ok((
+		copy_names(store, items, strings, credit)?,
+		dtype,
+	))))
 }
 
 // No slot or Store borrow escapes projection. The stock receiver is retained,
@@ -112,7 +138,7 @@ fn project(
 enum ProducerInput {
 	Receiver,
 	Columns(ColumnSelection),
-	Native(stock::Value),
+	Argument(stock::Value),
 }
 
 struct Request {
@@ -158,7 +184,9 @@ impl Executor {
 		};
 		let native = inputs.get(&binding.hash).ok_or_else(invalid)?;
 		let output = outputs.get(&binding.hash).ok_or_else(invalid)?;
-		if (native.hash == output.hash) != unary.is_some()
+		let names_argument =
+			binding.signature.file_method_argument() == Some(crate::host::HostType::OwnedTreeInput);
+		if (!names_argument && (native.hash == output.hash) != unary.is_some())
 			|| [native, output].iter().any(|ty| {
 				!runtime
 					.opaque
@@ -201,24 +229,47 @@ impl Executor {
 				return Err(error(ErrorKind::AccessConflict));
 			}
 			let value = self.slots[slot(*arg)?];
-			if !store.host_tag(value)?.1 {
-				return Err(moved(1));
+			if names_argument {
+				let initial = store.host_remaining_bytes()?;
+				let mut available = initial;
+				charge(
+					&mut available,
+					stock::AnyObj::owned_allocation_bytes::<ProducerReceiver>()
+						+ stock::AnyObj::owned_allocation_bytes::<NameSelection>()
+						+ store.producer_wrapper_bytes(),
+				)?;
+				// Stock passes its script Value to names_from. A failed borrow of the
+				// vector or an element is the adapter's ordinary names diagnostic.
+				let selection = match validate_names(store, value, &mut available) {
+					Ok(Ok((items, bytes))) => Ok(copy_names(store, items, bytes, &mut available)?),
+					Ok(Err(reason)) => Err(reason),
+					Err(e) if e.kind == ErrorKind::AccessConflict => Err(SelectionError::NotNames),
+					Err(e) => return Err(e),
+				};
+				(
+					ProducerInput::Argument(stock::Value::new(NameSelection(selection))?),
+					initial - available,
+				)
+			} else {
+				if !store.host_tag(value)?.1 {
+					return Err(moved(1));
+				}
+				let argument = store.host_snapshot(value)?;
+				if argument.type_hash() != output.hash {
+					return Err(
+						error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
+							expected: output.hash,
+							actual: argument.type_hash(),
+							arg: Some(1),
+						}),
+					);
+				}
+				(
+					ProducerInput::Argument(argument),
+					stock::AnyObj::owned_allocation_bytes::<ProducerReceiver>()
+						+ store.producer_wrapper_bytes(),
+				)
 			}
-			let argument = store.host_snapshot(value)?;
-			if argument.type_hash() != output.hash {
-				return Err(
-					error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
-						expected: output.hash,
-						actual: argument.type_hash(),
-						arg: Some(1),
-					}),
-				);
-			}
-			(
-				ProducerInput::Native(argument),
-				stock::AnyObj::owned_allocation_bytes::<ProducerReceiver>()
-					+ store.producer_wrapper_bytes(),
-			)
 		} else if let [n, t] = rest {
 			let names = self.slots[slot(*n)?];
 			let dtype = self.slots[slot(*t)?];
@@ -293,7 +344,7 @@ impl Executor {
 				scratch[1] = stock::Value::new(columns)?;
 				3
 			}
-			ProducerInput::Native(value) => {
+			ProducerInput::Argument(value) => {
 				scratch[1] = value;
 				2
 			}

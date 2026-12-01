@@ -2,7 +2,7 @@
 //! through invoke; no borrowed value is kept with the resulting DataFrame.
 use super::Failure;
 use crate::abi;
-use rnx::rune::host::{ColumnSelection, FloatDtype, SelectionError};
+use rnx::rune::host::{ColumnSelection, FloatDtype, NameSelection, SelectionError};
 use rnx_polars::image_provider::{SchemaKind, SchemaNode, SchemaTree};
 unsafe fn span<'a, T>(p: *const T, n: usize) -> Result<&'a [T], Failure> {
 	if n == 0 {
@@ -49,30 +49,54 @@ impl SchemaTree for Tree<'_> {
 	}
 }
 pub(super) fn columns(i: &abi::Input) -> Result<ColumnSelection, Failure> {
-	Ok(ColumnSelection(match i.selection {
+	let names = selected(i)?;
+	let names = match names {
+		Ok(names) => Ok((
+			names,
+			match i.dtype {
+				32 => FloatDtype::F32,
+				64 => FloatDtype::F64,
+				_ => return Err(Failure::Protocol),
+			},
+		)),
+		Err(e) => Err(e),
+	};
+	Ok(ColumnSelection(names))
+}
+
+pub(super) fn names(i: &abi::Input) -> Result<NameSelection, Failure> {
+	if i.dtype != 0 || i.selection > 4 {
+		return Err(Failure::Protocol);
+	}
+	Ok(NameSelection(selected(i)?))
+}
+
+fn selected(i: &abi::Input) -> Result<Result<Vec<String>, SelectionError>, Failure> {
+	Ok(match i.selection {
 		0 => {
+			if !(1..=rnx::interchange::MAX_COLUMNS).contains(&i.count) {
+				return Err(Failure::Protocol);
+			}
 			let spans = unsafe { span(i.names, i.count)? };
 			let mut names = Vec::new();
 			names
 				.try_reserve_exact(spans.len())
 				.map_err(|_| Failure::Limit)?;
 			for name in spans {
+				if !(1..=rnx::interchange::MAX_NAME).contains(&name.len) {
+					return Err(Failure::Protocol);
+				}
 				names.push(text(name)?.to_owned())
 			}
-			Ok((
-				names,
-				match i.dtype {
-					32 => FloatDtype::F32,
-					64 => FloatDtype::F64,
-					_ => return Err(Failure::Protocol),
-				},
-			))
+			Ok(names)
 		}
 		1 => Err(SelectionError::NotNames),
 		2 => Err(SelectionError::Count(i.count)),
 		3 => Err(SelectionError::NameLength(i.count)),
-		4 => Err(SelectionError::Duplicate(text(&i.detail)?.to_owned())),
+		4 if (1..=rnx::interchange::MAX_NAME).contains(&i.detail.len) => {
+			Err(SelectionError::Duplicate(text(&i.detail)?.to_owned()))
+		}
 		5 => Err(SelectionError::Dtype(text(&i.detail)?.to_owned())),
 		_ => return Err(Failure::Protocol),
-	}))
+	})
 }

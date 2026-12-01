@@ -43,10 +43,11 @@ pub(super) fn write(rows: Vec<String>, header: bool) -> Result<(), Box<dyn std::
 			"session-result" if error == 5 => 15,
 			"resolution" => 16,
 			"session-error-text" => 17,
+			"named-producer" => 18,
 			_ => return Err(format!("unmapped stock shape {shape} at {path}").into()),
 		};
 		if header {
-			if code >= 14 {
+			if (14..=17).contains(&code) {
 				println!("REFUSAL(\"{path}\",{code},{recv},{arg},{result}),");
 			}
 		} else {

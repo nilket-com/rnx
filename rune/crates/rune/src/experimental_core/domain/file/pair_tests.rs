@@ -414,3 +414,171 @@ fn file_unary_methods_keep_their_receiver_and_handler_identity() {
 		Some(Refusal::OpaqueEntry)
 	);
 }
+
+#[test]
+fn named_file_method_borrows_its_receiver_and_releases_each_owned_result() {
+	use crate::experimental_core::error::ErrorKind;
+	use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+	static SOURCE_LIVE: AtomicUsize = AtomicUsize::new(0);
+	static CREATED: AtomicUsize = AtomicUsize::new(0);
+	static DROPPED: AtomicUsize = AtomicUsize::new(0);
+	static OVERSIZED: AtomicBool = AtomicBool::new(false);
+
+	#[derive(crate::Any)]
+	#[rune(item = ::fixture)]
+	struct Source;
+	impl Drop for Source {
+		fn drop(&mut self) {
+			SOURCE_LIVE.fetch_sub(1, SeqCst);
+		}
+	}
+	#[derive(crate::Any)]
+	#[rune(item = ::fixture)]
+	struct Output;
+	impl Drop for Output {
+		fn drop(&mut self) {
+			DROPPED.fetch_add(1, SeqCst);
+		}
+	}
+
+	let mut context = Context::with_default_modules().unwrap();
+	let mut module = Module::with_crate("fixture").unwrap();
+	module
+		.file_path_constructor(
+			"load",
+			|_: &str| {
+				SOURCE_LIVE.fetch_add(1, SeqCst);
+				Ok(Source)
+			},
+			|_: &Source| 12,
+		)
+		.unwrap();
+	module
+		.opaque_type::<Output>(
+			|_| {
+				if OVERSIZED.load(SeqCst) {
+					2 << 20
+				} else {
+					64
+				}
+			},
+			|_, _| Ok(()),
+		)
+		.unwrap();
+	module
+		.opaque_method::<Source, _, _>("id", |_: &Source| 3i64, None)
+		.unwrap();
+	module
+		.opaque_method::<Output, _, _>("id", |_: &Output| 7i64, None)
+		.unwrap();
+	module
+		.file_names_producer(
+			"export",
+			|_: &Source, _: crate::Value| -> core::result::Result<Output, std::string::String> {
+				panic!("stock handler")
+			},
+			|_: &Source, names, _| {
+				if !matches!(names.0.as_deref(), Ok([s]) if s == "ok") {
+					return Ok(Err("bad names".into()));
+				}
+				CREATED.fetch_add(1, SeqCst);
+				Ok(Ok(Output))
+			},
+		)
+		.unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(module).unwrap();
+	let files = installer.finish().unwrap();
+	let compile = |body: &str| {
+		let source =
+			std::format!("pub fn main(args) {{let s=fixture::Source::load(args[0])?;{body}}}");
+		let mut sources = Sources::new();
+		sources
+			.insert(crate::Source::memory(source.as_str()).unwrap())
+			.unwrap();
+		files.compile(
+			&mut sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+	};
+	for body in [
+		"s.export()",
+		"s.export([],[])",
+		"s.export(s)",
+		"let r=s.export([]); match r { Ok(d)=>d.id(), Err(e)=>0 }",
+		"match s.export([]) { Ok(d)=>[d], Err(e)=>[] }",
+		"match s.export([]) { Ok(d) if true=>d.id(), _=>42 }",
+	] {
+		assert!(compile(body).is_err(), "{body}");
+	}
+	let run = |body: &str, fuel, cancel, exported| {
+		let before = CREATED.load(SeqCst);
+		let FileProgram::Checked(main) = compile(body).unwrap() else {
+			panic!("ordinary route")
+		};
+		let mut vm = main
+			.prepare(
+				&["input".into()],
+				Limits {
+					bytes: 1 << 20,
+					..Limits::default()
+				},
+				false,
+			)
+			.unwrap();
+		let outcome = vm
+			.drive(fuel, |_| true, || cancel && CREATED.load(SeqCst) > before)
+			.unwrap();
+		vm.close().unwrap();
+		assert_eq!(SOURCE_LIVE.load(SeqCst), 0, "{body}");
+		assert_eq!(CREATED.load(SeqCst) - before, exported, "{body}");
+		assert_eq!(DROPPED.load(SeqCst), CREATED.load(SeqCst), "{body}");
+		outcome
+	};
+	for body in [
+		r#"let d=s.export(["ok"])?;drop(s);if d.id()!=7 {panic!("result");} Ok(())"#,
+		r#"let d=s.export(["ok"])?;drop(d);if s.id()!=3 {panic!("source");} return Ok(());"#,
+		r#"let d=s.export(["ok"])?;s.export([])?;d.id()"#,
+	] {
+		assert!(
+			matches!(run(body, 10000, false, 1), FileOutcome::Complete),
+			"{body}"
+		);
+	}
+	for (name, expected, created) in [("ok", 7, 1), ("bad", 9, 0)] {
+		let body = std::format!(
+			r#"let n=match s.export(["{name}"]) {{ Ok(d)=>d.id(), Err(e)=>if e=="bad names" {{ 9 }} else {{ 0 }} }}; if n!={expected} {{panic!("wrong arm")}} Ok(())"#
+		);
+		assert!(matches!(
+			run(&body, 10000, false, created),
+			FileOutcome::Complete
+		));
+	}
+	let spin = r#"let d=s.export(["ok"])?;loop { d.id(); }"#;
+	assert!(matches!(run(spin, 2000, true, 1), FileOutcome::Interrupted));
+	assert!(matches!(
+		run(spin, 2000, false, 1),
+		FileOutcome::Failed { .. }
+	));
+	assert!(matches!(
+		run(
+			r#"let d=s.export(["ok"])?; panic!("later");"#,
+			10000,
+			false,
+			1
+		),
+		FileOutcome::Failed { .. }
+	));
+	assert!(matches!(
+		run("let d=s.export([])?;d.id()", 10000, false, 0),
+		FileOutcome::Complete
+	));
+	OVERSIZED.store(true, SeqCst);
+	assert!(
+		matches!(run(r#"let d=s.export(["ok"])?; d.id()"#, 10000, false, 1),
+		FileOutcome::Failed { error, .. } if error.kind == ErrorKind::StoreCapacity)
+	);
+}

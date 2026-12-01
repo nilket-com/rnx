@@ -299,6 +299,7 @@ struct Error;
 struct Declarations {
 	ops: HashMap<(u32, u32), u32>,
 	unary: Vec<(rune::alloc::String, u32)>,
+	named: Vec<(rune::alloc::String, u32)>,
 	inactive: Vec<(u32, String)>,
 	panic_csv: bool,
 }
@@ -314,6 +315,7 @@ impl Declarations {
 		let mut table = Self {
 			ops: HashMap::new(),
 			unary: vec![],
+			named: vec![],
 			inactive: vec![],
 			panic_csv: false,
 		};
@@ -374,8 +376,13 @@ impl Declarations {
 					table.inactive.push((d.shape, name.into()));
 					continue;
 				}
-				(_, UNARY, TENSOR, 0, TENSOR) => {
-					table.unary.push((
+				(_, UNARY, TENSOR, 0, TENSOR) | (_, NAMED_PRODUCER, TENSOR, 0, DENSE) => {
+					let family = if d.shape == UNARY {
+						&mut table.unary
+					} else {
+						&mut table.named
+					};
+					family.push((
 						rune::alloc::String::try_from(name).map_err(|e| e.to_string())?,
 						d.id,
 					));
@@ -556,6 +563,18 @@ pub(crate) unsafe fn install(
 		},
 	)
 	.map_err(error)?;
+	for (name, id) in dec.named {
+		c.file_names_producer(
+			name,
+			|_: &Tensor, _: Value| inactive::<Dense>(),
+			move |t: &Tensor, names, credit| {
+				adapter_inputs::with_names(t.0.value.token, &names, credit, |i| {
+					produce::<Dense>(id, i)
+				})
+			},
+		)
+		.map_err(error)?;
+	}
 	for (name, id) in dec.unary {
 		c.file_unary_with_credit(
 			name,

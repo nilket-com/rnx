@@ -640,18 +640,11 @@ impl Module {
 	{
 		use crate::host::shared_producer::ProducerReceiver;
 		let receiver = NativeType::of::<T>();
-		let registered = self.opaque.types.get(&receiver.hash);
-		if !registered.is_some_and(|r| r.descriptor.type_id == receiver.id) {
-			return Err(ContextError::OpaqueType {
-				declared: receiver.info.into(),
-				registered: registered.map(|r| r.descriptor.info.into()),
-			});
-		}
 		let checked = move |packet: ProducerReceiver| packet.produce::<T, T>(&producer);
 		let file = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
 			Function::<(ProducerReceiver,), Plain>::call(&checked, stack, addr, args, out)
 		})?;
-		self.install_file_method::<T, _, (Ref<T>,)>(name, legacy, receiver, file)
+		self.install_file_method::<T, _, (Ref<T>,)>(name, legacy, receiver, HostType::Unit, file)
 	}
 
 	/// File-only checked method borrowing a receiver and a second native of the result type.
@@ -693,7 +686,52 @@ impl Module {
 		let file = FunctionHandler::new(move |stack, addr, args, out| {
 			Function::<(ProducerReceiver, Value), Plain>::call(&checked, stack, addr, args, out)
 		})?;
-		self.install_file_method::<R, _, (Ref<R>, Ref<A>)>(name, legacy, argument, file)
+		self.install_file_method::<R, _, (Ref<R>, Ref<A>)>(
+			name,
+			legacy,
+			argument,
+			HostType::OpaqueShared,
+			file,
+		)
+	}
+
+	/// File-only fallible producer borrowing a native and a bounded names argument.
+	#[doc(hidden)]
+	pub fn file_names_producer<R, U, F, G>(
+		&mut self,
+		name: impl AsRef<str> + ToInstance,
+		legacy: F,
+		producer: G,
+	) -> Result<(), ContextError>
+	where
+		R: crate::Any + TypeOf + MaybeTypeOf,
+		U: crate::Any + MaybeTypeOf,
+		F: Function<(Ref<R>, Value), Plain, Return = Result<U, std::string::String>>,
+		G: Fn(
+				&R,
+				crate::host::NameSelection,
+				usize,
+			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			+ Send
+			+ Sync
+			+ 'static,
+	{
+		use crate::host::{shared_producer::ProducerReceiver, NameSelection};
+		let checked = move |packet: ProducerReceiver, names: NameSelection| {
+			packet.produce(|value, credit| producer(value, names, credit))
+		};
+		let file = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
+			Function::<(ProducerReceiver, NameSelection), Plain>::call(
+				&checked, stack, addr, args, out,
+			)
+		})?;
+		self.install_file_method::<R, _, (Ref<R>, Value)>(
+			name,
+			legacy,
+			NativeType::of::<U>(),
+			HostType::OwnedTreeInput,
+			file,
+		)
 	}
 
 	fn install_file_method<R, F, Args>(
@@ -701,6 +739,7 @@ impl Module {
 		name: impl AsRef<str> + ToInstance,
 		legacy: F,
 		output: NativeType,
+		argument: HostType,
 		file: crate::runtime::FunctionHandler,
 	) -> Result<(), ContextError>
 	where
@@ -710,7 +749,14 @@ impl Module {
 	{
 		use crate::runtime::FunctionHandler;
 		let receiver = NativeType::of::<R>();
-		let unary = receiver.hash == output.hash;
+		let registered = self.opaque.types.get(&receiver.hash);
+		if !registered.is_some_and(|r| r.descriptor.type_id == receiver.id) {
+			return Err(ContextError::OpaqueType {
+				declared: receiver.info.into(),
+				registered: registered.map(|r| r.descriptor.info.into()),
+			});
+		}
+		let unary = argument == HostType::Unit;
 		let key = Hash::associated_function(receiver.hash, Hash::ident(name.as_ref()));
 		if unary {
 			self.opaque.file_unary.try_reserve(1)?;
@@ -743,11 +789,7 @@ impl Module {
 					arity: if unary { 1 } else { 2 },
 					arguments: [
 						HostType::OpaqueShared,
-						if unary {
-							HostType::Unit
-						} else {
-							HostType::OpaqueShared
-						},
+						argument,
 						HostType::Unit,
 						HostType::Unit,
 					],

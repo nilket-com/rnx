@@ -78,6 +78,11 @@ fn from_dense(block: &Dense) -> Result<Tensor, String> {
 fn to_dense(this: &Tensor, names: rune::Value) -> Result<Dense, String> {
 	let op = "Tensor::to_dense";
 	let names = interchange::names_from(&names, op, "names")?;
+	export_dense(this, names)
+}
+
+fn export_dense(this: &Tensor, names: Vec<String>) -> Result<Dense, String> {
+	let op = "Tensor::to_dense";
 	let (rows, columns) = match this.0.dims() {
 		[r, c] => (*r, *c),
 		d => {
@@ -109,6 +114,33 @@ fn to_dense(this: &Tensor, names: rune::Value) -> Result<Dense, String> {
 		}
 	};
 	Dense::new(data, rows, columns, names)
+}
+
+fn checked_export(
+	this: &Tensor,
+	names: rune::host::NameSelection,
+	_: usize,
+) -> Result<Result<Dense, String>, rune::host::OpaqueProducerLimit> {
+	use rune::host::SelectionError::*;
+	let names = match names.0 {
+		Ok(names) => names,
+		Err(e) => {
+			let detail = match e {
+				NotNames => "names must be a vector of names".into(),
+				Count(0) => "a block needs at least one column".into(),
+				Count(n) => format!("{n} names, at most {}", interchange::MAX_COLUMNS),
+				NameLength(n) => format!(
+					"a column name is 1 to {} bytes, found {n}",
+					interchange::MAX_NAME
+				),
+				Duplicate(s) => format!("duplicate column name {s:?}"),
+				Dtype(_) => return Err(rune::host::OpaqueProducerLimit),
+			};
+			return Ok(Err(format!("Tensor::to_dense: {detail}")));
+		}
+	};
+	// The checked file owns its output; adoption charges the actual retained block.
+	Ok(export_dense(this, names))
 }
 
 fn shape(this: &Tensor) -> Vec<i64> {
@@ -313,7 +345,8 @@ pub fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, String> {
 		.map_err(err)?;
 	m.opaque_shared_constructor("from_dense", from_dense, dense_credit::convert)
 		.map_err(err)?;
-	m.associated_function("to_dense", to_dense).map_err(err)?;
+	m.file_names_producer("to_dense", to_dense, checked_export)
+		.map_err(err)?;
 	m.associated_function("shape", shape).map_err(err)?;
 	m.associated_function("dtype", dtype).map_err(err)?;
 
@@ -544,6 +577,54 @@ mod tests {
 				.unwrap_err()
 				.contains("non-finite")
 		);
+	}
+
+	#[test]
+	fn checked_export_uses_stock_validation_order_and_preserves_all_cells() {
+		use rune::host::NameSelection;
+		let labels = ["second", "first"];
+		let request = || NameSelection(Ok(labels.iter().map(|s| (*s).to_string()).collect()));
+		for wide in [false, true] {
+			let source = from_dense(&block(3, 2, wide)).unwrap();
+			let stock = to_dense(&source, names(&labels)).unwrap();
+			let file = checked_export(&source, request(), usize::MAX)
+				.unwrap()
+				.unwrap();
+			assert_eq!(
+				(file.names(), file.dtype(), file.rows(), file.columns()),
+				(stock.names(), stock.dtype(), stock.rows(), stock.columns())
+			);
+			match (stock.data(), file.data()) {
+				(Data::F32(a), Data::F32(b)) => assert_eq!(a, b),
+				(Data::F64(a), Data::F64(b)) => assert_eq!(a, b),
+				_ => panic!("exported dtype changed"),
+			}
+		}
+		for value in [
+			CTensor::zeros(3, DType::F32, &Device::Cpu).unwrap(),
+			CTensor::zeros((0, 2), DType::F32, &Device::Cpu).unwrap(),
+			CTensor::zeros((2, 3), DType::U8, &Device::Cpu).unwrap(),
+			CTensor::zeros((2, 2), DType::U8, &Device::Cpu).unwrap(),
+			t(vec![1., f32::NAN], &[1, 2]),
+		] {
+			let value = Tensor(value);
+			assert_eq!(
+				checked_export(&value, request(), usize::MAX)
+					.unwrap()
+					.unwrap_err(),
+				to_dense(&value, names(&labels)).unwrap_err()
+			);
+			assert_eq!(
+				checked_export(
+					&value,
+					NameSelection(Err(rune::host::SelectionError::Count(0))),
+					usize::MAX
+				)
+				.unwrap()
+				.unwrap_err(),
+				to_dense(&value, names(&[])).unwrap_err()
+			);
+		}
 	}
 
 	#[test]

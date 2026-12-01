@@ -3158,7 +3158,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					let receiver = self.operand(target)?;
 					self.function.arguments(&[receiver])?
 				}
-				&[arg] if binding.signature.file_pair() => {
+				&[arg] if binding.signature.file_method_argument().is_some() => {
 					let slots = self.operands(&[target, arg])?;
 					self.function.arguments(&slots)?
 				}
