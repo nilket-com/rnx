@@ -286,6 +286,7 @@ fn cross_is_added_and_omission_or_spoof_is_refused() {
 			"format",
 			"clippy",
 			"cross",
+			"file-adapter-parity",
 			"root-tests",
 			"inventory",
 			"commit-discipline",
@@ -351,7 +352,7 @@ fn development_is_not_final_and_source_changes_fail() {
 #[test]
 fn missing_wrong_command_and_nonproducer_cross_are_refused() {
 	let g = Gates::new();
-	g.write("src/a.rs", "changed");
+	g.write("tests/example.rs", "changed");
 	g.commit("impl: adr 9999 controls");
 	let m = g.select(Some(&["cross"]), "explicit").unwrap();
 	assert!(selection::finalize(&m, &Map::new(), &g.0, &g.env()).is_err());
@@ -613,7 +614,7 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 		.join(selection::NATIVE_MANIFEST);
 	let text = std::fs::read_to_string(&real).unwrap();
 	g.write(selection::NATIVE_MANIFEST, &text);
-	g.write("src/a.rs", "changed");
+	g.write("tests/example.rs", "changed");
 	g.commit("impl: adr 9999 controls");
 	let m = g
 		.select(Some(&["rune-suite", "fixed-route"]), "explicit")

@@ -79,8 +79,9 @@
 			[],
 			[],
 			[],
+			[],
 			[
-				77
+				78
 			],
 			[],
 			[],
@@ -88,7 +89,7 @@
 			[],
 			[],
 			[
-				83
+				84
 			],
 			[],
 			[],
@@ -250,6 +251,21 @@
 				},
 				"name": "python-list",
 				"resources": [
+					"<ROOT>/target/release"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 2147483648,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "file-adapter-parity",
+				"resources": [
+					"<ROOT>/demos/candle/target/release",
 					"<ROOT>/target/release"
 				],
 				"weight": 1
@@ -1574,6 +1590,10 @@
 		{
 			"record": "0322",
 			"change": "The separately packaged file provider adds its Cargo test, format and no-deps lint after the engine image stages. Its debug artifacts belong to its independent workspace; the existing producers keep their stages."
+		},
+		{
+			"record": "0381",
+			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

@@ -1605,6 +1605,7 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 	let env: Environment = std::env::vars().collect();
 	bound(&args, &out, &env)?;
 	match args.first().map(String::as_str) {
+		Some("file-adapter-parity") => crate::file_adapter_parity::stage(root, &out, &env),
 		Some("suite") => {
 			let stage = value("--stage").context("a suite stage needs --stage")?;
 			std::fs::create_dir_all(out.parent().context("--out has no parent")?)?;

@@ -507,6 +507,7 @@ pub fn requires_producer(name: &str) -> bool {
 	catalogue::formats().iter().any(|(f, _)| f == name)
 		|| catalogue::lints().iter().any(|(l, _)| l == name)
 		|| [
+			"file-adapter-parity",
 			"polars-inventories",
 			"cross",
 			"fixed-route",
@@ -648,6 +649,7 @@ pub fn finalize_with(
 		return Err(value_error("missing or extraneous stage evidence"));
 	}
 	let mut durations = Map::new();
+	let mut parity_sha = None;
 	for stage in manifest["stages"].as_array().into_iter().flatten() {
 		let (name, command) = (stage[0].as_str().unwrap_or_default(), &stage[1]);
 		let row = check(&evidence[name], &manifest["source"])?;
@@ -666,6 +668,16 @@ pub fn finalize_with(
 			return Err(value_error(&format!(
 				"stage requires producer receipt: {name}"
 			)));
+		}
+		if name == "file-adapter-parity" {
+			let path = Path::new(
+				row["producer"]["receipt"]
+					.as_str()
+					.context("missing parity receipt")?,
+			);
+			let parity = serde_json::from_slice(&std::fs::read(path)?)?;
+			crate::file_adapter_parity::validate(&parity, &manifest["record"]["candidate"])?;
+			parity_sha = Some(digest(path)?);
 		}
 		if name == "rune-suite" {
 			let semantic: Value = serde_json::from_slice(&std::fs::read(
@@ -686,9 +698,13 @@ pub fn finalize_with(
 			)?;
 		}
 	}
-	Ok(json!({
+	let mut result = json!({
 		"schema": 1, "status": "PASS", "candidate": manifest["record"]["candidate"], "scope": manifest["scope"],
 		"publication_eligible": publication_eligible(manifest["scope"].as_str().unwrap_or_default())?, "source": manifest["source"],
 		"selection": pyjson::identity(manifest)?, "evidence": evidence, "durations": durations,
-	}))
+	});
+	if let Some(sha) = parity_sha {
+		result["file_adapter_parity_sha256"] = json!(sha);
+	}
+	Ok(result)
 }

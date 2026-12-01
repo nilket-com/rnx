@@ -18,6 +18,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"format",
 					"inventory",
 					"python-list",
@@ -50,6 +51,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"fixed-route",
 					"format",
 					"python-list",
@@ -66,6 +68,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"format",
 					"python-list",
 					"rune-clippy",
@@ -96,6 +99,7 @@
 					"clippy-adapter-polars",
 					"commit-discipline",
 					"controller-controls",
+					"file-adapter-parity",
 					"polars-suite",
 					"python-list"
 				],
@@ -109,6 +113,7 @@
 					"clippy-adapter-candle",
 					"commit-discipline",
 					"controller-controls",
+					"file-adapter-parity",
 					"format-adapter-candle",
 					"python-list",
 					"suite-adapter-candle"
@@ -168,6 +173,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"final-controls",
 					"format-final",
 					"python-list"
@@ -236,6 +242,7 @@
 					"clippy-final",
 					"commit-discipline",
 					"controller-controls",
+					"file-adapter-parity",
 					"final-controls",
 					"format-final",
 					"python-list"
@@ -251,6 +258,7 @@
 					"clippy-budget",
 					"commit-discipline",
 					"controller-controls",
+					"file-adapter-parity",
 					"format-budget",
 					"python-list"
 				],
@@ -264,6 +272,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"python-list"
 				],
 				"graphs": true,
@@ -321,6 +330,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"fixed-route",
 					"format",
 					"format-adapter-candle",
@@ -362,6 +372,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"fixed-route",
 					"format",
 					"format-adapter-candle",
@@ -403,6 +414,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"fixed-route",
 					"format",
 					"format-adapter-candle",
@@ -439,6 +451,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"format-check-demos-polars-Cargo.toml",
 					"lint-check-demos-polars-Cargo.toml",
 					"polars-suite",
@@ -459,6 +472,7 @@
 					"commit-discipline",
 					"controller-controls",
 					"cross",
+					"file-adapter-parity",
 					"format",
 					"format-adapter-candle",
 					"format-check-demos-polars-Cargo.toml",
@@ -557,6 +571,10 @@
 		{
 			"change": "case tests/async_execution.rs also requires async-test-support: root-tests builds without test-support and compiles that file out, so only async-test-support runs it. Edited by hand and reviewed; nothing else changed and nothing was regenerated from the Rust output.",
 			"fix": "the async test binary selects the stage that runs it"
+		},
+		{
+			"record": "0381",
+			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

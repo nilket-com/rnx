@@ -121,6 +121,11 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 		));
 	} else {
 		match args.get(2).map(String::as_str) {
+			Some("file-adapter-parity") => declarations.extend(
+				crate::file_adapter_parity::recipes()
+					.into_iter()
+					.map(|cmd| (cmd, false)),
+			),
 			Some("suite") => {
 				for cmd in catalogue::recipes(name, root)?
 					.into_iter()

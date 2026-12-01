@@ -45,6 +45,7 @@ pub enum Bulk {
 	Project,
 	Cross,
 	Contracts,
+	Parity,
 }
 
 /// Temp paths inside these consumers have a distinct ownership contract:
@@ -67,6 +68,7 @@ pub fn bulk_roots(stage: &str) -> Vec<Bulk> {
 		"generated-projects" => vec![Bulk::Project],
 		"cross" => vec![Bulk::Cross],
 		"rune-suite" => vec![Bulk::Contracts],
+		"file-adapter-parity" => vec![Bulk::Parity],
 		_ if lints().iter().any(|(name, _)| name == stage) => vec![Bulk::Baseline],
 		_ => vec![],
 	}
@@ -469,6 +471,16 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 			"python-list",
 		]),
 	));
+	steps.push((
+		"file-adapter-parity".into(),
+		strings(&[
+			crate::stage::PROGRAM,
+			"stage",
+			"file-adapter-parity",
+			"--out",
+			&out_text("file-adapter-parity"),
+		]),
+	));
 	steps.extend([
 		(
 			"controller-controls".into(),
@@ -859,6 +871,9 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 		.into();
 	let mut add = |names: &[&str]| stages.extend(names.iter().map(|s| s.to_string()));
 	for p in paths {
+		if crate::file_adapter_parity::input(p) {
+			add(&["file-adapter-parity"]);
+		}
 		if p.starts_with("src/") || p.starts_with("tests/") {
 			add(&["root-tests", "inventory", "cross"]);
 		}
@@ -1022,6 +1037,12 @@ pub fn required(
 	};
 	let checks = package_checks();
 	for manifest in affected(paths, graphs) {
+		if matches!(
+			manifest.as_str(),
+			"engine/image/Cargo.toml" | "demos/candle/Cargo.toml"
+		) {
+			stages.insert("file-adapter-parity".into());
+		}
 		let (tests, format, lint) = quality(&manifest)?;
 		stages.extend(tests);
 		stages.insert(format);
@@ -1257,6 +1278,7 @@ mod witness {
 					Bulk::Project => "project",
 					Bulk::Cross => "cross",
 					Bulk::Contracts => "contracts",
+					Bulk::Parity => "parity",
 				})
 				.collect();
 			assert_eq!(json!(rust_bulk), fixture["bulk"][&name], "{name}");

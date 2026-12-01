@@ -772,6 +772,20 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 		"status": "PASS", "candidate": m.candidate, "bulk": "released; not rehashed", "release": result.records["RELEASE"],
 		"acceptance_scope": scope.name(), "complete_final": result.complete_final, "publication_eligible": result.publication_eligible,
 	});
+	if let Some(finalized) = a.finalization.value() {
+		let selected = finalized.evidence.contains_key("file-adapter-parity");
+		ensure!(
+			selected == finalized.file_adapter_parity_sha256.is_some(),
+			"parity receipt binding missing or unexpected"
+		);
+		if let Some(sha) = &finalized.file_adapter_parity_sha256 {
+			let path = out.join("file-adapter-parity/RESULT.json");
+			ensure!(
+				digest(&path)? == *sha,
+				"parity receipt changed after cleanup"
+			);
+		}
+	}
 	let gate_dir = out.join("fixed-route");
 	let gate_path = gate_dir.join("RESULT.json");
 	let claims_drift = result.effective_verdict.value().map(String::as_str)

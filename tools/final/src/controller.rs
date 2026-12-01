@@ -676,6 +676,10 @@ fn stage_environment(
 				}
 				("RNX_FINAL_CROSS_ROOT", cross)
 			}
+			Bulk::Parity => (
+				"RNX_FINAL_PARITY_ROOT",
+				owner.assign_private(payload_parent, "file-adapter-parity-payload")?,
+			),
 			Bulk::Contracts => (
 				"RNX_FINAL_CONTRACT_ROOT",
 				owner.assign_private(payload_parent, &format!("{name}-contracts"))?,

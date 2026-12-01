@@ -295,6 +295,8 @@ pub struct Finalization {
 	pub selection: String,
 	pub evidence: BTreeMap<String, Validation>,
 	pub durations: BTreeMap<String, Durations>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub file_adapter_parity_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

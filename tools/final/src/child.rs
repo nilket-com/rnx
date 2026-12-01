@@ -242,8 +242,14 @@ pub fn contract(command: &[String], cwd: &Path, root: &Path) -> Result<&'static 
 			(
 				Some("stage"),
 				Some(
-					"suite" | "clippy" | "cli" | "jupyter" | "inventories" | "cross"
-					| "fixed-route",
+					"suite"
+					| "clippy"
+					| "cli"
+					| "jupyter"
+					| "inventories"
+					| "cross"
+					| "fixed-route"
+					| "file-adapter-parity",
 				),
 			) => Ok("producer"),
 			_ => Err(value_error(&format!(

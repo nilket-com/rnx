@@ -48,6 +48,9 @@
 			"fetch-demos-polars-Cargo.toml": [],
 			"fetch-servers-http-postgres-Cargo.toml": [],
 			"fetch-tools-project-Cargo.toml": [],
+			"file-adapter-parity": [
+				"parity"
+			],
 			"file-provider-controls": [],
 			"final-controls": [],
 			"fixed-route": [
@@ -268,6 +271,16 @@
 					"rnx-final",
 					"--",
 					"python-list"
+				]
+			],
+			[
+				"file-adapter-parity",
+				[
+					"rnx-final",
+					"stage",
+					"file-adapter-parity",
+					"--out",
+					"<OUT>/file-adapter-parity"
 				]
 			],
 			[
@@ -1515,6 +1528,10 @@
 		{
 			"record": "0322",
 			"change": "The separately packaged file provider adds its Cargo test, format and no-deps lint after the engine image stages. Its debug artifacts belong to its independent workspace; the existing producers keep their stages."
+		},
+		{
+			"record": "0381",
+			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

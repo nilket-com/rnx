@@ -9,6 +9,7 @@ extended=$(realpath -- "$3")
 data=$(realpath -- "$4")
 oracle=$(realpath -- "${5:?expected stock_file_inventory binary}")
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$here/parity-case.sh"
 counters=$here/file-effect-counters.sh
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -25,8 +26,12 @@ else
 		"$build/release/examples/libfile_provider.a" "$tmp/observer" "$oracle" --observe
 	observer=$tmp/observer/rnx
 fi
+for input in "$stock" "$plain" "$extended" "$observer" "$oracle"; do test -x "$input"; done
+for tool in awk cat cc cmp comm cp cut diff env grep head mkdir mktemp realpath rm sed sha256sum sort tail wc; do
+	command -v "$tool" >/dev/null
+done
 # Record the archive, launcher and DSO identities on both measured paths.
-for launcher in "$plain" "$observer"; do
+for launcher in "$plain" "$extended" "$observer"; do
 	receipt="$(dirname "$launcher")/artifacts.sha256"
 	test "$(wc -l < "$receipt")" -eq 5
 	for entry in "4:$launcher" "5:$(dirname "$launcher")/libengine_image.so"; do
@@ -50,30 +55,35 @@ expect_difference() {
 	test "$code" -eq 1
 }
 compare_rows "$tmp/stock-rows" "$tmp/provider-rows"
+parity_case inventory
 "$oracle" --inventory-extra-stock >"$tmp/extra"
 sort "$tmp/extra" >"$tmp/extra-rows"
 expect_difference "$tmp/extra-rows" "$tmp/provider-rows"
 test "$(comm -23 "$tmp/extra-rows" "$tmp/provider-rows" | cut -f1)" = "polars::planted_inventory_extra"
+parity_case inventory-extra-stock
 "$plain" inventory-missing >"$tmp/missing-table"
 sort "$tmp/missing-table" >"$tmp/missing-rows"
 expect_difference "$tmp/stock-rows" "$tmp/missing-rows"
 test "$(comm -23 "$tmp/stock-rows" "$tmp/missing-rows" | wc -l)" -eq 1
+parity_case inventory-missing-provider
 "$extended" inventory >"$tmp/extended-inventory"
 sort "$tmp/extended-inventory" >"$tmp/extended-rows"
 expect_difference "$tmp/stock-rows" "$tmp/extended-rows"
 test "$(comm -13 "$tmp/stock-rows" "$tmp/extended-rows" | cut -f1)" = "candle::Tensor::fixture_copy"
+parity_case inventory-extended-provider
 frame='let f=polars::read_csv(`${args[0]}/features.csv`,[("id","i64"),("a","f64"),("b","f64"),("c","f64")])?;'
 dense="$frame"'let d=f.to_dense(["a","b","c"],"f32")?;'
 tensor="$dense"'let x=candle::Tensor::from_dense(d)?;'
 model='let m=candle::Mlp::load(`${args[0]}/mlp.safetensors`)?;'
 script() { printf 'pub fn main(args){%s}\n' "$1" >"$tmp/main.rn"; }
 compare() {
-	script "$1"
+	script "$2"
 	"$stock" run --debug-engine "$tmp/main.rn" "$data" >"$tmp/want" 2>"$tmp/route"
 	grep -Fxq 'rnx: engine=execution native-requested=on' "$tmp/route"
 	"$plain" checked "$tmp/main.rn" "$data" >"$tmp/got" 2>"$tmp/err"
 	test ! -s "$tmp/err"
 	cmp "$tmp/want" "$tmp/got"
+	parity_case "$1" 0 0 "$tmp/got" "$tmp/err"
 }
 declines() {
 	code=0
@@ -81,61 +91,72 @@ declines() {
 	"$plain" checked-refusal "$tmp/main.rn" "$data" >"$tmp/got" 2>"$tmp/err" || code=$?
 	test "$code" -eq 2
 	test ! -s "$tmp/got"
-	grep -Fq "refused: $1 " "$tmp/want-refusal"
+	grep -Fq "refused: $2 " "$tmp/want-refusal"
 	cmp "$tmp/want-refusal" "$tmp/err"
 	"$counters" checked-refusal "$observer" "$tmp/main.rn" "$data"
+	parity_case "$1" 0 2 "$tmp/got" "$tmp/err"
 }
 script "${frame}f.width()"
 "$counters" checked "$observer" "$tmp/main.rn" "$data"
-for expr in 'f.width()' 'format!("{f}")'; do compare "$frame$expr"; done
-for expr in 'd.shape()' 'd.names()' 'd.dtype()' 'format!("{d}")'; do compare "$dense$expr"; done
-for expr in 'x.rank()' 'x.elem_count()' 'format!("{x}")'; do compare "$tensor$expr"; done
-compare "${model}m.dims()"
+parity_case observer-width
+compare frame-width "${frame}f.width()"
+compare frame-display "${frame}format!(\"{f}\")"
+for op in shape names dtype; do compare "dense-$op" "${dense}d.$op()"; done
+compare dense-display "${dense}format!(\"{d}\")"
+for op in rank elem_count; do compare "tensor-$op" "${tensor}x.$op()"; done
+compare tensor-display "${tensor}format!(\"{x}\")"
+compare model-dims "${model}m.dims()"
 for op in exp log sqrt sqr abs neg recip tanh relu gelu gelu_erf silu sin cos floor ceil round sign erf; do
-	compare "${tensor}x.$op()?.rank()"
+	compare "unary-$op" "${tensor}x.$op()?.rank()"
 done
-compare "${tensor}${model}m.forward(x)?.elem_count()"
+compare forward "${tensor}${model}m.forward(x)?.elem_count()"
 RNX_TEST_ADAPTER_CELLS="$tmp/scores" "$plain" checked "$tmp/main.rn" "$data" >"$tmp/got"
 test "$(cat "$tmp/got")" = 64
 # Final row contains the 64 f32 bit patterns from the model/CSV reference.
 tail -n 1 "$tmp/scores" >"$tmp/row"
 test "$(sha256sum <"$tmp/row" | cut -d' ' -f1)" = 5fd7e752a02335992226985b3c25d23d43a89d7ed43672f3f6fc58923ccedd86
+parity_case forward-cells
 script "${tensor}x.fixture_copy()?.rank()"
-declines OpaqueReceiver
+declines ordinary-copy OpaqueReceiver
 RNX_TEST_ADAPTER_CELLS="$tmp/copy" "$extended" checked "$tmp/main.rn" "$data" >"$tmp/got"
 test "$(cat "$tmp/got")" = 2
 test "$(wc -l <"$tmp/copy")" -eq 2
 head -n 1 "$tmp/copy" >"$tmp/before"
 tail -n 1 "$tmp/copy" >"$tmp/after"
 cmp "$tmp/before" "$tmp/after"
+parity_case extended-copy
 script "${model}let (i,h,o)=m.dims();o"
-test "$("$plain" checked "$tmp/main.rn" "$data")" = 1
-test "$("$extended" checked "$tmp/main.rn" "$data")" = 2
+"$plain" checked "$tmp/main.rn" "$data" >"$tmp/dims"
+test "$(cat "$tmp/dims")" = 1
+"$extended" checked "$tmp/main.rn" "$data" >"$tmp/dims"
+test "$(cat "$tmp/dims")" = 2
+parity_case model-provider-variants
 script "${frame}f.height()?"
-declines OpaqueOperation
+declines height OpaqueOperation
 script 'polars::DataFrame::empty().width()'
-declines OpaqueEntry
+declines empty-frame OpaqueEntry
 script "${frame}f.width()"
-(export POLARS_PANIC_ON_ERR=1; declines OpaqueEntry)
+(export POLARS_PANIC_ON_ERR=1; declines panic-mode OpaqueEntry)
 script 'polars::version()'
-declines Native
+declines version Native
 script 'polars::SortMultipleOptions::default_()'
-declines Native
+declines sort-options Native
 script 'polars::not_a_registered_operation_0320()'
-declines FrontendDiagnostic
+declines unregistered FrontendDiagnostic
 cp "$data/../candle/model.rn" "$tmp/main.rn"
-declines OpaqueReceiver
+declines model-refusal OpaqueReceiver
 for body in 'candle::Mlp::load(args[0])?.dims()' 'polars::read_csv(args[0],[("id","bad")])?.width()'; do
 	script "$body"
 	old=0; new=0
 	"$stock" run "$tmp/main.rn" "$tmp/missing" >"$tmp/want" 2>"$tmp/stock-error" || old=$?
 	"$plain" checked "$tmp/main.rn" "$tmp/missing" >"$tmp/got" 2>"$tmp/err" || new=$?
-	test "$old" -eq 1 && test "$new" -eq 3 && test -s "$tmp/err"
-	cmp "$tmp/want" "$tmp/got"
-	cmp "$tmp/stock-error" "$tmp/err"
+	case $body in candle*) case_id=missing-model ;; *) case_id=bad-schema ;; esac
+	compare_host_error "$case_id" "$old" "$new" "$tmp"
 done
 mkdir "$tmp/file-product"
 cp "$(dirname "$plain")/libengine_image.so" "$tmp/file-product/"
 archive=$(sed -n '3s/^[^ ]*  //p' "$(dirname "$plain")/artifacts.sha256")
 sh "$here/../../launcher/link.sh" "$tmp/file-product" "$archive" "$tmp/file-product"
+product_hash=$(sha256sum <"$tmp/file-product/rnx")
+printf 'PRODUCT\t%s\n' "${product_hash%% *}"
 sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"

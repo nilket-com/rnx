@@ -96,6 +96,9 @@ fn main() {
 	let result = match arguments.first().and_then(|a| a.to_str()) {
 		Some("build-cargo") => rnx_final::build_targets::cargo_main(&arguments[1..]),
 		Some("guardian") => rnx_final::guardian::main(&arguments[1..]),
+		Some("file-parity-worker") => {
+			rnx_final::file_adapter_parity::worker(&root(), &arguments[1..])
+		}
 		Some("stage") => rnx_final::stage::main(&arguments[1..], &root()),
 		// Never resolved: a copied controller's build checkout may be gone.
 		Some("jobs") => rnx_final::jobs::main(

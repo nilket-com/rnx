@@ -38,6 +38,7 @@ pub fn bulk_bytes(kind: Bulk) -> u64 {
 		Bulk::Baseline => 2 * GIB,
 		Bulk::Cross | Bulk::Fixed | Bulk::Project => GIB,
 		Bulk::Contracts => 6 * GIB,
+		Bulk::Parity => 2 * GIB,
 	}
 }
 
@@ -52,6 +53,10 @@ pub fn declared_bulk(name: &str) -> u64 {
 fn wrapper(script: &str) -> Option<&'static [(&'static str, &'static str)]> {
 	Some(match script {
 		CLIPPY | SUITE => &[],
+		PARITY => &[
+			("Cargo.toml", "release"),
+			("demos/candle/Cargo.toml", "release"),
+		],
 		INVENTORIES => &[
 			("target/column-inventory-extract", "debug"),
 			("tools/polars-gen/Cargo.toml", "debug"),
@@ -114,6 +119,7 @@ pub fn script(command: &[String]) -> Option<&str> {
 			Some("cli") => Some(CLI),
 			Some("jupyter") => Some(JUPYTER),
 			Some("inventories") => Some(INVENTORIES),
+			Some("file-adapter-parity") => Some(PARITY),
 			Some("cross") => Some(CROSS),
 			Some("fixed-route") => Some(FIXED),
 			_ => None,
@@ -126,6 +132,7 @@ pub fn script(command: &[String]) -> Option<&str> {
 }
 
 /// The Rust stage modes, as the scheduler names them.
+const PARITY: &str = "rnx-final stage file-adapter-parity";
 pub const SUITE: &str = "rnx-final stage suite";
 pub const CLIPPY: &str = "rnx-final stage clippy";
 pub const CLI: &str = "rnx-final stage cli";

@@ -15,6 +15,7 @@ pub mod controller;
 pub mod cross;
 pub mod evidence;
 pub mod failure;
+pub mod file_adapter_parity;
 pub mod fixed_route;
 mod fixed_route_images;
 pub mod fixed_route_stage;
