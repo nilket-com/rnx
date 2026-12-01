@@ -18,7 +18,7 @@ impl Executor {
 		if id == super::super::code::DEBUG_LINES {
 			return self.debug_lines(store, f, base, out, start, len);
 		}
-		if id >= 0x8000_0070 {
+		if (0x8000_0070..=0x8000_007b).contains(&id) {
 			return self.pipeline_call(store, f, base, out, id, start, len);
 		}
 		if out >= f.slots || len > 3 {
@@ -40,7 +40,15 @@ impl Executor {
 				.ok_or_else(invalid)?;
 		}
 		let args = &values[..len as usize];
-		let result = if let Some(op) = crate::function::string_builder::Operation::from_id(id) {
+		let result = if let Some(target) = crate::function::text::parse::Target::ALL
+			.into_iter()
+			.find(|target| target.id() == id)
+		{
+			if len != 1 {
+				return Err(invalid());
+			}
+			store.parse_number(values[0], target)?
+		} else if let Some(op) = crate::function::string_builder::Operation::from_id(id) {
 			if len != op.arity() {
 				return Err(invalid());
 			}

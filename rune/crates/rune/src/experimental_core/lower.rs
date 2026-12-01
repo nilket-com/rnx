@@ -20,6 +20,7 @@ mod iter_terminals;
 mod missing_methods;
 mod number_methods;
 mod object_methods;
+mod parse_number;
 mod patterns;
 pub(super) mod result_callbacks;
 mod self_receiver;

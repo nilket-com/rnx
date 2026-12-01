@@ -131,6 +131,15 @@ impl Store {
 						self.cmp_structural_argument(lhs, 0)?;
 						self.cmp_structural_argument(rhs, 1)?;
 						self.method_compare_order(lhs, rhs).map_err(|mut error| {
+							// The structural walk uses Lt internally. A parse-error leaf
+							// lacks the CMP protocol requested by this method.
+							if let Detail::Binary { op, lhs, rhs } = &mut error.detail {
+								if super::parse_number::ParseError::names_type(*lhs)
+									|| super::parse_number::ParseError::names_type(*rhs)
+								{
+									*op = crate::experimental_core::error::BinarySymbol::Cmp;
+								}
+							}
 							error.operation = "Method";
 							error
 						})?

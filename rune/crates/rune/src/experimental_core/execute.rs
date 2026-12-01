@@ -1233,7 +1233,7 @@ impl Executor {
 		if id == super::code::ANY_TYPE_OF || id == super::code::ANY_TYPE_NAME {
 			return self.any_value_call(store, function, base, out, id, args_start, args_len);
 		}
-		if (0x8000_0060..=0x8000_007b).contains(&id) {
+		if (0x8000_0060..=0x8000_007f).contains(&id) {
 			return self.text_call(store, function, base, out, id, args_start, args_len);
 		}
 		if id == super::code::INSTANCE_METHOD {
@@ -3391,6 +3391,8 @@ mod iter_terminals;
 mod number_methods;
 mod numeric;
 mod object_methods;
+#[cfg(test)]
+mod parse_number_tests;
 mod small_forms;
 #[cfg(test)]
 mod small_forms_tests;

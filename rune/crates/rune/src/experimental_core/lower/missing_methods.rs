@@ -11,6 +11,12 @@ impl Lower<'_, '_> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		use crate::function::text::parse::Target;
+		if hash != name && name == Target::name() {
+			if let Some(parse) = Target::from_hash(hash) {
+				return self.call_numeric_parse(call, target, parse, out, span);
+			}
+		}
 		let location = self.location(span);
 		if let Some(receiver) = self.nominal_origin(target, 0) {
 			self.transaction.missing_nominal_method(

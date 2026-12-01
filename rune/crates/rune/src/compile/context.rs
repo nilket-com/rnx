@@ -1401,6 +1401,21 @@ impl Context {
 	pub(crate) fn text_method(&self, m: crate::function::text::Method) -> bool {
 		self.text.ready(m)
 	}
+
+	#[cfg(feature = "execution")]
+	pub(crate) fn numeric_string_parse(
+		&self,
+		target: crate::function::text::parse::Target,
+	) -> bool {
+		self.text.parse_ready()
+			&& [Protocol::DISPLAY_FMT, Protocol::DEBUG_FMT]
+				.iter()
+				.all(|protocol| {
+					let key = Hash::associated_function(target.error_hash(), protocol);
+					self.functions.contains_key(&key)
+						&& self.format.snapshot().is_none_or(|c| !c.modified(key))
+				})
+	}
 	/// Execution core (C17a): every stock provider of `m` is the certified std registration.
 	#[cfg(feature = "execution")]
 	pub(crate) fn result_callback(&self, callback: crate::function::variant::Callback) -> bool {

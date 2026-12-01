@@ -170,6 +170,12 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 			refuse
 		};
 	}
+	if r.name == "::std::string::String"
+		&& name == "parse"
+		&& matches!(parameters, [target] if *target == i64::HASH || *target == f64::HASH)
+	{
+		return Verdict::Admit;
+	}
 	if !parameters.is_empty() {
 		return refuse;
 	}

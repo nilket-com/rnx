@@ -303,6 +303,22 @@ fn type_value(tag: Type, sink: &mut Sink<'_>) -> Result<()> {
 	sink.formatted(format_args!("{:?}", crate::runtime::Type::new(hash)))
 }
 
+#[cold]
+#[inline(never)]
+fn format_parse_error(
+	error: &super::parse_number::ParseError,
+	debug: bool,
+	sink: &mut Sink<'_>,
+) -> Result<()> {
+	use super::parse_number::ParseError;
+	match (error, debug) {
+		(ParseError::Integer(error), false) => sink.formatted(format_args!("{error}")),
+		(ParseError::Integer(error), true) => sink.formatted(format_args!("{error:?}")),
+		(ParseError::Float(error), false) => sink.formatted(format_args!("{error}")),
+		(ParseError::Float(error), true) => sink.formatted(format_args!("{error:?}")),
+	}
+}
+
 fn invalid() -> Error {
 	Error::new(ErrorKind::InvalidCode, "value formatting form")
 }
@@ -959,7 +975,12 @@ impl Store {
 					let identity = descriptor.identity;
 					sink.formatted(format_args!("native function (0x{identity:x})"))?;
 				}
-				Payload::Host { .. } => return Err(self.no_display(value)),
+				Payload::Host { value: host, .. } => {
+					let Some(error) = host.parse_error() else {
+						return Err(self.no_display(value));
+					};
+					format_parse_error(error, debug, sink)?;
+				}
 				Payload::Bytes(bytes) if sink.debug_line => {
 					sink.formatted(format_args!("{:?}", bytes.as_slice()))?;
 				}

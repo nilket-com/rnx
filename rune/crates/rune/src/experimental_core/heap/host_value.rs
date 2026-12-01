@@ -1,4 +1,5 @@
 //! Store ownership of a native object, without exposing an owning native handle.
+use super::parse_number::ParseError;
 use super::*;
 use crate::experimental_core::value::Root;
 use crate::function::host::opaque::Descriptor;
@@ -6,11 +7,26 @@ use crate::runtime;
 use crate::sync::Arc;
 
 #[derive(Debug)]
+#[repr(C)]
 pub(super) struct HostValue {
-	value: Option<runtime::Value>,
-	pub(super) descriptor: Arc<Descriptor>,
+	contents: Contents,
 	pub(super) bytes: usize,
 }
+
+#[derive(Debug)]
+enum Contents {
+	Adapter {
+		value: Option<runtime::Value>,
+		descriptor: Arc<Descriptor>,
+	},
+	ParseError(ParseError),
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+	assert!(size_of::<HostValue>() == 32);
+	assert!(core::mem::offset_of!(HostValue, bytes) == 24);
+};
 
 /// Taking the native payload marks every temporary alias moved before Drop runs.
 /// Even a panicking destructor is never called twice by the remaining handle.
@@ -28,22 +44,44 @@ pub(crate) fn dispose(value: &runtime::Value) -> Result<()> {
 impl HostValue {
 	pub(super) fn inert(descriptor: Arc<Descriptor>, bytes: usize) -> Self {
 		Self {
-			value: None,
-			descriptor,
+			contents: Contents::Adapter {
+				value: None,
+				descriptor,
+			},
 			bytes,
 		}
 	}
 
+	pub(super) fn from_parse_error(error: ParseError) -> Self {
+		Self {
+			contents: Contents::ParseError(error),
+			bytes: size_of::<Self>(),
+		}
+	}
+
+	pub(super) fn parse_error(&self) -> Option<&ParseError> {
+		match &self.contents {
+			Contents::ParseError(error) => Some(error),
+			Contents::Adapter { .. } => None,
+		}
+	}
+
 	pub(super) fn dispose(&mut self) -> Result<()> {
-		match self.value.take() {
-			Some(value) => dispose(&value),
-			None => Ok(()),
+		match &mut self.contents {
+			Contents::Adapter { value, .. } => match value.take() {
+				Some(value) => dispose(&value),
+				None => Ok(()),
+			},
+			Contents::ParseError(_) => Ok(()),
 		}
 	}
 	pub(super) fn value(&self) -> Result<&runtime::Value> {
-		self.value
-			.as_ref()
-			.ok_or_else(|| err(ErrorKind::AccessConflict))
+		match &self.contents {
+			Contents::Adapter { value, .. } => {
+				value.as_ref().ok_or_else(|| err(ErrorKind::AccessConflict))
+			}
+			Contents::ParseError(_) => Err(err(ErrorKind::Type)),
+		}
 	}
 }
 
@@ -62,9 +100,15 @@ impl Store {
 		let Payload::Host { value: host, .. } = self.payload(handle)? else {
 			return Err(err(ErrorKind::Type));
 		};
+		let Contents::Adapter { descriptor, .. } = &host.contents else {
+			let limits = super::FormatLimits {
+				bytes: limit,
+				..Default::default()
+			};
+			return self.format_value_with_limits(value, false, &limits);
+		};
 		let native = host.value()?;
-		let display = host
-			.descriptor
+		let display = descriptor
 			.display
 			.as_ref()
 			.ok_or_else(|| err(ErrorKind::Type))?;
@@ -125,7 +169,10 @@ impl Store {
 		let Some(Payload::Host { value: host, .. }) = entry.payload.as_mut() else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		host.value = Some(value.clone());
+		let Contents::Adapter { value: owned, .. } = &mut host.contents else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		*owned = Some(value.clone());
 		#[cfg(feature = "image-effect-controls")]
 		super::image_debits::commit(entry.charged_bytes);
 		Ok(admitted)
@@ -178,11 +225,13 @@ impl Store {
 				.ok_or_else(|| err(ErrorKind::InvalidHandle))?;
 			match payload {
 				Payload::Host { value: host, .. } => {
-					host.value()?;
-					return Ok(Some(Identity {
-						hash: host.descriptor.hash,
-						native: Some(host.descriptor.type_id),
-					}));
+					if let Contents::Adapter { descriptor, .. } = &host.contents {
+						host.value()?;
+						return Ok(Some(Identity {
+							hash: descriptor.hash,
+							native: Some(descriptor.type_id),
+						}));
+					}
 				}
 				Payload::Moved(Type::Host(nominal)) => {
 					let hash = crate::Hash::new(
@@ -249,7 +298,8 @@ impl Store {
 		Ok(())
 	}
 	pub(super) fn prepare_host_contents(&mut self, payload: &Payload) -> Result<bool> {
-		let direct = matches!(payload, Payload::Host { .. });
+		let direct = matches!(payload, Payload::Host { value, .. }
+			if matches!(value.contents, Contents::Adapter { .. }));
 		if self.host_contents.is_none() && !direct {
 			return Ok(false);
 		}

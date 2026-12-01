@@ -84,7 +84,7 @@ fn registered_and_script_names_refuse_before_execution() {
 	for source in [
 		"pub fn main(){42.extend()}",
 		"pub fn main(){42.next_back()}",
-		"pub fn main(){\"42\".parse::<i64>()}",
+		"pub fn main(){\"x\".parse::<char>()}",
 	] {
 		assert_eq!(
 			compile(source, &context).err().unwrap().refusal,

@@ -83,6 +83,15 @@ impl<'v, 's> Node<'v, 's> {
 							// Script namespaces are literal identity, including a
 							// user's nested module named std. Only built-in names
 							// need absolute std item prefixes.
+							TypeName::Struct(_)
+								if node.host_type_hash().is_ok_and(|hash| {
+									use rune::TypeHash;
+									hash == core::num::ParseIntError::HASH
+										|| hash == core::num::ParseFloatError::HASH
+								}) =>
+							{
+								format!("::{name}")
+							}
 							TypeName::Struct(_) => name.to_string(),
 							_ => name.to_string().replace("std::", "::std::"),
 						};

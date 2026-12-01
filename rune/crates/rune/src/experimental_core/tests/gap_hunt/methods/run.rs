@@ -39,8 +39,9 @@ fn outcome(
 }
 
 fn scalar_graph(store: &Store, root: &crate::experimental_core::value::Root) -> Json {
-	use crate::experimental_core::value::Value as F;
-	let value = match store.import(root).unwrap() {
+	use crate::experimental_core::value::{Type, Value as F};
+	fn scalar(value: F) -> Value {
+		match value {
 		F::Unit => Value::unit(),
 		F::Bool(n) => Value::from(n),
 		F::I64(n) => Value::from(n),
@@ -48,6 +49,15 @@ fn scalar_graph(store: &Store, root: &crate::experimental_core::value::Root) -> 
 		F::F64(n) => Value::from(n),
 		F::Char(n) => Value::from(n),
 		other => panic!("unmapped C13 return: {other:?}"),
+		}
+	}
+	let value = store.import(root).unwrap();
+	let value = if store.tag(value).unwrap() == Type::Result {
+		let (_, success, payload) = store.variant_parts(value).unwrap();
+		let payload = scalar(payload.unwrap());
+		Value::new(if success { Ok(payload) } else { Err(payload) }).unwrap()
+	} else {
+		scalar(value)
 	};
 	observed(&value)
 }

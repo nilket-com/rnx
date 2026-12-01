@@ -83,7 +83,7 @@ fn error(kind: ErrorKind) -> Error {
 }
 
 impl Store {
-	fn nominal_sequence(&self, item: Item<'_>) -> Result<Sequence<'_>> {
+	fn nominal_sequence(&self, item: Item<'_>, op: BinarySymbol) -> Result<Sequence<'_>> {
 		let Item::Value(Value::Heap(h)) = item else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
@@ -96,6 +96,16 @@ impl Store {
 				tag: Type::Struct(_),
 				fields,
 			} => Ok(Sequence::Fields(fields)),
+			// Host and script nominal types share a diagnostic name representation.
+			// Only script records and tuples have structurally comparable fields.
+			Payload::Host { tag, value } if value.parse_error().is_some() => {
+				let name = TypeName::from_type(*tag);
+				Err(error(ErrorKind::Type).with_detail(Detail::Binary {
+					op,
+					lhs: name,
+					rhs: name,
+				}))
+			}
 			_ => Err(error(ErrorKind::InvalidCode)),
 		}
 	}
@@ -105,7 +115,8 @@ impl Store {
 			Item::Text(_) => Ok(TypeName::String),
 			Item::Pair(..) => Ok(TypeName::Tuple),
 			Item::Value(Value::Heap(h)) => {
-				if matches!(self.payload(h)?, Payload::Host { .. }) {
+				if matches!(self.payload(h)?, Payload::Host { value, .. } if value.parse_error().is_none())
+				{
 					return Err(error(ErrorKind::Type));
 				}
 				self.diagnostic_type(Value::Heap(h))
@@ -392,9 +403,14 @@ impl Store {
 					} else if matches!((lhs, rhs), (TypeName::Struct(_), TypeName::Struct(_)))
 						&& lhs == rhs
 					{
+						let symbol = if TOTAL {
+							BinarySymbol::Cmp
+						} else {
+							BinarySymbol::from_op(op, false)
+						};
 						stack.try_push(Task::Sequence(
-							self.nominal_sequence(a)?,
-							self.nominal_sequence(b)?,
+							self.nominal_sequence(a, symbol)?,
+							self.nominal_sequence(b, symbol)?,
 							0,
 							depth,
 						))?;

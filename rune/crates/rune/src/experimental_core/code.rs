@@ -1306,6 +1306,12 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 			})
 		})
 		.or_else(|| number_intrinsic(id))
+		.or_else(|| {
+			crate::function::text::parse::Target::ALL
+				.into_iter()
+				.find(|target| target.id() == id)
+				.map(|_| CertifiedIntrinsic { id, arity: 1 })
+		})
 		.or_else(|| terminal_intrinsic(id))
 }
 
@@ -3719,8 +3725,7 @@ mod intrinsic_partition_tests {
 			for range in [
 				SORT_BEGIN..=SORT_ORDERING,
 				RANGE_FROM..=ANY_READY,
-				0x8000_0060..=0x8000_007b,
-				ANY_TYPE_OF..=ANY_TYPE_NAME,
+				0x8000_0060..=0x8000_007f,
 			] {
 				assert!(!range.contains(&id));
 			}

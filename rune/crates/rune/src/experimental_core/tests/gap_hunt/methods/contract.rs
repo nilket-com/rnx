@@ -92,8 +92,10 @@ fn compare(case: &Json, frozen: &Json, actual: &Json) {
 	assert_eq!(c18a["moved_refusals"].as_object().unwrap().len(), 1);
 	let c18b1: Json = serde_json::from_str(include_str!("c18b1_admissions.json")).unwrap();
 	assert_eq!(c18b1.as_object().unwrap().len(), 4);
-	if let Some(rule) = c18b1
+	let numeric_parse: Json = serde_json::from_str(include_str!("numeric_parse_admission.json")).unwrap();
+	if let Some(rule) = numeric_parse
 		.get(case["id"].as_str().unwrap())
+		.or_else(|| c18b1.get(case["id"].as_str().unwrap()))
 		.or_else(|| c18a["admitted"].get(case["id"].as_str().unwrap()))
 		.or_else(|| c17b.get(case["id"].as_str().unwrap()))
 		.or_else(|| c17a.get(case["id"].as_str().unwrap()))

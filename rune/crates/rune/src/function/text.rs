@@ -1,6 +1,10 @@
 //! C14 closed provider policy. Registration is constant work; no handler is invoked.
 use crate::runtime as rt;
 use crate::{Hash, TypeHash};
+pub(crate) mod parse;
+
+// The six Method bits occupy positions 0 through 5.
+const NUMERIC_PARSE: u8 = 1 << 6;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Method {
@@ -100,10 +104,16 @@ pub(crate) struct State {
 	collect: u8,
 }
 impl State {
+	pub(crate) fn parse_ready(&self) -> bool {
+		!self.pending && self.certified & NUMERIC_PARSE != 0
+	}
+
 	pub(crate) fn begin_module(&mut self, p: bool) -> bool {
 		core::mem::replace(&mut self.pending, p)
 	}
 	pub(crate) fn finish_module(&mut self, p: bool) {
+		// The marked String module installs both parse methods together.
+		self.certified |= u8::from(self.pending) * NUMERIC_PARSE;
 		self.pending = p;
 	}
 	pub(crate) fn begin(&mut self, m: Method, receiver: Hash, plain: bool) -> bool {
