@@ -595,6 +595,10 @@ fn public_select_and_stream_entries_run_on_the_execution_engine() {
 	let select = include_str!("../rune/crates/rune/tests/select.rn");
 	let streams = include_str!("../rune/crates/rune/tests/streams.rn");
 	for (module, entry) in [
+		(
+			include_str!("../rune/crates/rune/tests/closures.rn"),
+			"closure_nested_async_closure",
+		),
 		(select, "select_branches"),
 		(select, "select_with_defaults"),
 		(streams, "select_streams"),
@@ -666,6 +670,91 @@ pub async fn main(_) {
 			actual.stderr,
 			format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
 		);
+	}
+}
+
+#[test]
+fn a_stream_awaits_ready_named_calls_and_its_captured_async_closure() {
+	let source = r#"
+async fn plus_one(x){x+1}
+async fn ready(x){plus_one(x).await}
+async fn seq(n){
+    let cb=async |x| n+x;
+    n=70;
+    yield cb(ready(1).await).await;
+    yield cb(3).await;
+    yield ready(10).await;
+}
+async fn twice(){
+    let add=async |x| x+4;
+    add(1).await+add(2).await
+}
+pub async fn main(_){
+    let s=seq(10);
+    assert_eq!(s.next().await,Some(12));
+    assert_eq!(s.next().await,Some(13));
+    assert_eq!(s.next().await,Some(11));
+    assert_eq!(s.next().await,None);
+    assert_eq!(twice().await,11);
+}
+"#;
+	let path = script("stream-ready-closure.rn", source);
+	let path = path.to_str().unwrap();
+	let stock = rnx(&["run", "--engine=legacy", path], None);
+	assert_eq!(
+		(stock.code, stock.stdout.as_str(), stock.stderr.as_str()),
+		(Some(0), "", "")
+	);
+	for mode in ["on", "off"] {
+		let actual = rnx(
+			&["run", "--debug-engine", &format!("--native={mode}"), path],
+			None,
+		);
+		assert_eq!(actual.code, stock.code, "{}", actual.stderr);
+		assert_eq!(actual.stdout, stock.stdout);
+		assert_eq!(
+			actual.stderr,
+			format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
+		);
+	}
+}
+
+#[test]
+fn stream_local_async_closure_escapes_and_waits_fall_back_before_effects() {
+	for step in [
+		"let cb=async || 7;cb=async || 8; yield cb().await;",
+		"let cb=async || 7;let alias=cb;yield alias().await;",
+		"let cb=async || 7;yield cb;",
+		"let cb=async || 7;yield 1;return cb;",
+		"let cb=async || 7;let nested=||cb;yield 1;",
+		"let cb=async || 7;consume(cb);yield 1;",
+		"let cb=async || 7;let aggregate=[cb];yield 1;",
+		"let cb=async || 7;let future=cb();yield future.await;",
+		"let cb=async || {time::sleep(1).await?;7};yield cb().await;",
+		"yield delayed().await;",
+	] {
+		let source = format!(
+			"async fn leaf(){{time::sleep(1).await?;7}} async fn delayed(){{leaf().await}} fn consume(_){{}} async fn seq(){{{step}}} pub async fn main(_){{println!(\"once\");let s=seq();s.next().await;7}}"
+		);
+		let path = script("stream-closure-refusal.rn", &source);
+		let path = path.to_str().unwrap();
+		let stock = rnx(&["run", "--engine=legacy", path], None);
+		assert_eq!(stock.stdout, "once\n7\n", "{step}: {}", stock.stderr);
+		for mode in ["on", "off"] {
+			let actual = rnx(
+				&["run", "--debug-engine", &format!("--native={mode}"), path],
+				None,
+			);
+			let (route, diagnostics) = actual.stderr.split_once('\n').unwrap();
+			assert!(
+				route.starts_with("rnx: engine=legacy refusal="),
+				"{step}: {route}"
+			);
+			assert_eq!(
+				(actual.code, &actual.stdout, diagnostics),
+				(stock.code, &stock.stdout, stock.stderr.as_str())
+			);
+		}
 	}
 }
 
@@ -894,7 +983,7 @@ fn other_file_async_forms_decline_before_effects() {
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let f = helper; f().await }",
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let get = || pending; get().await }",
 		"async fn helper() { 7 } fn handle() { helper() } pub async fn main(_) { println!(\"once\"); handle().await }",
-		"pub async fn main(_) { println!(\"once\"); let f = async || 7; f().await }",
+		"pub async fn main(_) { println!(\"once\"); let f = async || 7; let alias=f; alias().await }",
 		"async fn stream() {yield 1;} pub fn main(_) { println!(\"once\"); let _pending = stream(); 7 }",
 		"async fn unused() { (async { 8 }).await } pub fn main(_) { println!(\"once\"); 7 }",
 		"pub async fn main(_) { println!(\"once\"); (async { 7 }).await }",

@@ -920,6 +920,7 @@ impl Collector {
 		self.transaction.seal_generators(
 			&self.entries,
 			&self.source_uses,
+			context,
 			&mut entry_ineligible,
 		)?;
 		let byte_file_main = self.byte_returns.seal(

@@ -49,6 +49,52 @@ pub(crate) fn variable_callee(exprs: &hir::Exprs<'_>, call: hir::Call) -> Option
 	}
 }
 
+/// Only the callee position of an immediately awaited call may read a
+/// confined closure. Its arguments, dead branches and nested captures still
+/// count as ordinary uses. Variable identities distinguish shadowed names.
+pub(crate) fn visit_uses(
+	exprs: &hir::Exprs<'_>,
+	block: &hir::Block<'_>,
+	mut visit: impl FnMut(hir::Variable, Option<(usize, crate::ast::Span)>),
+) -> Result<()> {
+	use hir::ExprKind as E;
+	let mut pending = Vec::new();
+	hir_walk::block(block, &mut pending)?;
+	while let Some(id) = pending.pop() {
+		let expr = exprs.get(id);
+		if let E::Await(operand) = expr.kind {
+			if let E::Call(call) = ungroup(exprs, operand).kind {
+				if let Some(v) = variable_callee(exprs, call.call) {
+					visit(v, Some((call.args.len(), expr.span)));
+					pending.try_extend_from_slice(call.args)?;
+					continue;
+				}
+			}
+		}
+		match expr.kind {
+			E::Variable(v) => visit(v, None),
+			E::Call(c) => {
+				if let hir::Call::Var { name } = c.call {
+					visit(name, None);
+				}
+			}
+			E::CallClosure(c) => {
+				for &v in c.captures {
+					visit(v, None);
+				}
+			}
+			E::AsyncBlock(b) => {
+				for &v in b.captures {
+					visit(v, None);
+				}
+			}
+			_ => {}
+		}
+		hir_walk::children(expr.kind, &mut pending)?;
+	}
+	Ok(())
+}
+
 impl CompileTransaction {
 	pub(crate) fn observe_callback_parameters(
 		&mut self,
@@ -82,49 +128,23 @@ impl CompileTransaction {
 		}
 		proof.owners.try_insert(owner, start..parameters.len())?;
 		let parameters = &mut parameters[start..];
-		let mut pending = Vec::new();
-		hir_walk::block(&item.body, &mut pending)?;
-		while let Some(id) = pending.pop() {
-			use hir::ExprKind as E;
-			let expr = exprs.get(id);
-			if let E::Await(operand) = expr.kind {
-				if let E::Call(c) = ungroup(exprs, operand).kind {
-					if let Some(v) = variable_callee(exprs, c.call) {
-						if let Some(p) = parameters.iter_mut().find(|p| p.variable == Some(v)) {
-							let first = p.awaited.get_or_insert((
-								c.args.len(),
-								Location {
-									start: expr.span.start.0,
-									end: expr.span.end.0,
-									..at
-								},
-							));
-							p.escapes |= first.0 != c.args.len();
-							pending.try_extend_from_slice(c.args)?;
-							continue;
-						}
-					}
-				}
-			}
-			let mut forbid = |v| {
-				if let Some(p) = parameters.iter_mut().find(|p| p.variable == Some(v)) {
+		visit_uses(exprs, &item.body, |variable, awaited| {
+			if let Some(p) = parameters.iter_mut().find(|p| p.variable == Some(variable)) {
+				if let Some((arity, span)) = awaited {
+					let first = p.awaited.get_or_insert((
+						arity,
+						Location {
+							start: span.start.0,
+							end: span.end.0,
+							..at
+						},
+					));
+					p.escapes |= first.0 != arity;
+				} else {
 					p.escapes = true;
 				}
-			};
-			match expr.kind {
-				E::Variable(v) => forbid(v),
-				E::Call(c) => {
-					if let hir::Call::Var { name } = c.call {
-						forbid(name);
-					}
-				}
-				E::CallClosure(c) => c.captures.iter().copied().for_each(&mut forbid),
-				E::AsyncBlock(b) => b.captures.iter().copied().for_each(&mut forbid),
-				_ => {}
 			}
-			hir_walk::children(expr.kind, &mut pending)?;
-		}
-		Ok(())
+		})
 	}
 
 	pub(crate) fn callback_parameter(&self, owner: Hash, v: hir::Variable) -> bool {

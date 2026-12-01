@@ -168,7 +168,7 @@ mod tests {
 				"async {7}",
 			),
 			(
-				"pub async fn main(){let h=async || 7; h().await}",
+				"pub async fn main(){let h=async || 7; let alias=h; alias().await}",
 				Refusal::CallClosure,
 				"async || 7",
 			),
@@ -398,6 +398,95 @@ mod tests {
 			);
 			assert_async_cleanup(&context, &source, fuel, frames, outcome);
 		}
+	}
+
+	#[test]
+	fn stream_local_async_closure_releases_captures_across_yields_and_exits() {
+		let context = Context::with_default_modules().unwrap();
+		for (result, drain, fuel, frames, error) in [
+			(
+				"[value,x]",
+				"s.next().await; s.next().await; s.next().await",
+				1024,
+				8,
+				None,
+			),
+			("[value,x]", "s.next().await; 7", 1024, 8, None),
+			(
+				"1/0",
+				"s.next().await; s.next().await",
+				1024,
+				8,
+				Some(ErrorKind::DivisionByZero),
+			),
+			(
+				"loop {}",
+				"s.next().await; s.next().await",
+				128,
+				8,
+				Some(ErrorKind::FuelExhausted),
+			),
+			(
+				"[value,x]",
+				"s.next().await; s.next().await",
+				1024,
+				2,
+				Some(ErrorKind::FrameCapacity),
+			),
+		] {
+			let source = format!(
+				"async fn seq(){{let value=[7];let cb=async |x|{{let held=[x,value];{result}}};yield 1;yield cb([9]).await;}} pub async fn main(){{let s=seq();{drain}}}"
+			);
+			assert_async_cleanup(&context, &source, fuel, frames, error);
+		}
+	}
+
+	#[test]
+	fn escaping_async_closure_is_refused_at_the_literal() {
+		let context = Context::with_default_modules().unwrap();
+		for use_site in [
+			"cb=async || 8;yield cb().await",
+			"let alias=cb;yield alias().await",
+			"yield cb",
+			"yield 1;return cb",
+			"let nested=||cb;yield 1",
+			"consume(cb);yield 1",
+			"let values=[cb];yield 1",
+			"let future=cb();yield future.await",
+		] {
+			let source = format!(
+				"fn consume(_){{}} async fn seq(){{let cb=async || 7;{use_site};}} pub async fn main(){{let s=seq();s.next().await}}"
+			);
+			let error =
+				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
+					.err()
+					.unwrap();
+			assert_eq!(
+				error.refusal,
+				Some(Refusal::CallClosure),
+				"{source}: {error:?}"
+			);
+			let at = error.location.unwrap();
+			assert_eq!(
+				&source[at.start as usize..at.end as usize],
+				"async || 7",
+				"{source}"
+			);
+		}
+	}
+
+	#[test]
+	fn stream_await_rejects_transitive_host_waits_at_the_host_site() {
+		let mut context = Context::with_default_modules().unwrap();
+		crate::time::install(&mut context).unwrap();
+		let source = "async fn leaf(){time::sleep(1).await?;7} async fn next(){leaf().await} async fn seq(){yield next().await;} pub async fn main(){let s=seq();s.next().await}";
+		let error =
+			frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
+				.err()
+				.unwrap();
+		assert_eq!(error.refusal, Some(Refusal::Await));
+		let at = error.location.unwrap();
+		assert!(source[at.start as usize..at.end as usize].contains("time::sleep(1)"));
 	}
 
 	#[test]

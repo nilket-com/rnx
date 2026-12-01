@@ -2475,17 +2475,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		snapshot: bool,
 	) -> Result<u32> {
 		let expr = super::code::async_callbacks::ungroup(self.exprs, arg);
-		let hash = match expr.kind {
-			hir::ExprKind::Fn(hash) => Some(hash),
-			hir::ExprKind::CallClosure(c) => Some(c.hash),
-			_ => None,
-		};
-		let literal = self.secondary.iter().find_map(|(h, p)| match p {
-			super::frontend::SecondaryPolicy::HeldAsyncClosure { arity } if Some(*h) == hash => {
-				Some((*h, *arity))
-			}
-			_ => None,
-		});
+		let literal = self.async_literal(expr.kind);
 		let at = self.location(expr.span);
 		self.transaction
 			.record_callback_argument(owner, index, literal.map(|(_, n)| n), at)?;
@@ -2496,6 +2486,25 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.operand(arg)
 			};
 		};
+		self.async_literal_slot(hash, expr)
+	}
+
+	fn async_literal(&self, kind: hir::ExprKind<'hir>) -> Option<(Hash, usize)> {
+		let hash = match kind {
+			hir::ExprKind::Fn(hash) => hash,
+			hir::ExprKind::CallClosure(c) => c.hash,
+			_ => return None,
+		};
+		self.secondary.iter().find_map(|(h, p)| match p {
+			super::frontend::SecondaryPolicy::HeldAsyncClosure { arity } if *h == hash => {
+				Some((*h, *arity))
+			}
+			_ => None,
+		})
+	}
+
+	fn async_literal_slot(&mut self, hash: Hash, expr: hir::Expr<'hir>) -> Result<u32> {
+		let at = self.location(expr.span);
 		let id = (self.resolve)(Resolve::HeldClosure(hash), at)?;
 		let out = self.slot()?;
 		if let hir::ExprKind::CallClosure(c) = expr.kind {
@@ -2524,7 +2533,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		let at = self.location(span);
 		let function = (self.resolve)(Resolve::Script(hash), at)?;
-		let args = if matches!(self.await_policy, AwaitPolicy::File) {
+		let args = if matches!(self.await_policy, AwaitPolicy::File) || self.is_file_stream_step() {
 			let mut slots = Vec::try_with_capacity(call.args.len())?;
 			for (index, &arg) in call.args.iter().enumerate() {
 				let snapshot = call.args[index + 1..]
@@ -2544,6 +2553,20 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 	#[inline(never)]
 	fn await_host(&mut self, value: hir::ExprId, out: u32, span: Span) -> Result<()> {
+		if self.is_file_stream_step() {
+			let expr = super::code::async_callbacks::ungroup(self.exprs, value);
+			if let hir::ExprKind::Call(call) = expr.kind {
+				if self.await_local_closure(call, out, span)? {
+					return Ok(());
+				}
+				if let hir::Call::Meta { hash } = call.call {
+					if self.constants.async_functions.contains(&hash) {
+						return self.await_script(call, hash, out, span);
+					}
+				}
+			}
+			return Err(self.refused(span, Refusal::Await));
+		}
 		if matches!(
 			self.await_policy,
 			AwaitPolicy::Refuse | AwaitPolicy::FileSync
@@ -2570,6 +2593,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let hir::ExprKind::Call(call) = expr.kind else {
 			return Err(self.refused(span, Refusal::Await));
 		};
+		if matches!(self.await_policy, AwaitPolicy::File)
+			&& self.await_local_closure(call, out, span)?
+		{
+			return Ok(());
+		}
 		if let Some((_, cursor)) = self.stream_next(call) {
 			return self.advance_next(cursor, out, span);
 		}

@@ -73,6 +73,7 @@ impl CompileTransaction {
 		&self,
 		entries: &[Entry],
 		uses: &[Hash],
+		context: &crate::Context,
 		internal: &mut Vec<u32>,
 	) -> Result<()> {
 		if self.generators.is_empty() && self.generator_drives.is_empty() {
@@ -107,9 +108,19 @@ impl CompileTransaction {
 			}
 			internal.try_push(id)?;
 			steps.try_insert(id)?;
-			jobs.try_push((id, None))?;
+			jobs.try_push((id, None, true))?;
 		}
 		let mut seen = crate::alloc::HashSet::new();
+		// Consumer code can wait between yields. Only the transitive calls of
+		// a producer must finish within its current step.
+		let calls = GeneratorCalls {
+			count: entries.len(),
+			steps: &steps,
+			wait_adapter: |id| {
+				super::host_binding(&self.builder.hosts, id)
+					.is_some_and(|binding| context.host_is_wait_adapter(binding.hash))
+			},
+		};
 		let mut closures = crate::alloc::HashMap::new();
 		for drive in &self.generator_drives {
 			let (owner, range, at) = match drive {
@@ -138,58 +149,62 @@ impl CompileTransaction {
 			// From the first yield until the body ends, another generator
 			// cannot be driven, even through an indirect helper or recursion.
 			for pc in range.clone() {
-				inspect(
-					body,
-					pc as usize,
-					entries.len(),
-					&steps,
-					&mut jobs,
-					None,
-					None,
-				)?;
+				calls.inspect(body, pc as usize, &mut jobs, false, None, None)?;
 			}
 		}
-		while let Some((id, at)) = jobs.pop() {
-			if !seen.try_insert(id)? {
+		while let Some((id, at, in_step)) = jobs.pop() {
+			if !seen.try_insert((id, in_step))? {
 				continue;
 			}
 			let entry = entries.get(id as usize).ok_or_else(super::invalid)?;
 			let body = entry.1.as_ref().ok_or_else(super::invalid)?;
 			for pc in 0..body.len() {
 				let closure = closures.get(&(entry.0, pc as u32)).copied();
-				inspect(body, pc, entries.len(), &steps, &mut jobs, closure, at)?;
+				calls.inspect(body, pc, &mut jobs, in_step, closure, at)?;
 			}
 		}
 		Ok(())
 	}
 }
 
-fn inspect(
-	body: &Function,
-	pc: usize,
+struct GeneratorCalls<'a, F> {
 	count: usize,
-	steps: &crate::alloc::HashSet<u32>,
-	jobs: &mut Vec<(u32, Option<Location>)>,
-	closure: Option<u32>,
-	at: Option<Location>,
-) -> Result<()> {
-	let (function, at) = match body.operation(pc)? {
-		Op::CallValue { .. } => {
+	steps: &'a crate::alloc::HashSet<u32>,
+	wait_adapter: F,
+}
+
+impl<F: Fn(u32) -> bool> GeneratorCalls<'_, F> {
+	fn inspect(
+		&self,
+		body: &Function,
+		pc: usize,
+		jobs: &mut Vec<(u32, Option<Location>, bool)>,
+		in_step: bool,
+		closure: Option<u32>,
+		at: Option<Location>,
+	) -> Result<()> {
+		let (function, at) = match body.operation(pc)? {
+			Op::CallValue { .. } => {
+				let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
+				let target = closure
+					.ok_or_else(|| super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)))?;
+				(target, Some(site))
+			}
+			Op::Call { function, .. } => (function, at),
+			_ => return Ok(()),
+		};
+		if in_step && (self.wait_adapter)(function) {
 			let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
-			let target = closure
-				.ok_or_else(|| super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)))?;
-			(target, Some(site))
+			return Err(super::Error::refused(Refusal::Await).at(site));
 		}
-		Op::Call { function, .. } => (function, at),
-		_ => return Ok(()),
-	};
-	if steps.contains(&function) || function == super::INSTANCE_METHOD {
-		let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
-		return Err(super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)));
+		if self.steps.contains(&function) || function == super::INSTANCE_METHOD {
+			let site = *body.locations.get(pc).ok_or_else(super::invalid)?;
+			return Err(super::Error::refused(Refusal::Yield).at(at.unwrap_or(site)));
+		}
+		if (function as usize) < self.count {
+			// Attribute a transitive refusal to the local call that needed the proof.
+			jobs.try_push((function, at, in_step))?;
+		}
+		Ok(())
 	}
-	if (function as usize) < count {
-		// Attribute a transitive refusal to the local call that needed the proof.
-		jobs.try_push((function, at))?;
-	}
-	Ok(())
 }

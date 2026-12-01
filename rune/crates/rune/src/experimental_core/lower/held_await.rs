@@ -14,6 +14,7 @@ struct HeldCall {
 
 #[derive(Default)]
 pub(super) struct Sites {
+	local_closures: HashMap<hir::Variable, (u32, Hash)>,
 	awaits: HashMap<hir::ExprId, HeldCall>,
 	selected: HashMap<hir::Variable, (HeldCall, u32)>,
 }
@@ -110,6 +111,75 @@ fn uses(exprs: &hir::Exprs<'_>, block: &hir::Block<'_>) -> Result<Uses> {
 }
 
 impl<'hir> Lower<'_, 'hir> {
+	fn bind_async_literal(
+		&mut self,
+		block: &hir::Block<'_>,
+		variable: hir::Variable,
+		expr: hir::Expr<'hir>,
+		hash: Hash,
+		arity: usize,
+	) -> Result<bool> {
+		if !matches!(self.await_policy, AwaitPolicy::File) && !self.is_file_stream_step() {
+			return Ok(false);
+		}
+		let mut confined = true;
+		super::super::code::async_callbacks::visit_uses(self.exprs, block, |v, usage| {
+			if v == variable {
+				confined &= usage.is_some_and(|(n, _)| n == arity);
+			}
+		})?;
+		if !confined {
+			return Err(self.refused(expr.span, Refusal::CallClosure));
+		}
+		let slot = self.async_literal_slot(hash, expr)?;
+		// Keep the slot out of ordinary variable lookup. Only the proven await
+		// can read it. A yield saves and releases it with the other frame slots.
+		self.sites()?
+			.local_closures
+			.try_insert(variable, (slot, hash))?;
+		Ok(true)
+	}
+
+	pub(super) fn is_file_stream_step(&self) -> bool {
+		matches!(self.await_policy, AwaitPolicy::FileSync)
+			&& matches!(
+				self.constants.generators.get(&self.body_hash),
+				Some((_, crate::runtime::Call::Stream))
+			)
+	}
+
+	pub(super) fn await_local_closure(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let Some(sites) = &self.held_calls else {
+			return Ok(false);
+		};
+		let Some(v) = super::super::code::async_callbacks::variable_callee(self.exprs, call.call)
+		else {
+			return Ok(false);
+		};
+		let Some(&(value, target)) = sites.local_closures.get(&v) else {
+			return Ok(false);
+		};
+		let args = self.operands(call.args)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		let pc = self.emit(
+			Op::CallValue {
+				out,
+				value,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		self.transaction
+			.generator_closure_call(self.body_hash, pc, target)?;
+		Ok(true)
+	}
+
 	pub(super) fn bind_held_call(
 		&mut self,
 		local: &hir::Local<'_>,
@@ -121,6 +191,9 @@ impl<'hir> Lower<'_, 'hir> {
 			return Ok(false);
 		};
 		let expr = self.exprs.get(ungroup(self.exprs, local.expr));
+		if let Some((hash, arity)) = self.async_literal(expr.kind) {
+			return self.bind_async_literal(block, *variable, *expr, hash, arity);
+		}
 		let hir::ExprKind::Call(call) = expr.kind else {
 			return Ok(false);
 		};
