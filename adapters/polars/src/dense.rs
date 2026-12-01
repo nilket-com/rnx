@@ -208,6 +208,17 @@ pub(crate) fn from_dense(block: &Dense) -> Result<DataFrame, String> {
 		.map_err(|e| format!("from_dense: {e}"))
 }
 
+/// File producers adopt and charge the returned frame with the registered
+/// frame descriptor, including its shared columns. Session producers are bounded separately.
+#[cfg(feature = "generated")]
+pub(crate) fn checked_with_dense(
+	frame: &DataFrame,
+	block: &Dense,
+	_: usize,
+) -> Result<Result<DataFrame, String>, crate::rune::host::OpaqueProducerLimit> {
+	Ok(with_dense(frame, block))
+}
+
 /// `df.with_dense(block)`: the frame with the block's columns appended; the
 /// heights must match, and a name already in the frame is Polars' error.
 pub(crate) fn with_dense(this: &DataFrame, block: &Dense) -> Result<DataFrame, String> {

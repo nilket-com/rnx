@@ -30,7 +30,7 @@ pub(super) fn write(rows: Vec<String>, header: bool) -> Result<(), Box<dyn std::
 			"columns" => 2,
 			"convert" => 3,
 			"load" => 4,
-			"forward" => 5,
+			"forward" | "native-pair" => 5,
 			"unary" => 6,
 			"integer" => 7,
 			"pair" => 8,

@@ -108,8 +108,8 @@ static void exercise(const char *path, int mode) {
 /* Use distinct tokens even for the two Dense values. Each allocation must
  * transfer exactly one release obligation, including a result over credit. */
 struct export_counts {
-	unsigned live, made, dropped, seen_rank;
-	int oversized;
+	unsigned live, made, dropped, seen_result;
+	int oversized, append;
 };
 static void export_release(void *cookie, uint64_t token) {
 	struct export_counts *c=cookie;
@@ -125,6 +125,15 @@ static void export_call(void *cookie,uint32_t id,const struct rnx_adapter_input 
 	case 1: kind=RNX_FRAME; break;
 	case 3: assert(i->receiver==1 && i->dtype==32); kind=RNX_DENSE; break;
 	case 4: assert(i->argument==2); kind=RNX_TENSOR; break;
+	case 17:
+		assert(c->append && i->receiver==1 && i->argument==2 && c->live==6);
+		kind=RNX_FRAME;
+		break;
+	case 2:
+		assert(c->append && i->receiver==3 && (c->live & (1u<<3)));
+		++c->seen_result;
+		out.integers[0]=2;
+		break;
 	case 16:
 		assert(i->receiver==3 && (c->live & (1u<<3)) && !i->argument &&
 			!i->selection && !i->dtype && i->count==1 && i->names[0].len==5 &&
@@ -133,7 +142,7 @@ static void export_call(void *cookie,uint32_t id,const struct rnx_adapter_input 
 		break;
 	case 7:
 		assert(i->receiver==3 && (c->live & (1u<<3)));
-		++c->seen_rank;
+		++c->seen_result;
 		out.integers[0]=2;
 		break;
 	case 9:
@@ -146,16 +155,18 @@ static void export_call(void *cookie,uint32_t id,const struct rnx_adapter_input 
 		unsigned token=++c->made;
 		assert(token<=4);
 		c->live |= 1u<<token;
-		out.payload=(struct rnx_created){token,kind,token==4 && c->oversized ? SIZE_MAX : 32,0};
+		out.payload=(struct rnx_created){token,kind,token==(c->append ? 3u : 4u) && c->oversized ? 2097152u : 32u,0};
 	}
 	emit(sink,&out);
 }
-static void exercise_export(const char *path, int oversized) {
+static void exercise_producer(const char *path, int oversized, int append) {
 	struct rnx_declaration rows[sizeof(declarations)/sizeof(*declarations)+1];
 	memcpy(rows,declarations,sizeof(declarations));
 	size_t last=sizeof(rows)/sizeof(*rows)-1;
-	rows[last]=(struct rnx_declaration)ENTRY("to_dense",16,RNX_NAMED_PRODUCER,RNX_TENSOR,0,RNX_DENSE);
-	struct export_counts counts={.oversized=oversized};
+	rows[last]=append
+		? (struct rnx_declaration)ENTRY("with_dense",17,RNX_NATIVE_PAIR,RNX_FRAME,RNX_DENSE,RNX_FRAME)
+		: (struct rnx_declaration)ENTRY("to_dense",16,RNX_NAMED_PRODUCER,RNX_TENSOR,0,RNX_DENSE);
+	struct export_counts counts={.oversized=oversized,.append=append};
 	struct rnx_adapter_provider provider={&counts,rows,last,export_call,export_release};
 	struct rnx_response out={0};
 	struct rnx_adapter_request r={.version=3,.size=sizeof(r),.operation=RNX_OPEN,.output=&out,.provider=&provider};
@@ -168,9 +179,9 @@ static void exercise_export(const char *path, int oversized) {
 	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
 	r.context=(struct rnx_handle){0}; r.operation=RNX_OPEN; r.provider=&provider;
 	++provider.count;
-	rows[last].result=RNX_FRAME;
+	rows[last].result=RNX_TENSOR;
 	assert(rnx_engine_adapters_v3(&r)==RNX_REFUSED);
-	rows[last].result=RNX_DENSE;
+	rows[last].result=append ? RNX_FRAME : RNX_DENSE;
 	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
 	r.context=out.handle; r.operation=RNX_COMPILE; r.provider=NULL;
 	r.path=(const uint8_t *)path; r.path_len=strlen(path);
@@ -184,13 +195,15 @@ static void exercise_export(const char *path, int oversized) {
 	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
 	r.operation=RNX_CLOSE; r.child=(struct rnx_handle){0};
 	assert(rnx_engine_adapters_v3(&r)==RNX_OK);
-	assert(counts.made==4 && counts.dropped==4 && !counts.live &&
-		counts.seen_rank==(unsigned)!oversized);
+	assert(counts.made==(append ? 3u : 4u) && counts.dropped==counts.made && !counts.live &&
+		counts.seen_result==(unsigned)!oversized);
 }
 int main(int argc,char **argv) {
-	assert(argc==4);
-	exercise_export(argv[3],0);
-	exercise_export(argv[3],1);
+	assert(argc==5);
+	for (int oversized=0;oversized<=1;++oversized) {
+		exercise_producer(argv[3],oversized,0);
+		exercise_producer(argv[4],oversized,1);
+	}
 	struct counts counts={0};
 	struct rnx_adapter_provider provider={&counts,declarations,sizeof(declarations)/sizeof(*declarations),op,put};
 	int32_t exit_code=-1;

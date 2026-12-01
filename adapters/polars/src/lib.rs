@@ -424,6 +424,10 @@ pub fn build(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String
 	m.function("strings", dense::strings)
 		.build_associated::<DataFrame>()
 		.map_err(err)?;
+	#[cfg(feature = "generated")]
+	m.file_pair_producer_to("with_dense", dense::with_dense, dense::checked_with_dense)
+		.map_err(err)?;
+	#[cfg(not(feature = "generated"))]
 	m.function("with_dense", dense::with_dense)
 		.build_associated::<DataFrame>()
 		.map_err(err)?;

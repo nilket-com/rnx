@@ -68,6 +68,7 @@ enum Operation {
 	Load,
 	Dims,
 	Forward,
+	AppendColumns,
 	Unary(candle::Unary),
 	Display(u32),
 }
@@ -130,7 +131,7 @@ impl Owner {
 		add("dims", abi::TRIPLE, MLP, 0, 0, Operation::Dims);
 		add(
 			"forward",
-			abi::FORWARD,
+			abi::NATIVE_PAIR,
 			MLP,
 			TENSOR,
 			TENSOR,
@@ -163,6 +164,14 @@ impl Owner {
 			0,
 			DENSE,
 			Operation::Export,
+		);
+		add(
+			"with_dense",
+			abi::NATIVE_PAIR,
+			FRAME,
+			DENSE,
+			FRAME,
+			Operation::AppendColumns,
 		);
 		if panic {
 			for d in &mut owner.declarations {
@@ -286,6 +295,10 @@ impl Owner {
 				inputs::text(&i.path)?,
 				&inputs::Tree(i),
 			)??)),
+			AppendColumns => Answer::Owned(Value::Frame(polars::with_dense(
+				frame()?,
+				dense(i.argument)?,
+			)?)),
 			Width => n(polars::width(frame()?)),
 			Columns => Answer::Owned(Value::Dense(polars::to_dense(
 				frame()?,

@@ -131,7 +131,11 @@ impl FileModules {
 							"named-producer"
 						}
 						([OpaqueShared, OpaqueShared], Out::OpaqueResultString, None) if reader => {
-							"forward"
+							if input == output {
+								"forward"
+							} else {
+								"native-pair"
+							}
 						}
 						([OpaqueShared], Out::OpaqueResultString, None) if reader => "unary",
 						([OpaqueShared], Out::OpaqueResultString, None) if !input.is_empty() => {
@@ -160,9 +164,8 @@ impl FileModules {
 					}
 				}
 			};
-			let argument = if shape == "forward" { &output } else { &input };
 			rows.push(std::format!(
-				"{path}\t{shape}\t{owner}\t{argument}\t{output}\t{error}"
+				"{path}\t{shape}\t{owner}\t{input}\t{output}\t{error}"
 			));
 		}
 		rows.sort();
@@ -204,7 +207,8 @@ impl FileModules {
 		let mut selected = false;
 		for binding in program.code.file_host_bindings_mut() {
 			let unary = context.opaque.file_unary.get(&binding.hash);
-			if context.opaque.producer_inputs.contains_key(&binding.hash)
+			if (context.opaque.producer_inputs.contains_key(&binding.hash)
+				&& binding.signature.arity == 1)
 				|| (context.opaque.producer_outputs.contains_key(&binding.hash)
 					&& unary.is_none()
 					&& binding.signature.file_method_argument().is_none())

@@ -103,7 +103,8 @@ pub const CSV: u32 = 1;
 pub const COLUMNS: u32 = 2;
 pub const CONVERT: u32 = 3;
 pub const LOAD: u32 = 4;
-pub const FORWARD: u32 = 5;
+/// Two borrowed native operands and one owned native result (originally Mlp.forward).
+pub const NATIVE_PAIR: u32 = 5;
 pub const UNARY: u32 = 6;
 pub const INTEGER: u32 = 7;
 pub const PAIR: u32 = 8;

@@ -582,3 +582,175 @@ fn named_file_method_borrows_its_receiver_and_releases_each_owned_result() {
 		FileOutcome::Failed { error, .. } if error.kind == ErrorKind::StoreCapacity)
 	);
 }
+
+#[test]
+fn independent_pair_result_has_one_owner_on_every_exit() {
+	use crate::experimental_core::error::ErrorKind;
+	use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+	// Two Frame instances are live across the call. Count each role separately.
+	static MADE: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+	static DROPPED: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+	static LARGE: AtomicBool = AtomicBool::new(false);
+	#[derive(crate::Any)]
+	#[rune(item = ::fixture)]
+	struct Frame(usize);
+	#[derive(crate::Any)]
+	#[rune(item = ::fixture)]
+	struct Block;
+	impl Drop for Frame {
+		fn drop(&mut self) {
+			DROPPED[self.0].fetch_add(1, SeqCst);
+		}
+	}
+	impl Drop for Block {
+		fn drop(&mut self) {
+			DROPPED[1].fetch_add(1, SeqCst);
+		}
+	}
+
+	let mut context = Context::with_default_modules().unwrap();
+	let mut m = Module::with_crate("fixture").unwrap();
+	m.file_path_constructor(
+		"load",
+		|_: &str| {
+			MADE[0].fetch_add(1, SeqCst);
+			Ok(Frame(0))
+		},
+		|f: &Frame| {
+			if f.0 == 2 && LARGE.load(SeqCst) {
+				2 << 20
+			} else {
+				32
+			}
+		},
+	)
+	.unwrap();
+	m.file_path_constructor(
+		"load",
+		|_: &str| {
+			MADE[1].fetch_add(1, SeqCst);
+			Ok(Block)
+		},
+		|_: &Block| 32,
+	)
+	.unwrap();
+	m.opaque_method::<Frame, _, _>("id", |f: &Frame| f.0 as i64, None)
+		.unwrap();
+	m.opaque_method::<Block, _, _>("id", |_: &Block| 1i64, None)
+		.unwrap();
+	m.file_pair_producer_to(
+		"append",
+		|_: &Frame, _: &Block| -> core::result::Result<Frame, std::string::String> {
+			panic!("legacy handler")
+		},
+		|frame: &Frame, _: &Block, _| {
+			if frame.0 != 0 {
+				return Ok(Err("already appended".into()));
+			}
+			MADE[2].fetch_add(1, SeqCst);
+			Ok(Ok(Frame(2)))
+		},
+	)
+	.unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+	let compile = |body: &str| {
+		let source=std::format!("pub fn main(args){{ let f=fixture::Frame::load(args[0])?;let b=fixture::Block::load(args[0])?;{body} }}");
+		let mut sources = Sources::new();
+		sources
+			.insert(crate::Source::memory(source.as_str()).unwrap())
+			.unwrap();
+		files.compile(
+			&mut sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+	};
+	for body in [
+		"f.append(f)?.id()",
+		"b.append(f)?.id()",
+		"f.append()?.id()",
+		"f.append(b,b)?.id()",
+		"f.append(args[0])?.id()",
+	] {
+		assert!(compile(body).is_err(), "{body}");
+	}
+	let run = |tail: &str, fuel, cancel| {
+		let before = MADE.each_ref().map(|x| x.load(SeqCst));
+		let body = std::format!("let r=f.append(b)?;{tail}");
+		let FileProgram::Checked(prog) = compile(&body).unwrap() else {
+			panic!("ordinary file")
+		};
+		let mut vm = prog
+			.prepare(
+				&["file".into()],
+				Limits {
+					bytes: 1 << 20,
+					..Limits::default()
+				},
+				false,
+			)
+			.unwrap();
+		let outcome = vm
+			.drive(
+				fuel,
+				|_| true,
+				|| cancel && MADE[2].load(SeqCst) > before[2],
+			)
+			.unwrap();
+		vm.domain.close().unwrap();
+		assert_eq!(
+			(
+				vm.domain.store.live_entries(),
+				vm.domain.store.payload_bytes()
+			),
+			(0, 0),
+			"{body}"
+		);
+		for (i, count) in before.into_iter().enumerate() {
+			assert_eq!(MADE[i].load(SeqCst), count + 1, "{body}");
+			assert_eq!(DROPPED[i].load(SeqCst), count + 1, "{body}");
+		}
+		outcome
+	};
+	for order in ["fbr", "frb", "bfr", "brf", "rfb", "rbf"] {
+		let mut tail = std::string::String::new();
+		for name in order.chars() {
+			let want = match name {
+				'f' => 0,
+				'b' => 1,
+				_ => 2,
+			};
+			tail.push_str(&std::format!(
+				"if {name}.id()!={want}{{panic!(\"bad handle\");}} drop({name});"
+			));
+		}
+		tail.push_str("Ok(())");
+		assert!(
+			matches!(run(&tail, 10000, false), FileOutcome::Complete),
+			"{order}"
+		);
+	}
+	for body in ["return Ok(());", "let z=r.append(b)?;z.id()"] {
+		assert!(matches!(run(body, 10000, false), FileOutcome::Complete));
+	}
+	assert!(matches!(
+		run("panic!(\"later\")", 10000, false),
+		FileOutcome::Failed { .. }
+	));
+	assert!(matches!(
+		run("loop { r.id(); }", 2000, true),
+		FileOutcome::Interrupted
+	));
+	assert!(matches!(
+		run("loop { r.id(); }", 2000, false),
+		FileOutcome::Failed { error, .. } if error.kind == ErrorKind::FuelExhausted
+	));
+	LARGE.store(true, SeqCst);
+	assert!(
+		matches!(run("r.id()",10000,false),FileOutcome::Failed {error,..} if error.kind==ErrorKind::StoreCapacity)
+	);
+}

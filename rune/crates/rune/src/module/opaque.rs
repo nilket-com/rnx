@@ -668,10 +668,36 @@ impl Module {
 			+ Sync
 			+ 'static,
 	{
+		self.file_pair_producer_to(name, legacy, produce)
+	}
+
+	/// File-only method borrowing two distinct native types and producing an owned native.
+	#[doc(hidden)]
+	pub fn file_pair_producer_to<R, A, U, F, G>(
+		&mut self,
+		name: impl AsRef<str> + ToInstance,
+		legacy: F,
+		produce: G,
+	) -> Result<(), ContextError>
+	where
+		R: crate::Any + TypeOf + MaybeTypeOf,
+		A: crate::Any + MaybeTypeOf,
+		U: crate::Any + MaybeTypeOf,
+		F: Function<(Ref<R>, Ref<A>), Plain, Return = Result<U, std::string::String>>,
+		G: Fn(
+				&R,
+				&A,
+				usize,
+			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			+ Send
+			+ Sync
+			+ 'static,
+	{
 		use crate::host::shared_producer::ProducerReceiver;
 		use crate::runtime::FunctionHandler;
 		let receiver = NativeType::of::<R>();
 		let argument = NativeType::of::<A>();
+		let key = Hash::associated_function(receiver.hash, Hash::ident(name.as_ref()));
 		let registration = self.opaque.types.get(&receiver.hash);
 		if receiver.hash == argument.hash
 			|| !registration.is_some_and(|r| r.descriptor.type_id == receiver.id)
@@ -681,18 +707,22 @@ impl Module {
 				registered: registration.map(|r| r.descriptor.info.into()),
 			});
 		}
-		let checked =
-			move |packet: ProducerReceiver, arg: Value| packet.produce_pair::<R, A>(&arg, &produce);
+		let checked = move |packet: ProducerReceiver, arg: Value| {
+			packet.produce_pair::<R, A, U>(&arg, &produce)
+		};
 		let file = FunctionHandler::new(move |stack, addr, args, out| {
 			Function::<(ProducerReceiver, Value), Plain>::call(&checked, stack, addr, args, out)
 		})?;
+		self.opaque.producer_inputs.try_reserve(1)?;
 		self.install_file_method::<R, _, (Ref<R>, Ref<A>)>(
 			name,
 			legacy,
-			argument,
+			NativeType::of::<U>(),
 			HostType::OpaqueShared,
 			file,
-		)
+		)?;
+		self.opaque.producer_inputs.try_insert(key, argument)?;
+		Ok(())
 	}
 
 	/// File-only fallible producer borrowing a native and a bounded names argument.

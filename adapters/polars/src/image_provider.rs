@@ -17,6 +17,9 @@ pub fn read_csv(path: &str, schema: &impl SchemaTree) -> Result<Result<DataFrame
 pub fn retained(frame: &DataFrame) -> usize {
 	dataframe_bytes(frame)
 }
+pub fn with_dense(frame: &DataFrame, block: &Dense) -> Result<DataFrame, String> {
+	dense::with_dense(frame, block)
+}
 pub fn width(frame: &DataFrame) -> i64 {
 	frame.0.width() as i64
 }

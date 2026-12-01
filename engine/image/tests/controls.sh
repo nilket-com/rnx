@@ -92,4 +92,14 @@ pub fn main(args) {
 	Ok(())
 }
 RUNE
-"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn" "$out/export.rn"
+cat >"$out/append.rn" <<'RUNE'
+pub fn main(args) {
+	let f=polars::read_csv("csv",[])?;
+	let block=f.to_dense(["a"],"f32")?;
+	let result=f.with_dense(block)?;
+	drop(f); drop(block);
+	if result.width()!=2 { panic!("wrong frame"); }
+	Ok(())
+}
+RUNE
+"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn" "$out/export.rn" "$out/append.rn"

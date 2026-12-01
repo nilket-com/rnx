@@ -186,7 +186,9 @@ impl Executor {
 		let output = outputs.get(&binding.hash).ok_or_else(invalid)?;
 		let names_argument =
 			binding.signature.file_method_argument() == Some(crate::host::HostType::OwnedTreeInput);
-		if (!names_argument && (native.hash == output.hash) != unary.is_some())
+		let pair =
+			binding.signature.file_method_argument() == Some(crate::host::HostType::OpaqueShared);
+		if (!names_argument && !pair && (native.hash == output.hash) != unary.is_some())
 			|| [native, output].iter().any(|ty| {
 				!runtime
 					.opaque
@@ -254,11 +256,23 @@ impl Executor {
 				if !store.host_tag(value)?.1 {
 					return Err(moved(1));
 				}
+				let expected = opaque
+					.producer_inputs
+					.get(&binding.hash)
+					.ok_or_else(invalid)?;
+				if expected.hash == native.hash
+					|| !opaque
+						.types
+						.get(&expected.hash)
+						.is_some_and(|r| r.descriptor.type_id == expected.id)
+				{
+					return Err(invalid());
+				}
 				let argument = store.host_snapshot(value)?;
-				if argument.type_hash() != output.hash {
+				if argument.type_hash() != expected.hash {
 					return Err(
 						error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
-							expected: output.hash,
+							expected: expected.hash,
 							actual: argument.type_hash(),
 							arg: Some(1),
 						}),

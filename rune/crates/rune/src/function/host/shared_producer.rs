@@ -20,14 +20,14 @@ impl ProducerReceiver {
 		Self::wrap(self.remaining, |credit| producer(&borrowed, credit))
 	}
 
-	pub(crate) fn produce_pair<R: crate::Any, A: crate::Any>(
+	pub(crate) fn produce_pair<R: crate::Any, A: crate::Any, U: crate::Any>(
 		self,
 		argument: &crate::runtime::Value,
 		producer: impl FnOnce(
 			&R,
 			&A,
 			usize,
-		) -> Result<Result<A, std::string::String>, super::OpaqueProducerLimit>,
+		) -> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
 	) -> Result<crate::runtime::Value, crate::runtime::VmError> {
 		let receiver = self.receiver.borrow_ref::<R>()?;
 		let argument = argument.borrow_ref::<A>()?;

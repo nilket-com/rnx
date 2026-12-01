@@ -299,6 +299,7 @@ struct Error;
 struct Declarations {
 	ops: HashMap<(u32, u32), u32>,
 	unary: Vec<(rune::alloc::String, u32)>,
+	frame_pairs: Vec<(rune::alloc::String, u32)>,
 	named: Vec<(rune::alloc::String, u32)>,
 	inactive: Vec<(u32, String)>,
 	panic_csv: bool,
@@ -315,6 +316,7 @@ impl Declarations {
 		let mut table = Self {
 			ops: HashMap::new(),
 			unary: vec![],
+			frame_pairs: vec![],
 			named: vec![],
 			inactive: vec![],
 			panic_csv: false,
@@ -361,7 +363,7 @@ impl Declarations {
 				("to_dense", COLUMNS, FRAME, 0, DENSE) => (FRAME, COLUMNS),
 				("from_dense", CONVERT, 0, DENSE, TENSOR) => (TENSOR, CONVERT),
 				("load", LOAD, 0, 0, MLP) => (MLP, LOAD),
-				("forward", FORWARD, MLP, TENSOR, TENSOR) => (MLP, FORWARD),
+				("forward", NATIVE_PAIR, MLP, TENSOR, TENSOR) => (MLP, NATIVE_PAIR),
 				("rank", INTEGER, TENSOR, 0, 0) => (TENSOR, INTEGER),
 				("elem_count", INTEGER, TENSOR, 0, 0) => (TENSOR, COUNT_KEY),
 				("shape", PAIR, DENSE, 0, 0)
@@ -376,8 +378,12 @@ impl Declarations {
 					table.inactive.push((d.shape, name.into()));
 					continue;
 				}
-				(_, UNARY, TENSOR, 0, TENSOR) | (_, NAMED_PRODUCER, TENSOR, 0, DENSE) => {
-					let family = if d.shape == UNARY {
+				(_, NATIVE_PAIR, FRAME, DENSE, FRAME)
+				| (_, UNARY, TENSOR, 0, TENSOR)
+				| (_, NAMED_PRODUCER, TENSOR, 0, DENSE) => {
+					let family = if d.shape == NATIVE_PAIR {
+						&mut table.frame_pairs
+					} else if d.shape == UNARY {
 						&mut table.unary
 					} else {
 						&mut table.named
@@ -546,7 +552,7 @@ pub(crate) unsafe fn install(
 		Some(OutputCertificate::I64_TRIPLE),
 	)
 	.map_err(error)?;
-	let forward = dec.id(MLP, FORWARD)?;
+	let forward = dec.id(MLP, NATIVE_PAIR)?;
 	c.file_pair_producer(
 		"forward",
 		|_: &Mlp, _: &Tensor| inactive::<Tensor>(),
@@ -563,6 +569,24 @@ pub(crate) unsafe fn install(
 		},
 	)
 	.map_err(error)?;
+	for (name, id) in dec.frame_pairs {
+		p.file_pair_producer_to(
+			name,
+			|_: &DataFrame, _: &Dense| inactive::<DataFrame>(),
+			move |frame: &DataFrame, block: &Dense, credit| {
+				produce::<DataFrame>(
+					id,
+					&Input {
+						receiver: frame.0.value.token,
+						argument: block.payload().value.token,
+						credit,
+						..Default::default()
+					},
+				)
+			},
+		)
+		.map_err(error)?;
+	}
 	for (name, id) in dec.named {
 		c.file_names_producer(
 			name,

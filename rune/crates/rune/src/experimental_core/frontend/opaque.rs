@@ -567,10 +567,9 @@ impl Builder<'_, '_> {
 			.is_some_and(|handler| handler.same_allocation(&registered.witness))
 	}
 
-	// The names producer returns Result<native, String>. Only a direct,
-	// exhaustive match projects these two payloads. Other producers keep
-	// their existing consumption rules.
-	fn named_file_result(&self, expr: &hir::Expr<'_>, facts: &[Fact]) -> bool {
+	// Names producers and two-borrow methods with a distinct output support a
+	// direct, exhaustive match on Result<native, String>.
+	fn matchable_file_result(&self, expr: &hir::Expr<'_>, facts: &[Fact]) -> bool {
 		let hir::ExprKind::Call(call) = expr.kind else {
 			return false;
 		};
@@ -580,12 +579,22 @@ impl Builder<'_, '_> {
 		let Some(Fact::Exact(receiver)) = facts.get(target.index()) else {
 			return false;
 		};
-		self.context
-			.host(Hash::associated_function(*receiver, hash))
-			.is_some_and(|binding| {
-				binding.signature.file_method_argument()
-					== Some(crate::host::HostType::OwnedTreeInput)
-			})
+		let key = Hash::associated_function(*receiver, hash);
+		match self
+			.context
+			.host(key)
+			.and_then(|b| b.signature.file_method_argument())
+		{
+			Some(crate::host::HostType::OwnedTreeInput) => true,
+			Some(crate::host::HostType::OpaqueShared) => self
+				.context
+				.opaque
+				.producer_inputs
+				.get(&key)
+				.zip(self.context.opaque.producer_outputs.get(&key))
+				.is_some_and(|(a, u)| a.hash != u.hash),
+			_ => false,
+		}
 	}
 
 	fn validate(
@@ -649,7 +658,7 @@ impl Builder<'_, '_> {
 				&& self.nodes[i].typed_use != Some(TypedUse::Try)
 				&& !(file_main
 					&& self.nodes[i].typed_use == Some(TypedUse::Match)
-					&& self.named_file_result(e, facts))
+					&& self.matchable_file_result(e, facts))
 			{
 				return Err(fail(e.span, Refusal::OpaqueOperation));
 			}
@@ -732,7 +741,15 @@ impl Builder<'_, '_> {
 											return Err(fail(e.span, Refusal::OpaqueEntry));
 										}
 										if argument == crate::host::HostType::OpaqueShared {
-											pair_argument = Some(output);
+											pair_argument = Some(
+												self.context
+													.opaque
+													.producer_inputs
+													.get(&key)
+													.ok_or_else(|| {
+														fail(e.span, Refusal::OpaqueArgument)
+													})?,
+											);
 										}
 										1
 									} else {

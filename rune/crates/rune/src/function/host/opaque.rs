@@ -92,7 +92,7 @@ pub(crate) struct State {
 	pub(crate) types: crate::hash::Map<Registration>,
 	pub(crate) factories: crate::hash::Map<NativeType>,
 	pub(crate) methods: crate::hash::Map<NativeType>,
-	/// Qualified producers keyed by the output type's associated function hash.
+	/// Native argument for a qualified constructor or a file method borrowing a second native.
 	pub(crate) producer_inputs: crate::hash::Map<NativeType>,
 	pub(crate) producer_outputs: crate::hash::Map<NativeType>,
 	pub(crate) file_unary: crate::hash::Map<crate::runtime::FunctionHandler>,
@@ -119,7 +119,8 @@ impl State {
 	pub(crate) fn validate(&self) -> Result<(), crate::ContextError> {
 		for (key, output) in &self.producer_outputs {
 			if self.methods.get(key).is_some_and(|r| r.hash == output.hash)
-				!= self.file_unary.contains_key(key)
+				&& !self.file_unary.contains_key(key)
+				&& !self.producer_inputs.contains_key(key)
 			{
 				return Err(crate::ContextError::InternalAlreadyPresent {
 					name: "missing or inconsistent unary producer descriptor",

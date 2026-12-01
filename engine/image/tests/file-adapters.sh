@@ -145,6 +145,12 @@ script 'polars::not_a_registered_operation_0320()'
 declines unregistered FrontendDiagnostic
 cp "$data/../candle/model.rn" "$tmp/main.rn"
 declines model-refusal OpaqueReceiver
+# Both oracles must now reach the sort on line 11 of the shipped model.
+span=$(sed -n 's/.* bytes=\([0-9]*\)\.\.\([0-9]*\)$/\1 \2/p' "$tmp/want-refusal")
+test -n "$span"
+awk -v span="$span" 'BEGIN { split(span,b," ") }
+	NR==11 { p=index($0,"scored.sort("); if (p && n+p-1==b[1] && substr($0,b[2]-n,2)=="?;") ok=1 }
+	{ n+=length($0)+1 } END { exit !ok }' "$tmp/main.rn"
 for body in 'candle::Mlp::load(args[0])?.dims()' 'polars::read_csv(args[0],[("id","bad")])?.width()'; do
 	script "$body"
 	old=0; new=0
@@ -160,3 +166,4 @@ sh "$here/../../launcher/link.sh" "$tmp/file-product" "$archive" "$tmp/file-prod
 product_hash=$(sha256sum <"$tmp/file-product/rnx")
 printf 'PRODUCT\t%s\n' "${product_hash%% *}"
 sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
+sh "$here/frame-append.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
