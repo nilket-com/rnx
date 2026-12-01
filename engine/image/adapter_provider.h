@@ -7,14 +7,14 @@
  * kind 0 denotes no native operand. Operation IDs are local to one sealed
  * provider. All unused fields are zero. */
 enum rnx_native_kind {
-	RNX_NO_NATIVE, RNX_FRAME, RNX_DENSE, RNX_TENSOR, RNX_MLP, RNX_POLARS_ERROR
+	RNX_NO_NATIVE, RNX_FRAME, RNX_DENSE, RNX_TENSOR, RNX_MLP, RNX_POLARS_ERROR, RNX_SORT_OPTIONS
 };
 enum rnx_adapter_shape {
 	RNX_CSV = 1, RNX_COLUMNS, RNX_CONVERT, RNX_LOAD, RNX_FORWARD,
 	RNX_UNARY, RNX_INTEGER, RNX_PAIR, RNX_TRIPLE, RNX_TEXT,
 	RNX_NAMES, RNX_DISPLAY, RNX_CSV_PRE_EFFECT_REFUSAL,
 	RNX_SESSION_FACTORY, RNX_SESSION_FALLIBLE_READ, RNX_RESOLUTION_ONLY, RNX_SESSION_ERROR_TEXT,
-	RNX_NAMED_PRODUCER,
+	RNX_NAMED_PRODUCER, RNX_FILE_FACTORY, RNX_BOOL_BUILDER,
 	RNX_NATIVE_PAIR = RNX_FORWARD /* two native borrows; result kind is explicit */
 };
 struct rnx_declaration {
@@ -40,6 +40,7 @@ struct rnx_adapter_input {
 	struct rnx_schema schema;
 	const struct rnx_argument *names;
 	size_t count;
+	/* BOOL_BUILDER carries its boolean (0 or 1) in selection. */
 	uint32_t selection, dtype;
 	struct rnx_argument detail;
 };

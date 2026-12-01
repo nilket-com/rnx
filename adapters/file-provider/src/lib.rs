@@ -24,6 +24,7 @@ enum Value {
 	Dense(Dense),
 	Tensor(Tensor),
 	Model(Mlp),
+	Options(polars::SortOptions),
 }
 impl Value {
 	fn kind(&self) -> u32 {
@@ -32,6 +33,7 @@ impl Value {
 			Self::Dense(_) => abi::DENSE,
 			Self::Tensor(_) => abi::TENSOR,
 			Self::Model(_) => abi::MLP,
+			Self::Options(_) => abi::SORT_OPTIONS,
 		}
 	}
 	fn backing_bytes(&self) -> usize {
@@ -43,6 +45,7 @@ impl Value {
 				candle::tensor_bytes(x),
 				AnyObj::owned_allocation_bytes::<Tensor>(),
 			),
+			Self::Options(x) => return polars::options_backing(x),
 			Self::Model(x) => (candle::retained(x), AnyObj::owned_allocation_bytes::<Mlp>()),
 		};
 		// Preserve the stock estimator's overflow sentinel.
@@ -69,6 +72,8 @@ enum Operation {
 	Dims,
 	Forward,
 	AppendColumns,
+	SortOptions,
+	Descending,
 	Unary(candle::Unary),
 	Display(u32),
 }
@@ -172,6 +177,22 @@ impl Owner {
 			DENSE,
 			FRAME,
 			Operation::AppendColumns,
+		);
+		add(
+			"new",
+			abi::FILE_FACTORY,
+			0,
+			0,
+			abi::SORT_OPTIONS,
+			Operation::SortOptions,
+		);
+		add(
+			"with_order_descending",
+			abi::BOOL_BUILDER,
+			abi::SORT_OPTIONS,
+			0,
+			abi::SORT_OPTIONS,
+			Operation::Descending,
 		);
 		if panic {
 			for d in &mut owner.declarations {
@@ -295,6 +316,19 @@ impl Owner {
 				inputs::text(&i.path)?,
 				&inputs::Tree(i),
 			)??)),
+			SortOptions if i.receiver == 0 && i.argument == 0 && i.selection == 0 => {
+				Answer::Owned(Value::Options(polars::sort_options()))
+			}
+			Descending if i.argument == 0 && i.selection <= 1 => {
+				let Value::Options(options) = get(i.receiver)? else {
+					return Err(Failure::Protocol);
+				};
+				Answer::Owned(Value::Options(polars::with_order_descending(
+					options,
+					i.selection == 1,
+				)))
+			}
+			SortOptions | Descending => return Err(Failure::Protocol),
 			AppendColumns => Answer::Owned(Value::Frame(polars::with_dense(
 				frame()?,
 				dense(i.argument)?,
@@ -452,4 +486,54 @@ unsafe extern "C" fn invoke(
 unsafe extern "C" fn release(cookie: *mut c_void, token: u64) {
 	let owner = unsafe { &*cookie.cast::<Owner>() };
 	owner.values.borrow_mut().remove(&token);
+}
+
+#[cfg(test)]
+mod options_tests {
+	use super::*;
+
+	#[test]
+	fn declared_options_operations_return_stock_fields_and_independent_tokens() {
+		let owner = Owner::new();
+		let id = |shape| {
+			owner
+				.declarations
+				.iter()
+				.find(|d| d.shape == shape)
+				.unwrap()
+				.id
+		};
+		let make = |shape, receiver, selection| {
+			let input = abi::Input {
+				receiver,
+				selection,
+				..Default::default()
+			};
+			let Ok(Answer::Owned(v)) = owner.perform(id(shape), &input) else {
+				panic!("invalid options operation")
+			};
+			owner.transfer(v).ok().unwrap().token
+		};
+		let a = make(abi::FILE_FACTORY, 0, 0);
+		let b = make(abi::BOOL_BUILDER, a, 1);
+		let c = make(abi::BOOL_BUILDER, a, 0);
+		let d = make(abi::BOOL_BUILDER, b, 0);
+		let default = polars::SortOptions::new();
+		let descending = default.clone().with_order_descending(true);
+		for (token, expected) in [
+			(a, default.clone()),
+			(d, descending.clone().with_order_descending(false)),
+			(c, default.with_order_descending(false)),
+			(b, descending),
+		] {
+			let Some(v) = owner.values.borrow_mut().remove(&token) else {
+				panic!("already released")
+			};
+			let Value::Options(actual) = *v else {
+				panic!("incorrect native kind")
+			};
+			assert_eq!(actual, expected);
+		}
+		assert!(owner.values.borrow().is_empty());
+	}
 }

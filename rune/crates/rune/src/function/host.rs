@@ -229,8 +229,9 @@ impl TryClone for HostSignature {
 }
 impl HostSignature {
 	pub(crate) fn file_method_argument(self) -> Option<HostType> {
-		use HostType::{OpaqueShared, OwnedTreeInput, Unit};
+		use HostType::{Bool, OpaqueShared, OwnedTreeInput, Unit};
 		match (self.arity, self.arguments, self.output) {
+			(2, [OpaqueShared, Bool, Unit, Unit], HostOutputKind::OpaqueOwned) => Some(Bool),
 			(
 				2,
 				[OpaqueShared, arg @ (OpaqueShared | OwnedTreeInput), Unit, Unit],
@@ -259,7 +260,9 @@ impl HostSignature {
 						&& !matches!(ok, HostType::OpaqueShared | HostType::OwnedTreeInput)
 				}
 				_ => true,
-			} && (self.output != HostOutputKind::OpaqueOwned || self.arity == 0)
+			} && (self.output != HostOutputKind::OpaqueOwned
+			|| self.arity == 0
+			|| self.file_method_argument() == Some(HostType::Bool))
 			&& (self.output != HostOutputKind::OpaqueResultString
 				|| self.shared_producer()
 				|| (self.arity == 1 && self.arguments[0] == HostType::String)
@@ -269,6 +272,7 @@ impl HostSignature {
 				|| (self.arity == 1 && self.arguments[0] == HostType::String))
 			&& (!self.arguments.contains(&HostType::OpaqueShared)
 				|| self.shared_producer()
+				|| self.file_method_argument() == Some(HostType::Bool)
 				|| (self.arity == 1 && self.arguments[0] == HostType::OpaqueShared))
 			&& self.arguments[self.arity as usize..]
 				.iter()

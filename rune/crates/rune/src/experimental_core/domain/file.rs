@@ -104,6 +104,13 @@ impl FileModules {
 					.or_else(|| context.opaque.factories.get(&key)),
 			);
 			let error = native(context.opaque.method_errors.get(&key));
+			let output = if host.is_some_and(|h| {
+				h.signature.file_method_argument() == Some(crate::host::HostType::Bool)
+			}) {
+				owner.clone()
+			} else {
+				output
+			};
 			let shape = match host {
 				None => "resolution",
 				Some(h) => {
@@ -115,6 +122,12 @@ impl FileModules {
 						h.signature.output,
 						h.certificate,
 					) {
+						([], Out::OpaqueOwned, None) if reader => "file-factory",
+						([OpaqueShared, Bool], Out::OpaqueOwned, None)
+							if reader && !owner.is_empty() =>
+						{
+							"bool-builder"
+						}
 						([], Out::OpaqueOwned, None) => "session-factory",
 						([OpaqueShared], Out::ScalarResultNative(I64), None) => "session-result",
 						([String, OwnedTreeInput], Out::OpaqueResultString, None) if reader => {
@@ -216,7 +229,7 @@ impl FileModules {
 				continue;
 			}
 			match binding.signature.output {
-				HostOutputKind::OpaqueResultString => {
+				HostOutputKind::OpaqueResultString | HostOutputKind::OpaqueOwned => {
 					let reader = self
 						.readers
 						.iter()
@@ -229,7 +242,29 @@ impl FileModules {
 								&& context.host(r.hash).is_some_and(|b| binding.same(b))
 						})
 						.ok_or_else(refuse)?;
-					if let Some(handler) = unary {
+					if binding.signature.output == HostOutputKind::OpaqueOwned {
+						let factory = binding.signature.arity == 0;
+						let ty = if factory {
+							context.opaque.factories.get(&reader.hash)
+						} else {
+							context.opaque.methods.get(&reader.hash)
+						};
+						let valid = ty
+							.and_then(|t| context.opaque.types.get(&t.hash))
+							.is_some_and(|r| {
+								r.descriptor.display.is_none()
+									&& context
+										.lookup_function(r.witness_key)
+										.is_some_and(|h| h.same_allocation(&r.witness))
+									&& reader.original.same_allocation(&reader.file)
+									&& (factory
+										|| binding.signature.file_method_argument()
+											== Some(crate::host::HostType::Bool))
+							});
+						if !valid {
+							return Err(refuse());
+						}
+					} else if let Some(handler) = unary {
 						if !handler.same_allocation(&reader.file)
 							|| binding.signature.arity != 1
 							|| !binding.signature.shared_producer()
@@ -255,9 +290,7 @@ impl FileModules {
 					binding.handler = reader.file.clone();
 					selected = true;
 				}
-				HostOutputKind::OpaqueOwned | HostOutputKind::ScalarResultNative(_) => {
-					return Err(refuse())
-				}
+				HostOutputKind::ScalarResultNative(_) => return Err(refuse()),
 				_ => {}
 			}
 		}
@@ -625,3 +658,6 @@ mod tests {
 
 #[cfg(test)]
 mod pair_tests;
+
+#[cfg(test)]
+mod value_tests;

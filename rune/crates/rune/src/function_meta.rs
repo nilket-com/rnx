@@ -387,9 +387,16 @@ pub enum FunctionMetaKind {
 
 #[cfg(feature = "execution")]
 pub(crate) enum OpaqueAssociatedKind {
+	FileValue(FileValueKind),
 	Factory,
 	Method(crate::function::host::HostType),
 	ResultMethod(crate::function::host::HostType, NativeType),
+}
+
+#[cfg(feature = "execution")]
+pub(crate) enum FileValueKind {
+	Factory(crate::sync::Arc<crate::function::host::opaque::Descriptor>),
+	BoolBuilder,
 }
 
 /// Typed enrollment minted alongside the associated handler.
@@ -480,6 +487,23 @@ impl FunctionMetaKind {
 		)?))
 	}
 
+	#[cfg(feature = "execution")]
+	#[doc(hidden)]
+	pub fn file_bool_builder<T, F>(name: &'static str, f: F) -> alloc::Result<Self>
+	where
+		T: crate::Any + TypeOf + MaybeTypeOf,
+		F: for<'a> Fn(&'a T, bool) -> T + InstanceFunction<(Ref<T>, bool), Plain, Return = T>,
+	{
+		let data = AssociatedFunctionData::from_instance_function(name.to_instance()?, f)?;
+		Ok(Self::OpaqueAssociated(Box::try_new(
+			OpaqueAssociatedData {
+				data,
+				native: NativeType::of::<T>(),
+				kind: OpaqueAssociatedKind::FileValue(FileValueKind::BoolBuilder),
+			},
+		)?))
+	}
+
 	/// An associated opaque read must use one shared receiver and return a scalar.
 	///
 	/// ```compile_fail
@@ -524,6 +548,27 @@ pub struct FunctionBuilder<N, F, A, K> {
 
 #[cfg(feature = "execution")]
 impl<F> FunctionBuilder<&'static str, F, (), Plain> {
+	#[doc(hidden)]
+	pub fn build_file_value_factory<T>(
+		self,
+		retained: fn(&T) -> usize,
+	) -> alloc::Result<FunctionMetaKind>
+	where
+		T: crate::Any + TypeOf + MaybeTypeOf,
+		F: Fn() -> T + Function<(), Plain, Return = T>,
+	{
+		let associated = Associated::from_type::<T>(self.name.to_instance()?)?;
+		let data = AssociatedFunctionData::from_function(associated, self.f)?;
+		let descriptor = crate::function::host::opaque::Descriptor::new(retained, None)?;
+		Ok(FunctionMetaKind::OpaqueAssociated(Box::try_new(
+			OpaqueAssociatedData {
+				data,
+				native: NativeType::of::<T>(),
+				kind: OpaqueAssociatedKind::FileValue(FileValueKind::Factory(descriptor)),
+			},
+		)?))
+	}
+
 	/// A static opaque factory must return its own associated type.
 	///
 	/// ```compile_fail

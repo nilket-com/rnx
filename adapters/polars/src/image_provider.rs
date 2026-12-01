@@ -7,6 +7,17 @@ use rnx::{
 	rune::host::{ColumnSelection, OpaqueProducerLimit as Limit},
 };
 
+pub use polars::prelude::SortMultipleOptions as SortOptions;
+
+pub fn sort_options() -> SortOptions {
+	SortOptions::new()
+}
+pub fn with_order_descending(options: &SortOptions, descending: bool) -> SortOptions {
+	options.clone().with_order_descending(descending)
+}
+pub fn options_backing(options: &SortOptions) -> usize {
+	crate::sort_options::backing(options)
+}
 pub fn read_csv(path: &str, schema: &impl SchemaTree) -> Result<Result<DataFrame, String>, Limit> {
 	let (parsed, _) = match values::csv_schema_session(schema, path.len())? {
 		Ok(pair) => pair,

@@ -588,6 +588,18 @@ fn host_inventory(root: &Path) -> Result<Json> {
 			),
 			(
 				"adapters/polars/src/generated/functions.rs",
+				"install_2",
+				"file-bool-builder",
+				"m . function_meta (f_b7f86421_d_array__ops__sort__options__sortmultipleoptions)",
+			),
+			(
+				"adapters/polars/src/generated/functions.rs",
+				"install_2",
+				"file-value-factory",
+				"m . function_meta (f_8011afff_d_array__ops__sort__options__sortmultipleoptions)",
+			),
+			(
+				"adapters/polars/src/generated/functions.rs",
 				"install_3",
 				"opaque-factory",
 				"m . function_meta (f_67f62ad3___empty_polars_core__frame__dataframe__dataframe)",
@@ -658,7 +670,7 @@ fn host_inventory(root: &Path) -> Result<Json> {
 	life.close()?;
 	Ok(
 		json!({"rows":rows,"counts":counts,"registration_evidence":actual,"registration_templates":templates,"rust_function_shapes":syntax::function_shapes(root)?,"adapter_registrations":adapters,
-			"adapter_enrollments":{"candle":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/candle/")).count()+methods.len(),"paths":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"display":"Tensor has a display; Mlp has none","file_only":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::to_dense"]),"checked_file":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"admission":"Mlp requires a sealed synchronous file main; Tensor also supports sessions"},"polars":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/polars/")).count(),"paths":["polars::DataFrame","polars::DataFrame::empty","polars::DataFrame::width","polars::DataFrame::height","polars::DataFrame::to_dense","polars::DataFrame::with_dense","polars::Error","polars::Error::kind","polars::read_csv"],"display":"opaque_type also installs the internal display adapter","checked_file":["polars::read_csv","polars::DataFrame::width","polars::DataFrame::to_dense","polars::DataFrame::with_dense"],"admission":"only listed checked_file sites in a sealed file main; other sites require a session"}},
+			"adapter_enrollments":{"candle":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/candle/")).count()+methods.len(),"paths":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"display":"Tensor has a display; Mlp has none","file_only":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::to_dense"]),"checked_file":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"admission":"Mlp requires a sealed synchronous file main; Tensor also supports sessions"},"polars":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/polars/")).count(),"paths":["polars::DataFrame","polars::DataFrame::empty","polars::DataFrame::width","polars::DataFrame::height","polars::DataFrame::to_dense","polars::DataFrame::with_dense","polars::SortMultipleOptions::new","polars::SortMultipleOptions::with_order_descending","polars::Error","polars::Error::kind","polars::read_csv"],"display":"opaque_type also installs the internal display adapter","checked_file":["polars::read_csv","polars::DataFrame::width","polars::DataFrame::to_dense","polars::DataFrame::with_dense","polars::SortMultipleOptions::new","polars::SortMultipleOptions::with_order_descending"],"admission":"only listed checked_file sites in a sealed file main; other sites require a session"}},
 			"adapter_rule":"only the listed sites enroll for execution. Other adapter registrations remain undeclared"}),
 	)
 }

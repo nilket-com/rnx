@@ -32,6 +32,8 @@ mod opaque_charge_tests;
 #[doc(hidden)]
 pub mod oracle;
 mod preview;
+#[cfg(feature = "generated")]
+mod sort_options;
 mod values;
 
 #[derive(rune::Any, Clone)]

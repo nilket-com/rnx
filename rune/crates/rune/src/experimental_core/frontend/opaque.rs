@@ -64,6 +64,14 @@ impl Projection {
 			}
 			(Self::Success, Fact::ResultOfNative(hash)) => Fact::Exact(hash),
 			(Self::Error, Fact::ResultOfNative(_)) => Fact::Plain,
+			(Self::Method(name), Fact::Exact(receiver))
+				if context
+					.host(Hash::associated_function(receiver, name))
+					.and_then(|b| b.signature.file_method_argument())
+					== Some(crate::host::HostType::Bool) =>
+			{
+				Fact::Exact(receiver)
+			}
 			(Self::Method(name), Fact::Exact(receiver)) => context
 				.opaque
 				.method_errors
@@ -695,7 +703,19 @@ impl Builder<'_, '_> {
 					}
 					let introduced = match c.call {
 						hir::Call::Meta { hash } => {
-							self.context.opaque.factories.get(&hash).map(|t| t.hash)
+							let factory = self.context.opaque.factories.get(&hash);
+							if !c.args.is_empty()
+								&& factory
+									.and_then(|ty| self.context.opaque.types.get(&ty.hash))
+									.is_some_and(|r| r.descriptor.display.is_none())
+								&& self
+									.context
+									.host(hash)
+									.is_some_and(|b| b.signature.arity == 0)
+							{
+								return Err(fail(e.span, Refusal::Arity));
+							}
+							factory.map(|t| t.hash)
 						}
 						hir::Call::Associated { target, .. } => {
 							match facts.get(target.index()).copied().unwrap_or(Fact::Plain) {
@@ -708,20 +728,16 @@ impl Builder<'_, '_> {
 					if introduced.is_some_and(|ty| !self.has_checked_native(ty)) {
 						return Err(fail(e.span, Refusal::OpaqueReceiver));
 					}
-					let receiver = match c.call {
-						hir::Call::Associated { target, .. } => Some(target),
-						_ => None,
-					};
 					let mut pair_argument = None;
-					if let Some(target) = receiver {
+					if let hir::Call::Associated {
+						target,
+						hash,
+						name_hash,
+						..
+					} = c.call
+					{
 						if host(target) {
 							let Fact::Exact(ty) = facts[target.index()] else {
-								return Err(fail(e.span, Refusal::OpaqueReceiver));
-							};
-							let hir::Call::Associated {
-								hash, name_hash, ..
-							} = c.call
-							else {
 								return Err(fail(e.span, Refusal::OpaqueReceiver));
 							};
 							let key = Hash::associated_function(ty, hash);
@@ -757,6 +773,17 @@ impl Builder<'_, '_> {
 									}
 								}
 								Some(_) => return Err(fail(e.span, Refusal::OpaqueReceiver)),
+								None if self
+									.context
+									.host(key)
+									.and_then(|b| b.signature.file_method_argument())
+									== Some(crate::host::HostType::Bool) =>
+								{
+									if !file_main {
+										return Err(fail(e.span, Refusal::OpaqueEntry));
+									}
+									1
+								}
 								None => 0,
 							};
 							if hash != name_hash

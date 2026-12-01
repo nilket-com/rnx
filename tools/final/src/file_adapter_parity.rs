@@ -137,7 +137,7 @@ fn expected_cases() -> BTreeMap<String, String> {
 		}
 	};
 	add(
-		"inventory inventory-extra-stock inventory-missing-provider inventory-extended-provider observer-width forward-cells extended-copy model-provider-variants append-session-refusal",
+		"inventory inventory-extra-stock inventory-missing-provider inventory-extended-provider observer-width forward-cells extended-copy model-provider-variants append-session-refusal options-session-refusal",
 		"",
 	);
 	add(
@@ -154,6 +154,12 @@ fn expected_cases() -> BTreeMap<String, String> {
 	}
 	for mode in ["off", "on"] {
 		add(&format!("append-model-fallback-{mode}"), "0/0");
+		for case in ["file", "other", "script-method"] {
+			add(&format!("options-{case}-{mode}"), "0/0");
+		}
+		for case in ["flag", "receiver", "arity", "factory-arity"] {
+			add(&format!("options-{case}-{mode}"), "1/1");
+		}
 		for case in [
 			"model",
 			"frame-f32",

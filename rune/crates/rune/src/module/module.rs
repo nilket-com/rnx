@@ -1797,6 +1797,8 @@ impl Module {
 			deprecated,
 			#[cfg(feature = "execution")]
 			None,
+			#[cfg(feature = "execution")]
+			None,
 		)
 	}
 
@@ -1806,6 +1808,7 @@ impl Module {
 		docs: Docs,
 		deprecated: Option<Box<str>>,
 		#[cfg(feature = "execution")] host: Option<crate::function::host::HostEnrollment>,
+		#[cfg(feature = "execution")] alternate_host: Option<crate::function::host::AlternateHost>,
 	) -> Result<ItemFnMut<'_>, ContextError> {
 		self.associated.try_push(ModuleAssociated {
 			container: data.associated.container,
@@ -1820,7 +1823,7 @@ impl Module {
 				#[cfg(feature = "execution")]
 				host,
 				#[cfg(feature = "execution")]
-				alternate_host: None,
+				alternate_host,
 				handler: data.handler,
 				trait_hash: None,
 				doc: DocFunction {

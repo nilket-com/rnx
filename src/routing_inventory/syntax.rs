@@ -184,6 +184,8 @@ impl Scan {
 					continue;
 				};
 				let class = match mark.to_string().as_str() {
+					"file_value_factory" => "file-value-factory",
+					"file_bool_builder" => "file-bool-builder",
 					"opaque_factory" => "opaque-factory",
 					"opaque_method" => "opaque-method",
 					"opaque_result_method" => "opaque-result-method",

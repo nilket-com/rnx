@@ -102,4 +102,14 @@ pub fn main(args) {
 	Ok(())
 }
 RUNE
-"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn" "$out/export.rn" "$out/append.rn"
+cat >"$out/options.rn" <<'RUNE'
+pub fn main(args) {
+    let o=polars::SortMultipleOptions::new();
+    let second=o.with_order_descending(true);
+    o.with_order_descending(false);
+    polars::SortMultipleOptions::new();
+    drop(o); drop(second);
+    Ok(())
+}
+RUNE
+"$out/adapter-contracts" "$out/model.rn" "$out/ordinary.rn" "$out/export.rn" "$out/append.rn" "$out/options.rn"

@@ -98,6 +98,7 @@ pub const FRAME: u32 = 1;
 pub const DENSE: u32 = 2;
 pub const TENSOR: u32 = 3;
 pub const MLP: u32 = 4;
+pub const SORT_OPTIONS: u32 = 6;
 
 pub const CSV: u32 = 1;
 pub const COLUMNS: u32 = 2;
@@ -113,6 +114,8 @@ pub const TEXT: u32 = 10;
 pub const NAMES: u32 = 11;
 pub const DISPLAY: u32 = 12;
 pub const NAMED_PRODUCER: u32 = 18;
+pub const FILE_FACTORY: u32 = 19;
+pub const BOOL_BUILDER: u32 = 20;
 
 pub const VALUE: u32 = 1;
 pub const INNER_ERR: u32 = 2;

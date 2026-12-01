@@ -5159,7 +5159,7 @@ fn f_69f14d38_olars_core__chunked_array__ops__fillnullstrategy(this: &W_polars_c
 fn f_9a80fb08_nked_array__ops__search_sorted__searchsortedside(this: &W_polars_core__chunked_array__ops__search_sorted__SearchSortedSide) -> W_polars_core__chunked_array__ops__search_sorted__SearchSortedSide { let __r = <polars_core::chunked_array::ops::search_sorted::SearchSortedSide>::flip(this.0.clone()); W_polars_core__chunked_array__ops__search_sorted__SearchSortedSide(__r) }
 /// Create `SortMultipleOptions` with default values.
 /// Polars: `polars_core::chunked_array::ops::sort::options::SortMultipleOptions::new`. new() -> SortMultipleOptions
-#[rune::function(free, path = W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions::new)]
+#[rune::function(free, path = W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions::new, file_value_factory = crate::sort_options::retained)]
 fn f_8011afff_d_array__ops__sort__options__sortmultipleoptions() -> W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions { let __r = <polars_core::chunked_array::ops::sort::options::SortMultipleOptions>::new(); W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions(__r) }
 /// Whether to maintain the order of equal elements. Default `false`.
 /// Polars: `polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_maintain_order`. with_maintain_order(enabled: bool) -> SortMultipleOptions
@@ -5179,7 +5179,7 @@ fn f_126ab340_d_array__ops__sort__options__sortmultipleoptions(this: &W_polars_c
 fn f_099eade8_d_array__ops__sort__options__sortmultipleoptions(this: &W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions, nulls_last: rune::Value) -> Result<W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions, Error> { let __r = <polars_core::chunked_array::ops::sort::options::SortMultipleOptions>::with_nulls_last_multi(this.0.clone(), support::borrow_vec(&nulls_last, "nulls_last")?.into_iter().map(|v| { let v: bool = support::borrow_element(&v, "nulls_last")?; Ok::<_, Error>(v) }).collect::<Result<Vec<_>, Error>>()?); Ok(W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions(__r)) }
 /// Sort order for all columns. Default `false` which is ascending.
 /// Polars: `polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_order_descending`. with_order_descending(descending: bool) -> SortMultipleOptions
-#[rune::function(instance, path = with_order_descending)]
+#[rune::function(instance, path = with_order_descending, file_bool_builder)]
 fn f_b7f86421_d_array__ops__sort__options__sortmultipleoptions(this: &W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions, descending: bool) -> W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions { let __r = <polars_core::chunked_array::ops::sort::options::SortMultipleOptions>::with_order_descending(this.0.clone(), descending); W_polars_core__chunked_array__ops__sort__options__SortMultipleOptions(__r) }
 /// Specify order for each column. Defaults all `false`.
 /// Polars: `polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_order_descending_multi`. with_order_descending_multi(descending: vector of bool) -> SortMultipleOptions (fallible)

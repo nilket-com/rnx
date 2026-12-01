@@ -801,6 +801,14 @@ pub(crate) fn emit_method_with(
 		c.canonical_path.as_str(),
 		c.receiver.as_str(),
 	) {
+		(_, "polars_core::chunked_array::ops::sort::options::SortMultipleOptions::new", "none") => {
+			", file_value_factory = crate::sort_options::retained"
+		}
+		(
+			_,
+			"polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_order_descending",
+			"self",
+		) => ", file_bool_builder",
 		("DataFrame", "polars_core::frame::dataframe::DataFrame::empty", "none") => {
 			", opaque_factory"
 		}

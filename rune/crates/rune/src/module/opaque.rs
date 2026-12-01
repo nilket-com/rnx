@@ -5,7 +5,9 @@ use crate::function::host::{
 	HostEnrollment, HostOutput, HostOutputKind, HostSignature, HostType, OutputCertificate,
 };
 use crate::function::Ref;
-use crate::function_meta::{OpaqueAssociatedData, OpaqueAssociatedKind};
+use crate::function_meta::{
+	AssociatedFunctionData, FileValueKind, OpaqueAssociatedData, OpaqueAssociatedKind,
+};
 use crate::runtime::{Formatter, Value};
 
 impl Module {
@@ -16,6 +18,9 @@ impl Module {
 		deprecated: Option<Box<str>>,
 	) -> Result<ItemFnMut<'_>, ContextError> {
 		let OpaqueAssociatedData { data, native, kind } = metadata;
+		if let OpaqueAssociatedKind::FileValue(shape) = kind {
+			return self.insert_file_value(data, native, shape, docs, deprecated);
+		}
 		let association = &data.associated;
 		let registered = self.opaque.types.get(&native.hash);
 		if association.container != native.hash
@@ -55,6 +60,7 @@ impl Module {
 			None
 		};
 		let (map, arity, input, output) = match kind {
+			OpaqueAssociatedKind::FileValue(_) => unreachable!(),
 			OpaqueAssociatedKind::Factory => (
 				&mut self.opaque.factories,
 				0,
@@ -94,7 +100,159 @@ impl Module {
 				},
 				certificate: None,
 			}),
+			None,
 		)
+	}
+
+	/// The original is the checked handler in a sealed file. Everywhere else
+	/// the original stock registration is preserved and the alternate is inert.
+	fn insert_file_value(
+		&mut self,
+		data: AssociatedFunctionData,
+		native: NativeType,
+		shape: FileValueKind,
+		docs: Docs,
+		deprecated: Option<Box<str>>,
+	) -> Result<ItemFnMut<'_>, ContextError> {
+		let association = &data.associated;
+		let key = association.name.kind.hash(association.container);
+		if association.container != native.hash
+			|| crate::function::host::opaque::reserved(native.hash)
+			|| !matches!(association.name.kind, meta::AssociatedKind::Instance(_))
+			|| association.name.function_parameters != Hash::EMPTY
+		{
+			return Err(ContextError::OpaqueBuiltin {
+				info: native.info.into(),
+			});
+		}
+		let factory = matches!(shape, FileValueKind::Factory(_));
+		let registration = self.opaque.types.get(&native.hash);
+		if registration
+			.is_some_and(|r| r.descriptor.type_id != native.id || r.descriptor.display.is_some())
+			|| factory == registration.is_some()
+		{
+			return Err(ContextError::OpaqueType {
+				declared: native.info.into(),
+				registered: registration.map(|r| r.descriptor.info.into()),
+			});
+		}
+		let signature = HostSignature {
+			arity: if factory { 0 } else { 2 },
+			arguments: if factory {
+				[HostType::Unit; 4]
+			} else {
+				[
+					HostType::OpaqueShared,
+					HostType::Bool,
+					HostType::Unit,
+					HostType::Unit,
+				]
+			},
+			output: HostOutputKind::OpaqueOwned,
+		};
+		let original = data.handler.clone();
+		let inactive = crate::runtime::FunctionHandler::new(|_, _, _, _| {
+			Err(VmError::panic("file value outside a checked file"))
+		})?;
+		self.file_readers.try_reserve(1)?;
+		self.associated.try_reserve(1)?;
+		self.opaque.types.try_reserve(1)?;
+		let map = if factory {
+			&mut self.opaque.factories
+		} else {
+			&mut self.opaque.methods
+		};
+		map.try_reserve(1)?;
+		self.insert_associated_name(association)?;
+		match shape {
+			FileValueKind::Factory(descriptor) => {
+				self.opaque.types.try_insert(
+					native.hash,
+					Registration {
+						descriptor,
+						witness_key: key,
+						witness: original.clone(),
+					},
+				)?;
+				self.opaque.factories.try_insert(key, native)?;
+			}
+			FileValueKind::BoolBuilder => {
+				self.opaque.methods.try_insert(key, native)?;
+			}
+		}
+		self.file_readers
+			.try_push(crate::experimental_core::domain::file::Reader {
+				hash: key,
+				original: original.clone(),
+				session: inactive.clone(),
+				file: original,
+			})?;
+		self.push_associated_function(
+			data,
+			docs,
+			deprecated,
+			None,
+			Some(crate::host::AlternateHost {
+				handler: inactive,
+				enrollment: HostEnrollment {
+					signature,
+					certificate: None,
+				},
+				rejects_non_string: false,
+				await_only: false,
+			}),
+		)
+	}
+
+	/// Install a provider-backed file factory. The outer VmError is a terminal
+	/// provider fault; the script-visible return is exactly T.
+	#[doc(hidden)]
+	#[cfg(feature = "engine-image")]
+	pub fn checked_file_value_factory<T, F>(
+		&mut self,
+		name: &str,
+		make: F,
+		retained: fn(&T) -> usize,
+	) -> Result<(), ContextError>
+	where
+		T: crate::Any + TypeOf + MaybeTypeOf,
+		F: Function<(), Plain, Return = Result<T, VmError>>,
+	{
+		let association =
+			Associated::from_type::<T>(crate::alloc::String::try_from(name)?.to_instance()?)?;
+		let data = AssociatedFunctionData::from_function(association, make)?;
+		self.insert_file_value(
+			data,
+			NativeType::of::<T>(),
+			FileValueKind::Factory(Descriptor::new(retained, None)?),
+			Docs::EMPTY,
+			None,
+		)?;
+		Ok(())
+	}
+
+	#[doc(hidden)]
+	#[cfg(feature = "engine-image")]
+	pub fn checked_file_bool_builder<T, F>(
+		&mut self,
+		name: &str,
+		build: F,
+	) -> Result<(), ContextError>
+	where
+		T: crate::Any + TypeOf + MaybeTypeOf,
+		F: Function<(Ref<T>, bool), Plain, Return = Result<T, VmError>>,
+	{
+		let association =
+			Associated::from_type::<T>(crate::alloc::String::try_from(name)?.to_instance()?)?;
+		let data = AssociatedFunctionData::from_function(association, build)?;
+		self.insert_file_value(
+			data,
+			NativeType::of::<T>(),
+			FileValueKind::BoolBuilder,
+			Docs::EMPTY,
+			None,
+		)?;
+		Ok(())
 	}
 
 	/// Register a resolution-only qualified function. There is no file callback.

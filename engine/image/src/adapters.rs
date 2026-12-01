@@ -87,7 +87,7 @@ trait Native: rune::Any {
 			.saturating_add(rune::runtime::AnyObj::owned_allocation_bytes::<Self>())
 	}
 }
-use native_types::{DataFrame, Dense, Mlp, Tensor};
+use native_types::{DataFrame, Dense, Mlp, SortMultipleOptions, Tensor};
 #[allow(
 	unsafe_op_in_unsafe_fn,
 	reason = "Rune's Any derive generates unsafe reference conversions"
@@ -95,6 +95,7 @@ use native_types::{DataFrame, Dense, Mlp, Tensor};
 mod native_types {
 	use super::*;
 	native!(Mlp, candle, MLP);
+	native!(SortMultipleOptions, polars, SORT_OPTIONS);
 	native!(Tensor, candle, TENSOR);
 	// Match the named, private fields exposed by the stock Dense metadata.
 	#[derive(rune::Any)]
@@ -301,6 +302,8 @@ struct Declarations {
 	unary: Vec<(rune::alloc::String, u32)>,
 	frame_pairs: Vec<(rune::alloc::String, u32)>,
 	named: Vec<(rune::alloc::String, u32)>,
+	option_factories: Vec<(String, u32)>,
+	option_builders: Vec<(String, u32)>,
 	inactive: Vec<(u32, String)>,
 	panic_csv: bool,
 }
@@ -318,6 +321,8 @@ impl Declarations {
 			unary: vec![],
 			frame_pairs: vec![],
 			named: vec![],
+			option_factories: vec![],
+			option_builders: vec![],
 			inactive: vec![],
 			panic_csv: false,
 		};
@@ -378,6 +383,14 @@ impl Declarations {
 					table.inactive.push((d.shape, name.into()));
 					continue;
 				}
+				(_, FILE_FACTORY, 0, 0, SORT_OPTIONS) => {
+					table.option_factories.push((name.into(), d.id));
+					continue;
+				}
+				(_, BOOL_BUILDER, SORT_OPTIONS, 0, SORT_OPTIONS) => {
+					table.option_builders.push((name.into(), d.id));
+					continue;
+				}
 				(_, NATIVE_PAIR, FRAME, DENSE, FRAME)
 				| (_, UNARY, TENSOR, 0, TENSOR)
 				| (_, NAMED_PRODUCER, TENSOR, 0, DENSE) => {
@@ -400,10 +413,36 @@ impl Declarations {
 				return Err("duplicate adapter declaration".into());
 			}
 		}
+		if table.option_factories.is_empty() && !table.option_builders.is_empty() {
+			return Err("builder without a file factory".into());
+		}
 		Ok(table)
 	}
 }
 const COUNT_KEY: u32 = u32::MAX;
+fn options_value(id: u32, receiver: u64, flag: bool) -> Result<SortMultipleOptions, VmError> {
+	// Infallible script return. The Store admits or disposes the created
+	// native while importing it, even when its retained charge is over cap.
+	let credit = isize::MAX as usize;
+	let answer = call(
+		id,
+		&abi::Input {
+			receiver,
+			selection: u32::from(flag),
+			credit,
+			..Default::default()
+		},
+	)
+	.map_err(invalid)?;
+	answer
+		.success()?
+		.owned::<SortMultipleOptions>(credit)
+		.map_err(|e| match e {
+			Failure::Limit => invalid("provider credit exhausted"),
+			Failure::Terminal(e) => e,
+		})?
+		.map_err(invalid)
+}
 fn inactive<T>() -> Result<T, String> {
 	Err("inactive checked file handler".into())
 }
@@ -569,6 +608,23 @@ pub(crate) unsafe fn install(
 		},
 	)
 	.map_err(error)?;
+	if !dec.option_factories.is_empty() {
+		p.ty::<SortMultipleOptions>().map_err(error)?;
+	}
+	for (name, id) in dec.option_factories {
+		p.checked_file_value_factory(
+			&name,
+			move || options_value(id, 0, false),
+			SortMultipleOptions::bytes,
+		)
+		.map_err(error)?;
+	}
+	for (name, id) in dec.option_builders {
+		p.checked_file_bool_builder(&name, move |o: &SortMultipleOptions, flag: bool| {
+			options_value(id, o.payload().value.token, flag)
+		})
+		.map_err(error)?;
+	}
 	for (name, id) in dec.frame_pairs {
 		p.file_pair_producer_to(
 			name,

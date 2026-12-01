@@ -2,7 +2,7 @@
 #include <stdio.h>
 /* Canonicalize the actual table passed to OPEN for the equality control. */
 int rnx_dump_file_inventory(const struct rnx_adapter_provider *p) {
-	static const char *const kinds[]={"", "polars::DataFrame", "interchange::Dense","candle::Tensor","candle::Mlp","polars::Error"};
+	static const char *const kinds[]={"", "polars::DataFrame", "interchange::Dense","candle::Tensor","candle::Mlp","polars::Error","polars::SortMultipleOptions"};
 	for (size_t i=0;i<p->count;i++) {
 		const struct rnx_declaration *d=p->declarations+i;
 		if (d->receiver>=sizeof(kinds)/sizeof(*kinds) || d->result>=sizeof(kinds)/sizeof(*kinds)) return 1;

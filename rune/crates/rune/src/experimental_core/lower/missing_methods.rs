@@ -27,6 +27,17 @@ impl Lower<'_, '_> {
 				hash,
 			)
 		} else {
+			// A provider-backed builder prevents an absence proof on an unknown
+			// receiver. An exact script method of the same name can still run.
+			if self.file_locals
+				&& self.context.opaque.types.keys().any(|ty| {
+					self.context
+						.host(Hash::associated_function(*ty, hash))
+						.and_then(|b| b.signature.file_method_argument())
+						== Some(crate::host::HostType::Bool)
+				}) {
+				return Err(self.refused(span, Refusal::Method));
+			}
 			self.transaction
 				.missing_method(self.context, self.constants, self.pool, name, hash)
 		}

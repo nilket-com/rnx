@@ -3159,6 +3159,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					self.function.arguments(&[receiver])?
 				}
 				&[arg] if binding.signature.file_method_argument().is_some() => {
+					if binding.signature.file_method_argument() == Some(crate::host::HostType::Bool)
+						&& !self.proven_file_bool(arg, &mut 128)
+					{
+						return Err(self.refused(span, Refusal::OpaqueArgument));
+					}
 					let slots = self.operands(&[target, arg])?;
 					self.function.arguments(&slots)?
 				}

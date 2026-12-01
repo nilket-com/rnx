@@ -13,11 +13,12 @@ enum Path {
 	Protocol(syn::Path),
 }
 
-#[derive(Clone, Copy)]
 enum Opaque {
 	Factory,
 	Method,
 	ResultMethod,
+	FileFactory(syn::Path),
+	FileBoolBuilder,
 }
 
 #[derive(Default)]
@@ -57,11 +58,18 @@ impl FunctionAttrs {
 			} else if ident == "opaque_factory"
 				|| ident == "opaque_method"
 				|| ident == "opaque_result_method"
+				|| ident == "file_value_factory"
+				|| ident == "file_bool_builder"
 			{
 				if out.opaque.is_some() {
 					return Err(syn::Error::new(ident.span(), "Duplicate opaque enrollment"));
 				}
-				out.opaque = Some(if ident == "opaque_factory" {
+				out.opaque = Some(if ident == "file_value_factory" {
+					input.parse::<Token![=]>()?;
+					Opaque::FileFactory(input.parse()?)
+				} else if ident == "file_bool_builder" {
+					Opaque::FileBoolBuilder
+				} else if ident == "opaque_factory" {
 					Opaque::Factory
 				} else if ident == "opaque_result_method" {
 					Opaque::ResultMethod
@@ -216,7 +224,7 @@ impl Function {
 	/// Expand the function declaration.
 	pub(crate) fn expand(mut self, attrs: FunctionAttrs) -> syn::Result<TokenStream> {
 		let instance = attrs.instance || self.takes_self;
-		if let Some(opaque) = attrs.opaque {
+		if let Some(opaque) = &attrs.opaque {
 			let named = match &attrs.path {
 				Path::None => true,
 				Path::Rename(name) => name.arguments.is_empty(),
@@ -226,8 +234,10 @@ impl Function {
 				&& self.sig.generics.params.is_empty()
 				&& !attrs.vm_result
 				&& match opaque {
-					Opaque::Factory => !instance && attrs.self_type.is_some(),
-					Opaque::Method | Opaque::ResultMethod => instance,
+					Opaque::Factory | Opaque::FileFactory(_) => {
+						!instance && attrs.self_type.is_some()
+					}
+					Opaque::Method | Opaque::ResultMethod | Opaque::FileBoolBuilder => instance,
 				};
 			if !valid {
 				return Err(syn::Error::new(
@@ -347,6 +357,7 @@ impl Function {
 		let meta_kind = syn::Ident::new(
 			match attrs.opaque {
 				Some(Opaque::Method) => "opaque_associated_method",
+				Some(Opaque::FileBoolBuilder) => "file_bool_builder",
 				Some(Opaque::ResultMethod) => "opaque_associated_result_method",
 				_ if instance => "instance",
 				_ => "function",
@@ -403,7 +414,9 @@ impl Function {
 		let build_with = if instance {
 			None
 		} else if let Some(self_type) = &attrs.self_type {
-			if matches!(attrs.opaque, Some(Opaque::Factory)) {
+			if let Some(Opaque::FileFactory(bytes)) = &attrs.opaque {
+				Some(quote!(.build_file_value_factory::<#self_type>(#bytes)?))
+			} else if matches!(attrs.opaque, Some(Opaque::Factory)) {
 				Some(quote!(.build_opaque_associated_factory::<#self_type>()?))
 			} else {
 				Some(quote!(.build_associated::<#self_type>()?))

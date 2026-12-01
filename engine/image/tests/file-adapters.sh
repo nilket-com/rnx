@@ -167,3 +167,4 @@ product_hash=$(sha256sum <"$tmp/file-product/rnx")
 printf 'PRODUCT\t%s\n' "${product_hash%% *}"
 sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
 sh "$here/frame-append.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
+sh "$here/sort-options.sh" "$stock" "$tmp/file-product/rnx" "$tmp"

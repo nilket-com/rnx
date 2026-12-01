@@ -21,6 +21,7 @@ pub(super) fn write(rows: Vec<String>, header: bool) -> Result<(), Box<dyn std::
 				"::candle::Tensor" => 3,
 				"::candle::Mlp" => 4,
 				"::polars::Error" => 5,
+				"::polars::SortMultipleOptions" => 6,
 				_ => return Err(format!("unknown native type {ty}")),
 			})
 		};
@@ -44,6 +45,8 @@ pub(super) fn write(rows: Vec<String>, header: bool) -> Result<(), Box<dyn std::
 			"resolution" => 16,
 			"session-error-text" => 17,
 			"named-producer" => 18,
+			"file-factory" => 19,
+			"bool-builder" => 20,
 			_ => return Err(format!("unmapped stock shape {shape} at {path}").into()),
 		};
 		if header {

@@ -198,11 +198,66 @@ static void exercise_producer(const char *path, int oversized, int append) {
 	assert(counts.made==(append ? 3u : 4u) && counts.dropped==counts.made && !counts.live &&
 		counts.seen_result==(unsigned)!oversized);
 }
+/* Only the two new declarations are optional. A factory with no matching
+ * builder still opens and refuses the file before its first callback. */
+static void options_call(void *cookie, uint32_t id, const struct rnx_adapter_input *i,
+                         void *sink, rnx_emit emit) {
+    struct export_counts *c=cookie;
+    unsigned token=++c->made;
+    assert(token<=4 && !i->argument);
+    if (id==16) {
+        assert(!i->receiver && !i->selection);
+    } else {
+        assert(id==17 && i->receiver==1 && (c->live & (1u<<1)));
+        assert(i->selection==(token==2));
+    }
+    c->live |= 1u<<token;
+    struct rnx_adapter_output out={.outcome=RNX_VALUE,
+        .payload={token,RNX_SORT_OPTIONS,token==2 && c->oversized ? 2097152u : 32u,0}};
+    emit(sink,&out);
+}
+static void exercise_options(const char *path,int oversized) {
+    const size_t base=sizeof(declarations)/sizeof(*declarations);
+    struct rnx_declaration rows[sizeof(declarations)/sizeof(*declarations)+2];
+    memcpy(rows,declarations,sizeof(declarations));
+    rows[base]=(struct rnx_declaration)ENTRY("new",16,RNX_FILE_FACTORY,0,0,RNX_SORT_OPTIONS);
+    rows[base+1]=(struct rnx_declaration)ENTRY("with_order_descending",17,RNX_BOOL_BUILDER,RNX_SORT_OPTIONS,0,RNX_SORT_OPTIONS);
+    struct export_counts c={.oversized=oversized};
+    struct rnx_adapter_provider provider={&c,rows,base+2,options_call,export_release};
+    struct rnx_response out={0};
+    struct rnx_adapter_request r={.version=3,.size=sizeof(r),.operation=RNX_OPEN,.output=&out,.provider=&provider};
+    rows[base+1].result=RNX_FRAME;
+    assert(rnx_engine_adapters_v3(&r)==RNX_REFUSED);
+    rows[base+1].result=RNX_SORT_OPTIONS;
+    --provider.count;
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    r.context=out.handle; r.operation=RNX_COMPILE; r.provider=NULL;
+    r.path=(const uint8_t *)path; r.path_len=strlen(path);
+    assert(rnx_engine_adapters_v3(&r)==RNX_REFUSED && c.made==0);
+    r.operation=RNX_CLOSE; r.path=NULL; r.path_len=0;
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    ++provider.count;
+    r.context=(struct rnx_handle){0}; r.provider=&provider; r.operation=RNX_OPEN;
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    r.context=out.handle; r.operation=RNX_COMPILE; r.provider=NULL;
+    r.path=(const uint8_t *)path; r.path_len=strlen(path);
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    r.child=out.handle; r.operation=RNX_PREPARE; r.path=NULL; r.path_len=0; r.bytes=1u<<20;
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    r.child=out.handle; r.bytes=0; r.fuel=10000; r.operation=RNX_DRIVE;
+    assert(rnx_engine_adapters_v3(&r)==(oversized ? RNX_FAILED : RNX_OK));
+    r.fuel=0; r.operation=RNX_RELEASE_INVOCATION;
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    r.operation=RNX_CLOSE; r.child=(struct rnx_handle){0};
+    assert(rnx_engine_adapters_v3(&r)==RNX_OK);
+    assert(c.made==(oversized ? 2u : 4u) && c.dropped==c.made && !c.live);
+}
 int main(int argc,char **argv) {
-	assert(argc==5);
+	assert(argc==6);
 	for (int oversized=0;oversized<=1;++oversized) {
 		exercise_producer(argv[3],oversized,0);
 		exercise_producer(argv[4],oversized,1);
+		exercise_options(argv[5],oversized);
 	}
 	struct counts counts={0};
 	struct rnx_adapter_provider provider={&counts,declarations,sizeof(declarations)/sizeof(*declarations),op,put};

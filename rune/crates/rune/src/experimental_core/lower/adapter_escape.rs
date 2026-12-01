@@ -37,6 +37,59 @@ fn condition(uses: &mut Uses, condition: &hir::Condition<'_>) -> Result<()> {
 }
 
 impl Lower<'_, '_> {
+	/// File boolean builders keep unknown argument types on the pre-effect route.
+	pub(super) fn proven_file_bool(&self, id: hir::ExprId, fuel: &mut usize) -> bool {
+		use hir::ExprKind as E;
+		let Some(left) = fuel.checked_sub(1) else {
+			return false;
+		};
+		*fuel = left;
+		let Some(expr) = self.exprs.get_checked(id) else {
+			return false;
+		};
+		match expr.kind {
+			E::Lit(hir::Lit::Bool(_)) => true,
+			E::Group(inner) => self.proven_file_bool(inner, fuel),
+			E::Binary(b) => matches!(
+				b.op,
+				crate::ast::BinOp::Eq(_)
+					| crate::ast::BinOp::Neq(_)
+					| crate::ast::BinOp::Lt(_)
+					| crate::ast::BinOp::Lte(_)
+					| crate::ast::BinOp::Gt(_)
+					| crate::ast::BinOp::Gte(_)
+					| crate::ast::BinOp::Is(_)
+					| crate::ast::BinOp::IsNot(_)
+			),
+			E::Variable(v) => {
+				self.text_init(v)
+					.is_some_and(|i| self.proven_file_bool(i, fuel))
+					&& self.exprs.expressions().all(|e| {
+						let mut target = match e.kind {
+							E::Assign(a) => a.lhs,
+							E::Binary(b) if b.op.is_assign() => b.lhs,
+							_ => return true,
+						};
+						loop {
+							match self.exprs.get_checked(target).map(|e| &e.kind) {
+								Some(E::Group(inner)) => {
+									if *fuel == 0 {
+										return false;
+									}
+									*fuel -= 1;
+									target = *inner;
+								}
+								Some(E::Variable(w)) => return *w != v,
+								Some(_) => return true,
+								None => return false,
+							}
+						}
+					})
+			}
+			_ => false,
+		}
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(super) fn check_adapter_uses(&self, item: &hir::ItemFn<'_>) -> Result<()> {

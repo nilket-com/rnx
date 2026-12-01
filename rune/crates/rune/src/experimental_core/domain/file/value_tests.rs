@@ -1,0 +1,142 @@
+use super::{Context, Diagnostics, FileOutcome, FileProgram, Installer, Limits, Module, Sources};
+use crate as rune;
+use crate::experimental_core::error::ErrorKind;
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+
+#[derive(crate::Any)]
+#[rune(item = ::fixture)]
+struct Options(bool);
+
+static MADE: AtomicUsize = AtomicUsize::new(0);
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
+static LARGE: AtomicBool = AtomicBool::new(false);
+impl Drop for Options {
+	fn drop(&mut self) {
+		DROPPED.fetch_add(1, SeqCst);
+	}
+}
+
+fn retained(options: &Options) -> usize {
+	if options.0 && LARGE.load(SeqCst) {
+		2 << 20
+	} else {
+		8
+	}
+}
+
+#[rune::function(free, path = Options::new, file_value_factory = retained)]
+fn make() -> Options {
+	MADE.fetch_add(1, SeqCst);
+	Options(false)
+}
+
+#[rune::function(instance, path = flag, file_bool_builder)]
+fn build(_: &Options, flag: bool) -> Options {
+	MADE.fetch_add(1, SeqCst);
+	Options(flag)
+}
+
+#[test]
+fn file_values_keep_their_receiver_and_release_every_owner() {
+	let mut context = Context::with_default_modules().unwrap();
+	let mut m = Module::with_crate("fixture").unwrap();
+	m.ty::<Options>().unwrap();
+	m.function_meta(make).unwrap();
+	m.function_meta(build).unwrap();
+	m.opaque_method::<Options, _, _>("read", |o: &Options| i64::from(o.0), None)
+		.unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+	let compile = |body: &str| {
+		let source = std::format!("pub fn main(args){{{body}}}");
+		let mut sources = Sources::new();
+		sources
+			.insert(crate::Source::memory(source.as_str()).unwrap())
+			.unwrap();
+		files.compile(
+			&mut sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+	};
+	for invalid in [
+		"fixture::Options::new(1);42",
+		"let o=fixture::Options::new();o.flag();42",
+		"let o=fixture::Options::new();o.flag(true,false);42",
+		"let o=fixture::Options::new();o.flag(args[0]);42",
+		"let o=fixture::Options::new();let b=true;b=42;o.flag(b);42",
+		"let o=fixture::Options::new();args[0].flag(true);42",
+	] {
+		assert!(compile(invalid).is_err(), "{invalid}");
+	}
+	let run = |tail: &str, count, fuel, cancel| {
+		let before = MADE.load(SeqCst);
+		let source = std::format!("let o=fixture::Options::new();let active=o.flag(true);{tail}");
+		let FileProgram::Checked(prog) = compile(&source).unwrap() else {
+			panic!("ordinary file")
+		};
+		let mut vm = prog
+			.prepare(
+				&[],
+				Limits {
+					bytes: 1 << 20,
+					..Limits::default()
+				},
+				false,
+			)
+			.unwrap();
+		let outcome = vm
+			.drive(fuel, |_| true, || cancel && MADE.load(SeqCst) >= before + 2)
+			.unwrap();
+		vm.domain.close().unwrap();
+		assert_eq!(
+			(
+				vm.domain.store.live_entries(),
+				vm.domain.store.payload_bytes()
+			),
+			(0, 0),
+			"{tail}"
+		);
+		assert_eq!(MADE.load(SeqCst) - before, count, "{tail}");
+		assert_eq!(DROPPED.load(SeqCst), MADE.load(SeqCst), "{tail}");
+		outcome
+	};
+	for tail in [
+		"drop(o);if active.read()!=1 {panic!(\"builder\");} drop(active);Ok(())",
+		"drop(active);if o.read()!=0 {panic!(\"receiver\");} drop(o);Ok(())",
+		"return Ok(());",
+		"Err(\"propagated\")?;Ok(())",
+	] {
+		assert!(
+			matches!(run(tail, 2, 10000, false), FileOutcome::Complete),
+			"{tail}"
+		);
+	}
+	assert!(matches!(
+		run(
+			"active.flag(false).flag(true);fixture::Options::new();Ok(())",
+			5,
+			10000,
+			false
+		),
+		FileOutcome::Complete
+	));
+	assert!(matches!(
+		run("panic!(\"later\")", 2, 10000, false),
+		FileOutcome::Failed { .. }
+	));
+	assert!(
+		matches!(run("loop {active.read();}",2,2000,false),FileOutcome::Failed{error,..} if error.kind==ErrorKind::FuelExhausted)
+	);
+	assert!(matches!(
+		run("loop {active.read();}", 2, 2000, true),
+		FileOutcome::Interrupted
+	));
+	LARGE.store(true, SeqCst);
+	assert!(
+		matches!(run("Ok(())",2,10000,false),FileOutcome::Failed{error,..} if error.kind==ErrorKind::StoreCapacity)
+	);
+}
