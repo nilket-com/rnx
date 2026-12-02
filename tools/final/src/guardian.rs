@@ -1059,17 +1059,55 @@ mod tests {
 	#[test]
 	fn only_readable_pidfd_events_mean_exit() {
 		use std::io::Write as _;
-		let (read, write) = pipe().unwrap();
-		assert!(!wait_exit(&read, Some(Duration::ZERO)).unwrap());
-		drop(write);
-		let error = wait_exit(&read, Some(Duration::ZERO)).unwrap_err();
+		use std::net::Shutdown;
+		use std::os::unix::net::UnixStream;
+
+		let revents = |fd: &OwnedFd| -> i16 {
+			let mut pfd = libc::pollfd {
+				fd: fd.as_raw_fd(),
+				events: libc::POLLIN,
+				revents: 0,
+			};
+			loop {
+				// SAFETY: valid single pollfd entry.
+				if unsafe { libc::poll(&mut pfd, 1, 0) } >= 0 {
+					return pfd.revents;
+				}
+				assert_eq!(
+					std::io::Error::last_os_error().kind(),
+					std::io::ErrorKind::Interrupted
+				);
+			}
+		};
+
+		// Connected idle stream socket: neither readable nor hung up.
+		let (reader, idle_writer) = UnixStream::pair().unwrap();
+		let reader_fd = OwnedFd::from(reader);
+		assert_eq!(revents(&reader_fd), 0);
+		assert!(!wait_exit(&reader_fd, Some(Duration::ZERO)).unwrap());
+		drop(idle_writer);
+
+		// An unconnected AF_UNIX SOCK_STREAM reports POLLHUP without POLLIN
+		// immediately, with no peer descriptor whose close could be delayed by
+		// a concurrent fork in another test thread.
+		// SAFETY: standard socket creation with SOCK_CLOEXEC.
+		let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+		assert!(raw >= 0, "socket: {}", std::io::Error::last_os_error());
+		// SAFETY: raw is a fresh owned descriptor returned by socket(2).
+		let unconnected = unsafe { OwnedFd::from_raw_fd(raw) };
+		assert_eq!(revents(&unconnected), libc::POLLHUP);
+		let error = wait_exit(&unconnected, Some(Duration::ZERO)).unwrap_err();
 		assert!(error.to_string().contains("revents=0x10"), "{error}");
-		let (read, write) = pipe().unwrap();
-		let mut writer = std::fs::File::from(write);
+
+		// shutdown(SHUT_RDWR) updates the underlying socket state immediately
+		// regardless of any duplicated fds in concurrently forked children.
+		let (reader, mut writer) = UnixStream::pair().unwrap();
 		writer.write_all(b"x").unwrap();
-		drop(writer);
+		reader.shutdown(Shutdown::Both).unwrap();
+		let reader_fd = OwnedFd::from(reader);
+		assert_eq!(revents(&reader_fd), libc::POLLIN | libc::POLLHUP);
 		// A descriptor with both POLLIN and POLLHUP is readable.
-		assert!(wait_exit(&read, Some(Duration::ZERO)).unwrap());
+		assert!(wait_exit(&reader_fd, Some(Duration::ZERO)).unwrap());
 	}
 
 	fn tree() -> PathBuf {

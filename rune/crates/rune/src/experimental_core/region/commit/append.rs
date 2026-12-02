@@ -26,7 +26,11 @@ pub(crate) fn enter(
 	// Capture before shadow/snapshot allocations. Native resource overhead may refuse
 	// the optimization; it must never enlarge the interpreter's virtual growth room.
 	let quota = rune_alloc::limit::get();
-	let Some(state) = store.append_state(value, c.ty, append.aliases.count_ones() as usize) else {
+	let Some(state) = (if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.float_append_state(value, append.aliases.count_ones() as usize)
+	} else {
+		store.append_state(value, c.ty, append.aliases.count_ones() as usize)
+	}) else {
 		return Ok(Err(Refused::Tag { slot: c.slot }));
 	};
 	let scratch_limit = c.scratch_bytes.min(store.native_snapshot_room());
@@ -79,7 +83,11 @@ pub(crate) fn enter(
 	let Some(bound) = store.append_bound(state, desired, quota) else {
 		return Ok(Err(Refused::Store));
 	};
-	let Some(mut snapshot) = store.append_snapshot(state, c.ty, bound, &budget) else {
+	let Some(mut snapshot) = (if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.float_append_snapshot(state, bound, &budget)
+	} else {
+		store.append_snapshot(state, c.ty, bound, &budget)
+	}) else {
 		return Ok(Err(Refused::Store));
 	};
 	storage[cells] = state.len as i64;
@@ -126,7 +134,11 @@ pub(crate) fn enter(
 			}
 		}
 	}
-	let Some(prepared) = store.prepare_append(state, c.ty, &snapshot[..len], added, removed) else {
+	let Some(prepared) = (if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.prepare_float_append(state, &snapshot[..len], added, removed)
+	} else {
+		store.prepare_append(state, c.ty, &snapshot[..len], added, removed)
+	}) else {
 		return Ok(Err(Refused::Store));
 	};
 	let progress = plan.iter.take();

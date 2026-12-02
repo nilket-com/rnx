@@ -1,0 +1,60 @@
+#define _POSIX_C_SOURCE 200809L
+#include <stdbool.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+static uint64_t nanos(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) exit(1);
+    return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) return 2;
+    size_t n = strtoul(argv[1], NULL, 10);
+    size_t passes = strtoul(argv[2], NULL, 10);
+#if KIND == 1
+    typedef int64_t element;
+#elif KIND == 2
+    typedef double element;
+#elif KIND == 3
+    typedef bool element;
+#else
+#error "unknown kind"
+#endif
+    element *values = calloc(n, sizeof *values);
+    if (!values) return 1;
+    for (size_t i = 0; i < n; ++i) {
+#if KIND == 1
+        values[i] = (int64_t)(i % 31) - 12;
+#elif KIND == 2
+        values[i] = (double)(i % 31) * 0.1 + 0.125;
+#else
+        values[i] = i % 3 == 0;
+#endif
+    }
+#if KIND == 2
+    double sum = 0.0;
+#else
+    int64_t sum = 0;
+#endif
+    __asm__ volatile("" : : "r"(values) : "memory");
+    uint64_t start = nanos();
+    for (size_t p = 0; p < passes; ++p) {
+        __asm__ volatile("" : : "r"(values) : "memory");
+        for (size_t j = 0; j < n; ++j) sum += values[j];
+    }
+    __asm__ volatile("" : "+m"(sum) : : "memory");
+    uint64_t elapsed = nanos() - start;
+#if KIND == 2
+    printf("%.17g\n", sum);
+#else
+    printf("%" PRId64 "\n", sum);
+#endif
+    fprintf(stderr, "%" PRIu64 "\n", elapsed);
+    free(values);
+    return 0;
+}

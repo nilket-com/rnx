@@ -11,6 +11,59 @@ pub(crate) const BOOLEAN: &str = "pub fn main(x) { let v=[true,false,true]; let 
 pub(crate) const SIEVE: &str = include_str!("fixtures/n2_sieve.rn");
 
 #[test]
+#[cfg_attr(miri, ignore = "compiles a Rune vector loop")]
+fn float_snapshot_refusals_leave_frame_and_vector_intact() {
+	let program = compile("pub fn main(v,n,i) { while i<n { v[i]=v[i]*2.0; i+=1; } i }");
+	let id = main_of(&program);
+	let mut region = analyze(&program.code, id)
+		.unwrap()
+		.into_iter()
+		.find_map(|(_, r)| r.ok())
+		.unwrap();
+	assert_eq!(region.collection.unwrap().ty, Scalar::F64);
+	let bytes = region.collection.unwrap().scratch_bytes;
+	for (cancel, budget, corrupt) in [
+		(true, bytes, false),
+		(false, 0, false),
+		(false, bytes, true),
+	] {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let nan = f64::from_bits(0x7ff8_0000_0000_3481);
+		let v = store
+			.list(Type::Vec, &[Value::F64(nan), Value::F64(-0.0)])
+			.unwrap();
+		let mut window = vec![Value::Unit; program.code.function(id).unwrap().slots as usize];
+		window[..3].copy_from_slice(&[v, Value::I64(2), Value::I64(0)]);
+		let before = window.clone();
+		region.collection.as_mut().unwrap().scratch_bytes = budget;
+		let got = commit::enter_collection(
+			&region,
+			&mut window,
+			&mut store,
+			cancel,
+			100,
+			commit::ROOM_FOR_TEST,
+			|r, b, e, a, len| {
+				assert!(corrupt);
+				let status = super::simulate::simulate_collection(r, b, e, a, len);
+				e.reserved = 1;
+				status
+			},
+		)
+		.unwrap();
+		assert!(got.is_err());
+		assert_eq!(window, before);
+		for (i, want) in [nan, -0.0].into_iter().enumerate() {
+			let Value::F64(got) = store.get(v, i).unwrap() else {
+				unreachable!()
+			};
+			assert_eq!(got.to_bits(), want.to_bits());
+		}
+		store.release(v).unwrap();
+	}
+}
+
+#[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
 fn n2_sieve_outer_region_is_the_single_collection_region() {
 	let p = compile(SIEVE);

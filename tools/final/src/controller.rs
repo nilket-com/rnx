@@ -1980,9 +1980,9 @@ pub fn run(settings: &Settings) -> Result<Value> {
 	if r["status"] == "PASS"
 		&& let Ok(gate_bytes) = std::fs::read(out.join("fixed-route/RESULT.json"))
 		&& let Ok(gate) = serde_json::from_slice::<Value>(&gate_bytes)
-		&& gate["effective_verdict"] == crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT
+		&& let Some(verdict) = crate::fixed_route::bound_verdict(&gate["effective_verdict"])
 	{
-		r["effective_verdict"] = json!(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT);
+		r["effective_verdict"] = json!(verdict);
 		r["fixed_route_sha256"] = json!(digest(&out.join("fixed-route/RESULT.json"))?);
 	}
 	if let Some(row) = &failed_row {
@@ -2180,8 +2180,8 @@ pub fn successor(settings: &Settings, prior: &Path) -> Result<Value> {
 		r["plans_final_result_sha256"] = json!(digest(&plans_final.join("RESULT.json"))?);
 		r["status"] = json!("PASS");
 	}
-	if earlier["effective_verdict"] == crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT {
-		r["effective_verdict"] = json!(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT);
+	if let Some(verdict) = crate::fixed_route::bound_verdict(&earlier["effective_verdict"]) {
+		r["effective_verdict"] = json!(verdict);
 	}
 	if let Some(run) = settings.clean_run() {
 		crate::clean::release(root, out, run)?;
@@ -2225,17 +2225,8 @@ pub fn revalidate_successor(out: &Path, root: Option<&Path>) -> Result<Value> {
 	if earlier["candidate"] != r["prior_candidate"] || earlier["complete_final"] != true {
 		return Err(value_error("prior final differs"));
 	}
-	let prior_drift =
-		earlier["effective_verdict"] == crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT;
-	let succ_verdict = typed.effective_verdict.value().map(String::as_str);
-	if !matches!(
-		succ_verdict,
-		None | Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT)
-	) {
-		return Err(value_error("invalid docs successor effective_verdict"));
-	}
-	let succ_drift = succ_verdict == Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT);
-	if prior_drift != succ_drift {
+	let prior_verdict = crate::fixed_route::bound_verdict(&earlier["effective_verdict"]);
+	if typed.effective_verdict.value().map(String::as_str) != prior_verdict {
 		return Err(value_error(
 			"docs successor effective_verdict disagrees with prior final",
 		));

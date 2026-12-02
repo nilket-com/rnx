@@ -200,6 +200,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	for node in &region.nodes {
 		match node.op {
 			NodeOp::Literal { out, ty, .. }
+			| NodeOp::Get { out, ty, .. }
+			| NodeOp::VectorNext { out, ty, .. }
 			| NodeOp::Copy { out, ty, .. }
 			| NodeOp::Ret { out, ty, .. }
 				if out < VIRTUAL_BASE =>
@@ -367,6 +369,24 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.def_var(fuel, f);
 			}
 		}
+		// Snapshot memory uses audited I64 cells; bitcast only on the SSA side.
+		let load_element = |b: &mut FunctionBuilder<'_>, address, ty| {
+			let bits = b.ins().load(types::I64, mem, address, 0);
+			if ty == Scalar::F64 {
+				b.ins().bitcast(types::F64, MemFlagsData::new(), bits)
+			} else {
+				bits
+			}
+		};
+		let collection_value =
+			|b: &mut FunctionBuilder<'_>, slot| -> Result<ir::Value, NativeRefusal> {
+				Ok(if region.collection.is_some_and(|c| c.ty == Scalar::F64) {
+					let value = b.use_var(float_var(slot)?);
+					b.ins().bitcast(types::I64, MemFlagsData::new(), value)
+				} else {
+					b.use_var(var(slot)?)
+				})
+			};
 		let define = |b: &mut FunctionBuilder<'_>,
 		              out: u32,
 		              v: ir::Value,
@@ -428,7 +448,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.switch_to_block(access);
 				let offset = b.ins().ishl_imm_s(safe, 3);
 				let address = b.ins().iadd(snapshot, offset);
-				let value = b.use_var(var(new)?);
+				let value = collection_value(&mut b, new)?;
 				b.ins().store(mem, value, address, 0);
 				let next = b.ins().iadd_imm_s(index, 1);
 				b.def_var(logical, next);
@@ -461,11 +481,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let address = b.ins().iadd(snapshot, offset);
 				match node.op {
 					NodeOp::Get { out, ty, .. } => {
-						let value = b.ins().load(types::I64, mem, address, 0);
+						let value = load_element(&mut b, address, ty);
 						define(&mut b, out, value, ty)?;
 					}
 					NodeOp::Set { new, .. } => {
-						let value = b.use_var(var(new)?);
+						let value = collection_value(&mut b, new)?;
 						b.ins().store(mem, value, address, 0);
 					}
 					_ => unreachable!(),
@@ -605,7 +625,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.switch_to_block(access);
 				let offset = b.ins().ishl_imm_s(safe, 3);
 				let address = b.ins().iadd(snapshot, offset);
-				let value = b.ins().load(types::I64, mem, address, 0);
+				let value = load_element(&mut b, address, ty);
 				define(&mut b, out, value, ty)?;
 				let after = b.ins().iadd_imm_s(index, 1);
 				b.def_var(next, after);

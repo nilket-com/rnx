@@ -15,10 +15,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 
+pub fn bound_verdict(value: &Value) -> Option<&str> {
+	value
+		.as_str()
+		.filter(|v| matches!(*v, drift::VERDICT_ACCEPTED_DRIFT | setup::KIND))
+}
+
 #[path = "fixed_route_drift.rs"]
 pub mod drift;
 #[path = "fixed_route_phases.rs"]
 mod phases;
+#[path = "fixed_route_setup.rs"]
+pub mod setup;
 pub(crate) use phases::validate_setup_context;
 
 /// The policy, under the checkout.

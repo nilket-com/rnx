@@ -11,6 +11,175 @@ fn native_float_regions() {
 
 const PILOT: &str = include_str!("../../../../../../probes/0385/scalar.rn");
 
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn native_float_vector_regions() {
+	run_child("float::child_float_vector_regions");
+}
+
+#[test]
+#[ignore = "native float vector worker; run through native_float_vector_regions"]
+fn child_float_vector_regions() {
+	require_child();
+	let template = include_str!("../../../../../../probes/packed-array/vector.rn.in");
+	let indexed = template
+		.replace("LENGTH", "256")
+		.replace("PASSES", "32768")
+		.replace("ELEMENT", "((i % 31) as f64) * 0.1 + 0.125")
+		.replace("ZERO", "0.0")
+		.replace("ACCUMULATE", "total += values[j];");
+	for (source, nested) in [
+		(indexed.as_str(), true),
+		(
+			"pub fn main(args) { let v=[1.0,2.0,3.0]; let t=0.0; let j=0;
+			while j<3 { t+=v[j]; j+=1; } t }",
+			false,
+		),
+	] {
+		let program = compile_source(source);
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let code = &program.code;
+		let regions = analyze(code, main).unwrap();
+		let headers: Vec<_> = regions
+			.iter()
+			.map(|(h, r)| (*h, r.as_ref().err()))
+			.collect();
+		assert_eq!(regions.len(), if nested { 3 } else { 1 }, "{headers:?}");
+		let (header, found) = &regions[usize::from(nested)];
+		let r = found
+			.as_ref()
+			.unwrap_or_else(|_| std::panic!("float scan: {headers:?}"));
+		assert!(r.nodes.iter().any(|n| matches!(
+			n.op,
+			NodeOp::Get {
+				ty: Scalar::F64,
+				..
+			}
+		)));
+		assert!(r.nodes.iter().any(|n| matches!(
+			n.op,
+			NodeOp::Float {
+				op: FloatOp::Add,
+				..
+			}
+		)));
+		super::super::lower::compile(r, 0).unwrap();
+		execution();
+		cache::prepare(code).unwrap();
+		let got = native(code, main, &[Arg::I(0)], 100_000_000);
+		assert!(matches!(got.outcome, Outcome::Value(_)), "{got:?}");
+		let stats = counters(code);
+		assert!(
+			stats.iter().any(|s| s.function == main
+				&& s.header == *header
+				&& s.entries == 1
+				&& s.exits == [1, 0, 0, 0]),
+			"{stats:?}"
+		);
+	}
+	vector_differential();
+	vector_guards();
+}
+
+fn vector_guards() {
+	// Untyped stores retain the indexed route's single specialization.
+	let p = compile_source(
+		"fn fill(v,x) { let i=0; while i<2 { v[i]=x; i+=1; } }
+		pub fn main(x) { let v=[0.0,0.0]; fill(v,x); v[1] }",
+	);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let args = [Arg::F(-0.0)];
+	execution();
+	cache::prepare(&p.code).unwrap();
+	let want = plain(&p.code, main, &args, BIG_FUEL);
+	compare(native(&p.code, main, &args, BIG_FUEL), &want, false);
+	assert!(counters(&p.code).iter().all(|c| c.entries == 0));
+	for (items, count, op, must_refuse) in [
+		("[true,2.0,3.0]", 3, "+=", true),
+		("[1.0,true,3.0]", 3, "+=", true),
+		("[1.0,2.0,true]", 3, "+=", true),
+		("[]", 0, "+=", false),
+		("[1.0,2.0]", 2, "-=", true),
+	] {
+		let source=format!("pub fn main(x) {{ let v={items}; let t=0.0; let j=0; while j<{count} {{ t{op}v[j]; j+=1; }} t }}");
+		let p = compile_source(&source);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let args = [Arg::I(0)];
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let want = plain(&p.code, main, &args, BIG_FUEL);
+		compare(native(&p.code, main, &args, BIG_FUEL), &want, true);
+		if must_refuse {
+			assert!(counters(&p.code).iter().all(|r| r.entries == 0), "{source}");
+		}
+	}
+}
+
+fn vector_differential() {
+	let nan = f64::from_bits(0xfff8_0000_0000_0042);
+	let values = [
+		-0.0,
+		0.0,
+		f64::from_bits(1),
+		f64::INFINITY,
+		f64::NEG_INFINITY,
+		nan,
+		0.25,
+	];
+	for (source, arithmetic) in [
+		(
+			"pub fn main(x) { let v=[0.0,x]; let t=0.0; let j=0;
+			while j<2 { t=v[j]; t*1.0; v[j]=t; j+=1; } t }",
+			false,
+		),
+		(
+			"pub fn main(x) { let v=[x,2.0]; let t=0.0; let j=0;
+			while j<2 { t+=v[j]*2.0; j+=1; } t }",
+			true,
+		),
+		(
+			"pub fn main(x) { let v=[x,2.0]; let t=0.0;
+			for z in v { t+=z; } t }",
+			true,
+		),
+		(
+			"pub fn main(x) { let v=[0.0,2.0]; let alias=v; let z=x as f64;
+			let j=0; while j<2 { v[j]=z; j+=1; } alias[1] }",
+			false,
+		),
+		(
+			"pub fn main(x) { let v=[0.0]; let z=x as f64; let j=0;
+			while j<2 { v.push(z); j+=1; } v[2] }",
+			false,
+		),
+		(
+			"pub fn main(x) { let v=[x]; let j=0; let t=0.0;
+			while j<2 { t+=v[j]; j+=1; } t }",
+			true,
+		),
+	] {
+		let program = compile_source(source);
+		let code = &program.code;
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for &x in &values {
+			let args = [Arg::F(x)];
+			execution();
+			cache::prepare(code).unwrap();
+			let done = plain(code, main, &args, BIG_FUEL);
+			let cost = BIG_FUEL - done.fuel_left.unwrap();
+			for fuel in 0..=cost + 1 {
+				let want = plain(code, main, &args, fuel);
+				hook::install(code);
+				let sim = invoke(code, main, &args, fuel);
+				hook::uninstall();
+				compare(sim, &want, arithmetic);
+				compare(native(code, main, &args, fuel), &want, arithmetic);
+			}
+			assert!(counters(code).iter().any(|s| s.entries > 0), "{source}");
+		}
+	}
+}
+
 fn pilot() {
 	let program = compile_source(PILOT);
 	let main = program.function(Hash::type_hash(["main"])).unwrap();

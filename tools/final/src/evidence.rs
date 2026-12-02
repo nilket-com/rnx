@@ -788,18 +788,19 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 	}
 	let gate_dir = out.join("fixed-route");
 	let gate_path = gate_dir.join("RESULT.json");
-	let claims_drift = result.effective_verdict.value().map(String::as_str)
-		== Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT)
-		|| result.fixed_route_sha256.value().is_some();
-	if claims_drift {
+	let claims_bound = matches!(
+		result.effective_verdict.value().map(String::as_str),
+		Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT | crate::fixed_route::setup::KIND)
+	) || result.fixed_route_sha256.value().is_some();
+	if claims_bound {
 		ensure!(
 			gate_path.is_file(),
-			"accepted_layout_drift final is missing fixed-route/RESULT.json"
+			"bound final is missing fixed-route/RESULT.json"
 		);
 		let recorded_gate_sha = result
 			.fixed_route_sha256
 			.value()
-			.context("accepted_layout_drift final missing fixed_route_sha256")?;
+			.context("bound final missing fixed_route_sha256")?;
 		ensure!(
 			digest(&gate_path)? == *recorded_gate_sha,
 			"fixed-route/RESULT.json digest disagrees with top-level fixed_route_sha256"
@@ -807,8 +808,10 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 	}
 	if gate_path.is_file() {
 		let gate = read(&gate_path)?;
-		let needs_structural = claims_drift
-			|| gate["effective_verdict"] == crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT
+		let needs_structural = crate::fixed_route::setup::eligible_base(&gate["baseline"])
+			|| claims_bound
+			|| crate::fixed_route::bound_verdict(&gate["effective_verdict"]).is_some()
+			|| gate.get("setup_policy").is_some()
 			|| gate.get("layout_drift").is_some();
 		let replayed = if needs_structural {
 			let repo_root = std::env::current_dir()?;
@@ -824,11 +827,10 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 		let gate_verdict = replayed["effective_verdict"]
 			.as_str()
 			.unwrap_or(crate::fixed_route::drift::VERDICT_PASS);
-		if gate_verdict == crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT {
+		if gate_verdict != crate::fixed_route::drift::VERDICT_PASS {
 			ensure!(
-				result.effective_verdict.value().map(String::as_str)
-					== Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT),
-				"top-level RESULT.json missing accepted_layout_drift effective_verdict"
+				result.effective_verdict.value().map(String::as_str) == Some(gate_verdict),
+				"top-level RESULT.json missing the gate effective_verdict"
 			);
 			let selection: types::Selection = types::read(&out.join("SELECTION.json"))?;
 			let expected_baseline = match &selection.record {
@@ -840,11 +842,11 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 					&& replayed["candidate"].as_str() == m.candidate.as_deref(),
 				"gate tested pair disagrees with enclosing final's baseline/candidate"
 			);
-			verdict["effective_verdict"] = json!(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT);
+			verdict["effective_verdict"] = json!(gate_verdict);
 		} else {
 			ensure!(
-				!claims_drift,
-				"top-level RESULT.json claims accepted_layout_drift without gate witness"
+				!claims_bound,
+				"top-level RESULT.json claims a bound verdict without gate witness"
 			);
 		}
 	}

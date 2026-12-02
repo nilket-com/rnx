@@ -781,7 +781,11 @@ pub(crate) fn enter_collection(
 		return Ok(Err(Refused::Window));
 	};
 	let budget = super::budget::Budget::new(c.scratch_bytes.min(store.native_snapshot_room()));
-	let Some((mut snapshot, len)) = store.snapshot_for_native(value, c.ty, &budget) else {
+	let Some((mut snapshot, len)) = (if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.indexed_float_snapshot(value, &budget)
+	} else {
+		store.snapshot_for_native(value, c.ty, &budget)
+	}) else {
 		return Ok(Err(Refused::Tag { slot: c.slot }));
 	};
 	let buf = &mut storage[..region.cells()];
@@ -797,7 +801,12 @@ pub(crate) fn enter_collection(
 		return Ok(Err(Refused::InvalidExit));
 	}
 	let iter = plan.iter.map(|i| (i.value, i.expect, i.new));
-	if !store.commit_snapshot_for_native(value, c.ty, &snapshot[..len], iter) {
+	let committed = if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.commit_float_snapshot(value, &snapshot[..len], iter)
+	} else {
+		store.commit_snapshot_for_native(value, c.ty, &snapshot[..len], iter)
+	};
+	if !committed {
 		return Ok(Err(Refused::InvalidExit));
 	}
 	// The combined transaction already committed next. Remaining window writes release
@@ -838,8 +847,11 @@ fn enter_vector(
 		return Ok(Err(Refused::Window));
 	};
 	let budget = super::budget::Budget::new(c.scratch_bytes.min(store.native_snapshot_room()));
-	let Some((mut snapshot, expected)) = store.snapshot_iterator_for_native(value, c.ty, &budget)
-	else {
+	let Some((mut snapshot, expected)) = (if c.ty == crate::experimental_core::region::Scalar::F64 {
+		store.float_iterator_snapshot(value, &budget)
+	} else {
+		store.snapshot_iterator_for_native(value, c.ty, &budget)
+	}) else {
 		return Ok(Err(Refused::Iter { slot: c.slot }));
 	};
 	let buf = &mut storage[..region.cells()];

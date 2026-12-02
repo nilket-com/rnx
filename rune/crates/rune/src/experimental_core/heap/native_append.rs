@@ -24,6 +24,9 @@ pub(crate) struct AppendPrepared {
 	strong: u32,
 }
 
+#[path = "native_float_append.rs"]
+mod native_float_append;
+
 impl Store {
 	pub(crate) fn append_state(
 		&self,

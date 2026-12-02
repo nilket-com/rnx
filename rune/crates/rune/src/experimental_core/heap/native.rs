@@ -39,6 +39,9 @@ pub(crate) struct VectorState {
 	readers: u32,
 }
 
+#[path = "native_float.rs"]
+mod native_float;
+
 impl Store {
 	pub(crate) fn vector_iterator_for_native(&self, value: Value) -> Option<VectorState> {
 		let Value::Heap(handle) = value else {

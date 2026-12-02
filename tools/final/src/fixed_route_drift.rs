@@ -148,7 +148,7 @@ pub fn seal_witness(mut witness: Value) -> Result<Value> {
 	Ok(witness)
 }
 
-fn git_bytes(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+pub(super) fn git_bytes(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
 	let output = git_command()
 		.arg("--no-replace-objects")
 		.args(args)
@@ -1069,6 +1069,9 @@ pub fn score_with_witness(
 	guard: &Path,
 ) -> Result<Value> {
 	let mut scored = super::score(baseline, candidate, anchor, policy)?;
+	if super::setup::score_bound(root, baseline, candidate, policy, &mut scored)? {
+		return Ok(scored);
+	}
 	if scored["status"] == "PASS" {
 		return Ok(scored);
 	}
@@ -1132,7 +1135,23 @@ pub fn revalidate_receipt(
 		&std::fs::read(&anchor_path).with_context(|| format!("read {}", anchor_path.display()))?,
 	)?;
 
-	let rescored = super::score(baseline, candidate, Some(&anchor), policy)?;
+	let mut rescored = super::score(baseline, candidate, Some(&anchor), policy)?;
+	let claimed =
+		gate.get("setup_policy").is_some() || gate["effective_verdict"] == super::setup::KIND;
+	let selected = if claimed || super::setup::eligible_base(baseline) {
+		let root = root.context("missing repository for native setup replay")?;
+		super::setup::score_bound(root, baseline, candidate, policy, &mut rescored)?
+	} else {
+		false
+	};
+	ensure!(!claimed || selected, "missing native setup authorization");
+	if selected {
+		super::setup::verify_replay(&rescored, gate)?;
+		let proof = &rescored["setup_policy"];
+		return Ok(
+			json!({"status":"PASS","effective_verdict":super::setup::KIND,"baseline_publication":proof["baseline_publication"],"candidate":proof["candidate"]}),
+		);
+	}
 	ensure!(
 		rescored["per_record"] == gate["per_record"]
 			&& rescored["cumulative"] == gate["cumulative"],

@@ -1,0 +1,16 @@
+Run `compare.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU [on|off]` with the workspace Rust toolchain on a quiet Linux host. Keep the binary digest, matching source revision, compiler settings, raw samples and generated scripts with the receipt.
+
+At 256, 4,096 and 65,536 elements, build one vector by pushing scalars into an empty vector. Run zero scans, then two nonzero scan counts totaling 262,144 and 1,048,576 visits respectively. The running sum carries across passes. The boolean sum counts true values. Compare every scalar result with the C program as signed integer bits or binary64 bits after decimal round-trip. Run once per native mode (default off) in separate receipt directories. Confirm the requested execution route outside the timed samples. C runs with ordered floating-point addition, a buffer observation barrier once per pass, and a monotonic clock around the scans alone. The C boolean buffer uses ordinary C bools.
+
+Pin the driver and children to one CPU. In each of six rounds rotate scan counts and alternate which implementation runs first. The zero-scan Rune process time includes startup, compilation, building the input, output and teardown. Estimate scan time per element from the difference between the two nonzero counts in the same round, divided by the difference in visits. Report the median across rounds. The Rust accounting probe replays the same Vec construction through the execution store and reports its live payload charge and separate bookkeeping growth. It verifies complete payload release.
+
+On the candidate, repeat Vec and measure packed reads by replacing the scan receiver with a packed snapshot created once before the pass loop. To measure conversion separately, build the source once, repeat each conversion at different counts, observe every destination length and release it before the next conversion. For unpacking, pack the input once before timing repeated unpacks. Use the same within-round slope and report time per conversion, including release, separately from indexed reads.
+
+For the native float vector decision, append `on baseline` on the published base,
+`on parity` for an unscored parity check, or `on score` for the single
+candidate score. These modes use the same float input and sum with 0, 2^23
+and 2^25 visits, and check each output against C on both execution modes and
+forced legacy. The score at each length is the median of the six within-round
+ratios of execution to C scan slopes. A nonpositive slope invalidates the long
+measurement. All three medians must be at most 4.0. The baseline only reports
+these ratios. Region entry is established separately by an execution test.

@@ -947,6 +947,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					| RegionRefusal::LiveIn { .. })
 			) {
 				result = self.analyze_header(header, Some(Scalar::Bool), &transfers, None)?;
+				if self.float_element_refusal(result.as_ref().err())? {
+					result = self.analyze_header(header, Some(Scalar::F64), &transfers, None)?;
+				}
 			}
 		}
 		if result.is_err() && matches!(self.f.operation(header as usize)?, Op::IterNext { .. }) {
@@ -955,9 +958,36 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				if vector.is_ok() {
 					return Ok(vector);
 				}
+				if ty == Scalar::Bool && self.float_element_refusal(vector.as_ref().err())? {
+					let float = self.analyze_header(header, None, &transfers, Some(Scalar::F64))?;
+					if float.is_ok() {
+						return Ok(float);
+					}
+				}
 			}
 		}
 		Ok(result)
+	}
+
+	/// Only retry a refused collection on positive float evidence at the failing
+	/// instruction. The guarded region still proves the element and its uses.
+	fn float_element_refusal(&self, refusal: Option<&RegionRefusal>) -> Result<bool, Error> {
+		let Some(&RegionRefusal::Type { pc }) = refusal else {
+			return Ok(false);
+		};
+		let Some(types) = self.static_at(pc) else {
+			return Ok(false);
+		};
+		let op = self.f.operation(pc as usize)?;
+		Ok(match op {
+			Op::Push { new, .. } | Op::Set { new, .. } => types.get(new as usize) == Some(&Ty::F64),
+			_ => binary_parts(op).is_some_and(|(_, op, lhs, rhs)| {
+				matches!(op, Binary::Add | Binary::Mul)
+					&& [lhs, rhs].iter().any(|&slot| {
+						matches!(types.get(slot as usize), Some(&Ty::F64 | &Ty::MIXED_FLOAT))
+					})
+			}),
+		})
 	}
 
 	/// A separate guarded variant; only used after Range refusal for ambiguous headers.
@@ -1023,6 +1053,98 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				return false;
 			};
 			pc = prev;
+		}
+	}
+
+	/// Select candidate float operations for the guarded vector only. This tracks
+	/// possible origins. The ordinary reaching-write proof still checks both inputs
+	/// on every incoming path and guards any live-in before generated code runs.
+	#[allow(clippy::too_many_arguments)]
+	fn float_element_ops(
+		&self,
+		body: &[u32],
+		ops: &[Op],
+		slots: &[u32],
+		vector: Option<Scalar>,
+		header: usize,
+		transfers: &core::cell::Cell<usize>,
+		float_ops: &mut [u64],
+	) -> Result<Result<(), RegionRefusal>, Stop> {
+		let bit = |slot: u32| {
+			slots
+				.binary_search(&slot)
+				.map(|i| 1u64 << i)
+				.map_err(|_| invalid())
+		};
+		let mut incoming = BVec::new(self.budget);
+		incoming.resize(body.len(), None)?;
+		let mut initial = 0u64;
+		if let Some(at) = self.static_at(body[header]) {
+			for (i, &slot) in slots.iter().enumerate() {
+				if at.get(slot as usize) == Some(&Ty::F64) {
+					initial |= 1 << i;
+				}
+			}
+		}
+		incoming[header] = Some(initial);
+		// Repeat in program order until no edge contributes a new origin.
+		let limit = cutoff(self.factor, body.len(), slots.len());
+		loop {
+			let mut changed = false;
+			for (i, &op) in ops.iter().enumerate() {
+				let Some(before) = incoming[i] else { continue };
+				if transfers.get() >= limit {
+					return Ok(Err(RegionRefusal::Steps));
+				}
+				transfers.set(transfers.get() + 1);
+				let mut after = before;
+				let assignment = match op {
+					Op::Get { out, .. } => Some((out, true)),
+					Op::IterNext { out, .. } => Some((out, vector == Some(Scalar::F64))),
+					Op::Copy { out, value } => Some((out, before & bit(value)? != 0)),
+					Op::Literal { out, value } => Some((out, matches!(value, Value::F64(_)))),
+					Op::Call { out, .. } => Some((out, false)),
+					_ => {
+						if let Some((out, binary, lhs, rhs)) = binary_parts(op) {
+							let marked = float_ops[i / 64] & (1 << (i % 64)) != 0;
+							let float = marked
+								|| (matches!(binary, Binary::Add | Binary::Mul)
+									&& before & (bit(lhs)? | bit(rhs)?) != 0);
+							if float {
+								float_ops[i / 64] |= 1 << (i % 64);
+							}
+							Some((out, float))
+						} else {
+							write(op).map(|out| (out, false))
+						}
+					}
+				};
+				if let Some((out, float)) = assignment {
+					let dest = bit(out)?;
+					after = if float { after | dest } else { after & !dest };
+				}
+				for (edge, pc) in successors(self.f, body[i] as usize)?
+					.into_iter()
+					.enumerate()
+				{
+					let Some(next) = pc.and_then(|pc| index_of(body, pc)) else {
+						continue;
+					};
+					let state = if edge == 1 && matches!(op, Op::IterNext { .. }) {
+						before
+					} else {
+						after
+					};
+					let joined = incoming[next].unwrap_or(0) | state;
+					if incoming[next] != Some(joined) {
+						incoming[next] = Some(joined);
+						changed = true;
+					}
+				}
+			}
+			if !changed {
+				return Ok(Ok(()));
+			}
 		}
 	}
 
@@ -1199,6 +1321,13 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		};
 		if let Some(ty) = element {
 			for &pc in body.iter() {
+				if let Op::Set { new, .. } | Op::Push { new, .. } = f.operation(pc as usize)? {
+					if ty != Scalar::F64
+						&& self.static_at(pc).and_then(|s| s.get(new as usize)) == Some(&Ty::F64)
+					{
+						return Ok(Err(RegionRefusal::Type { pc }));
+					}
+				}
 				if let Op::Get { value, .. } | Op::Set { value, .. } | Op::Push { value, .. } =
 					f.operation(pc as usize)?
 				{
@@ -1267,8 +1396,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					let b = at.get(rhs as usize).copied().ok_or_else(invalid)?;
 					if a == Ty::F64 && b == Ty::F64 && matches!(binary, Binary::Add | Binary::Mul) {
 						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
-					} else if matches!(a, Ty::F64 | Ty::MIXED_FLOAT)
-						|| matches!(b, Ty::F64 | Ty::MIXED_FLOAT)
+					} else if (matches!(a, Ty::F64 | Ty::MIXED_FLOAT)
+						|| matches!(b, Ty::F64 | Ty::MIXED_FLOAT))
+						&& !collection.is_some_and(|c| c.ty == Scalar::F64)
 					{
 						return Ok(Err(RegionRefusal::Type { pc }));
 					}
@@ -1363,6 +1493,19 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		}
 		let local = |slot: u32| slots.binary_search(&slot).map_err(|_| invalid());
 		let header_index = index_of(&body, h).ok_or_else(invalid)?;
+		if collection.is_some_and(|c| c.ty == Scalar::F64) {
+			if let Err(reason) = self.float_element_ops(
+				&body,
+				&ops,
+				&slots,
+				vector,
+				header_index,
+				transfers_used,
+				&mut float_ops,
+			)? {
+				return Ok(Err(reason));
+			}
+		}
 		let site_of = |pc: u32| -> Result<usize, Stop> {
 			sites
 				.binary_search_by_key(&pc, |s| s.pc)
@@ -1547,6 +1690,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 								.copied()
 							{
 								Some(Ty::F64) => Scalar::F64,
+								_ if collection.is_some_and(|c| c.ty == Scalar::F64)
+									&& demand[l] == Some(Scalar::F64) =>
+								{
+									Scalar::F64
+								}
 								Some(Ty::MIXED_FLOAT) => {
 									return Ok(Err(RegionRefusal::CopySource { pc: body[i] }))
 								}

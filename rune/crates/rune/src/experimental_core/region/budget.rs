@@ -65,7 +65,8 @@ analysis_pod!(
 	u64,
 	usize,
 	(u32, u32),
-	Option<u32>
+	Option<u32>,
+	Option<u64>
 );
 
 /// A transient-bytes budget, checked before every charged allocation.
@@ -252,6 +253,11 @@ impl<'b, T: AnalysisPod> BVec<'b, T> {
 			self.grow_to(capacity)?;
 		}
 		self.vec.try_push(value).map_err(|_| Grow::Alloc)
+	}
+
+	/// Initializes one element of an already reserved buffer without growing it.
+	pub(crate) fn push_reserved(&mut self, value: T) -> Result<(), T> {
+		self.vec.push_within_capacity(value)
 	}
 
 	/// Resizes to `len` elements, growing to exactly `len` if needed.
