@@ -11,8 +11,8 @@ use super::commit::{self, Refused};
 use super::hook::{self, Stats};
 use super::simulate::simulate;
 use super::{
-	analyze, function_types, EntryClass, FTy, Konst, NodeOp, Region, RegionRefusal, Scalar,
-	SlotState, Status, Ty, Written,
+	analyze, function_types, EntryClass, Konst, NodeOp, Region, RegionRefusal, Scalar, SlotState,
+	Status, Ty, Written,
 };
 
 use crate::experimental_core::{
@@ -201,10 +201,18 @@ pub(super) fn main_of(program: &frontend::Program) -> u32 {
 
 #[test]
 fn lattices_are_join_semilattices_with_bottom() {
-	let tys = [Ty::Bottom, Ty::I64, Ty::Bool, Ty::Top];
+	let tys = [
+		Ty::BOTTOM,
+		Ty::I64,
+		Ty::BOOL,
+		Ty::UNIT,
+		Ty::NON_FLOAT_TOP,
+		Ty::F64,
+		Ty::MIXED_FLOAT,
+	];
 	let ws = [Written::No, Written::Yes, Written::Maybe];
 	let ks = [Konst::Bottom, Konst::Const(0), Konst::Const(17), Konst::Top];
-	let fs = [FTy::Bottom, FTy::Unit, FTy::Bool, FTy::I64, FTy::Top];
+	let fs = [Ty::BOTTOM, Ty::UNIT, Ty::BOOL, Ty::I64, Ty::NON_FLOAT_TOP];
 	macro_rules! laws {
 		($xs:expr, $bottom:expr, $top:expr) => {
 			for a in $xs {
@@ -222,17 +230,38 @@ fn lattices_are_join_semilattices_with_bottom() {
 			}
 		};
 	}
-	laws!(tys, Some(Ty::Bottom), Ty::Top);
+	laws!(tys, Some(Ty::BOTTOM), Ty::MIXED_FLOAT);
+	for other in [Ty::UNIT, Ty::BOOL, Ty::I64, Ty::NON_FLOAT_TOP] {
+		assert_eq!(Ty::F64.join(other), Ty::MIXED_FLOAT);
+	}
 	laws!(ws, None::<Written>, Written::Maybe);
 	laws!(ks, Some(Konst::Bottom), Konst::Top);
-	laws!(fs, Some(FTy::Bottom), FTy::Top);
+	laws!(fs, Some(Ty::BOTTOM), Ty::NON_FLOAT_TOP);
 	// Every ordered slot pair, including changes in either direction of the table.
 	let expected = [
-		[FTy::Bottom, FTy::Unit, FTy::Bool, FTy::I64, FTy::Top],
-		[FTy::Unit, FTy::Unit, FTy::Top, FTy::Top, FTy::Top],
-		[FTy::Bool, FTy::Top, FTy::Bool, FTy::Top, FTy::Top],
-		[FTy::I64, FTy::Top, FTy::Top, FTy::I64, FTy::Top],
-		[FTy::Top; 5],
+		[Ty::BOTTOM, Ty::UNIT, Ty::BOOL, Ty::I64, Ty::NON_FLOAT_TOP],
+		[
+			Ty::UNIT,
+			Ty::UNIT,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP,
+		],
+		[
+			Ty::BOOL,
+			Ty::NON_FLOAT_TOP,
+			Ty::BOOL,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP,
+		],
+		[
+			Ty::I64,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP,
+			Ty::I64,
+			Ty::NON_FLOAT_TOP,
+		],
+		[Ty::NON_FLOAT_TOP; 5],
 	];
 	for (i, a) in fs.into_iter().enumerate() {
 		for (j, b) in fs.into_iter().enumerate() {
@@ -246,17 +275,17 @@ fn lattices_are_join_semilattices_with_bottom() {
 	let mut equal = fs;
 	assert!(!super::join_slot_types(&mut equal, &fs));
 	assert_eq!(equal, fs);
-	let mut mixed = [FTy::Bottom, FTy::Bool, FTy::Unit];
+	let mut mixed = [Ty::BOTTOM, Ty::BOOL, Ty::UNIT];
 	assert!(super::join_slot_types(
 		&mut mixed,
-		&[FTy::I64, FTy::Bool, FTy::I64]
+		&[Ty::I64, Ty::BOOL, Ty::I64]
 	));
-	assert_eq!(mixed, [FTy::I64, FTy::Bool, FTy::Top]);
+	assert_eq!(mixed, [Ty::I64, Ty::BOOL, Ty::NON_FLOAT_TOP]);
 	// Product join is componentwise: an unwritten entry joined with an I64 write is
 	// "maybe written, I64 when written", never Top.
 	let entry = SlotState {
 		written: Written::No,
-		ty: Ty::Bottom,
+		ty: Ty::BOTTOM,
 		konst: Konst::Bottom,
 	};
 	let wrote = SlotState {
@@ -533,21 +562,28 @@ fn function_level_inference_reaches_a_fixed_point_over_loops() {
 	assert_eq!(
 		at(0),
 		&[
-			FTy::Top,
-			FTy::Unit,
-			FTy::Unit,
-			FTy::Unit,
-			FTy::Unit,
-			FTy::Unit
+			Ty::NON_FLOAT_TOP,
+			Ty::UNIT,
+			Ty::UNIT,
+			Ty::UNIT,
+			Ty::UNIT,
+			Ty::UNIT
 		]
 	);
 	// At the header, the back edge joined: cond/one/d are Unit or Bool/I64 → Top.
 	assert_eq!(
 		at(2),
-		&[FTy::Top, FTy::I64, FTy::I64, FTy::Top, FTy::Top, FTy::Top]
+		&[
+			Ty::NON_FLOAT_TOP,
+			Ty::I64,
+			Ty::I64,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP,
+			Ty::NON_FLOAT_TOP
+		]
 	);
 	// The parameter stays Top everywhere: never a constant, never proven.
-	assert!((0..f.len()).all(|pc| at(pc)[0] == FTy::Top || at(pc)[0] == FTy::Bottom));
+	assert!((0..f.len()).all(|pc| at(pc)[0] == Ty::NON_FLOAT_TOP || at(pc)[0] == Ty::BOTTOM));
 }
 
 // ----------------------------------------------------------------- commit checks

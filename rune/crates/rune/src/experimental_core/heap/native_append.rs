@@ -153,7 +153,7 @@ impl Store {
 				.try_push(match ty {
 					Scalar::I64 => Value::I64(v),
 					Scalar::Bool => Value::Bool(v != 0),
-					Scalar::Unit => return None,
+					Scalar::F64 | Scalar::Unit => return None,
 				})
 				.ok()?;
 		}

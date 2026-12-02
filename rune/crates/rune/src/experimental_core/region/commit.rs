@@ -170,6 +170,7 @@ fn unbox_mode<const VECTOR: bool>(
 		};
 		buf[l] = match (*class, value) {
 			(EntryClass::Guard(Scalar::I64), Value::I64(v)) => v,
+			(EntryClass::Guard(Scalar::F64), Value::F64(v)) => v.to_bits() as i64,
 			(EntryClass::Guard(Scalar::Bool), Value::Bool(b)) => i64::from(b),
 			(EntryClass::Scalar, v) if Store::is_slot_scalar(&v) => 0,
 			_ => return Err(Refused::Tag { slot }),
@@ -252,10 +253,11 @@ struct Plan<'r> {
 	/// The validated ACTUAL written mask of the path taken (`record.written`).
 	written: u64,
 	/// The effective tag of each written local, from the exit's static masks or, for its
-	/// `dynamic` slots, the record's dynamic masks: Bool in `bools`, Unit in `units`, I64 in
-	/// neither. Disjoint, and both within `written`.
+	/// `dynamic` slots, the record's dynamic masks. These are disjoint subsets of
+	/// `written`; the other written slots hold integers.
 	bools: u64,
 	units: u64,
+	floats: u64,
 	/// B1: `Some` iff the region has an iterator: the payload commit M1 performs.
 	iter: Option<IterCommit>,
 	exited: Exited,
@@ -338,9 +340,10 @@ fn validate_mode<'r, const VECTOR: bool>(
 	let all = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
 	let written = record.written;
 	let written_ok = written & !(exit.definite | exit.maybe) == 0 && exit.definite & !written == 0;
-	let statics_ok = exit.units & exit.bools == 0
+	let statics_ok = exit.floats & (exit.units | exit.bools | exit.dynamic) == 0
+		&& exit.units & exit.bools == 0
 		&& (exit.units | exit.bools) & exit.dynamic == 0
-		&& (exit.units | exit.bools | exit.dynamic) & !all == 0;
+		&& (exit.units | exit.bools | exit.dynamic | exit.floats) & !all == 0;
 	let masks_ok = record.bools & record.units == 0
 		&& (record.bools | record.units) & !region.tracked == 0
 		&& (record.bools | record.units) & !written == 0;
@@ -443,6 +446,7 @@ fn validate_mode<'r, const VECTOR: bool>(
 		written,
 		bools,
 		units,
+		floats: written & exit.floats,
 		iter,
 		exited: Exited {
 			status: exit.status,
@@ -502,7 +506,7 @@ fn write_back_invariant() -> Error {
 /// Applies the plan. M1 (B1): the iterator's `next`, through the setter that re-validates
 /// and mutates nothing on refusal: the only step that can still refuse, so it runs before
 /// any mutation (`InvalidExit`, nothing written). M2: exactly the plan's written slots,
-/// each with its validated tag: `Unit`, `Bool(buf[l] != 0)` or `I64(buf[l])`. Each
+/// each with its validated scalar tag and payload (unchanged bits for floats). Each
 /// `release_slot` replaces a value `validate` proved a scalar in an open, idle store, and
 /// M1 changes neither `closed`, `work` nor any window slot, so it is `Ok(())` without
 /// mutation: exactly the interpreter's last `put` per slot. An M2 failure anyway is an
@@ -546,6 +550,8 @@ fn apply(
 			Value::Unit
 		} else if plan.bools & bit != 0 {
 			Value::Bool(plan.buf[l] != 0)
+		} else if plan.floats & bit != 0 {
+			Value::F64(f64::from_bits(plan.buf[l] as u64))
 		} else {
 			Value::I64(plan.buf[l])
 		};
@@ -580,6 +586,7 @@ mod tests {
 			.zip(region.entry.iter())
 			.map(|(&slot, class)| match (*class, window[slot as usize]) {
 				(EntryClass::Guard(Scalar::I64), Value::I64(v)) => v,
+				(EntryClass::Guard(Scalar::F64), Value::F64(v)) => v.to_bits() as i64,
 				(EntryClass::Guard(Scalar::Bool), Value::Bool(b)) => i64::from(b),
 				_ => 0,
 			})

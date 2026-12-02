@@ -104,7 +104,7 @@ fn disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { out: o, .. } => o == out,
 		NodeOp::Copy { out: o, .. } => o == out,
-		NodeOp::Arith { out: o, .. } => o == out,
+		NodeOp::Float { out: o, .. } | NodeOp::Arith { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,
 		NodeOp::Jump { .. } => false,
@@ -531,7 +531,7 @@ pub(super) fn canonical_entry(
 		entry[l] = match class {
 			EntryClass::Guard(Scalar::I64) => payload,
 			EntryClass::Guard(Scalar::Bool) => payload & 1,
-			EntryClass::Guard(Scalar::Unit) => 0,
+			EntryClass::Guard(Scalar::F64 | Scalar::Unit) => 0,
 			EntryClass::Scalar => 0,
 		};
 	}

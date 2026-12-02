@@ -32,7 +32,7 @@ fn regions(text: &str) -> Vec<Region> {
 	out
 }
 
-fn dump(name: &str, compiled: &lower::Compiled) {
+pub(super) fn dump(name: &str, compiled: &lower::Compiled) {
 	let Some(dir) = std::env::var_os("RUNE_P0_AUDIT_DIR") else {
 		return;
 	};
@@ -446,5 +446,39 @@ fn n5_snapshot_audit_matches_only_duplicate_pure_index_adds() {
 				"case{case}: {audited:?}"
 			);
 		}
+	}
+}
+
+#[test]
+fn float_audit_accepts_only_scalar_double_add_mul_and_bit_transfers() {
+	let map = audit::AccessMap::uniform_for_test(1);
+	let check = |build: fn(&mut FunctionBuilder<'_>, ir::Value, ir::Value)| {
+		audit::ir(&with_extra(build), &map)
+	};
+	assert_eq!(
+		check(|b, bits, _| {
+			let f = b.ins().bitcast(types::F64, MemFlagsData::new(), bits);
+			let p = b.ins().fmul(f, f);
+			let s = b.ins().fadd(p, f);
+			b.ins().bitcast(types::I64, MemFlagsData::new(), s);
+		}),
+		Ok(())
+	);
+	let f32_add = check(|b, bits, _| {
+		let i = b.ins().ireduce(types::I32, bits);
+		let f = b.ins().bitcast(types::F32, MemFlagsData::new(), i);
+		b.ins().fadd(f, f);
+	});
+	assert!(matches!(f32_add, Err(Finding::Opcode(_))));
+	for fused in [true, false] {
+		let f = with_extra(|b, bits, _| {
+			let x = b.ins().bitcast(types::F64, MemFlagsData::new(), bits);
+			if fused {
+				b.ins().fma(x, x, x);
+			} else {
+				b.ins().fsub(x, x);
+			}
+		});
+		assert!(matches!(audit::ir(&f, &map), Err(Finding::Opcode(_))));
 	}
 }

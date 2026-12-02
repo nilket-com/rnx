@@ -490,11 +490,11 @@ pub(crate) const COPY_OF_LOOP_VARIABLE: &str =
 
 #[test]
 fn p2b_lattice_with_unit_is_join_semilattice_with_bottom() {
-	let tys = [Ty::Bottom, Ty::I64, Ty::Bool, Ty::Unit, Ty::Top];
+	let tys = [Ty::BOTTOM, Ty::I64, Ty::BOOL, Ty::UNIT, Ty::NON_FLOAT_TOP];
 	for a in tys {
 		assert_eq!(a.join(a), a);
-		assert_eq!(a.join(Ty::Bottom), a);
-		assert_eq!(a.join(Ty::Top), Ty::Top);
+		assert_eq!(a.join(Ty::BOTTOM), a);
+		assert_eq!(a.join(Ty::NON_FLOAT_TOP), Ty::NON_FLOAT_TOP);
 		for b in tys {
 			assert_eq!(a.join(b), b.join(a));
 			for c in tys {
@@ -503,22 +503,22 @@ fn p2b_lattice_with_unit_is_join_semilattice_with_bottom() {
 		}
 	}
 	// Flat: two distinct written types join to Top, Unit included.
-	assert_eq!(Ty::Unit.join(Ty::I64), Ty::Top);
-	assert_eq!(Ty::Unit.join(Ty::Bool), Ty::Top);
-	assert_eq!(Ty::of(Scalar::Unit), Ty::Unit);
+	assert_eq!(Ty::UNIT.join(Ty::I64), Ty::NON_FLOAT_TOP);
+	assert_eq!(Ty::UNIT.join(Ty::BOOL), Ty::NON_FLOAT_TOP);
+	assert_eq!(Ty::of(Scalar::Unit), Ty::UNIT);
 
 	// Product join with a Unit write: "maybe written, Unit when written", never Top.
 	let entry = SlotState::ENTRY;
 	let unit = SlotState {
 		written: Written::Yes,
-		ty: Ty::Unit,
+		ty: Ty::UNIT,
 		konst: Konst::Top,
 	};
 	assert_eq!(
 		entry.join(unit),
 		SlotState {
 			written: Written::Maybe,
-			ty: Ty::Unit,
+			ty: Ty::UNIT,
 			konst: Konst::Top
 		}
 	);
@@ -531,7 +531,7 @@ fn p2b_lattice_with_unit_is_join_semilattice_with_bottom() {
 		unit.join(int),
 		SlotState {
 			written: Written::Yes,
-			ty: Ty::Top,
+			ty: Ty::NON_FLOAT_TOP,
 			konst: Konst::Top
 		}
 	);
@@ -541,7 +541,15 @@ fn p2b_lattice_with_unit_is_join_semilattice_with_bottom() {
 fn all_states() -> StdVec<SlotState> {
 	let mut out = StdVec::new();
 	for written in [Written::No, Written::Yes, Written::Maybe] {
-		for ty in [Ty::Bottom, Ty::I64, Ty::Bool, Ty::Unit, Ty::Top] {
+		for ty in [
+			Ty::BOTTOM,
+			Ty::I64,
+			Ty::BOOL,
+			Ty::UNIT,
+			Ty::F64,
+			Ty::NON_FLOAT_TOP,
+			Ty::MIXED_FLOAT,
+		] {
 			for konst in [Konst::Bottom, Konst::Const(0), Konst::Const(17), Konst::Top] {
 				out.push(SlotState { written, ty, konst });
 			}
@@ -601,7 +609,7 @@ fn p2b_transfer_is_monotone_with_unit_and_copy() {
 		let want = if src.written == Written::Yes {
 			src.ty
 		} else {
-			Ty::Top
+			Ty::MIXED_FLOAT
 		};
 		assert_eq!(s[1].ty, want, "{src:?}");
 	}
@@ -611,7 +619,7 @@ fn p2b_transfer_is_monotone_with_unit_and_copy() {
 		s[1],
 		SlotState {
 			written: Written::Yes,
-			ty: Ty::Unit,
+			ty: Ty::UNIT,
 			konst: Konst::Top
 		}
 	);
@@ -780,8 +788,8 @@ fn p2b_release_writes_unit_and_commit_writes_value_unit() {
 fn p2b_copy_from_in_region_scalar_types_out_like_source() {
 	for (value, scalar, ty) in [
 		(Value::I64(3), Scalar::I64, Ty::I64),
-		(Value::Bool(true), Scalar::Bool, Ty::Bool),
-		(Value::Unit, Scalar::Unit, Ty::Unit),
+		(Value::Bool(true), Scalar::Bool, Ty::BOOL),
+		(Value::Unit, Scalar::Unit, Ty::UNIT),
 	] {
 		let code = build(vec![copy_loop(value)]);
 		let region = admitted(&code, 0, 1);
@@ -796,8 +804,8 @@ fn p2b_copy_from_in_region_scalar_types_out_like_source() {
 			let bit = 1u64 << out;
 			assert_ne!((e.definite | e.maybe) & bit, 0, "{e:?}");
 			assert_eq!(e.dynamic & bit, 0, "{e:?}");
-			assert_eq!(e.bools & bit != 0, ty == Ty::Bool, "{e:?}");
-			assert_eq!(e.units & bit != 0, ty == Ty::Unit, "{e:?}");
+			assert_eq!(e.bools & bit != 0, ty == Ty::BOOL, "{e:?}");
+			assert_eq!(e.units & bit != 0, ty == Ty::UNIT, "{e:?}");
 		}
 		let stats = sweep_inputs(&code, 0, &ints(&[&[0], &[1], &[4]]));
 		assert!(stats.entries > 0, "{value:?}");
@@ -1426,9 +1434,8 @@ fn p2b_untouched_scalars_at_entry_are_released_and_never_produced() {
 	let stats = sweep_inputs(&code, 0, &ints(&[&[0], &[1], &[3]]));
 	assert!(stats.entries > 0 && stats.refused_tag == 0, "{stats:?}");
 
-	// A non-I64/Bool/Unit literal in the body is never admitted as new computation.
+	// These literal types still cannot be produced by a region.
 	for value in [
-		Value::F64(1.0),
 		Value::Type(Type::I64),
 		Value::Char('c'),
 		Value::Ordering(core::cmp::Ordering::Less),

@@ -239,6 +239,18 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 				| Opcode::Smax
 				| Opcode::Umin
 				| Opcode::Umax => {}
+				Opcode::Fadd | Opcode::Fmul | Opcode::F64const
+					if func.dfg.value_type(func.dfg.first_result(inst)) == types::F64 => {}
+				Opcode::Bitcast => {
+					let src = func.dfg.value_type(func.dfg.inst_args(inst)[0]);
+					let dst = func.dfg.value_type(func.dfg.first_result(inst));
+					if !matches!(
+						(src, dst),
+						(types::F64, types::I64) | (types::I64, types::F64)
+					) {
+						return Err(Finding::Opcode(format!("{}", func.dfg.display_inst(inst))));
+					}
+				}
 				Opcode::Sdiv | Opcode::Srem | Opcode::Udiv | Opcode::Urem => {
 					let args = func.dfg.inst_args(inst);
 					let divisor = args.get(1).copied().and_then(constant);

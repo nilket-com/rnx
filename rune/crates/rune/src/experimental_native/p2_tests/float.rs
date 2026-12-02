@@ -1,0 +1,366 @@
+//! Compare the same lowered loop on three execution paths, including exit state.
+use super::*;
+use crate::experimental_core::region::{analyze, commit, EntryClass, FloatOp, NodeOp, Scalar};
+use crate::experimental_core::value::Scalar as HostScalar;
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn native_float_regions() {
+	run_child("float::child_float_regions");
+}
+
+const PILOT: &str = include_str!("../../../../../../probes/0385/scalar.rn");
+
+fn pilot() {
+	let program = compile_source(PILOT);
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let code = &program.code;
+	let regions = analyze(code, main).unwrap();
+	let [(header, Ok(region))] = regions.as_slice() else {
+		std::panic!(
+			"the recurrence must have exactly one eligible header: {:?}",
+			regions
+				.iter()
+				.map(|(h, r)| (*h, r.as_ref().err()))
+				.collect::<Vec<_>>()
+		);
+	};
+	for op in [FloatOp::Add, FloatOp::Mul] {
+		assert!(region
+			.nodes
+			.iter()
+			.any(|n| matches!(n.op, NodeOp::Float { op: actual, .. } if actual == op)));
+	}
+	let compiled = super::super::lower::compile(region, 0).unwrap();
+	super::super::tests::dump("pilot-f64", &compiled);
+	let listing = compiled.listing();
+	for clif in [&listing.clif, &listing.optimized] {
+		assert!(clif.contains("fadd") && clif.contains("fmul"), "{clif}");
+		assert!(!clif.contains("fma"), "{clif}");
+	}
+	execution();
+	assert_eq!(cache::prepare(code).unwrap().loaded, 1);
+	let result = native(code, main, &[Arg::I(0)], 100_000_000_000);
+	assert!(
+		matches!(result.outcome, Outcome::Value(Some(HostScalar::Unit))),
+		"{result:?}"
+	);
+	let stats = counters(code);
+	assert_eq!(stats.len(), 1);
+	assert_eq!(
+		(
+			stats[0].function,
+			stats[0].header,
+			stats[0].entries,
+			stats[0].exits
+		),
+		(main, *header, 1, [1, 0, 0, 0])
+	);
+	println!("FLOAT-PILOT function={main} header={header} entries=1 continue=1");
+}
+
+// Observe the result by bits even for signed zero. Only arithmetic NaNs may
+// differ in payload. Failures use the same full comparison as the integer suite.
+fn compare(got: Observed, want: &Observed, arithmetic: bool) {
+	if let (Outcome::Value(Some(HostScalar::F64(a))), Outcome::Value(Some(HostScalar::F64(b)))) =
+		(&got.outcome, &want.outcome)
+	{
+		if arithmetic && b.is_nan() {
+			assert!(a.is_nan(), "{a:?}");
+		} else {
+			assert_eq!(a.to_bits(), b.to_bits());
+		}
+		assert_eq!(got.live_entries, want.live_entries);
+		assert_eq!(got.store_state, want.store_state);
+		assert_eq!(got.fuel_left, want.fuel_left);
+		assert_eq!(got.idle, want.idle);
+	} else {
+		assert_eq!(&got, want);
+	}
+}
+
+fn compare_frame(got: &[Value], want: &[Value]) {
+	assert_eq!(got.len(), want.len());
+	for (actual, expected) in got.iter().zip(want) {
+		match (actual, expected) {
+			(Value::F64(a), Value::F64(b)) => assert_eq!(a.to_bits(), b.to_bits()),
+			_ => assert_eq!(actual, expected),
+		}
+	}
+}
+
+fn differential(text: &str, rows: &[(f64, f64, f64)], arithmetic: bool) {
+	let program = compile_source(text);
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let code = &program.code;
+	let admitted = analyze(code, main).unwrap();
+	let [(header, Ok(r))] = admitted.as_slice() else {
+		std::panic!("expected one admitted loop");
+	};
+	execution();
+	assert_eq!(cache::prepare(code).unwrap().loaded, 1);
+	for &(a, b, c) in rows {
+		for (start, end, step) in [(0, 0, 1), (0, 3, 1), (i64::MAX - 1, i64::MAX, 2)] {
+			let args = [
+				Arg::F(a),
+				Arg::F(b),
+				Arg::F(c),
+				Arg::I(start),
+				Arg::I(end),
+				Arg::I(step),
+			];
+			let done = plain(code, main, &args, BIG_FUEL);
+			let charges = BIG_FUEL - done.fuel_left.unwrap();
+			for fuel in 0..=charges + 1 {
+				let want = plain(code, main, &args, fuel);
+				hook::install(code);
+				let sim = invoke(code, main, &args, fuel);
+				hook::uninstall();
+				compare(sim, &want, arithmetic);
+				compare(native(code, main, &args, fuel), &want, arithmetic);
+			}
+		}
+	}
+	let c = counters(code)[0];
+	assert_eq!(c.header, *header);
+	assert!(c.exits[..3].iter().all(|n| *n > 0), "{c:?}");
+	// Inject a wrong tag at each float entry independently. The native closure
+	// cannot run and even an earlier correctly unboxed slot remains untouched.
+	let f = code.function(main).unwrap();
+	let mut window = vec![Value::Unit; f.slots as usize];
+	let mut floats = Vec::new();
+	for (&slot, entry) in r.slots.iter().zip(&r.entry) {
+		window[slot as usize] = match entry {
+			EntryClass::Guard(Scalar::F64) => {
+				floats.push(slot);
+				Value::F64(-0.0)
+			}
+			EntryClass::Guard(Scalar::I64) => Value::I64(0),
+			EntryClass::Guard(Scalar::Bool) => Value::Bool(false),
+			_ => Value::Unit,
+		};
+	}
+	assert!(!floats.is_empty());
+	for slot in floats {
+		let mut w = window.clone();
+		w[slot as usize] = Value::I64(0);
+		let old = w.clone();
+		let result = commit::enter(
+			r,
+			&mut w,
+			&mut store(),
+			false,
+			8,
+			commit::ROOM_FOR_TEST,
+			|_, _, _| unreachable!(),
+		)
+		.unwrap();
+		assert_eq!(result.unwrap_err(), commit::Refused::Tag { slot });
+		compare_frame(&w, &old);
+	}
+	let old = window.clone();
+	assert_eq!(
+		commit::enter(
+			r,
+			&mut window,
+			&mut store(),
+			true,
+			8,
+			commit::ROOM_FOR_TEST,
+			|_, _, _| unreachable!()
+		)
+		.unwrap()
+		.unwrap_err(),
+		commit::Refused::Cancel
+	);
+	compare_frame(&window, &old);
+	let args = [
+		Arg::F(1.0),
+		Arg::F(2.0),
+		Arg::F(3.0),
+		Arg::I(0),
+		Arg::I(2),
+		Arg::I(1),
+	];
+	cancel_at_charge_for_test(Some(1));
+	let want = plain(code, main, &args, 8);
+	cancel_at_charge_for_test(Some(1));
+	let got = native(code, main, &args, 8);
+	cancel_at_charge_for_test(None);
+	assert!(
+		matches!(&want.outcome, Outcome::Failure { error, .. } if error.kind == ErrorKind::Cancelled)
+	);
+	compare(got, &want, arithmetic);
+}
+
+// Use the same sealed instructions and scalar arithmetic as the interpreter to
+// capture the frame before return, retry or a failed charge destroys it.
+fn exit_frames() {
+	use crate::experimental_core::arithmetic::binary;
+	use crate::experimental_core::region::{simulate::simulate, Status};
+	use crate::experimental_native::boundary::NativeRegion;
+
+	let mut f = Function::new(8, 4).unwrap();
+	lit(&mut f, 4, Value::F64(0.75), 0);
+	bin(&mut f, 5, Binary::Lt, 0, 1, 1);
+	branch(&mut f, 5, 3, 8, 2);
+	bin(&mut f, 4, Binary::Add, 4, 4, 3);
+	f.push(Op::Copy { out: 7, value: 4 }, loc(4)).unwrap();
+	// A second charged pc inside the outer loop, after both float writes.
+	branch(&mut f, 3, 5, 6, 5);
+	bin(&mut f, 0, Binary::Add, 0, 2, 6);
+	jump(&mut f, 1, 7);
+	f.push(Op::Return { value: 4 }, loc(8)).unwrap();
+	let code = build(vec![f]);
+	let f = code.function(0).unwrap();
+	let regions = analyze(&code, 0).unwrap();
+	let r = regions
+		.iter()
+		.find(|(pc, _)| *pc == 1)
+		.unwrap()
+		.1
+		.as_ref()
+		.unwrap();
+	let compiled = super::super::lower::compile(r, 0).unwrap();
+	let image = NativeRegion::load(&compiled).unwrap();
+
+	for (start, limit, step, fuel, expected_exit) in [
+		(0, 0, 1, 5, (Status::Continue, 8)),
+		(0, 2, 1, 0, (Status::Fuel, 1)),
+		(0, 2, 1, 1, (Status::Fuel, 5)),
+		(0, 2, 1, 3, (Status::Fuel, 5)),
+		(0, 2, 1, 6, (Status::Continue, 8)),
+		(i64::MAX - 1, i64::MAX, 2, 5, (Status::Retry, 6)),
+	] {
+		let entry = [
+			Value::I64(start),
+			Value::I64(limit),
+			Value::I64(step),
+			Value::Bool(false),
+			Value::F64(0.75),
+			Value::Unit,
+			Value::F64(-0.0),
+			Value::Unit,
+		];
+		let mut want = entry;
+		let mut left = fuel;
+		let mut pc = 1;
+		let status = loop {
+			let before = left;
+			if f.instructions()[pc].is_charged() {
+				if left == 0 {
+					break Status::Fuel;
+				}
+				left -= 1;
+			}
+			match f.operation(pc).unwrap() {
+				Op::Binary { out, op, lhs, rhs } => {
+					match binary(op, want[lhs as usize], want[rhs as usize]) {
+						Ok(value) => want[out as usize] = value,
+						Err(_) => {
+							left = before;
+							break Status::Retry;
+						}
+					}
+				}
+				Op::Copy { out, value } => want[out as usize] = want[value as usize],
+				Op::Branch { condition, yes, no } => {
+					let Value::Bool(b) = want[condition as usize] else {
+						unreachable!()
+					};
+					pc = (if b { yes } else { no }) as usize;
+					continue;
+				}
+				Op::Jump { target } => {
+					pc = target as usize;
+					continue;
+				}
+				Op::Return { .. } => break Status::Continue,
+				_ => unreachable!(),
+			}
+			pc += 1;
+		};
+		assert_eq!((status, pc), expected_exit);
+		for machine in [false, true] {
+			let mut got = entry;
+			let exit = commit::enter(
+				r,
+				&mut got,
+				&mut store(),
+				false,
+				fuel,
+				commit::ROOM_FOR_TEST,
+				|region, buf, record| {
+					if machine {
+						image.call(buf, record).unwrap()
+					} else {
+						simulate(region, buf, record)
+					}
+				},
+			)
+			.unwrap()
+			.unwrap();
+			assert_eq!((exit.status, exit.pc, exit.fuel), (status, pc, left));
+			compare_frame(&got, &want);
+		}
+	}
+}
+
+#[test]
+#[ignore = "native float worker; run through native_float_regions"]
+fn child_float_regions() {
+	require_child();
+	pilot();
+	exit_frames();
+	let eps = 2.0f64.powi(-27);
+	assert_ne!(
+		((1.0 + eps) * (1.0 - eps) - 1.0).to_bits(),
+		(1.0 + eps).mul_add(1.0 - eps, -1.0).to_bits()
+	);
+	let nan = f64::from_bits(0xfff8_0000_0000_0042);
+	let rows = [
+		(1.0 + eps, 1.0 - eps, -1.0),
+		(-0.0, 1.0, -0.0),
+		(f64::from_bits(1), 1.0, 0.0),
+		(f64::INFINITY, 1.0, 3.0),
+		(0.0, f64::INFINITY, 1.0),
+		(nan, 1.0, 2.0),
+	];
+	const PRODUCT: &str = "pub fn main(a,b,c,i,end,step) {
+		let x=a as f64; let y=b as f64; let z=c as f64; let v=z;
+		while i < end { v=x*y+z; i+=step; } v }";
+	const COPY: &str = "pub fn main(a,b,c,i,end,step) {
+		let x=a as f64; let v=c as f64; while i < end { v=x; i+=step; } v }";
+	differential(PRODUCT, &rows, true);
+	differential(COPY, &rows, false);
+
+	// A carried NaN produced by bytecode Literal (the parameter above uses a Cast).
+	let code = build(vec![
+		crate::experimental_core::region::p2b_tests::copy_loop(Value::F64(nan)),
+	]);
+	let args = [Arg::I(2)];
+	execution();
+	assert_eq!(cache::prepare(&code).unwrap().loaded, 1);
+	let want = plain(&code, 0, &args, 10);
+	assert!(
+		matches!(want.outcome, Outcome::Value(Some(HostScalar::F64(v))) if v.to_bits() == nan.to_bits())
+	);
+	compare(native(&code, 0, &args, 10), &want, false);
+	hook::install(&code);
+	compare(invoke(&code, 0, &args, 10), &want, false);
+	hook::uninstall();
+
+	const SUB: &str = "pub fn main(flag) { let x=3.0; let n=0; while n<3 { x-=1.0; n+=1; } x }";
+	const MIXED: &str =
+		"pub fn main(flag) { let x=if flag {1.0} else {1}; let n=0; while n<3 { x+=x; n+=1; } x }";
+	for (source, flag) in [(SUB, false), (MIXED, true), (MIXED, false)] {
+		let program = compile_source(source);
+		let code = &program.code;
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		assert_eq!(cache::prepare(code).unwrap().loaded, 0, "{source}");
+		let args = [Arg::B(flag)];
+		let want = plain(code, main, &args, BIG_FUEL);
+		assert!(matches!(want.outcome, Outcome::Value(_)));
+		compare(native(code, main, &args, BIG_FUEL), &want, true);
+	}
+}

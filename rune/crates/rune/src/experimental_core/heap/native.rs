@@ -257,7 +257,7 @@ impl Store {
 			*out = match ty {
 				Scalar::Bool => Value::Bool(value != 0),
 				Scalar::I64 => Value::I64(value),
-				Scalar::Unit => unreachable!(),
+				Scalar::F64 | Scalar::Unit => unreachable!(),
 			};
 		}
 		true

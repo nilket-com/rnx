@@ -1742,3 +1742,5 @@ fn child_raw_print_beside_loop() {
 		"the adjacent pure loop must run natively"
 	);
 }
+
+mod float;

@@ -2,8 +2,8 @@
 //! to `buf` and the [`ExitRecord`]. The Cranelift lowering follows the same node walk.
 use super::abi::ExitRecord;
 use super::{
-	NodeOp, Region, Scalar, Status, Target, MAX_INLINE_SLOTS, MAX_REGION_CELLS, MAX_REGION_SLOTS,
-	VIRTUAL_BASE,
+	FloatOp, NodeOp, Region, Scalar, Status, Target, MAX_INLINE_SLOTS, MAX_REGION_CELLS,
+	MAX_REGION_SLOTS, VIRTUAL_BASE,
 };
 use crate::experimental_core::arithmetic::Binary;
 
@@ -188,7 +188,7 @@ fn run(
 					match ty {
 						Scalar::Bool => tags.0 |= bit,
 						Scalar::Unit => tags.1 |= bit,
-						Scalar::I64 => (),
+						Scalar::I64 | Scalar::F64 => (),
 					}
 				} else {
 					return 0;
@@ -262,6 +262,16 @@ fn run(
 			NodeOp::Copy { out, src, ty } => {
 				let v = get!(src);
 				write!(out, v, ty);
+				nd.next
+			}
+			NodeOp::Float { out, op, lhs, rhs } => {
+				let x = f64::from_bits(get!(lhs) as u64);
+				let y = f64::from_bits(get!(rhs) as u64);
+				let z = match op {
+					FloatOp::Add => x + y,
+					FloatOp::Mul => x * y,
+				};
+				write!(out, z.to_bits() as i64, Scalar::F64);
 				nd.next
 			}
 			NodeOp::Arith {

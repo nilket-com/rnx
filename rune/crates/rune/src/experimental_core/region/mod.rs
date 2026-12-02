@@ -6,12 +6,12 @@
 //! # Contract (summary; the full text is the P0 contract document)
 //!
 //! - **Region.** A natural loop whose header is a charged back-edge target, with no side
-//!   entry, whose reached instructions are all `Literal` (`I64`/`Bool`/`Unit`), `Binary` or
+//!   entry, whose reached instructions are all `Literal` (`I64`/`Bool`/`Unit`/`F64`), `Binary` or
 //!   `AssignBinary` with an op in {Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge} on
-//!   proven `I64` operands, `Branch` on a proven `Bool`, `Jump`, `Release` (writes `Unit`),
-//!   or `Copy` from a definitely written `I64`/`Bool`/`Unit` source (P2b), or an
-//!   I64-guarded entry source whose joined current type is exactly I64 (N1), in the
-//!   final fixpoint (otherwise `CopySource`). Anything else
+//!   proven `I64` operands or Add/Mul on proven `F64` operands, `Branch` on a proven
+//!   `Bool`, `Jump`, `Release` (writes `Unit`), or `Copy` from a definitely written scalar
+//!   or a guarded numeric entry whose joined type matches the guard in the final
+//!   fixpoint (otherwise `CopySource`). Anything else
 //!   refuses the region; the interpreter runs it unchanged.
 //! - **Entry** happens at the header, *before* the interpreter's own cancel/fuel step for
 //!   that instruction, and only when no cancel is pending, the store is open with no queued
@@ -30,7 +30,7 @@
 //!   written bit is set are written back, with their statically known tag or, for a slot
 //!   whose written type differs by path, the tag of the dynamic bool and unit masks; every
 //!   other slot keeps its original value. The written bit is exact per path (a dynamic mask).
-//! - **Ownership (P2b).** Every value a region writes is `I64`, `Bool` or `Unit`, and every
+//! - **Ownership (P2b).** Every value a region writes is `I64`, `F64`, `Bool` or `Unit`, and every
 //!   old value it replaces is a scalar checked at entry (or written by the region), in an
 //!   open store with no queued work. So every `retain` and `release_slot` the interpreter
 //!   would run inside the region is `Ok(())` with no store access; the region performs none,
@@ -83,7 +83,7 @@ macro_rules! try_copy {
 	)*};
 }
 
-try_copy!(SlotState, Scalar, FTy);
+try_copy!(SlotState, Scalar, Ty);
 
 /// The analysis element types a budgeted vector may hold (all `Copy`, no owned heap).
 macro_rules! analysis_pod {
@@ -95,7 +95,7 @@ macro_rules! analysis_pod {
 analysis_pod!(
 	SlotState,
 	Option<Scalar>,
-	FTy,
+	Ty,
 	Op,
 	Exit,
 	Node,
@@ -132,39 +132,44 @@ pub(crate) const MAX_INLINE_SITES: usize = 16;
 pub(crate) const VIRTUAL_BASE: u32 = MAX_REGION_SLOTS as u32;
 
 /// A scalar the native region holds unboxed in an `i64`: `I64` as itself, `Bool` as
-/// exactly 0 or 1, `Unit` (P2b) as exactly 0.
+/// exactly 0 or 1, `Unit` as 0, and `F64` as its unchanged IEEE bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scalar {
 	I64,
 	Bool,
 	Unit,
+	F64,
 }
 
-/// Value-type lattice of the region inference: `Bottom < {I64, Bool, Unit} < Top`. A
-/// written `Top` is a per-path mix of I64, Bool and Unit, recorded exactly by the dynamic
-/// bool and unit masks.
+/// Facts used by both type analyses. A join must distinguish a proven float
+/// from a merge of float and non-float paths. Only the latter is ineligible
+/// for both float specialization and the dynamic integer/bool/unit exit ABI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Ty {
-	Bottom,
-	I64,
-	Bool,
-	Unit,
-	Top,
-}
+pub(crate) struct Ty(u8);
 
 impl Ty {
-	pub(crate) fn join(self, other: Self) -> Self {
-		match (self, other) {
-			(Self::Bottom, x) | (x, Self::Bottom) => x,
-			(a, b) if a == b => a,
-			_ => Self::Top,
-		}
+	// A set of possible value classes, joined by union. Distinct non-float
+	// classes lose their exact tag at a merge; the dynamic masks retain it.
+	// Encoding the three atoms with pairs of bits makes every such union
+	// NON_FLOAT_TOP. The high bit records positive evidence of a float.
+	const BOTTOM: Self = Self(0);
+	const I64: Self = Self(0b0_1011);
+	const BOOL: Self = Self(0b0_1101);
+	const UNIT: Self = Self(0b0_1110);
+	const NON_FLOAT_TOP: Self = Self(0b0_1111);
+	const F64: Self = Self(0b1_0111);
+	const MIXED_FLOAT: Self = Self(0b1_1111);
+
+	fn join(self, other: Self) -> Self {
+		Self(self.0 | other.0)
 	}
+
 	fn of(s: Scalar) -> Self {
 		match s {
 			Scalar::I64 => Self::I64,
-			Scalar::Bool => Self::Bool,
-			Scalar::Unit => Self::Unit,
+			Scalar::Bool => Self::BOOL,
+			Scalar::Unit => Self::UNIT,
+			Scalar::F64 => Self::F64,
 		}
 	}
 }
@@ -221,7 +226,7 @@ pub(crate) struct SlotState {
 impl SlotState {
 	const ENTRY: Self = Self {
 		written: Written::No,
-		ty: Ty::Bottom,
+		ty: Ty::BOTTOM,
 		konst: Konst::Bottom,
 	};
 	pub(crate) fn join(self, other: Self) -> Self {
@@ -295,8 +300,10 @@ pub(crate) struct Exit {
 	/// A `Retry` at a charged pc: native code must report the pre-charge fuel.
 	pub(crate) restore: bool,
 	/// P2b: among `definite | maybe`, the slots whose written value is statically `Unit`.
-	/// `units`, `bools` and `dynamic` are pairwise disjoint.
+	/// The unit, bool, float and dynamic masks are pairwise disjoint.
 	pub(crate) units: u64,
+	/// Statically typed float writes. Float tags never enter the dynamic masks.
+	pub(crate) floats: u64,
 	/// B1: `Some` iff `status == Replay`.
 	pub(crate) replay: Option<ReplayReason>,
 	/// B1: the IterNext none-edge exit (`next` is then exhausted).
@@ -317,6 +324,12 @@ pub(crate) enum EntryClass {
 pub(crate) enum Target {
 	Node(u32),
 	Exit(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FloatOp {
+	Add,
+	Mul,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,6 +412,13 @@ pub(crate) enum NodeOp {
 		rhs: u32,
 		retry: Option<u32>,
 		divisor: Option<i64>,
+	},
+	/// Strict IEEE scalar arithmetic. Neither operation has an exceptional exit.
+	Float {
+		out: u32,
+		op: FloatOp,
+		lhs: u32,
+		rhs: u32,
 	},
 	/// Eq, Ne, Lt, Le, Gt, Ge on I64, producing a Bool (0 or 1).
 	Compare {
@@ -637,10 +657,10 @@ const COMPARE: [Binary; 6] = [
 ];
 
 /// Slot reads of an admitted op, with the type each read demands.
-fn reads(op: Op) -> [Option<(u32, Scalar)>; 2] {
+fn reads(op: Op, numeric: Scalar) -> [Option<(u32, Scalar)>; 2] {
 	match op {
 		Op::Binary { lhs, rhs, .. } | Op::AssignBinary { lhs, rhs, .. } => {
-			[Some((lhs, Scalar::I64)), Some((rhs, Scalar::I64))]
+			[Some((lhs, numeric)), Some((rhs, numeric))]
 		}
 		Op::Branch { condition, .. } => [Some((condition, Scalar::Bool)), None],
 		Op::Get { index, .. } | Op::Set { index, .. } => [Some((index, Scalar::I64)), None],
@@ -672,7 +692,10 @@ fn copy_source(op: Op) -> Option<u32> {
 fn admitted(op: Op) -> bool {
 	match op {
 		Op::Literal { value, .. } => {
-			matches!(value, Value::I64(_) | Value::Bool(_) | Value::Unit)
+			matches!(
+				value,
+				Value::I64(_) | Value::Bool(_) | Value::Unit | Value::F64(_)
+			)
 		}
 		Op::Copy { .. } | Op::Release { .. } => true,
 		Op::Binary { op, .. } | Op::AssignBinary { op, .. } => {
@@ -816,7 +839,7 @@ pub(crate) struct FunctionContext<'f, 'b> {
 	edges: BVec<'b, (u32, u32)>,
 	reachable: BVec<'b, bool>,
 	/// The function-level inference, `instructions * slots` cells, if it ran.
-	types: Option<BVec<'b, FTy>>,
+	types: Option<BVec<'b, Ty>>,
 	factor: usize,
 	/// The most fixpoint transfers one header used (tests and diagnostics).
 	max_transfers: core::cell::Cell<usize>,
@@ -886,7 +909,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 	}
 
 	/// The function-level type state at `header`, if that inference ran.
-	fn static_at(&self, header: u32) -> Option<&[FTy]> {
+	fn static_at(&self, header: u32) -> Option<&[Ty]> {
 		let n = self.f.slots as usize;
 		self.types.as_ref().map(|t| &t[header as usize * n..][..n])
 	}
@@ -1229,12 +1252,28 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				}
 			}
 		}
+		// Only these binary instructions use F64. Every other arithmetic node keeps
+		// the existing checked integer contract. The natural loop size is bounded.
+		let mut float_ops = [0u64; MAX_REGION_INSTRUCTIONS.div_ceil(64)];
 		let mut ops: BVec<'b, Op> = BVec::with_capacity(budget, body.len())?;
 		let mut slots: BVec<'b, u32> = BVec::new(budget);
 		let mut iter: Option<IterSpec> = None;
 		let mut sites: BVec<'b, SiteAnalysis> = BVec::new(budget);
 		for &pc in body.iter() {
 			let op = normalized(pc)?;
+			if let Some((_, binary, lhs, rhs)) = binary_parts(op) {
+				if let Some(at) = self.static_at(pc) {
+					let a = at.get(lhs as usize).copied().ok_or_else(invalid)?;
+					let b = at.get(rhs as usize).copied().ok_or_else(invalid)?;
+					if a == Ty::F64 && b == Ty::F64 && matches!(binary, Binary::Add | Binary::Mul) {
+						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
+					} else if matches!(a, Ty::F64 | Ty::MIXED_FLOAT)
+						|| matches!(b, Ty::F64 | Ty::MIXED_FLOAT)
+					{
+						return Ok(Err(RegionRefusal::Type { pc }));
+					}
+				}
+			}
 			let mut header_iterator = None;
 			match op {
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
@@ -1329,9 +1368,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				.binary_search_by_key(&pc, |s| s.pc)
 				.map_err(|_| invalid().into())
 		};
-		let ret_of = |op: Op, pc: u32| -> Result<Option<Scalar>, Stop> {
-			Ok(match op {
-				Op::Call { .. } => Some(sites[site_of(pc)?].summary.ret),
+		let is_float = |i: usize| float_ops[i / 64] & (1 << (i % 64)) != 0;
+		let ret_of = |i: usize| -> Result<Option<Scalar>, Stop> {
+			Ok(match ops[i] {
+				Op::Call { .. } => Some(sites[site_of(body[i])?].summary.ret),
+				Op::Binary { .. } | Op::AssignBinary { .. } if is_float(i) => Some(Scalar::F64),
 				Op::Get { .. } => collection.map(|c| c.ty),
 				Op::IterNext { .. } => vector,
 				_ => None,
@@ -1351,7 +1392,12 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			|i: usize,
 			 each: &mut dyn FnMut(u32, Scalar) -> Result<Option<RegionRefusal>, Stop>|
 			 -> Result<Option<RegionRefusal>, Stop> {
-				for (slot, want) in reads(ops[i]).into_iter().flatten() {
+				let numeric = if is_float(i) {
+					Scalar::F64
+				} else {
+					Scalar::I64
+				};
+				for (slot, want) in reads(ops[i], numeric).into_iter().flatten() {
 					if let Some(refusal) = each(slot, want)? {
 						return Ok(Some(refusal));
 					}
@@ -1437,7 +1483,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					ops[i],
 					&slots,
 					&mut scratch,
-					ret_of(ops[i], body[i])?,
+					ret_of(i)?,
 					if pass == 0 { &[] } else { &demand },
 				)?;
 				for (k, q) in successors(f, body[i] as usize)?.into_iter().enumerate() {
@@ -1495,12 +1541,21 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					if let Some(src) = copy_source(ops[i]) {
 						let l = local(src)?;
 						if states[i * n + l].written != Written::Yes {
-							match demand[l] {
-								None | Some(Scalar::I64) => demand[l] = Some(Scalar::I64),
-								Some(_) => {
+							let want = match self
+								.static_at(body[i])
+								.and_then(|ts| ts.get(src as usize))
+								.copied()
+							{
+								Some(Ty::F64) => Scalar::F64,
+								Some(Ty::MIXED_FLOAT) => {
 									return Ok(Err(RegionRefusal::CopySource { pc: body[i] }))
 								}
+								_ => Scalar::I64,
+							};
+							if demand[l].is_some_and(|d| d != want) {
+								return Ok(Err(RegionRefusal::CopySource { pc: body[i] }));
 							}
+							demand[l] = Some(want);
 							guarded_copy = true;
 						}
 					}
@@ -1517,7 +1572,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		drop(in_work);
 		drop(pre);
 
-		let entry_ty = |l: usize| demand[l].map_or(Ty::Top, Ty::of);
+		let entry_ty = |l: usize| demand[l].map_or(Ty::NON_FLOAT_TOP, Ty::of);
 		let current = |s: SlotState, l: usize| match s.written {
 			Written::No => entry_ty(l),
 			Written::Yes => s.ty,
@@ -1535,16 +1590,18 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 		}
 
-		// Every reached Copy has a definitely written scalar source, or an I64-guarded
-		// entry source with joined current type I64 in the FINAL fixpoint. (The fixpoint
+		// Every reached Copy has a definitely written scalar source, or a guarded
+		// numeric entry source with that same joined type in the FINAL fixpoint. (The fixpoint
 		// is complete here: the cutoff returned `Steps` above otherwise.)
 		for i in (0..body.len()).filter(|&i| reached[i]) {
 			if let Some(src) = copy_source(ops[i]) {
 				let s = states[i * n + local(src)?];
 				let admitted = if s.written == Written::Yes {
-					matches!(s.ty, Ty::I64 | Ty::Bool | Ty::Unit)
+					matches!(s.ty, Ty::I64 | Ty::BOOL | Ty::UNIT | Ty::F64)
 				} else {
-					demand[local(src)?] == Some(Scalar::I64) && current(s, local(src)?) == Ty::I64
+					let l = local(src)?;
+					matches!(demand[l], Some(Scalar::I64 | Scalar::F64))
+						&& current(s, l) == entry_ty(l)
 				};
 				if !admitted {
 					return Ok(Err(RegionRefusal::CopySource { pc: body[i] }));
@@ -1590,7 +1647,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let mut ret_targets = [Target::Exit(u32::MAX); MAX_INLINE_SITES];
 		let mut push_exit = |status: Status,
 		                     pc: u32,
-		                     _at: u32,
+		                     at: u32,
 		                     state: &[SlotState],
 		                     restore: bool,
 		                     replay: Option<ReplayReason>,
@@ -1598,6 +1655,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		 -> Result<Result<u32, RegionRefusal>, Stop> {
 			let (mut definite, mut maybe, mut bools, mut dynamic) = (0u64, 0u64, 0u64, 0u64);
 			let mut units = 0u64;
+			let mut floats = 0u64;
 			for (l, s) in state.iter().enumerate() {
 				let bit = 1u64 << l;
 				match s.written {
@@ -1605,17 +1663,19 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					Written::Yes => definite |= bit,
 					Written::Maybe => maybe |= bit,
 				}
-				// Written values are only I64, Bool or Unit, so Top here is a per-path mix of
-				// them, which the dynamic bool and unit masks record exactly.
+				// Only a non-float mix is representable by the dynamic ABI masks.
 				match s.ty {
-					Ty::Bool => bools |= bit,
-					Ty::Unit => units |= bit,
+					Ty::BOOL => bools |= bit,
+					Ty::F64 => floats |= bit,
+					Ty::MIXED_FLOAT => return Ok(Err(RegionRefusal::Type { pc: at })),
+					Ty::UNIT => units |= bit,
 					Ty::I64 => (),
-					Ty::Top => dynamic |= bit,
-					Ty::Bottom => return Err(invalid().into()),
+					Ty::NON_FLOAT_TOP => dynamic |= bit,
+					_ => return Err(invalid().into()),
 				}
 			}
 			debug_assert!(units & bools == 0 && (units | bools) & dynamic == 0);
+			debug_assert_eq!(floats & (units | bools | dynamic), 0);
 			if exits.len() >= MAX_REGION_EXITS {
 				return Ok(Err(RegionRefusal::Exits));
 			}
@@ -1629,6 +1689,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				dynamic,
 				restore,
 				units,
+				floats,
 				replay,
 				iter_done,
 			})?;
@@ -1650,7 +1711,18 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			// Arithmetic first: its Retry exit sees the state before the op.
 			let mut arith = None;
 			if let Some((out, op, lhs, rhs)) = binary_parts(ops[i]) {
-				if ARITH.contains(&op) {
+				if is_float(i) {
+					arith = Some(NodeOp::Float {
+						out: local(out)? as u32,
+						op: match op {
+							Binary::Add => FloatOp::Add,
+							Binary::Mul => FloatOp::Mul,
+							_ => return Err(invalid().into()),
+						},
+						lhs: local(lhs)? as u32,
+						rhs: local(rhs)? as u32,
+					});
+				} else if ARITH.contains(&op) {
 					let r = local(rhs)?;
 					// A divisor is constant only when written by an in-region literal on
 					// every path; entry values never are.
@@ -1719,7 +1791,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					None
 				};
 			scratch.copy_from_slice(state);
-			transfer_guarded_at(ops[i], &slots, &mut scratch, ret_of(ops[i], pc)?, &demand)?;
+			transfer_guarded_at(ops[i], &slots, &mut scratch, ret_of(i)?, &demand)?;
 			let mut target = |q: usize,
 			                  from: &[SlotState],
 			                  iter_done: bool|
@@ -1778,6 +1850,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				Op::Literal { out, value } => {
 					let (value, ty) = match value {
 						Value::I64(v) => (v, Scalar::I64),
+						Value::F64(v) => (v.to_bits() as i64, Scalar::F64),
 						Value::Bool(b) => (i64::from(b), Scalar::Bool),
 						Value::Unit => (0, Scalar::Unit),
 						_ => return Err(invalid().into()),
@@ -1798,8 +1871,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					// The source's final state; the CopySource check admitted only these.
 					let ty = match current(state[local(value)?], local(value)?) {
 						Ty::I64 => Scalar::I64,
-						Ty::Bool => Scalar::Bool,
-						Ty::Unit => Scalar::Unit,
+						Ty::F64 => Scalar::F64,
+						Ty::BOOL => Scalar::Bool,
+						Ty::UNIT => Scalar::Unit,
 						_ => return Err(invalid().into()),
 					};
 					(
@@ -1999,8 +2073,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					Op::Copy { out: o, value } => {
 						let ty = match typing.state(q, value).ty {
 							Ty::I64 => Scalar::I64,
-							Ty::Bool => Scalar::Bool,
-							Ty::Unit => Scalar::Unit,
+							Ty::BOOL => Scalar::Bool,
+							Ty::UNIT => Scalar::Unit,
 							_ => return Err(invalid().into()),
 						};
 						(
@@ -2085,12 +2159,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			let class = match demand[l] {
 				Some(s) => {
 					if let Some(at) = static_at {
-						let want = match s {
-							Scalar::I64 => FTy::I64,
-							Scalar::Bool => FTy::Bool,
-							// Unreachable: no admitted read demands Unit (P2b).
-							Scalar::Unit => FTy::Unit,
-						};
+						let want = Ty::of(s);
 						if at.get(slots[l] as usize) == Some(&want) {
 							proven |= 1 << l;
 						}
@@ -2378,7 +2447,7 @@ fn callee_typing<'b>(
 		} else {
 			SlotState {
 				written: Written::Yes,
-				ty: Ty::Unit,
+				ty: Ty::UNIT,
 				konst: Konst::Top,
 			}
 		};
@@ -2407,7 +2476,10 @@ fn callee_typing<'b>(
 	// Parameter demands: a typed read of a slot not written on every path can see only a
 	// parameter (every other slot starts written).
 	for q in (0..len).filter(|&q| reached[q]) {
-		for (slot, want) in reads(callee.operation(q)?).into_iter().flatten() {
+		for (slot, want) in reads(callee.operation(q)?, Scalar::I64)
+			.into_iter()
+			.flatten()
+		{
 			if states[q * k + slot as usize].written != Written::Yes {
 				let Some(d) = demand.get_mut(slot as usize) else {
 					return Err(invalid().into());
@@ -2420,14 +2492,23 @@ fn callee_typing<'b>(
 			}
 		}
 	}
-	let entry_ty = |slot: usize| demand.get(slot).copied().flatten().map_or(Ty::Top, Ty::of);
+	let entry_ty = |slot: usize| {
+		demand
+			.get(slot)
+			.copied()
+			.flatten()
+			.map_or(Ty::NON_FLOAT_TOP, Ty::of)
+	};
 	let current = |s: SlotState, slot: usize| match s.written {
 		Written::No => entry_ty(slot),
 		Written::Yes => s.ty,
 		Written::Maybe => entry_ty(slot).join(s.ty),
 	};
 	for q in (0..len).filter(|&q| reached[q]) {
-		for (slot, want) in reads(callee.operation(q)?).into_iter().flatten() {
+		for (slot, want) in reads(callee.operation(q)?, Scalar::I64)
+			.into_iter()
+			.flatten()
+		{
 			if current(states[q * k + slot as usize], slot as usize) != Ty::of(want) {
 				return Ok(Err(InlineReason::Type {
 					callee_pc: q as u32,
@@ -2441,8 +2522,8 @@ fn callee_typing<'b>(
 		}
 		match s.ty {
 			Ty::I64 => Some(Scalar::I64),
-			Ty::Bool => Some(Scalar::Bool),
-			Ty::Unit => Some(Scalar::Unit),
+			Ty::BOOL => Some(Scalar::Bool),
+			Ty::UNIT => Some(Scalar::Unit),
 			_ => None,
 		}
 	};
@@ -2521,6 +2602,9 @@ fn transfer_at(
 	let (out, ty) = match op {
 		Op::IterNext { out, .. } => (out, ret.unwrap_or(Scalar::I64)),
 		Op::Call { out, .. } | Op::Get { out, .. } => (out, ret.ok_or_else(invalid)?),
+		Op::Binary { out, .. } | Op::AssignBinary { out, .. } if ret == Some(Scalar::F64) => {
+			(out, Scalar::F64)
+		}
 		_ => return transfer(op, slots, state),
 	};
 	let l = slots.binary_search(&out).map_err(|_| invalid())?;
@@ -2532,7 +2616,7 @@ fn transfer_at(
 	Ok(())
 }
 
-/// Copy may read a numeric entry value only after the analysis installs its I64 guard.
+/// Copy may read a numeric entry value only after the analysis installs its matching guard.
 /// The first pass uses the original transfer; the second joins that guarded entry type
 /// with any value written on other paths. Constants never flow through Copy.
 fn transfer_guarded_at(
@@ -2547,7 +2631,7 @@ fn transfer_guarded_at(
 			let src = slots.binary_search(&value).map_err(|_| invalid())?;
 			let previous = state[src];
 			if previous.written != Written::Yes {
-				let ty = entry[src].map_or(Ty::Top, Ty::of);
+				let ty = entry[src].map_or(Ty::NON_FLOAT_TOP, Ty::of);
 				let ty = if previous.written == Written::No {
 					ty
 				} else {
@@ -2596,9 +2680,9 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 			| NodeOp::IterNext { out, .. }
 			| NodeOp::VectorNext { out, .. } => &[out][..],
 			NodeOp::Copy { out, src, .. } => &[out, src][..],
-			NodeOp::Arith { out, lhs, rhs, .. } | NodeOp::Compare { out, lhs, rhs, .. } => {
-				&[out, lhs, rhs][..]
-			}
+			NodeOp::Float { out, lhs, rhs, .. }
+			| NodeOp::Arith { out, lhs, rhs, .. }
+			| NodeOp::Compare { out, lhs, rhs, .. } => &[out, lhs, rhs][..],
 			NodeOp::Branch { condition, .. } => &[condition][..],
 			NodeOp::Jump { .. } => &[][..],
 			NodeOp::Enter { site, .. } => {
@@ -2804,7 +2888,7 @@ fn transfer(op: Op, slots: &[u32], state: &mut [SlotState]) -> Result<(), Error>
 		}
 		| Op::Release { .. } => SlotState {
 			written: Written::Yes,
-			ty: Ty::Unit,
+			ty: Ty::UNIT,
 			// Never a divisor constant: a Unit cannot be read by arithmetic (Type refusal).
 			konst: Konst::Top,
 		},
@@ -2817,13 +2901,23 @@ fn transfer(op: Op, slots: &[u32], state: &mut [SlotState]) -> Result<(), Error>
 				ty: if src.written == Written::Yes {
 					src.ty
 				} else {
-					Ty::Top
+					// The unguarded entry may contain any tag. The second pass
+					// installs the actual numeric guard at this copy.
+					Ty::MIXED_FLOAT
 				},
 				// No constant through Copy: the divisor rule stays "written by an in-region
 				// literal on every path".
 				konst: Konst::Top,
 			}
 		}
+		Op::Literal {
+			value: Value::F64(_),
+			..
+		} => SlotState {
+			written: Written::Yes,
+			ty: Ty::F64,
+			konst: Konst::Top,
+		},
 		Op::Literal {
 			value: Value::I64(v),
 			..
@@ -2837,7 +2931,7 @@ fn transfer(op: Op, slots: &[u32], state: &mut [SlotState]) -> Result<(), Error>
 			..
 		} => SlotState {
 			written: Written::Yes,
-			ty: Ty::Bool,
+			ty: Ty::BOOL,
 			konst: Konst::Const(i64::from(b)),
 		},
 		_ => {
@@ -2845,7 +2939,7 @@ fn transfer(op: Op, slots: &[u32], state: &mut [SlotState]) -> Result<(), Error>
 			SlotState {
 				written: Written::Yes,
 				ty: if COMPARE.contains(&op) {
-					Ty::Bool
+					Ty::BOOL
 				} else {
 					Ty::I64
 				},
@@ -2856,32 +2950,12 @@ fn transfer(op: Op, slots: &[u32], state: &mut [SlotState]) -> Result<(), Error>
 	Ok(())
 }
 
-/// Function-level type lattice: `Bottom < {Unit, Bool, I64} < Top`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FTy {
-	Bottom,
-	Unit,
-	Bool,
-	I64,
-	Top,
-}
-
-impl FTy {
-	pub(crate) fn join(self, other: Self) -> Self {
-		match (self, other) {
-			(Self::Bottom, x) | (x, Self::Bottom) => x,
-			(a, b) if a == b => a,
-			_ => Self::Top,
-		}
-	}
-}
-
 /// Whole-function forward inference from pc 0 (parameters `Top`, other slots `Unit`), over
 /// the normal successor arcs only: run-time errors end the invocation and `Try`'s error arm
 /// returns from the function, so no exceptional arc reaches another program point. Unreached
 /// points stay `Bottom`. Returns `None` past [`MAX_FUNCTION_INFERENCE_CELLS`]. Unbudgeted
 /// (tests); production runs [`function_types_in`] under its budget.
-pub(crate) fn function_types(f: &Function) -> Result<Option<Vec<FTy>>, Error> {
+pub(crate) fn function_types(f: &Function) -> Result<Option<Vec<Ty>>, Error> {
 	let budget = Budget::unlimited();
 	let types = function_types_in(f, &budget, TRANSFER_FACTOR).map_err(stop_error)?;
 	Ok(types.map(|types| types.into_parts().0))
@@ -2895,7 +2969,7 @@ pub(crate) fn function_types_in<'b>(
 	f: &Function,
 	budget: &'b Budget,
 	factor: usize,
-) -> Result<Option<BVec<'b, FTy>>, Stop> {
+) -> Result<Option<BVec<'b, Ty>>, Stop> {
 	let n = f.slots as usize;
 	let len = f.len();
 	if len
@@ -2905,13 +2979,13 @@ pub(crate) fn function_types_in<'b>(
 	{
 		return Ok(None);
 	}
-	let mut states: BVec<'b, FTy> = BVec::new(budget);
-	states.resize(len * n, FTy::Bottom)?;
+	let mut states: BVec<'b, Ty> = BVec::new(budget);
+	states.resize(len * n, Ty::BOTTOM)?;
 	for (s, ty) in states[..n].iter_mut().enumerate() {
 		*ty = if s < f.parameters as usize {
-			FTy::Top
+			Ty::NON_FLOAT_TOP
 		} else {
-			FTy::Unit
+			Ty::UNIT
 		};
 	}
 	let mut work: BVec<'b, usize> = BVec::with_capacity(budget, len)?;
@@ -2919,8 +2993,8 @@ pub(crate) fn function_types_in<'b>(
 	in_work.resize(len, false)?;
 	work.push(0)?;
 	in_work[0] = true;
-	let mut scratch: BVec<'b, FTy> = BVec::new(budget);
-	scratch.resize(n, FTy::Bottom)?;
+	let mut scratch: BVec<'b, Ty> = BVec::new(budget);
+	scratch.resize(n, Ty::BOTTOM)?;
 	let mut reached: BVec<'b, bool> = BVec::new(budget);
 	reached.resize(len, false)?;
 	reached[0] = true;
@@ -2949,7 +3023,7 @@ pub(crate) fn function_types_in<'b>(
 
 // Keep the exclusive output borrow visible to the optimizer at the vectorized loop.
 #[inline(never)]
-fn join_slot_types(target: &mut [FTy], incoming: &[FTy]) -> bool {
+fn join_slot_types(target: &mut [Ty], incoming: &[Ty]) -> bool {
 	let mut changed = false;
 	for (slot, source) in target.iter_mut().zip(incoming) {
 		let joined = slot.join(*source);
@@ -2959,48 +3033,50 @@ fn join_slot_types(target: &mut [FTy], incoming: &[FTy]) -> bool {
 	changed
 }
 
-fn function_transfer(op: Op, s: &mut [FTy]) -> Result<(), Error> {
-	let get = |s: &[FTy], n: u32| s.get(n as usize).copied().ok_or_else(invalid);
+fn function_transfer(op: Op, s: &mut [Ty]) -> Result<(), Error> {
+	let get = |s: &[Ty], n: u32| s.get(n as usize).copied().ok_or_else(invalid);
 	let (out, ty) = match op {
 		Op::Literal { out, value } => (
 			out,
 			match value {
-				Value::Unit => FTy::Unit,
-				Value::Bool(_) => FTy::Bool,
-				Value::I64(_) => FTy::I64,
-				_ => FTy::Top,
+				Value::Unit => Ty::UNIT,
+				Value::Bool(_) => Ty::BOOL,
+				Value::I64(_) => Ty::I64,
+				Value::F64(_) => Ty::F64,
+				_ => Ty::NON_FLOAT_TOP,
 			},
 		),
 		Op::Binary { out, op, lhs, rhs } | Op::AssignBinary { out, op, lhs, rhs } => {
-			let both = get(s, lhs)? == FTy::I64 && get(s, rhs)? == FTy::I64;
-			(
-				out,
-				match (both, ARITH.contains(&op), COMPARE.contains(&op)) {
-					(true, true, _) => FTy::I64,
-					(true, _, true) => FTy::Bool,
-					_ => FTy::Top,
-				},
-			)
+			let left = get(s, lhs)?;
+			let right = get(s, rhs)?;
+			let ty = match (left, right) {
+				(Ty::I64, Ty::I64) if ARITH.contains(&op) => Ty::I64,
+				(Ty::I64, Ty::I64) | (Ty::F64, Ty::F64) if COMPARE.contains(&op) => Ty::BOOL,
+				(Ty::F64, Ty::F64) if ARITH.contains(&op) => Ty::F64,
+				(Ty::F64 | Ty::MIXED_FLOAT, _) | (_, Ty::F64 | Ty::MIXED_FLOAT) => Ty::MIXED_FLOAT,
+				_ => Ty::NON_FLOAT_TOP,
+			};
+			(out, ty)
 		}
 		Op::Copy { out, value } => (out, get(s, value)?),
-		Op::Release { value } => (value, FTy::Unit),
-		Op::Is { out, .. } => (out, FTy::Bool),
+		Op::Release { value } => (value, Ty::UNIT),
+		Op::Is { out, .. } => (out, Ty::BOOL),
 		Op::Cast { out, tag, .. } => (
 			out,
-			if tag == super::value::Type::I64 {
-				FTy::I64
-			} else {
-				FTy::Top
+			match tag {
+				super::value::Type::I64 => Ty::I64,
+				super::value::Type::F64 => Ty::F64,
+				_ => Ty::NON_FLOAT_TOP,
 			},
 		),
 		Op::Unary { out, value, .. } => {
 			let v = get(s, value)?;
 			(
 				out,
-				if matches!(v, FTy::I64 | FTy::Bool) {
+				if matches!(v, Ty::I64 | Ty::BOOL | Ty::F64) {
 					v
 				} else {
-					FTy::Top
+					Ty::NON_FLOAT_TOP
 				},
 			)
 		}
@@ -3022,7 +3098,7 @@ fn function_transfer(op: Op, s: &mut [FTy]) -> Result<(), Error> {
 		| Op::Call { out, .. }
 		| Op::List { out, .. }
 		| Op::Get { out, .. }
-		| Op::Len { out, .. } => (out, FTy::Top),
+		| Op::Len { out, .. } => (out, Ty::NON_FLOAT_TOP),
 		Op::Print { .. }
 		| Op::Panic { .. }
 		| Op::SetTupleField { .. }

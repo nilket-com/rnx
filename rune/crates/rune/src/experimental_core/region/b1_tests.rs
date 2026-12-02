@@ -744,6 +744,7 @@ fn assert_calls_kernel_region(region: &Region, name: &str) {
 		dynamic: 0,
 		restore: false,
 		units: 0b100,
+		floats: 0,
 		replay,
 		iter_done,
 	};
@@ -1473,9 +1474,9 @@ fn node_rw(op: NodeOp) -> (StdVec<u32>, Option<u32>) {
 	match op {
 		NodeOp::Literal { out, .. } => (vec![], Some(out)),
 		NodeOp::Copy { out, src, .. } => (vec![src], Some(out)),
-		NodeOp::Arith { out, lhs, rhs, .. } | NodeOp::Compare { out, lhs, rhs, .. } => {
-			(vec![lhs, rhs], Some(out))
-		}
+		NodeOp::Float { out, lhs, rhs, .. }
+		| NodeOp::Arith { out, lhs, rhs, .. }
+		| NodeOp::Compare { out, lhs, rhs, .. } => (vec![lhs, rhs], Some(out)),
 		NodeOp::Branch { condition, .. } => (vec![condition], None),
 		NodeOp::Jump { .. } => (vec![], None),
 		NodeOp::Arg { param, src } => (vec![src], Some(VIRTUAL_BASE + param)),

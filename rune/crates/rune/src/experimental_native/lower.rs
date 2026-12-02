@@ -75,8 +75,8 @@ use super::NativeRefusal;
 use crate::experimental_core::arithmetic::Binary;
 use crate::experimental_core::region::abi::ExitRecord;
 use crate::experimental_core::region::{
-	EntryClass, NodeOp, Region, Scalar, Status, Target, MAX_INLINE_SLOTS, MAX_REGION_CELLS,
-	MAX_REGION_NODES, MAX_REGION_SLOTS, VIRTUAL_BASE,
+	EntryClass, FloatOp, NodeOp, Region, Scalar, Status, Target, MAX_INLINE_SLOTS,
+	MAX_REGION_CELLS, MAX_REGION_NODES, MAX_REGION_SLOTS, VIRTUAL_BASE,
 };
 use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::ir::{
@@ -195,32 +195,51 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	// P2b: the tracked slots some node writes as Unit. Only they can have a unit bit; when
 	// there are none the unit mask is the constant 0 and is neither kept nor stored (the
 	// regions P2a admitted lower to the same IR as before).
-	let unit_tracked = region.nodes.iter().fold(0u64, |m, n| match n.op {
-		NodeOp::Literal {
-			out,
-			ty: Scalar::Unit,
-			..
+	let mut unit_writes = 0u64;
+	let mut float_writes = 0u64;
+	for node in &region.nodes {
+		match node.op {
+			NodeOp::Literal { out, ty, .. }
+			| NodeOp::Copy { out, ty, .. }
+			| NodeOp::Ret { out, ty, .. }
+				if out < VIRTUAL_BASE =>
+			{
+				match ty {
+					Scalar::Unit => unit_writes |= 1 << out,
+					Scalar::F64 => float_writes |= 1 << out,
+					_ => {}
+				}
+			}
+			NodeOp::Float { out, .. } => float_writes |= 1 << out,
+			_ => {}
 		}
-		| NodeOp::Copy {
-			out,
-			ty: Scalar::Unit,
-			..
-		}
-		| NodeOp::Ret {
-			out,
-			ty: Scalar::Unit,
-			..
-		} if out < VIRTUAL_BASE => m | (1u64 << out),
-		_ => m,
-	}) & region.tracked;
+	}
+	let unit_tracked = unit_writes & region.tracked;
 	let units = b.declare_var(types::I64);
+	// Keep float values in F64 SSA variables through the loop. Rune may reuse
+	// a local for an integer later, so its integer SSA variable stays independent.
+	// At an exit the static write-back type selects exactly one of the two.
+	let mut float_vars = [None; MAX_REGION_SLOTS];
 	for (l, class) in region.entry.iter().enumerate() {
 		let v = match class {
 			EntryClass::Guard(_) => b.ins().load(types::I64, mem, buf, slot_offset(l)),
 			EntryClass::Scalar => b.ins().iconst(types::I64, 0),
 		};
 		b.def_var(vars[l], v);
+		if float_writes & (1 << l) != 0 || *class == EntryClass::Guard(Scalar::F64) {
+			let f = b.declare_var(types::F64);
+			let initial = b.ins().bitcast(types::F64, MemFlagsData::new(), v);
+			b.def_var(f, initial);
+			float_vars[l] = Some(f);
+		}
 	}
+	let float_var = |l: u32| {
+		float_vars
+			.get(l as usize)
+			.copied()
+			.flatten()
+			.ok_or(NativeRefusal::Shape)
+	};
 	// B1: the iterator's `next` (a variable) and `end` (one load), when there is one.
 	let iter = if region.iter.is_some() {
 		let next = b.declare_var(types::I64);
@@ -358,7 +377,12 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.def_var(var(out)?, v);
 				return Ok(());
 			}
-			b.def_var(var(out)?, v);
+			let dest = if ty == Scalar::F64 {
+				float_var(out)?
+			} else {
+				var(out)?
+			};
+			b.def_var(dest, v);
 			let w = b.use_var(written);
 			let w = b.ins().bor_imm_s(w, 1i64 << out);
 			b.def_var(written, w);
@@ -448,11 +472,21 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				}
 			}
 			NodeOp::Literal { out, value, ty } => {
-				let v = b.ins().iconst(types::I64, value);
+				let v = if ty == Scalar::F64 {
+					b.ins()
+						.f64const(ir::immediates::Ieee64::with_bits(value as u64))
+				} else {
+					b.ins().iconst(types::I64, value)
+				};
 				define(&mut b, out, v, ty)?;
 			}
 			NodeOp::Copy { out, src, ty } => {
-				let v = b.use_var(var(src)?);
+				let source = if ty == Scalar::F64 {
+					float_var(src)?
+				} else {
+					var(src)?
+				};
+				let v = b.use_var(source);
 				define(&mut b, out, v, ty)?;
 			}
 			NodeOp::Compare { out, op, lhs, rhs } => {
@@ -460,6 +494,14 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let c = b.ins().icmp(condition(op)?, x, y);
 				let v = b.ins().uextend(types::I64, c);
 				define(&mut b, out, v, Scalar::Bool)?;
+			}
+			NodeOp::Float { out, op, lhs, rhs } => {
+				let (x, y) = (b.use_var(float_var(lhs)?), b.use_var(float_var(rhs)?));
+				let z = match op {
+					FloatOp::Add => b.ins().fadd(x, y),
+					FloatOp::Mul => b.ins().fmul(x, y),
+				};
+				define(&mut b, out, z, Scalar::F64)?;
 			}
 			NodeOp::Arith {
 				out,
@@ -663,6 +705,10 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 						let last = b.ins().iadd_imm_s(x, -1);
 						b.ins().select(bit, last, zero)
 					}
+					_ if exit.floats & (1 << l) != 0 => {
+						let f = b.use_var(float_var(l as u32)?);
+						b.ins().bitcast(types::I64, MemFlagsData::new(), f)
+					}
 					_ => b.use_var(var),
 				};
 				b.ins().store(mem, v, buf, slot_offset(l));
@@ -757,7 +803,7 @@ fn r1_disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { out: o, .. } => o == out,
 		NodeOp::Copy { out: o, .. } => o == out,
-		NodeOp::Arith { out: o, .. } => o == out,
+		NodeOp::Arith { out: o, .. } | NodeOp::Float { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,
 		NodeOp::Jump { .. } => false,
@@ -848,7 +894,7 @@ fn fuel_link(op: &NodeOp) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -871,7 +917,7 @@ fn fuel_disqualifies(op: &NodeOp, header: bool) -> bool {
 		NodeOp::Ret { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -900,7 +946,7 @@ fn node_refs(region: &Region, j: u32) -> usize {
 			NodeOp::Ret { .. } => 0,
 			NodeOp::Literal { .. } => 0,
 			NodeOp::Copy { .. } => 0,
-			NodeOp::Arith { .. } => 0,
+			NodeOp::Arith { .. } | NodeOp::Float { .. } => 0,
 			NodeOp::Compare { .. } => 0,
 		};
 	}
