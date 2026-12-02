@@ -1,0 +1,7 @@
+diff --git a/engine/launcher/installed/image.sh b/engine/launcher/installed/image.sh
+index 55aac820..cd791ce9 100644
+--- a/engine/launcher/installed/image.sh
++++ b/engine/launcher/installed/image.sh
+@@ -34 +34 @@ export RNX_INSTALLED_RUNTIME_IMPORTS="$work/runtime_imports.rs"
+-	--target "$TARGET" --target-dir "$work/target" --example engine_image --features "$@" -- --cfg rnx_installed_start -L "native=$work"
++	--target "$TARGET" --target-dir "$work/target" --example engine_image --features "$@" -- --cfg rnx_installed_start -L "native=$work" -C link-arg=-Wl,--shuffle-sections=.text.*=202612021

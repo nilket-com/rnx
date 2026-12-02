@@ -1,0 +1,35 @@
+diff --git a/rune/crates/rune/src/experimental_core/execute.rs b/rune/crates/rune/src/experimental_core/execute.rs
+index 27c9a4c5..5f19c94f 100644
+--- a/rune/crates/rune/src/experimental_core/execute.rs
++++ b/rune/crates/rune/src/experimental_core/execute.rs
+@@ -457,0 +458 @@ impl PreparedInvocation<'_> {
++		setup_scale_work(&RNX_CAL_SETUP);
+@@ -467,0 +469,2 @@ impl PreparedInvocation<'_> {
++use crate::{setup_scale_work, RNX_CAL_SETUP, RNX_CAL_EXEC};
++
+@@ -1431,0 +1435 @@ impl Executor {
++			setup_scale_work(&RNX_CAL_EXEC);
+diff --git a/rune/crates/rune/src/lib.rs b/rune/crates/rune/src/lib.rs
+index d992f423..cf96e849 100644
+--- a/rune/crates/rune/src/lib.rs
++++ b/rune/crates/rune/src/lib.rs
+@@ -1018,0 +1019,19 @@ vm_error!(crate::alloc::Error);
++
++// Present only in the scratch calibration image. The debugger sets these words
++// before guest collection. Both arms use the identical linked image.
++#[unsafe(no_mangle)]
++static RNX_CAL_SETUP: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
++#[unsafe(no_mangle)]
++static RNX_CAL_EXEC: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
++
++#[inline(never)]
++fn setup_scale_work(count: &core::sync::atomic::AtomicUsize) {
++	let trips = count.load(core::sync::atomic::Ordering::Relaxed);
++	// Both arms pay test/jz. Only the ON arm executes two instructions per trip.
++	unsafe {
++		core::arch::asm!(
++			"test {0}, {0}", "jz 3f", "2:", "dec {0}", "jnz 2b", "3:",
++			inout(reg) trips => _, options(nomem, nostack),
++		);
++	}
++}

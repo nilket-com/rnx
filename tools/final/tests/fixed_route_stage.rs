@@ -655,6 +655,7 @@ fn legacy_policy() -> Value {
 	policy.as_object_mut().unwrap().remove("native_setup");
 	policy.as_object_mut().unwrap().remove("installed_setup");
 	policy.as_object_mut().unwrap().remove("meter");
+	policy.as_object_mut().unwrap().remove("setup_level_rule");
 	policy
 		.as_object_mut()
 		.unwrap()

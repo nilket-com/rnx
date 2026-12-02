@@ -1,5 +1,6 @@
 {
   "schema": 2,
+  "setup_level_rule": "base_per_mille_v1",
   "source_transitions": [
     {
       "selector": {

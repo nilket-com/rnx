@@ -290,13 +290,37 @@ fn exercise(fail_stage: bool, fail_release: bool, names: Option<Vec<String>>) {
 	}
 }
 
+// Recovery must run after the last copy of the ownership fd has closed.
+// A sibling libtest thread can fork with that fd open until its child execs.
+fn exercise_release_failure(test: &str, fail_stage: bool) {
+	const CHILD: &str = "RNX_TEST_RELEASE_FAILURE_CASE";
+	if std::env::var(CHILD).as_deref() == Ok(test) {
+		exercise(fail_stage, true, None);
+		return;
+	}
+	let output = std::process::Command::new(std::env::current_exe().unwrap())
+		.args(["--exact", test, "--test-threads=1", "--nocapture"])
+		.env(CHILD, test)
+		.output()
+		.unwrap();
+	let stdout = String::from_utf8_lossy(&output.stdout);
+	assert!(
+		output.status.success()
+			&& stdout
+				.lines()
+				.any(|line| line.starts_with("test result: ok. 1 passed;")),
+		"{stdout}{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+}
+
 #[test]
 fn pass_order() {
 	exercise(false, false, None);
 }
 #[test]
 fn a_stage_failure_comes_first() {
-	exercise(true, true, None);
+	exercise_release_failure(stringify!(a_stage_failure_comes_first), true);
 }
 #[test]
 fn a_failure_releases() {
@@ -304,7 +328,7 @@ fn a_failure_releases() {
 }
 #[test]
 fn a_release_failure_fails_a_pass() {
-	exercise(false, true, None);
+	exercise_release_failure(stringify!(a_release_failure_fails_a_pass), false);
 }
 #[test]
 fn a_selected_scope_is_not_a_complete_final() {

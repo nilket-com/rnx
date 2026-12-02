@@ -33,6 +33,7 @@ fn policy() -> Value {
 	p.as_object_mut().unwrap().remove("native_setup");
 	p.as_object_mut().unwrap().remove("installed_setup");
 	p.as_object_mut().unwrap().remove("meter");
+	p.as_object_mut().unwrap().remove("setup_level_rule");
 	p.as_object_mut().unwrap().remove("relative_relocations");
 	p
 }
@@ -501,6 +502,50 @@ fn git(repo: &Path, args: &[&str]) -> String {
 fn write(path: &Path, text: &str) {
 	std::fs::create_dir_all(path.parent().unwrap()).unwrap();
 	std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_baseline_with_scaled_setup_refuses_the_old_scorer_policy() {
+	let dir = scratch();
+	let repo = &dir.0;
+	let current: Value =
+		serde_json::from_slice(&std::fs::read(root().join(fr::POLICY)).unwrap()).unwrap();
+	let mut older = current.clone();
+	older
+		.as_object_mut()
+		.unwrap()
+		.remove("setup_level_rule")
+		.unwrap();
+	fr::validate_policy(&older).unwrap();
+	assert_ne!(identity(&older).unwrap(), identity(&current).unwrap());
+	assert_eq!(
+		fr::measurement_policy(&older).unwrap(),
+		fr::measurement_policy(&current).unwrap()
+	);
+	let mut unreviewed = current.clone();
+	unreviewed["setup_level_rule"] = json!("other");
+	assert!(fr::validate_policy(&unreviewed).is_err());
+	git(repo, &["init", "-q"]);
+	write(&repo.join(fr::POLICY), &current.to_string());
+	git(repo, &["add", fr::POLICY]);
+	git(
+		repo,
+		&[
+			"-c",
+			"user.name=test",
+			"-c",
+			"user.email=test@example.com",
+			"commit",
+			"-qm",
+			"current policy",
+		],
+	);
+	let err = fr::source_condition(repo, "HEAD", "HEAD", &older, &repo.join("unused")).unwrap_err();
+	assert!(
+		err.to_string()
+			.contains("native setup level policy downgrade"),
+		"{err}"
+	);
 }
 
 /// The witness's planted repository, signed with an ephemeral key.
@@ -1494,6 +1539,7 @@ fn reused_anchor_accepts_declaration_and_band_changes_and_refuses_measurement_ch
 		"meter",
 		"native_setup",
 		"installed_setup",
+		"setup_level_rule",
 		"relative_relocations",
 	] {
 		s1_policy.as_object_mut().unwrap().remove(k);

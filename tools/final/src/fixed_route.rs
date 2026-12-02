@@ -144,6 +144,12 @@ pub fn validate_policy(policy: &Value) -> Result<()> {
 			"unreviewed relocation calibration"
 		);
 	}
+	if let Some(rule) = policy.get("setup_level_rule") {
+		anyhow::ensure!(
+			rule == "base_per_mille_v1" && policy["relative_relocations"]["version"] == 2,
+			"unreviewed native setup level rule"
+		);
+	}
 	if !reviewed || kernels != expected {
 		bail!(value_error(
 			"policy schema/kernel set changed: review required"
@@ -369,6 +375,11 @@ pub fn source_condition(
 	validate_policy(policy)?;
 	match baseline_policy(root, baseline)? {
 		Some(old) => {
+			if old.get("setup_level_rule").is_some()
+				&& old["setup_level_rule"] != policy["setup_level_rule"]
+			{
+				bail!(value_error("native setup level policy downgrade"));
+			}
 			if old["relative_relocations"]["version"] == 2
 				&& policy["relative_relocations"]["version"] != 2
 			{
@@ -602,6 +613,12 @@ pub fn compare(left: &Value, right: &Value, policy: &Value, limit: i128) -> Resu
 						policy,
 						limit,
 					)?;
+					if let Some(record_limit) = policy["per_record_per_mille"].as_i64()
+						&& policy.get("setup_level_rule").is_some()
+						&& limit == i128::from(record_limit)
+					{
+						setup::apply(&mut row, record_limit)?;
+					}
 				}
 				if mode == "off" && case(1, sizes[0]).get("dispatch").is_some() {
 					phases::score_off_dispatch(
@@ -645,6 +662,7 @@ pub fn measurement_policy(policy: &Value) -> Result<Value> {
 		"source_transitions",
 		"inventory",
 		"anchor_transition",
+		"setup_level_rule",
 		"per_record_per_mille",
 		"cumulative_per_mille",
 	] {
