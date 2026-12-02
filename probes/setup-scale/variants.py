@@ -37,7 +37,12 @@ def main():
     else:
         file = tree / "rune/crates/rune/src/experimental_core/execute.rs"
         declarations = (Path(__file__).parent / "plant.rs.in").read_text()
-        replace(file, 'fn error(kind: ErrorKind)', declarations + '\nfn error(kind: ErrorKind)')
+        # The executor forbids unsafe code. Only the scratch crate root owns
+        # this assembly routine; the measured call sites remain in the executor.
+        crate = tree / 'rune/crates/rune/src/lib.rs'
+        crate.write_text(crate.read_text() + '\n' + declarations)
+        imports = 'use crate::{setup_scale_work, RNX_CAL_SETUP, RNX_CAL_EXEC};'
+        replace(file, 'fn error(kind: ErrorKind)', imports + '\n\nfn error(kind: ErrorKind)')
         start = 'pub fn invoke(self, work: usize) -> core::result::Result<Root, Failure> {'
         replace(file, start, start + '\n\t\tsetup_scale_work(&RNX_CAL_SETUP);')
         start = 'self.enter(code, store, function, args, None).map_err'
