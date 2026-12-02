@@ -135,6 +135,9 @@ fn a_fix_has_its_own_baseline_and_revalidatable_final() {
 		) -> anyhow::Result<()> {
 			Ok(())
 		}
+		fn disk_free(&self, _: &Path) -> anyhow::Result<u64> {
+			Ok(common::AMPLE_DISK_BYTES)
+		}
 		fn tools_identity(&self, _: &Settings) -> anyhow::Result<Value> {
 			Ok(json!({}))
 		}

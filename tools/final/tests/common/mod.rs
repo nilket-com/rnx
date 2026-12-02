@@ -6,6 +6,10 @@ pub mod witness;
 
 use serde_json::{Value, json};
 
+/// A fixed, ample free-space answer so controlled tests do not depend on
+/// how full the host filesystem happens to be.
+pub const AMPLE_DISK_BYTES: u64 = 1 << 50;
+
 /// A selection as select() writes one, with the given scope and stages.
 pub fn selection(scope: &str, candidate: Value, stages: Value) -> Value {
 	json!({

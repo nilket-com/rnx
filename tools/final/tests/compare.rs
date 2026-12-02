@@ -38,7 +38,7 @@ impl Hooks for Fake {
 	/// keeps their admission independent of how full the shared temporary
 	/// directory is.
 	fn disk_free(&self, _: &Path) -> Result<u64> {
-		Ok(1 << 50)
+		Ok(common::AMPLE_DISK_BYTES)
 	}
 	fn select(
 		&self,

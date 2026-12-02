@@ -338,7 +338,7 @@ impl Hooks for Fake {
 		}
 		let mut free = self.free.lock().unwrap();
 		match free.len() {
-			0 => controller::disk_free(path),
+			0 => Ok(common::AMPLE_DISK_BYTES),
 			1 => Ok(free[0]),
 			_ => Ok(free.remove(0)),
 		}

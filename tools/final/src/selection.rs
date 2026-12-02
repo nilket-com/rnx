@@ -266,11 +266,19 @@ pub fn record(root: &Path, candidate: &str) -> Result<Value> {
 	Ok(serde_json::to_value(info)?)
 }
 
+fn default_policy_dir() -> PathBuf {
+	Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
 /// The controller's policy identity: the digest of its own source.
 pub fn policy_digest() -> Result<String> {
-	let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+	policy_digest_at(&default_policy_dir())
+}
+
+/// The policy identity of a controller source directory.
+pub fn policy_digest_at(source: &Path) -> Result<String> {
 	let mut rows = Map::new();
-	let mut names: Vec<PathBuf> = std::fs::read_dir(&source)
+	let mut names: Vec<PathBuf> = std::fs::read_dir(source)
 		.map(|d| d.flatten().map(|e| e.path()).collect())
 		.unwrap_or_default();
 	names.sort();
@@ -369,6 +377,29 @@ pub fn client_python(root: &Path, environment: &BTreeMap<String, String>) -> Res
 	Ok(python)
 }
 
+fn check_tools(
+	selected: &BTreeSet<String>,
+	root: &Path,
+	environment: &BTreeMap<String, String>,
+) -> Result<()> {
+	// A missing tool is refused before any expensive stage, and only for
+	// the stages that use it.
+	if [
+		"fixed-route",
+		"package-column-probe",
+		"lint-package-column-probe",
+	]
+	.iter()
+	.any(|s| selected.contains(*s))
+	{
+		valgrind_root(environment)?;
+	}
+	if selected.contains("jupyter-kernel") {
+		client_python(root, environment)?;
+	}
+	Ok(())
+}
+
 /// The selection a final runs, as SELECTION.json records it.
 pub fn select(
 	root: &Path,
@@ -421,21 +452,7 @@ pub fn select(
 		);
 	}
 	let selected = close_prerequisites(&commands, wanted)?;
-	// A missing tool is refused before any expensive stage, and only for
-	// the stages that use it.
-	if [
-		"fixed-route",
-		"package-column-probe",
-		"lint-package-column-probe",
-	]
-	.iter()
-	.any(|s| selected.contains(*s))
-	{
-		valgrind_root(environment)?;
-	}
-	if selected.contains("jupyter-kernel") {
-		client_python(&root, environment)?;
-	}
+	check_tools(&selected, &root, environment)?;
 	for (name, command) in &commands {
 		if selected.contains(name) {
 			scheduler::declared(name, command)?;
@@ -498,6 +515,96 @@ pub fn check_selection(
 			"final acceptance requires a clean implementation or fix commit",
 		));
 	}
+	Ok(())
+}
+
+/// Recheck the mutable invariants of a selection already computed by this
+/// final without recomputing commit-derived graph or stage data.
+pub fn recheck_selection(
+	manifest: &Value,
+	root: &Path,
+	final_: bool,
+	environment: &BTreeMap<String, String>,
+) -> Result<()> {
+	recheck_selection_inner(
+		manifest,
+		root,
+		final_,
+		environment,
+		&default_policy_dir(),
+		false,
+	)
+}
+
+/// `recheck_selection` with an explicit controller policy source directory.
+pub fn recheck_selection_at(
+	manifest: &Value,
+	root: &Path,
+	final_: bool,
+	environment: &BTreeMap<String, String>,
+	policy_dir: &Path,
+) -> Result<()> {
+	recheck_selection_inner(manifest, root, final_, environment, policy_dir, false)
+}
+
+fn recheck_selection_inner(
+	manifest: &Value,
+	root: &Path,
+	final_: bool,
+	environment: &BTreeMap<String, String>,
+	policy_dir: &Path,
+	require_written: bool,
+) -> Result<()> {
+	if manifest.get("schema") != Some(&json!(1)) {
+		return Err(value_error("unknown selection schema"));
+	}
+	let selection: crate::types::Selection = crate::types::conform(manifest, "selection")?;
+	let canonical_root = std::fs::canonicalize(root)?;
+	if canonical_root.to_string_lossy() != selection.root {
+		return Err(value_error(
+			"selection, source, policy or required gates changed",
+		));
+	}
+	let candidate = match &selection.record {
+		crate::types::Candidate::Numbered(record) => record.candidate.as_str(),
+		crate::types::Candidate::Fix(fix) => fix.candidate.as_str(),
+	};
+	if line(&canonical_root, &["rev-parse", "HEAD"])? != candidate {
+		return Err(value_error("selection is not for checkout candidate"));
+	}
+	if final_
+		&& (!selection.record.is_publishable()
+			|| !git(&canonical_root, &["status", "--porcelain", "-z"])?.is_empty())
+	{
+		return Err(value_error(
+			"final acceptance requires a clean implementation or fix commit",
+		));
+	}
+	if child::source(&canonical_root)? != selection.source
+		|| policy_digest_at(policy_dir)? != selection.policy
+	{
+		return Err(value_error(
+			"selection, source, policy or required gates changed",
+		));
+	}
+	let written = Path::new(&selection.out).join("SELECTION.json");
+	if require_written || written.symlink_metadata().is_ok() {
+		let on_disk: Value = std::fs::read(&written)
+			.ok()
+			.and_then(|bytes| serde_json::from_slice(&bytes).ok())
+			.ok_or_else(|| value_error("selection, source, policy or required gates changed"))?;
+		if on_disk != *manifest {
+			return Err(value_error(
+				"selection, source, policy or required gates changed",
+			));
+		}
+	}
+	let selected: BTreeSet<String> = selection
+		.stages
+		.iter()
+		.map(|(name, _)| name.clone())
+		.collect();
+	check_tools(&selected, &canonical_root, environment)?;
 	Ok(())
 }
 
@@ -630,6 +737,24 @@ pub fn finalize(
 	finalize_with(manifest, evidence, root, environment, &child::evidence)
 }
 
+/// Finalize a live run whose selection was computed and written by this
+/// final, verifying mutable invariants and on-disk `SELECTION.json`.
+pub fn finalize_pinned(
+	manifest: &Value,
+	evidence: &Map<String, Value>,
+	root: &Path,
+	environment: &BTreeMap<String, String>,
+) -> Result<Value> {
+	finalize_inner(
+		manifest,
+		evidence,
+		root,
+		environment,
+		true,
+		&child::evidence,
+	)
+}
+
 /// `finalize` with the stage evidence check given, as a control replaces it.
 pub fn finalize_with(
 	manifest: &Value,
@@ -638,7 +763,29 @@ pub fn finalize_with(
 	environment: &BTreeMap<String, String>,
 	check: &dyn Fn(&Value, &Value) -> Result<Value>,
 ) -> Result<Value> {
-	check_selection(manifest, root, true, environment)?;
+	finalize_inner(manifest, evidence, root, environment, false, check)
+}
+
+fn finalize_inner(
+	manifest: &Value,
+	evidence: &Map<String, Value>,
+	root: &Path,
+	environment: &BTreeMap<String, String>,
+	pinned: bool,
+	check: &dyn Fn(&Value, &Value) -> Result<Value>,
+) -> Result<Value> {
+	if pinned {
+		recheck_selection_inner(
+			manifest,
+			root,
+			true,
+			environment,
+			&default_policy_dir(),
+			true,
+		)?;
+	} else {
+		check_selection(manifest, root, true, environment)?;
+	}
 	let names: BTreeSet<String> = manifest["stages"]
 		.as_array()
 		.into_iter()

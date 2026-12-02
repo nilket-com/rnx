@@ -221,3 +221,53 @@ fn both_entry_points_count_the_target_directory() {
 		assert_eq!(v["status"], verdict, "{case}");
 	}
 }
+
+fn collect_rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
+	for entry in std::fs::read_dir(dir).unwrap() {
+		let entry = entry.unwrap();
+		let path = entry.path();
+		let kind = entry.file_type().unwrap();
+		if kind.is_dir() {
+			collect_rust_sources(&path, out);
+		} else if path.extension().is_some_and(|ext| ext == "rs") {
+			out.push(path);
+		}
+	}
+}
+
+/// Combined with removing the default body of `Hooks::disk_free`, this keeps
+/// every test hook from reading host free space instead of a fixed or
+/// scripted value.
+#[test]
+fn test_hooks_never_forward_to_host_disk_free() {
+	let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+	let mut files = Vec::new();
+	collect_rust_sources(&tests_dir, &mut files);
+	files.sort();
+	let mut checked = 0usize;
+	for path in files {
+		if path.file_name().is_some_and(|name| name == "disk.rs") {
+			continue;
+		}
+		checked += 1;
+		let text = std::fs::read_to_string(&path).unwrap();
+		assert!(
+			!text.contains("controller::disk_free"),
+			"{} forwards to host controller::disk_free",
+			path.display()
+		);
+		for (line_no, line) in text.lines().enumerate() {
+			let trimmed = line.trim();
+			assert!(
+				!(trimmed.starts_with("use ") && trimmed.contains("disk_free")),
+				"{}:{}: imports host disk_free",
+				path.display(),
+				line_no + 1
+			);
+		}
+	}
+	assert!(
+		checked >= 10,
+		"expected to inspect test sources, checked {checked}"
+	);
+}

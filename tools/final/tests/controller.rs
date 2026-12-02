@@ -52,6 +52,9 @@ impl Hooks for Fake {
 	fn disk_check(&self, _: &Path, _: &Path, _: &Environment) -> Result<()> {
 		Ok(())
 	}
+	fn disk_free(&self, _: &Path) -> Result<u64> {
+		Ok(common::AMPLE_DISK_BYTES)
+	}
 	fn select(
 		&self,
 		_: &Path,
@@ -339,6 +342,9 @@ fn a_selected_scope_is_not_a_complete_final() {
 fn snapshot_errors_do_not_skip_release_and_a_passing_manifest_failure_keeps_bulk() {
 	struct Broken;
 	impl Hooks for Broken {
+		fn disk_free(&self, _: &Path) -> Result<u64> {
+			Ok(common::AMPLE_DISK_BYTES)
+		}
 		fn compact(
 			&self,
 			_: &Value,
@@ -567,6 +573,9 @@ fn a_failed_stage_cause_survives_release() {
 			fn disk_check(&self, a: &Path, b: &Path, c: &Environment) -> Result<()> {
 				self.0.disk_check(a, b, c)
 			}
+			fn disk_free(&self, path: &Path) -> Result<u64> {
+				self.0.disk_free(path)
+			}
 			fn select(
 				&self,
 				a: &Path,
@@ -658,6 +667,9 @@ impl Hooks for Released {
 	}
 	fn disk_check(&self, a: &Path, b: &Path, c: &Environment) -> Result<()> {
 		self.0.disk_check(a, b, c)
+	}
+	fn disk_free(&self, path: &Path) -> Result<u64> {
+		self.0.disk_free(path)
 	}
 	fn select(
 		&self,

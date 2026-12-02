@@ -23,6 +23,9 @@ impl Hooks for OneStage {
 	fn disk_check(&self, _: &Path, _: &Path, _: &Environment) -> Result<()> {
 		Ok(())
 	}
+	fn disk_free(&self, _: &Path) -> Result<u64> {
+		Ok(common::AMPLE_DISK_BYTES)
+	}
 	fn select(
 		&self,
 		_: &Path,

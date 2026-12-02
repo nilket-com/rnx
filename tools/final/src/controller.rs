@@ -70,7 +70,7 @@ pub trait Hooks: Send + Sync {
 		root: &Path,
 		environment: &Environment,
 	) -> Result<()> {
-		selection::check_selection(selection_value, root, true, environment)
+		selection::recheck_selection(selection_value, root, true, environment)
 	}
 	fn finalize(
 		&self,
@@ -79,7 +79,7 @@ pub trait Hooks: Send + Sync {
 		root: &Path,
 		environment: &Environment,
 	) -> Result<Value> {
-		selection::finalize(selection_value, evidence_map, root, environment)
+		selection::finalize_pinned(selection_value, evidence_map, root, environment)
 	}
 	fn resources(
 		&self,
@@ -96,9 +96,7 @@ pub trait Hooks: Send + Sync {
 	fn tools_identity(&self, settings: &Settings) -> Result<Value> {
 		tools_identity(settings)
 	}
-	fn disk_free(&self, path: &Path) -> Result<u64> {
-		disk_free(path)
-	}
+	fn disk_free(&self, path: &Path) -> Result<u64>;
 	fn release(&self, owner: &mut Owners) -> Result<Value> {
 		owner.release()
 	}
@@ -150,6 +148,9 @@ pub struct Live;
 impl Hooks for Live {
 	fn route_builds(&self) -> bool {
 		true
+	}
+	fn disk_free(&self, path: &Path) -> Result<u64> {
+		disk_free(path)
 	}
 }
 
@@ -1278,11 +1279,7 @@ fn run_stages(
 									&mut finished,
 									&mut succeeded,
 								);
-								settings.hooks.check_selection(
-									selection_value,
-									root,
-									&settings.environment,
-								)?;
+								recheck_written_selection(settings, selection_value, root)?;
 							}
 							Event::Signal(signal) => interrupted.store(signal, Ordering::SeqCst),
 							// Noted, its flag still set: earlier stages of this
@@ -1390,9 +1387,7 @@ fn run_stages(
 						break;
 					};
 					let (name, command) = stages[index].clone();
-					settings
-						.hooks
-						.check_selection(selection_value, root, &settings.environment)?;
+					recheck_written_selection(settings, selection_value, root)?;
 					let shared = (!plan[index].contains(ALONE)).then_some((&*pool, weights[index]));
 					let mut env = match stage_environment(
 						settings,
@@ -1517,9 +1512,7 @@ fn run_stages(
 						&mut succeeded,
 					);
 					// Recheck the clean tree and the pinned selection after every stage.
-					settings
-						.hooks
-						.check_selection(selection_value, root, &settings.environment)?;
+					recheck_written_selection(settings, selection_value, root)?;
 				}
 				Some(Event::DebugReleased) => release_debug(&finished, &mut held_lanes),
 				Some(Event::Signal(signal)) => interrupted.store(signal, Ordering::SeqCst),
@@ -1565,6 +1558,21 @@ fn run_stages(
 	outcome?;
 	closed?;
 	Ok(failed)
+}
+
+fn recheck_written_selection(
+	settings: &Settings,
+	selection_value: &Value,
+	root: &Path,
+) -> Result<()> {
+	if !settings.out.join("SELECTION.json").is_file() {
+		return Err(value_error(
+			"selection, source, policy or required gates changed",
+		));
+	}
+	settings
+		.hooks
+		.check_selection(selection_value, root, &settings.environment)
 }
 
 fn spawn_stage(

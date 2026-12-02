@@ -16,6 +16,9 @@ impl Hooks for Real {
 	fn disk_check(&self, _: &Path, _: &Path, _: &Environment) -> Result<()> {
 		Ok(())
 	}
+	fn disk_free(&self, _: &Path) -> Result<u64> {
+		Ok(common::AMPLE_DISK_BYTES)
+	}
 	fn select(
 		&self,
 		_: &Path,
@@ -168,6 +171,9 @@ fn a_signal_drains_every_running_stage() {
 		fn disk_check(&self, _: &Path, _: &Path, _: &Environment) -> Result<()> {
 			Ok(())
 		}
+		fn disk_free(&self, _: &Path) -> Result<u64> {
+			Ok(common::AMPLE_DISK_BYTES)
+		}
 		fn select(
 			&self,
 			_: &Path,
@@ -234,6 +240,9 @@ fn a_signal_drains_every_running_stage() {
 	impl Hooks for Refused {
 		fn disk_check(&self, _: &Path, _: &Path, _: &Environment) -> Result<()> {
 			Ok(())
+		}
+		fn disk_free(&self, _: &Path) -> Result<u64> {
+			Ok(common::AMPLE_DISK_BYTES)
 		}
 		fn select(
 			&self,
