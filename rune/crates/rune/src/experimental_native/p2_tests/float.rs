@@ -99,7 +99,7 @@ fn vector_guards() {
 		("[1.0,true,3.0]", 3, "+=", true),
 		("[1.0,2.0,true]", 3, "+=", true),
 		("[]", 0, "+=", false),
-		("[1.0,2.0]", 2, "-=", true),
+		("[1.0,2.0]", 2, "%=", true),
 	] {
 		let source=format!("pub fn main(x) {{ let v={items}; let t=0.0; let j=0; while j<{count} {{ t{op}v[j]; j+=1; }} t }}");
 		let p = compile_source(&source);
@@ -519,10 +519,11 @@ fn child_float_regions() {
 	compare(invoke(&code, 0, &args, 10), &want, false);
 	hook::uninstall();
 
-	const SUB: &str = "pub fn main(flag) { let x=3.0; let n=0; while n<3 { x-=1.0; n+=1; } x }";
+	const REM: &str = "pub fn main(flag) { let x=3.0; let n=0; while n<3 { x%=1.0; n+=1; } x }";
 	const MIXED: &str =
 		"pub fn main(flag) { let x=if flag {1.0} else {1}; let n=0; while n<3 { x+=x; n+=1; } x }";
-	for (source, flag) in [(SUB, false), (MIXED, true), (MIXED, false)] {
+	const CMP: &str = "pub fn main(flag) { let x=1.0; let i=0; while i<2 { x.cmp(2.0); i+=1; } x }";
+	for (source, flag) in [(REM, false), (MIXED, true), (MIXED, false), (CMP, false)] {
 		let program = compile_source(source);
 		let code = &program.code;
 		let main = program.function(Hash::type_hash(["main"])).unwrap();
@@ -531,5 +532,219 @@ fn child_float_regions() {
 		let want = plain(code, main, &args, BIG_FUEL);
 		assert!(matches!(want.outcome, Outcome::Value(_)));
 		compare(native(code, main, &args, BIG_FUEL), &want, true);
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn native_float_operators() {
+	run_child("float::child_float_operators");
+}
+
+#[test]
+#[ignore = "native float operator worker"]
+fn child_float_operators() {
+	require_child();
+	let nan = f64::from_bits(0xfff8_0000_0000_0042);
+	let rows = [
+		(2.0, 0.0),
+		(2.0, -0.0),
+		(0.0, 0.0),
+		(-0.0, 0.0),
+		(f64::INFINITY, f64::INFINITY),
+		(f64::NEG_INFINITY, 1.0),
+		(f64::from_bits(1), -1.0),
+		(nan, 2.0),
+		(2.0, nan),
+		(4.0, 2.0),
+	];
+	for (op, initial) in [
+		("-", "0.0"),
+		("/", "0.0"),
+		("neg", "0.0"),
+		("==", "false"),
+		("!=", "false"),
+		("<", "false"),
+		("<=", "false"),
+		(">", "false"),
+		(">=", "false"),
+	] {
+		for vector in [false, true] {
+			// The store of a proven f64 supplies positive element evidence, including
+			// for a unary operation whose only operand is an indexed read.
+			let load = if vector {
+				"v[0]=x; let a=v[0];"
+			} else {
+				"let a=x;"
+			};
+			let expression = if op == "neg" {
+				"-a".to_string()
+			} else {
+				format!("a {op} y")
+			};
+			let source = format!(
+				"pub fn main(x,y) {{ let x=x as f64; let y=y as f64;
+                let v=[0.0]; let answer={initial}; let i=0;
+                while i<2 {{ {load} answer={expression}; i+=1; }} answer }}"
+			);
+			let p = compile_source(&source);
+			let main = p.function(Hash::type_hash(["main"])).unwrap();
+			let regions = analyze(&p.code, main).unwrap();
+			let [(_, Ok(r))] = regions.as_slice() else {
+				std::panic!(
+					"operator region refused: {source} {:?}",
+					regions
+						.iter()
+						.map(|(_, r)| r.as_ref().err())
+						.collect::<Vec<_>>()
+				);
+			};
+			super::super::lower::compile(r, 0).unwrap();
+			execution();
+			cache::prepare(&p.code).unwrap();
+			for &(x, y) in &rows {
+				let args = [Arg::F(x), Arg::F(y)];
+				let end = plain(&p.code, main, &args, BIG_FUEL);
+				let cost = BIG_FUEL - end.fuel_left.unwrap();
+				for fuel in 0..=cost + 1 {
+					let want = plain(&p.code, main, &args, fuel);
+					hook::install(&p.code);
+					let got = invoke(&p.code, main, &args, fuel);
+					hook::uninstall();
+					compare(got, &want, matches!(op, "-" | "/"));
+					compare(
+						native(&p.code, main, &args, fuel),
+						&want,
+						matches!(op, "-" | "/"),
+					);
+				}
+			}
+			assert!(
+				counters(&p.code)
+					.iter()
+					.any(|s| s.entries > 0 && s.exits[0] > 0),
+				"{source}"
+			);
+		}
+	}
+	comparison_exit_frames();
+	operator_pilots();
+}
+
+fn operator_pilots() {
+	let scalar = include_str!("../../../../../../probes/float-operators/decay.rn.in")
+		.replace("THRESHOLD", "0.5");
+	let vector = include_str!("../../../../../../probes/float-operators/deviation.rn.in")
+		.replace("LENGTH", "256")
+		.replace("PASSES", "4");
+	for (source, vector) in [(scalar, false), (vector, true)] {
+		let p = compile_source(&format!("{source}\npub fn entry() {{main([1])}}"));
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let entry = p.function(Hash::type_hash(["entry"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let op = if vector { FloatOp::Sub } else { FloatOp::Div };
+		let (header, _) = regions
+			.iter()
+			.find(|(_, r)| {
+				r.as_ref().is_ok_and(|r| {
+					r.nodes
+						.iter()
+						.any(|n| matches!(n.op,NodeOp::Float {op:actual,..} if actual==op))
+				})
+			})
+			.unwrap_or_else(|| {
+				std::panic!(
+					"missing pilot: {op:?} {:?}",
+					regions
+						.iter()
+						.map(|(pc, r)| (*pc, r.as_ref().err()))
+						.collect::<Vec<_>>()
+				)
+			});
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let got = native(&p.code, entry, &[], 100_000_000);
+		assert!(matches!(got.outcome, Outcome::Value(_)), "{got:?}");
+		let stats = counters(&p.code);
+		assert!(
+			stats.iter().any(|s| s.function == main
+				&& s.header == *header
+				&& s.entries > 0
+				&& s.exits == [s.entries, 0, 0, 0]),
+			"{stats:?}"
+		);
+	}
+}
+
+// Write the predicate over its float lhs. The second charge exposes the
+// boolean, the next header exposes the restored float, and a normal exit
+// exposes the comparison's false result.
+fn comparison_exit_frames() {
+	use crate::experimental_core::region::{simulate::simulate, Status};
+	use crate::experimental_native::boundary::NativeRegion;
+	let mut f = Function::new(4, 1).unwrap();
+	lit(&mut f, 1, Value::F64(0.0), 0);
+	lit(&mut f, 2, Value::F64(1.0), 1);
+	bin(&mut f, 2, Binary::Gt, 2, 1, 2);
+	branch(&mut f, 2, 4, 7, 3);
+	branch(&mut f, 0, 4, 5, 4);
+	lit(&mut f, 2, Value::F64(-1.0), 5);
+	jump(&mut f, 2, 6);
+	f.push(Op::Return { value: 2 }, loc(7)).unwrap();
+	let code = build(vec![f]);
+	let regions = analyze(&code, 0).unwrap();
+	let r = regions
+		.iter()
+		.find(|(pc, _)| *pc == 2)
+		.unwrap()
+		.1
+		.as_ref()
+		.unwrap();
+	let compiled = super::super::lower::compile(r, 0).unwrap();
+	let image = NativeRegion::load(&compiled).unwrap();
+	for initial in [-0.0, 1.0] {
+		for fuel in 0..=4 {
+			let entry = [
+				Value::Bool(false),
+				Value::F64(0.0),
+				Value::F64(initial),
+				Value::Unit,
+			];
+			let (status, pc, left, want) = if fuel == 0 {
+				(Status::Fuel, 2, 0, entry[2])
+			} else if initial <= 0.0 {
+				(Status::Continue, 7, fuel - 1, Value::Bool(false))
+			} else if fuel == 1 {
+				(Status::Fuel, 4, 0, Value::Bool(true))
+			} else if fuel == 2 {
+				(Status::Fuel, 2, 0, Value::F64(-1.0))
+			} else {
+				(Status::Continue, 7, fuel - 3, Value::Bool(false))
+			};
+			for machine in [false, true] {
+				let mut frame = entry;
+				let got = commit::enter(
+					r,
+					&mut frame,
+					&mut store(),
+					false,
+					fuel,
+					commit::ROOM_FOR_TEST,
+					|region, buf, record| {
+						if machine {
+							image.call(buf, record).unwrap()
+						} else {
+							simulate(region, buf, record)
+						}
+					},
+				)
+				.unwrap()
+				.unwrap();
+				assert_eq!((got.status, got.pc, got.fuel), (status, pc, left));
+				let mut expected = entry;
+				expected[2] = want;
+				compare_frame(&frame, &expected);
+			}
+		}
 	}
 }

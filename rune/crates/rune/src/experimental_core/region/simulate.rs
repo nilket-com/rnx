@@ -20,7 +20,7 @@ pub(crate) fn arith(op: Binary, a: i64, b: i64) -> Option<i64> {
 	}
 }
 
-pub(crate) fn compare(op: Binary, a: i64, b: i64) -> i64 {
+pub(crate) fn compare<T: PartialOrd>(op: Binary, a: T, b: T) -> i64 {
 	i64::from(match op {
 		Binary::Eq => a == b,
 		Binary::Ne => a != b,
@@ -264,12 +264,19 @@ fn run(
 				write!(out, v, ty);
 				nd.next
 			}
+			NodeOp::FloatNeg { out, src } => {
+				let value = -f64::from_bits(get!(src) as u64);
+				write!(out, value.to_bits() as i64, Scalar::F64);
+				nd.next
+			}
 			NodeOp::Float { out, op, lhs, rhs } => {
 				let x = f64::from_bits(get!(lhs) as u64);
 				let y = f64::from_bits(get!(rhs) as u64);
 				let z = match op {
 					FloatOp::Add => x + y,
 					FloatOp::Mul => x * y,
+					FloatOp::Sub => x - y,
+					FloatOp::Div => x / y,
 				};
 				write!(out, z.to_bits() as i64, Scalar::F64);
 				nd.next
@@ -296,8 +303,19 @@ fn run(
 					None => return 0,
 				},
 			},
-			NodeOp::Compare { out, op, lhs, rhs } => {
-				let v = compare(op, get!(lhs), get!(rhs));
+			NodeOp::Compare {
+				out,
+				op,
+				lhs,
+				rhs,
+				float,
+			} => {
+				let (a, b) = (get!(lhs), get!(rhs));
+				let v = if float {
+					compare(op, f64::from_bits(a as u64), f64::from_bits(b as u64))
+				} else {
+					compare(op, a, b)
+				};
 				write!(out, v, Scalar::Bool);
 				nd.next
 			}

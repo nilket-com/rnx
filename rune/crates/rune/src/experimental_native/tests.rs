@@ -450,7 +450,7 @@ fn n5_snapshot_audit_matches_only_duplicate_pure_index_adds() {
 }
 
 #[test]
-fn float_audit_accepts_only_scalar_double_add_mul_and_bit_transfers() {
+fn float_audit_accepts_only_enrolled_scalar_double_operations() {
 	let map = audit::AccessMap::uniform_for_test(1);
 	let check = |build: fn(&mut FunctionBuilder<'_>, ir::Value, ir::Value)| {
 		audit::ir(&with_extra(build), &map)
@@ -464,6 +464,36 @@ fn float_audit_accepts_only_scalar_double_add_mul_and_bit_transfers() {
 		}),
 		Ok(())
 	);
+	use cranelift_codegen::ir::condcodes::FloatCC;
+	for cc in [
+		FloatCC::Equal,
+		FloatCC::NotEqual,
+		FloatCC::LessThan,
+		FloatCC::LessThanOrEqual,
+		FloatCC::GreaterThan,
+		FloatCC::GreaterThanOrEqual,
+		FloatCC::Unordered,
+	] {
+		let f = with_extra(|b, bits, _| {
+			let x = b.ins().bitcast(types::F64, MemFlagsData::new(), bits);
+			let y = b.ins().fneg(x);
+			let z = b.ins().fsub(x, y);
+			let q = b.ins().fdiv(z, x);
+			let c = b.ins().fcmp(cc, q, x);
+			b.ins().uextend(types::I64, c);
+		});
+		assert_eq!(
+			audit::ir(&f, &map).is_ok(),
+			cc != FloatCC::Unordered,
+			"{cc:?}"
+		);
+	}
+	let vector = check(|b, _, _| {
+		let v = b.ins().f64const(0.0);
+		let lanes = b.ins().splat(types::F64X2, v);
+		b.ins().fdiv(lanes, lanes);
+	});
+	assert!(matches!(vector, Err(Finding::Opcode(_))));
 	let f32_add = check(|b, bits, _| {
 		let i = b.ins().ireduce(types::I32, bits);
 		let f = b.ins().bitcast(types::F32, MemFlagsData::new(), i);
@@ -476,7 +506,7 @@ fn float_audit_accepts_only_scalar_double_add_mul_and_bit_transfers() {
 			if fused {
 				b.ins().fma(x, x, x);
 			} else {
-				b.ins().fsub(x, x);
+				b.ins().sqrt(x);
 			}
 		});
 		assert!(matches!(audit::ir(&f, &map), Err(Finding::Opcode(_))));

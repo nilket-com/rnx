@@ -8,7 +8,7 @@
 //! - **Region.** A natural loop whose header is a charged back-edge target, with no side
 //!   entry, whose reached instructions are all `Literal` (`I64`/`Bool`/`Unit`/`F64`), `Binary` or
 //!   `AssignBinary` with an op in {Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge} on
-//!   proven `I64` operands or Add/Mul on proven `F64` operands, `Branch` on a proven
+//!   proven `I64` operands or non-remainder arithmetic/comparisons and negation on proven `F64` operands, `Branch` on a proven
 //!   `Bool`, `Jump`, `Release` (writes `Unit`), or `Copy` from a definitely written scalar
 //!   or a guarded numeric entry whose joined type matches the guard in the final
 //!   fixpoint (otherwise `CopySource`). Anything else
@@ -40,7 +40,7 @@
 // Wired into execution (P2a) through `cache` on x86-64 Linux only; the simulator and the
 // listing helpers are used by tests only.
 #![cfg_attr(not(test), allow(dead_code))]
-use super::arithmetic::Binary;
+use super::arithmetic::{Binary, Unary};
 use super::code::{self, Code, Function, Op};
 use super::error::{Error, ErrorKind};
 use super::value::Value;
@@ -330,6 +330,8 @@ pub(crate) enum Target {
 pub(crate) enum FloatOp {
 	Add,
 	Mul,
+	Sub,
+	Div,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -413,15 +415,20 @@ pub(crate) enum NodeOp {
 		retry: Option<u32>,
 		divisor: Option<i64>,
 	},
-	/// Strict IEEE scalar arithmetic. Neither operation has an exceptional exit.
+	FloatNeg {
+		out: u32,
+		src: u32,
+	},
+	/// Strict IEEE scalar arithmetic, with no exceptional exit.
 	Float {
 		out: u32,
 		op: FloatOp,
 		lhs: u32,
 		rhs: u32,
 	},
-	/// Eq, Ne, Lt, Le, Gt, Ge on I64, producing a Bool (0 or 1).
+	/// A numeric comparison producing a Bool (0 or 1).
 	Compare {
+		float: bool,
 		out: u32,
 		op: Binary,
 		lhs: u32,
@@ -656,12 +663,33 @@ const COMPARE: [Binary; 6] = [
 	Binary::Ge,
 ];
 
+fn float_binary(op: Binary) -> bool {
+	matches!(
+		op,
+		Binary::Add
+			| Binary::Sub
+			| Binary::Mul
+			| Binary::Div
+			| Binary::Eq
+			| Binary::Ne
+			| Binary::Lt
+			| Binary::Le
+			| Binary::Gt
+			| Binary::Ge
+	)
+}
+
 /// Slot reads of an admitted op, with the type each read demands.
 fn reads(op: Op, numeric: Scalar) -> [Option<(u32, Scalar)>; 2] {
 	match op {
 		Op::Binary { lhs, rhs, .. } | Op::AssignBinary { lhs, rhs, .. } => {
 			[Some((lhs, numeric)), Some((rhs, numeric))]
 		}
+		Op::Unary {
+			op: Unary::Neg,
+			value,
+			..
+		} => [Some((value, Scalar::F64)), None],
 		Op::Branch { condition, .. } => [Some((condition, Scalar::Bool)), None],
 		Op::Get { index, .. } | Op::Set { index, .. } => [Some((index, Scalar::I64)), None],
 		_ => [None, None],
@@ -674,6 +702,11 @@ fn write(op: Op) -> Option<u32> {
 		Op::Literal { out, .. }
 		| Op::Binary { out, .. }
 		| Op::AssignBinary { out, .. }
+		| Op::Unary {
+			op: Unary::Neg,
+			out,
+			..
+		}
 		| Op::Copy { out, .. } => Some(out),
 		Op::Release { value } => Some(value),
 		_ => None,
@@ -981,8 +1014,13 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let op = self.f.operation(pc as usize)?;
 		Ok(match op {
 			Op::Push { new, .. } | Op::Set { new, .. } => types.get(new as usize) == Some(&Ty::F64),
+			Op::Unary {
+				op: Unary::Neg,
+				value,
+				..
+			} => matches!(types.get(value as usize), Some(&Ty::F64 | &Ty::MIXED_FLOAT)),
 			_ => binary_parts(op).is_some_and(|(_, op, lhs, rhs)| {
-				matches!(op, Binary::Add | Binary::Mul)
+				float_binary(op)
 					&& [lhs, rhs].iter().any(|&slot| {
 						matches!(types.get(slot as usize), Some(&Ty::F64 | &Ty::MIXED_FLOAT))
 					})
@@ -1103,17 +1141,27 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					Op::IterNext { out, .. } => Some((out, vector == Some(Scalar::F64))),
 					Op::Copy { out, value } => Some((out, before & bit(value)? != 0)),
 					Op::Literal { out, value } => Some((out, matches!(value, Value::F64(_)))),
+					Op::Unary {
+						out,
+						op: Unary::Neg,
+						value,
+					} => {
+						let float = before & bit(value)? != 0;
+						if float {
+							float_ops[i / 64] |= 1 << (i % 64);
+						}
+						Some((out, float))
+					}
 					Op::Call { out, .. } => Some((out, false)),
 					_ => {
 						if let Some((out, binary, lhs, rhs)) = binary_parts(op) {
 							let marked = float_ops[i / 64] & (1 << (i % 64)) != 0;
 							let float = marked
-								|| (matches!(binary, Binary::Add | Binary::Mul)
-									&& before & (bit(lhs)? | bit(rhs)?) != 0);
+								|| (float_binary(binary) && before & (bit(lhs)? | bit(rhs)?) != 0);
 							if float {
 								float_ops[i / 64] |= 1 << (i % 64);
 							}
-							Some((out, float))
+							Some((out, float && !COMPARE.contains(&binary)))
 						} else {
 							write(op).map(|out| (out, false))
 						}
@@ -1381,7 +1429,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				}
 			}
 		}
-		// Only these binary instructions use F64. Every other arithmetic node keeps
+		// Mark the instructions that use F64. Every other arithmetic node keeps
 		// the existing checked integer contract. The natural loop size is bounded.
 		let mut float_ops = [0u64; MAX_REGION_INSTRUCTIONS.div_ceil(64)];
 		let mut ops: BVec<'b, Op> = BVec::with_capacity(budget, body.len())?;
@@ -1394,7 +1442,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				if let Some(at) = self.static_at(pc) {
 					let a = at.get(lhs as usize).copied().ok_or_else(invalid)?;
 					let b = at.get(rhs as usize).copied().ok_or_else(invalid)?;
-					if a == Ty::F64 && b == Ty::F64 && matches!(binary, Binary::Add | Binary::Mul) {
+					if a == Ty::F64 && b == Ty::F64 && float_binary(binary) {
 						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
 					} else if (matches!(a, Ty::F64 | Ty::MIXED_FLOAT)
 						|| matches!(b, Ty::F64 | Ty::MIXED_FLOAT))
@@ -1406,6 +1454,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 			let mut header_iterator = None;
 			match op {
+				Op::Unary {
+					op: Unary::Neg,
+					value,
+					..
+				} => {
+					if self.static_at(pc).and_then(|at| at.get(value as usize)) == Some(&Ty::F64) {
+						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
+					} else if !collection.is_some_and(|c| c.ty == Scalar::F64) {
+						return Ok(Err(RegionRefusal::Type { pc }));
+					}
+				}
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
 					if collection.is_some_and(|c| !c.iteration) => {}
 				Op::IterNext { iterator, .. } => {
@@ -1515,7 +1574,12 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let ret_of = |i: usize| -> Result<Option<Scalar>, Stop> {
 			Ok(match ops[i] {
 				Op::Call { .. } => Some(sites[site_of(body[i])?].summary.ret),
-				Op::Binary { .. } | Op::AssignBinary { .. } if is_float(i) => Some(Scalar::F64),
+				Op::Unary { op: Unary::Neg, .. } => Some(Scalar::F64),
+				Op::Binary { op, .. } | Op::AssignBinary { op, .. }
+					if is_float(i) && !COMPARE.contains(&op) =>
+				{
+					Some(Scalar::F64)
+				}
 				Op::Get { .. } => collection.map(|c| c.ty),
 				Op::IterNext { .. } => vector,
 				_ => None,
@@ -1857,18 +1921,28 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				None
 			};
 			// Arithmetic first: its Retry exit sees the state before the op.
-			let mut arith = None;
+			let mut binary_node = None;
 			if let Some((out, op, lhs, rhs)) = binary_parts(ops[i]) {
 				if is_float(i) {
-					arith = Some(NodeOp::Float {
-						out: local(out)? as u32,
-						op: match op {
+					let (out, lhs, rhs) =
+						(local(out)? as u32, local(lhs)? as u32, local(rhs)? as u32);
+					binary_node = Some(if COMPARE.contains(&op) {
+						NodeOp::Compare {
+							float: true,
+							out,
+							op,
+							lhs,
+							rhs,
+						}
+					} else {
+						let op = match op {
 							Binary::Add => FloatOp::Add,
 							Binary::Mul => FloatOp::Mul,
+							Binary::Sub => FloatOp::Sub,
+							Binary::Div => FloatOp::Div,
 							_ => return Err(invalid().into()),
-						},
-						lhs: local(lhs)? as u32,
-						rhs: local(rhs)? as u32,
+						};
+						NodeOp::Float { out, op, lhs, rhs }
 					});
 				} else if ARITH.contains(&op) {
 					let r = local(rhs)?;
@@ -1883,7 +1957,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 							Err(refusal) => return Ok(Err(refusal)),
 						}
 					};
-					arith = Some(NodeOp::Arith {
+					binary_node = Some(NodeOp::Arith {
 						out: local(out)? as u32,
 						op,
 						lhs: local(lhs)? as u32,
@@ -2015,6 +2089,22 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					},
 					Some(target!(fall)),
 				),
+				Op::Unary {
+					out,
+					op: Unary::Neg,
+					value,
+				} => {
+					if !is_float(i) {
+						return Ok(Err(RegionRefusal::Type { pc }));
+					}
+					(
+						NodeOp::FloatNeg {
+							out: local(out)? as u32,
+							src: local(value)? as u32,
+						},
+						Some(target!(fall)),
+					)
+				}
 				Op::Copy { out, value } => {
 					// The source's final state; the CopySource check admitted only these.
 					let ty = match current(state[local(value)?], local(value)?) {
@@ -2102,10 +2192,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				other => {
 					let (out, op, lhs, rhs) = binary_parts(other).ok_or_else(invalid)?;
 					let next = Some(target!(fall));
-					match arith {
+					match binary_node {
 						Some(node) => (node, next),
 						None => (
 							NodeOp::Compare {
+								float: false,
 								out: local(out)? as u32,
 								op,
 								lhs: local(lhs)? as u32,
@@ -2274,6 +2365,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 							}
 						} else {
 							NodeOp::Compare {
+								float: false,
 								out: v(o),
 								op: binary,
 								lhs: v(lhs),
@@ -2750,7 +2842,15 @@ fn transfer_at(
 	let (out, ty) = match op {
 		Op::IterNext { out, .. } => (out, ret.unwrap_or(Scalar::I64)),
 		Op::Call { out, .. } | Op::Get { out, .. } => (out, ret.ok_or_else(invalid)?),
-		Op::Binary { out, .. } | Op::AssignBinary { out, .. } if ret == Some(Scalar::F64) => {
+		Op::Unary {
+			out,
+			op: Unary::Neg,
+			..
+		}
+		| Op::Binary { out, .. }
+		| Op::AssignBinary { out, .. }
+			if ret == Some(Scalar::F64) =>
+		{
 			(out, Scalar::F64)
 		}
 		_ => return transfer(op, slots, state),
@@ -2827,7 +2927,7 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 			NodeOp::Literal { out, .. }
 			| NodeOp::IterNext { out, .. }
 			| NodeOp::VectorNext { out, .. } => &[out][..],
-			NodeOp::Copy { out, src, .. } => &[out, src][..],
+			NodeOp::FloatNeg { out, src } | NodeOp::Copy { out, src, .. } => &[out, src][..],
 			NodeOp::Float { out, lhs, rhs, .. }
 			| NodeOp::Arith { out, lhs, rhs, .. }
 			| NodeOp::Compare { out, lhs, rhs, .. } => &[out, lhs, rhs][..],

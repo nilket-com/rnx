@@ -10,6 +10,7 @@ mod listing;
 
 use crate::experimental_core::region::abi::ExitRecord;
 use crate::experimental_core::region::{EntryClass, Region, MAX_REGION_CELLS};
+use cranelift_codegen::ir::condcodes::FloatCC;
 use cranelift_codegen::ir::{self, types, InstructionData, Opcode};
 use cranelift_codegen::CompiledCode;
 use std::format;
@@ -239,7 +240,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 				| Opcode::Smax
 				| Opcode::Umin
 				| Opcode::Umax => {}
-				Opcode::Fadd | Opcode::Fmul | Opcode::F64const
+				Opcode::Fcmp if matches!(data, InstructionData::FloatCompare { cond, args, .. } if func.dfg.value_type(args[0]) == types::F64 && func.dfg.value_type(args[1]) == types::F64 && matches!(cond, FloatCC::Equal | FloatCC::NotEqual | FloatCC::LessThan | FloatCC::LessThanOrEqual | FloatCC::GreaterThan | FloatCC::GreaterThanOrEqual)) =>
+					{}
+				Opcode::Fadd
+				| Opcode::Fmul
+				| Opcode::Fsub
+				| Opcode::Fdiv
+				| Opcode::Fneg
+				| Opcode::F64const
 					if func.dfg.value_type(func.dfg.first_result(inst)) == types::F64 => {}
 				Opcode::Bitcast => {
 					let src = func.dfg.value_type(func.dfg.inst_args(inst)[0]);

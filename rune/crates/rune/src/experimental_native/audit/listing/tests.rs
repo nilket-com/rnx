@@ -25,7 +25,7 @@ pub(super) fn original(vcode: &str) -> Result<Counts, &str> {
 			|| mnemonic.contains("trap")
 			|| mnemonic.starts_with("call")
 			|| mnemonic.starts_with("idiv")
-			|| mnemonic.starts_with("div")
+			|| (mnemonic.starts_with("div") && mnemonic != "divsd")
 			|| mnemonic.contains("probestack")
 			|| mnemonic.starts_with("jmp_unknown")
 			|| mnemonic.starts_with("return_call")
@@ -54,6 +54,9 @@ fn observations_include_refusal_order_original_spelling_and_line_endings() {
 		"CaLl_indirect a",
 		"\u{2003}IDIVq\u{a0}arg\r\n",
 		"Div",
+		"divsd %xmm0, %xmm1",
+		"DIVSDx",
+		"divq",
 		"jMp_UnKnOwN_x",
 		"ReTuRn_CaLl",
 		"return-call",

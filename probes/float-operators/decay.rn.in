@@ -1,0 +1,11 @@
+pub fn main(args) {
+    let stop = THRESHOLD;
+    let divisor = 1.00000011920928955078125;
+    let x = 1.0;
+    let count = 0;
+    while x > stop {
+        x /= divisor;
+        count += 1;
+    }
+    println!("{} {}", count, x);
+}

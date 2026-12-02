@@ -80,8 +80,9 @@ use crate::experimental_core::region::{
 };
 use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::ir::{
-	self, condcodes::IntCC, types, AbiParam, Block, InstBuilder, MemFlagsData, Signature,
-	UserFuncName,
+	self,
+	condcodes::{FloatCC, IntCC},
+	types, AbiParam, Block, InstBuilder, MemFlagsData, Signature, UserFuncName,
 };
 
 use cranelift_codegen::isa::{self, CallConv, OwnedTargetIsa};
@@ -212,7 +213,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 					_ => {}
 				}
 			}
-			NodeOp::Float { out, .. } => float_writes |= 1 << out,
+			NodeOp::FloatNeg { out, .. } | NodeOp::Float { out, .. } => float_writes |= 1 << out,
 			_ => {}
 		}
 	}
@@ -509,9 +510,34 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let v = b.use_var(source);
 				define(&mut b, out, v, ty)?;
 			}
-			NodeOp::Compare { out, op, lhs, rhs } => {
-				let (x, y) = (b.use_var(var(lhs)?), b.use_var(var(rhs)?));
-				let c = b.ins().icmp(condition(op)?, x, y);
+			NodeOp::FloatNeg { out, src } => {
+				let x = b.use_var(float_var(src)?);
+				let z = b.ins().fneg(x);
+				define(&mut b, out, z, Scalar::F64)?;
+			}
+			NodeOp::Compare {
+				out,
+				op,
+				lhs,
+				rhs,
+				float,
+			} => {
+				let c = if float {
+					let (x, y) = (b.use_var(float_var(lhs)?), b.use_var(float_var(rhs)?));
+					let condition = match op {
+						Binary::Eq => FloatCC::Equal,
+						Binary::Ne => FloatCC::NotEqual,
+						Binary::Lt => FloatCC::LessThan,
+						Binary::Le => FloatCC::LessThanOrEqual,
+						Binary::Gt => FloatCC::GreaterThan,
+						Binary::Ge => FloatCC::GreaterThanOrEqual,
+						_ => return Err(NativeRefusal::Shape),
+					};
+					b.ins().fcmp(condition, x, y)
+				} else {
+					let (x, y) = (b.use_var(var(lhs)?), b.use_var(var(rhs)?));
+					b.ins().icmp(condition(op)?, x, y)
+				};
 				let v = b.ins().uextend(types::I64, c);
 				define(&mut b, out, v, Scalar::Bool)?;
 			}
@@ -520,6 +546,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let z = match op {
 					FloatOp::Add => b.ins().fadd(x, y),
 					FloatOp::Mul => b.ins().fmul(x, y),
+					FloatOp::Sub => b.ins().fsub(x, y),
+					FloatOp::Div => b.ins().fdiv(x, y),
 				};
 				define(&mut b, out, z, Scalar::F64)?;
 			}
@@ -823,7 +851,9 @@ fn r1_disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { out: o, .. } => o == out,
 		NodeOp::Copy { out: o, .. } => o == out,
-		NodeOp::Arith { out: o, .. } | NodeOp::Float { out: o, .. } => o == out,
+		NodeOp::Arith { out: o, .. }
+		| NodeOp::FloatNeg { out: o, .. }
+		| NodeOp::Float { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,
 		NodeOp::Jump { .. } => false,
@@ -914,7 +944,7 @@ fn fuel_link(op: &NodeOp) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } | NodeOp::Float { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -937,7 +967,7 @@ fn fuel_disqualifies(op: &NodeOp, header: bool) -> bool {
 		NodeOp::Ret { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } | NodeOp::Float { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -966,7 +996,7 @@ fn node_refs(region: &Region, j: u32) -> usize {
 			NodeOp::Ret { .. } => 0,
 			NodeOp::Literal { .. } => 0,
 			NodeOp::Copy { .. } => 0,
-			NodeOp::Arith { .. } | NodeOp::Float { .. } => 0,
+			NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => 0,
 			NodeOp::Compare { .. } => 0,
 		};
 	}

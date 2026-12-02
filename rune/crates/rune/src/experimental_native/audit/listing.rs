@@ -57,7 +57,7 @@ fn forbidden(word: &[u8], p: &Patterns) -> bool {
 		Some(b'u') => starts_folded(word, &p.ud2),
 		Some(b'c') => starts_folded(word, &p.call),
 		Some(b'i') => starts_folded(word, &p.idiv),
-		Some(b'd') => starts_folded(word, &p.div),
+		Some(b'd') => starts_folded(word, &p.div) && !word.eq_ignore_ascii_case(b"divsd"),
 		Some(b'j') => starts_folded(word, &p.jmp_unknown),
 		Some(b'r') => starts_folded(word, &p.return_call),
 		_ => false,
