@@ -54,6 +54,7 @@ fn minimal_policy() -> Value {
 	policy["schema"] = json!(1);
 	let obj = policy.as_object_mut().unwrap();
 	obj.remove("meter");
+	obj.remove("setup_level_rule");
 	obj.remove("native_setup");
 	obj.remove("installed_setup");
 	obj.remove("relative_relocations");

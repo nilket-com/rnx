@@ -1,4 +1,4 @@
-//! A signed, source-bound substitution for the two per-record native setup levels.
+//! Native setup level scoring, including replay of the signed ADR 0385 exception.
 use super::drift::git_bytes;
 use crate::pyjson::hex;
 use anyhow::{Context as _, Result, ensure};
@@ -127,7 +127,7 @@ fn binding(
 	))
 }
 
-fn apply(row: &mut Value, limit: i64) -> Result<()> {
+pub(super) fn apply(row: &mut Value, limit: i64) -> Result<()> {
 	let ordinary = row["pass_all"].as_bool().context("ordinary row verdict")?;
 	row["ordinary_pass_all"] = json!(ordinary);
 	if row["mode"] != "on" {
@@ -176,6 +176,9 @@ pub fn score_bound(
 	policy: &Value,
 	scored: &mut Value,
 ) -> Result<bool> {
+	if policy.get("setup_level_rule").is_some() {
+		return Ok(false);
+	}
 	let Some(proof) = binding(root, BASE, base, candidate)? else {
 		return Ok(false);
 	};
@@ -248,6 +251,27 @@ mod tests {
 			*bad.pointer_mut(pointer).unwrap() = value;
 			apply(&mut bad, 5).unwrap();
 			assert_eq!(bad["pass_all"], false, "{pointer}");
+		}
+		for metric in ["W", "T"] {
+			let mut exact = row.clone();
+			exact["metric"] = json!(metric);
+			// Fractional instruction allowances round down independently at each size.
+			exact["phases"]["setup"][0]["before"] = json!(1199);
+			exact["phases"]["setup"][1]["before"] = json!(2199);
+			for (size, cap) in [(0, 5), (1, 10)] {
+				let mut over = exact.clone();
+				over["phases"]["setup"][size]["delta"] = json!(cap + 1);
+				apply(&mut over, 5).unwrap();
+				assert_eq!(over["pass_all"], false);
+			}
+			apply(&mut exact, 5).unwrap();
+			assert_eq!(exact["pass_all"], true);
+			for (size, cap) in [(0, 5), (1, 10)] {
+				let level = &exact["phases"]["setup"][size];
+				assert_eq!(level["allowance"], cap);
+				assert_eq!(level["frozen_allowance"], 1);
+				assert_eq!(level["frozen_pass"], false);
+			}
 		}
 		let mut off = row;
 		off["mode"] = json!("off");
