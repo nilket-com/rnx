@@ -1336,11 +1336,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		};
 		if PACKED {
 			let mut roots = [None; 2];
-			let mut reads = 0;
 			for &pc in body.iter() {
 				let op = f.operation(pc as usize)?;
 				if let Some(Op::Get { value, .. }) = packed_read(f, op)? {
-					reads += 1;
 					if !roots.contains(&Some(value)) {
 						let Some(root) = roots.iter_mut().find(|root| root.is_none()) else {
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
@@ -1351,7 +1349,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					return Ok(Err(RegionRefusal::Op { pc }));
 				}
 			}
-			let Some(slot) = roots[0].filter(|_| reads >= 2) else {
+			let Some(slot) = roots[0] else {
 				return Ok(Err(RegionRefusal::Op { pc: header }));
 			};
 			let second = roots[1].unwrap_or(slot);

@@ -135,10 +135,15 @@ fn main() -> Result<()> {
 		return conversions(&runner, &native, &window);
 	}
 	let dot = matches!(window.as_str(), "dot-array" | "dot-score" | "dot-vec");
-	let array = matches!(window.as_str(), "array" | "dot-array" | "dot-score");
-	let long = dot || (window != "short" && !array);
+	let sum = matches!(window.as_str(), "sum-array" | "sum-score" | "sum-vec");
+	let numeric = dot || sum;
+	let array = matches!(
+		window.as_str(),
+		"array" | "dot-array" | "dot-score" | "sum-array" | "sum-score"
+	);
+	let long = numeric || (window != "short" && !array);
 	if long
-		&& !dot
+		&& !numeric
 		&& (!matches!(window.as_str(), "baseline" | "parity" | "score") || native != "on")
 	{
 		return Err("long float window requires on and baseline, parity or score".into());
@@ -162,7 +167,7 @@ fn main() -> Result<()> {
 		),
 		("bool", "i % 3 == 0", "0", "if values[j] { total += 1; }"),
 	] {
-		if (dot && kind == "bool") || (long && !dot && kind != "f64") {
+		if (numeric && kind == "bool") || (long && !numeric && kind != "f64") {
 			continue;
 		}
 		for n in [256, 4096, 65536] {
@@ -189,6 +194,13 @@ fn main() -> Result<()> {
 						.replace("RIGHT_ELEMENT", right)
 						.replace("LEFT_OWNER", &owner("left"))
 						.replace("RIGHT_OWNER", &owner("right"))
+				} else if sum {
+					let owner = if array {
+						format!("std::num::Array::from_{kind}_vec(values)")
+					} else {
+						"values".to_owned()
+					};
+					include_str!("sum.rn.in").replace("OWNER", &owner)
 				} else if array {
 					TEMPLATE.replace(
 						"let total =",
@@ -215,7 +227,7 @@ fn main() -> Result<()> {
 				fs::write(format!("{kind}-{n}-{p}.rn"), text)?;
 				refs[idx] = sample(&runner, &native, kind, n, p, true, false)?.1;
 				let single = [native.as_str()];
-				let modes: &[&str] = if long && !dot {
+				let modes: &[&str] = if long && !numeric {
 					&["on", "off", "legacy"]
 				} else {
 					&single
@@ -284,7 +296,7 @@ fn main() -> Result<()> {
 			);
 		}
 	}
-	if matches!(window.as_str(), "score" | "dot-score") && !within_limit {
+	if matches!(window.as_str(), "score" | "dot-score" | "sum-score") && !within_limit {
 		return Err("float scan/C exceeds 4.0".into());
 	}
 	Ok(())

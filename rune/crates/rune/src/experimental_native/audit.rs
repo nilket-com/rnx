@@ -393,6 +393,34 @@ fn same_checked_index(f: &ir::Function, a: ir::Value, b: ir::Value) -> bool {
 	}
 }
 
+/// Count only packed element loads in lowered test fixtures. Reads of the
+/// scalar frame and exit record use their own ABI pointers.
+#[cfg(test)]
+pub(super) fn packed_load_counts(func: &ir::Function) -> [usize; 2] {
+	let params = func.dfg.block_params(func.layout.entry_block().unwrap());
+	assert_eq!(params.len(), 6);
+	let mut counts = [0; 2];
+	for block in func.layout.blocks() {
+		for inst in func.layout.block_insts(block) {
+			if let InstructionData::Load { arg, .. } = func.dfg.insts[inst] {
+				let addr = func.dfg.resolve_aliases(arg);
+				if addr == params[0] || addr == params[1] {
+					continue;
+				}
+				let operand = (0..2)
+					.find(|&i| {
+						let base = params[2 + 2 * i];
+						// The timed scan uses a dynamic index.
+						addr != base && snapshot_address(func, addr, base, params[3 + 2 * i])
+					})
+					.expect("element address guarded by its operand length");
+				counts[operand] += 1;
+			}
+		}
+	}
+	counts
+}
+
 /// Match only base + (select_spectre_guard(index < len, index, 0) << 3).
 /// The boundary supplies max(1,len) cells, so even the false arm's zero names a
 /// live sentinel. This proof is independent of CFG dominance and remains safe

@@ -1,0 +1,21 @@
+pub fn main(args) {
+	let values = [];
+	let i = 0;
+	while i < LENGTH {
+		values.push(ELEMENT);
+		i += 1;
+	}
+	let a = OWNER;
+	let n = a.len() as i64;
+	let total = ZERO;
+	let pass = 0;
+	while pass < PASSES {
+		let j = 0;
+		while j < n {
+			total += a[j];
+			j += 1;
+		}
+		pass += 1;
+	}
+	println!("{}", total);
+}

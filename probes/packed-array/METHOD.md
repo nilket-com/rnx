@@ -26,3 +26,8 @@ inputs are observed by C once per pass. All timed outputs must equal the
 corresponding ordered C result as decoded bits. All paired slopes must be
 positive. Report all three routes against C. In score mode only packed f64
 with native code on has a speed limit, 4.0 at each length.
+
+Pass a final `sum` argument to `dot.sh` for the single-input comparison.
+The signed loop bound is read once from the receiver. The six series use the
+same long window, paired slopes and acceptance rule as the dot comparison.
+Compile the same C source in its one-input sum mode for all three routes.

@@ -62,48 +62,107 @@ fn child_packed_reads() {
 		};
 		let zero = if kind == "f64" { "0.0" } else { "0" };
 		let src = format!("pub fn main(x) {{ let a=std::num::Array::from_{kind}_vec({left});let b={b};let n=a.len() as i64;let bound={limit};let j={start};let total={zero};while j<bound {{total+={expr}; j+=1;}} total }}");
-		let p = program(&src);
-		let code = &p.code;
-		let main = p.function(Hash::type_hash(["main"])).unwrap();
-		let rs = analyze(code, main).unwrap();
-		let headers: Vec<_> = rs.iter().map(|(h, r)| (*h, r.as_ref().err())).collect();
-		let (header, r) = rs
+		check_fuel(&src, 2, expect_retry);
+	}
+}
+
+fn check_fuel(src: &str, reads: usize, expect_retry: bool) {
+	let p = program(src);
+	let code = &p.code;
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let rs = analyze(code, main).unwrap();
+	let headers: Vec<_> = rs.iter().map(|(h, r)| (*h, r.as_ref().err())).collect();
+	let (header, r) = rs
+		.iter()
+		.find_map(|(h, r)| {
+			r.as_ref()
+				.ok()
+				.filter(|r| r.collection.is_some_and(|c| c.second.is_some()))
+				.map(|r| (*h, r))
+		})
+		.unwrap_or_else(|| std::panic!("packed loop {src}: {headers:?}"));
+	assert_eq!(
+		r.nodes
 			.iter()
-			.find_map(|(h, r)| {
-				r.as_ref()
-					.ok()
-					.filter(|r| r.collection.is_some_and(|c| c.second.is_some()))
-					.map(|r| (*h, r))
-			})
-			.unwrap_or_else(|| std::panic!("packed loop {src}: {headers:?}"));
-		assert_eq!(
-			r.nodes
-				.iter()
-				.filter(|n| matches!(n.op, NodeOp::Get { .. }))
-				.count(),
-			2
-		);
-		super::super::lower::compile(r, 0).unwrap();
+			.filter(|n| matches!(n.op, NodeOp::Get { .. }))
+			.count(),
+		reads
+	);
+	super::super::lower::compile(r, 0).unwrap();
+	execution();
+	cache::prepare(code).unwrap();
+	let args = [Arg::F(2.5)];
+	let done = plain(code, main, &args, BIG_FUEL);
+	let consumed = BIG_FUEL - done.fuel_left.unwrap();
+	for fuel in 0..=consumed + 1 {
+		let want = plain(code, main, &args, fuel);
+		hook::install(code);
+		let sim = invoke(code, main, &args, fuel);
+		hook::uninstall();
+		assert_eq!(sim, want, "{src} fuel {fuel}");
+		assert_eq!(native(code, main, &args, fuel), want, "{src} fuel {fuel}");
+	}
+	assert!(
+		counters(code).iter().any(|s| s.header == header
+			&& s.entries > 0
+			&& s.exits[if expect_retry { 2 } else { 0 }] > 0),
+		"{src}: {:?}",
+		counters(code)
+	);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn one_packed_operand() {
+	run_child("packed::child_single_read");
+}
+
+#[test]
+#[ignore = "native packed operand worker"]
+fn child_single_read() {
+	require_child();
+	for (kind, element, zero) in [
+		("i64", "i % 31 - 12", "0"),
+		("f64", "((i % 31) as f64) * 0.1 + 0.125", "0.0"),
+	] {
+		let src = include_str!("../../../../../../probes/packed-array/sum.rn.in")
+			.replace("LENGTH", "9")
+			.replace("PASSES", "3")
+			.replace("ELEMENT", element)
+			.replace(
+				"OWNER",
+				&format!("std::num::Array::from_{kind}_vec(values)"),
+			)
+			.replace("ZERO", zero);
+		let p = program(&src);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let region = regions
+			.iter()
+			.filter_map(|(_, r)| r.as_ref().ok())
+			.find(|r| r.collection.is_some_and(|c| c.second == Some(c.slot)))
+			.expect("single-owner packed scan");
+		let ir = super::super::lower::build(region, &super::super::lower::isa().unwrap()).unwrap();
+		assert_eq!(super::super::audit::packed_load_counts(&ir), [1, 0]);
 		execution();
-		cache::prepare(code).unwrap();
-		let args = [Arg::F(2.5)];
-		let done = plain(code, main, &args, BIG_FUEL);
-		let consumed = BIG_FUEL - done.fuel_left.unwrap();
-		for fuel in 0..=consumed + 1 {
-			let want = plain(code, main, &args, fuel);
-			hook::install(code);
-			let sim = invoke(code, main, &args, fuel);
-			hook::uninstall();
-			assert_eq!(sim, want, "{src} fuel {fuel}");
-			assert_eq!(native(code, main, &args, fuel), want, "{src} fuel {fuel}");
-		}
-		assert!(
-			counters(code).iter().any(|s| s.header == header
-				&& s.entries > 0
-				&& s.exits[if expect_retry { 2 } else { 0 }] > 0),
-			"{src}: {:?}",
-			counters(code)
-		);
+		cache::prepare(&p.code).unwrap();
+		let args = [Arg::I(0)];
+		let expected = plain(&p.code, main, &args, BIG_FUEL);
+		assert!(matches!(expected.outcome, Outcome::Value(_)));
+		assert_eq!(native(&p.code, main, &args, BIG_FUEL), expected);
+		assert!(counters(&p.code)
+			.iter()
+			.any(|c| c.header == region.header && c.exits[0] > 0));
+	}
+	for (values, start, bound, expression, retry) in [
+		("[1,2,3]", "0", "n", "a[j]", false),
+		("[1,2,3]", "0", "n", "a[j]*3", false),
+		("[1,2,3]", "-1", "n", "a[j]", true),
+		("[1,2,3]", "0", "n+1", "a[j]", true),
+		("[1,9223372036854775807]", "0", "n", "a[j]", true),
+	] {
+		let src = format!("pub fn main(x) {{let a=std::num::Array::from_i64_vec({values});let n=a.len() as i64;let end={bound};let j={start};let total=0;while j<end {{total+={expression};j+=1;}} total}}");
+		check_fuel(&src, 1, retry);
 	}
 }
 
@@ -213,6 +272,8 @@ fn check_borrows(r: &crate::experimental_core::region::Region, slots: usize) {
 fn guards() {
 	for (left, right, body) in [
 		("i64_vec([])", "i64_vec([1])", "total+=a[j]*b[j]"),
+		("i64_vec([])", "i64_vec([1])", "total+=a[j]"),
+		("bool_vec([true])", "i64_vec([1])", "if a[j] {total+=1;}"),
 		("i64_vec([1])", "i64_vec([])", "total+=a[j]*b[j]"),
 		("i64_vec([1])", "f64_vec([1.0])", "total+=a[j]*b[j]"),
 		(
