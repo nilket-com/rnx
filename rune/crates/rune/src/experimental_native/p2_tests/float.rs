@@ -144,8 +144,21 @@ fn negated_scans() {
 		compare(native(&p.code, main, &args, BIG_FUEL), &want, true);
 		let stats = counters(&p.code);
 		assert!(stats.iter().all(|s| s.entries == 0), "{src} {stats:?}");
-		if body == "t=-a[j]*x;" {
-			assert!(stats.is_empty(), "unknown peer: {stats:?}");
+		if body == "-a[j];" || body == "t=-a[j]*x;" {
+			// With no evidence of a float peer, only the guarded integer
+			// specialization is built. Its guard rejects this float vector.
+			let regions = analyze(&p.code, main).unwrap();
+			assert!(regions
+				.iter()
+				.filter_map(|(_, r)| r.as_ref().ok())
+				.any(|r| r.collection.is_some_and(|c| c.ty == Scalar::I64)
+					&& stats
+						.iter()
+						.any(|s| s.header == r.header && s.refused_tag > 0)));
+			assert!(regions
+				.iter()
+				.filter_map(|(_, r)| r.as_ref().ok())
+				.all(|r| r.collection.is_none_or(|c| c.ty != Scalar::F64)));
 		}
 		if items == "[1.0, true]" || !setup.is_empty() {
 			assert!(stats.iter().any(|s| s.refused_tag > 0), "{src} {stats:?}");

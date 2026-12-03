@@ -30,7 +30,7 @@ fn child_scalar_operations() {
 			r.collection.is_some_and(|c| c.second == Some(c.slot))
 				&& r.nodes
 					.iter()
-					.any(|n| matches!(n.op, NodeOp::FloatNeg { .. }))
+					.any(|n| matches!(n.op, NodeOp::Neg { retry: None, .. }))
 		})
 		.expect("packed negated scan");
 	let ir = lower::build(scan, &lower::isa().unwrap()).unwrap();
@@ -202,7 +202,6 @@ fn scalar_leaf(fault: bool) {
 
 fn declines() {
 	for (ctor, extra, scan) in [
-		("i64_vec([1])", "", "while j<1 {t=-a[j];j+=1;}"),
 		("f64_vec([1.0])", "", "while j<1 {t=a[j]+1;j+=1;}"),
 		("f64_vec([])", "", "while j<1 {t=-a[j];j+=1;}"),
 		("bool_vec([true])", "", "while j<1 {t=-a[j];j+=1;}"),

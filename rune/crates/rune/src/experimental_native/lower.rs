@@ -228,7 +228,10 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 					_ => {}
 				}
 			}
-			NodeOp::FloatNeg { out, .. } | NodeOp::Float { out, .. } => float_writes |= 1 << out,
+			NodeOp::Neg {
+				out, retry: None, ..
+			}
+			| NodeOp::Float { out, .. } => float_writes |= 1 << out,
 			_ => {}
 		}
 	}
@@ -530,7 +533,24 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let v = b.use_var(source);
 				define(&mut b, out, v, ty)?;
 			}
-			NodeOp::FloatNeg { out, src } => {
+			NodeOp::Neg {
+				out,
+				src,
+				retry: Some(e),
+			} => {
+				let x = b.use_var(var(src)?);
+				let zero = b.ins().iconst(types::I64, 0);
+				let (z, overflow) = b.ins().ssub_overflow(zero, x);
+				let ok = b.create_block();
+				b.ins().brif(overflow, block(Target::Exit(e)), &[], ok, &[]);
+				b.switch_to_block(ok);
+				define(&mut b, out, z, Scalar::I64)?;
+			}
+			NodeOp::Neg {
+				out,
+				src,
+				retry: None,
+			} => {
 				let x = b.use_var(float_var(src)?);
 				let z = b.ins().fneg(x);
 				define(&mut b, out, z, Scalar::F64)?;
@@ -872,7 +892,7 @@ fn r1_disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::Literal { out: o, .. } => o == out,
 		NodeOp::Copy { out: o, .. } => o == out,
 		NodeOp::Arith { out: o, .. }
-		| NodeOp::FloatNeg { out: o, .. }
+		| NodeOp::Neg { out: o, .. }
 		| NodeOp::Float { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,
@@ -964,7 +984,7 @@ fn fuel_link(op: &NodeOp) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -987,7 +1007,7 @@ fn fuel_disqualifies(op: &NodeOp, header: bool) -> bool {
 		NodeOp::Ret { .. } => false,
 		NodeOp::Literal { .. } => false,
 		NodeOp::Copy { .. } => false,
-		NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => false,
+		NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
 		NodeOp::Jump { .. } => false,
@@ -1016,7 +1036,7 @@ fn node_refs(region: &Region, j: u32) -> usize {
 			NodeOp::Ret { .. } => 0,
 			NodeOp::Literal { .. } => 0,
 			NodeOp::Copy { .. } => 0,
-			NodeOp::Arith { .. } | NodeOp::FloatNeg { .. } | NodeOp::Float { .. } => 0,
+			NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => 0,
 			NodeOp::Compare { .. } => 0,
 		};
 	}

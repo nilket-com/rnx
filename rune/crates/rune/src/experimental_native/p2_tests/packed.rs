@@ -1,4 +1,5 @@
 //! Exercise the private file lowering and the production two-borrow entry.
+mod integer_negation;
 mod negation;
 
 use super::*;

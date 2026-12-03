@@ -416,9 +416,11 @@ pub(crate) enum NodeOp {
 		retry: Option<u32>,
 		divisor: Option<i64>,
 	},
-	FloatNeg {
+	Neg {
 		out: u32,
 		src: u32,
+		/// Integer overflow retries at this instruction. Float negation never faults.
+		retry: Option<u32>,
 	},
 	/// Strict IEEE scalar arithmetic, with no exceptional exit.
 	Float {
@@ -692,7 +694,7 @@ fn reads(op: Op, numeric: Scalar) -> [Option<(u32, Scalar)>; 2] {
 			op: Unary::Neg,
 			value,
 			..
-		} => [Some((value, Scalar::F64)), None],
+		} => [Some((value, numeric)), None],
 		Op::Branch { condition, .. } => [Some((condition, Scalar::Bool)), None],
 		Op::Get { index, .. } | Op::Set { index, .. } => [Some((index, Scalar::I64)), None],
 		_ => [None, None],
@@ -1622,10 +1624,20 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					value,
 					..
 				} => {
-					if self.static_at(pc).and_then(|at| at.get(value as usize)) == Some(&Ty::F64) {
+					let ty = self.static_at(pc).and_then(|at| at.get(value as usize));
+					if ty == Some(&Ty::F64) {
 						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
-					} else if !collection.is_some_and(|c| c.ty == Scalar::F64) {
-						return Ok(Err(RegionRefusal::Type { pc }));
+					} else if let Some(c) = collection {
+						// Keep the first refusal at Neg when the existing bounded proof
+						// identifies a float use; the ordinary Vec can install only one type.
+						if (c.ty == Scalar::Bool && ty != Some(&Ty::I64))
+							|| (!PACKED
+								&& !c.iteration && c.ty == Scalar::I64
+								&& (ty == Some(&Ty::MIXED_FLOAT)
+									|| self.negated_element_hint(header, pc, c.slot)?))
+						{
+							return Ok(Err(RegionRefusal::Type { pc }));
+						}
 					}
 				}
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
@@ -1738,7 +1750,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let ret_of = |i: usize| -> Result<Option<Scalar>, Stop> {
 			Ok(match ops[i] {
 				Op::Call { .. } => Some(sites[site_of(body[i])?].summary.ret),
-				Op::Unary { op: Unary::Neg, .. } => Some(Scalar::F64),
+				Op::Unary { op: Unary::Neg, .. } => Some(if is_float(i) {
+					Scalar::F64
+				} else {
+					Scalar::I64
+				}),
 				Op::Binary { op, .. } | Op::AssignBinary { op, .. }
 					if is_float(i) && !COMPARE.contains(&op) =>
 				{
@@ -1956,6 +1972,23 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		};
 		// Every read must see exactly the demanded scalar type.
 		for i in (0..body.len()).filter(|&i| reached[i]) {
+			// A negation alone cannot turn an unknown incoming value into an integer proof.
+			if let Op::Unary {
+				op: Unary::Neg,
+				value,
+				..
+			} = ops[i]
+			{
+				if !is_float(i)
+					&& states[i * n + local(value)?].written != Written::Yes
+					&& self
+						.static_at(body[i])
+						.and_then(|at| at.get(value as usize))
+						!= Some(&Ty::I64)
+				{
+					return Ok(Err(RegionRefusal::Type { pc: body[i] }));
+				}
+			}
 			let refusal = typed_reads(i, &mut |slot, want| {
 				let l = local(slot)?;
 				Ok((current(states[i * n + l], l) != Ty::of(want))
@@ -2165,17 +2198,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				};
 				replay_exits = Some((k, fuel_exit, fault_exit));
 			}
-			let collection_retry =
-				if matches!(ops[i], Op::Get { .. } | Op::Set { .. } | Op::Push { .. })
-					|| (vector.is_some() && matches!(ops[i], Op::IterNext { .. }))
-				{
-					match push_exit(Status::Retry, pc, pc, state, charged_pc, None, false)? {
-						Ok(id) => Some(id),
-						Err(refusal) => return Ok(Err(refusal)),
-					}
-				} else {
-					None
-				};
+			let op_retry = if matches!(ops[i], Op::Get { .. } | Op::Set { .. } | Op::Push { .. })
+				|| (vector.is_some() && matches!(ops[i], Op::IterNext { .. }))
+				|| (!is_float(i) && matches!(ops[i], Op::Unary { op: Unary::Neg, .. }))
+			{
+				match push_exit(Status::Retry, pc, pc, state, charged_pc, None, false)? {
+					Ok(id) => Some(id),
+					Err(refusal) => return Ok(Err(refusal)),
+				}
+			} else {
+				None
+			};
 			scratch.copy_from_slice(state);
 			transfer_guarded_at(ops[i], &slots, &mut scratch, ret_of(i)?, &demand)?;
 			let mut target = |q: usize,
@@ -2212,7 +2245,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						} else {
 							None
 						},
-						retry: collection_retry.ok_or_else(invalid)?,
+						retry: op_retry.ok_or_else(invalid)?,
 					},
 					Some(target!(fall)),
 				),
@@ -2222,7 +2255,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						out: local(out)? as u32,
 						index: local(index)? as u32,
 						ty: collection.ok_or_else(invalid)?.ty,
-						retry: collection_retry.ok_or_else(invalid)?,
+						retry: op_retry.ok_or_else(invalid)?,
 					},
 					Some(target!(fall)),
 				),
@@ -2230,7 +2263,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					NodeOp::Set {
 						index: local(index)? as u32,
 						new: local(new)? as u32,
-						retry: collection_retry.ok_or_else(invalid)?,
+						retry: op_retry.ok_or_else(invalid)?,
 					},
 					Some(target!(fall)),
 				),
@@ -2258,18 +2291,14 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					out,
 					op: Unary::Neg,
 					value,
-				} => {
-					if !is_float(i) {
-						return Ok(Err(RegionRefusal::Type { pc }));
-					}
-					(
-						NodeOp::FloatNeg {
-							out: local(out)? as u32,
-							src: local(value)? as u32,
-						},
-						Some(target!(fall)),
-					)
-				}
+				} => (
+					NodeOp::Neg {
+						retry: op_retry,
+						out: local(out)? as u32,
+						src: local(value)? as u32,
+					},
+					Some(target!(fall)),
+				),
 				Op::Copy { out, value } => {
 					// The source's final state; the CopySource check admitted only these.
 					let ty = match current(state[local(value)?], local(value)?) {
@@ -2315,7 +2344,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 							NodeOp::VectorNext {
 								out: local(out)? as u32,
 								none,
-								retry: collection_retry.ok_or_else(invalid)?,
+								retry: op_retry.ok_or_else(invalid)?,
 								ty,
 							}
 						} else {
@@ -3051,16 +3080,14 @@ fn transfer_at(
 ) -> Result<(), Error> {
 	let (out, ty) = match op {
 		Op::IterNext { out, .. } => (out, ret.unwrap_or(Scalar::I64)),
-		Op::Call { out, .. } | Op::Get { out, .. } => (out, ret.ok_or_else(invalid)?),
-		Op::Unary {
+		Op::Call { out, .. }
+		| Op::Get { out, .. }
+		| Op::Unary {
 			out,
 			op: Unary::Neg,
 			..
-		}
-		| Op::Binary { out, .. }
-		| Op::AssignBinary { out, .. }
-			if ret == Some(Scalar::F64) =>
-		{
+		} => (out, ret.ok_or_else(invalid)?),
+		Op::Binary { out, .. } | Op::AssignBinary { out, .. } if ret == Some(Scalar::F64) => {
 			(out, Scalar::F64)
 		}
 		_ => return transfer(op, slots, state),
@@ -3137,7 +3164,7 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 			NodeOp::Literal { out, .. }
 			| NodeOp::IterNext { out, .. }
 			| NodeOp::VectorNext { out, .. } => &[out][..],
-			NodeOp::FloatNeg { out, src } | NodeOp::Copy { out, src, .. } => &[out, src][..],
+			NodeOp::Neg { out, src, .. } | NodeOp::Copy { out, src, .. } => &[out, src][..],
 			NodeOp::Float { out, lhs, rhs, .. }
 			| NodeOp::Arith { out, lhs, rhs, .. }
 			| NodeOp::Compare { out, lhs, rhs, .. } => &[out, lhs, rhs][..],

@@ -39,3 +39,10 @@ with the same C expression. Only the packed native-on ratio is scored.
 
 Use `vec-score negated` for ADR 0394. It applies the 4.0 limit to the
 native-on Vec series at each length. Both packed series are controls.
+
+Use `baseline i64-negated` and `vec-score i64-negated` for ADR 0395.
+Apply the six-round long window to signed integers with the same bounded
+inputs at all three lengths. Compare the ordinary Vec/on and packed
+Array/off and Array/on negated sums with C compiled with NEGATED_SUM.
+Compare the plain Vec/on sum with the same C source built without that
+define. Only Vec/on negated is scored, at most 6.0 times C at each length.

@@ -104,7 +104,7 @@ fn disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { out: o, .. } => o == out,
 		NodeOp::Copy { out: o, .. } => o == out,
-		NodeOp::FloatNeg { out: o, .. }
+		NodeOp::Neg { out: o, .. }
 		| NodeOp::Float { out: o, .. }
 		| NodeOp::Arith { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,

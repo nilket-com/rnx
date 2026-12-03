@@ -286,7 +286,25 @@ fn run(
 				write!(out, v, ty);
 				nd.next
 			}
-			NodeOp::FloatNeg { out, src } => {
+			NodeOp::Neg {
+				out,
+				src,
+				retry: Some(exit),
+			} => {
+				let Some(v) = get!(src).checked_neg() else {
+					let Some(f) = exit_fuel(exit, fuel, before, checkpoint) else {
+						return 0;
+					};
+					return finish(record, buf, exit, f, written, tags);
+				};
+				write!(out, v, Scalar::I64);
+				nd.next
+			}
+			NodeOp::Neg {
+				out,
+				src,
+				retry: None,
+			} => {
 				let value = -f64::from_bits(get!(src) as u64);
 				write!(out, value.to_bits() as i64, Scalar::F64);
 				nd.next

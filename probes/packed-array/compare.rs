@@ -134,12 +134,17 @@ fn main() -> Result<()> {
 	if matches!(window.as_str(), "pack" | "unpack") {
 		return conversions(&runner, &native, &window);
 	}
-	let dot = matches!(window.as_str(), "dot-array" | "dot-score" | "dot-vec");
-	let sum = matches!(window.as_str(), "sum-array" | "sum-score" | "sum-vec");
-	let negated = matches!(window.as_str(), "negated-array" | "negated-score" | "negated-vec" | "negated-vec-score");
+	let integer = window.starts_with("i64-");
+	let scan_window = window.strip_prefix("i64-").unwrap_or(&window);
+	if integer && !matches!(scan_window, "negated-array" | "negated-vec" | "negated-vec-score" | "sum-vec") {
+		return Err("unknown integer scan window".into());
+	}
+	let dot = matches!(scan_window, "dot-array" | "dot-score" | "dot-vec");
+	let sum = matches!(scan_window, "sum-array" | "sum-score" | "sum-vec");
+	let negated = matches!(scan_window, "negated-array" | "negated-score" | "negated-vec" | "negated-vec-score");
 	let numeric = dot || sum || negated;
 	let array = matches!(
-		window.as_str(),
+		scan_window,
 		"array" | "dot-array" | "dot-score" | "sum-array" | "sum-score" | "negated-array" | "negated-score"
 	);
 	let long = numeric || (window != "short" && !array);
@@ -168,7 +173,10 @@ fn main() -> Result<()> {
 		),
 		("bool", "i % 3 == 0", "0", "if values[j] { total += 1; }"),
 	] {
-		if (numeric && kind == "bool") || ((negated || (long && !numeric)) && kind != "f64") {
+		if integer && kind != "i64" {
+			continue;
+		}
+		if (numeric && kind == "bool") || (!integer && (negated || (long && !numeric)) && kind != "f64") {
 			continue;
 		}
 		for n in [256, 4096, 65536] {
@@ -291,7 +299,9 @@ fn main() -> Result<()> {
 				ratios.push(scans[round] / c_scans[round]);
 			}
 			let ratio = median(&mut ratios);
-			if kind == "f64" {
+			if window == "i64-negated-vec-score" {
+				within_limit &= ratio <= 6.0;
+			} else if kind == "f64" {
 				within_limit &= ratio <= 4.0;
 			}
 			println!(
@@ -301,6 +311,9 @@ fn main() -> Result<()> {
 				median(&mut c_scans)
 			);
 		}
+	}
+	if window == "i64-negated-vec-score" && !within_limit {
+		return Err("integer negated vector scan/C exceeds 6.0".into());
 	}
 	if matches!(window.as_str(), "score" | "dot-score" | "sum-score" | "negated-score" | "negated-vec-score") && !within_limit {
 		return Err("float scan/C exceeds 4.0".into());

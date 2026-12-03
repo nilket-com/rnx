@@ -1473,7 +1473,7 @@ pub(crate) fn three_returns() -> Function {
 fn node_rw(op: NodeOp) -> (StdVec<u32>, Option<u32>) {
 	match op {
 		NodeOp::Literal { out, .. } => (vec![], Some(out)),
-		NodeOp::FloatNeg { out, src } | NodeOp::Copy { out, src, .. } => (vec![src], Some(out)),
+		NodeOp::Neg { out, src, .. } | NodeOp::Copy { out, src, .. } => (vec![src], Some(out)),
 		NodeOp::Float { out, lhs, rhs, .. }
 		| NodeOp::Arith { out, lhs, rhs, .. }
 		| NodeOp::Compare { out, lhs, rhs, .. } => (vec![lhs, rhs], Some(out)),
