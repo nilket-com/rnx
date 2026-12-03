@@ -254,6 +254,8 @@ pub mod macros;
 
 pub mod modules;
 
+mod packed_array;
+
 pub mod parse;
 
 pub(crate) mod grammar;

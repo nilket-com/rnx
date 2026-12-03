@@ -1,0 +1,17 @@
+pub fn main(args) {
+    let values = [];
+    let i = 0;
+    while i < LENGTH {
+        values.push(ELEMENT);
+        i += 1;
+    }
+    PREPARE
+    let count = 0u64;
+    let pass = 0;
+    while pass < PASSES {
+        let converted = CONVERT;
+        count += converted.len();
+        pass += 1;
+    }
+    println!("{}", count);
+}

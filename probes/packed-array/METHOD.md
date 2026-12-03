@@ -14,3 +14,5 @@ forced legacy. The score at each length is the median of the six within-round
 ratios of execution to C scan slopes. A nonpositive slope invalidates the long
 measurement. All three medians must be at most 4.0. The baseline only reports
 these ratios. Region entry is established separately by an execution test.
+
+Run `array-comparison.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU` for the packed owner. The short Vec scan and the Array scan use the same C comparison and pass counts. The Array is packed once before scanning. The pack and unpack cases observe the length of each destination, drop the destination on leaving the loop body, and report the median difference in elapsed time per extra conversion. Each unpack case builds its source Array before the loop. The storage table measures the actual Store charge with the source still rooted and after release. All timings from these short windows are descriptive. Nonpositive within-round slopes indicate insufficient resolution.

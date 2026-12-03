@@ -34,6 +34,7 @@ mod opaque;
 #[cfg(test)]
 mod opaque_tests;
 mod owned_output;
+pub(super) mod packed_array;
 mod parse_number;
 mod string_builder;
 mod vec_constructors;

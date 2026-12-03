@@ -20,6 +20,7 @@ enum Contents {
 		descriptor: Arc<Descriptor>,
 	},
 	ParseError(ParseError),
+	Array(Box<crate::packed_array::Array>),
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -42,6 +43,32 @@ pub(crate) fn dispose(value: &runtime::Value) -> Result<()> {
 }
 
 impl HostValue {
+	pub(super) fn from_array(array: crate::packed_array::Array) -> Result<Self> {
+		let bytes = array
+			.capacity_bytes()
+			.checked_add(Self::array_overhead())
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		Ok(Self {
+			contents: Contents::Array(Box::try_new(array).map_err(crate::alloc::Error::from)?),
+			bytes,
+		})
+	}
+	pub(super) const fn array_overhead() -> usize {
+		size_of::<Self>() + size_of::<crate::packed_array::Array>()
+	}
+	pub(super) fn array(&self) -> Result<&crate::packed_array::Array> {
+		match &self.contents {
+			Contents::Array(a) => Ok(a),
+			_ => Err(err(ErrorKind::Type)),
+		}
+	}
+	pub(super) fn array_mut(&mut self) -> Result<&mut crate::packed_array::Array> {
+		match &mut self.contents {
+			Contents::Array(a) => Ok(a),
+			_ => Err(err(ErrorKind::Type)),
+		}
+	}
+
 	pub(super) fn inert(descriptor: Arc<Descriptor>, bytes: usize) -> Self {
 		Self {
 			contents: Contents::Adapter {
@@ -62,7 +89,7 @@ impl HostValue {
 	pub(super) fn parse_error(&self) -> Option<&ParseError> {
 		match &self.contents {
 			Contents::ParseError(error) => Some(error),
-			Contents::Adapter { .. } => None,
+			Contents::Adapter { .. } | Contents::Array(_) => None,
 		}
 	}
 
@@ -72,7 +99,7 @@ impl HostValue {
 				Some(value) => dispose(&value),
 				None => Ok(()),
 			},
-			Contents::ParseError(_) => Ok(()),
+			Contents::ParseError(_) | Contents::Array(_) => Ok(()),
 		}
 	}
 	pub(super) fn value(&self) -> Result<&runtime::Value> {
@@ -80,7 +107,7 @@ impl HostValue {
 			Contents::Adapter { value, .. } => {
 				value.as_ref().ok_or_else(|| err(ErrorKind::AccessConflict))
 			}
-			Contents::ParseError(_) => Err(err(ErrorKind::Type)),
+			Contents::ParseError(_) | Contents::Array(_) => Err(err(ErrorKind::Type)),
 		}
 	}
 }

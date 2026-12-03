@@ -25,6 +25,7 @@ use crate::alloc::{Box, Vec};
 mod sliced;
 mod cross;
 mod literal_bytes;
+mod packed_array;
 #[cfg(test)]
 pub(crate) use cross::inject_stage as inject_cross_stage;
 pub use literal_bytes::PreparedByteFile;
@@ -1094,6 +1095,9 @@ impl Executor {
 	) -> Result<()> {
 		if code.host(id).is_some() {
 			return self.host_call(code, store, function, base, out, id, args_start, args_len);
+		}
+		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id) {
+			return self.array_call(store, function, base, out, id, args_start, args_len);
 		}
 		if super::code::variant_test_id(id).is_some() {
 			if args_len != 1 {

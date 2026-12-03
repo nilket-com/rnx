@@ -618,6 +618,7 @@ impl<'hir> Lower<'_, 'hir> {
 			secondary: &[],
 			resume_points: Vec::new(),
 			generator_locals: None,
+			array_bindings: Vec::new(),
 			held_calls: None,
 			file_locals: false,
 			clone_tail: None,

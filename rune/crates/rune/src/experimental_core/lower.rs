@@ -12,6 +12,7 @@ mod adapter_escape;
 mod async_blocks;
 mod dynamic_methods;
 mod literal_bytes;
+mod packed_array;
 pub(super) use dynamic_methods::native_function as native_method_function;
 mod generators;
 mod held_await;
@@ -135,6 +136,7 @@ pub(crate) fn function(
 	let mut cx = Lower {
 		resume_points: Vec::new(),
 		generator_locals: None,
+		array_bindings: Vec::new(),
 		held_calls: None,
 		secondary,
 		file_locals,
@@ -256,6 +258,7 @@ struct Loop {
 }
 
 struct Lower<'a, 'hir> {
+	array_bindings: Vec<(hir::Variable, u32)>,
 	resume_points: Vec<u32>,
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
 	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
@@ -523,8 +526,36 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
+	// Keep private-initializer temporaries off the recursive block frame.
+	#[inline(never)]
+	fn bind_private_local(
+		&mut self,
+		block: &hir::Block<'_>,
+		forbidden_generator_uses: &mut Option<(bool, crate::alloc::HashSet<hir::Variable>)>,
+		local: &hir::Local<'_>,
+		slot: u32,
+	) -> Result<bool> {
+		if self.file_locals && self.bind_array(local, slot)? {
+			return Ok(true);
+		}
+		if !self.constants.generators.is_empty() {
+			if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) = local.pat.pat.kind
+			{
+				return self.bind_generator(
+					block,
+					forbidden_generator_uses,
+					local.expr,
+					*variable,
+					slot,
+				);
+			}
+		}
+		Ok(false)
+	}
+
 	fn block_body(&mut self, block: &hir::Block<'hir>, mode: Mode) -> Result<()> {
 		let vars = self.variables.len();
+		let array_mark = self.array_bindings.len();
 		let mark = self.next;
 		let mut held_uses = None;
 		let mut byte_locals = None;
@@ -543,21 +574,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 						continue;
 					}
 					let slot = self.slot()?;
-					if !self.constants.generators.is_empty() {
-						if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
-							local.pat.pat.kind
-						{
-							if self.bind_generator(
-								block,
-								&mut forbidden_generator_uses,
-								local.expr,
-								*variable,
-								slot,
-							)? {
-								// The private packet never enters ordinary variable lookup.
-								continue;
-							}
-						}
+					if self.bind_private_local(block, &mut forbidden_generator_uses, local, slot)? {
+						continue;
 					}
 					let bound = match local.pat.pat.kind {
 						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => self
@@ -617,6 +635,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 
 		self.variables.truncate(vars);
+		self.array_bindings.truncate(array_mark);
 		Ok(())
 	}
 
@@ -2106,6 +2125,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Index(index) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
+		if let Some(array) = self.array_operand(index.target)? {
+			let key = self.operand(index.index)?;
+			return self.emit_array_call(super::code::ARRAY_INDEX, &[array, key], out, span);
+		}
 		// Stock defers a bare-local receiver until the index has run, as Set
 		// and compound assignment already do. Computed targets run first.
 		let target = self.assignment_operand(index.target, span)?;
@@ -2864,6 +2887,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		};
 
+		if packed_array::constructor(hash).is_some() {
+			return Err(self.refused(span, Refusal::Native));
+		}
 		if let Some(with_capacity) = vec_constructors::constructor(hash) {
 			return self.call_vec_constructor(call, with_capacity, out, span);
 		}
@@ -2993,6 +3019,17 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if hash == name_hash
+			&& call.args.is_empty()
+			&& (hash == Hash::ident("len") || hash == Hash::ident("to_vec"))
+		{
+			if let Some(array) = self.array_operand(target)? {
+				if hash == Hash::ident("len") {
+					return self.emit_array_call(super::code::ARRAY_LEN, &[array], out, span);
+				}
+				return self.convert_array(super::code::UNPACK_ARRAY, array, out, span);
+			}
+		}
 		if self.generator_locals.is_some() && self.local_generator_next(call, out, span)? {
 			return Ok(());
 		}

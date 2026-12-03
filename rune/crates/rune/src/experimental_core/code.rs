@@ -937,6 +937,17 @@ const PIPELINE_SKIP_REMAINING: u32 = FIRST_INTRINSIC_ID + 0x79;
 const PIPELINE_TAKE_NEXT: u32 = FIRST_INTRINSIC_ID + 0x7a;
 const PIPELINE_APPEND: u32 = FIRST_INTRINSIC_ID + 0x7b;
 use crate::function::variant::Operation as VariantOp;
+// Separate from the full dynamic host descriptor range.
+pub(super) const PACK_I64: u32 = FIRST_INTRINSIC_ID + 0x2000;
+const _: () = assert!(FIRST_HOST + MAX_HOST_DESCRIPTORS as u32 <= PACK_I64);
+pub(super) const PACK_F64: u32 = PACK_I64 + 1;
+pub(super) const PACK_BOOL: u32 = PACK_I64 + 2;
+pub(super) const UNPACK_ARRAY: u32 = PACK_I64 + 3;
+pub(super) const ARRAY_LEN: u32 = PACK_I64 + 4;
+pub(super) const ARRAY_INDEX: u32 = PACK_I64 + 5;
+pub(super) const PACK_CHUNK: u32 = PACK_I64 + 6;
+pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 7;
+
 const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
 		id: OWN_CALLBACK,
@@ -1313,6 +1324,11 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 				.map(|_| CertifiedIntrinsic { id, arity: 1 })
 		})
 		.or_else(|| terminal_intrinsic(id))
+		.or(match id {
+			PACK_I64..=ARRAY_LEN => Some(CertifiedIntrinsic { id, arity: 1 }),
+			ARRAY_INDEX..=UNPACK_CHUNK => Some(CertifiedIntrinsic { id, arity: 2 }),
+			_ => None,
+		})
 }
 
 /// The C17d iterator terminal intrinsics.
@@ -1411,16 +1427,18 @@ impl Builder {
 
 	#[cfg_attr(not(test), allow(dead_code))]
 	pub fn finish(self) -> Result<Code> {
-		// Only compiler lowering proves every use of a Bytes binding. The raw
-		// builder has no HIR proof and cannot introduce a Bytes slot.
+		// Bytes and Array locals require a use proof. In particular, only the
+		// lowering loop may publish a completely filled Array destination.
 		for function in &self.functions {
 			for pc in 0..function.len() {
 				if matches!(
 					function.operation(pc)?,
 					Op::Call {
-						function: CLONE_LOCAL_BYTES
-							| BIND_LITERAL_BYTES | STRING_INTO_LOCAL_BYTES
-							| MATCH_LITERAL_BYTES | LOCAL_BYTES_PUSH,
+						function: PACK_I64
+							..=UNPACK_CHUNK
+								| CLONE_LOCAL_BYTES | BIND_LITERAL_BYTES
+								| STRING_INTO_LOCAL_BYTES
+								| MATCH_LITERAL_BYTES | LOCAL_BYTES_PUSH,
 						..
 					}
 				) {

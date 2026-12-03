@@ -26,7 +26,7 @@ impl Output {
 
 	pub(super) fn bytes(&self) -> usize {
 		match self {
-			Self::Initialized(v) => storage_bytes(v),
+			Self::Initialized(v) => v.capacity_bytes(),
 			Self::I64(v) => v.capacity() * 8,
 			Self::F64(v) => v.capacity() * 8,
 		}

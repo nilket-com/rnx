@@ -1,0 +1,163 @@
+//! Each conversion advances at a charged Call. Its partially filled destination
+//! lives in a private executor slot and unwinds like any other owned temporary.
+use super::super::code::*;
+use super::*;
+use crate::experimental_core::error::{Detail, TypeName};
+use crate::packed_array::{Array, Element, Kind};
+
+fn handle(v: Value) -> Result<Handle> {
+	match v {
+		Value::Heap(h) => Ok(h),
+		_ => Err(err(ErrorKind::Type)),
+	}
+}
+
+fn scalar(e: Element) -> Value {
+	match e {
+		Element::I64(x) => Value::I64(x),
+		Element::F64(x) => Value::F64(x),
+		Element::Bool(x) => Value::Bool(x),
+	}
+}
+
+impl Store {
+	fn array_source_vec(&self, v: Value) -> Result<&[Value]> {
+		match self.payload(handle(v)?)? {
+			Payload::List {
+				tag: Type::Vec,
+				values,
+			} => Ok(values),
+			_ => Err(err(ErrorKind::Type)),
+		}
+	}
+	fn array_owner(&self, v: Value) -> Result<&Array> {
+		match self.payload(handle(v)?)? {
+			Payload::Host { value, .. } => value.array(),
+			_ => Err(err(ErrorKind::Type)),
+		}
+	}
+	fn start_pack(&mut self, v: Value, kind: Kind) -> Result<Value> {
+		let n = self
+			.array_source_vec(v)
+			.map_err(|error| match (error.kind, self.diagnostic_type(v)) {
+				(ErrorKind::Type, Some(found)) => error.with_detail(Detail::ExpectedType {
+					expected: TypeName::Vec,
+					found,
+				}),
+				_ => error,
+			})?
+			.len();
+		let bytes = kind
+			.bytes(n)
+			.and_then(|b| b.checked_add(host_value::HostValue::array_overhead()))
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		self.host_room(bytes, 1)?;
+		let array = Array::reserve(kind, n).map_err(|_| err(ErrorKind::Allocation))?;
+		let host = host_value::HostValue::from_array(array)?;
+		let nominal = super::super::nominal::intern(
+			crate::hash_in!(crate, ::std::num::Array).into_inner(),
+			"std::num::Array",
+		)?;
+		self.admit(Payload::Host {
+			tag: Type::Host(nominal),
+			value: Box::try_new(host).map_err(crate::alloc::Error::from)?,
+		})
+	}
+
+	pub(crate) fn array_operation(&mut self, id: u32, args: &[Value]) -> Result<Value> {
+		// Bound the noninterruptible work between loop back edges.
+		const CHUNK: usize = 64;
+		match (id, args) {
+			(PACK_I64, [src]) => self.start_pack(*src, Kind::I64),
+			(PACK_F64, [src]) => self.start_pack(*src, Kind::F64),
+			(PACK_BOOL, [src]) => self.start_pack(*src, Kind::Bool),
+			(ARRAY_LEN, [src]) => Ok(Value::U64(self.array_owner(*src)?.len() as u64)),
+			(ARRAY_INDEX, [src, index]) => {
+				let i = super::super::execute::index_value(*index).map_err(|error| {
+					if error.detail == Detail::None {
+						if let Some(found) = self.diagnostic_type(*index) {
+							return error.with_detail(Detail::ExpectedNumber { found });
+						}
+					}
+					error
+				})?;
+				let array = self.array_owner(*src)?;
+				array.element(i).map(scalar).ok_or_else(|| {
+					err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange {
+						index: i,
+						length: array.len(),
+					})
+				})
+			}
+			(UNPACK_ARRAY, [src]) => {
+				let n = self.array_owner(*src)?.len();
+				self.host_room(
+					n.checked_mul(size_of::<Value>())
+						.ok_or_else(|| err(ErrorKind::Overflow))?,
+					1,
+				)?;
+				self.admit(Payload::List {
+					tag: Type::Vec,
+					values: Vec::try_with_capacity(n)?,
+				})
+			}
+			(PACK_CHUNK, [src, dst]) => {
+				let start = self.array_owner(*dst)?.len();
+				let input = self.array_source_vec(*src)?;
+				let n = input.len();
+				let end = n.min(start.saturating_add(CHUNK));
+				for i in start..end {
+					let item = match self.array_source_vec(*src)?[i] {
+						Value::I64(x) => Some(Element::I64(x)),
+						Value::F64(x) => Some(Element::F64(x)),
+						Value::Bool(x) => Some(Element::Bool(x)),
+						_ => None,
+					};
+					let Payload::Host { value, .. } = self.mutable(handle(*dst)?)? else {
+						return Err(err(ErrorKind::InvalidCode));
+					};
+					value.array_mut()?.append(item).map_err(|index| {
+						err(ErrorKind::Panic).with_detail(Detail::ArrayElement { index })
+					})?;
+				}
+				#[cfg(test)]
+				if end < n {
+					tests::observe(self, id, *src);
+				}
+				Ok(Value::Bool(end == n))
+			}
+			(UNPACK_CHUNK, [src, dst]) => {
+				let start = self.array_source_vec(*dst)?.len();
+				let n = self.array_owner(*src)?.len();
+				let end = n.min(start.saturating_add(CHUNK));
+				for i in start..end {
+					let v = scalar(
+						self.array_owner(*src)?
+							.element(i)
+							.ok_or_else(|| err(ErrorKind::InvalidCode))?,
+					);
+					let Payload::List {
+						tag: Type::Vec,
+						values,
+					} = self.mutable(handle(*dst)?)?
+					else {
+						return Err(err(ErrorKind::InvalidCode));
+					};
+					if values.len() == values.capacity() {
+						return Err(err(ErrorKind::InvalidCode));
+					}
+					values.try_push(v)?;
+				}
+				#[cfg(test)]
+				if end < n {
+					tests::observe(self, id, *src);
+				}
+				Ok(Value::Bool(end == n))
+			}
+			_ => Err(err(ErrorKind::InvalidCode)),
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests;

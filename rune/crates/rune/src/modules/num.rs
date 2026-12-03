@@ -8,6 +8,8 @@ use crate::alloc::fmt::TryWrite;
 use crate::runtime::Formatter;
 use crate::{ContextError, Module};
 
+mod array;
+
 /// Working with numbers.
 ///
 /// This module provides types generic for working over numbers, such as errors
@@ -16,6 +18,7 @@ use crate::{ContextError, Module};
 pub fn module() -> Result<Module, ContextError> {
 	let mut module = Module::from_meta(self::module__meta)?;
 
+	array::install(&mut module)?;
 	module.ty::<ParseFloatError>()?;
 	module.function_meta(parse_float_error_display_fmt)?;
 	module.function_meta(parse_float_error_debug_fmt)?;

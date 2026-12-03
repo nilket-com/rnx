@@ -69,6 +69,61 @@ fn median(values: &mut [f64]) -> f64 {
 	(values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0
 }
 
+// Each destination goes out of scope before the following conversion. The
+// within-round difference removes process startup and construction of the input.
+fn conversions(runner: &str, native: &str, operation: &str) -> Result<()> {
+	let mut raw = File::create_new("samples.tsv")?;
+	writeln!(raw, "round\ttype\tlength\tconversions\tns")?;
+	println!("operation\ttype\tlength\tns_per_conversion_with_release");
+	for (kind, element) in [
+		("i64", "i % 31 - 12"),
+		("f64", "((i % 31) as f64) * 0.1 + 0.125"),
+		("bool", "i % 3 == 0"),
+	] {
+		let pack = format!("std::num::Array::from_{kind}_vec(values)");
+		let (setup, call) = if operation == "unpack" {
+			(format!("let source = {pack};"), "source.to_vec()")
+		} else {
+			(String::new(), pack.as_str())
+		};
+		for n in [256, 4096, 65536] {
+			let k = (1 << 18) / n;
+			for p in [k, 4 * k] {
+				let source = include_str!("conversion.rn.in")
+					.replace("LENGTH", &n.to_string())
+					.replace("ELEMENT", element)
+					.replace("PASSES", &p.to_string())
+					.replace("PREPARE", &setup)
+					.replace("CONVERT", call);
+				fs::write(format!("{kind}-{n}-{p}.rn"), source)?;
+			}
+			let mut times = Vec::new();
+			for round in 0..6 {
+				let mut ns = [0; 2];
+				for order in 0..2 {
+					let i = (round + order) % 2;
+					let p = [k, 4 * k][i];
+					let (wall, bits) = sample(runner, native, kind, n, p, false, round == 0)?;
+					let observed = (p * n) as u64;
+					let expected = if kind == "f64" {
+						(observed as f64).to_bits()
+					} else {
+						observed
+					};
+					if bits != expected {
+						return Err("conversion length checksum differs".into());
+					}
+					ns[i] = wall;
+					writeln!(raw, "{round}\t{kind}\t{n}\t{p}\t{wall}")?;
+				}
+				times.push((ns[1] as f64 - ns[0] as f64) / (3 * k) as f64);
+			}
+			println!("{operation}\t{kind}\t{n}\t{:.2}", median(&mut times));
+		}
+	}
+	Ok(())
+}
+
 fn main() -> Result<()> {
 	let runner = std::env::args().nth(1).ok_or("missing installed runner")?;
 	let native = std::env::args().nth(2).ok_or("missing native mode")?;
@@ -76,7 +131,11 @@ fn main() -> Result<()> {
 		return Err("native mode must be on or off".into());
 	}
 	let window = std::env::args().nth(3).unwrap_or_else(|| "short".into());
-	let long = window != "short";
+	if matches!(window.as_str(), "pack" | "unpack") {
+		return conversions(&runner, &native, &window);
+	}
+	let array = window == "array";
+	let long = window != "short" && !array;
 	if long && (!matches!(window.as_str(), "baseline" | "parity" | "score") || native != "on") {
 		return Err("long float window requires on and baseline, parity or score".into());
 	}
@@ -87,7 +146,8 @@ fn main() -> Result<()> {
 	fs::write("native-mode.txt", format!("{native}\n"))?;
 	let mut raw = File::create_new("samples.tsv")?;
 	writeln!(raw, "round\ttype\tlength\tpasses\tmode\tns\tsum_bits")?;
-	println!("type\tlength\tvec_build_and_start_ms\tvec_scan_ns_per_element\tc_scan_ns_per_element\tpaired_vec_over_c");
+	let receiver = if array { "array" } else { "vec" };
+	println!("type\tlength\t{receiver}_build_and_start_ms\t{receiver}_scan_ns_per_element\tc_scan_ns_per_element\tpaired_{receiver}_over_c");
 	for (kind, element, zero, add) in [
 		("i64", "i % 31 - 12", "0", "total += values[j];"),
 		(
@@ -107,12 +167,29 @@ fn main() -> Result<()> {
 			let passes = [0, k, 4 * k];
 			let mut refs = [0; 3];
 			for (idx, p) in passes.into_iter().enumerate() {
-				let text = TEMPLATE
+				let scan = if array {
+					TEMPLATE.replace(
+						"let total =",
+						&format!(
+							"let array = std::num::Array::from_{kind}_vec(values);\n\tlet total ="
+						),
+					)
+				} else {
+					TEMPLATE.to_owned()
+				};
+				let text = scan
 					.replace("LENGTH", &n.to_string())
 					.replace("PASSES", &p.to_string())
 					.replace("ELEMENT", element)
 					.replace("ZERO", zero)
-					.replace("ACCUMULATE", add);
+					.replace(
+						"ACCUMULATE",
+						&if array {
+							add.replace("values[j]", "array[j]")
+						} else {
+							add.to_owned()
+						},
+					);
 				fs::write(format!("{kind}-{n}-{p}.rn"), text)?;
 				refs[idx] = sample(&runner, &native, kind, n, p, true, false)?.1;
 				let single = [native.as_str()];
@@ -156,7 +233,7 @@ fn main() -> Result<()> {
 						writeln!(
 							raw,
 							"{round}\t{kind}\t{n}\t{p}\t{}\t{ns}\t{bits:016x}",
-							if c { "c" } else { "vec" }
+							if c { "c" } else { receiver }
 						)?;
 					}
 				}

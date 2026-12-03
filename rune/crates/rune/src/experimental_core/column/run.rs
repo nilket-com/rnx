@@ -53,16 +53,7 @@ pub enum Path {
 	Avx2,
 }
 
-/// Owned initialized output. No value is returned while execution is speculative.
-#[derive(Debug)]
-pub enum ColumnValues {
-	/// Signed integer output.
-	I64(Vec<i64>),
-	/// Floating point output.
-	F64(Vec<f64>),
-	/// Packed Boolean output; padding bits are zero.
-	Bool(Vec<u8>),
-}
+pub use crate::packed_array::ColumnValues;
 
 /// A successful batch; the adapter may now transfer output storage to Arrow.
 #[derive(Debug)]
@@ -120,14 +111,6 @@ impl Cursor {
 			self.offset = 0;
 		}
 		None
-	}
-}
-
-fn storage_bytes(values: &ColumnValues) -> usize {
-	match values {
-		ColumnValues::I64(v) => v.capacity() * 8,
-		ColumnValues::F64(v) => v.capacity() * 8,
-		ColumnValues::Bool(v) => v.capacity(),
 	}
 }
 
@@ -490,7 +473,7 @@ impl PreparedBatch<'_, '_> {
 	/// separately owned prepared plan or borrowed input buffers.
 	pub fn owned_bytes(&self) -> usize {
 		core::mem::size_of::<Self>()
-			+ storage_bytes(&self.values)
+			+ self.values.capacity_bytes()
 			+ self.validity.as_ref().map_or(0, Vec::capacity)
 			+ self.scratch.capacity() * 8
 			+ self.row_values.capacity() * 8

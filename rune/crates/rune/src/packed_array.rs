@@ -1,0 +1,117 @@
+//! Owned primitive storage shared by column results and the standard numeric Array.
+use crate as rune;
+use crate::rust_alloc::vec::Vec;
+
+/// Owned initialized primitive buffers. Boolean padding bits are zero.
+#[derive(Debug)]
+pub enum ColumnValues {
+	/// Signed integers.
+	I64(Vec<i64>),
+	/// Binary64 floats.
+	F64(Vec<f64>),
+	/// Bits, least significant bit first.
+	Bool(Vec<u8>),
+}
+
+impl ColumnValues {
+	#[cfg(feature = "execution")]
+	pub(crate) fn capacity_bytes(&self) -> usize {
+		match self {
+			Self::I64(v) => v.capacity() * 8,
+			Self::F64(v) => v.capacity() * 8,
+			Self::Bool(v) => v.capacity(),
+		}
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Element {
+	I64(i64),
+	F64(f64),
+	Bool(bool),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+	I64,
+	F64,
+	Bool,
+}
+
+impl Kind {
+	#[cfg(feature = "execution")]
+	pub(crate) fn bytes(self, n: usize) -> Option<usize> {
+		match self {
+			Self::I64 | Self::F64 => n.checked_mul(8),
+			Self::Bool => Some(n.div_ceil(8)),
+		}
+	}
+}
+
+/// An immutable, homogeneous snapshot of an ordinary numeric vector.
+#[derive(crate::Any, Debug)]
+#[rune(item = ::std::num)]
+pub(crate) struct Array {
+	values: ColumnValues,
+	len: usize,
+}
+
+impl Array {
+	pub(crate) fn reserve(
+		kind: Kind,
+		n: usize,
+	) -> Result<Self, crate::rust_alloc::collections::TryReserveError> {
+		fn buffer<T>(n: usize) -> Result<Vec<T>, crate::rust_alloc::collections::TryReserveError> {
+			let mut v = Vec::new();
+			v.try_reserve_exact(n)?;
+			Ok(v)
+		}
+		let values = match kind {
+			Kind::I64 => ColumnValues::I64(buffer(n)?),
+			Kind::F64 => ColumnValues::F64(buffer(n)?),
+			Kind::Bool => ColumnValues::Bool(buffer(n.div_ceil(8))?),
+		};
+		Ok(Self { values, len: 0 })
+	}
+
+	#[cfg(feature = "execution")]
+	pub(crate) fn capacity_bytes(&self) -> usize {
+		self.values.capacity_bytes()
+	}
+	pub(crate) fn len(&self) -> usize {
+		self.len
+	}
+
+	// Only called while filling previously reserved, unpublished storage.
+	pub(crate) fn append(&mut self, value: Option<Element>) -> Result<(), usize> {
+		match (&mut self.values, value) {
+			(ColumnValues::I64(v), Some(Element::I64(x))) if v.len() < v.capacity() => v.push(x),
+			(ColumnValues::F64(v), Some(Element::F64(x))) if v.len() < v.capacity() => v.push(x),
+			(ColumnValues::Bool(v), Some(Element::Bool(x))) => {
+				if self.len.is_multiple_of(8) {
+					if v.len() == v.capacity() {
+						return Err(self.len);
+					}
+					v.push(0);
+				}
+				if x {
+					v[self.len / 8] |= 1 << (self.len % 8);
+				}
+			}
+			_ => return Err(self.len),
+		}
+		self.len += 1;
+		Ok(())
+	}
+
+	pub(crate) fn element(&self, i: usize) -> Option<Element> {
+		if i >= self.len {
+			return None;
+		}
+		Some(match &self.values {
+			ColumnValues::I64(v) => Element::I64(v[i]),
+			ColumnValues::F64(v) => Element::F64(v[i]),
+			ColumnValues::Bool(v) => Element::Bool(v[i / 8] & (1 << (i % 8)) != 0),
+		})
+	}
+}
