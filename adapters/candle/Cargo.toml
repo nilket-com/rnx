@@ -3,6 +3,7 @@ name = "rnx-candle"
 version = "0.0.0"
 edition = "2024"
 publish = false
+autotests = false
 description = "A CPU tensor and small-model inference extension for rnx (record 0129)"
 
 [workspace]
@@ -45,6 +46,20 @@ rnx = { path = "../..", default-features = false, features = ["count-allocations
 [[bin]]
 name = "rnx-candle"
 path = "src/main.rs"
+
+[[test]]
+name = "execution_routing"
+path = "tests/execution_routing.rs"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[profile.dev]
+debug = false
+
+[profile.release]
+debug = false
 
 # Preserve Git-dependency codegen after migration to canonical Rune paths.
 

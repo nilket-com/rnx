@@ -36,6 +36,9 @@ fn gate_pairs() -> (Vec<String>, Vec<String>) {
 #[test]
 #[ignore = "needs the pinned NLI model in RNX_NLI_MODEL"]
 fn the_early_gate_pairs_are_scored() {
+	if crate::isolated::delegated(module_path!(), "the_early_gate_pairs_are_scored") {
+		return;
+	}
 	let dir = std::env::var("RNX_NLI_MODEL").expect("RNX_NLI_MODEL");
 	let m = nli::load_dir(&dir).unwrap();
 	let (p, h) = gate_pairs();
@@ -80,6 +83,9 @@ fn the_early_gate_pairs_are_scored() {
 #[test]
 #[ignore = "needs the pinned NLI model in RNX_NLI_MODEL; run alone"]
 fn the_memory_estimate_holds_across_the_grid() {
+	if crate::isolated::delegated(module_path!(), "the_memory_estimate_holds_across_the_grid") {
+		return;
+	}
 	use rnx::allocation::{peak, reset_peak};
 	use rnx_candle::text::{AGG, CONCURRENCY, Knobs};
 	let dir = std::env::var("RNX_NLI_MODEL").expect("RNX_NLI_MODEL");

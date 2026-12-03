@@ -9,6 +9,12 @@ use rnx_candle::text::{Knobs, generate};
 
 #[test]
 fn nothing_outlives_a_failed_or_panicked_request() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"nothing_outlives_a_failed_or_panicked_request",
+	) {
+		return;
+	}
 	let fixture = generate::fixture_dir();
 	let g = generate::load_dir(fixture.as_ref().to_str().unwrap()).unwrap();
 	let (s, u) = (["be brief"; 3], ["a cat sat", "a dog ran", "is it"]);

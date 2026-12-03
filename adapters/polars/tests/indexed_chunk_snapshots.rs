@@ -85,10 +85,7 @@ macro_rules! direct {
 		)
 	}};
 }
-fn int<N: Into<i64>>(v: &N) -> String
-where
-	N: Copy,
-{
+fn int<N: Into<i64> + Copy>(v: &N) -> String {
 	(*v).into().to_string()
 }
 fn flt<N: Into<f64> + Copy>(v: &N) -> String {
@@ -276,6 +273,9 @@ fn extremes_floats_and_u64_read_back() {
 #[test]
 fn only_the_selected_chunk_is_bounded() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "only_the_selected_chunk_is_bounded") {
+		return;
+	}
 	// [1,2,3] ++ [1,null,3] costs 8 slots whole; its chunk 1 costs 1 + 3 = 4
 	let got = run(&format!(
 		r#"{SHOW}

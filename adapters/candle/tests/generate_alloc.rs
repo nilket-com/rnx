@@ -54,6 +54,9 @@ fn strings(n: usize, s: &str) -> Value {
 
 #[test]
 fn refusals_allocate_nothing_proportional() {
+	if crate::isolated::delegated(module_path!(), "refusals_allocate_nothing_proportional") {
+		return;
+	}
 	let fixture = rnx_candle::text::generate::fixture_dir();
 	let mut vm = vm();
 	let g = result(

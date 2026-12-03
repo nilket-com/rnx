@@ -160,6 +160,9 @@ static LIMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn from_iter_input_is_bounded_before_any_copy() {
 	let _serial = LIMIT.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "from_iter_input_is_bounded_before_any_copy") {
+		return;
+	}
 	// review of 0113: exactly the bound passes, bound + 1 is refused before the
 	// script vector is copied, and the source vector stays usable
 	let v = run(

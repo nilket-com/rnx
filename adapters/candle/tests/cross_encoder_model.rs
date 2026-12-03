@@ -9,6 +9,12 @@ use rnx_candle::text::rerank;
 #[test]
 #[ignore = "needs the pinned cross-encoder in RNX_CROSS_ENCODER"]
 fn long_pairs_follow_the_declared_partition_within_the_estimate() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"long_pairs_follow_the_declared_partition_within_the_estimate",
+	) {
+		return;
+	}
 	let dir = std::env::var("RNX_CROSS_ENCODER").expect("RNX_CROSS_ENCODER");
 	let ce = rerank::load_dir(&dir).unwrap();
 	// [CLS] the cat [SEP] + 507 words + [SEP] = 512 tokens

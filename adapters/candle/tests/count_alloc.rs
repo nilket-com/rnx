@@ -2,8 +2,7 @@
 //! at the Rune boundary before it builds a table per text, observed through
 //! the allocator's peak (review round 1: it had built two tables of the
 //! whole list first). One test, so no parallel test moves the peak.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use candle_core::{DType, Device};
 use candle_nn::{VarBuilder, VarMap};
 use candle_transformers::models::bert::{BertModel, Config};
@@ -106,6 +105,12 @@ fn result(v: Value) -> Result<Value, String> {
 
 #[test]
 fn an_oversized_list_is_refused_before_any_table_is_built() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"an_oversized_list_is_refused_before_any_table_is_built",
+	) {
+		return;
+	}
 	let d = model();
 	let mut vm = vm();
 	let enc = result(vm.call(["load"], (d.to_str().unwrap(),)).unwrap()).unwrap();

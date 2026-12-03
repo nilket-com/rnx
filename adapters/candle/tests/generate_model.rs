@@ -7,8 +7,7 @@
 //! Record 0149 also compared these logits with the transformers
 //! implementation; that external comparison is history, its Python
 //! comparator retired in ADR 0285, and nothing here replaces it.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx_candle::text::generate;
 
@@ -41,6 +40,9 @@ fn gate() -> (Vec<(String, String)>, Vec<usize>) {
 #[test]
 #[ignore = "needs the pinned model in RNX_GEN_MODEL"]
 fn the_early_gate_chats_are_generated() {
+	if crate::isolated::delegated(module_path!(), "the_early_gate_chats_are_generated") {
+		return;
+	}
 	let dir = std::env::var("RNX_GEN_MODEL").expect("RNX_GEN_MODEL");
 	let g = generate::load_dir(&dir).unwrap();
 	let (chats, max_new) = gate();
@@ -74,6 +76,9 @@ fn the_early_gate_chats_are_generated() {
 #[test]
 #[ignore = "needs the pinned model in RNX_GEN_MODEL; run alone"]
 fn the_memory_estimate_holds_across_the_grid() {
+	if crate::isolated::delegated(module_path!(), "the_memory_estimate_holds_across_the_grid") {
+		return;
+	}
 	use rnx::allocation::{peak, reset_peak};
 	use rnx_candle::text::Knobs;
 	let dir = std::env::var("RNX_GEN_MODEL").expect("RNX_GEN_MODEL");
@@ -212,6 +217,9 @@ fn the_memory_estimate_holds_across_the_grid() {
 #[test]
 #[ignore = "needs the pinned model in RNX_GEN_MODEL"]
 fn a_sparse_tokenizer_is_refused_not_a_panic() {
+	if crate::isolated::delegated(module_path!(), "a_sparse_tokenizer_is_refused_not_a_panic") {
+		return;
+	}
 	let dir = std::env::var("RNX_GEN_MODEL").expect("RNX_GEN_MODEL");
 	let d = Scratch::temp("rnx-0149-sparse");
 	std::fs::copy(format!("{dir}/config.json"), d.join("config.json")).unwrap();
@@ -244,6 +252,9 @@ fn a_sparse_tokenizer_is_refused_not_a_panic() {
 #[test]
 #[ignore = "needs the pinned model in RNX_GEN_MODEL; run alone"]
 fn the_load_peak_is_measured() {
+	if crate::isolated::delegated(module_path!(), "the_load_peak_is_measured") {
+		return;
+	}
 	use rnx::allocation::{live, peak, reset_peak};
 	let dir = std::env::var("RNX_GEN_MODEL").expect("RNX_GEN_MODEL");
 	reset_peak();

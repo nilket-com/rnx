@@ -53,6 +53,9 @@ fn observe(vm: &mut Vm, t: &Value, names: Value) -> (usize, Result<Value, String
 
 #[test]
 fn refusals_come_before_the_export() {
+	if crate::isolated::delegated(module_path!(), "refusals_come_before_the_export") {
+		return;
+	}
 	let mut vm = vm();
 	let names: Vec<String> = (0..SIDE).map(|i| format!("c{i}")).collect();
 	let block = Dense::new(

@@ -197,6 +197,9 @@ fn the_array_is_moved_into_from_arrow() {
 #[test]
 fn values_str_bounds_payload_bytes() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "values_str_bounds_payload_bytes") {
+		return;
+	}
 	let v = run(
 		"pub fn main() { let c = polars::CompatLevel::newest(); let two = polars::Series::from_iter_option_str([Some(\"aaaaaaaa\"), Some(\"bbbbbbbb\")])?.to_arrow(0, c)?; let one = polars::Series::from_iter_option_str([Some(\"xxxxxxxxxxxxxxxxxxxx\")])?.to_arrow(0, c)?; polars::set_materialize_limit(12); let r2 = two.values_str(); let r1 = one.values_str(); let still = two.len()?; polars::set_materialize_limit(0); Ok((r2, r1, still, two.values_str()?)) }",
 	)

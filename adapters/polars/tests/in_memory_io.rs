@@ -129,6 +129,12 @@ fn ipc_round_trip_lz4() {
 #[test]
 fn a_sink_over_its_limit_commits_nothing_and_is_reusable() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"a_sink_over_its_limit_commits_nothing_and_is_reusable",
+	) {
+		return;
+	}
 	let mut headerless = Vec::new();
 	CsvWriter::new(&mut headerless)
 		.include_header(false)
@@ -157,6 +163,9 @@ fn a_sink_over_its_limit_commits_nothing_and_is_reusable() {
 #[test]
 fn reader_bytes_are_bounded() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "reader_bytes_are_bounded") {
+		return;
+	}
 	let v = run(
 		"pub fn main() { let s = polars::Sink::new(); polars::CsvWriter::new(s).finish(fx::df())?; let b = s.bytes()?; polars::set_materialize_limit(4); let r = polars::CsvReader::new(b); polars::set_materialize_limit(0); Ok(match r { Err(e) => e.kind(), Ok(_) => \"accepted\" }) }",
 	)

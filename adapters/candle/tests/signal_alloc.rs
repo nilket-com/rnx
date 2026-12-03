@@ -77,6 +77,12 @@ fn within(vm: &mut Vm, f: &str, args: impl rune::runtime::GuardedArgs, predicted
 
 #[test]
 fn signal_temporaries_are_bounded_and_the_census_is_an_upper_bound() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"signal_temporaries_are_bounded_and_the_census_is_an_upper_bound",
+	) {
+		return;
+	}
 	let mut vm = vm();
 	// The one-time cost, measured apart: gemm (0.19) keeps a thread-local
 	// L2-sized slab per thread (gemm-common gemm.rs `L2_SLAB`), allocated on

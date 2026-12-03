@@ -15,6 +15,9 @@ static ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn eager_frame_work_runs_on_the_engine_thread() {
 	let _engine = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "eager_frame_work_runs_on_the_engine_thread") {
+		return;
+	}
 	use rnx::rune::{self, Context, Module, Source, Sources, Vm};
 	let mut m = Module::with_crate("polars").unwrap();
 	rnx_polars::build(&mut m).unwrap();
@@ -67,6 +70,9 @@ fn eager_frame_work_runs_on_the_engine_thread() {
 #[test]
 fn generated_bindings_run() {
 	let _engine = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "generated_bindings_run") {
+		return;
+	}
 	use rnx::rune::{self, Context, Module, Source, Sources, Vm};
 	let t0 = std::time::Instant::now();
 	let mut m = Module::with_crate("polars").unwrap();
@@ -118,6 +124,9 @@ fn generated_bindings_run() {
 #[cfg(feature = "test-support")]
 fn end_to_end_script_runs() {
 	let _engine = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "end_to_end_script_runs") {
+		return;
+	}
 	let out = Command::new(env!("CARGO_BIN_EXE_rnx-polars-fixture"))
 		.arg("run")
 		.arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/generated_e2e.rn"))

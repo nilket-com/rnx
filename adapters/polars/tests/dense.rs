@@ -2,8 +2,7 @@
 //! Each conversion policy is tested at its boundary, as a policy; every
 //! refusal names the column and row; the frame, the block and the column
 //! list stay usable after every call.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::rune::sync::Arc as RuneArc;
 use rnx::rune::{self, Context, Module, Source, Sources, Vm};

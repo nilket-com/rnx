@@ -239,6 +239,12 @@ fn list_children_are_owned_arrays() {
 #[test]
 fn copies_are_bounded_by_bytes_not_only_elements() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"copies_are_bounded_by_bytes_not_only_elements",
+	) {
+		return;
+	}
 	// two strings, four payload bytes: an element-count bound of 3 would
 	// admit the copy; the byte buffer is copied element by element, so the
 	// bound counts bytes and refuses it before any copy

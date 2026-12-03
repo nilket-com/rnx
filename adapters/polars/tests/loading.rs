@@ -4,8 +4,7 @@
 //! path parameter accepts a local path string, refusing anything Polars would
 //! read with a URI scheme, before any Polars call.
 #![cfg(feature = "generated")]
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::rune::sync::Arc as RuneArc;
 use rnx::rune::{self, Context, Module, Source, Sources, Vm};
@@ -142,10 +141,7 @@ fn path_refusal(path: &str) -> Option<String> {
 	let script = format!(
 		"pub fn main() {{ match polars::LazyFrame::scan_parquet({path:?}, polars::ScanArgsParquet::default_()) {{ Ok(_) => Ok(`reached`), Err(e) => Ok(`polars`) }} }}"
 	);
-	match run(&script) {
-		Ok(_) => None,
-		Err(e) => Some(e),
-	}
+	run(&script).err()
 }
 
 #[test]

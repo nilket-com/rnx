@@ -233,6 +233,12 @@ fn extremes_floats_and_u64_read_back() {
 #[test]
 fn the_whole_result_is_bounded_chunks_plus_cells() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_whole_result_is_bounded_chunks_plus_cells",
+	) {
+		return;
+	}
 	// two chunks and six cells = 8 slots; one empty chunk = 1 slot
 	let got = run(&format!(
 		r#"{SHOW}

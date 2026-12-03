@@ -145,6 +145,9 @@ fn callback_refusals_keep_the_receiver() {
 #[test]
 fn callback_budget_reports_exhaustion() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(module_path!(), "callback_budget_reports_exhaustion") {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let ca = polars::Int64Chunked::from_vec("x", [1]).unwrap();
@@ -168,6 +171,12 @@ fn callback_budget_reports_exhaustion() {
 #[test]
 fn user_panic_mentioning_limited_is_not_budget_exhaustion() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"user_panic_mentioning_limited_is_not_budget_exhaustion",
+	) {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let ca = polars::Int64Chunked::from_vec("x", [1]).unwrap();

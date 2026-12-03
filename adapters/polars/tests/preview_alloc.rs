@@ -32,6 +32,12 @@ fn observe_html(frame: &p::DataFrame) -> (usize, String) {
 
 #[test]
 fn the_preview_footprint_is_bounded_by_structure() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_preview_footprint_is_bounded_by_structure",
+	) {
+		return;
+	}
 	// Hostile text at the scalar bound's worst escape (`\u{202e}`, 8 bytes)
 	// in every cell and every name, a million rows by a thousand columns.
 	// Scalar columns hold one value each, so the frame itself is small.

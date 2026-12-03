@@ -9,6 +9,12 @@ const SMALL: usize = 1 << 20;
 
 #[test]
 fn oversized_results_are_refused_before_any_proportional_allocation() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"oversized_results_are_refused_before_any_proportional_allocation",
+	) {
+		return;
+	}
 	let mut candle = Module::with_crate("candle").unwrap();
 	rnx_candle::build(&mut candle).unwrap();
 	let mut context = Context::with_default_modules().unwrap();

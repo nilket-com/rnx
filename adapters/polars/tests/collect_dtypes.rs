@@ -4,8 +4,7 @@
 //! refuses a dtype it cannot show, and the hand-written readers keep their
 //! four-dtype schema contract.
 #![cfg(feature = "generated")]
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::rune::sync::Arc as RuneArc;
 use rnx::rune::{self, Context, Module, Source, Sources, Vm};

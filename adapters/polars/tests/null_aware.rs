@@ -336,6 +336,12 @@ fn a_u64_beyond_a_script_integer_is_an_error_and_the_receiver_survives() {
 #[test]
 fn the_result_is_bounded_before_the_polars_call() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_result_is_bounded_before_the_polars_call",
+	) {
+		return;
+	}
 	let got = run(&format!(
 		r#"{SHOW}
         pub fn main() {{

@@ -337,6 +337,9 @@ fn a_multi_chunk_receiver_keeps_the_polars_panic() {
 #[test]
 fn the_single_array_is_bounded() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "the_single_array_is_bounded") {
+		return;
+	}
 	// [1,2,3,1,null,3] in one chunk: 1 + 6 = 7 slots; binary [c3 28, "", null, 00 00 ff]: 1 + 4 + 5 = 10, no value above 3 bytes
 	let got = run(&format!(
 		r#"{SHOW}

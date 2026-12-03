@@ -53,6 +53,12 @@ fn lengths_follow_the_chunks_and_outlive_the_receiver() {
 #[test]
 fn the_chunk_bound_is_exact_and_the_receiver_survives() {
 	let _s = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_chunk_bound_is_exact_and_the_receiver_survives",
+	) {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let s = fx::series_i64();

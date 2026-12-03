@@ -273,6 +273,9 @@ fn extremes_floats_and_u64_read_back() {
 #[test]
 fn the_whole_view_is_bounded() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(module_path!(), "the_whole_view_is_bounded") {
+		return;
+	}
 	// two chunks of 1 + 3 = 4 slots each: each fits a bound of 7, both need 8;
 	// strings: 2 + 4 + 9 = 15 slots
 	let got = run(&format!(
@@ -298,5 +301,5 @@ fn the_whole_view_is_bounded() {
         "2[1,2,3|1,n,3]",
         "MaterializeLimit: downcast_chunks: 2 chunks, 4 cells and 9 bytes (15 slots), more than the bound of 14",
         "2[\"é日本\",\"\"|n,\"z\"]",
-    ].iter().map(|s| *s).collect::<Vec<_>>(), "{got}");
+    ].to_vec(), "{got}");
 }

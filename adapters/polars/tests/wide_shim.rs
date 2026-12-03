@@ -8,8 +8,7 @@
 //! permitted difference is the typed path's "Bad argument #n" layer, which
 //! rune 0.14.2 attaches through a crate-private API; both texts are shown.
 #![cfg(all(feature = "generated", feature = "test-support"))]
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::rune::sync::Arc as RuneArc;
 use rnx::rune::{self, Context, Module, Source, Sources, Vm};

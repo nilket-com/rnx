@@ -3,6 +3,7 @@ name = "rnx-polars"
 version = "0.0.0"
 edition = "2024"
 publish = false
+autotests = false
 
 [workspace]
 
@@ -22,22 +23,21 @@ path = "src/bin/fixture.rs"
 required-features = ["test-support"]
 
 [[test]]
-name = "presentation"
-required-features = ["test-support"]
+name = "column"
+path = "tests/column.rs"
 
-# Record 0073: generated-only tests exist only with the generated bindings.
 [[test]]
-name = "generated"
-required-features = ["generated", "test-support"]
+name = "execution_routing"
+path = "tests/execution_routing.rs"
+
 [[test]]
 name = "generated_oracle"
+path = "tests/generated_oracle.rs"
 required-features = ["generated", "test-support"]
+
 [[test]]
-name = "routing"
-required-features = ["generated", "test-support"]
-[[test]]
-name = "regcost"
-required-features = ["generated", "test-support"]
+name = "suite"
+path = "tests/suite.rs"
 
 [dev-dependencies]
 serde_json = "1"

@@ -17,3 +17,9 @@ image-witness = ["rnx-candle/image-witness"]
 rnx = { path = "../..", default-features = false, features = ["count-allocations", "file-provider-metadata"] }
 rnx-polars = { path = "../polars", features = ["image-provider"] }
 rnx-candle = { path = "../candle", features = ["image-provider"] }
+
+[profile.dev]
+debug = false
+
+[profile.release]
+debug = false

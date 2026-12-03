@@ -2,8 +2,7 @@
 //! own readers and writers as the parity oracle, NumPy-written fixtures
 //! (`tests/data/0143`, written by `probes/0143/fixtures.py` at 107e2bde with
 //! NumPy and Python's `zipfile`, since deleted), and every refusal.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use candle_core::{Device, Tensor as CTensor};
 use owned_scratch::Scratch;
 use rnx::rune::sync::Arc as RuneArc;

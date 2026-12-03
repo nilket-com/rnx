@@ -111,6 +111,11 @@ fn main() {
 				0
 			})
 		}
+		Some("suite-map") => rnx_final::suite_compare::suite_map_main(&arguments[1..], &root()),
+		Some("suite-compare") => {
+			rnx_final::suite_compare::suite_compare_main(&arguments[1..], &root())
+		}
+		Some("suite-metrics") => rnx_final::suite_compare::suite_metrics_main(&arguments[1..]),
 		Some("compare")
 			if arguments.len() == 3 || (arguments.len() == 5 && arguments[3] == "--witness") =>
 		{

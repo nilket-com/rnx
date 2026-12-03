@@ -43,6 +43,9 @@ fn a_copied_slice_outlives_its_source() {
 #[test]
 fn direct_slice_bound_is_exact() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(module_path!(), "direct_slice_bound_is_exact") {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let ca = fx::series_i64().i64().unwrap();
@@ -64,6 +67,9 @@ fn direct_slice_bound_is_exact() {
 #[test]
 fn nested_slices_share_one_cumulative_bound() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(module_path!(), "nested_slices_share_one_cumulative_bound") {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let s = fx::series_i64();
@@ -111,6 +117,12 @@ fn binary_cells_copy_zero_and_non_utf8_bytes_and_empty_slices() {
 #[test]
 fn a_callback_sees_a_byte_snapshot_and_its_failure_keeps_the_receiver() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"a_callback_sees_a_byte_snapshot_and_its_failure_keeps_the_receiver",
+	) {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let ca = fx::series_binary().binary().unwrap();
@@ -131,6 +143,12 @@ fn a_callback_sees_a_byte_snapshot_and_its_failure_keeps_the_receiver() {
 #[test]
 fn callback_slices_share_one_bound_across_the_whole_call() {
 	let _serial = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"callback_slices_share_one_bound_across_the_whole_call",
+	) {
+		return;
+	}
 	// the two 2-byte cells fit the bound of 3 one at a time; together they
 	// do not, and one call of `for_each` copies both
 	let result = run(r#"

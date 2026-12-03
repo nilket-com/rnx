@@ -3,8 +3,7 @@
 //! for every oracle shape; lazy values stay opaque and unexecuted; the frame
 //! is unchanged by presentation; explicit formatting agrees.
 #![cfg(target_os = "linux")]
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -373,6 +372,12 @@ static LIMIT_SCHEMA: &str = r#"[("c0","string"),("c1","string"),("c2","string"),
 
 #[test]
 fn lazy_values_stay_opaque_and_unexecuted_and_presentation_runs_no_engine() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"lazy_values_stay_opaque_and_unexecuted_and_presentation_runs_no_engine",
+	) {
+		return;
+	}
 	let mut w = Worker::spawn();
 	w.csv("sales.csv", "item,qty\napple,3\npear,1\n");
 	w.text(r#"let sales = polars::read_csv("sales.csv", [("item","string"),("qty","i64")])?;"#);

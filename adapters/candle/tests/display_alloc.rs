@@ -20,6 +20,12 @@ fn observe(t: &Tensor) -> (usize, String, String) {
 
 #[test]
 fn displays_read_only_the_corner_of_a_huge_view() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"displays_read_only_the_corner_of_a_huge_view",
+	) {
+		return;
+	}
 	let small = Tensor::new(&[[1.5f32, -2.0], [0.25, 3.0]], &Device::Cpu).unwrap();
 	// a 1,000,000 × 1,000 view: one value of the small storage, broadcast
 	let wide = small

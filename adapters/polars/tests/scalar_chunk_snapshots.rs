@@ -187,6 +187,12 @@ fn all_four_owners_keep_chunks_nulls_and_payloads() {
 #[test]
 fn the_whole_result_is_bounded_with_payload_bytes() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_whole_result_is_bounded_with_payload_bytes",
+	) {
+		return;
+	}
 	// [é日本, ""] ++ [null, z]: 2 chunks + 4 cells + (8 + 0 + 1) bytes = 15 slots
 	let got = run(&format!(
 		r#"{SHOW}

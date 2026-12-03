@@ -3,8 +3,7 @@
 //! buffer is the intentional allocation (at most 64 MiB, the file's own
 //! size); everything after it must stay under `SMALL`. One test, so no
 //! parallel test moves the peak.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::allocation::{peak, reset_peak};
 use rnx::rune::sync::Arc as RuneArc;
@@ -77,6 +76,12 @@ fn npy_header(version: u8, header: &str) -> Vec<u8> {
 
 #[test]
 fn refusals_allocate_nothing_proportional_beyond_the_file_buffer() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"refusals_allocate_nothing_proportional_beyond_the_file_buffer",
+	) {
+		return;
+	}
 	let d = Scratch::temp("rnx-0143-alloc");
 	let mut vm = vm();
 	let write = |name: &str, b: &[u8]| {

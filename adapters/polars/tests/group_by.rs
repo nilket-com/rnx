@@ -7,8 +7,7 @@
 //! whatever the script does to its own binding afterwards (drop, replace,
 //! mutate in place), and `sliced` is refused.
 #![cfg(all(feature = "generated", feature = "test-support"))]
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use polars::prelude::*;
 use rnx::rune::sync::Arc as RuneArc;

@@ -42,6 +42,9 @@ fn bits(series: &Series) -> Vec<Option<u64>> {
 
 #[test]
 fn reuse_matrix_failure_and_retention() {
+	if crate::isolated::delegated(module_path!(), "reuse_matrix_failure_and_retention") {
+		return;
+	}
 	for (source, types, output, values) in cases() {
 		let mut k = Kernel::prepare(source, "map", types, output, Limits::default()).unwrap();
 		for layout in 0..4 {

@@ -2,7 +2,7 @@
 #![cfg(all(feature = "generated", feature = "test-support"))]
 use rnx::rune::sync::Arc as RuneArc;
 use rnx::rune::{self, Context, Module, Source, Sources, Vm};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// The JSON bound is process-wide under test-support: one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -80,6 +80,12 @@ fn a_value_round_trips_as_serde_json_does() {
 #[test]
 fn non_ascii_text_round_trips_and_the_bound_counts_bytes() {
 	let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"non_ascii_text_round_trips_and_the_bound_counts_bytes",
+	) {
+		return;
+	}
 	let json = serde_json::to_string(&unicode_field()).unwrap();
 	assert!(
 		json.len() > json.chars().count(),
@@ -130,6 +136,12 @@ fn invalid_json_is_a_catchable_error() {
 #[test]
 fn a_refused_conversion_leaves_the_receiver_usable() {
 	let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"a_refused_conversion_leaves_the_receiver_usable",
+	) {
+		return;
+	}
 	let json = serde_json::to_string(&unicode_field()).unwrap();
 	let got = text(run(
 		"pub fn main(s) { let f = polars::RowIndex::from_json(s)?; polars::set_json_limit(8); let refused = f.to_json(); polars::set_json_limit(0); match refused { Ok(_) => Ok(\"not refused\"), Err(e) => f.to_json() } }",

@@ -344,6 +344,12 @@ fn extremes_floats_and_u64_read_back() {
 #[test]
 fn the_whole_payload_is_bounded_before_the_call() {
 	let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_whole_payload_is_bounded_before_the_call",
+	) {
+		return;
+	}
 	// Multi: 2 chunks + 6 cells = 8; each chunk alone is 4. Single: 1 + 3 = 4. Strings Multi: 2 + 4 + 9 = 15.
 	let got = run(&format!(
 		r#"{SHOW}

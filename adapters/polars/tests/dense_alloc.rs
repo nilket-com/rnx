@@ -1,8 +1,7 @@
 //! Record 0129: `to_dense` refuses a bad column list or a non-numeric column
 //! before the row-major buffer exists, observed through the allocator's
 //! peak. One test, so no parallel test moves the peak.
-#[path = "../../../tests/harness/owned_scratch.rs"]
-mod owned_scratch;
+use crate::owned_scratch;
 use owned_scratch::Scratch;
 use rnx::allocation::{peak, reset_peak};
 use rnx::rune::sync::Arc as RuneArc;
@@ -62,6 +61,9 @@ fn observe(vm: &mut Vm, df: &Value, cols: Value, dtype: &str) -> (usize, Result<
 
 #[test]
 fn refusals_come_before_the_buffer() {
+	if crate::isolated::delegated(module_path!(), "refusals_come_before_the_buffer") {
+		return;
+	}
 	let dir = Scratch::temp("rnx-0129-alloc");
 	let path = dir.join("f.csv");
 	let mut csv = String::from("a,s\n");

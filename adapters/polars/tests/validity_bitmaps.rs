@@ -54,6 +54,12 @@ fn masks_nulls_and_chunks_keep_their_shape() {
 #[test]
 fn the_bit_bound_is_exact_and_cumulative_across_chunks() {
 	let _s = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_bit_bound_is_exact_and_cumulative_across_chunks",
+	) {
+		return;
+	}
 	let result = run(r#"
         pub fn main() {
             let one = fx::series_nulls().i64().unwrap();

@@ -132,7 +132,8 @@ macro_rules! rust_side {
 fn every_numeric_wrapper_matches_polars() {
 	let int = |x: i64| x.to_string();
 	let float = |x: i64| format!("{x}.0");
-	let rows: Vec<(&str, fn(i64) -> String, String)> = vec![
+	type PeakRow<'a> = (&'a str, fn(i64) -> String, String);
+	let rows: Vec<PeakRow<'_>> = vec![
 		("Int8Chunked", int, rust_side!(p::Int8Chunked, i8)),
 		("Int16Chunked", int, rust_side!(p::Int16Chunked, i16)),
 		("Int32Chunked", int, rust_side!(p::Int32Chunked, i32)),

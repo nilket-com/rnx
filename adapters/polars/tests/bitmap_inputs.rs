@@ -98,6 +98,12 @@ fn constructors_take_values_masks_and_boolean_bits() {
 #[test]
 fn the_mask_bound_is_exact_and_the_receiver_survives_a_refusal() {
 	let _s = SERIAL.lock().unwrap();
+	if crate::isolated::delegated(
+		module_path!(),
+		"the_mask_bound_is_exact_and_the_receiver_survives_a_refusal",
+	) {
+		return;
+	}
 	let result = run(&format!(
 		"{BITS}{}",
 		r#"

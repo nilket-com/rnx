@@ -64,6 +64,12 @@ fn refused(vm: &mut Vm, f: &str, args: impl rune::runtime::GuardedArgs, want: &s
 
 #[test]
 fn oversized_outputs_are_refused_before_candle_allocates() {
+	if crate::isolated::delegated(
+		module_path!(),
+		"oversized_outputs_are_refused_before_candle_allocates",
+	) {
+		return;
+	}
 	let mut vm = vm();
 	let one = make(&mut vm, "zeros", vec![1i64, 1]);
 	refused(
