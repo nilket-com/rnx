@@ -505,16 +505,32 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.switch_to_block(access);
 				// Address formation follows the check, and the clamped index also
 				// confines speculative accesses. Borrowed inputs are nonempty.
-				let shift = region
-					.collection
-					.ok_or(NativeRefusal::Shape)?
-					.storage
-					.shift();
-				let offset = b.ins().ishl_imm_s(safe, i64::from(shift));
+				let descriptor = region.collection.ok_or(NativeRefusal::Shape)?;
+				let bitmap = descriptor.storage
+					== crate::experimental_core::region::pair::Storage::Packed
+					&& descriptor.ty == Scalar::Bool;
+				let offset = if bitmap {
+					b.ins().ushr_imm_s(safe, 3)
+				} else {
+					b.ins()
+						.ishl_imm_s(safe, i64::from(descriptor.storage.shift()))
+				};
 				let address = b.ins().iadd(snapshot, offset);
 				match node.op {
 					NodeOp::Get { out, ty, .. } => {
-						let value = load_element(&mut b, address, ty);
+						let value = if bitmap {
+							// Read one byte, zero-extended by the load itself.
+							let word = b.ins().uload8(types::I32, mem, address, 0);
+							let idx32 = b.ins().ireduce(types::I32, index);
+							let position = b.ins().band_imm_s(idx32, 7);
+							let one = b.ins().iconst(types::I32, 1);
+							let mask = b.ins().ishl(one, position);
+							let selected = b.ins().band(word, mask);
+							let bit = b.ins().icmp_imm_s(IntCC::NotEqual, selected, 0);
+							b.ins().uextend(types::I64, bit)
+						} else {
+							load_element(&mut b, address, ty)
+						};
 						define(&mut b, out, value, ty)?;
 					}
 					NodeOp::Set { new, .. } => {

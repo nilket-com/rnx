@@ -5,8 +5,8 @@ use std::io::Write;
 use std::path::Path;
 
 const ACTORS: [&str; 4] = ["hoisted", "condition", "packed", "c"];
-const LENGTHS: [usize; 3] = [256, 4096, 65536];
-const PASS_ORDERS: [[usize; 3]; 6] = [
+pub(super) const LENGTHS: [usize; 3] = [256, 4096, 65536];
+pub(super) const PASS_ORDERS: [[usize; 3]; 6] = [
 	[0, 1, 2],
 	[1, 2, 0],
 	[2, 0, 1],
@@ -15,7 +15,7 @@ const PASS_ORDERS: [[usize; 3]; 6] = [
 	[1, 0, 2],
 ];
 // Every ordered pair precedes its reverse equally often for each pass count.
-const ACTOR_ORDERS: [[usize; 4]; 6] = [
+pub(super) const ACTOR_ORDERS: [[usize; 4]; 6] = [
 	[0, 1, 3, 2],
 	[1, 2, 0, 3],
 	[2, 0, 3, 1],

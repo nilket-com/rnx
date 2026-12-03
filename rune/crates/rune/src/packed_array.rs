@@ -52,8 +52,27 @@ impl Kind {
 #[cfg(feature = "native-code")]
 #[derive(Clone, Copy)]
 pub(crate) enum NumericSlice<'a> {
+	Bool(BitSlice<'a>),
 	I64(&'a [i64]),
 	F64(&'a [f64]),
+}
+
+#[cfg(feature = "native-code")]
+#[derive(Clone, Copy)]
+pub(crate) struct BitSlice<'a> {
+	bytes: &'a [u8],
+	len: usize,
+}
+
+#[cfg(feature = "native-code")]
+impl BitSlice<'_> {
+	pub(crate) fn address(self) -> *const u8 {
+		self.bytes.as_ptr()
+	}
+
+	pub(crate) fn bit(self, index: usize) -> Option<i64> {
+		(index < self.len).then(|| i64::from((self.bytes[index / 8] >> (index % 8)) & 1))
+	}
 }
 
 #[cfg(feature = "native-code")]
@@ -62,6 +81,7 @@ impl NumericSlice<'_> {
 		match self {
 			Self::I64(v) => v.len(),
 			Self::F64(v) => v.len(),
+			Self::Bool(view) => view.len,
 		}
 	}
 }
@@ -126,7 +146,12 @@ impl Array {
 		match &self.values {
 			ColumnValues::I64(v) => Some(NumericSlice::I64(v)),
 			ColumnValues::F64(v) => Some(NumericSlice::F64(v)),
-			ColumnValues::Bool(_) => None,
+			ColumnValues::Bool(bytes) => {
+				(bytes.len() == self.len.div_ceil(8)).then_some(NumericSlice::Bool(BitSlice {
+					bytes,
+					len: self.len,
+				}))
+			}
 		}
 	}
 

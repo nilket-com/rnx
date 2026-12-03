@@ -63,3 +63,23 @@ times the published base's hoisted/C median for the matching primary cell.
 ### Two ordinary vectors (ADR 0397)
 
 Run `vec-dot.sh RUNNER SOURCE_TREE RECEIPT CPU baseline`, or use `score BASE_RECEIPT` for the candidate. The two Vec spellings, hoisted packed dot and ordered C dot share the ADR 0391 inputs and arithmetic. The adjacent cast is a parity and entry control. All Rune measurements in the scored series request native execution. Parity also runs native-off. The three lengths, six orders of pass count, actor order in each block, and the score arithmetic are frozen in vec_dot.rs. For each length n, k = 2^23/n. Retain elapsed time and checksum at 0, k and 4k passes; divide the 4k minus k time by 3kn for the scan slope. Form each ratio within a round before taking the median. C reports its internal ordered scan duration. Rune uses whole-process wall time differenced across pass counts. Neither slope measures the cost of acquiring the two tagged views. The separate unscored entry diagnostic counts actual tagged-pair entries and measures their validation boundary on the same inputs; when the base never enters, record zero entries and no entry time.
+
+### Packed Boolean count (ADR 0398)
+
+Run `bit-count.sh RUNNER SOURCE_TREE NEW_RECEIPT CPU sources|baseline|score [BASE_RECEIPT]`.
+The four Boolean actors are packed/on, Vec/on, scalar bitmap C and byte-Boolean C.
+The numeric stability pairs are the ADR 0392 packed/on and C hoisted sums.
+Use the six pass and actor orders from vec_dot.rs, filtering that actor order to
+the first two actors for a numeric pair. At each length set k = 2^23/n. Sample
+0, k and 4k passes and divide the difference between the last two durations by
+3kn. Preserve all samples, require positive slopes and equal checksums, and take
+the median of the six within-round ratios. C times the scan internally. Rune
+uses differenced whole-process wall time. Record each C loop's disassembly and
+GCC vectorization report. Only the bitmap count function disables vectorization.
+
+The three primary length cells each require packed/on divided by Vec/on at most
+1.25 and packed/on divided by scalar bitmap C at most 8.0. For stability the
+Vec/on to byte-Boolean C ratio and each packed numeric to same-kind C ratio may
+each grow to at most 1.15 times its matching base ratio. Entry acquisition is
+measured separately with actual entry counts. Parity uses three passes in both
+native modes, including partial final bytes and six Boolean input patterns.

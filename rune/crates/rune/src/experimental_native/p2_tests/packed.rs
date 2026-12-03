@@ -279,7 +279,6 @@ fn guards() {
 	for (left, right, body) in [
 		("i64_vec([])", "i64_vec([1])", "total+=a[j]*b[j]"),
 		("i64_vec([])", "i64_vec([1])", "total+=a[j]"),
-		("bool_vec([true])", "i64_vec([1])", "if a[j] {total+=1;}"),
 		("i64_vec([1])", "i64_vec([])", "total+=a[j]*b[j]"),
 		("i64_vec([1])", "f64_vec([1.0])", "total+=a[j]*b[j]"),
 		(
@@ -435,4 +434,5 @@ fn child_owner_overwrite_and_release() {
 	}
 }
 
+mod bitmap;
 mod two_vectors;

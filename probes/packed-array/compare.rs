@@ -138,10 +138,14 @@ fn conversions(runner: &str, native: &str, operation: &str) -> Result<()> {
 	Ok(())
 }
 
+mod bit_count;
 mod length;
 mod vec_dot;
 
 fn main() -> Result<()> {
+	if std::env::args().nth(1).as_deref() == Some("bit-count") {
+		return bit_count::run();
+	}
 	if std::env::args().nth(1).as_deref() == Some("vec-dot") {
 		return vec_dot::run();
 	}

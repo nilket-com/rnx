@@ -69,6 +69,7 @@ const NONE: Perm = Perm {
 /// written has both (the union). `next` is load and store; `end` is load only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
+	bitmap: bool,
 	collection: Option<Perm>,
 	pair: Option<crate::experimental_core::region::pair::Storage>,
 	buf: [Perm; MAX_REGION_CELLS],
@@ -85,6 +86,7 @@ impl AccessMap {
 			store: false,
 		};
 		Self {
+			bitmap: false,
 			pair: None,
 			collection: Some(Perm {
 				load: true,
@@ -130,6 +132,10 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
+			bitmap: region.collection.is_some_and(|c| {
+				c.storage == crate::experimental_core::region::pair::Storage::Packed
+					&& c.ty == crate::experimental_core::region::Scalar::Bool
+			}),
 			pair: region
 				.collection
 				.filter(|c| c.second.is_some())
@@ -163,6 +169,7 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
+			bitmap: false,
 			pair: None,
 			collection: None,
 		}
@@ -283,12 +290,17 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						)));
 					}
 				}
-				Opcode::Load | Opcode::Store => {
+				Opcode::Load | Opcode::Store | Opcode::Uload8 => {
 					let (base, offset, ty, flags) = match *data {
 						InstructionData::Load {
 							arg, offset, flags, ..
 						} => {
-							let ty = func.dfg.value_type(func.dfg.first_result(inst));
+							// Permissions refer to the memory width, before extension.
+							let ty = if opcode == Opcode::Uload8 {
+								types::I8
+							} else {
+								func.dfg.value_type(func.dfg.first_result(inst))
+							};
 							(arg, i64::from(offset), ty, flags)
 						}
 						InstructionData::Store {
@@ -330,6 +342,10 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						RECORD.iter().any(|&(o, bytes, load, store)| {
 							offset == o && size == bytes && if is_store { store } else { load }
 						})
+					} else if map.bitmap {
+						!is_store
+							&& offset == 0 && ty == types::I8
+							&& bitmap_address(func, block, base, params[2], params[3])
 					} else if let Some(permission) = map.collection {
 						offset == 0
 							&& size == 8 && ty == types::I64
@@ -456,6 +472,41 @@ fn snapshot_address(
 	if f.dfg.resolve_aliases(address) == base {
 		return true;
 	}
+	scaled_index_guard(f, address, base, len, Opcode::Ishl, shift_bits).is_some()
+}
+
+/// A bitmap read must be reached on the success edge of the same bit-index
+/// check that clamps its address. Only the first operand may be read.
+fn bitmap_address(
+	f: &ir::Function,
+	block: ir::Block,
+	address: ir::Value,
+	base: ir::Value,
+	len: ir::Value,
+) -> bool {
+	let Some(guard) = scaled_index_guard(f, address, base, len, Opcode::Ushr, 3) else {
+		return false;
+	};
+	let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(f);
+	let mut preds = cfg.pred_iter(block);
+	let Some(pred) = preds.next() else {
+		return false;
+	};
+	if preds.next().is_some() {
+		return false;
+	}
+	matches!(f.dfg.insts[pred.inst], InstructionData::Brif {arg, blocks, ..}
+		if f.dfg.resolve_aliases(arg) == guard && blocks[0].block(&f.dfg.value_lists) == block && blocks[1].block(&f.dfg.value_lists) != block)
+}
+
+fn scaled_index_guard(
+	f: &ir::Function,
+	address: ir::Value,
+	base: ir::Value,
+	len: ir::Value,
+	opcode: Opcode,
+	shift_bits: u32,
+) -> Option<ir::Value> {
 	let resolve = |v| f.dfg.resolve_aliases(v);
 	let inst = |v| f.dfg.value_def(resolve(v)).inst();
 	let constant = |v| {
@@ -468,11 +519,9 @@ fn snapshot_address(
 			_ => None,
 		})
 	};
-	let Some(add) = inst(address) else {
-		return false;
-	};
+	let add = inst(address)?;
 	if f.dfg.insts[add].opcode() != Opcode::Iadd {
-		return false;
+		return None;
 	}
 	let args = f.dfg.inst_args(add);
 	let scaled = if resolve(args[0]) == base {
@@ -480,38 +529,30 @@ fn snapshot_address(
 	} else if resolve(args[1]) == base {
 		args[0]
 	} else {
-		return false;
+		return None;
 	};
-	let Some(shift) = inst(scaled) else {
-		return false;
-	};
-	let safe = match f.dfg.insts[shift] {
-		_ if f.dfg.insts[shift].opcode() == Opcode::Ishl => {
-			let args = f.dfg.inst_args(shift);
-			if constant(args[1]) != Some(i64::from(shift_bits)) {
-				return false;
-			}
-			args[0]
-		}
-		_ => return false,
-	};
-	let Some(select) = inst(safe) else {
-		return false;
-	};
+	let shift = inst(scaled)?;
+	if f.dfg.insts[shift].opcode() != opcode {
+		return None;
+	}
+	let shift_args = f.dfg.inst_args(shift);
+	if constant(shift_args[1]) != Some(i64::from(shift_bits)) {
+		return None;
+	}
+	let safe = shift_args[0];
+	let select = inst(safe)?;
 	if f.dfg.insts[select].opcode() != Opcode::SelectSpectreGuard {
-		return false;
+		return None;
 	}
 	let args = f.dfg.inst_args(select);
 	if constant(args[2]) != Some(0) {
-		return false;
+		return None;
 	}
-	let Some(check) = inst(args[0]) else {
-		return false;
-	};
+	let check = inst(args[0])?;
 	// The optimizer swaps constant comparisons (1 < len becomes len > 1),
 	// and may materialize separate definitions of the same constant at the select.
 	let same = |a, b| same_checked_index(f, a, b);
-	match f.dfg.insts[check] {
+	let same_bound = match f.dfg.insts[check] {
 		InstructionData::IntCompare {
 			cond: ir::condcodes::IntCC::UnsignedLessThan,
 			args: check,
@@ -523,7 +564,8 @@ fn snapshot_address(
 			..
 		} => resolve(check[0]) == len && same(check[1], args[1]),
 		_ => false,
-	}
+	};
+	same_bound.then(|| resolve(args[0]))
 }
 
 /// Machine audit from the backend's own tables plus the lowered listing.

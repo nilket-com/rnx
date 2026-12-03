@@ -611,3 +611,109 @@ fn packed_operands_have_independent_read_permissions() {
 		}
 	}
 }
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri: compiles a Cranelift fixture")]
+fn packed_bitmap_load_permission() {
+	use crate::experimental_core::region::{pair::Storage, Scalar};
+	use cranelift_codegen::ir::condcodes::IntCC;
+	let mut region = regions(crate::experimental_core::region::n2_tests::INTEGER)
+		.pop()
+		.unwrap();
+	let c = region.collection.as_mut().unwrap();
+	c.storage = Storage::Packed;
+	c.ty = Scalar::Bool;
+	c.second = Some(c.slot);
+	c.writes = false;
+	let bitmap = audit::AccessMap::of(&region);
+	region.collection.as_mut().unwrap().ty = Scalar::I64;
+	let numeric = audit::AccessMap::of(&region);
+	for fault in [
+		"none",
+		"no branch",
+		"no clamp",
+		"wrong base",
+		"frame byte",
+		"record byte",
+		"wrong length",
+		"wide",
+		"store",
+		"numeric",
+	] {
+		let mut func =
+			ir::Function::with_name_signature(UserFuncName::user(0, 0), lower::packed_signature());
+		let mut ctx = FunctionBuilderContext::new();
+		let mut b = FunctionBuilder::new(&mut func, &mut ctx);
+		let entry = b.create_block();
+		let access = b.create_block();
+		let done = b.create_block();
+		b.append_block_params_for_function_params(entry);
+		b.switch_to_block(entry);
+		let p = b.block_params(entry).to_vec();
+		let index = p[0];
+		let length = if fault == "wrong length" { p[5] } else { p[3] };
+		let cond = b.ins().icmp(IntCC::UnsignedLessThan, index, length);
+		let zero = b.ins().iconst(types::I64, 0);
+		let safe = if fault == "no clamp" {
+			index
+		} else {
+			b.ins().select_spectre_guard(cond, index, zero)
+		};
+		if fault == "no branch" {
+			b.ins().jump(access, &[]);
+		} else {
+			b.ins().brif(cond, access, &[], done, &[]);
+		}
+		b.switch_to_block(access);
+		let offset = b.ins().ushr_imm_s(safe, 3);
+		let base = if fault == "wrong base" { p[4] } else { p[2] };
+		let addr = match fault {
+			"frame byte" => p[0],
+			"record byte" => p[1],
+			_ => b.ins().iadd(base, offset),
+		};
+		let mem = MemFlagsData::trusted();
+		if fault == "store" {
+			let byte = b.ins().iconst(types::I8, 1);
+			b.ins().store(mem, byte, addr, 0);
+		} else {
+			let word = if fault == "wide" {
+				b.ins().load(types::I64, mem, addr, 0)
+			} else {
+				let word = b.ins().uload8(types::I32, mem, addr, 0);
+				b.ins().uextend(types::I64, word)
+			};
+			b.ins().store(mem, word, p[1], 0);
+		}
+		b.ins().jump(done, &[]);
+		b.switch_to_block(done);
+		let status = b.ins().iconst(types::I32, 0);
+		b.ins().return_(&[status]);
+		b.seal_all_blocks();
+		b.finalize(lower::isa().unwrap().frontend_config());
+		let map = if fault == "numeric" {
+			&numeric
+		} else {
+			&bitmap
+		};
+		let check = |f: &ir::Function| {
+			let result = audit::ir(f, map);
+			if fault == "none" {
+				assert_eq!(result, Ok(()));
+			} else {
+				assert!(
+					matches!(result, Err(Finding::Memory(_))),
+					"{fault}: {result:?}"
+				);
+			}
+		};
+		check(&func);
+		let mut ctx = cranelift_codegen::Context::for_function(func);
+		ctx.compile(
+			&*lower::isa().unwrap(),
+			&mut cranelift_codegen::control::ControlPlane::default(),
+		)
+		.unwrap();
+		check(&ctx.func);
+	}
+}

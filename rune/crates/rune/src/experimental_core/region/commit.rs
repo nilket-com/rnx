@@ -802,6 +802,7 @@ pub(crate) fn enter_pair(
 						(v, c.ty),
 						(NumericSlice::I64(_), super::Scalar::I64)
 							| (NumericSlice::F64(_), super::Scalar::F64)
+							| (NumericSlice::Bool(_), super::Scalar::Bool)
 					)
 			})
 			.map(super::pair::Operand::Packed)

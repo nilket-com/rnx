@@ -36,6 +36,7 @@ impl Operand<'_> {
 
 	pub(crate) fn bits(self, index: usize) -> Option<i64> {
 		match self {
+			Self::Packed(NumericSlice::Bool(view)) => view.bit(index),
 			Self::Packed(NumericSlice::I64(v)) => v.get(index).copied(),
 			Self::Packed(NumericSlice::F64(v)) => v.get(index).map(|n| n.to_bits() as i64),
 			Self::Tagged(v) => v.bits(index),
@@ -43,6 +44,12 @@ impl Operand<'_> {
 	}
 
 	pub(crate) fn address(self, storage: Storage, kind: Scalar) -> Option<*const u8> {
+		if let (Storage::Packed, Scalar::Bool, Self::Packed(NumericSlice::Bool(view))) =
+			(storage, kind, self)
+		{
+			// Length is in bits at the ABI. The sealed slice validated its backing byte count.
+			return (self.len() != 0 && self.len() <= isize::MAX as usize).then(|| view.address());
+		}
 		if self.len() == 0 || self.len() > isize::MAX as usize >> storage.shift() {
 			return None;
 		}

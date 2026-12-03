@@ -1457,6 +1457,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				let op = f.operation(pc as usize)?;
 				if let Some(Op::Get { value, .. }) = packed_read(f, op)? {
 					if !roots.contains(&Some(value)) {
+						if roots[0].is_some() && element == Some(Scalar::Bool) {
+							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+						}
 						let Some(root) = roots.iter_mut().find(|root| root.is_none()) else {
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 						};
@@ -1483,6 +1486,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				} else if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
 					[out, index].iter().any(|s| *s == slot || *s == second)
 				} else {
+					if element == Some(Scalar::Bool) && matches!(op, Op::Call { .. }) {
+						return Ok(Err(RegionRefusal::Op { pc }));
+					}
 					let (args, fixed) = footprint(f, op)?;
 					args.iter()
 						.copied()
@@ -2800,6 +2806,7 @@ fn packed_kind_hint(f: &Function, pc: u32, mut slot: u32) -> Result<Option<Scala
 			Op::Copy { out, value } if out == slot => slot = value,
 			Op::Call { out, function, .. } if out == slot => {
 				return Ok(match function {
+					super::code::PACK_BOOL => Some(Scalar::Bool),
 					super::code::PACK_I64 => Some(Scalar::I64),
 					super::code::PACK_F64 => Some(Scalar::F64),
 					_ => None,
