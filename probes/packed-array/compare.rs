@@ -136,10 +136,11 @@ fn main() -> Result<()> {
 	}
 	let dot = matches!(window.as_str(), "dot-array" | "dot-score" | "dot-vec");
 	let sum = matches!(window.as_str(), "sum-array" | "sum-score" | "sum-vec");
-	let numeric = dot || sum;
+	let negated = matches!(window.as_str(), "negated-array" | "negated-score" | "negated-vec");
+	let numeric = dot || sum || negated;
 	let array = matches!(
 		window.as_str(),
-		"array" | "dot-array" | "dot-score" | "sum-array" | "sum-score"
+		"array" | "dot-array" | "dot-score" | "sum-array" | "sum-score" | "negated-array" | "negated-score"
 	);
 	let long = numeric || (window != "short" && !array);
 	if long
@@ -167,7 +168,7 @@ fn main() -> Result<()> {
 		),
 		("bool", "i % 3 == 0", "0", "if values[j] { total += 1; }"),
 	] {
-		if (numeric && kind == "bool") || (long && !numeric && kind != "f64") {
+		if (numeric && kind == "bool") || ((negated || (long && !numeric)) && kind != "f64") {
 			continue;
 		}
 		for n in [256, 4096, 65536] {
@@ -194,13 +195,18 @@ fn main() -> Result<()> {
 						.replace("RIGHT_ELEMENT", right)
 						.replace("LEFT_OWNER", &owner("left"))
 						.replace("RIGHT_OWNER", &owner("right"))
-				} else if sum {
+				} else if sum || negated {
 					let owner = if array {
 						format!("std::num::Array::from_{kind}_vec(values)")
 					} else {
 						"values".to_owned()
 					};
-					include_str!("sum.rn.in").replace("OWNER", &owner)
+					let template = if negated {
+						include_str!("negated-sum.rn.in")
+					} else {
+						include_str!("sum.rn.in")
+					};
+					template.replace("OWNER", &owner)
 				} else if array {
 					TEMPLATE.replace(
 						"let total =",
@@ -296,7 +302,7 @@ fn main() -> Result<()> {
 			);
 		}
 	}
-	if matches!(window.as_str(), "score" | "dot-score" | "sum-score") && !within_limit {
+	if matches!(window.as_str(), "score" | "dot-score" | "sum-score" | "negated-score") && !within_limit {
 		return Err("float scan/C exceeds 4.0".into());
 	}
 	Ok(())

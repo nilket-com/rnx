@@ -31,3 +31,8 @@ Pass a final `sum` argument to `dot.sh` for the single-input comparison.
 The signed loop bound is read once from the receiver. The six series use the
 same long window, paired slopes and acceptance rule as the dot comparison.
 Compile the same C source in its one-input sum mode for all three routes.
+
+The `negated` mode uses the sum protocol for f64 only. The loop adds
+each negated element to the running total in order. It compares the
+packed native-off and native-on scans and the native-on vector scan
+with the same C expression. Only the packed native-on ratio is scored.

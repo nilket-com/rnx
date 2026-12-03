@@ -1,4 +1,6 @@
 //! Exercise the private file lowering and the production two-borrow entry.
+mod negation;
+
 use super::*;
 use crate::experimental_core::region::{analyze, NodeOp};
 use crate::{Context, Diagnostics, Source, Sources};
@@ -371,8 +373,21 @@ fn child_owner_overwrite_and_release() {
 		.rfind(|n| matches!(n.op, NodeOp::Get { .. }))
 		.unwrap()
 		.pc + 1;
+	let Op::Call { out: element, .. } = src.operation(pc as usize - 1).unwrap() else {
+		unreachable!("indexed read")
+	};
 	for replacement in [
 		None,
+		Some(Op::Unary {
+			out: a,
+			value: element,
+			op: crate::experimental_core::arithmetic::Unary::Neg,
+		}),
+		Some(Op::Unary {
+			out: element,
+			value: a,
+			op: crate::experimental_core::arithmetic::Unary::Neg,
+		}),
 		Some(Op::Release { value: a }),
 		Some(Op::Release { value: b }),
 		Some(Op::Literal {

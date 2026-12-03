@@ -1345,7 +1345,12 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						};
 						*root = Some(value);
 					}
-				} else if !admitted(op) {
+				} else if matches!(
+					op,
+					Op::Get { .. } | Op::Set { .. } | Op::Push { .. } | Op::IterNext { .. }
+				) {
+					// Only a projected ARRAY_INDEX reads a packed owner. Scalar
+					// computation and script calls use the shared admission below.
 					return Ok(Err(RegionRefusal::Op { pc }));
 				}
 			}
@@ -2529,7 +2534,12 @@ fn footprint(f: &Function, op: Op) -> Result<(&[u32], [Option<u32>; 3]), Error> 
 			(&[], [Some(lhs), Some(rhs), Some(out)])
 		}
 		Op::Branch { condition, .. } => (&[], [Some(condition), None, None]),
-		Op::Copy { out, value } => (&[], [Some(value), Some(out), None]),
+		Op::Copy { out, value }
+		| Op::Unary {
+			op: Unary::Neg,
+			out,
+			value,
+		} => (&[], [Some(value), Some(out), None]),
 		Op::Release { value } => (&[], [Some(value), None, None]),
 		Op::IterNext { out, iterator, .. } => (&[], [Some(iterator), Some(out), None]),
 		Op::Call {

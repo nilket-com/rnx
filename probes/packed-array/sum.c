@@ -57,6 +57,9 @@ int main(int argc, char **argv) {
 #ifdef DOT
         __asm__ volatile("" : : "r"(values), "r"(right) : "memory");
         for (size_t j = 0; j < n; ++j) sum += values[j] * right[j];
+#elif defined(NEGATED_SUM)
+        __asm__ volatile("" : : "r"(values) : "memory");
+        for (size_t j = 0; j < n; ++j) sum += -values[j];
 #else
         __asm__ volatile("" : : "r"(values) : "memory");
         for (size_t j = 0; j < n; ++j) sum += values[j];
