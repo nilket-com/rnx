@@ -258,6 +258,7 @@ struct Plan<'r> {
 	bools: u64,
 	units: u64,
 	floats: u64,
+	length: Option<u8>,
 	/// B1: `Some` iff the region has an iterator: the payload commit M1 performs.
 	iter: Option<IterCommit>,
 	exited: Exited,
@@ -344,6 +345,12 @@ fn validate_mode<'r, const VECTOR: bool>(
 		&& exit.units & exit.bools == 0
 		&& (exit.units | exit.bools) & exit.dynamic == 0
 		&& (exit.units | exit.bools | exit.dynamic | exit.floats) & !all == 0;
+	let length_ok = exit.length.is_none_or(|l| {
+		usize::from(l) < n
+			&& region.collection.is_some_and(|c| !c.writes && !c.iteration)
+			&& (exit.definite | exit.maybe) & (1u64 << l) != 0
+			&& (exit.units | exit.bools | exit.floats | exit.dynamic) & (1u64 << l) == 0
+	});
 	let masks_ok = record.bools & record.units == 0
 		&& (record.bools | record.units) & !region.tracked == 0
 		&& (record.bools | record.units) & !written == 0;
@@ -378,6 +385,7 @@ fn validate_mode<'r, const VECTOR: bool>(
 		|| record.reserved != 0
 		|| !written_ok
 		|| !statics_ok
+		|| !length_ok
 		|| !masks_ok
 		|| !agree_ok
 		|| !payloads_ok
@@ -447,6 +455,7 @@ fn validate_mode<'r, const VECTOR: bool>(
 		bools,
 		units,
 		floats: written & exit.floats,
+		length: exit.length,
 		iter,
 		exited: Exited {
 			status: exit.status,
@@ -552,6 +561,8 @@ fn apply(
 			Value::Bool(plan.buf[l] != 0)
 		} else if plan.floats & bit != 0 {
 			Value::F64(f64::from_bits(plan.buf[l] as u64))
+		} else if plan.length == Some(l as u8) {
+			Value::U64(plan.buf[l] as u64)
 		} else {
 			Value::I64(plan.buf[l])
 		};

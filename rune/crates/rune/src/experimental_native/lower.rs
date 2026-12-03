@@ -448,6 +448,10 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			Ok(())
 		};
 		match node.op {
+			NodeOp::Length { out } => {
+				let (_, len) = collection.ok_or(NativeRefusal::Shape)?;
+				define(&mut b, out, len, Scalar::I64)?;
+			}
 			NodeOp::Push { new, alias, retry } => {
 				let (snapshot, physical) = collection.ok_or(NativeRefusal::Shape)?;
 				let logical = append.ok_or(NativeRefusal::Shape)?;
@@ -881,7 +885,7 @@ fn iter_out_remat(region: &Region) -> Option<u32> {
 /// redefines its condition's variable; `Enter` and `Arg` define virtual locals only).
 fn r1_disqualifies(op: &NodeOp, out: u32) -> bool {
 	match *op {
-		NodeOp::Get { out: o, .. } => o == out,
+		NodeOp::Length { out: o } | NodeOp::Get { out: o, .. } => o == out,
 		NodeOp::Set { .. } | NodeOp::Push { .. } => false,
 		NodeOp::IterNext { .. } | NodeOp::VectorNext { .. } => true,
 		NodeOp::Enter { slots, .. } => out >= VIRTUAL_BASE && out - VIRTUAL_BASE < slots,
@@ -975,7 +979,9 @@ fn fuel_fold(region: &Region) -> Option<(u32, u32)> {
 /// lowering neither exits, branches nor charges. Exhaustive over `NodeOp` (no wildcard).
 fn fuel_link(op: &NodeOp) -> bool {
 	match *op {
-		NodeOp::Get { .. } | NodeOp::Set { .. } | NodeOp::Push { .. } => true,
+		NodeOp::Length { .. } | NodeOp::Get { .. } | NodeOp::Set { .. } | NodeOp::Push { .. } => {
+			true
+		}
 		NodeOp::Enter { .. } => true,
 		NodeOp::Arg { .. } => true,
 		NodeOp::IterNext { .. } | NodeOp::VectorNext { .. } => false,
@@ -997,7 +1003,9 @@ fn fuel_link(op: &NodeOp) -> bool {
 /// existing lowering).
 fn fuel_disqualifies(op: &NodeOp, header: bool) -> bool {
 	match *op {
-		NodeOp::Get { .. } | NodeOp::Set { .. } | NodeOp::Push { .. } => true,
+		NodeOp::Length { .. } | NodeOp::Get { .. } | NodeOp::Set { .. } | NodeOp::Push { .. } => {
+			true
+		}
 		NodeOp::VectorNext { .. } => true,
 		NodeOp::IterNext { .. } => !header,
 		#[cfg(test)]
@@ -1034,7 +1042,7 @@ fn node_refs(region: &Region, j: u32) -> usize {
 			NodeOp::Enter { .. } => 0,
 			NodeOp::Arg { .. } => 0,
 			NodeOp::Ret { .. } => 0,
-			NodeOp::Literal { .. } => 0,
+			NodeOp::Length { .. } | NodeOp::Literal { .. } => 0,
 			NodeOp::Copy { .. } => 0,
 			NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => 0,
 			NodeOp::Compare { .. } => 0,

@@ -215,6 +215,14 @@ fn run(
 			};
 		}
 		let next = match nd.op {
+			NodeOp::Length { out } => {
+				write!(
+					out,
+					packed.map_or(len, |views| views[0].len()) as i64,
+					Scalar::I64
+				);
+				nd.next
+			}
 			NodeOp::Push { new, alias, retry } => {
 				let index = buf[region.cells()];
 				if index < 0

@@ -16,6 +16,20 @@ fn sample(
 	c: bool,
 	route: bool,
 ) -> Result<(u64, u64)> {
+	let script = format!("{kind}-{n}-{passes}.rn");
+	sample_file(runner, native, kind, n, passes, c, route, &script)
+}
+
+fn sample_file(
+	runner: &str,
+	native: &str,
+	kind: &str,
+	n: usize,
+	passes: usize,
+	c: bool,
+	route: bool,
+	script: &str,
+) -> Result<(u64, u64)> {
 	let mut cmd = if c {
 		let mut cmd = Command::new(format!("./c-{kind}"));
 		cmd.args([n.to_string(), passes.to_string()]);
@@ -31,7 +45,7 @@ fn sample(
 		if route {
 			cmd.arg("--debug-engine");
 		}
-		cmd.arg(format!("{kind}-{n}-{passes}.rn"));
+		cmd.arg(script);
 		cmd
 	};
 	let start = Instant::now();
@@ -124,7 +138,12 @@ fn conversions(runner: &str, native: &str, operation: &str) -> Result<()> {
 	Ok(())
 }
 
+mod length;
+
 fn main() -> Result<()> {
+	if std::env::args().nth(1).as_deref() == Some("length") {
+		return length::run();
+	}
 	let runner = std::env::args().nth(1).ok_or("missing installed runner")?;
 	let native = std::env::args().nth(2).ok_or("missing native mode")?;
 	if !matches!(native.as_str(), "on" | "off") {

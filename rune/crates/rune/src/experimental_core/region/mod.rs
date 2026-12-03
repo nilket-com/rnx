@@ -60,6 +60,8 @@ pub(crate) mod cache;
 pub(crate) mod b1_tests;
 #[cfg(test)]
 pub(crate) mod hook;
+
+mod length;
 #[cfg(test)]
 pub(crate) mod n1_tests;
 #[cfg(test)]
@@ -308,6 +310,8 @@ pub(crate) struct Exit {
 	pub(crate) replay: Option<ReplayReason>,
 	/// B1: the IterNext none-edge exit (`next` is then exhausted).
 	pub(crate) iter_done: bool,
+	/// Local containing the condition length as U64, if written on this path.
+	pub(crate) length: Option<u8>,
 }
 
 /// How a touched slot is checked at entry.
@@ -444,6 +448,10 @@ pub(crate) enum NodeOp {
 	},
 	Jump {
 		target: Target,
+	},
+	/// Logical length of the checked, read-only collection at entry.
+	Length {
+		out: u32,
 	},
 }
 
@@ -985,8 +993,14 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		&self,
 		header: u32,
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
-		let transfers = core::cell::Cell::new(0usize);
-		let mut result = self.analyze_header::<false>(header, None, &transfers, None)?;
+		let attempts = length::Attempts::default();
+		let mut result = self.analyze_header::<false>(header, None, &attempts, None)?;
+		if let Some(bound) = attempts.length.get().filter(|b| b.packed) {
+			if let Some(ty) = packed_kind_hint(self.f, bound.pc, bound.owner)? {
+				return self.analyze_header::<true>(header, Some(ty), &attempts, None);
+			}
+			return Ok(result);
+		}
 		if let Err(RegionRefusal::Inline { pc, .. }) = result {
 			if let Some(Op::Get { value, .. }) =
 				packed_read(self.f, self.f.operation(pc as usize)?)?
@@ -994,7 +1008,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				// Select a specialization from the constructor feeding this local.
 				// The two actual owner kinds are independently checked at entry.
 				if let Some(ty) = packed_kind_hint(self.f, pc, value)? {
-					return self.analyze_header::<true>(header, Some(ty), &transfers, None);
+					return self.analyze_header::<true>(header, Some(ty), &attempts, None);
 				}
 			}
 		}
@@ -1004,12 +1018,13 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				Op::Get { value, .. } | Op::Set { value, .. } | Op::Push { value, .. } => {
 					Some(value)
 				}
+				Op::Len { .. } => attempts.length.get().map(|b| b.owner),
 				_ => None,
 			},
 			_ => None,
 		};
 		if let Some(receiver) = collection {
-			result = self.analyze_header::<false>(header, Some(Scalar::I64), &transfers, None)?;
+			result = self.analyze_header::<false>(header, Some(Scalar::I64), &attempts, None)?;
 			if matches!(
 				result,
 				Err(RegionRefusal::Type { .. }
@@ -1021,25 +1036,25 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					_ => None,
 				};
 				result =
-					self.analyze_header::<false>(header, Some(Scalar::Bool), &transfers, None)?;
+					self.analyze_header::<false>(header, Some(Scalar::Bool), &attempts, None)?;
 				let refusal = result.as_ref().err();
 				if self.float_element_refusal(refusal)?
 					|| matches!(refusal, Some(&RegionRefusal::Type {pc}) if integer_type_pc == Some(pc) && self.negated_element_hint(header, pc, receiver)?)
 				{
 					result =
-						self.analyze_header::<false>(header, Some(Scalar::F64), &transfers, None)?;
+						self.analyze_header::<false>(header, Some(Scalar::F64), &attempts, None)?;
 				}
 			}
 		}
 		if result.is_err() && matches!(self.f.operation(header as usize)?, Op::IterNext { .. }) {
 			for ty in [Scalar::I64, Scalar::Bool] {
-				let vector = self.analyze_header::<false>(header, None, &transfers, Some(ty))?;
+				let vector = self.analyze_header::<false>(header, None, &attempts, Some(ty))?;
 				if vector.is_ok() {
 					return Ok(vector);
 				}
 				if ty == Scalar::Bool && self.float_element_refusal(vector.as_ref().err())? {
 					let float =
-						self.analyze_header::<false>(header, None, &transfers, Some(Scalar::F64))?;
+						self.analyze_header::<false>(header, None, &attempts, Some(Scalar::F64))?;
 					if float.is_ok() {
 						return Ok(float);
 					}
@@ -1142,7 +1157,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		header: u32,
 		ty: Scalar,
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
-		self.analyze_header::<false>(header, None, &core::cell::Cell::new(0), Some(ty))
+		self.analyze_header::<false>(header, None, &length::Attempts::default(), Some(ty))
 	}
 
 	/// Canonical Range -> IterStart provenance, with a single live incoming edge.
@@ -1260,7 +1275,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						}
 						Some((out, float))
 					}
-					Op::Call { out, .. } => Some((out, false)),
+					Op::Call { out, .. } | Op::Len { out, .. } => Some((out, false)),
 					_ => {
 						if let Some((out, binary, lhs, rhs)) = binary_parts(op) {
 							let marked = float_ops[i / 64] & (1 << (i % 64)) != 0;
@@ -1308,12 +1323,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		&self,
 		header: u32,
 		element: Option<Scalar>,
-		transfers_used: &core::cell::Cell<usize>,
+		attempts: &length::Attempts,
 		vector: Option<Scalar>,
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
 		let f = self.f;
 		let budget = self.budget;
 		let function = self.function;
+		let transfers_used = &attempts.transfers;
+		let bound = attempts
+			.length
+			.get()
+			.filter(|b| element.is_some() && b.packed == PACKED);
 		let len = f.len();
 		let h = header as usize;
 		if h >= len {
@@ -1451,7 +1471,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			// Owners may only be the receiver argument of the recognized read.
 			for &pc in body.iter() {
 				let op = f.operation(pc as usize)?;
-				let touches = if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
+				let touches = if bound.is_some_and(|b| pc == b.pc) {
+					false
+				} else if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
 					[out, index].iter().any(|s| *s == slot || *s == second)
 				} else {
 					let (args, fixed) = footprint(f, op)?;
@@ -1518,6 +1540,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			|slot: u32| append.is_some_and(|a| slot < 64 && a.aliases & (1u64 << slot) != 0);
 		let normalized = |pc: u32| -> Result<Op, Error> {
 			let op = f.operation(pc as usize)?;
+			if let Some(b) = bound {
+				if let Some(projected) = b.project(pc, op) {
+					return Ok(projected);
+				}
+			}
 			if PACKED {
 				return Ok(packed_read(f, op)?.unwrap_or(op));
 			}
@@ -1579,6 +1606,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					_ => !fixed.into_iter().flatten().any(alias),
 				};
 				let allowed = match op {
+					Op::Len { .. } if bound.is_some_and(|b| pc == b.pc) => true,
 					Op::Get { out, index, .. } => out != c.slot && index != c.slot,
 					Op::Set { index, new, .. } => index != c.slot && new != c.slot,
 					Op::Push { new, .. } => new != c.slot,
@@ -1640,6 +1668,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						}
 					}
 				}
+				Op::Len { .. } if bound.is_some_and(|b| pc == b.pc) => {}
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
 					if collection.is_some_and(|c| !c.iteration) => {}
 				Op::IterNext { iterator, .. } => {
@@ -1670,11 +1699,34 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 								summary: typing.summary,
 							})?;
 						}
-						Err(reason) => return Ok(Err(RegionRefusal::Inline { pc, reason })),
+						Err(reason) => {
+							if element.is_none() && vector.is_none() {
+								if let Op::Call {
+									out,
+									function: code::ARRAY_LEN,
+									args_start,
+									args_len: 1,
+								} = op
+								{
+									let owner = call_args(f, args_start, 1)?[0];
+									attempts.length.set(
+										self.condition_length(&body, header, pc, out, owner, true)?,
+									);
+								}
+							}
+							return Ok(Err(RegionRefusal::Inline { pc, reason }));
+						}
 					}
 				}
 				_ => {
 					if !admitted(op) {
+						if element.is_none() && vector.is_none() {
+							if let Op::Len { out, value } = op {
+								attempts.length.set(
+									self.condition_length(&body, header, pc, out, value, false)?,
+								);
+							}
+						}
 						return Ok(Err(RegionRefusal::Op { pc }));
 					}
 				}
@@ -2053,6 +2105,14 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				+ placed.charged()
 				+ (total - count as usize) * core::mem::size_of::<Node>(),
 		);
+		let length_flow = if let Some(pattern) = bound {
+			match pattern.flow(self, &body, &ops, &slots, header_index, transfers_used)? {
+				Ok(flow) => Some((pattern, flow)),
+				Err(refusal) => return Ok(Err(refusal)),
+			}
+		} else {
+			None
+		};
 		let mut ret_targets = [Target::Exit(u32::MAX); MAX_INLINE_SITES];
 		let mut push_exit = |status: Status,
 		                     pc: u32,
@@ -2089,7 +2149,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				return Ok(Err(RegionRefusal::Exits));
 			}
 			let id = exits.len() as u32;
+			let length = if let Some((pattern, flow)) = &length_flow {
+				let i = index_of(&body, at as usize).ok_or_else(invalid)?;
+				match pattern.exit(flow, i, at, ops[i], status) {
+					Ok(local) => local,
+					Err(reason) => return Ok(Err(reason)),
+				}
+			} else {
+				None
+			};
 			exits.push(Exit {
+				length,
 				status,
 				pc,
 				definite,
@@ -2237,6 +2307,12 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 			let fall = pc as usize + 1;
 			let (op, next) = match ops[i] {
+				Op::Len { out, .. } => (
+					NodeOp::Length {
+						out: local(out)? as u32,
+					},
+					Some(target!(fall)),
+				),
 				Op::Push { value, new } => (
 					NodeOp::Push {
 						new: local(new)? as u32,
@@ -2643,6 +2719,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 /// derive from it. Returns the Call's argument slots and up to three other slots.
 fn footprint(f: &Function, op: Op) -> Result<(&[u32], [Option<u32>; 3]), Error> {
 	Ok(match op {
+		Op::Len { out, value } | Op::Cast { out, value, .. } => {
+			(&[], [Some(out), Some(value), None])
+		}
 		Op::Get { out, value, index } => (&[], [Some(value), Some(index), Some(out)]),
 		Op::Set { value, index, new } => (&[], [Some(value), Some(index), Some(new)]),
 		Op::Push { value, new } => (&[], [Some(value), Some(new), None]),
@@ -3079,6 +3158,7 @@ fn transfer_at(
 	ret: Option<Scalar>,
 ) -> Result<(), Error> {
 	let (out, ty) = match op {
+		Op::Len { out, .. } => (out, Scalar::I64),
 		Op::IterNext { out, .. } => (out, ret.unwrap_or(Scalar::I64)),
 		Op::Call { out, .. }
 		| Op::Get { out, .. }
@@ -3161,7 +3241,8 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 			NodeOp::Get { out, index, .. } => &[out, index][..],
 			NodeOp::Set { index, new, .. } => &[index, new][..],
 			NodeOp::Push { new, .. } => &[new][..],
-			NodeOp::Literal { out, .. }
+			NodeOp::Length { out }
+			| NodeOp::Literal { out, .. }
 			| NodeOp::IterNext { out, .. }
 			| NodeOp::VectorNext { out, .. } => &[out][..],
 			NodeOp::Neg { out, src, .. } | NodeOp::Copy { out, src, .. } => &[out, src][..],

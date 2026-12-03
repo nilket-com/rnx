@@ -16,7 +16,7 @@ cd "$out"
 trap 'rc=$?; if ((rc)); then echo "FAIL $rc" > RESULT; fi' EXIT
 export LC_ALL=C RNX_CONFIG=
 sha256sum "$runner" > binary.sha256
-(cd "$here" && sha256sum dot.sh dot.rn.in sum.rn.in negated-sum.rn.in compare.rs sum.c vector.rn.in conversion.rn.in METHOD.md) > method.sha256
+(cd "$here" && sha256sum dot.sh length.rs dot.rn.in sum.rn.in negated-sum.rn.in compare.rs sum.c vector.rn.in conversion.rn.in METHOD.md) > method.sha256
 git -C "$tree" rev-parse HEAD > source.commit
 flags=(-O2 -fno-fast-math -fno-associative-math -ffp-contract=off)
 { gcc --version; rustc -Vv; uname -a; lscpu; echo "cpu=$4 gcc_flags=${flags[*]}"; cat "/sys/devices/system/cpu/cpu$4/cpufreq/scaling_governor"; } > host.txt

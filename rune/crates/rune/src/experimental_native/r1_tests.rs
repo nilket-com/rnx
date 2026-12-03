@@ -95,7 +95,7 @@ fn require_child() {
 /// and `Arg` define virtual locals only).
 fn disqualifies(op: &NodeOp, out: u32) -> bool {
 	match *op {
-		NodeOp::Get { out: o, .. } => o == out,
+		NodeOp::Length { out: o } | NodeOp::Get { out: o, .. } => o == out,
 		NodeOp::Set { .. } | NodeOp::Push { .. } => false,
 		NodeOp::IterNext { .. } | NodeOp::VectorNext { .. } => true,
 		NodeOp::Enter { slots, .. } => out >= VIRTUAL_BASE && out - VIRTUAL_BASE < slots,

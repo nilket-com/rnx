@@ -46,3 +46,16 @@ inputs at all three lengths. Compare the ordinary Vec/on and packed
 Array/off and Array/on negated sums with C compiled with NEGATED_SUM.
 Compare the plain Vec/on sum with the same C source built without that
 define. Only Vec/on negated is scored, at most 6.0 times C at each length.
+
+Use `length.sh RUNNER MATCHING_SOURCE NEW_RECEIPT CPU sources|baseline|score [BASE_RECEIPT]`
+for the single-owner condition-length decision. Sources mode emits the exact programs for
+the separate admission witnesses. Each timed pair compares the bare length condition
+with an explicitly hoisted signed length. Check both and the adjacent cast with native
+code off and on against C at nine lengths. Time three primary rows (plain Vec/f64 and
+Vec/i64, negated packed/f64) and one unscored plain packed/f64 control. At each timed
+length use 0, 2^23 and 2^25 visits. Each of six rounds uses a different permutation of
+the three pass counts. At each count use a different permutation of the three actors
+on each round. Keep raw times and result bits. Compare the positive within-round scan
+slopes of condition/hoisted, condition/C and hoisted/C and report the median of each
+ratio. The candidate's condition/hoisted limit is 1.25. Its hoisted/C limit is 1.15
+times the published base's hoisted/C median for the matching primary cell.
