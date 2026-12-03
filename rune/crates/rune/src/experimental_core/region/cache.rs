@@ -546,14 +546,14 @@ impl Ready {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
 		let outcome = if self.region.collection.is_some_and(|c| c.second.is_some()) {
-			commit::enter_packed(
+			commit::enter_pair(
 				&self.region,
 				window,
 				store,
 				cancel_pending,
 				fuel,
 				room,
-				|_, buf, record, inputs| self.native.call_packed(buf, record, inputs).unwrap_or(0),
+				|_, buf, record, inputs| self.native.call_pair(buf, record, inputs).unwrap_or(0),
 			)
 		} else {
 			commit::enter_collection(

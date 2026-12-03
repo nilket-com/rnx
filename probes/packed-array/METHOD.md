@@ -59,3 +59,7 @@ on each round. Keep raw times and result bits. Compare the positive within-round
 slopes of condition/hoisted, condition/C and hoisted/C and report the median of each
 ratio. The candidate's condition/hoisted limit is 1.25. Its hoisted/C limit is 1.15
 times the published base's hoisted/C median for the matching primary cell.
+
+### Two ordinary vectors (ADR 0397)
+
+Run `vec-dot.sh RUNNER SOURCE_TREE RECEIPT CPU baseline`, or use `score BASE_RECEIPT` for the candidate. The two Vec spellings, hoisted packed dot and ordered C dot share the ADR 0391 inputs and arithmetic. The adjacent cast is a parity and entry control. All Rune measurements in the scored series request native execution. Parity also runs native-off. The three lengths, six orders of pass count, actor order in each block, and the score arithmetic are frozen in vec_dot.rs. For each length n, k = 2^23/n. Retain elapsed time and checksum at 0, k and 4k passes; divide the 4k minus k time by 3kn for the scan slope. Form each ratio within a round before taking the median. C reports its internal ordered scan duration. Rune uses whole-process wall time differenced across pass counts. Neither slope measures the cost of acquiring the two tagged views. The separate unscored entry diagnostic counts actual tagged-pair entries and measures their validation boundary on the same inputs; when the base never enters, record zero entries and no entry time.

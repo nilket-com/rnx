@@ -70,7 +70,7 @@ const NONE: Perm = Perm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
 	collection: Option<Perm>,
-	packed: bool,
+	pair: Option<crate::experimental_core::region::pair::Storage>,
 	buf: [Perm; MAX_REGION_CELLS],
 	cells: usize,
 }
@@ -85,7 +85,7 @@ impl AccessMap {
 			store: false,
 		};
 		Self {
-			packed: false,
+			pair: None,
 			collection: Some(Perm {
 				load: true,
 				store: true,
@@ -130,7 +130,10 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
-			packed: region.collection.is_some_and(|c| c.second.is_some()),
+			pair: region
+				.collection
+				.filter(|c| c.second.is_some())
+				.map(|c| c.storage),
 			collection: region.collection.map(|c| Perm {
 				load: true,
 				store: c.writes,
@@ -160,7 +163,7 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
-			packed: false,
+			pair: None,
 			collection: None,
 		}
 	}
@@ -193,7 +196,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		.ok_or_else(|| Finding::Opcode("no entry block".into()))?;
 	let params = func.dfg.block_params(entry);
 	if params.len()
-		!= if map.packed {
+		!= if map.pair.is_some() {
 			6
 		} else if map.collection.is_some() {
 			4
@@ -334,10 +337,21 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 								permission.store
 							} else {
 								permission.load
-							}) && (!map.packed || !is_store)
-							&& (snapshot_address(func, base, params[2], params[3])
-								|| (map.packed
-									&& snapshot_address(func, base, params[4], params[5])))
+							}) && (!map.pair.is_some() || !is_store)
+							&& (snapshot_address(
+								func,
+								base,
+								params[2],
+								params[3],
+								map.pair.map_or(3, |s| s.shift()),
+							) || (map.pair.is_some()
+								&& snapshot_address(
+									func,
+									base,
+									params[4],
+									params[5],
+									map.pair.map_or(3, |s| s.shift()),
+								)))
 					} else {
 						false
 					};
@@ -397,6 +411,10 @@ fn same_checked_index(f: &ir::Function, a: ir::Value, b: ir::Value) -> bool {
 /// scalar frame and exit record use their own ABI pointers.
 #[cfg(test)]
 pub(super) fn element_load_counts(func: &ir::Function) -> [usize; 2] {
+	element_load_counts_at(func, 3)
+}
+#[cfg(test)]
+pub(super) fn element_load_counts_at(func: &ir::Function, shift: u32) -> [usize; 2] {
 	let params = func.dfg.block_params(func.layout.entry_block().unwrap());
 	assert!(matches!(params.len(), 4 | 6));
 	let mut counts = [0; 2];
@@ -411,7 +429,7 @@ pub(super) fn element_load_counts(func: &ir::Function) -> [usize; 2] {
 					.find(|&i| {
 						let base = params[2 + 2 * i];
 						// The timed scan uses a dynamic index.
-						addr != base && snapshot_address(func, addr, base, params[3 + 2 * i])
+						addr != base && snapshot_address(func, addr, base, params[3 + 2 * i], shift)
 					})
 					.expect("element address guarded by its operand length");
 				counts[operand] += 1;
@@ -421,11 +439,17 @@ pub(super) fn element_load_counts(func: &ir::Function) -> [usize; 2] {
 	counts
 }
 
-/// Match only base + (select_spectre_guard(index < len, index, 0) << 3).
+/// Match only base + (select_spectre_guard(index < len, index, 0) << shift_bits).
 /// The boundary supplies max(1,len) cells, so even the false arm's zero names a
 /// live sentinel. This proof is independent of CFG dominance and remains safe
 /// under speculative execution. An unrecognized optimized shape refuses codegen.
-fn snapshot_address(f: &ir::Function, address: ir::Value, base: ir::Value, len: ir::Value) -> bool {
+fn snapshot_address(
+	f: &ir::Function,
+	address: ir::Value,
+	base: ir::Value,
+	len: ir::Value,
+	shift_bits: u32,
+) -> bool {
 	// Optimization folds constant-zero addressing to the base. Cell zero is always
 	// allocated, including the sentinel for len == 0. This is an ADDRESS permission;
 	// the lowering must still take Retry when the logical bounds check fails.
@@ -464,7 +488,7 @@ fn snapshot_address(f: &ir::Function, address: ir::Value, base: ir::Value, len: 
 	let safe = match f.dfg.insts[shift] {
 		_ if f.dfg.insts[shift].opcode() == Opcode::Ishl => {
 			let args = f.dfg.inst_args(shift);
-			if constant(args[1]) != Some(3) {
+			if constant(args[1]) != Some(i64::from(shift_bits)) {
 				return false;
 			}
 			args[0]

@@ -158,7 +158,7 @@ fn scalar_leaf(fault: bool) {
 		},
 	] {
 		assert_eq!(
-			commit::enter_packed(
+			commit::enter_pair(
 				region,
 				&mut [],
 				&mut store(),

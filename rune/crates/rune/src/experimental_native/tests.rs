@@ -523,55 +523,90 @@ fn packed_operands_have_independent_read_permissions() {
 	let c = region.collection.as_mut().unwrap();
 	c.second = Some(c.slot + 1);
 	c.writes = false;
-	let map = audit::AccessMap::of(&region);
-	for operand in [0, 1] {
-		for fault in ["none", "crossed", "unchecked", "store"] {
-			let mut func = ir::Function::with_name_signature(
-				UserFuncName::user(0, 0),
-				lower::packed_signature(),
-			);
-			let mut ctx = FunctionBuilderContext::new();
-			let mut b = FunctionBuilder::new(&mut func, &mut ctx);
-			let entry = b.create_block();
-			b.append_block_params_for_function_params(entry);
-			b.switch_to_block(entry);
-			let p = b.block_params(entry).to_vec();
-			let base = p[2 + 2 * operand];
-			let bound_operand = if fault == "crossed" {
-				1 - operand
-			} else {
-				operand
-			};
-			let index = p[0];
-			let cond = b
-				.ins()
-				.icmp(IntCC::UnsignedLessThan, index, p[3 + 2 * bound_operand]);
-			let zero = b.ins().iconst(types::I64, 0);
-			let safe = if fault == "unchecked" {
-				index
-			} else {
-				b.ins().select_spectre_guard(cond, index, zero)
-			};
-			let bytes = b.ins().ishl_imm_s(safe, 3);
-			let address = b.ins().iadd(base, bytes);
-			if fault == "store" {
-				b.ins().store(MemFlagsData::trusted(), zero, address, 0);
-			} else {
-				b.ins()
-					.load(types::I64, MemFlagsData::trusted(), address, 0);
-			}
-			let status = b.ins().iconst(types::I32, 0);
-			b.ins().return_(&[status]);
-			b.seal_all_blocks();
-			b.finalize(lower::isa().unwrap().frontend_config());
-			let got = audit::ir(&func, &map);
-			if fault == "none" {
-				assert_eq!(got, Ok(()));
-			} else {
-				assert!(
-					matches!(got, Err(Finding::Memory(_))),
-					"{operand}: {fault}: {got:?}"
+	use crate::experimental_core::region::pair::Storage;
+	for storage in [Storage::Packed, Storage::Tagged] {
+		region.collection.as_mut().unwrap().storage = storage;
+		let map = audit::AccessMap::of(&region);
+		for operand in [0, 1] {
+			for fault in [
+				"none",
+				"crossed",
+				"unchecked",
+				"store",
+				"wrong_stride",
+				"offset",
+			] {
+				let mut func = ir::Function::with_name_signature(
+					UserFuncName::user(0, 0),
+					lower::packed_signature(),
 				);
+				let mut ctx = FunctionBuilderContext::new();
+				let mut b = FunctionBuilder::new(&mut func, &mut ctx);
+				let entry = b.create_block();
+				b.append_block_params_for_function_params(entry);
+				b.switch_to_block(entry);
+				let p = b.block_params(entry).to_vec();
+				let base = p[2 + 2 * operand];
+				let bound_operand = if fault == "crossed" {
+					1 - operand
+				} else {
+					operand
+				};
+				let index = p[0];
+				let cond = b
+					.ins()
+					.icmp(IntCC::UnsignedLessThan, index, p[3 + 2 * bound_operand]);
+				let zero = b.ins().iconst(types::I64, 0);
+				let safe = if fault == "unchecked" {
+					index
+				} else {
+					b.ins().select_spectre_guard(cond, index, zero)
+				};
+				let shift = if fault == "wrong_stride" {
+					if storage == Storage::Tagged {
+						3
+					} else {
+						4
+					}
+				} else {
+					storage.shift()
+				};
+				let bytes = b.ins().ishl_imm_s(safe, i64::from(shift));
+				let address = b.ins().iadd(base, bytes);
+				if fault == "store" {
+					b.ins().store(MemFlagsData::trusted(), zero, address, 0);
+				} else {
+					let read = b.ins().load(
+						types::I64,
+						MemFlagsData::trusted(),
+						address,
+						if fault == "offset" { 8 } else { 0 },
+					);
+					b.ins().store(MemFlagsData::trusted(), read, p[1], 0);
+				}
+				let status = b.ins().iconst(types::I32, 0);
+				b.ins().return_(&[status]);
+				b.seal_all_blocks();
+				b.finalize(lower::isa().unwrap().frontend_config());
+				let check = |f: &ir::Function| {
+					let got = audit::ir(f, &map);
+					if fault == "none" {
+						assert_eq!(got, Ok(()));
+					} else {
+						assert!(
+							matches!(got, Err(Finding::Memory(_))),
+							"{operand}: {fault}: {got:?}"
+						);
+					}
+				};
+				check(&func);
+				let mut ctx = cranelift_codegen::Context::for_function(func);
+				ctx.compile(
+					&*lower::isa().unwrap(),
+					&mut cranelift_codegen::control::ControlPlane::default(),
+				)
+				.unwrap();
+				check(&ctx.func);
 			}
 		}
 	}

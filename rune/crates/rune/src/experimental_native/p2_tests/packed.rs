@@ -241,8 +241,10 @@ fn check_borrows(r: &crate::experimental_core::region::Region, slots: usize) {
 			.unwrap();
 	let c = r.collection.unwrap();
 	for (right, ptr) in [(a, a_ptr), (b, b_ptr)] {
-		let address = |view: NumericSlice<'_>| match view {
-			NumericSlice::I64(s) => s.as_ptr(),
+		let address = |view: crate::experimental_core::region::pair::Operand<'_>| match view {
+			crate::experimental_core::region::pair::Operand::Packed(NumericSlice::I64(s)) => {
+				s.as_ptr()
+			}
 			_ => unreachable!(),
 		};
 		let expected = [a_ptr, ptr];
@@ -256,7 +258,7 @@ fn check_borrows(r: &crate::experimental_core::region::Region, slots: usize) {
 		}
 		w[c.slot as usize] = a;
 		w[c.second.unwrap() as usize] = right;
-		commit::enter_packed(
+		commit::enter_pair(
 			r,
 			&mut w,
 			&mut store,
@@ -265,7 +267,7 @@ fn check_borrows(r: &crate::experimental_core::region::Region, slots: usize) {
 			commit::ROOM_FOR_TEST,
 			|_, buf, record, views| {
 				assert_eq!(views.map(address), expected);
-				loaded.call_packed(buf, record, views).unwrap()
+				loaded.call_pair(buf, record, views).unwrap()
 			},
 		)
 		.unwrap()
@@ -432,3 +434,5 @@ fn child_owner_overwrite_and_release() {
 		assert_eq!(native(&code, 0, &args, BIG_FUEL), want, "{replacement:?}");
 	}
 }
+
+mod two_vectors;

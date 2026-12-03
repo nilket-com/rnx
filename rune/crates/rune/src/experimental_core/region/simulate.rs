@@ -89,11 +89,11 @@ pub(crate) fn simulate_collection(
 }
 
 #[cfg(test)]
-pub(crate) fn simulate_packed(
+pub(crate) fn simulate_pair(
 	region: &Region,
 	buf: &mut [i64],
 	record: &mut ExitRecord,
-	views: [crate::packed_array::NumericSlice<'_>; 2],
+	views: [super::pair::Operand<'_>; 2],
 ) -> u32 {
 	run(region, buf, record, &mut None, &mut [], 0, Some(views))
 }
@@ -105,7 +105,7 @@ fn run(
 	trace: &mut Tracer,
 	snapshot: &mut [i64],
 	len: usize,
-	packed: Option<[crate::packed_array::NumericSlice<'_>; 2]>,
+	packed: Option<[super::pair::Operand<'_>; 2]>,
 ) -> u32 {
 	let n = region.slots.len();
 	let cells = region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some()));
@@ -263,11 +263,9 @@ fn run(
 				}
 				match nd.op {
 					NodeOp::Get { out, ty, .. } => {
-						use crate::packed_array::NumericSlice;
 						let index = index as usize;
 						let value = match view {
-							Some(NumericSlice::I64(v)) => v.get(index).copied(),
-							Some(NumericSlice::F64(v)) => v.get(index).map(|v| v.to_bits() as i64),
+							Some(v) => v.bits(index),
 							None => snapshot.get(index).copied(),
 						};
 						let Some(value) = value else {

@@ -66,6 +66,7 @@ mod length;
 pub(crate) mod n1_tests;
 #[cfg(test)]
 pub(crate) mod n2_tests;
+pub(crate) mod pair;
 
 #[cfg(test)]
 pub(crate) mod n3_tests;
@@ -474,7 +475,8 @@ pub(crate) struct Append {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Collection {
-	/// Packed, read-only entry: the second rooted operand (possibly the same owner).
+	pub(crate) storage: pair::Storage,
+	/// Read-only pair entry: the second rooted operand (possibly the same owner).
 	pub(crate) second: Option<u32>,
 	pub(crate) append: Option<Append>,
 	/// N3: slot names a VectorIterator rather than a directly indexed Vec.
@@ -995,7 +997,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
 		let attempts = length::Attempts::default();
 		let mut result = self.analyze_header::<false>(header, None, &attempts, None)?;
-		if let Some(bound) = attempts.length.get().filter(|b| b.packed) {
+		if let Some(bound) = attempts
+			.length
+			.get()
+			.filter(|b| b.storage == pair::Storage::Packed)
+		{
 			if let Some(ty) = packed_kind_hint(self.f, bound.pc, bound.owner)? {
 				return self.analyze_header::<true>(header, Some(ty), &attempts, None);
 			}
@@ -1333,7 +1339,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let bound = attempts
 			.length
 			.get()
-			.filter(|b| element.is_some() && b.packed == PACKED);
+			.filter(|b| element.is_some() && (b.storage == pair::Storage::Packed) == PACKED);
 		let len = f.len();
 		let h = header as usize;
 		if h >= len {
@@ -1433,6 +1439,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				return Ok(Err(RegionRefusal::Op { pc: header }));
 			};
 			Some(Collection {
+				storage: pair::Storage::Snapshot,
 				second: None,
 				append: None,
 				iteration: true,
@@ -1488,6 +1495,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 			collection = Some(Collection {
 				slot,
+				storage: pair::Storage::Packed,
 				second: Some(second),
 				ty: element.ok_or_else(invalid)?,
 				writes: false,
@@ -1575,12 +1583,28 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					} else {
 						value
 					};
-					if collection.is_some_and(|c| c.slot != value) {
-						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+					if let Some(mut c) = collection.filter(|c| c.slot != value) {
+						if c.writes || !matches!(f.operation(pc as usize)?, Op::Get { .. }) {
+							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+						}
+						let mut owners = [c.slot, value];
+						if let Some(bad) = pair::invalid_use(f, &body, owners, bound)? {
+							return Ok(Err(RegionRefusal::CollectionSlot { pc: bad }));
+						}
+						if bound.is_some_and(|b| b.owner == value) {
+							owners.swap(0, 1);
+						}
+						c.slot = owners[0];
+						c.second = Some(owners[1]);
+						c.storage = pair::Storage::Tagged;
+						c.scratch_bytes = 0;
+						collection = Some(c);
+						break;
 					}
 					let writes = collection.is_some_and(|c| c.writes)
 						|| matches!(f.operation(pc as usize)?, Op::Set { .. } | Op::Push { .. });
 					collection = Some(Collection {
+						storage: pair::Storage::Snapshot,
 						second: None,
 						append,
 						iteration: false,
@@ -1736,8 +1760,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			for slot in args.iter().copied().chain(fixed.into_iter().flatten()) {
 				// Exactly the header's iterator OPERAND is skipped (once); an `out` naming
 				// the same slot stays touched and is refused below.
-				if collection.is_some_and(|c| c.slot == slot || (PACKED && c.second == Some(slot)))
-				{
+				if collection.is_some_and(|c| c.slot == slot || c.second == Some(slot)) {
 					continue;
 				}
 				if skip == Some(slot) {
@@ -2327,7 +2350,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				),
 				Op::Get { out, value, index } => (
 					NodeOp::Get {
-						second: PACKED && collection.is_some_and(|c| c.slot != value),
+						second: collection.is_some_and(|c| c.second.is_some() && c.slot != value),
 						out: local(out)? as u32,
 						index: local(index)? as u32,
 						ty: collection.ok_or_else(invalid)?.ty,
@@ -2684,6 +2707,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let header_node = node_of[header_index].ok_or_else(invalid)?;
 		let callee_slots = placed.iter().map(|s| s.slots).max().unwrap_or(0);
 
+		if collection.is_some_and(|c| c.storage == pair::Storage::Tagged && c.ty == Scalar::Bool) {
+			return Ok(Err(RegionRefusal::CollectionSlot { pc: header }));
+		}
 		let (slots, slots_bytes) = slots.into_parts();
 		let (entry, entry_bytes) = entry.into_parts();
 		let (nodes, nodes_bytes) = nodes.into_parts();

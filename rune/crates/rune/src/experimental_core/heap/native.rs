@@ -1,6 +1,5 @@
 //! Checked native-tier snapshots and commits. B1 snapshots a RangeIterator's next/end;
-//! N2 copies a homogeneous scalar Vec into a private budgeted i64 buffer. Generated
-//! code never receives any Store, Value or payload pointer. Safe Rust throughout
+//! N2 copies a homogeneous scalar Vec into a private budgeted i64 buffer. The read-only pair entry borrows validated numeric fields in place. Safe Rust throughout
 //! (the execution core is `forbid(unsafe_code)`).
 //!
 //! Every check of the setter runs before its single write, on the same exclusive borrow
@@ -41,6 +40,10 @@ pub(crate) struct VectorState {
 
 #[path = "native_float.rs"]
 mod native_float;
+
+#[path = "native_tagged.rs"]
+mod native_tagged;
+pub(crate) use native_tagged::TaggedView;
 
 impl Store {
 	pub(crate) fn vector_iterator_for_native(&self, value: Value) -> Option<VectorState> {

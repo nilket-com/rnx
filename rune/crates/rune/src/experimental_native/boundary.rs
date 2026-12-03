@@ -40,7 +40,7 @@
 //! 2. The signature is `extern "C" fn(*mut i64, *mut ExitRecord) -> u32` under System V,
 //!    which is the signature `lower::signature` declares to Cranelift. N2's separate
 //!    collection entry appends `(*mut i64, u64)` for the private snapshot and length.
-//!    The packed entry appends two read-only base/length pairs. Both shared slices
+//!    The read-only pair entry appends two read-only base/length pairs. Both shared slices
 //!    remain borrowed until return. The audit checks each load against its own
 //!    nonempty slice and rejects writes to either slice, even when they alias.
 //!    Loading seals the signature choice. A collection's scalar entry is a rejecting
@@ -57,8 +57,9 @@
 //!    Nonempty lengths fit the allocation; empty lengths have a live zero sentinel.
 //!    The checked length bounds the shift/add, including negative I64 indices treated
 //!    as unsigned. The lowering also exits to Retry before a failing logical access.
-//!    No Store, Value, payload pointer, borrow or Rust enum representation crosses the
-//!    boundary. Snapshot writes remain speculative until safe Rust validates commit.
+//!    Tagged pairs receive pointers derived from the two shared slices at their checked
+//!    numeric-field offsets. Both IR audits require that storage kind’s stride.
+//!    Snapshot writes remain speculative until safe Rust validates commit.
 //! 4. The function only loops while fuel lasts (every iteration passes the charged header,
 //!    which exits at fuel 0) and never unwinds: there is no call, so no panic can cross it.
 #![allow(unsafe_code)]
@@ -73,7 +74,7 @@ use crate::experimental_core::region::abi::ExitRecord;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 
-type PackedEntry =
+type PairEntry =
 	unsafe extern "C" fn(*mut i64, *mut ExitRecord, *const u8, u64, *const u8, u64) -> u32;
 type CollectionEntry = unsafe extern "C" fn(*mut i64, *mut ExitRecord, *mut i64, u64) -> u32;
 
@@ -89,7 +90,10 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 /// One loaded region: owned executable memory plus its private entry point.
 pub(crate) struct NativeRegion {
 	collection_entry: *const u8,
-	packed: Option<crate::experimental_core::region::Scalar>,
+	pair: Option<(
+		crate::experimental_core::region::pair::Storage,
+		crate::experimental_core::region::Scalar,
+	)>,
 	/// `Some` until `Drop` frees it.
 	module: Option<JITModule>,
 	entry: *const u8,
@@ -110,7 +114,7 @@ impl NativeRegion {
 				.declare_function(
 					"region",
 					Linkage::Local,
-					&if compiled.packed.is_some() {
+					&if compiled.pair.is_some() {
 						lower::packed_signature()
 					} else if compiled.collection() {
 						lower::collection_signature()
@@ -144,7 +148,7 @@ impl NativeRegion {
 		})();
 		match result {
 			Ok(entry) => Ok(Self {
-				packed: compiled.packed,
+				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
 				} else {
@@ -198,7 +202,7 @@ impl NativeRegion {
 		snapshot: &mut [i64],
 		len: usize,
 	) -> Option<u32> {
-		if self.packed.is_some()
+		if self.pair.is_some()
 			|| self.collection_entry.is_null()
 			|| buf.len() != self.cells
 			|| self.module.is_none()
@@ -223,15 +227,13 @@ impl NativeRegion {
 		};
 		Some(status)
 	}
-	pub(crate) fn call_packed(
+	pub(crate) fn call_pair(
 		&self,
 		buf: &mut [i64],
 		record: &mut ExitRecord,
-		inputs: [crate::packed_array::NumericSlice<'_>; 2],
+		inputs: [crate::experimental_core::region::pair::Operand<'_>; 2],
 	) -> Option<u32> {
-		use crate::experimental_core::region::Scalar;
-		use crate::packed_array::NumericSlice;
-		let kind = self.packed?;
+		let (storage, kind) = self.pair?;
 		if self.collection_entry.is_null()
 			|| self.module.is_none()
 			|| buf.len() != self.cells
@@ -239,24 +241,15 @@ impl NativeRegion {
 		{
 			return None;
 		}
-		let operand = |slice: NumericSlice<'_>| {
-			if slice.len() == 0 || slice.len() > isize::MAX as usize / 8 {
-				return None;
-			}
-			let ptr = match (kind, slice) {
-				(Scalar::I64, NumericSlice::I64(v)) => v.as_ptr().cast::<u8>(),
-				(Scalar::F64, NumericSlice::F64(v)) => v.as_ptr().cast::<u8>(),
-				_ => return None,
-			};
-			Some((ptr, slice.len() as u64))
-		};
-		let (a, n) = operand(inputs[0])?;
-		let (b, m) = operand(inputs[1])?;
+		let [left, right] = inputs;
+		let a = left.address(storage, kind)?;
+		let b = right.address(storage, kind)?;
+		let (n, m) = (left.len() as u64, right.len() as u64);
 		// SAFETY: load sealed this exact signature and both IR audits constrain
 		// read-only accesses to a clamped cell in their own nonempty slice.
 		// Both shared borrows are live for the synchronous call; they can alias.
 		Some(unsafe {
-			let entry = core::mem::transmute::<*const u8, PackedEntry>(self.collection_entry);
+			let entry = core::mem::transmute::<*const u8, PairEntry>(self.collection_entry);
 			entry(buf.as_mut_ptr(), record, a, n, b, m)
 		})
 	}
@@ -430,7 +423,7 @@ impl NativeRecursion {
 	) -> Option<u32> {
 		if control.len() != 1
 			|| self.0.module.is_none()
-			|| self.0.packed.is_some()
+			|| self.0.pair.is_some()
 			|| self.0.collection_entry.is_null()
 			|| record.reserved != 0
 			|| record.unused != 0

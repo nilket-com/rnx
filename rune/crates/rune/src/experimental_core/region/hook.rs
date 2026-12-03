@@ -475,7 +475,7 @@ pub(crate) fn try_enter(
 					.is_some_and(|c| c.second.is_some()) =>
 			{
 				(
-					commit::enter_packed(
+					commit::enter_pair(
 						&installed.regions[index],
 						window,
 						store,
@@ -483,7 +483,7 @@ pub(crate) fn try_enter(
 						fuel,
 						room,
 						|r, buf, record, views| {
-							let status = super::simulate::simulate_packed(r, buf, record, views);
+							let status = super::simulate::simulate_pair(r, buf, record, views);
 							seen = Some(*record);
 							status
 						},
@@ -716,7 +716,7 @@ fn enter_native(
 
 	if region.collection.is_some_and(|c| c.second.is_some()) {
 		let mut seen = None;
-		let outcome = commit::enter_packed(
+		let outcome = commit::enter_pair(
 			region,
 			window,
 			store,
@@ -726,11 +726,10 @@ fn enter_native(
 			|r, buf, record, views| {
 				let mut sim = buf.to_vec();
 				let mut expected = *record;
-				let sim_status =
-					super::simulate::simulate_packed(r, &mut sim, &mut expected, views);
+				let sim_status = super::simulate::simulate_pair(r, &mut sim, &mut expected, views);
 				let status = loaded
 					.native
-					.call_packed(buf, record, views)
+					.call_pair(buf, record, views)
 					.expect("packed ABI");
 				assert_eq!((status, *record), (sim_status, expected));
 				for (i, (&v, &w)) in buf.iter().zip(&sim).enumerate() {

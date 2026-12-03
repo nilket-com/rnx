@@ -504,8 +504,13 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.ins().brif(valid, access, &[], exits[retry as usize], &[]);
 				b.switch_to_block(access);
 				// Address formation follows the check, and the clamped index also
-				// confines speculative accesses. Empty arrays have one live sentinel.
-				let offset = b.ins().ishl_imm_s(safe, 3);
+				// confines speculative accesses. Borrowed inputs are nonempty.
+				let shift = region
+					.collection
+					.ok_or(NativeRefusal::Shape)?
+					.storage
+					.shift();
+				let offset = b.ins().ishl_imm_s(safe, i64::from(shift));
 				let address = b.ins().iadd(snapshot, offset);
 				match node.op {
 					NodeOp::Get { out, ty, .. } => {
@@ -1080,7 +1085,7 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 /// [`Listing`] exists in test builds only (diagnostics).
 pub(crate) struct Compiled {
 	collection: bool,
-	pub(super) packed: Option<Scalar>,
+	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
 	/// Required code alignment (from Cranelift's function alignment).
 	alignment: u64,
@@ -1140,10 +1145,10 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
-		packed: region
+		pair: region
 			.collection
 			.filter(|c| c.second.is_some())
-			.map(|c| c.ty),
+			.map(|c| (c.storage, c.ty)),
 		bytes,
 		alignment,
 		cells: region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some())),

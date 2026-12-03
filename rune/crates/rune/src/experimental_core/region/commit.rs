@@ -349,7 +349,12 @@ fn validate_mode<'r, const VECTOR: bool>(
 		usize::from(l) < n
 			&& region.collection.is_some_and(|c| !c.writes && !c.iteration)
 			&& (exit.definite | exit.maybe) & (1u64 << l) != 0
-			&& (exit.units | exit.bools | exit.floats | exit.dynamic) & (1u64 << l) == 0
+			&& (exit.units | exit.bools | exit.floats) & (1u64 << l) == 0
+			&& (exit.dynamic & (1u64 << l) == 0
+				|| (region
+					.collection
+					.is_some_and(|c| c.storage == super::pair::Storage::Tagged)
+					&& record.bools & (1u64 << l) == 0))
 	});
 	let masks_ok = record.bools & record.units == 0
 		&& (record.bools | record.units) & !region.tracked == 0
@@ -750,22 +755,17 @@ mod b1_tests;
 #[cfg(test)]
 mod r1_tests;
 
-/// Packed arrays are frame roots excluded from the scalar window. Publish
+/// Both read-only owners are frame roots excluded from the scalar window. Publish
 /// scalar writes only after the shared borrows end and the exit validates.
 #[inline(never)]
-pub(crate) fn enter_packed(
+pub(crate) fn enter_pair(
 	region: &Region,
 	window: &mut [Value],
 	store: &mut Store,
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	run: impl FnOnce(
-		&Region,
-		&mut [i64],
-		&mut ExitRecord,
-		[crate::packed_array::NumericSlice<'_>; 2],
-	) -> u32,
+	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, [super::pair::Operand<'_>; 2]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let mut storage = [0i64; MAX_REGION_CELLS];
 	let (fuel, iter) = match unbox(
@@ -787,6 +787,11 @@ pub(crate) fn enter_packed(
 		return Ok(Err(Refused::Window));
 	};
 	let view = |slot: u32| {
+		if c.storage == super::pair::Storage::Tagged {
+			return store
+				.tagged_view(*window.get(slot as usize)?, c.ty)
+				.map(super::pair::Operand::Tagged);
+		}
 		window
 			.get(slot as usize)
 			.and_then(|v| store.numeric_array(*v))
@@ -799,6 +804,7 @@ pub(crate) fn enter_packed(
 							| (NumericSlice::F64(_), super::Scalar::F64)
 					)
 			})
+			.map(super::pair::Operand::Packed)
 	};
 	let Some(a) = view(c.slot) else {
 		return Ok(Err(Refused::Tag { slot: c.slot }));

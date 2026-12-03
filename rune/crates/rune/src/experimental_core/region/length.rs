@@ -15,7 +15,7 @@ pub(super) struct Condition {
 	pub pc: u32,
 	pub owner: u32,
 	pub out: u32,
-	pub packed: bool,
+	pub storage: pair::Storage,
 	cast: Option<u32>,
 	consume: u32,
 }
@@ -134,6 +134,7 @@ impl FunctionContext<'_, '_> {
 			start -= 1;
 		}
 		let mut indexed = false;
+		let mut other = None;
 		for &q in body {
 			if q == pc {
 				continue;
@@ -148,6 +149,9 @@ impl FunctionContext<'_, '_> {
 			}
 			match op {
 				Op::Get { value, .. } if value == owner => indexed = true,
+				Op::Get { value, .. } if !packed && other.is_none_or(|s| s == value) => {
+					other = Some(value)
+				}
 				Op::Get { .. }
 				| Op::Set { .. }
 				| Op::Push { .. }
@@ -160,7 +164,13 @@ impl FunctionContext<'_, '_> {
 			pc,
 			owner,
 			out,
-			packed,
+			storage: if packed {
+				pair::Storage::Packed
+			} else if other.is_some() {
+				pair::Storage::Tagged
+			} else {
+				pair::Storage::Snapshot
+			},
 			cast,
 			consume,
 		}))
@@ -173,6 +183,7 @@ impl FunctionContext<'_, '_> {
 const ORIGINAL: u32 = 1;
 const RAW: u32 = 2;
 const OTHER: u32 = 4;
+const RELEASED: u32 = 8;
 
 pub(super) struct LengthFlow<'b> {
 	incoming: BVec<'b, u32>,
@@ -183,6 +194,10 @@ impl Condition {
 	fn after(self, pc: u32, op: Op, before: u32) -> u32 {
 		if pc == self.pc {
 			RAW
+		} else if self.storage == pair::Storage::Tagged
+			&& matches!(op, Op::Release { value } if value == self.out)
+		{
+			RELEASED
 		} else if write(op) == Some(self.out) || matches!(op, Op::Get {out,..} if out == self.out) {
 			OTHER
 		} else {
@@ -263,6 +278,8 @@ impl Condition {
 		if state & RAW == 0 {
 			Ok(None)
 		} else if state & OTHER == 0 {
+			// At a tagged pair exit the dynamic unit bit distinguishes a released
+			// length temporary from a raw U64. Other numeric writes still refuse.
 			Ok(Some(flow.local))
 		} else {
 			Err(RegionRefusal::Type { pc })
