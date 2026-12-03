@@ -36,3 +36,6 @@ The `negated` mode uses the sum protocol for f64 only. The loop adds
 each negated element to the running total in order. It compares the
 packed native-off and native-on scans and the native-on vector scan
 with the same C expression. Only the packed native-on ratio is scored.
+
+Use `vec-score negated` for ADR 0394. It applies the 4.0 limit to the
+native-on Vec series at each length. Both packed series are controls.

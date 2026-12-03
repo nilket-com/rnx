@@ -1370,3 +1370,87 @@ fn p3a_transfer_cutoff_zero_slots_and_overflow() {
 	assert!(context.analyze_candidate(1).unwrap().is_ok());
 	assert_eq!(context.max_transfers(), 1);
 }
+
+#[test]
+fn negated_vector_hint_follows_only_bounded_straight_line_definitions() {
+	use super::{budget::Budget, FunctionContext, TRANSFER_FACTOR};
+	use crate::experimental_core::arithmetic::Unary;
+	let hint = |before: &[Op], after: &[Op], source, result| {
+		let mut f = Function::new(9, 2).unwrap();
+		lit(&mut f, 2, Value::F64(2.5), 0);
+		let get = Op::Get {
+			out: 3,
+			value: 0,
+			index: 1,
+		};
+		f.push(get, loc(1)).unwrap();
+		for &op in before {
+			f.push(op, loc(2)).unwrap();
+		}
+		let neg = f.len() as u32;
+		f.push(
+			Op::Unary {
+				out: 4,
+				op: Unary::Neg,
+				value: source,
+			},
+			loc(neg),
+		)
+		.unwrap();
+		for &op in after {
+			f.push(op, loc(neg + 1)).unwrap();
+		}
+		bin(&mut f, 5, Binary::Mul, result, 2, neg + 2);
+		f.push(Op::Return { value: 5 }, loc(neg + 3)).unwrap();
+		let code = build(vec![f]);
+		let budget = Budget::unlimited();
+		let cx = FunctionContext::new(&code, 0, &budget, TRANSFER_FACTOR).unwrap();
+		assert!(
+			!cx.negated_element_hint(0, neg, 1).unwrap(),
+			"other receiver"
+		);
+		cx.negated_element_hint(0, neg, 0).unwrap()
+	};
+	let pad = Op::Literal {
+		out: 6,
+		value: Value::Unit,
+	};
+	assert!(hint(&[pad; 7], &[pad; 7], 3, 4));
+	assert!(!hint(&[pad; 8], &[], 3, 4));
+	assert!(!hint(&[], &[pad; 8], 3, 4));
+	assert!(hint(
+		&[Op::Copy { out: 7, value: 3 }, Op::Release { value: 3 }],
+		&[Op::Copy { out: 8, value: 4 }, Op::Release { value: 4 }],
+		7,
+		8
+	));
+	assert!(!hint(&[Op::Copy { out: 3, value: 1 }], &[], 3, 4));
+	assert!(!hint(&[], &[Op::Release { value: 4 }], 3, 4));
+	// The branch may bypass the padding and join at Neg or at its consumer.
+	assert!(!hint(
+		&[
+			Op::Branch {
+				condition: 1,
+				yes: 3,
+				no: 4
+			},
+			pad
+		],
+		&[],
+		3,
+		4
+	));
+	assert!(!hint(
+		&[],
+		&[
+			Op::Branch {
+				condition: 1,
+				yes: 4,
+				no: 5
+			},
+			pad
+		],
+		3,
+		4
+	));
+}

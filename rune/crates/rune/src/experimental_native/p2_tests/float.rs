@@ -77,8 +77,80 @@ fn child_float_vector_regions() {
 			"{stats:?}"
 		);
 	}
+	negated_scans();
 	vector_differential();
 	vector_guards();
+}
+
+fn negated_scans() {
+	use cranelift_codegen::ir::Opcode;
+	let template = include_str!("../../../../../../probes/packed-array/negated-sum.rn.in")
+		.replace("LENGTH", "9")
+		.replace("ELEMENT", "((i % 31) as f64) * 0.1 + 0.125")
+		.replace("ZERO", "0.0")
+		.replace("OWNER", "values")
+		.replace("PASSES", "3");
+	for body in ["total += -a[j];", "if -a[j] < 0.0 { total += 1.0; }"] {
+		let p = super::packed::program(&template.replace("total += -a[j];", body));
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let r = regions
+			.iter()
+			.filter_map(|(_, r)| r.as_ref().ok())
+			.find(|r| {
+				r.collection
+					.is_some_and(|c| c.ty == Scalar::F64 && c.second.is_none())
+			})
+			.expect("float vector scan");
+		let ir = super::super::lower::build(r, &super::super::lower::isa().unwrap()).unwrap();
+		assert_eq!(super::super::audit::element_load_counts(&ir), [1, 0]);
+		assert_eq!(
+			ir.layout
+				.blocks()
+				.flat_map(|b| ir.layout.block_insts(b))
+				.filter(|&i| ir.dfg.insts[i].opcode() == Opcode::Fneg)
+				.count(),
+			1
+		);
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let args = [Arg::I(0)];
+		let want = plain(&p.code, main, &args, BIG_FUEL);
+		compare(native(&p.code, main, &args, BIG_FUEL), &want, true);
+		assert!(counters(&p.code).iter().any(|s| s.function == main
+			&& s.header == r.header
+			&& s.entries == 1
+			&& s.exits == [1, 0, 0, 0]));
+	}
+	for (items, setup, body) in [
+		("[1]", "", "t+=-a[j];"),
+		("[true]", "", "t+=-a[j];"),
+		("[1.0, true]", "", "t+=-a[j];"),
+		("[1.0,2.0]", "let alias=a; alias[1]=true;", "t+=-a[j];"),
+		("[1.0,2.0]", "", "t+=-a[j]; a[1]=true;"),
+		("[1.0]", "", "-a[j];"),
+		("[1.0]", "", "t=-a[j]*x;"),
+		("[1.0, true]", "let m=if x==0 {2.5} else {x};", "t=-a[j]*m;"),
+	] {
+		let src = format!(
+			"pub fn main(x) {{let a={items};{setup}let j=0;let t=0.0;while j<1 {{{body}j+=1;}} t}}"
+		);
+		let p = compile_source(&src);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let args = [Arg::I(0)];
+		let want = plain(&p.code, main, &args, BIG_FUEL);
+		compare(native(&p.code, main, &args, BIG_FUEL), &want, true);
+		let stats = counters(&p.code);
+		assert!(stats.iter().all(|s| s.entries == 0), "{src} {stats:?}");
+		if body == "t=-a[j]*x;" {
+			assert!(stats.is_empty(), "unknown peer: {stats:?}");
+		}
+		if items == "[1.0, true]" || !setup.is_empty() {
+			assert!(stats.iter().any(|s| s.refused_tag > 0), "{src} {stats:?}");
+		}
+	}
 }
 
 fn vector_guards() {
@@ -124,6 +196,7 @@ fn vector_differential() {
 		f64::INFINITY,
 		f64::NEG_INFINITY,
 		nan,
+		-nan,
 		0.25,
 	];
 	for (source, arithmetic) in [
@@ -155,6 +228,18 @@ fn vector_differential() {
 		(
 			"pub fn main(x) { let v=[x]; let j=0; let t=0.0;
 			while j<2 { t+=v[j]; j+=1; } t }",
+			true,
+		),
+		(
+			"pub fn main(x) {let a=[x];let j=0;let t=0.0;while j<1 {t+=-a[j]*2.5;j+=1;} t}",
+			true,
+		),
+		(
+			"pub fn main(x) {let a=[x];let j=0;let t=0.0;while j<2 {t+=-a[j];j+=1;} t}",
+			true,
+		),
+		(
+			"pub fn main(x) {let a=[x];let j=-1;let t=0.0;while j<1 {t+=-a[j];j+=1;} t}",
 			true,
 		),
 	] {

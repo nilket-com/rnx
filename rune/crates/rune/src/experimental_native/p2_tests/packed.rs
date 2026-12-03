@@ -5,7 +5,7 @@ use super::*;
 use crate::experimental_core::region::{analyze, NodeOp};
 use crate::{Context, Diagnostics, Source, Sources};
 
-fn program(body: &str) -> frontend::Program {
+pub(super) fn program(body: &str) -> frontend::Program {
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(body).unwrap()).unwrap();
 	frontend::compile_file(
@@ -145,7 +145,7 @@ fn child_single_read() {
 			.find(|r| r.collection.is_some_and(|c| c.second == Some(c.slot)))
 			.expect("single-owner packed scan");
 		let ir = super::super::lower::build(region, &super::super::lower::isa().unwrap()).unwrap();
-		assert_eq!(super::super::audit::packed_load_counts(&ir), [1, 0]);
+		assert_eq!(super::super::audit::element_load_counts(&ir), [1, 0]);
 		execution();
 		cache::prepare(&p.code).unwrap();
 		let args = [Arg::I(0)];

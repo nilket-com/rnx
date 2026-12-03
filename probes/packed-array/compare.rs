@@ -136,7 +136,7 @@ fn main() -> Result<()> {
 	}
 	let dot = matches!(window.as_str(), "dot-array" | "dot-score" | "dot-vec");
 	let sum = matches!(window.as_str(), "sum-array" | "sum-score" | "sum-vec");
-	let negated = matches!(window.as_str(), "negated-array" | "negated-score" | "negated-vec");
+	let negated = matches!(window.as_str(), "negated-array" | "negated-score" | "negated-vec" | "negated-vec-score");
 	let numeric = dot || sum || negated;
 	let array = matches!(
 		window.as_str(),
@@ -302,7 +302,7 @@ fn main() -> Result<()> {
 			);
 		}
 	}
-	if matches!(window.as_str(), "score" | "dot-score" | "sum-score" | "negated-score") && !within_limit {
+	if matches!(window.as_str(), "score" | "dot-score" | "sum-score" | "negated-score" | "negated-vec-score") && !within_limit {
 		return Err("float scan/C exceeds 4.0".into());
 	}
 	Ok(())

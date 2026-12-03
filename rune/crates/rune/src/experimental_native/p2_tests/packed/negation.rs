@@ -34,7 +34,7 @@ fn child_scalar_operations() {
 		})
 		.expect("packed negated scan");
 	let ir = lower::build(scan, &lower::isa().unwrap()).unwrap();
-	assert_eq!(audit::packed_load_counts(&ir), [1, 0]);
+	assert_eq!(audit::element_load_counts(&ir), [1, 0]);
 	assert_eq!(
 		ir.layout
 			.blocks()

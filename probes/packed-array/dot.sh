@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: dot.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU baseline|score [dot|sum|negated]
+# Usage: dot.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU baseline|score|vec-score [dot|sum|negated]
 set -euo pipefail
 operation=${6:-dot}
-[[ ( $# == 5 || $# == 6 ) && ( $operation == dot || $operation == sum || $operation == negated ) && ( $5 == baseline || $5 == score ) ]]
+[[ ( $# == 5 || $# == 6 ) && ( $operation == dot || $operation == sum || $operation == negated ) && ( $5 == baseline || $5 == score || ( $5 == vec-score && $operation == negated ) ) ]]
 here=$(cd "$(dirname "$0")" && pwd -P)
 runner=$(realpath "$1")
 tree=$(realpath "$2")
@@ -28,6 +28,7 @@ for row in array-off vec-on array-on; do
         ln -s ../c-{i64,f64} .
         window="${operation}-${row%-*}"
         if [[ $5 == score && $row == array-on ]]; then window="${operation}-score"; fi
+        if [[ $5 == vec-score && $row == vec-on ]]; then window="negated-vec-score"; fi
         taskset -c "$4" ../compare "$runner" "${row#*-}" "$window" > timings.tsv
     )
 done

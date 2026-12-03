@@ -393,12 +393,12 @@ fn same_checked_index(f: &ir::Function, a: ir::Value, b: ir::Value) -> bool {
 	}
 }
 
-/// Count only packed element loads in lowered test fixtures. Reads of the
+/// Count only collection element loads in lowered test fixtures. Reads of the
 /// scalar frame and exit record use their own ABI pointers.
 #[cfg(test)]
-pub(super) fn packed_load_counts(func: &ir::Function) -> [usize; 2] {
+pub(super) fn element_load_counts(func: &ir::Function) -> [usize; 2] {
 	let params = func.dfg.block_params(func.layout.entry_block().unwrap());
-	assert_eq!(params.len(), 6);
+	assert!(matches!(params.len(), 4 | 6));
 	let mut counts = [0; 2];
 	for block in func.layout.blocks() {
 		for inst in func.layout.block_insts(block) {
@@ -407,7 +407,7 @@ pub(super) fn packed_load_counts(func: &ir::Function) -> [usize; 2] {
 				if addr == params[0] || addr == params[1] {
 					continue;
 				}
-				let operand = (0..2)
+				let operand = (0..(params.len() - 2) / 2)
 					.find(|&i| {
 						let base = params[2 + 2 * i];
 						// The timed scan uses a dynamic index.

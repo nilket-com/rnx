@@ -751,6 +751,18 @@ fn binary_parts(op: Op) -> Option<(u32, Binary, u32, u32)> {
 	}
 }
 
+/// Operations the bounded provenance search can cross without losing its value.
+fn independent_scalar_op(op: Op, slot: u32) -> bool {
+	match op {
+		Op::Literal { out, .. } | Op::Release { value: out } => out != slot,
+		Op::Copy { out, value } | Op::Unary { out, value, .. } => out != slot && value != slot,
+		Op::Binary { out, lhs, rhs, .. } | Op::AssignBinary { out, lhs, rhs, .. } => {
+			out != slot && lhs != slot && rhs != slot
+		}
+		_ => false,
+	}
+}
+
 fn successors(f: &Function, pc: usize) -> Result<[Option<usize>; 2], Error> {
 	f.cached_successors(pc)
 }
@@ -985,8 +997,16 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 		}
 
-		if matches!(result, Err(RegionRefusal::Op { pc }) if matches!(self.f.operation(pc as usize)?, Op::Get { .. } | Op::Set { .. } | Op::Push { .. }))
-		{
+		let collection = match result {
+			Err(RegionRefusal::Op { pc }) => match self.f.operation(pc as usize)? {
+				Op::Get { value, .. } | Op::Set { value, .. } | Op::Push { value, .. } => {
+					Some(value)
+				}
+				_ => None,
+			},
+			_ => None,
+		};
+		if let Some(receiver) = collection {
 			result = self.analyze_header::<false>(header, Some(Scalar::I64), &transfers, None)?;
 			if matches!(
 				result,
@@ -994,9 +1014,16 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					| RegionRefusal::CopySource { .. }
 					| RegionRefusal::LiveIn { .. })
 			) {
+				let integer_type_pc = match result {
+					Err(RegionRefusal::Type { pc }) => Some(pc),
+					_ => None,
+				};
 				result =
 					self.analyze_header::<false>(header, Some(Scalar::Bool), &transfers, None)?;
-				if self.float_element_refusal(result.as_ref().err())? {
+				let refusal = result.as_ref().err();
+				if self.float_element_refusal(refusal)?
+					|| matches!(refusal, Some(&RegionRefusal::Type {pc}) if integer_type_pc == Some(pc) && self.negated_element_hint(header, pc, receiver)?)
+				{
 					result =
 						self.analyze_header::<false>(header, Some(Scalar::F64), &transfers, None)?;
 				}
@@ -1044,6 +1071,67 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					})
 			}),
 		})
+	}
+
+	/// Look only along the local def-use chain. The F64 analysis still has to
+	/// accept the whole region, and its entry guard checks every vector element.
+	fn negated_element_hint(&self, header: u32, pc: u32, receiver: u32) -> Result<bool, Error> {
+		const WINDOW: u32 = 8;
+		let Op::Unary {
+			op: Unary::Neg,
+			mut value,
+			mut out,
+		} = self.f.operation(pc as usize)?
+		else {
+			return Ok(false);
+		};
+		let straight = |from: u32, to: u32| -> Result<bool, Error> {
+			Ok(self.preds(to) == [(to, from)]
+				&& successors(self.f, from as usize)? == [Some(to as usize), None])
+		};
+		let mut read = pc;
+		loop {
+			if read <= header || pc - read == WINDOW || !straight(read - 1, read)? {
+				return Ok(false);
+			}
+			read -= 1;
+			match self.f.operation(read as usize)? {
+				Op::Get {
+					out, value: owner, ..
+				} if out == value => {
+					if owner != receiver {
+						return Ok(false);
+					}
+					break;
+				}
+				Op::Copy { out, value: source } if out == value => value = source,
+				op if independent_scalar_op(op, value) => (),
+				_ => return Ok(false),
+			}
+		}
+		for at in pc + 1..=pc.saturating_add(WINDOW) {
+			if at as usize >= self.f.len() || !straight(at - 1, at)? {
+				break;
+			}
+			let op = self.f.operation(at as usize)?;
+			if let Some((_, binary, lhs, rhs)) = binary_parts(op) {
+				if lhs == out || rhs == out {
+					let peer = if lhs == out { rhs } else { lhs };
+					return Ok(peer != out
+						&& float_binary(binary)
+						&& matches!(
+							self.static_at(at).and_then(|s| s.get(peer as usize)),
+							Some(&Ty::F64 | &Ty::MIXED_FLOAT)
+						));
+				}
+			}
+			match op {
+				Op::Copy { value, out: dest } if value == out => out = dest,
+				op if independent_scalar_op(op, out) => (),
+				_ => break,
+			}
+		}
+		Ok(false)
 	}
 
 	/// A separate guarded variant; only used after Range refusal for ambiguous headers.
