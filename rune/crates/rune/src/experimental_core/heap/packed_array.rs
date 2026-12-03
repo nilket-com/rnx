@@ -36,6 +36,27 @@ impl Store {
 			_ => Err(err(ErrorKind::Type)),
 		}
 	}
+	#[cfg(feature = "native-code")]
+	pub(crate) fn numeric_array(
+		&self,
+		value: Value,
+	) -> Option<crate::packed_array::NumericSlice<'_>> {
+		self.array_owner(value).ok()?.numeric_slice()
+	}
+	#[cfg(all(test, feature = "native-code"))]
+	pub(crate) fn i64_array_for_test(&mut self, value: i64) -> (Value, *const i64) {
+		let src = self.list(Type::Vec, &[Value::I64(value)]).unwrap();
+		let owner = self.array_operation(PACK_I64, &[src]).unwrap();
+		self.array_operation(PACK_CHUNK, &[src, owner]).unwrap();
+		self.release(src).unwrap();
+		let crate::packed_array::NumericSlice::I64(slice) =
+			self.array_owner(owner).unwrap().numeric_slice().unwrap()
+		else {
+			unreachable!()
+		};
+		(owner, slice.as_ptr())
+	}
+
 	fn start_pack(&mut self, v: Value, kind: Kind) -> Result<Value> {
 		let n = self
 			.array_source_vec(v)

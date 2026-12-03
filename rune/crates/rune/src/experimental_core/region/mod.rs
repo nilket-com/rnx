@@ -342,6 +342,7 @@ pub(crate) enum NodeOp {
 		retry: u32,
 	},
 	Get {
+		second: bool,
 		out: u32,
 		index: u32,
 		ty: Scalar,
@@ -463,6 +464,8 @@ pub(crate) struct Append {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Collection {
+	/// Packed, read-only entry: the second rooted operand (possibly the same owner).
+	pub(crate) second: Option<u32>,
 	pub(crate) append: Option<Append>,
 	/// N3: slot names a VectorIterator rather than a directly indexed Vec.
 	pub(crate) iteration: bool,
@@ -969,30 +972,45 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		header: u32,
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
 		let transfers = core::cell::Cell::new(0usize);
-		let mut result = self.analyze_header(header, None, &transfers, None)?;
+		let mut result = self.analyze_header::<false>(header, None, &transfers, None)?;
+		if let Err(RegionRefusal::Inline { pc, .. }) = result {
+			if let Some(Op::Get { value, .. }) =
+				packed_read(self.f, self.f.operation(pc as usize)?)?
+			{
+				// Select a specialization from the constructor feeding this local.
+				// The two actual owner kinds are independently checked at entry.
+				if let Some(ty) = packed_kind_hint(self.f, pc, value)? {
+					return self.analyze_header::<true>(header, Some(ty), &transfers, None);
+				}
+			}
+		}
+
 		if matches!(result, Err(RegionRefusal::Op { pc }) if matches!(self.f.operation(pc as usize)?, Op::Get { .. } | Op::Set { .. } | Op::Push { .. }))
 		{
-			result = self.analyze_header(header, Some(Scalar::I64), &transfers, None)?;
+			result = self.analyze_header::<false>(header, Some(Scalar::I64), &transfers, None)?;
 			if matches!(
 				result,
 				Err(RegionRefusal::Type { .. }
 					| RegionRefusal::CopySource { .. }
 					| RegionRefusal::LiveIn { .. })
 			) {
-				result = self.analyze_header(header, Some(Scalar::Bool), &transfers, None)?;
+				result =
+					self.analyze_header::<false>(header, Some(Scalar::Bool), &transfers, None)?;
 				if self.float_element_refusal(result.as_ref().err())? {
-					result = self.analyze_header(header, Some(Scalar::F64), &transfers, None)?;
+					result =
+						self.analyze_header::<false>(header, Some(Scalar::F64), &transfers, None)?;
 				}
 			}
 		}
 		if result.is_err() && matches!(self.f.operation(header as usize)?, Op::IterNext { .. }) {
 			for ty in [Scalar::I64, Scalar::Bool] {
-				let vector = self.analyze_header(header, None, &transfers, Some(ty))?;
+				let vector = self.analyze_header::<false>(header, None, &transfers, Some(ty))?;
 				if vector.is_ok() {
 					return Ok(vector);
 				}
 				if ty == Scalar::Bool && self.float_element_refusal(vector.as_ref().err())? {
-					let float = self.analyze_header(header, None, &transfers, Some(Scalar::F64))?;
+					let float =
+						self.analyze_header::<false>(header, None, &transfers, Some(Scalar::F64))?;
 					if float.is_ok() {
 						return Ok(float);
 					}
@@ -1034,7 +1052,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		header: u32,
 		ty: Scalar,
 	) -> Result<Result<(Region, usize), RegionRefusal>, Stop> {
-		self.analyze_header(header, None, &core::cell::Cell::new(0), Some(ty))
+		self.analyze_header::<false>(header, None, &core::cell::Cell::new(0), Some(ty))
 	}
 
 	/// Canonical Range -> IterStart provenance, with a single live incoming edge.
@@ -1196,7 +1214,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		}
 	}
 
-	fn analyze_header(
+	fn analyze_header<const PACKED: bool>(
 		&self,
 		header: u32,
 		element: Option<Scalar>,
@@ -1259,7 +1277,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 		}
 		drop(stack);
-		if element.is_some()
+		if !PACKED
+			&& element.is_some()
 			&& (0..h).any(|q| {
 				forward[q]
 					&& f.instructions()[q].is_charged()
@@ -1304,6 +1323,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				return Ok(Err(RegionRefusal::Op { pc: header }));
 			};
 			Some(Collection {
+				second: None,
 				append: None,
 				iteration: true,
 				slot: iterator,
@@ -1314,10 +1334,58 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		} else {
 			None
 		};
+		if PACKED {
+			let mut roots = [None; 2];
+			let mut reads = 0;
+			for &pc in body.iter() {
+				let op = f.operation(pc as usize)?;
+				if let Some(Op::Get { value, .. }) = packed_read(f, op)? {
+					reads += 1;
+					if !roots.contains(&Some(value)) {
+						let Some(root) = roots.iter_mut().find(|root| root.is_none()) else {
+							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+						};
+						*root = Some(value);
+					}
+				} else if !admitted(op) {
+					return Ok(Err(RegionRefusal::Op { pc }));
+				}
+			}
+			let Some(slot) = roots[0].filter(|_| reads >= 2) else {
+				return Ok(Err(RegionRefusal::Op { pc: header }));
+			};
+			let second = roots[1].unwrap_or(slot);
+			// Owners may only be the receiver argument of the recognized read.
+			for &pc in body.iter() {
+				let op = f.operation(pc as usize)?;
+				let touches = if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
+					[out, index].iter().any(|s| *s == slot || *s == second)
+				} else {
+					let (args, fixed) = footprint(f, op)?;
+					args.iter()
+						.copied()
+						.chain(fixed.into_iter().flatten())
+						.any(|s| s == slot || s == second)
+				};
+				if touches {
+					return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+				}
+			}
+			collection = Some(Collection {
+				slot,
+				second: Some(second),
+				ty: element.ok_or_else(invalid)?,
+				writes: false,
+				iteration: false,
+				append: None,
+				scratch_bytes: 0,
+			});
+		}
+
 		let mut append = None;
 		let mut append_root = None;
 		let mut append_pushes = 0;
-		if element.is_some() {
+		if !PACKED && element.is_some() {
 			for &pc in body.iter() {
 				if let Op::Push { value, .. } = f.operation(pc as usize)? {
 					append_pushes += 1;
@@ -1357,6 +1425,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			|slot: u32| append.is_some_and(|a| slot < 64 && a.aliases & (1u64 << slot) != 0);
 		let normalized = |pc: u32| -> Result<Op, Error> {
 			let op = f.operation(pc as usize)?;
+			if PACKED {
+				return Ok(packed_read(f, op)?.unwrap_or(op));
+			}
 			Ok(match op {
 				Op::Copy { out, value } if alias(out) && Some(value) == append_root => {
 					Op::Literal {
@@ -1367,7 +1438,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				_ => op,
 			})
 		};
-		if let Some(ty) = element {
+		if let Some(ty) = element.filter(|_| !PACKED) {
 			for &pc in body.iter() {
 				if let Op::Set { new, .. } | Op::Push { new, .. } = f.operation(pc as usize)? {
 					if ty != Scalar::F64
@@ -1390,6 +1461,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					let writes = collection.is_some_and(|c| c.writes)
 						|| matches!(f.operation(pc as usize)?, Op::Set { .. } | Op::Push { .. });
 					collection = Some(Collection {
+						second: None,
 						append,
 						iteration: false,
 						slot: value,
@@ -1509,7 +1581,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			for slot in args.iter().copied().chain(fixed.into_iter().flatten()) {
 				// Exactly the header's iterator OPERAND is skipped (once); an `out` naming
 				// the same slot stays touched and is refused below.
-				if collection.is_some_and(|c| c.slot == slot) {
+				if collection.is_some_and(|c| c.slot == slot || (PACKED && c.second == Some(slot)))
+				{
 					continue;
 				}
 				if skip == Some(slot) {
@@ -2052,8 +2125,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					},
 					Some(target!(fall)),
 				),
-				Op::Get { out, index, .. } => (
+				Op::Get { out, value, index } => (
 					NodeOp::Get {
+						second: PACKED && collection.is_some_and(|c| c.slot != value),
 						out: local(out)? as u32,
 						index: local(index)? as u32,
 						ty: collection.ok_or_else(invalid)?.ty,
@@ -2468,6 +2542,46 @@ fn footprint(f: &Function, op: Op) -> Result<(&[u32], [Option<u32>; 3]), Error> 
 		} => (call_args(f, args_start, args_len)?, [Some(out), None, None]),
 		_ => (&[], [None, None, None]),
 	})
+}
+
+/// Project the exact two-argument read onto the region analysis' indexed-read form.
+/// The underlying charged instruction and source location remain the original Call.
+fn packed_read(f: &Function, op: Op) -> Result<Option<Op>, Error> {
+	let Op::Call {
+		out,
+		function: super::code::ARRAY_INDEX,
+		args_start,
+		args_len,
+	} = op
+	else {
+		return Ok(None);
+	};
+	let &[value, index] = call_args(f, args_start, args_len)? else {
+		return Err(invalid());
+	};
+	Ok(Some(Op::Get { out, value, index }))
+}
+
+/// A hint only: dynamic store and kind guards authorize all loads. Private
+/// local bindings are copies from a constructor or another such binding.
+fn packed_kind_hint(f: &Function, pc: u32, mut slot: u32) -> Result<Option<Scalar>, Error> {
+	for i in (0..pc as usize).rev() {
+		match f.operation(i)? {
+			Op::Copy { out, value } if out == slot => slot = value,
+			Op::Call { out, function, .. } if out == slot => {
+				return Ok(match function {
+					super::code::PACK_I64 => Some(Scalar::I64),
+					super::code::PACK_F64 => Some(Scalar::F64),
+					_ => None,
+				})
+			}
+			// Conversion and binding temporaries can be released after the
+			// owning copy. Walking backward through that copy skips the release.
+			op if write(op) == Some(slot) => return Ok(None),
+			_ => {}
+		}
+	}
+	Ok(None)
 }
 
 fn call_args(f: &Function, start: u32, len: u32) -> Result<&[u32], Error> {

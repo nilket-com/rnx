@@ -1744,3 +1744,4 @@ fn child_raw_print_beside_loop() {
 }
 
 mod float;
+mod packed;

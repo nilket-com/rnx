@@ -27,11 +27,21 @@ int main(int argc, char **argv) {
 #endif
     element *values = calloc(n, sizeof *values);
     if (!values) return 1;
+#ifdef DOT
+    element *right = calloc(n, sizeof *right);
+    if (!right) return 1;
+#endif
     for (size_t i = 0; i < n; ++i) {
 #if KIND == 1
         values[i] = (int64_t)(i % 31) - 12;
+#ifdef DOT
+        right[i] = (int64_t)(i % 17) - 4;
+#endif
 #elif KIND == 2
         values[i] = (double)(i % 31) * 0.1 + 0.125;
+#ifdef DOT
+        right[i] = (double)(i % 17) * 0.125 - 0.5;
+#endif
 #else
         values[i] = i % 3 == 0;
 #endif
@@ -44,8 +54,13 @@ int main(int argc, char **argv) {
     __asm__ volatile("" : : "r"(values) : "memory");
     uint64_t start = nanos();
     for (size_t p = 0; p < passes; ++p) {
+#ifdef DOT
+        __asm__ volatile("" : : "r"(values), "r"(right) : "memory");
+        for (size_t j = 0; j < n; ++j) sum += values[j] * right[j];
+#else
         __asm__ volatile("" : : "r"(values) : "memory");
         for (size_t j = 0; j < n; ++j) sum += values[j];
+#endif
     }
     __asm__ volatile("" : "+m"(sum) : : "memory");
     uint64_t elapsed = nanos() - start;
@@ -55,6 +70,9 @@ int main(int argc, char **argv) {
     printf("%" PRId64 "\n", sum);
 #endif
     fprintf(stderr, "%" PRIu64 "\n", elapsed);
+#ifdef DOT
+    free(right);
+#endif
     free(values);
     return 0;
 }

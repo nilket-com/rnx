@@ -469,6 +469,28 @@ pub(crate) fn try_enter(
 		let mut traced = None;
 		let (outcome, native) = match installed.mode {
 			Mode::Off => return None,
+			Mode::Simulate
+				if installed.regions[index]
+					.collection
+					.is_some_and(|c| c.second.is_some()) =>
+			{
+				(
+					commit::enter_packed(
+						&installed.regions[index],
+						window,
+						store,
+						cancel_pending,
+						fuel,
+						room,
+						|r, buf, record, views| {
+							let status = super::simulate::simulate_packed(r, buf, record, views);
+							seen = Some(*record);
+							status
+						},
+					),
+					false,
+				)
+			}
 			Mode::Simulate if installed.regions[index].collection.is_some() => (
 				commit::enter_collection(
 					&installed.regions[index],
@@ -692,6 +714,36 @@ fn enter_native(
 		region.header
 	);
 
+	if region.collection.is_some_and(|c| c.second.is_some()) {
+		let mut seen = None;
+		let outcome = commit::enter_packed(
+			region,
+			window,
+			store,
+			cancel_pending,
+			fuel,
+			room,
+			|r, buf, record, views| {
+				let mut sim = buf.to_vec();
+				let mut expected = *record;
+				let sim_status =
+					super::simulate::simulate_packed(r, &mut sim, &mut expected, views);
+				let status = loaded
+					.native
+					.call_packed(buf, record, views)
+					.expect("packed ABI");
+				assert_eq!((status, *record), (sim_status, expected));
+				for (i, (&v, &w)) in buf.iter().zip(&sim).enumerate() {
+					if record.written & (1 << i) != 0 {
+						assert_eq!(v, w);
+					}
+				}
+				seen = Some(*record);
+				status
+			},
+		);
+		return Some((outcome, seen, None));
+	}
 	if region.collection.is_some() {
 		let mut seen = None;
 		let outcome = commit::enter_collection(

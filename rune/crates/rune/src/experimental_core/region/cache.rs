@@ -545,26 +545,38 @@ impl Ready {
 		if self.state.get() != State::Live {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
-		let outcome = commit::enter_collection(
-			&self.region,
-			window,
-			store,
-			cancel_pending,
-			fuel,
-			room,
-			|_, buf, record, snapshot, len| {
-				let status = self
-					.native
-					.call_collection(buf, record, snapshot, len)
-					.unwrap_or(0);
-				#[cfg(test)]
-				if take_injected_invalid_exit() {
-					record.status = 0;
-					return 0;
-				}
-				status
-			},
-		);
+		let outcome = if self.region.collection.is_some_and(|c| c.second.is_some()) {
+			commit::enter_packed(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_, buf, record, inputs| self.native.call_packed(buf, record, inputs).unwrap_or(0),
+			)
+		} else {
+			commit::enter_collection(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_, buf, record, snapshot, len| {
+					let status = self
+						.native
+						.call_collection(buf, record, snapshot, len)
+						.unwrap_or(0);
+					#[cfg(test)]
+					if take_injected_invalid_exit() {
+						record.status = 0;
+						return 0;
+					}
+					status
+				},
+			)
+		};
 		match outcome {
 			Ok(Ok(exited)) => {
 				self.entries.set(self.entries.get() + 1);

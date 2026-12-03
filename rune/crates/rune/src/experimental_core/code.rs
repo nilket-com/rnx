@@ -4059,3 +4059,11 @@ impl Code {
 			.arity = 5;
 	}
 }
+
+#[cfg(all(test, feature = "native-code"))]
+impl Builder {
+	/// Seal an otherwise validated fixture that already contains lowered Array calls.
+	pub(crate) fn finish_packed_control(self) -> Result<Code> {
+		self.finish_validated(&nominal_valid)
+	}
+}

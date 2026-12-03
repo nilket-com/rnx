@@ -148,6 +148,14 @@ pub(crate) fn collection_signature() -> Signature {
 	sig
 }
 
+/// Two independent borrowed base/length pairs after the scalar arguments.
+pub(crate) fn packed_signature() -> Signature {
+	let mut sig = collection_signature();
+	sig.params.push(AbiParam::new(types::I64));
+	sig.params.push(AbiParam::new(types::I64));
+	sig
+}
+
 /// Builds the region's IR. `Shape` if the region exceeds the ABI's slot, cell or node
 /// bound (checked before anything is lowered).
 pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Function, NativeRefusal> {
@@ -163,7 +171,9 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	}
 	let mut func = ir::Function::with_name_signature(
 		UserFuncName::user(0, region.header),
-		if region.collection.is_some() {
+		if region.collection.is_some_and(|c| c.second.is_some()) {
+			packed_signature()
+		} else if region.collection.is_some() {
 			collection_signature()
 		} else {
 			signature()
@@ -189,6 +199,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	let collection = region
 		.collection
 		.map(|_| (b.block_params(entry)[2], b.block_params(entry)[3]));
+	let second_operand = region
+		.collection
+		.filter(|c| c.second.is_some())
+		.map(|_| (b.block_params(entry)[4], b.block_params(entry)[5]));
+
 	let vars: Vec<Variable> = (0..n).map(|_| b.declare_var(types::I64)).collect();
 	let fuel = b.declare_var(types::I64);
 	let written = b.declare_var(types::I64);
@@ -456,7 +471,12 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			}
 
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
-				let (snapshot, physical) = collection.ok_or(NativeRefusal::Shape)?;
+				let (snapshot, physical) = if matches!(node.op, NodeOp::Get { second: true, .. }) {
+					second_operand
+				} else {
+					collection
+				}
+				.ok_or(NativeRefusal::Shape)?;
 				let len = if let Some(logical) = append {
 					b.use_var(logical)
 				} else {
@@ -1032,6 +1052,7 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 /// [`Listing`] exists in test builds only (diagnostics).
 pub(crate) struct Compiled {
 	collection: bool,
+	pub(super) packed: Option<Scalar>,
 	bytes: Vec<u8>,
 	/// Required code alignment (from Cranelift's function alignment).
 	alignment: u64,
@@ -1091,6 +1112,10 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
+		packed: region
+			.collection
+			.filter(|c| c.second.is_some())
+			.map(|c| c.ty),
 		bytes,
 		alignment,
 		cells: region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some())),

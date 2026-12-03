@@ -1,0 +1,24 @@
+pub fn main(args) {
+	let left = [];
+	let right = [];
+	let i = 0;
+	while i < LENGTH {
+		left.push(LEFT_ELEMENT);
+		right.push(RIGHT_ELEMENT);
+		i += 1;
+	}
+	let a = LEFT_OWNER;
+	let b = RIGHT_OWNER;
+	let n = a.len() as i64;
+	let total = ZERO;
+	let pass = 0;
+	while pass < PASSES {
+		let j = 0;
+		while j < n {
+			total += a[j] * b[j];
+			j += 1;
+		}
+		pass += 1;
+	}
+	println!("{}", total);
+}

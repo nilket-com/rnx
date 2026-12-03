@@ -739,6 +739,71 @@ mod b1_tests;
 #[cfg(test)]
 mod r1_tests;
 
+/// Packed arrays are frame roots excluded from the scalar window. Publish
+/// scalar writes only after the shared borrows end and the exit validates.
+#[inline(never)]
+pub(crate) fn enter_packed(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	run: impl FnOnce(
+		&Region,
+		&mut [i64],
+		&mut ExitRecord,
+		[crate::packed_array::NumericSlice<'_>; 2],
+	) -> u32,
+) -> Result<core::result::Result<Exited, Refused>> {
+	let mut storage = [0i64; MAX_REGION_CELLS];
+	let (fuel, iter) = match unbox(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		&mut storage,
+	) {
+		Ok(entry) => entry,
+		Err(r) => return Ok(Err(r)),
+	};
+	let Some(c) = region.collection else {
+		return Ok(Err(Refused::Window));
+	};
+	let Some(second) = c.second else {
+		return Ok(Err(Refused::Window));
+	};
+	let view = |slot: u32| {
+		window
+			.get(slot as usize)
+			.and_then(|v| store.numeric_array(*v))
+			.filter(|v| {
+				use crate::packed_array::NumericSlice;
+				v.len() > 0
+					&& matches!(
+						(v, c.ty),
+						(NumericSlice::I64(_), super::Scalar::I64)
+							| (NumericSlice::F64(_), super::Scalar::F64)
+					)
+			})
+	};
+	let Some(a) = view(c.slot) else {
+		return Ok(Err(Refused::Tag { slot: c.slot }));
+	};
+	let Some(b) = view(second) else {
+		return Ok(Err(Refused::Tag { slot: second }));
+	};
+	let buf = &mut storage[..region.cells()];
+	let mut record = ExitRecord::new(fuel);
+	let returned = run(region, buf, &mut record, [a, b]);
+	match validate(region, window, store, fuel, iter, buf, &record, returned) {
+		Ok(plan) => apply(plan, window, store),
+		Err(r) => Ok(Err(r)),
+	}
+}
+
 /// N2 collection specialization. The original scalar entry/commit has no snapshot
 /// allocation, scan or dynamic-index work. All speculative state stays private until
 /// scalar/iterator validation and the combined heap transaction have succeeded.

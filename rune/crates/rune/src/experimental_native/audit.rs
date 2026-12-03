@@ -70,6 +70,7 @@ const NONE: Perm = Perm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
 	collection: Option<Perm>,
+	packed: bool,
 	buf: [Perm; MAX_REGION_CELLS],
 	cells: usize,
 }
@@ -84,6 +85,7 @@ impl AccessMap {
 			store: false,
 		};
 		Self {
+			packed: false,
 			collection: Some(Perm {
 				load: true,
 				store: true,
@@ -128,6 +130,7 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
+			packed: region.collection.is_some_and(|c| c.second.is_some()),
 			collection: region.collection.map(|c| Perm {
 				load: true,
 				store: c.writes,
@@ -157,6 +160,7 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
+			packed: false,
 			collection: None,
 		}
 	}
@@ -188,7 +192,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		.entry_block()
 		.ok_or_else(|| Finding::Opcode("no entry block".into()))?;
 	let params = func.dfg.block_params(entry);
-	if params.len() != if map.collection.is_some() { 4 } else { 2 } {
+	if params.len()
+		!= if map.packed {
+			6
+		} else if map.collection.is_some() {
+			4
+		} else {
+			2
+		} {
 		return Err(Finding::Memory("signature".into()));
 	}
 	let (buf, rec) = (params[0], params[1]);
@@ -323,7 +334,10 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 								permission.store
 							} else {
 								permission.load
-							}) && snapshot_address(func, base, params[2], params[3])
+							}) && (!map.packed || !is_store)
+							&& (snapshot_address(func, base, params[2], params[3])
+								|| (map.packed
+									&& snapshot_address(func, base, params[4], params[5])))
 					} else {
 						false
 					};

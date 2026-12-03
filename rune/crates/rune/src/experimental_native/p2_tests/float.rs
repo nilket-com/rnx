@@ -230,7 +230,7 @@ fn pilot() {
 
 // Observe the result by bits even for signed zero. Only arithmetic NaNs may
 // differ in payload. Failures use the same full comparison as the integer suite.
-fn compare(got: Observed, want: &Observed, arithmetic: bool) {
+pub(super) fn compare(got: Observed, want: &Observed, arithmetic: bool) {
 	if let (Outcome::Value(Some(HostScalar::F64(a))), Outcome::Value(Some(HostScalar::F64(b)))) =
 		(&got.outcome, &want.outcome)
 	{

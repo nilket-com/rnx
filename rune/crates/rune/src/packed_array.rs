@@ -48,6 +48,23 @@ impl Kind {
 	}
 }
 
+/// Shared views are valid only for the duration of the native invocation.
+#[cfg(feature = "native-code")]
+#[derive(Clone, Copy)]
+pub(crate) enum NumericSlice<'a> {
+	I64(&'a [i64]),
+	F64(&'a [f64]),
+}
+
+#[cfg(feature = "native-code")]
+impl NumericSlice<'_> {
+	pub(crate) fn len(self) -> usize {
+		match self {
+			Self::I64(v) => v.len(),
+			Self::F64(v) => v.len(),
+		}
+	}
+}
 /// An immutable, homogeneous snapshot of an ordinary numeric vector.
 #[derive(crate::Any, Debug)]
 #[rune(item = ::std::num)]
@@ -102,6 +119,15 @@ impl Array {
 		}
 		self.len += 1;
 		Ok(())
+	}
+
+	#[cfg(feature = "native-code")]
+	pub(crate) fn numeric_slice(&self) -> Option<NumericSlice<'_>> {
+		match &self.values {
+			ColumnValues::I64(v) => Some(NumericSlice::I64(v)),
+			ColumnValues::F64(v) => Some(NumericSlice::F64(v)),
+			ColumnValues::Bool(_) => None,
+		}
 	}
 
 	pub(crate) fn element(&self, i: usize) -> Option<Element> {

@@ -16,3 +16,13 @@ measurement. All three medians must be at most 4.0. The baseline only reports
 these ratios. Region entry is established separately by an execution test.
 
 Run `array-comparison.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU` for the packed owner. The short Vec scan and the Array scan use the same C comparison and pass counts. The Array is packed once before scanning. The pack and unpack cases observe the length of each destination, drop the destination on leaving the loop body, and report the median difference in elapsed time per extra conversion. Each unpack case builds its source Array before the loop. The storage table measures the actual Store charge with the source still rooted and after release. All timings from these short windows are descriptive. Nonpositive within-round slopes indicate insufficient resolution.
+
+Use `dot.sh INSTALLED_RNX MATCHING_SOURCE_TREE NEW_RECEIPT_DIRECTORY CPU baseline|score`
+for the two-input comparison. Pack two distinct inputs once before the passes.
+The ordinary-vector comparison uses the same values and loop. The signed
+bound is the first input's length. Take the three lengths, six paired rotating
+rounds, and the zero, 2^23 and 2^25 visit counts of the long window. Both
+inputs are observed by C once per pass. All timed outputs must equal the
+corresponding ordered C result as decoded bits. All paired slopes must be
+positive. Report all three routes against C. In score mode only packed f64
+with native code on has a speed limit, 4.0 at each length.

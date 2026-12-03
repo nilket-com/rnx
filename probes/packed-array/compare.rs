@@ -134,9 +134,13 @@ fn main() -> Result<()> {
 	if matches!(window.as_str(), "pack" | "unpack") {
 		return conversions(&runner, &native, &window);
 	}
-	let array = window == "array";
-	let long = window != "short" && !array;
-	if long && (!matches!(window.as_str(), "baseline" | "parity" | "score") || native != "on") {
+	let dot = matches!(window.as_str(), "dot-array" | "dot-score" | "dot-vec");
+	let array = matches!(window.as_str(), "array" | "dot-array" | "dot-score");
+	let long = dot || (window != "short" && !array);
+	if long
+		&& !dot
+		&& (!matches!(window.as_str(), "baseline" | "parity" | "score") || native != "on")
+	{
 		return Err("long float window requires on and baseline, parity or score".into());
 	}
 	fs::write("window.txt", format!("{window}\n"))?;
@@ -158,7 +162,7 @@ fn main() -> Result<()> {
 		),
 		("bool", "i % 3 == 0", "0", "if values[j] { total += 1; }"),
 	] {
-		if long && kind != "f64" {
+		if (dot && kind == "bool") || (long && !dot && kind != "f64") {
 			continue;
 		}
 		for n in [256, 4096, 65536] {
@@ -167,7 +171,25 @@ fn main() -> Result<()> {
 			let passes = [0, k, 4 * k];
 			let mut refs = [0; 3];
 			for (idx, p) in passes.into_iter().enumerate() {
-				let scan = if array {
+				let scan = if dot {
+					let owner = |name: &str| {
+						if array {
+							format!("std::num::Array::from_{kind}_vec({name})")
+						} else {
+							name.to_owned()
+						}
+					};
+					let right = if kind == "f64" {
+						"((i % 17) as f64) * 0.125 - 0.5"
+					} else {
+						"i % 17 - 4"
+					};
+					include_str!("dot.rn.in")
+						.replace("LEFT_ELEMENT", element)
+						.replace("RIGHT_ELEMENT", right)
+						.replace("LEFT_OWNER", &owner("left"))
+						.replace("RIGHT_OWNER", &owner("right"))
+				} else if array {
 					TEMPLATE.replace(
 						"let total =",
 						&format!(
@@ -193,7 +215,7 @@ fn main() -> Result<()> {
 				fs::write(format!("{kind}-{n}-{p}.rn"), text)?;
 				refs[idx] = sample(&runner, &native, kind, n, p, true, false)?.1;
 				let single = [native.as_str()];
-				let modes: &[&str] = if long {
+				let modes: &[&str] = if long && !dot {
 					&["on", "off", "legacy"]
 				} else {
 					&single
@@ -251,7 +273,9 @@ fn main() -> Result<()> {
 				ratios.push(scans[round] / c_scans[round]);
 			}
 			let ratio = median(&mut ratios);
-			within_limit &= ratio <= 4.0;
+			if kind == "f64" {
+				within_limit &= ratio <= 4.0;
+			}
 			println!(
 				"{kind}\t{n}\t{:.4}\t{:.4}\t{:.4}\t{ratio:.4}",
 				median(&mut builds),
@@ -260,8 +284,8 @@ fn main() -> Result<()> {
 			);
 		}
 	}
-	if window == "score" && !within_limit {
-		return Err("float vector/C exceeds 4.0".into());
+	if matches!(window.as_str(), "score" | "dot-score") && !within_limit {
+		return Err("float scan/C exceeds 4.0".into());
 	}
 	Ok(())
 }

@@ -36,7 +36,7 @@ pub(crate) fn compare<T: PartialOrd>(op: Binary, a: T, b: T) -> i64 {
 /// returns the status. A contract violation (which validated regions cannot produce)
 /// returns status 0, which the commit step rejects as an invalid exit.
 pub(crate) fn simulate(region: &Region, buf: &mut [i64], record: &mut ExitRecord) -> u32 {
-	run(region, buf, record, &mut None, &mut [], 0)
+	run(region, buf, record, &mut None, &mut [], 0, None)
 }
 
 /// B1 test trace: the state at every `Enter` (the pre-Call checkpoint) and the number of
@@ -69,7 +69,7 @@ pub(crate) fn simulate_traced(
 	record: &mut ExitRecord,
 ) -> (u32, Trace) {
 	let mut trace = Some(Trace::default());
-	let status = run(region, buf, record, &mut trace, &mut [], 0);
+	let status = run(region, buf, record, &mut trace, &mut [], 0, None);
 	(status, trace.unwrap_or_default())
 }
 
@@ -85,7 +85,17 @@ pub(crate) fn simulate_collection(
 	snapshot: &mut [i64],
 	len: usize,
 ) -> u32 {
-	run(region, buf, record, &mut None, snapshot, len)
+	run(region, buf, record, &mut None, snapshot, len, None)
+}
+
+#[cfg(test)]
+pub(crate) fn simulate_packed(
+	region: &Region,
+	buf: &mut [i64],
+	record: &mut ExitRecord,
+	views: [crate::packed_array::NumericSlice<'_>; 2],
+) -> u32 {
+	run(region, buf, record, &mut None, &mut [], 0, Some(views))
 }
 
 fn run(
@@ -95,6 +105,7 @@ fn run(
 	trace: &mut Tracer,
 	snapshot: &mut [i64],
 	len: usize,
+	packed: Option<[crate::packed_array::NumericSlice<'_>; 2]>,
 ) -> u32 {
 	let n = region.slots.len();
 	let cells = region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some()));
@@ -225,6 +236,10 @@ fn run(
 			}
 
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
+				let view = packed.map(|views| {
+					views[usize::from(matches!(nd.op, NodeOp::Get { second: true, .. }))]
+				});
+				let len = view.map_or(len, |v| v.len());
 				let index = get!(index);
 				if index < 0
 					|| index as u64
@@ -240,7 +255,14 @@ fn run(
 				}
 				match nd.op {
 					NodeOp::Get { out, ty, .. } => {
-						let Some(&value) = snapshot.get(index as usize) else {
+						use crate::packed_array::NumericSlice;
+						let index = index as usize;
+						let value = match view {
+							Some(NumericSlice::I64(v)) => v.get(index).copied(),
+							Some(NumericSlice::F64(v)) => v.get(index).map(|v| v.to_bits() as i64),
+							None => snapshot.get(index).copied(),
+						};
+						let Some(value) = value else {
 							return 0;
 						};
 						write!(out, value, ty);
