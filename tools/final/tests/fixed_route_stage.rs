@@ -1160,3 +1160,18 @@ fn identity_precheck_compares_the_owning_elf_of_each_revision() {
 		assert!(!command.contains(&format!("/{role}/rnx")), "{command}");
 	}
 }
+
+#[test]
+fn the_native_stack_observer_normalizes_only_proven_elf_bss_boundaries() {
+	let output = std::process::Command::new("python3")
+		.args(["-B", "-m", "unittest", "test_ir_pool.NativeStackMaps"])
+		.current_dir(root().join("tools/column"))
+		.output()
+		.unwrap();
+	assert!(
+		output.status.success(),
+		"{}{}",
+		String::from_utf8_lossy(&output.stdout),
+		String::from_utf8_lossy(&output.stderr)
+	);
+}

@@ -916,6 +916,9 @@ pub(crate) fn enter_write_pair(
 		return Ok(Err(Refused::InvalidExit));
 	};
 	let exit = &region.exits[record.exit as usize];
+	// The exit site establishes scalar writes within the current iteration.
+	// A Fuel exit at the store can have those writes with a zero store prefix.
+	// Only the writes inherited from the back edge need a completed iteration.
 	let expected = exit.definite | if out[index] == 0 { 0 } else { exit.maybe };
 	if record.written != expected {
 		return Ok(Err(Refused::InvalidExit));

@@ -1,10 +1,123 @@
 """User-approved ELF-object accounting: exact program work, bounded system work."""
-from collections import defaultdict
+from collections import defaultdict, namedtuple
+import hashlib
+import os
 from fractions import Fraction
 from pathlib import Path
 import re
+import struct
 
 DYNAMIC_OBJECTS = {"libc.so.6", "ld-linux-x86-64.so.2"}
+
+
+_Map = namedtuple("_Map", "start end permissions offset device inode path")
+_Load = namedtuple("_Load", "offset start file_end memory_end permissions")
+
+
+def _load_geometry(data, page):
+	"""Read the page intervals of the fixed host's ELF64 x86-64 shared objects."""
+	header = struct.Struct("<16sHHIQQQIHHHHHH")
+	program = struct.Struct("<IIQQQQQQ")
+	if len(data) < header.size:
+		raise ValueError("truncated mapped library ELF")
+	ident, kind, machine, version, _, phoff, _, _, ehsize, phsize, phnum, *_ = header.unpack_from(data)
+	if (ident[:7] != b"\x7fELF\x02\x01\x01" or (kind, machine, version) != (3, 62, 1)
+		or ehsize != header.size or phsize != program.size or not 0 < phnum < 0xffff
+		or phoff < ehsize or phoff + phsize * phnum > len(data)):
+		raise ValueError("invalid mapped library ELF program table")
+
+	def round_up(value):
+		return (value + page - 1) // page * page
+
+	loads = []
+	for index in range(phnum):
+		kind, flags, offset, vaddr, _, filesz, memsz, _ = program.unpack_from(data, phoff + index * phsize)
+		if kind != 1:
+			continue
+		if (not 0 < filesz <= memsz or offset + filesz > len(data) or offset % page != vaddr % page
+			or flags & ~7 or vaddr + memsz >= 1 << 64):
+			raise ValueError("invalid mapped library PT_LOAD geometry")
+		permissions = "".join(c if flags & bit else "-" for c, bit in zip("rwx", (4, 2, 1))) + "p"
+		loads.append(_Load(offset // page * page, vaddr // page * page,
+			round_up(vaddr + filesz), round_up(vaddr + memsz), permissions))
+	if not loads or any(a.memory_end > b.start for a, b in zip(loads, loads[1:])):
+		raise ValueError("overlapping or absent mapped library PT_LOAD")
+	return loads
+
+
+def _maps(text, page):
+	rows = []
+	for line in text.splitlines():
+		extent, perms, offset, device, inode, *name = line.split(maxsplit=5)
+		start, end = (int(n, 16) for n in extent.split("-"))
+		offset = int(offset, 16)
+		major, minor = (int(n, 16) for n in device.split(":"))
+		if (start >= end or start % page or end % page or offset % page
+			or (rows and rows[-1].end > start) or not re.fullmatch("[r-][w-][x-][ps]", perms)):
+			raise ValueError("unordered or invalid native mapping")
+		rows.append(_Map(start, end, perms, offset, os.makedev(major, minor), int(inode), name[0] if name else ""))
+	return rows
+
+
+def _library_bss_ends(path, expected_sha256, mappings, page):
+	# Bind the map identity and segment geometry to the same verified ELF bytes.
+	with Path(path).open("rb") as stream:
+		stat = os.fstat(stream.fileno())
+		data = stream.read()
+	if hashlib.sha256(data).hexdigest() != expected_sha256:
+		raise ValueError(f"unexpected mapped library: {path}")
+	if any((row.device, row.inode) != (stat.st_dev, stat.st_ino) for row in mappings):
+		raise ValueError(f"library mapping identity changed: {path}")
+	loads = _load_geometry(data, page)
+	bias = mappings[0].start - loads[0].start
+	mapped = iter(mappings)
+	bss = []
+	for load in loads:
+		cursor = bias + load.start
+		end = bias + load.file_end
+		while cursor < end:
+			row = next(mapped, None)
+			# A RELRO page may remove write permission from part of a PT_LOAD.
+			if (row is None or row.start != cursor or row.end > end
+				or row.offset != load.offset + cursor - (bias + load.start)
+				or row.permissions not in (load.permissions, load.permissions.replace("w", "-"))):
+				raise ValueError(f"library mapping disagrees with ELF PT_LOAD: {path}")
+			cursor = row.end
+		if load.memory_end > load.file_end:
+			if load.permissions[1] != "w":
+				raise ValueError(f"library BSS is outside a writable PT_LOAD: {path}")
+			bss.append((end, bias + load.memory_end, load.permissions))
+	if next(mapped, None) is not None:
+		raise ValueError(f"extra file-backed library mapping: {path}")
+	return bss
+
+
+def native_stack_mapping_count(text, executable, libraries):
+	"""Count the pre-stack mappings with a boundary at each proven ELF BSS end."""
+	page = os.sysconf("SC_PAGE_SIZE")
+	rows = _maps(text, page)
+	stacks = [i for i, row in enumerate(rows) if row.path == "[stack]"]
+	if len(stacks) != 1 or stacks[0] == 0:
+		raise ValueError("invalid native stack map")
+	stack_index, = stacks
+	count = stack_index
+	named = defaultdict(list)
+	for row in rows:
+		if row.path.startswith("/") and row.path != executable:
+			named[row.path].append(row)
+	if named.keys() != libraries.keys():
+		raise ValueError("loaded library set differs from frozen outer reference")
+	by_start = {row.start: row for row in rows}
+	for path, digest in libraries.items():
+		for start, end, permissions in _library_bss_ends(path, digest, named[path], page):
+			row = by_start.get(start)
+			if (row is None or row.end < end or row.permissions != permissions
+				or row.offset or row.device or row.inode or row.path):
+				raise ValueError(f"anonymous BSS mapping disagrees with ELF: {path}")
+			if row.end > end and start < rows[stack_index].start:
+				count += 1
+	return count
+
 
 
 def account(path, binary, engine=None, *, system_window=False):

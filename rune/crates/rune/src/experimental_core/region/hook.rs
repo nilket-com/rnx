@@ -469,6 +469,28 @@ pub(crate) fn try_enter(
 		let mut traced = None;
 		let (outcome, native) = match installed.mode {
 			Mode::Off => return None,
+			Mode::Simulate if installed.regions[index].writes_pair() => (
+				commit::enter_write_pair(
+					&installed.regions[index],
+					window,
+					store,
+					cancel_pending,
+					fuel,
+					room,
+					|region, buf, record, destination, source| {
+						let status = super::simulate::simulate_write_pair(
+							region,
+							buf,
+							record,
+							destination,
+							source,
+						);
+						seen = Some(*record);
+						status
+					},
+				),
+				false,
+			),
 			Mode::Simulate if installed.regions[index].reads_three().is_some() => (
 				commit::enter_three(
 					&installed.regions[index],

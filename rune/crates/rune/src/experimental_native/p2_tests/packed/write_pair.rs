@@ -78,6 +78,329 @@ fn child_packed_write_pair() {
 	fuel_and_exit_controls();
 }
 
+const CARRIED_SOURCE: &str = r#"
+pub fn main(n) {
+	let y = std::num::Array::from_f64_vec([11.0, 9.0, 7.0, 5.0, 3.0, 99.0]);
+	let x = std::num::Array::from_f64_vec([-9007199254740992.0, 1.0, 1.0, 0.0, 2.0, 4.0]);
+	let acc = 9007199254740992.0;
+	let j = 0;
+	while j < n {
+		acc += x[j];
+		y[j] = acc;
+		j += 1;
+	}
+	acc
+}
+"#;
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_carried_write() {
+	run_child("packed::write_pair::child_packed_carried_write");
+}
+
+#[test]
+#[ignore = "native packed carried write worker"]
+fn child_packed_carried_write() {
+	require_child();
+	for source in [
+		CARRIED_SOURCE.to_owned(),
+		CARRIED_SOURCE
+			.replace("let j = 0;", "let scale = 0.5; let j = 0;")
+			.replace("acc += x[j]", "acc += scale * x[j]"),
+	] {
+		let p = program(&source);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let write = regions
+			.iter()
+			.find_map(|(_, result)| result.as_ref().ok().filter(|region| region.writes_pair()))
+			.unwrap_or_else(|| {
+				std::panic!(
+					"carried write refused: {:?}",
+					regions
+						.iter()
+						.map(|(pc, result)| (pc, result.as_ref().err()))
+						.collect::<Vec<_>>()
+				)
+			});
+		lower::compile(write, 0).unwrap();
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let args = [Arg::I(5)];
+		let want = plain(&p.code, main, &args, BIG_FUEL);
+		assert_eq!(native(&p.code, main, &args, BIG_FUEL), want);
+		let count = counters(&p.code);
+		assert!(
+			count.iter().any(|row| row.header == write.header
+				&& row.entries == 1
+				&& row.exits == [1, 0, 0, 0]),
+			"{count:?}"
+		);
+		let spent = BIG_FUEL - want.fuel_left.unwrap();
+		for fuel in 0..=spent + 1 {
+			let checked = plain(&p.code, main, &args, fuel);
+			hook::install(&p.code);
+			let simulated = invoke(&p.code, main, &args, fuel);
+			hook::uninstall();
+			assert_eq!(simulated, checked, "simulated fuel {fuel}");
+			assert_eq!(
+				native(&p.code, main, &args, fuel),
+				checked,
+				"native fuel {fuel}"
+			);
+		}
+	}
+	carried_exit_controls();
+	carried_source_guards();
+}
+
+fn carried_exit_controls() {
+	use crate::experimental_core::region::Status;
+
+	// The output RHS occupies a different scalar slot from the accumulator.
+	let source = CARRIED_SOURCE.replace("y[j] = acc", "y[j] = acc + -0.0");
+	let p = program(&source);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let f = p.code.function(main).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let write = regions
+		.iter()
+		.find_map(|(_, result)| result.as_ref().ok().filter(|r| r.writes_pair()))
+		.unwrap();
+	let put = store_pc(write);
+	let extra = add_test_charge(f, put);
+	let Op::AssignBinary { out: carried, .. } = f.operation(write.header as usize + 3).unwrap()
+	else {
+		std::panic!("fixture should update the accumulator immediately after its source read");
+	};
+	let Op::Call { args_start, .. } = f.operation(put as usize).unwrap() else {
+		std::panic!("missing checked array store");
+	};
+	let rhs = f.args[args_start as usize + 2];
+	assert_ne!(rhs, carried);
+
+	const LEN: usize = 5;
+	let y0 = [11.0, 9.0, 7.0, 5.0, 3.0, 99.0];
+	let cases = [
+		(
+			9_007_199_254_740_992.0,
+			[-9_007_199_254_740_992.0, 1.0, 1.0, 0.0, 2.0, 4.0],
+		),
+		(
+			-0.0,
+			[-0.0, 0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 4.0],
+		),
+	];
+	for (code, function, stride) in [(&p.code, main, 2), (&extra, 0, 3)] {
+		let f = code.function(function).unwrap();
+		let regions = analyze(code, function).unwrap();
+		let region = regions
+			.iter()
+			.find_map(|(_, result)| result.as_ref().ok().filter(|r| r.writes_pair()))
+			.unwrap();
+		let carried_bit = 1u64 << region.slots.binary_search(&carried).unwrap();
+		let rhs_bit = 1u64 << region.slots.binary_search(&rhs).unwrap();
+		let code = lower::compile(region, 0).unwrap();
+		let native = NativeRegion::load(&code).unwrap();
+
+		for (initial, x0) in cases {
+			for fuel in 0..=stride * LEN + 2 {
+				let j = (fuel / stride).min(LEN);
+				let phase = fuel - j * stride;
+				let computed = j + usize::from(j < LEN && phase >= 1);
+				let written = j + usize::from(j < LEN && phase == 2);
+				let mut expected_acc = initial;
+				let mut expected = y0;
+				for (at, lane) in x0[..computed].iter().enumerate() {
+					expected_acc += lane;
+					if at < written {
+						expected[at] = expected_acc + -0.0;
+					}
+				}
+
+				let mut observed = None;
+				for simulated in [false, true] {
+					let mut store = super::super::store();
+					let [y, x] = arrays(&mut store, &y0, &x0);
+					let alias = store.root_retain(&store.export(y)).unwrap();
+					let mut window = window_for(f, region, y, x, LEN as i64);
+					window[carried as usize] = Value::F64(initial);
+					let room = store.native_snapshot_room();
+					let exited = commit::enter_write_pair(
+						region,
+						&mut window,
+						&mut store,
+						false,
+						fuel,
+						ROOM_FOR_TEST,
+						|r, frame, record, scratch, source| {
+							let status = if simulated {
+								simulate::simulate_write_pair(r, frame, record, scratch, source)
+							} else {
+								native
+									.call_write_pair(frame, record, scratch, source)
+									.unwrap()
+							};
+							if j < LEN && phase == 1 {
+								assert_eq!(
+									record.written & (carried_bit | rhs_bit),
+									carried_bit | rhs_bit
+								);
+							}
+							status
+						},
+					)
+					.unwrap()
+					.unwrap();
+
+					let (status, expected_pc, remaining) = match (j == LEN, phase) {
+						(true, fuel) if fuel > 0 => {
+							let Op::Branch { no, .. } =
+								f.operation(region.header as usize + 1).unwrap()
+							else {
+								std::panic!("missing loop branch");
+							};
+							(Status::Continue, no, fuel - 1)
+						}
+						(_, 0) => (Status::Fuel, region.header, 0),
+						(false, 1) => (Status::Fuel, put, 0),
+						(false, 2) => (Status::Fuel, put + 1, 0),
+						_ => unreachable!(),
+					};
+					assert_eq!(
+						(exited.status, exited.pc, exited.fuel),
+						(status, expected_pc as usize, remaining)
+					);
+					let Value::F64(actual_acc) = window[carried as usize] else {
+						std::panic!("accumulator lost its F64 tag");
+					};
+					assert_bits(&[actual_acc], &[expected_acc]);
+					assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
+					assert_bits(scalars(&store, x), &x0);
+					assert_eq!(store.native_snapshot_room(), room);
+					if let Some(expected_window) = observed.take() {
+						for (&actual, expected) in window.iter().zip(expected_window) {
+							match (actual, expected) {
+								(Value::F64(a), Value::F64(b)) => assert_bits(&[a], &[b]),
+								_ => assert_eq!(actual, expected),
+							}
+						}
+					} else {
+						observed = Some(window);
+					}
+				}
+			}
+		}
+
+		// At fuel=1 the pending store has both scalar writes and a zero
+		// progress count. At stride+1 the preceding lane is already staged.
+		for (fuel, missing) in [(1, carried_bit), (1, rhs_bit), (stride + 1, carried_bit)] {
+			let mut store = super::super::store();
+			let [y, x] = arrays(&mut store, &y0, &cases[0].1);
+			let mut window = window_for(f, region, y, x, LEN as i64);
+			window[carried as usize] = Value::F64(cases[0].0);
+			let before = window.clone();
+			let room = store.native_snapshot_room();
+			commit::take_write_pair_bytes();
+			let result = commit::enter_write_pair(
+				region,
+				&mut window,
+				&mut store,
+				false,
+				fuel,
+				ROOM_FOR_TEST,
+				|_, frame, record, scratch, source| {
+					let status = native
+						.call_write_pair(frame, record, scratch, source)
+						.unwrap();
+					assert_eq!(record.pc, put);
+					assert_ne!(record.written & missing, 0);
+					assert_eq!(scratch[0].to_bits() != y0[0].to_bits(), fuel > 1);
+					record.written &= !missing;
+					status
+				},
+			)
+			.unwrap();
+			assert_eq!(result, Err(Refused::InvalidExit));
+			assert_eq!(window, before);
+			assert_bits(scalars(&store, y), &y0);
+			assert_bits(scalars(&store, x), &cases[0].1);
+			assert_eq!(store.native_snapshot_room(), room);
+			assert_eq!(commit::take_write_pair_bytes(), (0, 0));
+		}
+	}
+}
+
+fn carried_source_guards() {
+	for source in [
+		CARRIED_SOURCE.replace("y[j] = acc", "y[j] = y[j] + acc"),
+		CARRIED_SOURCE
+			.replace("let j = 0;", "let previous = 1.0; let j = 0;")
+			.replace("acc += x[j]", "acc += previous + x[j]; previous += acc"),
+		CARRIED_SOURCE.replace("y[j] = acc;", "if j < 2 { y[j] = acc; }"),
+	] {
+		let p = program(&source);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		assert!(!regions
+			.iter()
+			.any(|(_, r)| r.as_ref().is_ok_and(Region::writes_pair)));
+		execution();
+		let args = [Arg::I(3)];
+		assert_eq!(
+			native(&p.code, main, &args, BIG_FUEL),
+			plain(&p.code, main, &args, BIG_FUEL)
+		);
+	}
+
+	for (source, n) in [
+		(CARRIED_SOURCE.to_owned(), 0),
+		(CARRIED_SOURCE.to_owned(), 7),
+		(CARRIED_SOURCE.to_owned(), 1_048_577),
+		(
+			CARRIED_SOURCE.replace("[11.0, 9.0, 7.0, 5.0, 3.0, 99.0]", "[11.0]"),
+			2,
+		),
+		(
+			CARRIED_SOURCE.replace("[-9007199254740992.0, 1.0, 1.0, 0.0, 2.0, 4.0]", "[1.0]"),
+			2,
+		),
+		(
+			CARRIED_SOURCE.replace(
+				"std::num::Array::from_f64_vec([-9007199254740992.0, 1.0, 1.0, 0.0, 2.0, 4.0])",
+				"y",
+			),
+			5,
+		),
+		(
+			CARRIED_SOURCE.replace(
+				"from_f64_vec([11.0, 9.0, 7.0, 5.0, 3.0, 99.0])",
+				"from_i64_vec([11, 9, 7, 5, 3, 99])",
+			),
+			5,
+		),
+	] {
+		let p = program(&source);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		execution();
+		let args = [Arg::I(n)];
+		assert_eq!(
+			native(&p.code, main, &args, BIG_FUEL),
+			plain(&p.code, main, &args, BIG_FUEL)
+		);
+		let counters = cache::regions_for_test(p.code.id()).unwrap_or_default();
+		for (header, region) in regions.iter() {
+			if region.as_ref().is_ok_and(Region::writes_pair) {
+				assert!(counters
+					.iter()
+					.all(|row| row.header != *header || row.entries == 0));
+			}
+		}
+	}
+}
+
 use crate::experimental_core::{
 	code::{axpy_fixture_code, Builder, Code},
 	execute::Executor,

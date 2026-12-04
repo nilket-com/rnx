@@ -2,6 +2,8 @@
 //! remains the authority on charges, diagnostics and fallback.
 use super::*;
 
+mod carried;
+
 /// The admitted loop increments one fixed index and stores one element per iteration.
 /// Only the header and store are charged, plus the next instruction in the test fixture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +56,7 @@ impl FunctionContext<'_, '_> {
 		store_pc: u32,
 		destination: u32,
 		source: u32,
+		reads_destination: bool,
 	) -> Result<Option<WritePair>, Stop> {
 		let f = self.f;
 		let op = |pc| f.operation(pc as usize);
@@ -110,6 +113,16 @@ impl FunctionContext<'_, '_> {
 		}
 
 		let after_store_charge = cfg!(test) && charged(store_pc + 1);
+		let proof = WritePair {
+			index,
+			limit,
+			store: store_pc,
+			after_store_charge,
+		};
+		if !reads_destination {
+			return carried::prove(self, header, back, test, fixed, proof);
+		}
+
 		let mut facts = BVec::with_capacity(self.budget, f.slots as usize)?;
 		for _ in 0..f.slots {
 			facts.push(Origin::Entry)?;
@@ -236,12 +249,7 @@ impl FunctionContext<'_, '_> {
 			}
 			facts[out as usize] = origin;
 		}
-		Ok((advanced && reads == [true; 2]).then_some(WritePair {
-			index,
-			limit,
-			store: store_pc,
-			after_store_charge,
-		}))
+		Ok((advanced && reads == [true; 2]).then_some(proof))
 	}
 }
 

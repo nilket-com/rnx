@@ -130,3 +130,71 @@ class Controls(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			evaluate(records, policy, raw)
 
+
+class NativeStackMaps(unittest.TestCase):
+	def setUp(self):
+		import hashlib
+		import os
+		from pathlib import Path
+		import struct
+		import tempfile
+
+		directory = self.enterContext(tempfile.TemporaryDirectory())
+		self.library = Path(directory) / "lib.so"
+		page = self.page = os.sysconf("SC_PAGE_SIZE")
+		self.base = 32 * page
+		header = struct.pack("<16sHHIQQQIHHHHHH", b"\x7fELF\x02\x01\x01",
+			3, 62, 1, 0, 64, 0, 0, 64, 56, 2, 0, 0, 0)
+		readonly = struct.pack("<IIQQQQQQ", 1, 4, 0, 0, 0, page, page, page)
+		# A different file offset and virtual address exercise the real load-bias calculation.
+		writable = struct.pack("<IIQQQQQQ", 1, 6, page, 2 * page, 0, page, 14 * page, page)
+		self.library.write_bytes((header + readonly + writable).ljust(2 * page, b"\0"))
+		self.digest = hashlib.sha256(self.library.read_bytes()).hexdigest()
+		stat = self.library.stat()
+		device = f"{os.major(stat.st_dev):x}:{os.minor(stat.st_dev):x}"
+		self.owner = f"{device} {stat.st_ino} {self.library}"
+		self.named = [
+			self.row(0, 1, "r--p", 0, self.owner),
+			self.row(2, 3, "rw-p", page, self.owner),
+		]
+		self.stack = self.row(50, 52, "rw-p", 0, "00:00 0 [stack]")
+
+	def row(self, first, last, perms="rw-p", offset=0, owner="00:00 0"):
+		start = self.base + first * self.page
+		end = self.base + last * self.page
+		return f"{start:x}-{end:x} {perms} {offset:08x} {owner}"
+
+	def count(self, rows, *, digest=None):
+		from ir_accounting import native_stack_mapping_count
+
+		return native_stack_mapping_count("\n".join([*rows, self.stack]), "/run/rnx-route/installed",
+			{str(self.library): self.digest if digest is None else digest})
+
+	def test_merged_bss_matches_split_bss(self):
+		self.assertEqual(self.count([*self.named, self.row(3, 18)]), 4)
+		self.assertEqual(self.count([*self.named, self.row(3, 16), self.row(29, 31)]), 4)
+
+	def test_only_the_elf_bss_boundary_is_split(self):
+		self.assertEqual(self.count([*self.named, self.row(3, 16), self.row(29, 38)]), 4)
+		self.assertEqual(self.count([*self.named, self.row(3, 16), self.row(29, 34), self.row(34, 38)]), 5)
+
+	def test_named_mappings_must_match_the_ordered_elf(self):
+		valid = [*self.named, self.row(3, 16)]
+		for rows in (
+			[self.row(-2, -1, "r--p", 0, "01:02 3 /unexpected.so"), *valid],
+			[valid[0], valid[2]],
+			[valid[1], valid[0], valid[2]],
+			[*valid, self.row(29, 30, "rw-p", self.page, self.owner)],
+		):
+			with self.subTest(rows=rows), self.assertRaises(ValueError):
+				self.count(rows)
+
+	def test_bss_mapping_must_cover_the_declared_extent(self):
+		for row in (
+			self.row(4, 18), self.row(3, 15), self.row(3, 18, "r--p"),
+			self.row(3, 18, owner="00:00 0 [anonymous]"),
+		):
+			with self.subTest(row=row), self.assertRaisesRegex(ValueError, "BSS"):
+				self.count([*self.named, row])
+		with self.assertRaisesRegex(ValueError, "unexpected mapped library"):
+			self.count([*self.named, self.row(3, 18)], digest="0" * 64)

@@ -1583,15 +1583,21 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					if roots[1] == Some(value) {
 						roots.swap(0, 1);
 					}
-					let Some(source) = roots[1] else {
+					let (source, reads_destination) = match roots {
+						[Some(destination), Some(source)] if destination == value => (source, true),
+						[Some(source), None] if source != value => (source, false),
+						_ => return Ok(Err(RegionRefusal::CollectionSlot { pc })),
+					};
+					if bound.is_some() {
+						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+					}
+					let Some(proof) =
+						self.prove_write_pair(&body, header, pc, value, source, reads_destination)?
+					else {
 						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 					};
-					match self.prove_write_pair(&body, header, pc, value, source)? {
-						Some(proof) if bound.is_none() && roots[0] == Some(value) => {
-							CollectionAccess::WritePair(proof)
-						}
-						_ => return Ok(Err(RegionRefusal::CollectionSlot { pc })),
-					}
+					roots = [Some(value), Some(source)];
+					CollectionAccess::WritePair(proof)
 				} else {
 					CollectionAccess::ReadOnly
 				};

@@ -43,26 +43,7 @@ def retained_loader_cache(store, expected):
 		raise ValueError('retained loader cache digest mismatch')
 	return path
 
-def verify_mapped_libraries(maps, executable, libraries):
-	found = set()
-	for line in maps.splitlines():
-		fields = line.split(maxsplit=5)
-		if len(fields) < 6 or not fields[5].startswith('/') or fields[5] == executable:
-			continue
-		path = fields[5]
-		if path in found:
-			continue
-		if path not in libraries or sha(path) != libraries[path]:
-			raise ValueError(f'unexpected mapped library: {path}')
-		stat = Path(path).stat()
-		major, minor = [int(n, 16) for n in fields[3].split(':')]
-		if (stat.st_dev, stat.st_ino) != (os.makedev(major, minor), int(fields[4])):
-			raise ValueError(f'library mapping identity changed: {path}')
-		found.add(path)
-	if found != set(libraries):
-		raise ValueError('loaded library set differs from frozen outer reference')
-
-def native_stack_rows(prefix, executable, arguments, directory):
+def native_stack_rows(prefix, executable, arguments, directory, libraries):
  """Count the native mappings at the same std -> libc call as the observer."""
  output='/run/rnx-route/out'
  script=directory/'stack.gdb'
@@ -87,11 +68,8 @@ kill
 """)
  subprocess.run([*prefix,'/usr/bin/gdb','-nx','-batch','-x',output+'/stack.gdb','--args',
                  executable,*arguments],check=True,capture_output=True,timeout=120)
- maps=(directory/'native.maps').read_text().splitlines()
- before,=(i for i,line in enumerate(maps) if line.endswith(' [stack]'))
- if before < 1:
-  raise ValueError('invalid native stack map')
- return before
+ return ir_accounting.native_stack_mapping_count(
+  (directory/'native.maps').read_text(), executable, libraries)
 
 def installed_dispatch(build, mode, directory, valgrind):
  """Count the real outer CLI up to its successful exec of the pinned helper."""
@@ -158,8 +136,7 @@ def installed_dispatch(build, mode, directory, valgrind):
  if not (ir_accounting.outer_stack_query(outer,executable)
          == ir_accounting.outer_stack_query(query,executable) == observed['total_Ir']):
   raise ValueError('isolated query does not reproduce the raw outer edge')
- before=native_stack_rows(prefix,executable,arguments,directory)
- verify_mapped_libraries((directory/'native.maps').read_text(),executable,reference['libraries'])
+ before=native_stack_rows(prefix,executable,arguments,directory,reference['libraries'])
  preload='/libexec/valgrind/vgpreload_core-amd64-linux.so'
  if sha(str(valgrind)+preload)!=reference['vgpreload_sha256'] or sha(loader_cache)!=reference['loader_cache_sha256']:
   raise ValueError('measurement host inputs changed during dispatch')
