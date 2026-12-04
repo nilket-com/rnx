@@ -89,6 +89,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 
 /// One loaded region: owned executable memory plus its private entry point.
 pub(crate) struct NativeRegion {
+	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
 	pair: Option<(
 		crate::experimental_core::region::pair::Storage,
@@ -110,18 +111,17 @@ impl NativeRegion {
 		let isa = lower::shared_isa()?;
 		let mut module = JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()));
 		let result = (|| {
+			let signature = if compiled.read_three.is_some() {
+				lower::three_signature()
+			} else if compiled.pair.is_some() {
+				lower::packed_signature()
+			} else if compiled.collection() {
+				lower::collection_signature()
+			} else {
+				lower::signature()
+			};
 			let id = module
-				.declare_function(
-					"region",
-					Linkage::Local,
-					&if compiled.pair.is_some() {
-						lower::packed_signature()
-					} else if compiled.collection() {
-						lower::collection_signature()
-					} else {
-						lower::signature()
-					},
-				)
+				.declare_function("region", Linkage::Local, &signature)
 				.map_err(|e| NativeRefusal::Codegen(e.to_string()))?;
 			module
 				.define_function_bytes(id, compiled.alignment(), compiled.bytes(), &[])
@@ -148,6 +148,7 @@ impl NativeRegion {
 		})();
 		match result {
 			Ok(entry) => Ok(Self {
+				read_three: compiled.read_three,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
@@ -202,7 +203,8 @@ impl NativeRegion {
 		snapshot: &mut [i64],
 		len: usize,
 	) -> Option<u32> {
-		if self.pair.is_some()
+		if self.read_three.is_some()
+			|| self.pair.is_some()
 			|| self.collection_entry.is_null()
 			|| buf.len() != self.cells
 			|| self.module.is_none()
@@ -251,6 +253,52 @@ impl NativeRegion {
 		Some(unsafe {
 			let entry = core::mem::transmute::<*const u8, PairEntry>(self.collection_entry);
 			entry(buf.as_mut_ptr(), record, a, n, b, m)
+		})
+	}
+	pub(crate) fn call_three(
+		&self,
+		buf: &mut [i64],
+		record: &mut ExitRecord,
+		inputs: [crate::packed_array::NumericSlice<'_>; 3],
+	) -> Option<u32> {
+		use crate::experimental_core::region::pair::{Operand, Storage};
+		let [a_kind, b_kind, c_kind] = self.read_three?;
+		if self.pair.is_some()
+			|| self.collection_entry.is_null()
+			|| self.module.is_none()
+			|| buf.len() != self.cells
+			|| record.reserved != 0
+		{
+			return None;
+		}
+		let [a, b, c] = inputs.map(Operand::Packed);
+		let a_base = a.address(Storage::Packed, a_kind)?;
+		let b_base = b.address(Storage::Packed, b_kind)?;
+		let c_base = c.address(Storage::Packed, c_kind)?;
+		type Triple = unsafe extern "C" fn(
+			*mut i64,
+			*mut ExitRecord,
+			*const u8,
+			u64,
+			*const u8,
+			u64,
+			*const u8,
+			u64,
+		) -> u32;
+		// SAFETY: the compiled capability seals the audited System V signature and kinds.
+		// All three checked, nonempty shared views outlive this synchronous call.
+		Some(unsafe {
+			let entry = core::mem::transmute::<*const u8, Triple>(self.collection_entry);
+			entry(
+				buf.as_mut_ptr(),
+				record,
+				a_base,
+				a.len() as u64,
+				b_base,
+				b.len() as u64,
+				c_base,
+				c.len() as u64,
+			)
 		})
 	}
 	/// Exclusive staged destination and shared packed source. The sealed mode

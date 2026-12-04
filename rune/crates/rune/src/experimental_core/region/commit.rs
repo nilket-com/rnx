@@ -11,7 +11,9 @@
 //! and 5 are adjacent in [`enter`], under its exclusive borrows of the window and the
 //! store, with no callback between them.
 mod append;
+mod read_three;
 pub(crate) use append::enter as enter_append;
+pub(crate) use read_three::enter as enter_three;
 
 use super::abi::ExitRecord;
 use super::{EntryClass, Region, ReplayReason, Scalar, Status, MAX_REGION_CELLS, MAX_REGION_SLOTS};
@@ -783,7 +785,7 @@ pub(crate) fn enter_pair(
 	let Some(c) = region.collection else {
 		return Ok(Err(Refused::Window));
 	};
-	let Some(second) = c.second else {
+	let Some(second) = c.second.filter(|_| c.read_three().is_none()) else {
 		return Ok(Err(Refused::Window));
 	};
 	let view = |slot: u32| {
@@ -850,8 +852,8 @@ pub(crate) fn enter_write_pair(
 	let Some(collection) = region.collection else {
 		return Ok(Err(Refused::Window));
 	};
-	let (Some(source_slot), super::Mutation::WritePair(proof)) =
-		(collection.second, collection.mutation)
+	let (Some(source_slot), super::CollectionAccess::WritePair(proof)) =
+		(collection.second, collection.access)
 	else {
 		return Ok(Err(Refused::Window));
 	};
@@ -965,8 +967,8 @@ pub(crate) fn enter_collection(
 	#[cfg(test)]
 	if region.collection.is_some_and(|c| {
 		matches!(
-			c.mutation,
-			crate::experimental_core::region::Mutation::Append(_)
+			c.access,
+			crate::experimental_core::region::CollectionAccess::Append(_)
 		)
 	}) {
 		return enter_append(region, window, store, cancel_pending, fuel, room, run);

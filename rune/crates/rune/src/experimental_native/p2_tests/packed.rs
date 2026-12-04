@@ -3,6 +3,7 @@ mod condition_length;
 mod integer_negation;
 mod negation;
 
+mod read_three;
 use super::*;
 use crate::experimental_core::region::{analyze, NodeOp};
 use crate::{Context, Diagnostics, Source, Sources};
@@ -217,7 +218,7 @@ fn timed_shape(bound: Option<&str>) {
 			assert!(r
 				.nodes
 				.iter()
-				.any(|n| matches!(n.op, NodeOp::Get{second:x,..} if x==second)));
+				.any(|n| matches!(n.op, NodeOp::Get{operand,..} if operand==u8::from(second))));
 		}
 		if bound.is_some() {
 			assert_eq!(r.collection.unwrap().scratch_bytes, 0);

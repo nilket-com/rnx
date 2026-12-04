@@ -102,7 +102,26 @@ pub(crate) fn simulate_pair(
 		&mut None,
 		&mut [],
 		0,
-		Some(views),
+		Some([views[0], views[1], views[0]]),
+		None,
+	)
+}
+
+#[cfg(test)]
+pub(crate) fn simulate_three(
+	region: &Region,
+	buf: &mut [i64],
+	record: &mut ExitRecord,
+	views: [crate::packed_array::NumericSlice<'_>; 3],
+) -> u32 {
+	run(
+		region,
+		buf,
+		record,
+		&mut None,
+		&mut [],
+		0,
+		Some(views.map(super::pair::Operand::Packed)),
 		None,
 	)
 }
@@ -116,7 +135,7 @@ pub(crate) fn simulate_write_pair(
 	source: &[f64],
 ) -> u32 {
 	use crate::packed_array::NumericSlice;
-	let operands = Some([super::pair::Operand::Packed(NumericSlice::F64(source)); 2]);
+	let operands = Some([super::pair::Operand::Packed(NumericSlice::F64(source)); 3]);
 	run(
 		region,
 		buf,
@@ -137,7 +156,7 @@ fn run(
 	trace: &mut Tracer,
 	snapshot: &mut [i64],
 	len: usize,
-	packed: Option<[super::pair::Operand<'_>; 2]>,
+	packed: Option<[super::pair::Operand<'_>; 3]>,
 	mut staged: Option<&mut [f64]>,
 ) -> u32 {
 	let n = region.slots.len();
@@ -277,11 +296,14 @@ fn run(
 			}
 
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
-				let second = matches!(nd.op, NodeOp::Get { second: true, .. });
-				let staged_primary = !second && staged.is_some();
+				let operand = match nd.op {
+					NodeOp::Get { operand, .. } => usize::from(operand),
+					_ => 0,
+				};
+				let staged_primary = operand == 0 && staged.is_some();
 				let view = packed
 					.filter(|_| !staged_primary)
-					.map(|views| views[usize::from(second)]);
+					.and_then(|views| views.get(operand).copied());
 				let len = if staged_primary {
 					staged.as_ref().map_or(0, |s| s.len())
 				} else {
@@ -292,8 +314,8 @@ fn run(
 					|| index as u64
 						>= (if region.collection.is_some_and(|c| {
 							matches!(
-								c.mutation,
-								crate::experimental_core::region::Mutation::Append(_)
+								c.access,
+								crate::experimental_core::region::CollectionAccess::Append(_)
 							)
 						}) {
 							buf[region.cells()] as u64

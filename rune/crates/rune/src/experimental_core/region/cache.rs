@@ -545,7 +545,17 @@ impl Ready {
 		if self.state.get() != State::Live {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
-		let outcome = if self.region.writes_pair() {
+		let outcome = if self.region.reads_three().is_some() {
+			commit::enter_three(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_, buf, record, inputs| self.native.call_three(buf, record, inputs).unwrap_or(0),
+			)
+		} else if self.region.writes_pair() {
 			commit::enter_write_pair(
 				&self.region,
 				window,
@@ -1578,8 +1588,8 @@ impl Build<'_> {
 		summary.reserved_bytes += MODULE_RESERVE_BYTES as u64;
 		let state = if region.collection.is_some_and(|c| {
 			matches!(
-				c.mutation,
-				crate::experimental_core::region::Mutation::Append(_)
+				c.access,
+				crate::experimental_core::region::CollectionAccess::Append(_)
 			)
 		}) {
 			State::Append

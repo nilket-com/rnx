@@ -103,7 +103,7 @@ fn check_bound_order() {
 			.nodes
 			.iter()
 			.filter_map(|n| match n.op {
-				NodeOp::Get { second, .. } => Some(second),
+				NodeOp::Get { operand, .. } => Some(operand == 1),
 				_ => None,
 			})
 			.collect();

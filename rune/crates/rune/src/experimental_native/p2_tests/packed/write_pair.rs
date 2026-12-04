@@ -130,9 +130,9 @@ fn store_pc(region: &Region) -> u32 {
 }
 
 fn window_for(f: &Function, region: &Region, y: Value, x: Value, n: i64) -> Vec<Value> {
-	use crate::experimental_core::region::Mutation;
+	use crate::experimental_core::region::CollectionAccess;
 	let c = region.collection.unwrap();
-	let Mutation::WritePair(proof) = c.mutation else {
+	let CollectionAccess::WritePair(proof) = c.access else {
 		std::panic!("expected write-pair admission");
 	};
 	let mut window = vec![Value::Unit; f.slots as usize];
@@ -307,8 +307,8 @@ fn fuel_and_exit_controls() {
 }
 
 fn malformed_exit_controls(f: &Function, r: &Region, native: &NativeRegion, fuel: usize) {
-	use crate::experimental_core::region::Mutation;
-	let Mutation::WritePair(proof) = r.collection.unwrap().mutation else {
+	use crate::experimental_core::region::CollectionAccess;
+	let CollectionAccess::WritePair(proof) = r.collection.unwrap().access else {
 		unreachable!()
 	};
 	let index = r.slots.binary_search(&proof.index).unwrap();

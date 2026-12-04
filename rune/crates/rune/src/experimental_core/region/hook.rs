@@ -469,6 +469,22 @@ pub(crate) fn try_enter(
 		let mut traced = None;
 		let (outcome, native) = match installed.mode {
 			Mode::Off => return None,
+			Mode::Simulate if installed.regions[index].reads_three().is_some() => (
+				commit::enter_three(
+					&installed.regions[index],
+					window,
+					store,
+					cancel_pending,
+					fuel,
+					room,
+					|region, buf, record, views| {
+						let status = super::simulate::simulate_three(region, buf, record, views);
+						seen = Some(*record);
+						status
+					},
+				),
+				false,
+			),
 			Mode::Simulate
 				if installed.regions[index]
 					.collection
@@ -714,6 +730,32 @@ fn enter_native(
 		region.header
 	);
 
+	if region.reads_three().is_some() {
+		let mut seen = None;
+		let outcome = commit::enter_three(
+			region,
+			window,
+			store,
+			cancel_pending,
+			fuel,
+			room,
+			|r, buf, record, views| {
+				let mut simulated = buf.to_vec();
+				let mut expected = *record;
+				let sim_status =
+					super::simulate::simulate_three(r, &mut simulated, &mut expected, views);
+				let status = loaded
+					.native
+					.call_three(buf, record, views)
+					.expect("three-read ABI");
+				assert_eq!((status, *record), (sim_status, expected));
+				assert_eq!(buf, &simulated);
+				seen = Some(*record);
+				status
+			},
+		);
+		return Some((outcome, seen, None));
+	}
 	if region.collection.is_some_and(|c| c.second.is_some()) {
 		let mut seen = None;
 		let outcome = commit::enter_pair(

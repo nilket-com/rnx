@@ -156,6 +156,14 @@ pub(crate) fn packed_signature() -> Signature {
 	sig
 }
 
+/// Three independently bounded shared inputs. The third pair arrives
+/// in the two incoming SysV stack argument slots.
+pub(crate) fn three_signature() -> Signature {
+	let mut sig = packed_signature();
+	sig.params.extend([AbiParam::new(types::I64); 2]);
+	sig
+}
+
 /// Builds the region's IR. `Shape` if the region exceeds the ABI's slot, cell or node
 /// bound (checked before anything is lowered).
 pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Function, NativeRefusal> {
@@ -171,7 +179,9 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	}
 	let mut func = ir::Function::with_name_signature(
 		UserFuncName::user(0, region.header),
-		if region.collection.is_some_and(|c| c.second.is_some()) {
+		if region.reads_three().is_some() {
+			three_signature()
+		} else if region.collection.is_some_and(|c| c.second.is_some()) {
 			packed_signature()
 		} else if region.collection.is_some() {
 			collection_signature()
@@ -203,6 +213,10 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		.collection
 		.filter(|c| c.second.is_some())
 		.map(|_| (b.block_params(entry)[4], b.block_params(entry)[5]));
+
+	let third_operand = region
+		.reads_three()
+		.map(|_| (b.block_params(entry)[6], b.block_params(entry)[7]));
 
 	let vars: Vec<Variable> = (0..n).map(|_| b.declare_var(types::I64)).collect();
 	let fuel = b.declare_var(types::I64);
@@ -276,8 +290,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	// staging bound established by shared safe-Rust growth checks.
 	let append = if region.collection.is_some_and(|c| {
 		matches!(
-			c.mutation,
-			crate::experimental_core::region::Mutation::Append(_)
+			c.access,
+			crate::experimental_core::region::CollectionAccess::Append(_)
 		)
 	}) {
 		let len = b.declare_var(types::I64);
@@ -488,10 +502,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			}
 
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
-				let (snapshot, physical) = if matches!(node.op, NodeOp::Get { second: true, .. }) {
-					second_operand
-				} else {
-					collection
+				let (snapshot, physical) = match node.op {
+					NodeOp::Get { operand: 2, .. } => third_operand,
+					NodeOp::Get { operand: 1, .. } => second_operand,
+					NodeOp::Get { operand: 0, .. } | NodeOp::Set { .. } => collection,
+					_ => return Err(NativeRefusal::Shape),
 				}
 				.ok_or(NativeRefusal::Shape)?;
 				let len = if let Some(logical) = append {
@@ -1121,6 +1136,7 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 /// [`Listing`] exists in test builds only (diagnostics).
 pub(crate) struct Compiled {
 	collection: bool,
+	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
 	/// Required code alignment (from Cranelift's function alignment).
@@ -1181,17 +1197,21 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
-		pair: region.collection.filter(|c| c.second.is_some()).map(|c| {
-			use crate::experimental_core::region::pair::Storage;
-			(
-				if region.writes_pair() {
-					Storage::StagedF64
-				} else {
-					c.storage
-				},
-				c.ty,
-			)
-		}),
+		read_three: region.reads_three().map(|read| read.kinds),
+		pair: region
+			.collection
+			.filter(|c| c.second.is_some() && c.read_three().is_none())
+			.map(|c| {
+				use crate::experimental_core::region::pair::Storage;
+				(
+					if region.writes_pair() {
+						Storage::StagedF64
+					} else {
+						c.storage
+					},
+					c.ty,
+				)
+			}),
 		bytes,
 		alignment,
 		cells: region.native_cells(),

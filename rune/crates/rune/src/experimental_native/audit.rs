@@ -69,6 +69,7 @@ const NONE: Perm = Perm {
 /// written has both (the union). `next` is load and store; `end` is load only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
+	read_three: bool,
 	bitmap: bool,
 	collection: Option<Perm>,
 	pair: Option<crate::experimental_core::region::pair::Storage>,
@@ -86,6 +87,7 @@ impl AccessMap {
 			store: false,
 		};
 		Self {
+			read_three: false,
 			bitmap: false,
 			pair: None,
 			collection: Some(Perm {
@@ -132,18 +134,22 @@ impl AccessMap {
 		Self {
 			buf,
 			cells,
+			read_three: region.reads_three().is_some(),
 			bitmap: region.collection.is_some_and(|c| {
 				c.storage == crate::experimental_core::region::pair::Storage::Packed
 					&& c.ty == crate::experimental_core::region::Scalar::Bool
 			}),
-			pair: region.collection.filter(|c| c.second.is_some()).map(|c| {
-				use crate::experimental_core::region::pair::Storage;
-				if region.writes_pair() {
-					Storage::StagedF64
-				} else {
-					c.storage
-				}
-			}),
+			pair: region
+				.collection
+				.filter(|c| c.second.is_some() && c.read_three().is_none())
+				.map(|c| {
+					use crate::experimental_core::region::pair::Storage;
+					if region.writes_pair() {
+						Storage::StagedF64
+					} else {
+						c.storage
+					}
+				}),
 			collection: region.collection.map(|c| Perm {
 				load: true,
 				store: c.writes,
@@ -171,6 +177,7 @@ impl AccessMap {
 			};
 		}
 		Self {
+			read_three: false,
 			buf,
 			cells,
 			bitmap: false,
@@ -206,8 +213,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		.entry_block()
 		.ok_or_else(|| Finding::Opcode("no entry block".into()))?;
 	let params = func.dfg.block_params(entry);
+	let triple = map.read_three;
+	if triple && func.signature != super::lower::three_signature() {
+		return Err(Finding::Memory("three-read signature".into()));
+	}
 	if params.len()
-		!= if map.pair.is_some() {
+		!= if triple {
+			8
+		} else if map.pair.is_some() {
 			6
 		} else if map.collection.is_some() {
 			4
@@ -349,6 +362,12 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						RECORD.iter().any(|&(o, bytes, load, store)| {
 							offset == o && size == bytes && if is_store { store } else { load }
 						})
+					} else if triple {
+						!is_store
+							&& offset == 0 && ty == types::I64
+							&& [(2, 3), (4, 5), (6, 7)]
+								.into_iter()
+								.any(|(b, l)| snapshot_address(func, base, params[b], params[l], 3))
 					} else if map.bitmap {
 						!is_store
 							&& offset == 0 && ty == types::I8

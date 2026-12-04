@@ -67,6 +67,7 @@ pub(crate) mod n1_tests;
 #[cfg(test)]
 pub(crate) mod n2_tests;
 pub(crate) mod pair;
+mod read_three;
 mod write_pair;
 
 #[cfg(test)]
@@ -348,7 +349,7 @@ pub(crate) enum NodeOp {
 		retry: u32,
 	},
 	Get {
-		second: bool,
+		operand: u8,
 		out: u32,
 		index: u32,
 		ty: Scalar,
@@ -475,8 +476,9 @@ pub(crate) struct Append {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mutation {
-	None,
+pub(crate) enum CollectionAccess {
+	ReadOnly,
+	ReadThree(read_three::ReadThree),
 	Append(Append),
 	WritePair(write_pair::WritePair),
 }
@@ -484,15 +486,49 @@ pub(crate) enum Mutation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Collection {
 	pub(crate) storage: pair::Storage,
-	/// Read-only pair entry: the second rooted operand (possibly the same owner).
+	/// Second rooted operand for a multi-input entry (possibly the same owner for a pair).
 	pub(crate) second: Option<u32>,
-	pub(crate) mutation: Mutation,
+	pub(crate) access: CollectionAccess,
 	/// N3: slot names a VectorIterator rather than a directly indexed Vec.
 	pub(crate) iteration: bool,
 	pub(crate) slot: u32,
 	pub(crate) ty: Scalar,
 	pub(crate) writes: bool,
 	pub(crate) scratch_bytes: usize,
+}
+
+impl Collection {
+	pub(crate) fn read_three(self) -> Option<read_three::ReadThree> {
+		match self.access {
+			CollectionAccess::ReadThree(read) => Some(read),
+			_ => None,
+		}
+	}
+
+	fn has_float(self) -> bool {
+		self.ty == Scalar::F64 || self.read_three().is_some()
+	}
+
+	fn owns(self, slot: u32) -> bool {
+		self.slot == slot
+			|| self.second == Some(slot)
+			|| self.read_three().is_some_and(|read| read.slot == slot)
+	}
+
+	fn read_operand(self, slot: u32) -> u8 {
+		if self.read_three().is_some_and(|read| read.slot == slot) {
+			2
+		} else {
+			u8::from(self.second.is_some() && self.slot != slot)
+		}
+	}
+
+	fn read_kind(self, slot: u32) -> Scalar {
+		match self.read_three() {
+			Some(read) => read.kinds[usize::from(self.read_operand(slot))],
+			None => self.ty,
+		}
+	}
 }
 
 /// An admitted region. Local slot `i` is frame slot `slots[i]`.
@@ -524,15 +560,21 @@ pub(crate) struct Region {
 impl Region {
 	pub(crate) fn native_cells(&self) -> usize {
 		self.cells()
-			+ usize::from(
-				self.collection
-					.is_some_and(|c| c.mutation != Mutation::None),
-			)
+			+ usize::from(self.collection.is_some_and(|c| {
+				matches!(
+					c.access,
+					CollectionAccess::Append(_) | CollectionAccess::WritePair(_)
+				)
+			}))
+	}
+
+	pub(crate) fn reads_three(&self) -> Option<read_three::ReadThree> {
+		self.collection.and_then(Collection::read_three)
 	}
 
 	pub(crate) fn writes_pair(&self) -> bool {
 		self.collection
-			.is_some_and(|c| matches!(c.mutation, Mutation::WritePair(_)))
+			.is_some_and(|c| matches!(c.access, CollectionAccess::WritePair(_)))
 	}
 
 	/// The entry buffer's cells: one per touched slot, plus `next` and `end`.
@@ -1254,6 +1296,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		ops: &[Op],
 		slots: &[u32],
 		vector: Option<Scalar>,
+		collection: Collection,
 		header: usize,
 		transfers: &core::cell::Cell<usize>,
 		float_ops: &mut [u64],
@@ -1287,7 +1330,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				transfers.set(transfers.get() + 1);
 				let mut after = before;
 				let assignment = match op {
-					Op::Get { out, .. } => Some((out, true)),
+					Op::Get { out, value, .. } => {
+						Some((out, collection.read_kind(value) == Scalar::F64))
+					}
 					Op::IterNext { out, .. } => Some((out, vector == Some(Scalar::F64))),
 					Op::Copy { out, value } => Some((out, before & bit(value)? != 0)),
 					Op::Literal { out, value } => Some((out, matches!(value, Value::F64(_)))),
@@ -1462,7 +1507,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			Some(Collection {
 				storage: pair::Storage::Snapshot,
 				second: None,
-				mutation: Mutation::None,
+				access: CollectionAccess::ReadOnly,
 				iteration: true,
 				slot: iterator,
 				ty,
@@ -1474,104 +1519,122 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		};
 		let mut store_pc = None;
 		if PACKED {
-			let mut roots = [None; 2];
-			for &pc in body.iter() {
-				let op = f.operation(pc as usize)?;
-				if let Some(Op::Get { value, .. }) = packed_read(f, op)? {
-					if !roots.contains(&Some(value)) {
-						if roots[0].is_some() && element == Some(Scalar::Bool) {
+			'packed: {
+				let mut roots = [None; 2];
+				for &pc in body.iter() {
+					let op = f.operation(pc as usize)?;
+					if let Some(Op::Get { value, .. }) = packed_read(f, op)? {
+						if !roots.contains(&Some(value)) {
+							if roots[0].is_some() && element == Some(Scalar::Bool) {
+								return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+							}
+							let Some(root) = roots.iter_mut().find(|root| root.is_none()) else {
+								let [Some(first), Some(second)] = roots else {
+									return Err(invalid().into());
+								};
+								if store_pc.is_some() || bound.is_some() {
+									return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+								}
+								match read_three::prove(
+									f,
+									&body,
+									header,
+									[first, second, value],
+									pc,
+								)? {
+									Ok(read) => collection = Some(read),
+									Err(refusal) => return Ok(Err(refusal)),
+								}
+								break 'packed;
+							};
+							*root = Some(value);
+						}
+					} else if element == Some(Scalar::F64)
+						&& matches!(
+							op,
+							Op::Call {
+								function: code::ARRAY_SET,
+								..
+							}
+						) {
+						if store_pc.replace(pc).is_some() {
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 						}
-						let Some(root) = roots.iter_mut().find(|root| root.is_none()) else {
-							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
-						};
-						*root = Some(value);
-					}
-				} else if element == Some(Scalar::F64)
-					&& matches!(
+					} else if matches!(
 						op,
-						Op::Call {
-							function: code::ARRAY_SET,
-							..
-						}
+						Op::Get { .. } | Op::Set { .. } | Op::Push { .. } | Op::IterNext { .. }
 					) {
-					if store_pc.replace(pc).is_some() {
-						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
-					}
-				} else if matches!(
-					op,
-					Op::Get { .. } | Op::Set { .. } | Op::Push { .. } | Op::IterNext { .. }
-				) {
-					// Only a projected ARRAY_INDEX reads a packed owner. Scalar
-					// computation and script calls use the shared admission below.
-					return Ok(Err(RegionRefusal::Op { pc }));
-				}
-			}
-			// Length reads the primary operand's length even when its indexed read
-			// appears second in the loop.
-			if bound.is_some_and(|b| roots[1] == Some(b.owner)) {
-				roots.swap(0, 1);
-			}
-			let mutation = if let Some(pc) = store_pc {
-				let Some((Op::Set { value, .. }, _)) =
-					write_pair::packed_store(f, f.operation(pc as usize)?)?
-				else {
-					return Err(invalid().into());
-				};
-				if roots[1] == Some(value) {
-					roots.swap(0, 1);
-				}
-				let Some(source) = roots[1] else {
-					return Ok(Err(RegionRefusal::CollectionSlot { pc }));
-				};
-				match self.prove_write_pair(&body, header, pc, value, source)? {
-					Some(proof) if bound.is_none() && roots[0] == Some(value) => {
-						Mutation::WritePair(proof)
-					}
-					_ => return Ok(Err(RegionRefusal::CollectionSlot { pc })),
-				}
-			} else {
-				Mutation::None
-			};
-			let Some(slot) = roots[0] else {
-				return Ok(Err(RegionRefusal::Op { pc: header }));
-			};
-			let second = roots[1].unwrap_or(slot);
-			// Owners may only be the receiver argument of the recognized read.
-			for &pc in body.iter() {
-				let op = f.operation(pc as usize)?;
-				let touches = if store_pc == Some(pc) || bound.is_some_and(|b| pc == b.pc) {
-					false
-				} else if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
-					[out, index].iter().any(|s| *s == slot || *s == second)
-				} else {
-					if element == Some(Scalar::Bool) && matches!(op, Op::Call { .. }) {
+						// Only a projected ARRAY_INDEX reads a packed owner. Scalar
+						// computation and script calls use the shared admission below.
 						return Ok(Err(RegionRefusal::Op { pc }));
 					}
-					let (args, fixed) = footprint(f, op)?;
-					args.iter()
-						.copied()
-						.chain(fixed.into_iter().flatten())
-						.any(|s| s == slot || s == second)
-				};
-				if touches {
-					return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 				}
-			}
-			collection = Some(Collection {
-				slot,
-				storage: pair::Storage::Packed,
-				second: Some(second),
-				ty: element.ok_or_else(invalid)?,
-				writes: store_pc.is_some(),
-				iteration: false,
-				mutation,
-				scratch_bytes: if store_pc.is_some() {
-					cache::MAX_TRANSIENT_ANALYSIS_BYTES
+				// Length reads the primary operand's length even when its indexed read
+				// appears second in the loop.
+				if bound.is_some_and(|b| roots[1] == Some(b.owner)) {
+					roots.swap(0, 1);
+				}
+				let access = if let Some(pc) = store_pc {
+					let Some((Op::Set { value, .. }, _)) =
+						write_pair::packed_store(f, f.operation(pc as usize)?)?
+					else {
+						return Err(invalid().into());
+					};
+					if roots[1] == Some(value) {
+						roots.swap(0, 1);
+					}
+					let Some(source) = roots[1] else {
+						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+					};
+					match self.prove_write_pair(&body, header, pc, value, source)? {
+						Some(proof) if bound.is_none() && roots[0] == Some(value) => {
+							CollectionAccess::WritePair(proof)
+						}
+						_ => return Ok(Err(RegionRefusal::CollectionSlot { pc })),
+					}
 				} else {
-					0
-				},
-			});
+					CollectionAccess::ReadOnly
+				};
+				let Some(slot) = roots[0] else {
+					return Ok(Err(RegionRefusal::Op { pc: header }));
+				};
+				let second = roots[1].unwrap_or(slot);
+				// Owners may only be the receiver argument of the recognized read.
+				for &pc in body.iter() {
+					let op = f.operation(pc as usize)?;
+					let touches = if store_pc == Some(pc) || bound.is_some_and(|b| pc == b.pc) {
+						false
+					} else if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
+						[out, index].iter().any(|s| *s == slot || *s == second)
+					} else {
+						if element == Some(Scalar::Bool) && matches!(op, Op::Call { .. }) {
+							return Ok(Err(RegionRefusal::Op { pc }));
+						}
+						let (args, fixed) = footprint(f, op)?;
+						args.iter()
+							.copied()
+							.chain(fixed.into_iter().flatten())
+							.any(|s| s == slot || s == second)
+					};
+					if touches {
+						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+					}
+				}
+				collection = Some(Collection {
+					slot,
+					storage: pair::Storage::Packed,
+					second: Some(second),
+					ty: element.ok_or_else(invalid)?,
+					writes: store_pc.is_some(),
+					iteration: false,
+					access,
+					scratch_bytes: if store_pc.is_some() {
+						cache::MAX_TRANSIENT_ANALYSIS_BYTES
+					} else {
+						0
+					},
+				});
+			}
 		}
 
 		let mut append = None;
@@ -1680,7 +1743,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					collection = Some(Collection {
 						storage: pair::Storage::Snapshot,
 						second: None,
-						mutation: append.map_or(Mutation::None, Mutation::Append),
+						access: append.map_or(CollectionAccess::ReadOnly, CollectionAccess::Append),
 						iteration: false,
 						slot: value,
 						ty,
@@ -1737,7 +1800,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						float_ops[ops.len() / 64] |= 1 << (ops.len() % 64);
 					} else if (matches!(a, Ty::F64 | Ty::MIXED_FLOAT)
 						|| matches!(b, Ty::F64 | Ty::MIXED_FLOAT))
-						&& !collection.is_some_and(|c| c.ty == Scalar::F64)
+						&& !collection.is_some_and(Collection::has_float)
 					{
 						return Ok(Err(RegionRefusal::Type { pc }));
 					}
@@ -1834,7 +1897,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			for slot in args.iter().copied().chain(fixed.into_iter().flatten()) {
 				// Exactly the header's iterator OPERAND is skipped (once); an `out` naming
 				// the same slot stays touched and is refused below.
-				if collection.is_some_and(|c| c.slot == slot || c.second == Some(slot)) {
+				if collection.is_some_and(|c| c.owns(slot)) {
 					continue;
 				}
 				if skip == Some(slot) {
@@ -1877,12 +1940,13 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		}
 		let local = |slot: u32| slots.binary_search(&slot).map_err(|_| invalid());
 		let header_index = index_of(&body, h).ok_or_else(invalid)?;
-		if collection.is_some_and(|c| c.ty == Scalar::F64) {
+		if let Some(collection) = collection.filter(|c| c.has_float()) {
 			if let Err(reason) = self.float_element_ops(
 				&body,
 				&ops,
 				&slots,
 				vector,
+				collection,
 				header_index,
 				transfers_used,
 				&mut float_ops,
@@ -1909,7 +1973,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				{
 					Some(Scalar::F64)
 				}
-				Op::Get { .. } => collection.map(|c| c.ty),
+				Op::Get { value, .. } => collection.map(|c| c.read_kind(value)),
 				Op::IterNext { .. } => vector,
 				_ => None,
 			})
@@ -2083,7 +2147,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 								.copied()
 							{
 								Some(Ty::F64) => Scalar::F64,
-								_ if collection.is_some_and(|c| c.ty == Scalar::F64)
+								_ if collection.is_some_and(Collection::has_float)
 									&& demand[l] == Some(Scalar::F64) =>
 								{
 									Scalar::F64
@@ -2450,10 +2514,10 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				),
 				Op::Get { out, value, index } => (
 					NodeOp::Get {
-						second: collection.is_some_and(|c| c.second.is_some() && c.slot != value),
+						operand: collection.ok_or_else(invalid)?.read_operand(value),
 						out: local(out)? as u32,
 						index: local(index)? as u32,
-						ty: collection.ok_or_else(invalid)?.ty,
+						ty: collection.ok_or_else(invalid)?.read_kind(value),
 						retry: op_retry.ok_or_else(invalid)?,
 					},
 					Some(target!(fall)),
