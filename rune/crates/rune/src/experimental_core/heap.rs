@@ -1901,6 +1901,11 @@ impl Store {
 		self.entry_mut(h).unwrap().readers = readers;
 	}
 
+	#[cfg(all(test, feature = "native-code"))]
+	pub(crate) fn limit_native_room_for_test(&mut self, bytes: usize) {
+		self.limits.bytes = self.bytes.checked_add(bytes).unwrap();
+	}
+
 	#[cfg(test)]
 	pub(crate) fn queued_work_for_test(&self) -> usize {
 		self.work.len()

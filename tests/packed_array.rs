@@ -305,3 +305,38 @@ pub fn main(_) {
 	);
 	assert_eq!(lengths, [true; 5]);
 }
+
+#[test]
+fn counted_packed_updates_match_stock_through_an_alias_and_on_short_inputs() {
+	let path = scratch::Scratch::temp_file("packed-native-prefix", "main.rn");
+	for (input, limit, status, output) in [
+		("[2.0,4.0,6.0,8.0]", "3", 0, "11.0 22.0 33.0 40.0\n"),
+		("[2.0]", "3", 1, ""),
+		("[2.0]", "0", 0, "10.0 20.0 30.0 40.0\n"),
+	] {
+		fs::write(
+			&*path,
+			format!(
+				r#"
+pub fn main(_) {{
+	let y = std::num::Array::from_f64_vec([10.0,20.0,30.0,40.0]);
+	let alias = y;
+	let x = std::num::Array::from_f64_vec({input});
+	let n = {limit};
+	let j = 0;
+	while j < n {{
+		y[j] = y[j] + 0.5 * x[j];
+		j += 1;
+	}}
+	println!("{{}} {{}} {{}} {{}}", alias[0], alias[1], alias[2], alias[3]);
+}}
+"#
+			),
+		)
+		.unwrap();
+		let diagnostic = compare_write_routes(&path, status, output);
+		if status != 0 {
+			assert!(diagnostic.contains("Index out of bounds"), "{diagnostic}");
+		}
+	}
+}

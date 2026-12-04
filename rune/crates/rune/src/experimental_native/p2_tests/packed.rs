@@ -488,3 +488,5 @@ fn child_packed_assignment() {
 		);
 	}
 }
+
+mod write_pair;

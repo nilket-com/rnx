@@ -67,6 +67,7 @@ pub(crate) mod n1_tests;
 #[cfg(test)]
 pub(crate) mod n2_tests;
 pub(crate) mod pair;
+mod write_pair;
 
 #[cfg(test)]
 pub(crate) mod n3_tests;
@@ -474,11 +475,18 @@ pub(crate) struct Append {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mutation {
+	None,
+	Append(Append),
+	WritePair(write_pair::WritePair),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Collection {
 	pub(crate) storage: pair::Storage,
 	/// Read-only pair entry: the second rooted operand (possibly the same owner).
 	pub(crate) second: Option<u32>,
-	pub(crate) append: Option<Append>,
+	pub(crate) mutation: Mutation,
 	/// N3: slot names a VectorIterator rather than a directly indexed Vec.
 	pub(crate) iteration: bool,
 	pub(crate) slot: u32,
@@ -514,6 +522,19 @@ pub(crate) struct Region {
 }
 
 impl Region {
+	pub(crate) fn native_cells(&self) -> usize {
+		self.cells()
+			+ usize::from(
+				self.collection
+					.is_some_and(|c| c.mutation != Mutation::None),
+			)
+	}
+
+	pub(crate) fn writes_pair(&self) -> bool {
+		self.collection
+			.is_some_and(|c| matches!(c.mutation, Mutation::WritePair(_)))
+	}
+
 	/// The entry buffer's cells: one per touched slot, plus `next` and `end`.
 	pub(crate) fn cells(&self) -> usize {
 		self.slots.len() + if self.iter.is_some() { 2 } else { 0 }
@@ -1441,7 +1462,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			Some(Collection {
 				storage: pair::Storage::Snapshot,
 				second: None,
-				append: None,
+				mutation: Mutation::None,
 				iteration: true,
 				slot: iterator,
 				ty,
@@ -1451,6 +1472,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		} else {
 			None
 		};
+		let mut store_pc = None;
 		if PACKED {
 			let mut roots = [None; 2];
 			for &pc in body.iter() {
@@ -1464,6 +1486,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 						};
 						*root = Some(value);
+					}
+				} else if element == Some(Scalar::F64)
+					&& matches!(
+						op,
+						Op::Call {
+							function: code::ARRAY_SET,
+							..
+						}
+					) {
+					if store_pc.replace(pc).is_some() {
+						return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 					}
 				} else if matches!(
 					op,
@@ -1479,6 +1512,27 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			if bound.is_some_and(|b| roots[1] == Some(b.owner)) {
 				roots.swap(0, 1);
 			}
+			let mutation = if let Some(pc) = store_pc {
+				let Some((Op::Set { value, .. }, _)) =
+					write_pair::packed_store(f, f.operation(pc as usize)?)?
+				else {
+					return Err(invalid().into());
+				};
+				if roots[1] == Some(value) {
+					roots.swap(0, 1);
+				}
+				let Some(source) = roots[1] else {
+					return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+				};
+				match self.prove_write_pair(&body, header, pc, value, source)? {
+					Some(proof) if bound.is_none() && roots[0] == Some(value) => {
+						Mutation::WritePair(proof)
+					}
+					_ => return Ok(Err(RegionRefusal::CollectionSlot { pc })),
+				}
+			} else {
+				Mutation::None
+			};
 			let Some(slot) = roots[0] else {
 				return Ok(Err(RegionRefusal::Op { pc: header }));
 			};
@@ -1486,7 +1540,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			// Owners may only be the receiver argument of the recognized read.
 			for &pc in body.iter() {
 				let op = f.operation(pc as usize)?;
-				let touches = if bound.is_some_and(|b| pc == b.pc) {
+				let touches = if store_pc == Some(pc) || bound.is_some_and(|b| pc == b.pc) {
 					false
 				} else if let Some(Op::Get { out, index, .. }) = packed_read(f, op)? {
 					[out, index].iter().any(|s| *s == slot || *s == second)
@@ -1509,10 +1563,14 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				storage: pair::Storage::Packed,
 				second: Some(second),
 				ty: element.ok_or_else(invalid)?,
-				writes: false,
+				writes: store_pc.is_some(),
 				iteration: false,
-				append: None,
-				scratch_bytes: 0,
+				mutation,
+				scratch_bytes: if store_pc.is_some() {
+					cache::MAX_TRANSIENT_ANALYSIS_BYTES
+				} else {
+					0
+				},
 			});
 		}
 
@@ -1565,6 +1623,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				}
 			}
 			if PACKED {
+				if store_pc == Some(pc) {
+					return write_pair::packed_store(f, op)?
+						.map(|(op, _)| op)
+						.ok_or_else(invalid);
+				}
 				return Ok(packed_read(f, op)?.unwrap_or(op));
 			}
 			Ok(match op {
@@ -1617,7 +1680,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					collection = Some(Collection {
 						storage: pair::Storage::Snapshot,
 						second: None,
-						append,
+						mutation: append.map_or(Mutation::None, Mutation::Append),
 						iteration: false,
 						slot: value,
 						ty,
@@ -1998,7 +2061,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 							None => demand[l] = Some(want),
 							Some(d) if d == want => (),
 							Some(_) => {
-								return Ok(Some(RegionRefusal::LiveIn { pc: body[i], slot }))
+								return Ok(Some(RegionRefusal::LiveIn { pc: body[i], slot }));
 							}
 						}
 					}
@@ -2026,7 +2089,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 									Scalar::F64
 								}
 								Some(Ty::MIXED_FLOAT) => {
-									return Ok(Err(RegionRefusal::CopySource { pc: body[i] }))
+									return Ok(Err(RegionRefusal::CopySource { pc: body[i] }));
 								}
 								_ => Scalar::I64,
 							};
@@ -2196,7 +2259,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						None
 					}
 					length::ExitLength::Joined(_) => {
-						return Ok(Err(RegionRefusal::Type { pc: at }))
+						return Ok(Err(RegionRefusal::Type { pc: at }));
 					}
 				}
 			} else {
@@ -2858,7 +2921,7 @@ fn packed_kind_hint(f: &Function, pc: u32, mut slot: u32) -> Result<Option<Scala
 					super::code::PACK_I64 => Some(Scalar::I64),
 					super::code::PACK_F64 => Some(Scalar::F64),
 					_ => None,
-				})
+				});
 			}
 			// Conversion and binding temporaries can be released after the
 			// owning copy. Walking backward through that copy skips the release.

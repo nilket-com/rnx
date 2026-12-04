@@ -160,7 +160,7 @@ pub(crate) fn packed_signature() -> Signature {
 /// bound (checked before anything is lowered).
 pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Function, NativeRefusal> {
 	let n = region.slots.len();
-	let cells = region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some()));
+	let cells = region.native_cells();
 	if n > MAX_REGION_SLOTS
 		|| cells > MAX_REGION_CELLS
 		|| region.nodes.len() > MAX_REGION_NODES
@@ -274,7 +274,12 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 
 	// N4 only: the logical length is mutable; the ABI length remains the physical
 	// staging bound established by shared safe-Rust growth checks.
-	let append = if region.collection.is_some_and(|c| c.append.is_some()) {
+	let append = if region.collection.is_some_and(|c| {
+		matches!(
+			c.mutation,
+			crate::experimental_core::region::Mutation::Append(_)
+		)
+	}) {
 		let len = b.declare_var(types::I64);
 		let v = b
 			.ins()
@@ -291,6 +296,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	let f0 = b.ins().load(types::I64, mem, rec, ExitRecord::FUEL);
 	b.def_var(fuel, f0);
 	let zero = b.ins().iconst(types::I64, 0);
+	let progress = region.writes_pair().then(|| {
+		let count = b.declare_var(types::I64);
+		b.def_var(count, zero);
+		count
+	});
 	b.def_var(written, zero);
 	b.def_var(bools, zero);
 	if unit_tracked != 0 {
@@ -536,6 +546,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 					NodeOp::Set { new, .. } => {
 						let value = collection_value(&mut b, new)?;
 						b.ins().store(mem, value, address, 0);
+						if let Some(count) = progress {
+							let current = b.use_var(count);
+							let next = b.ins().iadd_imm_s(current, 1);
+							b.def_var(count, next);
+						}
 					}
 					_ => unreachable!(),
 				}
@@ -830,6 +845,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		if let Some(logical) = append {
 			let v = b.use_var(logical);
 			b.ins().store(mem, v, buf, slot_offset(region.cells()));
+		}
+
+		if let Some(count) = progress {
+			let value = b.use_var(count);
+			b.ins().store(mem, value, buf, slot_offset(region.cells()));
 		}
 
 		// B1: `next` on every exit; `end` never.
@@ -1161,13 +1181,20 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
-		pair: region
-			.collection
-			.filter(|c| c.second.is_some())
-			.map(|c| (c.storage, c.ty)),
+		pair: region.collection.filter(|c| c.second.is_some()).map(|c| {
+			use crate::experimental_core::region::pair::Storage;
+			(
+				if region.writes_pair() {
+					Storage::StagedF64
+				} else {
+					c.storage
+				},
+				c.ty,
+			)
+		}),
 		bytes,
 		alignment,
-		cells: region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some())),
+		cells: region.native_cells(),
 		#[cfg(test)]
 		listing,
 	})

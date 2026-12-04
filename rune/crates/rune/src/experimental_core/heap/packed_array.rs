@@ -91,6 +91,39 @@ impl Store {
 		})
 	}
 
+	/// The live destination remains shared during staging and native execution.
+	#[cfg(feature = "native-code")]
+	pub(crate) fn stage_packed_f64(
+		&self,
+		destination: Value,
+		source: Value,
+		len: usize,
+	) -> Option<(&[f64], &[f64])> {
+		use crate::packed_array::NumericSlice;
+		if destination == source
+			|| len == 0
+			|| self.entry(handle(destination).ok()?).ok()?.readers != 0
+		{
+			return None;
+		}
+		let NumericSlice::F64(destination) = self.numeric_array(destination)? else {
+			return None;
+		};
+		let NumericSlice::F64(source) = self.numeric_array(source)? else {
+			return None;
+		};
+		source.get(..len)?;
+		Some((destination.get(..len)?, source))
+	}
+
+	#[cfg(feature = "native-code")]
+	pub(crate) fn commit_packed_f64(&mut self, value: Value, prefix: &[f64]) -> Option<()> {
+		let Payload::Host { value, .. } = self.mutable(handle(value).ok()?).ok()? else {
+			return None;
+		};
+		value.array_mut().ok()?.publish_f64_prefix(prefix)
+	}
+
 	pub(crate) fn array_set(&mut self, receiver: Value, index: Value, value: Value) -> Result<()> {
 		let handle = handle(receiver)?;
 		self.mutable(handle)?;

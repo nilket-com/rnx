@@ -822,6 +822,132 @@ pub(crate) fn enter_pair(
 	}
 }
 
+/// The only writable slice passed into native code belongs to staging. Every fallible
+/// check precedes the live copy. The existing scalar plan holds no iterator transaction.
+#[inline(never)]
+pub(crate) fn enter_write_pair(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> u32,
+) -> Result<core::result::Result<Exited, Refused>> {
+	let mut storage = [0i64; MAX_REGION_CELLS];
+	let (fuel, iter) = match unbox(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		&mut storage,
+	) {
+		Ok(entry) => entry,
+		Err(refused) => return Ok(Err(refused)),
+	};
+	let Some(collection) = region.collection else {
+		return Ok(Err(Refused::Window));
+	};
+	let (Some(source_slot), super::Mutation::WritePair(proof)) =
+		(collection.second, collection.mutation)
+	else {
+		return Ok(Err(Refused::Window));
+	};
+	let cells = region.cells();
+	let Some(out) = storage.get_mut(..region.native_cells()) else {
+		return Ok(Err(Refused::Window));
+	};
+	let Ok(index) = region.slots.binary_search(&proof.index) else {
+		return Ok(Err(Refused::Window));
+	};
+	let (Some(&index_value), Some(&Value::I64(limit)), Some(&destination), Some(&source)) = (
+		window.get(proof.index as usize),
+		window.get(proof.limit as usize),
+		window.get(collection.slot as usize),
+		window.get(source_slot as usize),
+	) else {
+		return Ok(Err(Refused::Store));
+	};
+	let capacity = collection
+		.scratch_bytes
+		.min(8 << 20)
+		.min(store.native_snapshot_room());
+	if index_value != Value::I64(0)
+		|| iter.is_some()
+		|| limit <= 0
+		|| limit as u64 > (capacity / 8) as u64
+	{
+		return Ok(Err(Refused::Store));
+	}
+	let len = limit as usize;
+	let Some((original, input)) = store.stage_packed_f64(destination, source, len) else {
+		return Ok(Err(Refused::Store));
+	};
+
+	let budget = super::budget::Budget::new(capacity);
+	let Ok(mut scratch) = super::budget::BVec::with_capacity(&budget, len) else {
+		return Ok(Err(Refused::Store));
+	};
+	if scratch.copy_reserved(original).is_err() {
+		return Ok(Err(Refused::Store));
+	}
+
+	let mut record = ExitRecord::new(fuel);
+	let returned = run(region, out, &mut record, &mut scratch, input);
+	let plan = match validate(
+		region,
+		window,
+		store,
+		fuel,
+		None,
+		&out[..cells],
+		&record,
+		returned,
+	) {
+		Ok(plan) => plan,
+		Err(refused) => return Ok(Err(refused)),
+	};
+	let Some(count) = proof.prefix(region.header, len, out[index], out[cells], fuel, &record)
+	else {
+		return Ok(Err(Refused::InvalidExit));
+	};
+	let exit = &region.exits[record.exit as usize];
+	let expected = exit.definite | if out[index] == 0 { 0 } else { exit.maybe };
+	if record.written != expected {
+		return Ok(Err(Refused::InvalidExit));
+	}
+	// A synchronous native call has no route to the live Store. Still recheck
+	// the owner and mutable access at the publish boundary.
+	if window.get(collection.slot as usize) != Some(&destination)
+		|| store
+			.commit_packed_f64(destination, &scratch[..count])
+			.is_none()
+	{
+		return Ok(Err(Refused::InvalidExit));
+	}
+	#[cfg(test)]
+	WRITE_PAIR_BYTES.with(|bytes| {
+		let (copied, committed) = bytes.get();
+		bytes.set((copied + len * 8, committed + count * 8));
+	});
+	match apply(plan, window, store)? {
+		Ok(exit) => Ok(Ok(exit)),
+		Err(_) => Err(write_back_invariant()),
+	}
+}
+
+#[cfg(test)]
+std::thread_local! {
+	static WRITE_PAIR_BYTES: core::cell::Cell<(usize, usize)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_write_pair_bytes() -> (usize, usize) {
+	WRITE_PAIR_BYTES.with(|bytes| bytes.replace((0, 0)))
+}
+
 /// N2 collection specialization. The original scalar entry/commit has no snapshot
 /// allocation, scan or dynamic-index work. All speculative state stays private until
 /// scalar/iterator validation and the combined heap transaction have succeeded.
@@ -837,7 +963,12 @@ pub(crate) fn enter_collection(
 	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [i64], usize) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	#[cfg(test)]
-	if region.collection.is_some_and(|c| c.append.is_some()) {
+	if region.collection.is_some_and(|c| {
+		matches!(
+			c.mutation,
+			crate::experimental_core::region::Mutation::Append(_)
+		)
+	}) {
 		return enter_append(region, window, store, cancel_pending, fuel, room, run);
 	}
 

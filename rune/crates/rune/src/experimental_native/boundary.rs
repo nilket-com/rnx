@@ -253,6 +253,44 @@ impl NativeRegion {
 			entry(buf.as_mut_ptr(), record, a, n, b, m)
 		})
 	}
+	/// Exclusive staged destination and shared packed source. The sealed mode
+	/// distinguishes this entry from the six-argument read pair.
+	pub(crate) fn call_write_pair(
+		&self,
+		buf: &mut [i64],
+		record: &mut ExitRecord,
+		destination: &mut [f64],
+		source: &[f64],
+	) -> Option<u32> {
+		use crate::experimental_core::region::{pair::Storage, Scalar};
+		type WritePair =
+			unsafe extern "C" fn(*mut i64, *mut ExitRecord, *mut f64, u64, *const f64, u64) -> u32;
+		if self.pair != Some((Storage::StagedF64, Scalar::F64))
+			|| self.collection_entry.is_null()
+			|| self.module.is_none()
+			|| buf.len() != self.cells
+			|| record.reserved != 0
+			|| destination.is_empty()
+			|| source.len() < destination.len()
+		{
+			return None;
+		}
+		// SAFETY: load sealed the write capability. Both IR audits restrict the
+		// destination to dominated, clamped eight-byte stores and the source to
+		// reads within its own checked span. Typed disjoint borrows cover the
+		// complete synchronous call. No owner or Store pointer is passed.
+		Some(unsafe {
+			let entry = core::mem::transmute::<*const u8, WritePair>(self.collection_entry);
+			entry(
+				buf.as_mut_ptr(),
+				record,
+				destination.as_mut_ptr(),
+				destination.len() as u64,
+				source.as_ptr(),
+				source.len() as u64,
+			)
+		})
+	}
 }
 
 impl Drop for NativeRegion {

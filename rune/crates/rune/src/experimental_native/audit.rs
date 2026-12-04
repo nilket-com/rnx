@@ -122,9 +122,9 @@ impl AccessMap {
 			};
 			cells = n + 2;
 		}
-		if region.collection.is_some_and(|c| c.append.is_some()) && cells < MAX_REGION_CELLS {
+		if region.native_cells() > cells && cells < MAX_REGION_CELLS {
 			buf[cells] = Perm {
-				load: true,
+				load: !region.writes_pair(),
 				store: true,
 			};
 			cells += 1;
@@ -136,10 +136,14 @@ impl AccessMap {
 				c.storage == crate::experimental_core::region::pair::Storage::Packed
 					&& c.ty == crate::experimental_core::region::Scalar::Bool
 			}),
-			pair: region
-				.collection
-				.filter(|c| c.second.is_some())
-				.map(|c| c.storage),
+			pair: region.collection.filter(|c| c.second.is_some()).map(|c| {
+				use crate::experimental_core::region::pair::Storage;
+				if region.writes_pair() {
+					Storage::StagedF64
+				} else {
+					c.storage
+				}
+			}),
 			collection: region.collection.map(|c| Perm {
 				load: true,
 				store: c.writes,
@@ -315,7 +319,10 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							flags,
 						),
 						_ => {
-							return Err(Finding::Memory(format!("{}", func.dfg.display_inst(inst))))
+							return Err(Finding::Memory(format!(
+								"{}",
+								func.dfg.display_inst(inst)
+							)));
 						}
 					};
 					// A trapping access would carry trap metadata into the machine code.
@@ -371,6 +378,19 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 					} else {
 						false
 					};
+					let allowed = allowed
+						|| (map.pair
+							== Some(crate::experimental_core::region::pair::Storage::StagedF64)
+							&& is_store && offset == 0
+							&& ty == types::I64 && scaled_index_guard(
+							func,
+							base,
+							params[2],
+							params[3],
+							Opcode::Ishl,
+							3,
+						)
+						.is_some_and(|guard| dominated_bound(func, block, guard)));
 					if !allowed {
 						return Err(Finding::Memory(format!("{}", func.dfg.display_inst(inst))));
 					}
@@ -488,6 +508,15 @@ fn bitmap_address(
 		return false;
 	};
 	let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(f);
+	taken_bound(f, &cfg, block, guard)
+}
+
+fn taken_bound(
+	f: &ir::Function,
+	cfg: &cranelift_codegen::flowgraph::ControlFlowGraph,
+	block: ir::Block,
+	guard: ir::Value,
+) -> bool {
 	let mut preds = cfg.pred_iter(block);
 	let Some(pred) = preds.next() else {
 		return false;
@@ -497,6 +526,21 @@ fn bitmap_address(
 	}
 	matches!(f.dfg.insts[pred.inst], InstructionData::Brif {arg, blocks, ..}
 		if f.dfg.resolve_aliases(arg) == guard && blocks[0].block(&f.dfg.value_lists) == block && blocks[1].block(&f.dfg.value_lists) != block)
+}
+
+/// The successful edge must dominate the store, in addition to the address clamp.
+#[cold]
+fn dominated_bound(f: &ir::Function, block: ir::Block, guard: ir::Value) -> bool {
+	let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(f);
+	let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(f, &cfg);
+	let mut candidate = Some(block);
+	while let Some(at) = candidate {
+		if taken_bound(f, &cfg, at, guard) {
+			return true;
+		}
+		candidate = dom.idom(at);
+	}
+	false
 }
 
 fn scaled_index_guard(

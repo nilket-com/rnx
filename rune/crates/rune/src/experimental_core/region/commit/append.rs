@@ -17,7 +17,7 @@ pub(crate) fn enter(
 	let Some(c) = region.collection else {
 		return Ok(Err(Refused::Window));
 	};
-	let Some(append) = c.append else {
+	let crate::experimental_core::region::Mutation::Append(append) = c.mutation else {
 		return Ok(Err(Refused::Window));
 	};
 	let Some(&value) = window.get(c.slot as usize) else {

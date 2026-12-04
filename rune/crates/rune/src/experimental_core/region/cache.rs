@@ -545,7 +545,21 @@ impl Ready {
 		if self.state.get() != State::Live {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
-		let outcome = if self.region.collection.is_some_and(|c| c.second.is_some()) {
+		let outcome = if self.region.writes_pair() {
+			commit::enter_write_pair(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_, buf, record, scratch, source| {
+					self.native
+						.call_write_pair(buf, record, scratch, source)
+						.unwrap_or(0)
+				},
+			)
+		} else if self.region.collection.is_some_and(|c| c.second.is_some()) {
 			commit::enter_pair(
 				&self.region,
 				window,
@@ -1489,9 +1503,7 @@ impl Build<'_> {
 			Ok(Ok(compiled)) => compiled,
 		};
 
-		if compiled.cells()
-			!= region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some()))
-		{
+		if compiled.cells() != region.native_cells() {
 			summary.other += 1;
 			return None;
 		}
@@ -1564,7 +1576,12 @@ impl Build<'_> {
 		summary.mapped_bytes += mapped as u64;
 		summary.metadata_bytes += (metadata - MODULE_RESERVE_BYTES) as u64;
 		summary.reserved_bytes += MODULE_RESERVE_BYTES as u64;
-		let state = if region.collection.is_some_and(|c| c.append.is_some()) {
+		let state = if region.collection.is_some_and(|c| {
+			matches!(
+				c.mutation,
+				crate::experimental_core::region::Mutation::Append(_)
+			)
+		}) {
 			State::Append
 		} else {
 			State::Live

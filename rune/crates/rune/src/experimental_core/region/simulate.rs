@@ -36,7 +36,7 @@ pub(crate) fn compare<T: PartialOrd>(op: Binary, a: T, b: T) -> i64 {
 /// returns the status. A contract violation (which validated regions cannot produce)
 /// returns status 0, which the commit step rejects as an invalid exit.
 pub(crate) fn simulate(region: &Region, buf: &mut [i64], record: &mut ExitRecord) -> u32 {
-	run(region, buf, record, &mut None, &mut [], 0, None)
+	run(region, buf, record, &mut None, &mut [], 0, None, None)
 }
 
 /// B1 test trace: the state at every `Enter` (the pre-Call checkpoint) and the number of
@@ -69,7 +69,7 @@ pub(crate) fn simulate_traced(
 	record: &mut ExitRecord,
 ) -> (u32, Trace) {
 	let mut trace = Some(Trace::default());
-	let status = run(region, buf, record, &mut trace, &mut [], 0, None);
+	let status = run(region, buf, record, &mut trace, &mut [], 0, None, None);
 	(status, trace.unwrap_or_default())
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn simulate_collection(
 	snapshot: &mut [i64],
 	len: usize,
 ) -> u32 {
-	run(region, buf, record, &mut None, snapshot, len, None)
+	run(region, buf, record, &mut None, snapshot, len, None, None)
 }
 
 #[cfg(test)]
@@ -95,9 +95,41 @@ pub(crate) fn simulate_pair(
 	record: &mut ExitRecord,
 	views: [super::pair::Operand<'_>; 2],
 ) -> u32 {
-	run(region, buf, record, &mut None, &mut [], 0, Some(views))
+	run(
+		region,
+		buf,
+		record,
+		&mut None,
+		&mut [],
+		0,
+		Some(views),
+		None,
+	)
 }
 
+#[cfg(test)]
+pub(crate) fn simulate_write_pair(
+	region: &Region,
+	buf: &mut [i64],
+	record: &mut ExitRecord,
+	destination: &mut [f64],
+	source: &[f64],
+) -> u32 {
+	use crate::packed_array::NumericSlice;
+	let operands = Some([super::pair::Operand::Packed(NumericSlice::F64(source)); 2]);
+	run(
+		region,
+		buf,
+		record,
+		&mut None,
+		&mut [],
+		0,
+		operands,
+		Some(destination),
+	)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run(
 	region: &Region,
 	buf: &mut [i64],
@@ -106,9 +138,10 @@ fn run(
 	snapshot: &mut [i64],
 	len: usize,
 	packed: Option<[super::pair::Operand<'_>; 2]>,
+	mut staged: Option<&mut [f64]>,
 ) -> u32 {
 	let n = region.slots.len();
-	let cells = region.cells() + usize::from(region.collection.is_some_and(|c| c.append.is_some()));
+	let cells = region.native_cells();
 	if n > MAX_REGION_SLOTS || cells > MAX_REGION_CELLS || buf.len() != cells {
 		return 0;
 	}
@@ -244,14 +277,25 @@ fn run(
 			}
 
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
-				let view = packed.map(|views| {
-					views[usize::from(matches!(nd.op, NodeOp::Get { second: true, .. }))]
-				});
-				let len = view.map_or(len, |v| v.len());
+				let second = matches!(nd.op, NodeOp::Get { second: true, .. });
+				let staged_primary = !second && staged.is_some();
+				let view = packed
+					.filter(|_| !staged_primary)
+					.map(|views| views[usize::from(second)]);
+				let len = if staged_primary {
+					staged.as_ref().map_or(0, |s| s.len())
+				} else {
+					view.map_or(len, |v| v.len())
+				};
 				let index = get!(index);
 				if index < 0
 					|| index as u64
-						>= (if region.collection.is_some_and(|c| c.append.is_some()) {
+						>= (if region.collection.is_some_and(|c| {
+							matches!(
+								c.mutation,
+								crate::experimental_core::region::Mutation::Append(_)
+							)
+						}) {
 							buf[region.cells()] as u64
 						} else {
 							len as u64
@@ -264,9 +308,16 @@ fn run(
 				match nd.op {
 					NodeOp::Get { out, ty, .. } => {
 						let index = index as usize;
-						let value = match view {
-							Some(v) => v.bits(index),
-							None => snapshot.get(index).copied(),
+						let value = if staged_primary {
+							staged
+								.as_ref()
+								.and_then(|s| s.get(index))
+								.map(|v| v.to_bits() as i64)
+						} else {
+							match view {
+								Some(v) => v.bits(index),
+								None => snapshot.get(index).copied(),
+							}
 						};
 						let Some(value) = value else {
 							return 0;
@@ -274,10 +325,18 @@ fn run(
 						write!(out, value, ty);
 					}
 					NodeOp::Set { new, .. } => {
-						let Some(slot) = snapshot.get_mut(index as usize) else {
-							return 0;
-						};
-						*slot = get!(new);
+						if let Some(staged) = staged.as_deref_mut() {
+							let Some(slot) = staged.get_mut(index as usize) else {
+								return 0;
+							};
+							*slot = f64::from_bits(get!(new) as u64);
+							buf[region.cells()] += 1;
+						} else {
+							let Some(slot) = snapshot.get_mut(index as usize) else {
+								return 0;
+							};
+							*slot = get!(new);
+						}
 					}
 					_ => unreachable!(),
 				}

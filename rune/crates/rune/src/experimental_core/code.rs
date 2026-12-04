@@ -4075,3 +4075,131 @@ impl Builder {
 		self.finish_validated(&nominal_valid)
 	}
 }
+
+#[cfg(all(test, feature = "native-code"))]
+impl Function {
+	pub(crate) fn charge_for_axpy_test(&mut self, pc: u32) -> Result<()> {
+		self.charge_instruction(pc)
+	}
+}
+
+#[cfg(all(test, feature = "native-code"))]
+pub(crate) fn axpy_fixture_code(extra_charge: bool, coefficient: f64) -> (Code, [u32; 4]) {
+	use super::arithmetic::Binary;
+	use super::value::Value;
+	let mut f = Function::new(11, 3).unwrap();
+	let at = |pc| Location {
+		source: 0,
+		revision: 0,
+		start: pc,
+		end: pc + 1,
+	};
+	let emit = |f: &mut Function, op| {
+		let at = at(f.len() as u32);
+		f.push(op, at).unwrap()
+	};
+	let y = 0;
+	let x = 1;
+	let n = 2;
+	let j = 3;
+	let one = 4;
+	let half = 5;
+	let cond = 6;
+	let lhs = 7;
+	let rhs = 8;
+	let updated = 9;
+	let out = 10;
+	for (out, value) in [
+		(j, Value::I64(0)),
+		(one, Value::I64(1)),
+		(half, Value::F64(coefficient)),
+		(out, Value::Unit),
+	] {
+		emit(&mut f, Op::Literal { out, value });
+	}
+	let header = emit(
+		&mut f,
+		Op::Binary {
+			out: cond,
+			op: Binary::Lt,
+			lhs: j,
+			rhs: n,
+		},
+	);
+	let branch = emit(
+		&mut f,
+		Op::Branch {
+			condition: cond,
+			yes: header + 2,
+			no: header + 2,
+		},
+	);
+	for (out, owner) in [(lhs, y), (rhs, x)] {
+		let (args_start, args_len) = f.arguments(&[owner, j]).unwrap();
+		emit(
+			&mut f,
+			Op::Call {
+				function: ARRAY_INDEX,
+				args_start,
+				args_len,
+				out,
+			},
+		);
+	}
+	emit(
+		&mut f,
+		Op::Binary {
+			out: updated,
+			op: Binary::Mul,
+			lhs: half,
+			rhs,
+		},
+	);
+	emit(
+		&mut f,
+		Op::Binary {
+			out: updated,
+			op: Binary::Add,
+			lhs,
+			rhs: updated,
+		},
+	);
+	let (args_start, args_len) = f.arguments(&[y, j, updated]).unwrap();
+	let store = emit(
+		&mut f,
+		Op::Call {
+			function: ARRAY_SET,
+			args_start,
+			args_len,
+			out,
+		},
+	);
+	f.charge_instruction(store).unwrap();
+	let after = emit(
+		&mut f,
+		Op::Binary {
+			out: j,
+			op: Binary::Add,
+			lhs: j,
+			rhs: one,
+		},
+	);
+	if extra_charge {
+		f.charge_instruction(after).unwrap();
+	}
+	emit(&mut f, Op::Jump { target: header });
+	let done = emit(&mut f, Op::Return { value: j });
+	f.patch(
+		branch,
+		Op::Branch {
+			condition: cond,
+			yes: header + 2,
+			no: done,
+		},
+	)
+	.unwrap();
+	let mut b = Builder::default();
+	b.push(f).unwrap();
+	let code = b.finish_packed_control().unwrap();
+	(code, [header, store, after, done])
+}

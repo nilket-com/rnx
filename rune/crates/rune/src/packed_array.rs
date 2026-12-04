@@ -160,6 +160,15 @@ impl Array {
 		}
 	}
 
+	#[cfg(feature = "native-code")]
+	pub(crate) fn publish_f64_prefix(&mut self, prefix: &[f64]) -> Option<()> {
+		let ColumnValues::F64(values) = &mut self.values else {
+			return None;
+		};
+		values.get_mut(..prefix.len())?.copy_from_slice(prefix);
+		Some(())
+	}
+
 	pub(crate) fn set_element(
 		&mut self,
 		index: usize,

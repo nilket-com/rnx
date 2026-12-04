@@ -61,6 +61,7 @@ analysis_pod!(
 	crate::experimental_core::value::Value,
 	bool,
 	i64,
+	f64,
 	u32,
 	u64,
 	usize,
@@ -258,6 +259,19 @@ impl<'b, T: AnalysisPod> BVec<'b, T> {
 	/// Initializes one element of an already reserved buffer without growing it.
 	pub(crate) fn push_reserved(&mut self, value: T) -> Result<(), T> {
 		self.vec.push_within_capacity(value)
+	}
+
+	/// Copy into capacity already reserved and charged. This never grows the buffer.
+	pub(crate) fn copy_reserved(&mut self, values: &[T]) -> Result<(), Grow>
+	where
+		T: TryClone,
+	{
+		if values.len() > self.vec.capacity() - self.vec.len() {
+			return Err(Grow::Budget);
+		}
+		self.vec
+			.try_extend_from_slice(values)
+			.map_err(|_| Grow::Alloc)
 	}
 
 	/// Resizes to `len` elements, growing to exactly `len` if needed.

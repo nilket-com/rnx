@@ -9,12 +9,14 @@ pub(crate) enum Storage {
 	Snapshot,
 	Packed,
 	Tagged,
+	/// Sealed native call only. The primary slice is staged and exclusive.
+	StagedF64,
 }
 
 impl Storage {
 	pub(crate) fn shift(self) -> u32 {
 		match self {
-			Self::Snapshot | Self::Packed => 3,
+			Self::Snapshot | Self::Packed | Self::StagedF64 => 3,
 			Self::Tagged => core::mem::size_of::<Value>().trailing_zeros(),
 		}
 	}
