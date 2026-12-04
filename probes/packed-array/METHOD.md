@@ -100,3 +100,20 @@ condition over hoisted limit is 1.25 and the condition over C limits are 5.0
 for f64 and 9.0 for i64. The candidate's hoisted over C ratio may be at most
 1.15 times the corresponding ratio from the published baseline. All timed
 checksums must match C and every slope must be positive.
+
+### Boolean Vec with the length in the condition (ADR 0400)
+
+Use `bit-count.sh --vec-condition RUNNER MATCHING_SOURCE NEW_RECEIPT CPU
+sources|parity|baseline|score [BASE_RECEIPT]`. Time the bare condition,
+the hoisted Vec form and the ordered byte-Boolean C count. The adjacent
+cast and packed Boolean forms are parity and admission controls. The
+bare and cast sources omit the unused hoisted length. Keep the inputs,
+lengths, pass orders and scan-slope method of ADR 0398, filtering the
+actor orders to indices 0 through 2. Compile the C parity reference
+separately, with the six matching patterns selected before the scan.
+
+At each timed length, score the median of six within-round ratios. Bare
+over hoisted must be at most 1.25 and bare over byte-Boolean C at most
+6.0. Hoisted over C must be at most 1.15 times the matching published
+baseline. Require positive slopes and matching checksums. Use the one-
+and three-pass sources for separate acquisition diagnostics.

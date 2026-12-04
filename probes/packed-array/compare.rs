@@ -144,7 +144,10 @@ mod vec_dot;
 
 fn main() -> Result<()> {
 	if std::env::args().nth(1).as_deref() == Some("bit-count") {
-		return bit_count::run();
+		return bit_count::run(false);
+	}
+	if std::env::args().nth(1).as_deref() == Some("vec-condition") {
+		return bit_count::run(true);
 	}
 	if std::env::args().nth(1).as_deref() == Some("vec-dot") {
 		return vec_dot::run(false);

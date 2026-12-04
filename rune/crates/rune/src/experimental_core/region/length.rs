@@ -193,10 +193,26 @@ const RELEASED: u32 = 8;
 
 pub(super) struct LengthFlow<'b> {
 	incoming: BVec<'b, u32>,
-	local: u8,
+	pub(super) local: u8,
+}
+
+pub(super) enum ExitLength {
+	Scalar,
+	Raw(u8),
+	Joined(u8),
 }
 
 impl Condition {
+	pub(super) fn splits_exits(self, collection: Collection) -> bool {
+		self.cast.is_none()
+			&& collection.storage == pair::Storage::Snapshot
+			&& collection.ty == Scalar::Bool
+			&& collection.slot == self.owner
+			&& collection.second.is_none()
+			&& !collection.writes
+			&& !collection.iteration
+	}
+
 	fn after(self, pc: u32, op: Op, before: u32) -> u32 {
 		if pc == self.pc {
 			RAW
@@ -274,7 +290,7 @@ impl Condition {
 		pc: u32,
 		op: Op,
 		status: Status,
-	) -> Result<Option<u8>, RegionRefusal> {
+	) -> ExitLength {
 		let before = flow.incoming[i];
 		let state = if status == Status::Continue {
 			self.after(pc, op, before)
@@ -282,13 +298,95 @@ impl Condition {
 			before
 		};
 		if state & RAW == 0 {
-			Ok(None)
+			ExitLength::Scalar
 		} else if state & OTHER == 0 {
 			// At a tagged pair exit the dynamic unit bit distinguishes a released
 			// length temporary from a raw U64. Other numeric writes still refuse.
-			Ok(Some(flow.local))
+			ExitLength::Raw(flow.local)
 		} else {
-			Err(RegionRefusal::Type { pc })
+			ExitLength::Joined(flow.local)
 		}
 	}
+}
+
+/// Split only the graph of an admitted bare Boolean snapshot. Each copy of a
+/// node has a known length provenance before executing it. No flag crosses the
+/// native boundary: both paths use ordinary nodes and static exit descriptors.
+#[inline(never)]
+pub(super) fn split_paths<'b>(
+	budget: &'b budget::Budget,
+	nodes: &[Node],
+	header: u32,
+	local: u32,
+	length_exits: &[(u32, u32)],
+) -> Result<Result<BVec<'b, Node>, RegionRefusal>, Stop> {
+	let capacity = nodes.len() * 2;
+	if capacity > MAX_REGION_NODES {
+		return Ok(Err(RegionRefusal::Size));
+	}
+	let mut ids = BVec::new(budget);
+	ids.resize(capacity, None)?;
+	let mut states = BVec::new(budget);
+	let mut expanded = BVec::new(budget);
+	let mut add = |states: &mut BVec<'_, usize>, node: u32, raw: bool| -> Result<u32, Stop> {
+		let key = node as usize * 2 + usize::from(raw);
+		let entry = ids.get_mut(key).ok_or_else(invalid)?;
+		if let Some(id) = *entry {
+			return Ok(id);
+		}
+		let id = states.len() as u32;
+		states.push(key)?;
+		*entry = Some(id);
+		Ok(id)
+	};
+	add(&mut states, header, false)?;
+
+	let exit = |id: u32, raw: bool| {
+		if !raw {
+			return id;
+		}
+		length_exits
+			.binary_search_by_key(&id, |&(scalar, _)| scalar)
+			.map_or(id, |i| length_exits[i].1)
+	};
+
+	while let Some(&key) = states.get(expanded.len()) {
+		let mut node = nodes[key / 2];
+		let raw = key % 2 != 0;
+		let mut target = |target, raw| -> Result<Target, Stop> {
+			match target {
+				Target::Node(node) => Ok(Target::Node(add(&mut states, node, raw)?)),
+				Target::Exit(id) => Ok(Target::Exit(exit(id, raw))),
+			}
+		};
+		node.charged = node.charged.map(|id| exit(id, raw));
+		let after = match &mut node.op {
+			NodeOp::Length { out } if *out == local => true,
+			NodeOp::Get { out, retry, .. } => {
+				*retry = exit(*retry, raw);
+				raw && *out != local
+			}
+			NodeOp::Arith { out, retry, .. } | NodeOp::Neg { out, retry, .. } => {
+				*retry = retry.map(|id| exit(id, raw));
+				raw && *out != local
+			}
+			NodeOp::Literal { out, .. }
+			| NodeOp::Copy { out, .. }
+			| NodeOp::Float { out, .. }
+			| NodeOp::Compare { out, .. } => raw && *out != local,
+			NodeOp::Branch { yes, no, .. } => {
+				*yes = target(*yes, raw)?;
+				*no = target(*no, raw)?;
+				raw
+			}
+			NodeOp::Jump { target: next } => {
+				*next = target(*next, raw)?;
+				raw
+			}
+			_ => return Ok(Err(RegionRefusal::Op { pc: node.pc })),
+		};
+		node.next = node.next.map(|next| target(next, after)).transpose()?;
+		expanded.push(node)?;
+	}
+	Ok(Ok(expanded))
 }

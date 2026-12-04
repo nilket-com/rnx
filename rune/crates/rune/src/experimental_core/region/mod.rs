@@ -2147,6 +2147,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		} else {
 			None
 		};
+		let split_length = collection.is_some_and(|c| bound.is_some_and(|b| b.splits_exits(c)));
+		let mut length_exits = BVec::new(budget);
 		let mut ret_targets = [Target::Exit(u32::MAX); MAX_INLINE_SITES];
 		let mut push_exit = |status: Status,
 		                     pc: u32,
@@ -2183,16 +2185,24 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				return Ok(Err(RegionRefusal::Exits));
 			}
 			let id = exits.len() as u32;
+			let mut split = None;
 			let length = if let Some((pattern, flow)) = &length_flow {
 				let i = index_of(&body, at as usize).ok_or_else(invalid)?;
 				match pattern.exit(flow, i, at, ops[i], status) {
-					Ok(local) => local,
-					Err(reason) => return Ok(Err(reason)),
+					length::ExitLength::Scalar => None,
+					length::ExitLength::Raw(local) => Some(local),
+					length::ExitLength::Joined(local) if split_length => {
+						split = Some(local);
+						None
+					}
+					length::ExitLength::Joined(_) => {
+						return Ok(Err(RegionRefusal::Type { pc: at }))
+					}
 				}
 			} else {
 				None
 			};
-			exits.push(Exit {
+			let record = Exit {
 				length,
 				status,
 				pc,
@@ -2205,7 +2215,23 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				floats,
 				replay,
 				iter_done,
-			})?;
+			};
+			exits.push(record)?;
+			if let Some(local) = split {
+				if exits.len() == MAX_REGION_EXITS {
+					return Ok(Err(RegionRefusal::Exits));
+				}
+				let bit = !(1u64 << local);
+				length_exits.push((id, id + 1))?;
+				exits.push(Exit {
+					length: Some(local),
+					bools: record.bools & bit,
+					units: record.units & bit,
+					dynamic: record.dynamic & bit,
+					floats: record.floats & bit,
+					..record
+				})?;
+			}
 			Ok(Ok(id))
 		};
 		let mut first = count;
@@ -2692,6 +2718,24 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		if nodes.len() != total {
 			return Err(invalid().into());
 		}
+		let mut header_node = node_of[header_index].ok_or_else(invalid)?;
+		if !length_exits.is_empty() {
+			let (_, flow) = length_flow.as_ref().ok_or_else(invalid)?;
+			if !placed.is_empty() {
+				return Err(invalid().into());
+			}
+			nodes = match length::split_paths(
+				budget,
+				&nodes,
+				header_node,
+				u32::from(flow.local),
+				&length_exits,
+			)? {
+				Ok(nodes) => nodes,
+				Err(refused) => return Ok(Err(refused)),
+			};
+			header_node = 0;
+		}
 		// The structural checks (`check_parts`) on the finished parts, before they are handed
 		// over (an error releases every charge with the buffers).
 		check_parts(&nodes, &exits, &placed, n)?;
@@ -2715,7 +2759,6 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			entry.push(class)?;
 		}
 		let tracked = exits.iter().fold(0, |m, e| m | e.dynamic);
-		let header_node = node_of[header_index].ok_or_else(invalid)?;
 		let callee_slots = placed.iter().map(|s| s.slots).max().unwrap_or(0);
 
 		if collection.is_some_and(|c| c.storage == pair::Storage::Tagged && c.ty == Scalar::Bool) {

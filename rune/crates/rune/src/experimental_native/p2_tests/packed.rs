@@ -450,5 +450,6 @@ fn check_owner_overwrite_and_release(bound: &str) {
 }
 
 mod bitmap;
+mod bool_length;
 mod condition_pair;
 mod two_vectors;

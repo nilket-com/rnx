@@ -13,7 +13,12 @@ static uint64_t nanos(void) {
 }
 
 int main(int argc, char **argv) {
+#ifdef BOOL_PATTERNS
+    if (argc != 4 || argv[3][0] < '0' || argv[3][0] > '5' || argv[3][1]) return 2;
+    const char pattern = argv[3][0];
+#else
     if (argc != 3) return 2;
+#endif
     size_t n = strtoul(argv[1], NULL, 10);
     size_t passes = strtoul(argv[2], NULL, 10);
 #if KIND == 1
@@ -43,7 +48,18 @@ int main(int argc, char **argv) {
         right[i] = (double)(i % 17) * 0.125 - 0.5;
 #endif
 #else
+#ifdef BOOL_PATTERNS
+        switch (pattern) {
+        case '0': values[i] = i % 3 == 0; break;
+        case '1': values[i] = true; break;
+        case '2': values[i] = false; break;
+        case '3': values[i] = i % 2 == 0; break;
+        case '4': values[i] = i == 0; break;
+        case '5': values[i] = i + 1 == n; break;
+        }
+#else
         values[i] = i % 3 == 0;
+#endif
 #endif
     }
 #if KIND == 2

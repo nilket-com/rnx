@@ -16,11 +16,23 @@ const PATTERNS: [&str; 6] = [
 	"i + 1 == LENGTH",
 ];
 
-fn actors(kind: &str) -> &[&str] {
-	if kind == "bool" {
+fn actors(kind: &str, condition: bool) -> &[&str] {
+	if condition {
+		&["bare", "vec", "byte"]
+	} else if kind == "bool" {
 		&["packed", "vec", "bitmap", "byte"]
 	} else {
 		&["packed", "c"]
+	}
+}
+
+fn forms(kind: &str, condition: bool) -> &[&str] {
+	if condition {
+		&["bare", "vec", "cast", "packed"]
+	} else if kind == "bool" {
+		&["packed", "vec"]
+	} else {
+		&["packed"]
 	}
 }
 
@@ -28,30 +40,37 @@ fn path(actor: &str, n: usize, passes: usize, pattern: usize) -> String {
 	format!("{actor}-{n}-{passes}-{pattern}.rn")
 }
 
-fn sources(kind: &str) -> Result<()> {
+fn sources(kind: &str, condition: bool) -> Result<()> {
 	let patterns: &[&str] = match kind {
 		"bool" => &PATTERNS,
 		"i64" => &["i % 31 - 12"],
 		"f64" => &["((i % 31) as f64) * 0.1 + 0.125"],
 		_ => return Err("unknown element kind".into()),
 	};
-	for &actor in actors(kind)
-		.iter()
-		.filter(|a| matches!(**a, "packed" | "vec"))
-	{
-		let owner = if actor == "vec" {
-			"values".to_owned()
-		} else {
+	for &actor in forms(kind, condition) {
+		let owner = if actor == "packed" {
 			format!("std::num::Array::from_{kind}_vec(values)")
+		} else {
+			"values".to_owned()
 		};
 		let template = include_str!("sum.rn.in")
 			.replace("OWNER", &owner)
 			.replace("ZERO", if kind == "f64" { "0.0" } else { "0" });
-		let template = if kind == "bool" {
+		let mut template = if kind == "bool" {
 			template.replace("total += a[j];", "if a[j] { total += 1; }")
 		} else {
 			template
 		};
+		if matches!(actor, "bare" | "cast") {
+			let bound = if actor == "bare" {
+				"a.len()"
+			} else {
+				"(a.len() as i64)"
+			};
+			template = template
+				.replace("\tlet n = a.len() as i64;\n", "")
+				.replace("while j < n {", &format!("while j < {bound} {{"));
+		}
 		for n in CHECK_LENGTHS {
 			for (pattern, expr) in patterns.iter().enumerate() {
 				let src = template
@@ -61,6 +80,9 @@ fn sources(kind: &str) -> Result<()> {
 				if LENGTHS.contains(&n) && pattern == 0 {
 					let k = (1 << 23) / n;
 					counts.extend([0, k, 4 * k]);
+					if condition {
+						counts.push(1);
+					}
 				}
 				for p in counts {
 					fs::write(
@@ -74,26 +96,28 @@ fn sources(kind: &str) -> Result<()> {
 	Ok(())
 }
 
-fn parity(runner: &str, kind: &str) -> Result<()> {
+fn parity(runner: &str, kind: &str, condition: bool) -> Result<()> {
 	let mut rows = File::create_new("parity.tsv")?;
 	writeln!(rows, "length\tpattern\tactor\tnative\tbits")?;
 	for n in CHECK_LENGTHS {
 		for pattern in 0..if kind == "bool" { PATTERNS.len() } else { 1 } {
 			let expected = if kind == "bool" {
-				let out = Command::new("./c-bitmap")
+				let reference = if condition {
+					"./c-bool-parity"
+				} else {
+					"./c-bitmap"
+				};
+				let out = Command::new(reference)
 					.args([n.to_string(), "3".into(), pattern.to_string()])
 					.output()?;
 				if !out.status.success() {
-					return Err("bitmap C parity failed".into());
+					return Err(format!("{reference} parity failed").into());
 				}
 				String::from_utf8(out.stdout)?.trim_end().parse()?
 			} else {
 				sample_file(runner, "on", kind, n, 3, true, false, "")?.1
 			};
-			for &actor in actors(kind)
-				.iter()
-				.filter(|a| matches!(**a, "vec" | "packed"))
-			{
+			for &actor in forms(kind, condition) {
 				for native in ["off", "on"] {
 					let bits = sample_file(
 						runner,
@@ -131,16 +155,22 @@ fn reference(base: &Path, kind: &str, n: usize) -> Result<f64> {
 	Ok(ratio)
 }
 
-pub(super) fn run() -> Result<()> {
+pub(super) fn run(condition: bool) -> Result<()> {
 	let args: Vec<_> = std::env::args().skip(2).collect();
 	let [runner, kind, mode, base] = args.as_slice() else {
 		return Err("expected runner, kind, mode and base or -".into());
 	};
-	if mode == "sources" {
-		return sources(kind);
+	if condition && kind != "bool" {
+		return Err("vector condition mode requires Boolean inputs".into());
 	}
-	parity(runner, kind)?;
-	let names = actors(kind);
+	if mode == "sources" {
+		return sources(kind, condition);
+	}
+	parity(runner, kind, condition)?;
+	if mode == "parity" {
+		return Ok(());
+	}
+	let names = actors(kind, condition);
 	let boolean = kind == "bool";
 	let mut raw = File::create_new("samples.tsv")?;
 	writeln!(raw, "round\tlength\tpasses\tactor\tns\tbits")?;
@@ -148,7 +178,9 @@ pub(super) fn run() -> Result<()> {
 	for name in names {
 		print!("\t{name}_ns_per_element");
 	}
-	if boolean {
+	if condition {
+		println!("\tbare_over_vec\tbare_over_byte_c\tvec_over_byte_c");
+	} else if boolean {
 		println!("\tpacked_over_vec\tpacked_over_scalar_bitmap_c\tvec_over_byte_c");
 	} else {
 		println!("\tpacked_over_c");
@@ -200,7 +232,8 @@ pub(super) fn run() -> Result<()> {
 			ratios[0].push(s[0] / s[1]);
 			if boolean {
 				ratios[1].push(s[0] / s[2]);
-				ratios[2].push(s[1] / s[3]);
+				let c = if condition { 2 } else { 3 };
+				ratios[2].push(s[1] / s[c]);
 			}
 		}
 		let ratios: Vec<_> = ratios.iter_mut().map(|r| median(r)).collect();
@@ -214,7 +247,9 @@ pub(super) fn run() -> Result<()> {
 		println!();
 		if mode == "score" {
 			passed &= *ratios.last().unwrap() <= 1.15 * reference(Path::new(base), kind, n)?;
-			if boolean {
+			if condition {
+				passed &= ratios[0] <= 1.25 && ratios[1] <= 6.0;
+			} else if boolean {
 				passed &= ratios[0] <= 1.25 && ratios[1] <= 8.0;
 			}
 		}
