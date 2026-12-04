@@ -205,6 +205,18 @@
       "new_sha256": "c4ed4fe4633223f81fb1ba594e6cb148659e90c6e419b3fbeb00b28b46e98009",
       "baseline": "74c9239200b4177a152d282acef4421e1b265f3a",
       "adr": "plans/adr/0389_a_file_packs_numbers_into_a_typed_array.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "intrinsic"
+      },
+      "old_sha256": "c4ed4fe4633223f81fb1ba594e6cb148659e90c6e419b3fbeb00b28b46e98009",
+      "new_sha256": "47ab3dbf20769d9c1ff7698f1a628747dfd70bb6b0a60e3cd15b4aa0e0777e96",
+      "baseline": "7bd2d9dca8691f6086b15b12849bcfbc55ddc38f",
+      "adr": "plans/adr/0402_a_file_assigns_into_a_packed_array.md"
     }
   ],
   "meter": {"version":1,"hash_keys":[0,0],"epoch_ns":1000000000000,"tick_ns":1000},

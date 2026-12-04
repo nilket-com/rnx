@@ -85,7 +85,12 @@ impl NumericSlice<'_> {
 		}
 	}
 }
-/// An immutable, homogeneous snapshot of an ordinary numeric vector.
+pub(crate) enum SetError {
+	OutOfRange { length: usize },
+	WrongKind(Kind),
+}
+
+/// An owned, homogeneous array initialized from an ordinary numeric vector.
 #[derive(crate::Any, Debug)]
 #[rune(item = ::std::num)]
 pub(crate) struct Array {
@@ -155,6 +160,41 @@ impl Array {
 		}
 	}
 
+	pub(crate) fn set_element(
+		&mut self,
+		index: usize,
+		element: Option<Element>,
+	) -> Result<(), SetError> {
+		if index >= self.len {
+			return Err(SetError::OutOfRange { length: self.len });
+		}
+
+		match &mut self.values {
+			ColumnValues::I64(values) => {
+				let Some(Element::I64(value)) = element else {
+					return Err(SetError::WrongKind(Kind::I64));
+				};
+				values[index] = value;
+			}
+			ColumnValues::F64(values) => {
+				let Some(Element::F64(value)) = element else {
+					return Err(SetError::WrongKind(Kind::F64));
+				};
+				values[index] = value;
+			}
+			ColumnValues::Bool(values) => {
+				let Some(Element::Bool(value)) = element else {
+					return Err(SetError::WrongKind(Kind::Bool));
+				};
+				let mask = 1 << (index % 8);
+				let byte = &mut values[index / 8];
+				*byte = (*byte & !mask) | (u8::from(value) * mask);
+			}
+		}
+
+		Ok(())
+	}
+
 	pub(crate) fn element(&self, i: usize) -> Option<Element> {
 		if i >= self.len {
 			return None;
@@ -164,5 +204,33 @@ impl Array {
 			ColumnValues::F64(v) => Element::F64(v[i]),
 			ColumnValues::Bool(v) => Element::Bool(v[i / 8] & (1 << (i % 8)) != 0),
 		})
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn boolean_writes_keep_neighbor_and_padding_bits() {
+	for len in [7, 8, 9] {
+		let mut array = Array::reserve(Kind::Bool, len).unwrap();
+		for _ in 0..len {
+			array.append(Some(Element::Bool(true))).unwrap();
+		}
+		for index in 0..len {
+			for value in [false, true] {
+				array
+					.set_element(index, Some(Element::Bool(value)))
+					.ok()
+					.unwrap();
+				let ColumnValues::Bool(bytes) = &array.values else {
+					unreachable!()
+				};
+				for bit in 0..bytes.len() * 8 {
+					assert_eq!(
+						bytes[bit / 8] & (1 << (bit % 8)) != 0,
+						bit < len && (bit != index || value)
+					);
+				}
+			}
+		}
 	}
 }

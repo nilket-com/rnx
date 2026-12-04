@@ -325,6 +325,12 @@ impl Function {
 		Ok(pc)
 	}
 
+	// A certified store is a suspension boundary even on a short straight-line path.
+	pub(super) fn charge_instruction(&mut self, pc: u32) -> Result<()> {
+		self.code.get_mut(pc as usize).ok_or_else(invalid)?.charge();
+		Ok(())
+	}
+
 	/// Bind a private variant predicate to this function's type pool.
 	pub(super) fn variant_test(&mut self, tag: Type) -> Result<u32> {
 		if !matches!(tag, Type::Struct(_)) {
@@ -947,6 +953,7 @@ pub(super) const ARRAY_LEN: u32 = PACK_I64 + 4;
 pub(super) const ARRAY_INDEX: u32 = PACK_I64 + 5;
 pub(super) const PACK_CHUNK: u32 = PACK_I64 + 6;
 pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 7;
+pub(super) const ARRAY_SET: u32 = PACK_I64 + 8;
 
 const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
@@ -1327,6 +1334,7 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 		.or(match id {
 			PACK_I64..=ARRAY_LEN => Some(CertifiedIntrinsic { id, arity: 1 }),
 			ARRAY_INDEX..=UNPACK_CHUNK => Some(CertifiedIntrinsic { id, arity: 2 }),
+			ARRAY_SET => Some(CertifiedIntrinsic { id, arity: 3 }),
 			_ => None,
 		})
 }
@@ -1435,7 +1443,7 @@ impl Builder {
 					function.operation(pc)?,
 					Op::Call {
 						function: PACK_I64
-							..=UNPACK_CHUNK
+							..=ARRAY_SET
 								| CLONE_LOCAL_BYTES | BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES
 								| MATCH_LITERAL_BYTES | LOCAL_BYTES_PUSH,

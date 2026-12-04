@@ -453,3 +453,38 @@ mod bitmap;
 mod bool_length;
 mod condition_pair;
 mod two_vectors;
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_assignment_is_interpreted() {
+	run_child("packed::child_packed_assignment");
+}
+
+#[test]
+#[ignore = "native packed assignment worker"]
+fn child_packed_assignment() {
+	require_child();
+	for (body, ret, expect_entries) in [
+		("y[j]=y[j]+0.5*x[j];", "y[0]+y[1]+y[2]", false),
+		("total+=y[j]*x[j];", "total", true),
+	] {
+		let source = format!("pub fn main(_) {{let x=std::num::Array::from_f64_vec([1.0,2.0,3.0]);let y=std::num::Array::from_f64_vec([10.0,20.0,30.0]);let j=0;let total=0.0;while j<3 {{{body} j+=1;}} {ret}}}");
+		let p = program(&source);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		execution();
+		cache::prepare(&p.code).unwrap();
+		let args = [Arg::I(0)];
+		let observed = native(&p.code, main, &args, BIG_FUEL);
+		assert!(
+			matches!(observed.outcome, Outcome::Value(_)),
+			"{observed:?}"
+		);
+		assert_eq!(observed, plain(&p.code, main, &args, BIG_FUEL));
+		let entries = counters(&p.code);
+		assert_eq!(
+			entries.iter().any(|c| c.entries > 0),
+			expect_entries,
+			"{entries:?}"
+		);
+	}
+}

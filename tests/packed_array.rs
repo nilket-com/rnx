@@ -89,7 +89,7 @@ fn array_indices_fail_like_vector_indices_on_each_engine() {
 fn unproven_array_uses_fall_back_before_file_effects() {
 	let path = scratch::Scratch::temp_file("packed-fallback", "main.rn");
 	for body in [
-		"a[0]=3;",
+		"a[0]+=3;",
 		"for value in a {println!(\"{}\",value);}",
 		"a.unregistered();",
 		"[a]",
@@ -139,4 +139,169 @@ fn packing_reports_the_invalid_argument_or_element() {
 			);
 		}
 	}
+}
+
+fn compare_write_routes(path: &Path, code: i32, stdout: &str) -> String {
+	let legacy = run(path, "--engine=legacy");
+	assert_eq!(legacy.status.code(), Some(code), "{legacy:?}");
+	assert_eq!(legacy.stdout, stdout.as_bytes());
+	for mode in ["--native=on", "--native=off"] {
+		let checked = run(path, mode);
+		assert_eq!(checked.status.code(), Some(code), "{checked:?}");
+		assert_eq!(checked.stdout, legacy.stdout);
+		let err = String::from_utf8(checked.stderr).unwrap();
+		assert!(err.starts_with("rnx: engine=execution "), "{err}");
+		let diagnostic: String = err
+			.split_inclusive('\n')
+			.filter(|line| !line.starts_with("rnx: "))
+			.collect();
+		assert_eq!(diagnostic.as_bytes(), legacy.stderr, "{err}");
+	}
+	String::from_utf8(legacy.stderr).unwrap()
+}
+
+#[test]
+fn plain_stores_are_shared_and_keep_normal_evaluation_order() {
+	let path = scratch::Scratch::temp_file("packed-write", "main.rn");
+	fs::write(
+		&*path,
+		r#"
+pub fn main(_) {
+	let v=[1,2,3,4];
+	let a=std::num::Array::from_i64_vec(v);
+	let alias=a;
+	let j=0;
+	alias[j]={j=1; 50};
+	(a)[a.len()-1]=70;
+	let copy=a.to_vec();
+	copy[0]=100;
+	v[3]=200;
+	println!("{} {} {} {} {} {}", a[0], a[1], alias[1], alias[3], v[3], copy[0]);
+	let x=std::num::Array::from_f64_vec([1.0,2.0,3.0,4.0]);
+	let y=x;
+	let j=0;
+	while j < 3 { y[j+1]=2.0*x[j]+y[j]; j+=1; }
+	println!("{} {} {} {}", x[0], x[1], x[2], x[3]);
+	let j=0;
+	while j < 4 { x[j]=x[j]+2.0*y[j]; j+=1; }
+	println!("{} {} {} {}", y[0], y[1], y[2], y[3]);
+	let m=std::num::Array::from_bool_vec([true,false]);
+	m[0]=false; m[1]=true;
+	println!("{} {}", m[0], m[1]);
+	let f=std::num::Array::from_f64_vec([1.0,-0.0]);
+	f[0]=-0.0;
+	let x=1.0000000074505806;
+	let y=0.9999999925494194;
+	f[1]=x*y - 1.0;
+	println!("{} {}", f[0], f[1]);
+}
+"#,
+	)
+	.unwrap();
+	compare_write_routes(
+		&path,
+		0,
+		"1 50 50 70 200 100\n1.0 3.0 9.0 27.0\n3.0 9.0 27.0 81.0\nfalse true\n-0.0 0.0\n",
+	);
+}
+
+#[test]
+fn store_diagnostics_agree_and_follow_operand_and_validation_order() {
+	let path = scratch::Scratch::temp_file("packed-write-errors", "main.rn");
+	for (setup, store, message) in [
+		("", "a[-1]=true;", "Failed to convert value"),
+		("", "a[true]=true;", "Expected number"),
+		("", "a[a.len()]=true;", "Index out of bounds"),
+		("", "a[a.len()+97]=3;", "Index out of bounds"),
+		(
+			"",
+			"a[0]=true;",
+			"Expected type `std::i64` but found `std::bool`",
+		),
+		("", "a[99]={println!(\"rhs\");1/0};", "Division by zero"),
+		(
+			"let a=std::num::Array::from_i64_vec([]);",
+			"a[0]=3;",
+			"Index out of bounds",
+		),
+	] {
+		fs::write(
+			&*path,
+			format!("pub fn main(_) {{let a=std::num::Array::from_i64_vec([1,2]);{setup}{store}}}"),
+		)
+		.unwrap();
+		let expected_out = if store.contains("println!") {
+			"rhs\n"
+		} else {
+			""
+		};
+		let error = compare_write_routes(&path, 1, expected_out);
+		assert!(error.contains(message), "{store}: {error}");
+	}
+	fs::write(&*path, "pub fn main(_) {let a=std::num::Array::from_i64_vec([]);while false {a[-1]=true;}println!(\"{}\",a.len());}").unwrap();
+	compare_write_routes(&path, 0, "0\n");
+}
+
+#[test]
+fn legacy_fallback_and_forced_legacy_keep_the_visible_store_prefix() {
+	let path = scratch::Scratch::temp_file("packed-write-fuel", "main.rn");
+	// Storing an Array in a vector is an unrelated confinement refusal. Printing through
+	// the alias immediately after each store witnesses the completed prefix.
+	fs::write(
+		&*path,
+		r#"
+pub fn main(_) {
+	let a=std::num::Array::from_i64_vec([1,2,3,4]);
+	let b=a;
+	let j=0;
+	while j < 4 {
+		a[j]=10+a[j];
+		println!("{}", b[j]);
+		j+=1;
+	}
+	let _keep=[a];
+}
+"#,
+	)
+	.unwrap();
+	let full = "11\n12\n13\n14\n";
+	let mut lengths = [false; 5];
+	let mut completed = false;
+	for budget in 1..=128 {
+		let invoke = |route| {
+			Command::new(env!("CARGO_BIN_EXE_rnx"))
+				.args(["--color=never", "run", route, "--debug-engine", "--budget"])
+				.arg(budget.to_string())
+				.arg(&*path)
+				.output()
+				.unwrap()
+		};
+		let forced = invoke("--engine=legacy");
+		let code = forced.status.code().unwrap();
+		let out = std::str::from_utf8(&forced.stdout).unwrap();
+		assert!(full.starts_with(out), "{budget}: {forced:?}");
+		lengths[out.lines().count()] = true;
+		for mode in ["--native=on", "--native=off"] {
+			let fallback = invoke(mode);
+			assert_eq!(fallback.status.code(), Some(code));
+			assert_eq!(fallback.stdout, forced.stdout);
+			let tail = |stderr: &[u8]| {
+				let text = std::str::from_utf8(stderr).unwrap();
+				assert!(text.starts_with("rnx: engine=legacy"), "{text}");
+				text.split_once('\n').unwrap().1.to_owned()
+			};
+			assert_eq!(tail(&fallback.stderr), tail(&forced.stderr));
+		}
+		if code == 0 {
+			assert_eq!(out, full);
+			completed = true;
+			break;
+		}
+		assert_eq!(code, 1, "{forced:?}");
+	}
+	assert!(
+		completed,
+		"legacy did not complete within the test budget range"
+	);
+	assert_eq!(lengths, [true; 5]);
 }

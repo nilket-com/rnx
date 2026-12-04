@@ -34,6 +34,29 @@ impl Lower<'_, '_> {
 		Ok(())
 	}
 
+	pub(super) fn emit_array_store(
+		&mut self,
+		array: u32,
+		index: u32,
+		value: u32,
+		span: Span,
+	) -> Result<()> {
+		let out = self.slot()?;
+		// A reused scratch slot can still contain a scalar.
+		self.unit_into(out, span)?;
+		let (args_start, args_len) = self.function.arguments(&[array, index, value])?;
+		let pc = self.emit(
+			Op::Call {
+				out,
+				function: super::super::code::ARRAY_SET,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		self.function.charge_instruction(pc)
+	}
+
 	pub(super) fn convert_array(
 		&mut self,
 		function: u32,
@@ -102,6 +125,33 @@ impl Lower<'_, '_> {
 				_ => return Ok(None),
 			}
 		}
+	}
+
+	// A bare assignment receiver remains a deferred address. A grouped
+	// receiver materializes before evaluating the index and right side.
+	pub(super) fn array_store_target(&mut self, mut id: hir::ExprId) -> Result<Option<u32>> {
+		let start = id;
+		while let hir::ExprKind::Group(inner) = self.exprs.get(id).kind {
+			id = inner;
+		}
+		let hir::ExprKind::Variable(variable) = self.exprs.get(id).kind else {
+			return Ok(None);
+		};
+		let Some(slot) = self
+			.array_bindings
+			.iter()
+			.rev()
+			.find(|entry| entry.0 == variable)
+			.map(|entry| entry.1)
+		else {
+			return Ok(None);
+		};
+		if id == start {
+			return Ok(Some(slot));
+		}
+		let out = self.slot()?;
+		self.emit(Op::Copy { out, value: slot }, self.exprs.get(start).span)?;
+		Ok(Some(out))
 	}
 
 	pub(super) fn bind_array(&mut self, local: &hir::Local<'_>, slot: u32) -> Result<bool> {

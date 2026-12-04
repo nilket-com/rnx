@@ -1099,6 +1099,9 @@ impl Executor {
 		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id) {
 			return self.array_call(store, function, base, out, id, args_start, args_len);
 		}
+		if id == super::code::ARRAY_SET {
+			return self.array_set_call(store, function, base, out, args_start, args_len);
+		}
 		if super::code::variant_test_id(id).is_some() {
 			if args_len != 1 {
 				return Err(error(ErrorKind::InvalidCode));

@@ -3,7 +3,7 @@
 use super::super::code::*;
 use super::*;
 use crate::experimental_core::error::{Detail, TypeName};
-use crate::packed_array::{Array, Element, Kind};
+use crate::packed_array::{Array, Element, Kind, SetError};
 
 fn handle(v: Value) -> Result<Handle> {
 	match v {
@@ -91,6 +91,49 @@ impl Store {
 		})
 	}
 
+	pub(crate) fn array_set(&mut self, receiver: Value, index: Value, value: Value) -> Result<()> {
+		let handle = handle(receiver)?;
+		self.mutable(handle)?;
+		let index = super::super::execute::index_value(index).map_err(|error| {
+			if error.detail == Detail::None {
+				if let Some(found) = self.diagnostic_type(index) {
+					return error.with_detail(Detail::ExpectedNumber { found });
+				}
+			}
+			error
+		})?;
+		let element = match value {
+			Value::I64(x) => Some(Element::I64(x)),
+			Value::F64(x) => Some(Element::F64(x)),
+			Value::Bool(x) => Some(Element::Bool(x)),
+			_ => None,
+		};
+
+		let Payload::Host { value: owner, .. } = self.mutable(handle)? else {
+			return Err(err(ErrorKind::Type));
+		};
+		let failure = match owner.array_mut()?.set_element(index, element) {
+			Ok(()) => return Ok(()),
+			Err(failure) => failure,
+		};
+		Err(match failure {
+			SetError::OutOfRange { length } => {
+				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange { index, length })
+			}
+			SetError::WrongKind(kind) => {
+				let expected = match kind {
+					Kind::I64 => TypeName::I64,
+					Kind::F64 => TypeName::F64,
+					Kind::Bool => TypeName::Bool,
+				};
+				let found = self
+					.diagnostic_type(value)
+					.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+				err(ErrorKind::Type).with_detail(Detail::ExpectedType { expected, found })
+			}
+		})
+	}
+
 	pub(crate) fn array_operation(&mut self, id: u32, args: &[Value]) -> Result<Value> {
 		// Bound the noninterruptible work between loop back edges.
 		const CHUNK: usize = 64;
@@ -150,6 +193,8 @@ impl Store {
 				#[cfg(test)]
 				if end < n {
 					tests::observe(self, id, *src);
+				} else {
+					tests::observe_completed_array(self, *dst);
 				}
 				Ok(Value::Bool(end == n))
 			}

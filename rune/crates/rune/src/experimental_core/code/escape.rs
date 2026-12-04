@@ -125,7 +125,7 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		return Some(false);
 	}
 	match id {
-		PACK_I64..=UNPACK_CHUNK => Some(false),
+		PACK_I64..=ARRAY_SET => Some(false),
 		CLOSURE_CREATE | HOST_FUNCTION_CREATE => Some(true),
 		// INSTANCE_METHOD can synthesize an own-code token only from Code.methods;
 		// may_escape checks that table before instructions. With no entry it fails.

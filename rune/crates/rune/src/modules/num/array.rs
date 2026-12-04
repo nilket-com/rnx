@@ -1,5 +1,5 @@
 use crate as rune;
-use crate::packed_array::{Array, Element, Kind};
+use crate::packed_array::{Array, Element, Kind, SetError};
 use crate::runtime::{Inline, Value, Vec, VmError, VmErrorKind};
 use crate::{ContextError, Module};
 
@@ -10,6 +10,7 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.function_meta(from_bool_vec)?;
 	module.function_meta(len)?;
 	module.function_meta(index_get)?;
+	module.function_meta(index_set)?;
 	module.function_meta(to_vec)?;
 	Ok(())
 }
@@ -68,6 +69,28 @@ fn index_get(array: &Array, index: usize) -> Result<Value, VmError> {
 			length: array.len().into(),
 		})
 	})
+}
+
+#[rune::function(instance, protocol = INDEX_SET)]
+fn index_set(array: &mut Array, index: usize, value: Value) -> Result<(), VmError> {
+	let element = match value.as_inline() {
+		Some(Inline::Signed(x)) => Some(Element::I64(*x)),
+		Some(Inline::Float(x)) => Some(Element::F64(*x)),
+		Some(Inline::Bool(x)) => Some(Element::Bool(*x)),
+		_ => None,
+	};
+
+	array
+		.set_element(index, element)
+		.map_err(|error| match error {
+			SetError::OutOfRange { length } => VmError::new(VmErrorKind::OutOfRange {
+				index: index.into(),
+				length: length.into(),
+			}),
+			SetError::WrongKind(Kind::I64) => VmError::expected::<i64>(value.type_info()),
+			SetError::WrongKind(Kind::F64) => VmError::expected::<f64>(value.type_info()),
+			SetError::WrongKind(Kind::Bool) => VmError::expected::<bool>(value.type_info()),
+		})
 }
 
 #[rune::function(instance)]

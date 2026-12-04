@@ -276,7 +276,7 @@ pub(super) fn observe(s: &mut Store, step: u32, source: Value) {
 #[test]
 fn file_compiler_refuses_unproved_array_uses_before_execution() {
 	for body in [
-		"a[0]=4;",
+		"a[0]+=4;",
 		"for v in a { v; }",
 		"a.unknown()",
 		"[a]",
@@ -297,4 +297,281 @@ fn file_compiler_refuses_unproved_array_uses_before_execution() {
 			"refused ahead of the array use: {body}: {error:?}"
 		);
 	}
+}
+
+#[test]
+fn checked_store_preserves_owner_shape_and_exact_scalar_values() {
+	for (id, before, after) in [
+		(PACK_I64, Value::I64(i64::MIN), Value::I64(i64::MAX)),
+		(
+			PACK_F64,
+			Value::F64(-0.0),
+			Value::F64(f64::from_bits(0x7ff8_0000_0000_0042)),
+		),
+		(PACK_BOOL, Value::Bool(true), Value::Bool(false)),
+	] {
+		for n in [7, 8, 9] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let source = store.list(Type::Vec, &std::vec![before; n]).unwrap();
+			let owner = convert(&mut store, id, source).unwrap();
+			let alias = store.root_retain(&store.export(owner)).unwrap();
+			let value = store.import(&alias).unwrap();
+			let before_bytes = store.payload_bytes();
+			let capacity = store.array_owner(owner).unwrap().capacity_bytes();
+			let index = Value::U64(n as u64 - 1);
+			store.set_readers_for_test(owner, 1);
+			assert_eq!(
+				store.array_set(value, index, after).unwrap_err().kind,
+				ErrorKind::AccessConflict
+			);
+			store.zero_readers_for_test(owner);
+			same(
+				store.array_operation(ARRAY_INDEX, &[owner, index]).unwrap(),
+				before,
+			);
+			assert_eq!(
+				store.array_set(value, index, Value::Unit).unwrap_err().kind,
+				ErrorKind::Type
+			);
+			same(
+				store.array_operation(ARRAY_INDEX, &[owner, index]).unwrap(),
+				before,
+			);
+			store.array_set(value, index, after).unwrap();
+			assert_eq!(store.payload_bytes(), before_bytes);
+			assert_eq!(store.array_owner(owner).unwrap().capacity_bytes(), capacity);
+			assert_eq!(store.array_owner(owner).unwrap().len(), n);
+			for i in 0..n {
+				let expected = if i == n - 1 { after } else { before };
+				same(
+					store
+						.array_operation(ARRAY_INDEX, &[owner, Value::U64(i as u64)])
+						.unwrap(),
+					expected,
+				);
+				same(store.get(source, i).unwrap(), before);
+			}
+			store.release(owner).unwrap();
+			assert_eq!(store.payload_bytes(), before_bytes);
+			store.root_release(alias).unwrap();
+			store.release(source).unwrap();
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+
+use crate::experimental_core::value::Root;
+use core::cell::{Cell, RefCell};
+
+std::thread_local! {
+	static RETAIN_DESTINATION: Cell<bool> = const { Cell::new(false) };
+	static DESTINATION: RefCell<Option<(Root, Root)>> = const { RefCell::new(None) };
+}
+
+pub(super) fn observe_completed_array(store: &mut Store, value: Value) {
+	if RETAIN_DESTINATION.replace(false) {
+		let destination = store.export(value);
+		let owner = store.root_retain(&destination).unwrap();
+		let alias = store.root_retain(&destination).unwrap();
+		assert!(DESTINATION.replace(Some((owner, alias))).is_none());
+	}
+}
+
+fn retained_elements(store: &mut Store) -> Option<[Value; 3]> {
+	let values = DESTINATION.take().map(|(owner, alias)| {
+		let owner_value = store.import(&owner).unwrap();
+		let alias_value = store.import(&alias).unwrap();
+		assert_eq!(owner_value, alias_value);
+		assert_eq!(store.live_entries(), 1);
+		let values = [0, 1, 2].map(|i| {
+			store
+				.array_operation(ARRAY_INDEX, &[alias_value, Value::I64(i)])
+				.unwrap()
+		});
+		store.root_release(owner).unwrap();
+		assert_eq!(store.live_entries(), 1);
+		store.root_release(alias).unwrap();
+		values
+	});
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	RETAIN_DESTINATION.set(false);
+	values
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PackedRun {
+	Checked(bool),
+	Sliced,
+	Cancel { after_store: bool },
+}
+
+#[derive(Debug, PartialEq)]
+struct StoreOutcome {
+	result: Result<()>,
+	fuel: usize,
+	elements: Option<[Value; 3]>,
+}
+
+fn store_run(p: &frontend::Program, mode: PackedRun, fuel: usize) -> StoreOutcome {
+	let entry = p.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let native = mode == PackedRun::Checked(true);
+	executor.set_native_enabled(native);
+	RETAIN_DESTINATION.set(true);
+	let (result, left) = if matches!(mode, PackedRun::Checked(_)) {
+		let result = executor.invoke(p, &mut store, entry, &[], fuel);
+		let left = crate::experimental_core::execute::take_remaining_work_for_test().unwrap();
+		(result, left)
+	} else {
+		let mut run = executor
+			.prepare(p, &mut store, entry, &[])
+			.unwrap()
+			.start_sliced(fuel)
+			.unwrap();
+		let result = loop {
+			if let PackedRun::Cancel { after_store } = mode {
+				if run.before_call(ARRAY_SET) {
+					if after_store {
+						assert!(matches!(
+							run.resume(NonZeroUsize::MIN),
+							SliceOutcome::Limited
+						));
+					}
+					break Err(run.cancel());
+				}
+			}
+			match run.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Limited => (),
+				SliceOutcome::Complete(root) => break Ok(root),
+				SliceOutcome::Failed(failure) => break Err(failure),
+			}
+		};
+		(result, run.remaining_work())
+	};
+	assert!(executor.is_idle());
+	let result = match result {
+		Ok(root) => {
+			assert_eq!(store.import(&root).unwrap(), Value::Unit);
+			store.root_release(root).unwrap();
+			Ok(())
+		}
+		Err(failure) => {
+			assert_eq!(failure.remaining_work, Some(left));
+			assert!(failure.cleanup_error.is_none());
+			Err(failure.error)
+		}
+	};
+	StoreOutcome {
+		result,
+		fuel: left,
+		elements: retained_elements(&mut store),
+	}
+}
+
+#[test]
+fn store_commits_one_element_per_charged_instruction_on_every_exit() {
+	let initial = [Value::I64(1), Value::I64(2), Value::I64(3)];
+	for (index, rhs, limit, fault, changed) in [
+		("j", "a[j] + 10", "3", None, 3),
+		("j + 3", "10", "3", Some(ErrorKind::IndexOutOfBounds), 0),
+		(
+			"j + 1",
+			"a[j] + 10",
+			"3",
+			Some(ErrorKind::IndexOutOfBounds),
+			2,
+		),
+		(
+			"j",
+			"if j >= 0 { true } else { 10 }",
+			"3",
+			Some(ErrorKind::Type),
+			0,
+		),
+		(
+			"j",
+			"if j == 2 { true } else { a[j] + 10 }",
+			"3",
+			Some(ErrorKind::Type),
+			2,
+		),
+		("j", "10 / j", "3", Some(ErrorKind::DivisionByZero), 0),
+		("j", "10 / (2 - j)", "3", Some(ErrorKind::DivisionByZero), 2),
+		("j", "10 / j", "0", None, 0),
+	] {
+		let source = format!("pub fn main() {{let a=std::num::Array::from_i64_vec([1,2,3]); let alias=a; let j=0; while j < {limit} {{ alias[{index}] = {rhs}; j+=1; }} }}");
+		let p = program(&source);
+		let mut previous = initial;
+		let mut completed = None;
+		for fuel in 0..=256 {
+			let reference = store_run(&p, PackedRun::Checked(false), fuel);
+			assert_eq!(
+				store_run(&p, PackedRun::Checked(true), fuel),
+				reference,
+				"{source}, fuel {fuel}"
+			);
+			assert_eq!(
+				store_run(&p, PackedRun::Sliced, fuel),
+				reference,
+				"{source}, fuel {fuel}"
+			);
+			if let Some(current) = reference.elements {
+				let differences = current
+					.iter()
+					.zip(previous)
+					.filter(|(x, y)| **x != *y)
+					.count();
+				assert!(differences <= 1, "{source}, fuel {fuel}");
+				if differences == 1 {
+					assert_eq!(
+						previous
+							.iter()
+							.zip(initial)
+							.filter(|(x, y)| **x != *y)
+							.count() + 1,
+						current
+							.iter()
+							.zip(initial)
+							.filter(|(x, y)| **x != *y)
+							.count()
+					);
+				}
+				previous = current;
+			}
+			if !matches!(reference.result, Err(error) if error.kind == ErrorKind::FuelExhausted) {
+				completed = Some(reference);
+				break;
+			}
+		}
+		let completed = completed.expect("fixture must terminate within the fuel sweep");
+		assert_eq!(completed.result.err().map(|e| e.kind), fault, "{source}");
+		assert_eq!(
+			previous
+				.iter()
+				.zip(initial)
+				.filter(|(x, y)| **x != *y)
+				.count(),
+			changed,
+			"{source}"
+		);
+	}
+}
+
+#[test]
+fn sliced_store_can_cancel_on_both_sides_of_commit() {
+	let p = program("pub fn main() {let a=std::num::Array::from_i64_vec([1,2,3]); let b=a; let j=0; while j < 3 {b[j] = a[j] + 10; j+=1;} }");
+	let before = store_run(&p, PackedRun::Cancel { after_store: false }, 256);
+	let after = store_run(&p, PackedRun::Cancel { after_store: true }, 256);
+	assert_eq!(before.result.unwrap_err().kind, ErrorKind::Cancelled);
+	assert_eq!(after.result.unwrap_err().kind, ErrorKind::Cancelled);
+	assert_eq!(before.fuel, after.fuel + 1);
+	assert_eq!(
+		before.elements,
+		Some([Value::I64(1), Value::I64(2), Value::I64(3)])
+	);
+	assert_eq!(
+		after.elements,
+		Some([Value::I64(11), Value::I64(2), Value::I64(3)])
+	);
 }

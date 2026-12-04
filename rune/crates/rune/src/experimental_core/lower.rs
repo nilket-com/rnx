@@ -1063,9 +1063,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				// The reference defers a bare local address rather than copying
 				// its value: RHS rebinding changes the receiver read at Set.
 				// Nontrivial target expressions materialize before index/RHS.
-				let target = self.assignment_operand(index.target, span)?;
+				let array = self.array_store_target(index.target)?;
+				let target = match array {
+					Some(target) => target,
+					None => self.assignment_operand(index.target, span)?,
+				};
 				let key = self.assignment_operand(index.index, span)?;
 				let value = self.operand(assign.rhs)?;
+				if array.is_some() {
+					return self.emit_array_store(target, key, value, span);
+				}
 				self.emit(
 					Op::Set {
 						value: target,
