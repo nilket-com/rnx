@@ -44,11 +44,17 @@ impl Store {
 		self.array_owner(value).ok()?.numeric_slice()
 	}
 	#[cfg(all(test, feature = "native-code"))]
-	pub(crate) fn i64_array_for_test(&mut self, value: i64) -> (Value, *const i64) {
-		let src = self.list(Type::Vec, &[Value::I64(value)]).unwrap();
-		let owner = self.array_operation(PACK_I64, &[src]).unwrap();
-		self.array_operation(PACK_CHUNK, &[src, owner]).unwrap();
+	pub(crate) fn packed_array_for_test(&mut self, kind: Kind, values: &[Value]) -> Value {
+		let src = self.list(Type::Vec, values).unwrap();
+		let owner = self.start_pack(src, kind).unwrap();
+		while self.array_operation(PACK_CHUNK, &[src, owner]).unwrap() == Value::Bool(false) {}
 		self.release(src).unwrap();
+		owner
+	}
+
+	#[cfg(all(test, feature = "native-code"))]
+	pub(crate) fn i64_array_for_test(&mut self, value: i64) -> (Value, *const i64) {
+		let owner = self.packed_array_for_test(Kind::I64, &[Value::I64(value)]);
 		let crate::packed_array::NumericSlice::I64(slice) =
 			self.array_owner(owner).unwrap().numeric_slice().unwrap()
 		else {

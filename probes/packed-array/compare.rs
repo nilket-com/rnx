@@ -147,7 +147,10 @@ fn main() -> Result<()> {
 		return bit_count::run();
 	}
 	if std::env::args().nth(1).as_deref() == Some("vec-dot") {
-		return vec_dot::run();
+		return vec_dot::run(false);
+	}
+	if std::env::args().nth(1).as_deref() == Some("packed-dot") {
+		return vec_dot::run(true);
 	}
 	if std::env::args().nth(1).as_deref() == Some("length") {
 		return length::run();

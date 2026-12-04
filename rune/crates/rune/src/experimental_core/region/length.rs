@@ -149,9 +149,7 @@ impl FunctionContext<'_, '_> {
 			}
 			match op {
 				Op::Get { value, .. } if value == owner => indexed = true,
-				Op::Get { value, .. } if !packed && other.is_none_or(|s| s == value) => {
-					other = Some(value)
-				}
+				Op::Get { value, .. } if other.is_none_or(|s| s == value) => other = Some(value),
 				Op::Get { .. }
 				| Op::Set { .. }
 				| Op::Push { .. }
@@ -159,6 +157,14 @@ impl FunctionContext<'_, '_> {
 				| Op::IterNext { .. } => return Ok(None),
 				_ => (),
 			}
+		}
+		if packed
+			&& other.is_some()
+			&& !matches!(
+				packed_kind_hint(f, pc, owner)?,
+				Some(Scalar::I64 | Scalar::F64)
+			) {
+			return Ok(None);
 		}
 		Ok(indexed.then_some(Condition {
 			pc,

@@ -1,10 +1,11 @@
-//! Compare two tagged Vec scans with the hoisted packed dot and ordered C dot.
+//! Compare ordered dot products with hoisted and in-condition length reads.
 use super::{median, sample_file, Result};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
-const ACTORS: [&str; 4] = ["hoisted", "condition", "packed", "c"];
+const VEC_FORMS: &[&str] = &["condition", "cast", "hoisted", "packed"];
+const PACKED_FORMS: &[&str] = &["condition", "cast", "hoisted"];
 pub(super) const LENGTHS: [usize; 3] = [256, 4096, 65536];
 pub(super) const PASS_ORDERS: [[usize; 3]; 6] = [
 	[0, 1, 2],
@@ -28,7 +29,7 @@ fn script(actor: &str, n: usize, passes: usize) -> String {
 	format!("{actor}-{n}-{passes}.rn")
 }
 
-fn sources(kind: &str) -> Result<()> {
+fn sources(kind: &str, packed: bool) -> Result<()> {
 	let (left, right, zero) = match kind {
 		"i64" => ("i % 31 - 12", "i % 17 - 4", "0"),
 		"f64" => (
@@ -38,9 +39,10 @@ fn sources(kind: &str) -> Result<()> {
 		),
 		_ => return Err("unknown dot element kind".into()),
 	};
-	for actor in ["condition", "cast", "hoisted", "packed"] {
+	let forms = if packed { PACKED_FORMS } else { VEC_FORMS };
+	for &actor in forms {
 		let owner = |name: &str| {
-			if actor == "packed" {
+			if packed || actor == "packed" {
 				format!("std::num::Array::from_{kind}_vec({name})")
 			} else {
 				name.to_owned()
@@ -81,12 +83,12 @@ fn sources(kind: &str) -> Result<()> {
 	Ok(())
 }
 
-fn parity(runner: &str, kind: &str) -> Result<()> {
+fn parity(runner: &str, kind: &str, forms: &[&str]) -> Result<()> {
 	let mut file = File::create_new("parity.tsv")?;
 	writeln!(file, "length\tspelling\tmode\tsum_bits")?;
 	for n in [1, 7, 8, 9, 64, 65, 256, 4096, 65536] {
 		let expected = sample_file(runner, "on", kind, n, 3, true, false, "")?.1;
-		for actor in ["condition", "cast", "hoisted", "packed"] {
+		for &actor in forms {
 			for mode in ["off", "on"] {
 				let bits =
 					sample_file(runner, mode, kind, n, 3, false, true, &script(actor, n, 3))?.1;
@@ -100,34 +102,79 @@ fn parity(runner: &str, kind: &str) -> Result<()> {
 	Ok(())
 }
 
-pub(super) fn run() -> Result<()> {
+pub(super) fn run(packed: bool) -> Result<()> {
 	let args: Vec<_> = std::env::args().skip(2).collect();
 	let [runner, kind, mode, baseline] = args.as_slice() else {
-		return Err("vec-dot requires runner, kind, mode and baseline directory or -".into());
+		return Err(
+			"dot comparison requires runner, kind, mode and baseline directory or -".into(),
+		);
 	};
 	if mode == "sources" {
-		return sources(kind);
+		return sources(kind, packed);
 	}
-	if !matches!(kind.as_str(), "i64" | "f64") || !matches!(mode.as_str(), "score" | "baseline") {
+	if !matches!(kind.as_str(), "i64" | "f64")
+		|| !matches!(mode.as_str(), "score" | "baseline" | "parity")
+	{
 		return Err("unknown kind or mode".into());
 	}
-	parity(runner, kind)?;
+	parity(runner, kind, if packed { PACKED_FORMS } else { VEC_FORMS })?;
+	if mode == "parity" {
+		return Ok(());
+	}
+
+	let actors: &[&str] = if packed {
+		&["hoisted", "condition", "c"]
+	} else {
+		&["hoisted", "condition", "packed", "c"]
+	};
+	let c = actors.len() - 1;
+	let (names, comparisons): (&[&str], &[(usize, usize)]) = if packed {
+		(
+			&[
+				"condition_over_hoisted",
+				"condition_over_c",
+				"hoisted_over_c",
+			],
+			&[(1, 0), (1, c), (0, c)],
+		)
+	} else {
+		(
+			&[
+				"hoisted_over_packed",
+				"condition_over_packed",
+				"hoisted_over_c",
+				"condition_over_c",
+				"packed_over_c",
+			],
+			&[(0, 2), (1, 2), (0, c), (1, c), (2, c)],
+		)
+	};
 	let mut raw = File::create_new("samples.tsv")?;
 	writeln!(raw, "round\tlength\tpasses\tactor\tns\tsum_bits")?;
-	println!("length\thoisted_ns_per_element\tcondition_ns_per_element\tpacked_ns_per_element\tc_ns_per_element\thoisted_over_packed\tcondition_over_packed\thoisted_over_c\tcondition_over_c\tpacked_over_c");
+	print!("length");
+	for actor in actors {
+		print!("\t{actor}_ns_per_element");
+	}
+	for name in names {
+		print!("\t{name}");
+	}
+	println!();
 	let mut passed = true;
 	for n in LENGTHS {
 		let k = (1 << 23) / n;
 		let counts = [0, k, 4 * k];
-		let mut slopes: [Vec<f64>; 4] = Default::default();
-		let mut ratios: [Vec<f64>; 5] = Default::default();
+		let mut slopes = vec![Vec::new(); actors.len()];
+		let mut ratios = vec![Vec::new(); comparisons.len()];
 		for (round, order) in PASS_ORDERS.iter().enumerate() {
 			let mut times = [[0u64; 3]; 4];
 			for &index in order {
 				let p = counts[index];
 				let mut sums = [0u64; 4];
-				for actor in ACTOR_ORDERS[(round + index) % 6] {
-					let name = ACTORS[actor];
+				for actor in ACTOR_ORDERS[(round + index) % 6]
+					.into_iter()
+					.filter(|&a| a <= c)
+				{
+					let name = actors[actor];
 					let (ns, bits) = sample_file(
 						runner,
 						"on",
@@ -142,26 +189,28 @@ pub(super) fn run() -> Result<()> {
 					sums[actor] = bits;
 					writeln!(raw, "{round}\t{n}\t{p}\t{name}\t{ns}\t{bits:016x}")?;
 				}
-				if sums.iter().any(|&s| s != sums[3]) {
+				if sums[..=c].iter().any(|&s| s != sums[c]) {
 					return Err(format!("timed checksum mismatch: {kind}/{n}/{round}/{p}").into());
 				}
 			}
 			let values = times.map(|t| (t[2] as f64 - t[1] as f64) / (3 * k * n) as f64);
-			if values.iter().any(|&v| v <= 0.0) {
+			if values[..=c].iter().any(|&v| v <= 0.0) {
 				return Err(format!("nonpositive slope: {kind}/{n}/{round}").into());
 			}
 			for (set, v) in slopes.iter_mut().zip(values) {
 				set.push(v);
 			}
-			let [h, i, p, c] = values;
-			for (set, v) in ratios.iter_mut().zip([h / p, i / p, h / c, i / c, p / c]) {
-				set.push(v);
+			for (set, &(lhs, rhs)) in ratios.iter_mut().zip(comparisons) {
+				set.push(values[lhs] / values[rhs]);
 			}
 		}
-		let values = slopes.each_mut().map(|s| median(s));
-		let relative = ratios.each_mut().map(|s| median(s));
+		let relative: Vec<_> = ratios.iter_mut().map(|s| median(s)).collect();
 		print!("{n}");
-		for v in values.into_iter().chain(relative) {
+		for v in slopes
+			.iter_mut()
+			.map(|s| median(s))
+			.chain(relative.iter().copied())
+		{
 			print!("\t{v}");
 		}
 		println!();
@@ -179,15 +228,19 @@ pub(super) fn run() -> Result<()> {
 				return Err("invalid baseline packed/C".into());
 			}
 			let limit = if kind == "f64" { 5.0 } else { 9.0 };
-			passed &= relative[0] <= 1.5
-				&& relative[1] <= 1.5
-				&& relative[2] <= limit
-				&& relative[3] <= limit
-				&& relative[4] <= 1.15 * reference;
+			passed &= if packed {
+				relative[0] <= 1.25 && relative[1] <= limit && relative[2] <= 1.15 * reference
+			} else {
+				relative[0] <= 1.5
+					&& relative[1] <= 1.5
+					&& relative[2] <= limit
+					&& relative[3] <= limit
+					&& relative[4] <= 1.15 * reference
+			};
 		}
 	}
 	if !passed {
-		return Err(format!("0397 score limit missed: {kind}").into());
+		return Err(format!("dot score limit missed: {kind}").into());
 	}
 	Ok(())
 }

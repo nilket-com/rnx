@@ -1474,6 +1474,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					return Ok(Err(RegionRefusal::Op { pc }));
 				}
 			}
+			// Length reads the primary operand's length even when its indexed read
+			// appears second in the loop.
+			if bound.is_some_and(|b| roots[1] == Some(b.owner)) {
+				roots.swap(0, 1);
+			}
 			let Some(slot) = roots[0] else {
 				return Ok(Err(RegionRefusal::Op { pc: header }));
 			};

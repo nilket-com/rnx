@@ -30,7 +30,7 @@ fn two_packed_operands() {
 #[ignore = "native packed operand worker"]
 fn child_packed_reads() {
 	require_child();
-	timed_shape();
+	timed_shape(None);
 	guards();
 	float_edges();
 	for (kind, left, right, start, limit, expr, expect_retry) in [
@@ -170,7 +170,7 @@ fn child_single_read() {
 	}
 }
 
-fn timed_shape() {
+fn timed_shape(bound: Option<&str>) {
 	let template = include_str!("../../../../../../probes/packed-array/dot.rn.in");
 	for (kind, left, right, zero) in [
 		("i64", "i % 31 - 12", "i % 17 - 4", "0"),
@@ -195,6 +195,12 @@ fn timed_shape() {
 				&format!("std::num::Array::from_{kind}_vec(right)"),
 			)
 			.replace("ZERO", zero);
+		let src = if let Some(bound) = bound {
+			src.replace("\tlet n = a.len() as i64;\n", "")
+				.replace("while j < n {", &format!("while j < {bound} {{"))
+		} else {
+			src
+		};
 		let p = program(&src);
 		let main = p.function(Hash::type_hash(["main"])).unwrap();
 		let regions = analyze(&p.code, main).unwrap();
@@ -213,6 +219,11 @@ fn timed_shape() {
 				.iter()
 				.any(|n| matches!(n.op, NodeOp::Get{second:x,..} if x==second)));
 		}
+		if bound.is_some() {
+			assert_eq!(r.collection.unwrap().scratch_bytes, 0);
+			let ir = super::super::lower::build(r, &super::super::lower::isa().unwrap()).unwrap();
+			assert_eq!(super::super::audit::element_load_counts(&ir), [1, 1]);
+		}
 		execution();
 		cache::prepare(&p.code).unwrap();
 		let got = native(&p.code, main, &[Arg::I(0)], BIG_FUEL);
@@ -224,7 +235,7 @@ fn timed_shape() {
 				.any(|c| c.header == header && c.entries == 1 && c.exits == [1, 0, 0, 0]),
 			"{stats:?}"
 		);
-		if kind == "i64" {
+		if kind == "i64" && bound.is_none() {
 			check_borrows(r, p.code.function(main).unwrap().slots as usize);
 		}
 	}
@@ -346,17 +357,21 @@ fn owner_overwrite_and_release() {
 #[test]
 #[ignore = "native packed operand worker"]
 fn child_owner_overwrite_and_release() {
+	require_child();
+	check_owner_overwrite_and_release("2");
+}
+
+fn check_owner_overwrite_and_release(bound: &str) {
 	use crate::experimental_core::code::Builder;
 
-	require_child();
-	let p = program(
-		"pub fn main(x) {
+	let p = program(&format!(
+		"pub fn main(x) {{
 		let a=std::num::Array::from_i64_vec([1,2]);
 		let b=std::num::Array::from_i64_vec([3,4]);
 		let j=0; let total=0;
-		while j<2 {total+=a[j]*b[j]; j+=1;} total
-	}",
-	);
+		while j<{bound} {{total+=a[j]*b[j]; j+=1;}} total
+		}}",
+	));
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
 	let src = p.code.function(main).unwrap();
 	let regions = analyze(&p.code, main).unwrap();
@@ -435,4 +450,5 @@ fn child_owner_overwrite_and_release() {
 }
 
 mod bitmap;
+mod condition_pair;
 mod two_vectors;

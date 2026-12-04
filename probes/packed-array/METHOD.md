@@ -83,3 +83,20 @@ Vec/on to byte-Boolean C ratio and each packed numeric to same-kind C ratio may
 each grow to at most 1.15 times its matching base ratio. Entry acquisition is
 measured separately with actual entry counts. Parity uses three passes in both
 native modes, including partial final bytes and six Boolean input patterns.
+
+### Two packed arrays with the length in the condition (ADR 0399)
+
+Use `vec-dot.sh --packed-condition RUNNER MATCHING_SOURCE NEW_RECEIPT CPU
+sources|parity|baseline|score [BASE_RECEIPT]`. The three timed actors are
+hoisted packed dot, in-condition packed dot and ordered C dot. Use the same
+inputs, lengths, pass orders and sweep as the two-Vec comparison. Keep the
+first three actor indices from each order, with C at index two. Compile the
+C dot with contraction disabled. Parity covers both packed forms and the
+adjacent signed cast at nine lengths with three passes in both native modes.
+Collect region entry counters separately from the scan timings.
+
+At each length score the median of six within-round slope ratios. The
+condition over hoisted limit is 1.25 and the condition over C limits are 5.0
+for f64 and 9.0 for i64. The candidate's hoisted over C ratio may be at most
+1.15 times the corresponding ratio from the published baseline. All timed
+checksums must match C and every slope must be positive.
