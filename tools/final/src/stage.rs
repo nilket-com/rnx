@@ -191,7 +191,7 @@ pub fn wait(mut command: std::process::Command, limit: Duration) -> Result<i32> 
 	Ok(child.wait()?.code().unwrap_or(1))
 }
 
-fn optimized_core_passed(names: &[String], output: &str) -> Result<u64> {
+pub(crate) fn optimized_core_passed(names: &[String], output: &str) -> Result<u64> {
 	const CASE: &str =
 		"experimental_core::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
 	// Subprocess tests also emit libtest summaries. Only the outer run
@@ -1545,6 +1545,40 @@ pub fn receipt(
 	Ok(r)
 }
 
+/// The `rune-contracts-exclusive` stage's receipt: verifies the immutable
+/// `rune-suite` handoff, runs the manifest's exclusive case(s), and embeds
+/// the combined 50-case receipt. An error is recorded in the receipt.
+pub fn contracts_exclusive(
+	root: &Path,
+	out: &Path,
+	handoff: &Path,
+	env: &Environment,
+	p: &dyn crate::contracts::Process,
+) -> Result<Value> {
+	let mut r = json!({"status": "FAIL", "stage": "rune-contracts-exclusive"});
+	let outcome = (|| -> Result<()> {
+		let c = crate::contracts::run_exclusive_from_handoff(root, out, handoff, env, p)?;
+		r["contracts"] = c.clone();
+		if c["status"] != "PASS" {
+			bail!(value_error(c["error"].as_str().unwrap_or_default()));
+		}
+		r["status"] = json!("PASS");
+		Ok(())
+	})();
+	if let Err(error) = outcome {
+		r["error"] = json!(format!("{error:#}"));
+	}
+	let mut artifacts = Map::new();
+	for entry in std::fs::read_dir(out)?.flatten() {
+		let path = entry.path();
+		if path.extension().is_some_and(|e| e == "log") {
+			artifacts.insert(path.to_string_lossy().into_owned(), json!(digest(&path)?));
+		}
+	}
+	r["artifacts"] = Value::Object(artifacts);
+	Ok(r)
+}
+
 /// Inside a final, the stage must be the one its context names, before it
 /// does anything: this executable (path and digest), this invocation of
 /// the logical program, and this output directory.
@@ -1606,6 +1640,32 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 	bound(&args, &out, &env)?;
 	match args.first().map(String::as_str) {
 		Some("file-adapter-parity") => crate::file_adapter_parity::stage(root, &out, &env),
+		Some("contracts-exclusive") => {
+			let handoff = PathBuf::from(
+				value("--handoff").context("contracts-exclusive stage needs --handoff")?,
+			);
+			let handoff = if handoff.is_absolute() {
+				handoff
+			} else {
+				std::env::current_dir()?.join(handoff)
+			};
+			std::fs::create_dir_all(out.parent().context("--out has no parent")?)?;
+			std::fs::create_dir(&out)?;
+			let r = contracts_exclusive(
+				root,
+				&out,
+				&handoff,
+				&env,
+				&crate::contracts::Live { env: env.clone() },
+			)?;
+			publish(&out.join("RESULT.json"), &r, &env)?;
+			println!(
+				"{} {}",
+				r["status"].as_str().unwrap_or("FAIL"),
+				out.join("RESULT.json").display()
+			);
+			Ok(if r["status"] == "PASS" { 0 } else { 1 })
+		}
 		Some("suite") => {
 			let stage = value("--stage").context("a suite stage needs --stage")?;
 			std::fs::create_dir_all(out.parent().context("--out has no parent")?)?;
@@ -1618,36 +1678,41 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 			};
 			let mut child_env = env.clone();
 			child_env.remove(crate::controller::DEBUG_RELEASE);
-			let r = receipt(
-				&stage,
-				&out,
-				|| {
-					suite(
+			let r = if stage == "rune-suite" {
+				let outcome = crate::rune_suite::run_rune_suite(root, &out, &env, &child_env);
+				match outcome {
+					Ok(done) => receipt(
 						&stage,
 						&out,
-						root,
-						&record,
-						&env,
-						&mut Live {
-							env: child_env.clone(),
-						},
-					)
-				},
-				|| {
-					let manifest = crate::selection::native_manifest(root)?;
-					let (target, disable_incremental) =
-						crate::contracts::suite_reuse_target(root, &manifest, &child_env)?;
-					crate::contracts::run_with_target(
-						root,
+						move || Ok(done.checks),
+						move || Ok(done.contracts),
+					)?,
+					Err(error) => receipt(
+						&stage,
 						&out,
-						&child_env,
-						&crate::contracts::Live {
-							env: child_env.clone(),
-						},
-						Some((&target, disable_incremental)),
-					)
-				},
-			)?;
+						move || Err(error),
+						|| Ok(json!({"status": "FAIL"})),
+					)?,
+				}
+			} else {
+				receipt(
+					&stage,
+					&out,
+					|| {
+						suite(
+							&stage,
+							&out,
+							root,
+							&record,
+							&env,
+							&mut Live {
+								env: child_env.clone(),
+							},
+						)
+					},
+					|| Ok(json!({"status": "PASS"})),
+				)?
+			};
 			publish(&out.join("RESULT.json"), &r, &env)?;
 			println!(
 				"{} {}",

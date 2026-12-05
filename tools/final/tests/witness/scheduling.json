@@ -112,6 +112,9 @@
 			[],
 			[],
 			[],
+			[
+				86
+			],
 			[]
 		],
 		"rows": [
@@ -1551,6 +1554,15 @@
 				"weight": 1
 			},
 			{
+				"bulk": 6442450944,
+				"environment": {},
+				"name": "rune-contracts-exclusive",
+				"resources": [
+					"alone"
+				],
+				"weight": 1
+			},
+			{
 				"bulk": 1073741824,
 				"environment": {},
 				"name": "fixed-route",
@@ -1594,6 +1606,10 @@
 		{
 			"record": "0381",
 			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
+		},
+		{
+			"record": "0407",
+			"change": "The exclusive native contract case leaves rune-suite for its own alone stage rune-contracts-exclusive immediately before fixed-route, with rune-suite (index 86) as its producer, alone lane, weight 1, no jobserver environment and a contracts bulk allowance."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

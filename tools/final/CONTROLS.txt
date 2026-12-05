@@ -119,7 +119,7 @@ test_stage_outputs.StageOutputs.test_an_owned_report_leaves_the_tracked_report_u
 test_host_budget.HostBudget.test_an_idle_host_is_bounded_by_cpus	rune/tools/budget/src/memory.rs::an_idle_host_is_bounded_by_its_cpus
 test_host_budget.HostBudget.test_control_group_headroom_binds_below_host_free_memory	rune/tools/budget/src/memory.rs::every_ancestor_limit_binds_and_cache_counts_as_headroom
 test_host_budget.HostBudget.test_too_little_memory_for_one_worker_is_refused	rune/tools/budget/src/memory.rs::too_little_memory_names_the_binding_limit
-test_host_budget.HostBudget.test_a_final_holds_a_quarter_of_its_memory_back	rune/tools/budget/src/memory.rs::a_final_holds_a_quarter_of_its_memory_back	removed: ADR 0284 deleted the Python final controller; the Rust test is the control
+test_host_budget.HostBudget.test_a_final_holds_a_quarter_of_its_memory_back	rune/tools/budget/src/memory.rs::a_final_holds_a_fifth_of_its_memory_back	removed: ADR 0284 deleted the Python final controller; ADR 0407 changed the reserve from a quarter to a fifth
 test_host_budget.HostBudget.test_a_single_cpu_still_runs_cases	rune/tools/budget/src/memory.rs::cases_use_half_the_cpus
 test_host_budget.HostBudget.test_inside_a_final_stages_use_its_budget	rune/tools/budget/src/fifo.rs::the_flags_name_the_fifo_and_its_width
 test_required_stages.Coverage.test_jupyter_only_diff_requires_its_package_and_kernel	tools/final/tests/required.rs::a_jupyter_only_diff_requires_its_package_and_kernel	removed: ADR 0284 deleted the Python final controller; the Rust test is the control

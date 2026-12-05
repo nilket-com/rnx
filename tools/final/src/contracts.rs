@@ -7,7 +7,8 @@ use crate::child::{self, value_error};
 use crate::failure::{Environment, truthy};
 use crate::owned::Owned;
 use crate::receipt::{atomic_json, digest};
-use crate::selection::{NATIVE_MANIFEST, catalogue_check, native_manifest};
+use crate::selection::native_manifest;
+pub use crate::selection::{NATIVE_MANIFEST, catalogue_check};
 use anyhow::{Context as _, Result, bail};
 use job_budget::fifo::{Client, Slots};
 use regex::Regex;
@@ -217,6 +218,10 @@ fn build_jobs(env: &Environment) -> Result<usize> {
 
 /// Concurrent single-threaded cases: half the CPUs leave room for their
 /// children.
+pub fn stage_case_width(env: &Environment) -> Result<usize> {
+	case_width(env)
+}
+
 fn case_width(env: &Environment) -> Result<usize> {
 	if let Some(width) = inherited(env) {
 		return Ok((width / 2).max(1));
@@ -325,6 +330,68 @@ pub fn suite_reuse_target(root: &Path, m: &Value, env: &Environment) -> Result<(
 		.map(PathBuf::from)
 		.unwrap_or_else(|| root.join("target"));
 	Ok((target, false))
+}
+
+pub fn manifest_contract_features(m: &Value) -> Result<String> {
+	contract_features(m)
+}
+
+/// Verify an already-built `rune` test executable from `rune-suite`'s
+/// `execution-serde` `--no-run` JSON stream, preserving the exact feature,
+/// DWARF compilation-unit, source and receipt verification of [`build_with_target`].
+/// An early non-test library artifact never substitutes for the verified test binary.
+pub fn verify_prebuilt_binary(
+	root: &Path,
+	bulk: &Path,
+	m: &Value,
+	artifacts: &[crate::rune_suite::TestArtifact],
+	build_command: &[String],
+	p: &dyn Process,
+) -> Result<(PathBuf, PathBuf)> {
+	let features = contract_features(m)?;
+	let expected_features = feature_set(&features);
+	let forbidden_features: std::collections::BTreeSet<String> = m["libraries"]
+		.as_array()
+		.into_iter()
+		.flatten()
+		.flat_map(|l| feature_set(l["features"].as_str().unwrap_or_default()))
+		.filter(|f| !expected_features.contains(f))
+		.collect();
+	let matching: Vec<&crate::rune_suite::TestArtifact> = artifacts
+		.iter()
+		.filter(|a| a.target_name == "rune")
+		.collect();
+	if matching.len() != 1 {
+		bail!(value_error("ambiguous Rune test binary"));
+	}
+	let art = matching[0];
+	let actual_set: std::collections::BTreeSet<String> = art.features.iter().cloned().collect();
+	if !expected_features.is_subset(&actual_set) || !forbidden_features.is_disjoint(&actual_set) {
+		bail!(value_error(
+			"Rune test binary features differ from manifest"
+		));
+	}
+	let binary = bulk.join("rune-tests");
+	std::fs::copy(&art.executable, &binary)?;
+	if digest(&binary)? != art.sha256 {
+		bail!(value_error("test binary changed during copy"));
+	}
+	let units = compilation_units(p, &binary, root, bulk.join("dwarf.log"))?;
+	let receipt = bulk.join("BINARY.json");
+	atomic_json(
+		&receipt,
+		&json!({
+			"status": "PASS",
+			"expected_repo": root.to_string_lossy(),
+			"binary_sha256": digest(&binary)?,
+			"source": child::source(root)?,
+			"candidate": child::head(root),
+			"command": build_command,
+			"units": units,
+			"dwarf_sha256": digest(&bulk.join("dwarf.log"))?,
+		}),
+	)?;
+	Ok((binary, receipt))
 }
 
 fn contract_features(m: &Value) -> Result<String> {
@@ -910,6 +977,264 @@ pub fn run_with_target(
 		"binary_sha256": digest(&binary)?, "cases": rows, "seconds": started.elapsed().as_secs_f64()});
 	match catalogue_check(
 		&m,
+		r["cases"].as_array().map(Vec::as_slice).unwrap_or_default(),
+	) {
+		Ok(catalogue) => {
+			r["catalogue"] = catalogue;
+			r["status"] = json!("PASS");
+		}
+		Err(error) => r["error"] = json!(child::message(&error)),
+	}
+	atomic_json(&out.join("CONTRACTS.json"), &r)?;
+	Ok(r)
+}
+
+/// Validate the shared (non-exclusive) subset of `manifest` cases using the
+/// exact same per-case verification rules as [`catalogue_check`].
+pub fn shared_catalogue_check(manifest: &Value, shared_rows: &[Value]) -> Result<Value> {
+	let shared_cases: Vec<Value> = manifest["cases"]
+		.as_array()
+		.cloned()
+		.unwrap_or_default()
+		.into_iter()
+		.filter(|c| !truthy(&c["exclusive"]))
+		.collect();
+	let mut filtered = manifest.clone();
+	filtered["cases"] = Value::Array(shared_cases);
+	catalogue_check(&filtered, shared_rows)
+}
+
+/// Execute the manifest's exclusive native contract case(s) in the standalone
+/// `rune-contracts-exclusive` stage (ADR 0407 Decision 2), verifying the
+/// immutable shared-case handoff receipt sealed by `rune-suite` without ever
+/// modifying `handoff_dir`, and publishing the complete combined receipt of
+/// all manifest cases in manifest order to `out/CONTRACTS.json`.
+pub fn run_exclusive_from_handoff(
+	root: &Path,
+	out: &Path,
+	handoff_dir: &Path,
+	env: &Environment,
+	p: &dyn Process,
+) -> Result<Value> {
+	let root = std::fs::canonicalize(root)?;
+	let manifest = native_manifest(&root)?;
+	let expected_manifest_sha = digest(&root.join(NATIVE_MANIFEST))?;
+	let expected_source = child::source(&root)?;
+	let started = Instant::now();
+
+	// 1. Verify immutable handoff receipt in `handoff_dir` (never mutating it).
+	// Read each document ONCE, hash the exact bytes checked, and verify the
+	// controller-accepted `rune-suite` producer binding before running anything.
+	let hash_bytes = |bytes: &[u8]| -> String {
+		crate::pyjson::hex(&<sha2::Sha256 as sha2::Digest>::digest(bytes))
+	};
+	let handoff_result_path = handoff_dir.join("RESULT.json");
+	let handoff_contracts_path = handoff_dir.join("CONTRACTS.json");
+	if !handoff_result_path.is_file() {
+		bail!(value_error(&format!(
+			"missing rune-suite handoff RESULT.json at {}",
+			handoff_result_path.display()
+		)));
+	}
+	if !handoff_contracts_path.is_file() {
+		bail!(value_error(&format!(
+			"missing rune-suite handoff CONTRACTS.json at {}",
+			handoff_contracts_path.display()
+		)));
+	}
+	let expected_handoff_receipt = env
+		.get(crate::controller::HANDOFF_RECEIPT)
+		.map(String::as_str)
+		.filter(|s| !s.is_empty());
+	let expected_handoff_sha = env
+		.get(crate::controller::HANDOFF_SHA256)
+		.map(String::as_str)
+		.filter(|s| !s.is_empty());
+	if env.contains_key("RNX_FINAL") && expected_handoff_sha.is_none() {
+		bail!(value_error(
+			"missing controller-accepted rune-suite handoff binding (RNX_FINAL_HANDOFF_SHA256)"
+		));
+	}
+	if let Some(bound_receipt) = expected_handoff_receipt {
+		let bound_canon =
+			std::fs::canonicalize(bound_receipt).unwrap_or_else(|_| PathBuf::from(bound_receipt));
+		let actual_canon = std::fs::canonicalize(&handoff_result_path)
+			.unwrap_or_else(|_| handoff_result_path.clone());
+		if bound_canon != actual_canon {
+			bail!(value_error(
+				"rune-suite handoff RESULT.json path differs from controller-accepted producer binding"
+			));
+		}
+	}
+	let handoff_result_bytes = std::fs::read(&handoff_result_path)
+		.with_context(|| format!("read {}", handoff_result_path.display()))?;
+	let handoff_result_sha256 = hash_bytes(&handoff_result_bytes);
+	if let Some(expected_sha) = expected_handoff_sha
+		&& handoff_result_sha256 != expected_sha
+	{
+		bail!(value_error(
+			"rune-suite handoff RESULT.json differs from controller-accepted producer binding"
+		));
+	}
+	let handoff_result: Value = serde_json::from_slice(&handoff_result_bytes)
+		.with_context(|| format!("parse {}", handoff_result_path.display()))?;
+	if handoff_result.get("status") != Some(&json!("PASS")) {
+		bail!(value_error("rune-suite handoff RESULT.json is not PASS"));
+	}
+	let handoff_contracts_bytes = std::fs::read(&handoff_contracts_path)
+		.with_context(|| format!("read {}", handoff_contracts_path.display()))?;
+	let handoff_sha256 = hash_bytes(&handoff_contracts_bytes);
+	let handoff_contracts: Value = serde_json::from_slice(&handoff_contracts_bytes)
+		.with_context(|| format!("parse {}", handoff_contracts_path.display()))?;
+	if handoff_contracts.get("status") != Some(&json!("PASS")) {
+		bail!(value_error("rune-suite handoff CONTRACTS.json is not PASS"));
+	}
+	if handoff_result.get("contracts") != Some(&handoff_contracts) {
+		bail!(value_error(
+			"rune-suite handoff CONTRACTS.json differs from RESULT.json binding"
+		));
+	}
+	if handoff_contracts
+		.get("manifest_sha256")
+		.and_then(Value::as_str)
+		!= Some(expected_manifest_sha.as_str())
+	{
+		bail!(value_error(
+			"handoff native contract manifest digest mismatch"
+		));
+	}
+	if handoff_contracts.get("source").and_then(Value::as_str) != Some(expected_source.as_str()) {
+		bail!(value_error("handoff source identity mismatch"));
+	}
+
+	let binary = PathBuf::from(
+		handoff_contracts
+			.get("binary")
+			.and_then(Value::as_str)
+			.filter(|s| !s.is_empty())
+			.ok_or_else(|| value_error("handoff CONTRACTS.json missing binary path"))?,
+	);
+	let expected_binary_sha = handoff_contracts
+		.get("binary_sha256")
+		.and_then(Value::as_str)
+		.filter(|s| !s.is_empty())
+		.ok_or_else(|| value_error("handoff CONTRACTS.json missing binary_sha256"))?;
+	let binary_receipt = PathBuf::from(
+		handoff_contracts
+			.get("binary_receipt")
+			.and_then(Value::as_str)
+			.filter(|s| !s.is_empty())
+			.ok_or_else(|| value_error("handoff CONTRACTS.json missing binary_receipt path"))?,
+	);
+	let expected_receipt_sha = handoff_contracts
+		.get("binary_receipt_sha256")
+		.and_then(Value::as_str)
+		.filter(|s| !s.is_empty())
+		.ok_or_else(|| value_error("handoff CONTRACTS.json missing binary_receipt_sha256"))?;
+
+	if !binary.is_file() || digest(&binary)? != expected_binary_sha {
+		bail!(value_error(
+			"handoff contract binary missing or differs from bound digest"
+		));
+	}
+	if !binary_receipt.is_file() {
+		bail!(value_error(
+			"handoff BINARY.json missing or differs from bound digest"
+		));
+	}
+	let binary_receipt_bytes = std::fs::read(&binary_receipt)
+		.with_context(|| format!("read {}", binary_receipt.display()))?;
+	if hash_bytes(&binary_receipt_bytes) != expected_receipt_sha {
+		bail!(value_error(
+			"handoff BINARY.json missing or differs from bound digest"
+		));
+	}
+	let bin_doc: Value = serde_json::from_slice(&binary_receipt_bytes)
+		.with_context(|| format!("parse {}", binary_receipt.display()))?;
+	if bin_doc.get("status") != Some(&json!("PASS"))
+		|| bin_doc.get("binary_sha256").and_then(Value::as_str) != Some(expected_binary_sha)
+		|| bin_doc.get("source").and_then(Value::as_str) != Some(expected_source.as_str())
+		|| bin_doc.get("expected_repo").and_then(Value::as_str)
+			!= Some(root.to_string_lossy().as_ref())
+	{
+		bail!(value_error("handoff BINARY.json binding check failed"));
+	}
+
+	let shared_rows = handoff_contracts
+		.get("cases")
+		.and_then(Value::as_array)
+		.ok_or_else(|| value_error("handoff CONTRACTS.json missing cases array"))?;
+	shared_catalogue_check(&manifest, shared_rows)?;
+
+	let shared_by_name: std::collections::BTreeMap<&str, Value> = shared_rows
+		.iter()
+		.filter_map(|r| {
+			r.get("name")
+				.and_then(Value::as_str)
+				.map(|n| (n, r.clone()))
+		})
+		.collect();
+
+	// 2. Run the manifest's exact exclusive case(s) in this stage's own bulk root.
+	let bulk = crate::producer::assigned_root(
+		"RNX_FINAL_CONTRACT_ROOT",
+		&out.join("contract-payload"),
+		env,
+	)?;
+	match std::fs::create_dir(&bulk) {
+		Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+		_ => {}
+	}
+	let cases = manifest["cases"].as_array().cloned().unwrap_or_default();
+	let mut combined_rows = Vec::with_capacity(cases.len());
+	for c in &cases {
+		let name = c["name"].as_str().unwrap_or_default();
+		if truthy(&c["exclusive"]) {
+			let row = run_case(c, &binary, &binary_receipt, &root, &bulk, env, p)?;
+			combined_rows.push(row);
+		} else {
+			let row = shared_by_name
+				.get(name)
+				.cloned()
+				.ok_or_else(|| value_error(&format!("missing shared handoff case {name}")))?;
+			combined_rows.push(row);
+		}
+	}
+
+	if child::source(&root)? != expected_source {
+		bail!(value_error(
+			"source changed during exclusive native contracts"
+		));
+	}
+	if digest(&binary)? != expected_binary_sha {
+		bail!(value_error(
+			"handoff contract binary changed during exclusive execution"
+		));
+	}
+	if digest(&handoff_result_path)? != handoff_result_sha256
+		|| digest(&handoff_contracts_path)? != handoff_sha256
+	{
+		bail!(value_error(
+			"rune-suite handoff receipt changed during exclusive execution"
+		));
+	}
+	let mut r = json!({
+		"schema": 1,
+		"status": "FAIL",
+		"manifest_sha256": expected_manifest_sha,
+		"source": expected_source,
+		"binary": binary.to_string_lossy(),
+		"binary_sha256": expected_binary_sha,
+		"binary_receipt": binary_receipt.to_string_lossy(),
+		"binary_receipt_sha256": expected_receipt_sha,
+		"handoff_receipt": handoff_contracts_path.to_string_lossy(),
+		"handoff_sha256": handoff_sha256,
+		"handoff_result_sha256": handoff_result_sha256,
+		"cases": combined_rows,
+		"seconds": started.elapsed().as_secs_f64(),
+	});
+	match catalogue_check(
+		&manifest,
 		r["cases"].as_array().map(Vec::as_slice).unwrap_or_default(),
 	) {
 		Ok(catalogue) => {

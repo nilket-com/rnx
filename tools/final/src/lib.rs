@@ -29,6 +29,7 @@ pub mod pyjson;
 pub mod pylist;
 pub mod receipt;
 pub mod routes;
+pub mod rune_suite;
 pub mod schedule;
 pub mod scheduler;
 pub mod selection;

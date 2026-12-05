@@ -164,6 +164,8 @@ fn a_fix_has_its_own_baseline_and_revalidatable_final() {
 					returncode: 0,
 					validation: json!({"path": receipt, "sha256": digest(&receipt)?}),
 					declared_output: None,
+					cpu_user_seconds: None,
+					cpu_system_seconds: None,
 				})
 			})())
 		}

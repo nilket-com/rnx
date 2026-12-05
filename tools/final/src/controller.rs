@@ -25,6 +25,12 @@ pub const DISK_FLOOR_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 /// stage is fixed when it appears rather than after the loop has doubled.
 pub const WALL_BUDGET_SECONDS: f64 = 3600.0;
 pub(crate) const DEBUG_RELEASE: &str = "RNX_FINAL_DEBUG_RELEASE";
+/// Controller-accepted `rune-suite` producer receipt path injected at admission
+/// into `rune-contracts-exclusive`.
+pub const HANDOFF_RECEIPT: &str = "RNX_FINAL_HANDOFF_RECEIPT";
+/// Controller-accepted SHA-256 of `rune-suite`'s bound producer receipt injected
+/// at admission into `rune-contracts-exclusive`.
+pub const HANDOFF_SHA256: &str = "RNX_FINAL_HANDOFF_SHA256";
 const STAGE_TIMEOUT: Duration = Duration::from_secs(10800);
 
 pub fn wall_budget_error(scope: &str, seconds: f64) -> Option<String> {
@@ -141,6 +147,54 @@ pub trait Hooks: Send + Sync {
 	fn jobserver_watch(&self, pool: &Pool) -> Result<job_budget::fifo::Watch> {
 		pool.watch()
 	}
+	/// Resource observation used to derive the final's jobserver pool width.
+	fn memory_observation(&self) -> Result<job_budget::memory::Observation> {
+		job_budget::memory::observe(&Default::default())
+	}
+}
+
+/// Exact jobserver pool width bound for a scored complete final (ADR 0407 Decision 1).
+pub const SCORED_POOL_WIDTH: usize = 14;
+
+/// Derive the controller's effective pool width and structured schedule record
+/// from one resource observation. When `enforce_scored_14` is true (a scored
+/// complete final with automatic derivation), caps at `SCORED_POOL_WIDTH` (14)
+/// and refuses to start if fewer than 14 tokens are derived.
+pub fn resolve_pool_observation(
+	observation: &job_budget::memory::Observation,
+	enforce_scored_14: bool,
+) -> Result<crate::schedule::PoolObservation> {
+	let derived = job_budget::memory::final_jobs(observation)?;
+	let effective = if enforce_scored_14 {
+		if derived < SCORED_POOL_WIDTH {
+			return Err(value_error(&format!(
+				"scored final requires {SCORED_POOL_WIDTH} tokens, derived {derived} (mem_available_bytes={}, ancestor_headroom_bytes={}, binding_cgroup={}, binding_limit={})",
+				observation.mem_available_bytes,
+				observation.ancestor_headroom_bytes,
+				observation.binding_cgroup,
+				observation.binding_limit,
+			)));
+		}
+		derived.min(SCORED_POOL_WIDTH)
+	} else {
+		derived
+	};
+	let binding_limit = if observation.ancestor_headroom_bytes < observation.mem_available_bytes {
+		format!(
+			"{} ({})",
+			observation.binding_limit, observation.binding_cgroup
+		)
+	} else {
+		"host margin".to_owned()
+	};
+	Ok(crate::schedule::PoolObservation {
+		effective_width: effective,
+		derived_width: derived,
+		mem_available_bytes: observation.mem_available_bytes,
+		cpu_affinity: observation.cpu_ids.clone(),
+		binding_limit,
+		memory_events_high_delta: None,
+	})
 }
 
 /// The real calls.
@@ -456,6 +510,8 @@ pub fn environment_digests(
 		}
 		if key == "CARGO_BUILD_JOBS" {
 			value = "<TOKENS>".into();
+		} else if key == HANDOFF_SHA256 {
+			value = "<RUN>".into();
 		} else if key.ends_with("MAKEFLAGS") {
 			value = JOBS.replace_all(&value, "${1}-j<TOKENS>").into_owned();
 		}
@@ -723,6 +779,42 @@ fn stage_environment(
 	Ok(env)
 }
 
+/// Extract the controller-accepted `rune-suite` producer `(receipt, sha256)`
+/// binding from its verified validation receipt.
+fn extract_suite_handoff(validation: &Value) -> Result<(String, String)> {
+	let val_path = Path::new(
+		validation["path"]
+			.as_str()
+			.context("rune-suite validation missing path")?,
+	);
+	let val_sha = validation["sha256"]
+		.as_str()
+		.context("rune-suite validation missing sha256")?;
+	if digest(val_path)? != val_sha {
+		return Err(value_error(
+			"rune-suite validation receipt changed at acceptance",
+		));
+	}
+	let row: Value = serde_json::from_slice(&std::fs::read(val_path)?)?;
+	let producer = row
+		.get("producer")
+		.context("rune-suite validation missing producer binding")?;
+	if producer.get("status").and_then(Value::as_str) != Some("PASS") {
+		return Err(value_error("rune-suite producer binding is not PASS"));
+	}
+	let receipt = producer["receipt"]
+		.as_str()
+		.filter(|s| !s.is_empty())
+		.context("rune-suite producer binding missing receipt path")?
+		.to_owned();
+	let sha = producer["sha256"]
+		.as_str()
+		.filter(|s| !s.is_empty())
+		.context("rune-suite producer binding missing sha256")?
+		.to_owned();
+	Ok((receipt, sha))
+}
+
 /// Copy a failed stage's cause while invocation-owned bulk still exists.
 fn stage_failure(
 	settings: &Settings,
@@ -949,6 +1041,8 @@ fn notifier() -> (Notifier, mpsc::Receiver<Event>) {
 #[derive(Default)]
 struct Collected {
 	build_targets: Option<crate::build_targets::BuildTargets>,
+	pool_observation: Option<crate::schedule::PoolObservation>,
+	events_before: Option<BTreeMap<String, u64>>,
 	evidence: Map<String, Value>,
 	rows: Vec<Value>,
 	disk: Map<String, Value>,
@@ -992,6 +1086,8 @@ fn run_stages(
 ) -> Result<Option<StageFailed>> {
 	let Collected {
 		build_targets,
+		pool_observation,
+		events_before,
 		evidence: evidence_map,
 		rows,
 		disk,
@@ -1173,6 +1269,8 @@ fn run_stages(
 		}
 	};
 
+	let mut stage_thread_panicked: Option<String> = None;
+	let suite_handoff: std::cell::RefCell<Option<(String, String)>> = std::cell::RefCell::new(None);
 	let mut complete = |owner: &Owners,
 	                    index: usize,
 	                    result: Result<child::Done>,
@@ -1182,10 +1280,11 @@ fn run_stages(
 	>,
 	                    failed: &mut Option<StageFailed>,
 	                    finished: &mut BTreeSet<usize>,
-	                    succeeded: &mut BTreeSet<usize>| {
+	                    succeeded: &mut BTreeSet<usize>,
+	                    preserving_failure: bool| {
 		let (tokens, _, handle) = running.remove(&index).expect("a running stage");
-		let _ = handle.join();
-		let _ = pool.give(tokens);
+		let join_res = handle.join();
+		let give_res = pool.give(tokens);
 		finished.insert(index);
 		let name = &stages[index].0;
 		let result = result.and_then(|done| {
@@ -1197,6 +1296,10 @@ fn run_stages(
 			}
 			Ok(done)
 		});
+		let (cpu_user, cpu_system) = match &result {
+			Ok(d) => (d.cpu_user_seconds, d.cpu_system_seconds),
+			Err(_) => (None, None),
+		};
 		let done = match result {
 			Ok(d) => {
 				json!({"returncode": d.returncode, "validation": d.validation, "declared_output": d.declared_output})
@@ -1228,11 +1331,155 @@ fn run_stages(
 				row: row.clone(),
 			});
 		}
-		let passed = row["exit"] == 0;
+		let mut passed = row["exit"] == 0;
+		let mut suite_children: Option<Vec<crate::schedule::ChildTrace>> = None;
+		if name == "rune-suite" {
+			if passed
+				&& !done["validation"].is_null()
+				&& let Ok(binding) = extract_suite_handoff(&done["validation"])
+			{
+				*suite_handoff.borrow_mut() = Some(binding);
+			}
+			let require_children = passed
+				&& stages[index].1.first().map(String::as_str) == Some(crate::stage::PROGRAM)
+				&& settings.out.join("rune-suite/RESULT.json").is_file();
+			let children_path = settings.out.join("rune-suite/CHILDREN.json");
+			if children_path.is_file() {
+				match std::fs::read(&children_path)
+					.map_err(anyhow::Error::from)
+					.and_then(|bytes| {
+						serde_json::from_slice::<Vec<crate::schedule::ChildTrace>>(&bytes)
+							.map_err(anyhow::Error::from)
+					}) {
+					Ok(children) if !children.is_empty() || !require_children => {
+						suite_children = Some(children);
+					}
+					Ok(_) => {
+						let msg = "rune-suite CHILDREN.json is empty".to_owned();
+						row["exit"] = json!(1);
+						row["error"] = json!(msg);
+						passed = false;
+						failed.get_or_insert_with(|| StageFailed {
+							message: msg,
+							row: row.clone(),
+						});
+					}
+					Err(error) => {
+						if require_children {
+							let msg = format!("invalid rune-suite CHILDREN.json: {error:#}");
+							row["exit"] = json!(1);
+							row["error"] = json!(msg);
+							passed = false;
+							failed.get_or_insert_with(|| StageFailed {
+								message: msg,
+								row: row.clone(),
+							});
+						}
+					}
+				}
+			} else if require_children {
+				let msg = "rune-suite missing required CHILDREN.json".to_owned();
+				row["exit"] = json!(1);
+				row["error"] = json!(msg);
+				passed = false;
+				failed.get_or_insert_with(|| StageFailed {
+					message: msg,
+					row: row.clone(),
+				});
+			}
+		}
+
+		// Fail-closed jobserver return and idle FIFO reconciliation:
+		// - Record every restoration and error in SCHEDULE.json.
+		// - On a successful path, fail the final on any mismatch, deficit,
+		//   surplus, return error, or unreconciled drain.
+		// - On a failure or cancellation, keep the original verdict and record
+		//   any repair/error beside it.
+		// - Refill only with positive drain evidence from the group registry.
+		let keep_prior_verdict = preserving_failure
+			|| !passed
+			|| failed.is_some()
+			|| interrupted.load(Ordering::SeqCst) != 0;
+		let capacity = pool.capacity();
+		let mut fail_on_success = |msg: String| {
+			if !keep_prior_verdict {
+				row["exit"] = json!(1);
+				row["error"] = json!(msg);
+				passed = false;
+				failed.get_or_insert_with(|| StageFailed {
+					message: msg,
+					row: row.clone(),
+				});
+			}
+		};
+		if join_res.is_err() {
+			let msg = format!("stage thread for {name} panicked");
+			stage_thread_panicked.get_or_insert_with(|| msg.clone());
+			recorder
+				.borrow_mut()
+				.jobserver(crate::schedule::JobserverEvent {
+					at: now(),
+					event: "error".into(),
+					stage: Some(name.clone()),
+					capacity,
+					observed: pool.available().ok(),
+					restored: 0,
+					error: Some(msg.clone()),
+				});
+			fail_on_success(msg);
+		}
+		if let Err(error) = give_res {
+			let msg = format!("return jobserver tokens after {name}: {error:#}");
+			recorder
+				.borrow_mut()
+				.jobserver(crate::schedule::JobserverEvent {
+					at: now(),
+					event: "error".into(),
+					stage: Some(name.clone()),
+					capacity,
+					observed: pool.available().ok(),
+					restored: 0,
+					error: Some(msg.clone()),
+				});
+			fail_on_success(msg);
+		}
+		if running.is_empty()
+			&& let Some((event, msg)) = reconcile_idle_pool(
+				&pool,
+				&owner.groups,
+				name,
+				stage_thread_panicked.as_deref(),
+				now(),
+			) {
+			recorder.borrow_mut().jobserver(event);
+			fail_on_success(msg);
+		}
+
 		if passed {
 			succeeded.insert(index);
 		}
-		recorder.borrow_mut().end(index, now(), passed);
+		let ended_at = now();
+		{
+			let mut rec = recorder.borrow_mut();
+			rec.end(index, ended_at, passed);
+			rec.record_cpu(index, cpu_user, cpu_system);
+			if let Some(mut children) = suite_children {
+				let base = rec.started_at(index).unwrap_or(0.0);
+				for child in &mut children {
+					if let Some(q) = child.queued {
+						child.queued = Some((base + q).clamp(base, ended_at));
+					}
+					let min_acq = child.queued.unwrap_or(base);
+					if let Some(a) = child.acquired {
+						child.acquired = Some((base + a).clamp(min_acq, ended_at));
+					}
+					let min_start = child.acquired.or(child.queued).unwrap_or(base);
+					child.started = (base + child.started).clamp(min_start, ended_at);
+					child.ended = (base + child.ended).clamp(child.started, ended_at);
+				}
+				rec.record_children(index, children);
+			}
+		}
 		done_rows.insert(index, row);
 	};
 	let (mut token_waiting, mut tokens_noted) = (false, false);
@@ -1278,6 +1525,7 @@ fn run_stages(
 									&mut failed,
 									&mut finished,
 									&mut succeeded,
+									false,
 								);
 								recheck_written_selection(settings, selection_value, root)?;
 							}
@@ -1405,8 +1653,24 @@ fn run_stages(
 						}
 					};
 					env.remove(DEBUG_RELEASE);
+					env.remove(HANDOFF_RECEIPT);
+					env.remove(HANDOFF_SHA256);
 					if suite_debug.as_ref().is_some_and(|(i, _)| *i == index) {
 						env.insert(DEBUG_RELEASE.into(), marker.display().to_string());
+					}
+					if name == "rune-contracts-exclusive" {
+						match suite_handoff.borrow().as_ref() {
+							Some((receipt, sha)) => {
+								env.insert(HANDOFF_RECEIPT.into(), receipt.clone());
+								env.insert(HANDOFF_SHA256.into(), sha.clone());
+							}
+							None => {
+								drop(lease);
+								return Err(value_error(
+									"rune-contracts-exclusive admitted without accepted rune-suite producer binding",
+								));
+							}
+						}
 					}
 					if let Some(targets) = build_targets.as_ref() {
 						targets.environment(&name, &mut env)?;
@@ -1510,6 +1774,7 @@ fn run_stages(
 						&mut failed,
 						&mut finished,
 						&mut succeeded,
+						false,
 					);
 					// Recheck the clean tree and the pinned selection after every stage.
 					recheck_written_selection(settings, selection_value, root)?;
@@ -1535,6 +1800,7 @@ fn run_stages(
 					&mut failed,
 					&mut finished,
 					&mut succeeded,
+					true,
 				),
 				Ok(
 					Event::Signal(_) | Event::Tokens | Event::DebugReleased | Event::WatchFailed(_),
@@ -1545,19 +1811,194 @@ fn run_stages(
 	}
 	rows.extend(done_rows.into_values());
 	atomic_json(&settings.out.join("ENVIRONMENTS.json"), &environments)?;
+	// The watcher stops and joins before the pool closes and its fifo goes.
+	drop(watcher);
+	let pool = Arc::try_unwrap(pool).map_err(|_| anyhow::anyhow!("jobserver still shared"))?;
+	let pool_capacity = pool.capacity();
+	let closed = pool.close();
+	if let Err(ref err) = closed {
+		recorder
+			.borrow_mut()
+			.jobserver(crate::schedule::JobserverEvent {
+				at: now(),
+				event: "error".into(),
+				stage: None,
+				capacity: pool_capacity,
+				observed: None,
+				restored: 0,
+				error: Some(format!("{err:#}")),
+			});
+	}
+	if let Some(mut obs) = pool_observation.clone() {
+		let events_after = job_budget::memory::memory_events();
+		obs.memory_events_high_delta = events_before
+			.as_ref()
+			.and_then(|b| b.get("high"))
+			.zip(events_after.as_ref().and_then(|a| a.get("high")))
+			.map(|(before, after)| after.saturating_sub(*before));
+		recorder.borrow_mut().record_pool(obs);
+	}
 	let schedule = std::mem::replace(
 		&mut *recorder.borrow_mut(),
 		crate::schedule::Recorder::new(&[]),
 	)
 	.finish();
 	atomic_json(&settings.out.join("SCHEDULE.json"), &schedule)?;
-	// The watcher stops and joins before the pool closes and its fifo goes.
-	drop(watcher);
-	let pool = Arc::try_unwrap(pool).map_err(|_| anyhow::anyhow!("jobserver still shared"))?;
-	let closed = pool.close();
 	outcome?;
-	closed?;
+	if failed.is_none() {
+		closed?;
+	}
 	Ok(failed)
+}
+
+/// Idle jobserver reconciliation predicate called by `complete()` whenever
+/// `running` is empty.
+/// - `outstanding != 0`: returns an `"error"` event.
+/// - `available == capacity`: passes (`None`), without checking the group
+///   registry (passing stages such as `controller-controls` intentionally leave
+///   `GROUP-*.json` records with `drained: false`).
+/// - `available > capacity`: returns a `"surplus"` event without refilling.
+/// - `available < capacity`: requires positive drain evidence
+///   (`stage_thread_panicked.is_none()` and `guardian::verify_all_drained(groups)`)
+///   before calling `pool.reconcile_idle()`; otherwise refuses the refill and
+///   returns `"unreconciled_drain"`.
+pub fn reconcile_idle_pool(
+	pool: &Pool,
+	groups: &Path,
+	stage_name: &str,
+	stage_thread_panicked: Option<&str>,
+	at: f64,
+) -> Option<(crate::schedule::JobserverEvent, String)> {
+	let capacity = pool.capacity();
+	let outstanding = pool.outstanding();
+	if outstanding != 0 {
+		let msg = format!(
+			"jobserver still has {outstanding} leased controller tokens after {stage_name}"
+		);
+		return Some((
+			crate::schedule::JobserverEvent {
+				at,
+				event: "error".into(),
+				stage: Some(stage_name.to_owned()),
+				capacity,
+				observed: pool.available().ok(),
+				restored: 0,
+				error: Some(msg.clone()),
+			},
+			msg,
+		));
+	}
+	match pool.available() {
+		Ok(avail) if avail == capacity => None,
+		Ok(avail) if avail < capacity => {
+			let drain_issue = stage_thread_panicked.map(str::to_owned).or_else(|| {
+				crate::guardian::verify_all_drained(groups)
+					.err()
+					.map(|e| format!("{e:#}"))
+			});
+			if let Some(reason) = drain_issue {
+				let msg = format!(
+					"unreconciled jobserver drain after {stage_name} (refill refused): {reason}"
+				);
+				return Some((
+					crate::schedule::JobserverEvent {
+						at,
+						event: "unreconciled_drain".into(),
+						stage: Some(stage_name.to_owned()),
+						capacity,
+						observed: Some(avail),
+						restored: 0,
+						error: Some(msg.clone()),
+					},
+					msg,
+				));
+			}
+			match pool.reconcile_idle() {
+				Ok(0) => {
+					let msg = format!(
+						"jobserver token count changed while idle after {stage_name}: observed {avail} of {capacity} before reconcile"
+					);
+					Some((
+						crate::schedule::JobserverEvent {
+							at,
+							event: "error".into(),
+							stage: Some(stage_name.to_owned()),
+							capacity,
+							observed: Some(avail),
+							restored: 0,
+							error: Some(msg.clone()),
+						},
+						msg,
+					))
+				}
+				Ok(restored) => {
+					let msg = format!(
+						"jobserver token deficit after {stage_name}: observed {avail} of {capacity}, restored {restored}"
+					);
+					Some((
+						crate::schedule::JobserverEvent {
+							at,
+							event: "restored".into(),
+							stage: Some(stage_name.to_owned()),
+							capacity,
+							observed: Some(avail),
+							restored,
+							error: None,
+						},
+						msg,
+					))
+				}
+				Err(error) => {
+					let msg =
+						format!("jobserver reconciliation failed after {stage_name}: {error:#}");
+					Some((
+						crate::schedule::JobserverEvent {
+							at,
+							event: "error".into(),
+							stage: Some(stage_name.to_owned()),
+							capacity,
+							observed: Some(avail),
+							restored: 0,
+							error: Some(msg.clone()),
+						},
+						msg,
+					))
+				}
+			}
+		}
+		Ok(avail) => {
+			let msg = format!(
+				"jobserver token surplus after {stage_name}: observed {avail} exceeding capacity {capacity}"
+			);
+			Some((
+				crate::schedule::JobserverEvent {
+					at,
+					event: "surplus".into(),
+					stage: Some(stage_name.to_owned()),
+					capacity,
+					observed: Some(avail),
+					restored: 0,
+					error: Some(msg.clone()),
+				},
+				msg,
+			))
+		}
+		Err(error) => {
+			let msg = format!("count jobserver tokens after {stage_name}: {error:#}");
+			Some((
+				crate::schedule::JobserverEvent {
+					at,
+					event: "error".into(),
+					stage: Some(stage_name.to_owned()),
+					capacity,
+					observed: None,
+					restored: 0,
+					error: Some(msg.clone()),
+				},
+				msg,
+			))
+		}
+	}
 }
 
 fn recheck_written_selection(
@@ -1805,11 +2246,32 @@ pub fn run(settings: &Settings) -> Result<Value> {
 	// Stages fingerprint .git: no git command may refresh the index meanwhile.
 	let mut environment = settings.environment.clone();
 	environment.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
-	let observation = job_budget::memory::observe(&Default::default());
+	let observation = settings.hooks.memory_observation();
 	let events_before = job_budget::memory::memory_events();
-	let tokens = match settings.tokens {
-		Some(tokens) => tokens,
-		None => job_budget::memory::final_jobs(&observation?)?,
+	let (tokens, pool_observation) = match settings.tokens {
+		Some(tokens) => {
+			let obs = observation.ok().map(|o| {
+				let derived = job_budget::memory::final_jobs(&o).unwrap_or(tokens);
+				let binding_limit = if o.ancestor_headroom_bytes < o.mem_available_bytes {
+					format!("{} ({})", o.binding_limit, o.binding_cgroup)
+				} else {
+					"host margin".to_owned()
+				};
+				crate::schedule::PoolObservation {
+					effective_width: tokens,
+					derived_width: derived,
+					mem_available_bytes: o.mem_available_bytes,
+					cpu_affinity: o.cpu_ids,
+					binding_limit,
+					memory_events_high_delta: None,
+				}
+			});
+			(tokens, obs)
+		}
+		None => {
+			let obs = resolve_pool_observation(&observation?, scope == "complete")?;
+			(obs.effective_width, Some(obs))
+		}
 	};
 	environment.insert("CARGO_BUILD_JOBS".into(), tokens.to_string());
 	environment.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
@@ -1878,6 +2340,8 @@ pub fn run(settings: &Settings) -> Result<Value> {
 			tools = settings.hooks.tools_identity(&settings)?;
 			let mut collected = Collected {
 				build_targets,
+				pool_observation: pool_observation.clone(),
+				events_before: events_before.clone(),
 				..Default::default()
 			};
 			scheduled = true;

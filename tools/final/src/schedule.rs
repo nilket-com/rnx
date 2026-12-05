@@ -16,6 +16,63 @@ pub struct Schedule {
 	pub schema: u64,
 	pub stages: Vec<StageTrace>,
 	pub controller: Vec<ControllerEvent>,
+	/// Effective jobserver pool width and resource observation recorded before
+	/// any stage starts (ADR 0407 Decision 1).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pool: Option<PoolObservation>,
+	/// Jobserver FIFO restorations and reconciliation/return errors recorded
+	/// by the controller; omitted when no mismatch or error occurred.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub jobserver: Vec<JobserverEvent>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PoolObservation {
+	pub effective_width: usize,
+	pub derived_width: usize,
+	pub mem_available_bytes: u64,
+	pub cpu_affinity: Vec<usize>,
+	/// Either an ancestor's `memory.high` / `memory.max` or `"host margin"`.
+	pub binding_limit: String,
+	/// Diagnostic `memory.events` `high` counter delta over the final (if readable).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub memory_events_high_delta: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct JobserverEvent {
+	pub at: f64,
+	/// `restored`, `surplus`, `unreconciled_drain`, or `error`.
+	pub event: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub stage: Option<String>,
+	pub capacity: usize,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub observed: Option<usize>,
+	#[serde(default)]
+	pub restored: usize,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ChildTrace {
+	/// `build`, `list`, `run`, `doc test` or `contract case`.
+	pub kind: String,
+	pub label: String,
+	/// When a queued full-width test run entered the stage own-slot queue.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub queued: Option<f64>,
+	/// When a queued full-width test run received its stage own slots.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub acquired: Option<f64>,
+	pub started: f64,
+	pub ended: f64,
+	pub cpu_user_seconds: f64,
+	pub cpu_system_seconds: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -32,6 +89,15 @@ pub struct StageTrace {
 	pub debug_lane_released: Option<f64>,
 	pub started: Option<f64>,
 	pub ended: Option<f64>,
+	/// User CPU-seconds attributed to this stage's reaped process tree.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cpu_user_seconds: Option<f64>,
+	/// System CPU-seconds attributed to this stage's reaped process tree.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cpu_system_seconds: Option<f64>,
+	/// Per-child command observations recorded by `rune-suite`.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub children: Vec<ChildTrace>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -62,6 +128,8 @@ pub struct ControllerEvent {
 }
 
 pub const GATES: [&str; 6] = ["producers", "lanes", "alone", "disk", "tokens", "queued"];
+pub const CHILD_KINDS: [&str; 5] = ["build", "list", "run", "doc test", "contract case"];
+pub const JOBSERVER_EVENTS: [&str; 4] = ["restored", "surplus", "unreconciled_drain", "error"];
 const STATES: [&str; 5] = ["waiting", "running", "passed", "failed", "not started"];
 
 /// The record as admission writes it.
@@ -84,9 +152,14 @@ impl Recorder {
 						debug_lane_released: None,
 						started: None,
 						ended: None,
+						cpu_user_seconds: None,
+						cpu_system_seconds: None,
+						children: vec![],
 					})
 					.collect(),
 				controller: vec![],
+				pool: None,
+				jobserver: vec![],
 			},
 		}
 	}
@@ -144,6 +217,27 @@ impl Recorder {
 		trace.state = if passed { "passed" } else { "failed" }.into();
 	}
 
+	pub fn record_cpu(&mut self, index: usize, user: Option<f64>, system: Option<f64>) {
+		let trace = &mut self.schedule.stages[index];
+		trace.cpu_user_seconds = user;
+		trace.cpu_system_seconds = system;
+	}
+
+	pub fn record_children(&mut self, index: usize, mut children: Vec<ChildTrace>) {
+		children.sort_by(|a, b| {
+			a.started
+				.total_cmp(&b.started)
+				.then_with(|| a.ended.total_cmp(&b.ended))
+				.then_with(|| a.kind.cmp(&b.kind))
+				.then_with(|| a.label.cmp(&b.label))
+		});
+		self.schedule.stages[index].children = children;
+	}
+
+	pub fn started_at(&self, index: usize) -> Option<f64> {
+		self.schedule.stages[index].started
+	}
+
 	/// The controller blocked for an event, or was woken by one; a repeat
 	/// of the last event is not written.
 	pub fn controller(&mut self, at: f64, event: &str, by: Option<String>) {
@@ -161,6 +255,16 @@ impl Recorder {
 			event: event.into(),
 			by,
 		});
+	}
+
+	/// Record the jobserver pool observation and effective width.
+	pub fn record_pool(&mut self, pool: PoolObservation) {
+		self.schedule.pool = Some(pool);
+	}
+
+	/// Record a jobserver FIFO restoration, mismatch, unreconciled drain, or error.
+	pub fn jobserver(&mut self, event: JobserverEvent) {
+		self.schedule.jobserver.push(event);
 	}
 
 	/// The record, a stage that never started marked so, with no end.
@@ -213,8 +317,103 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 				s.name
 			);
 		}
-		for t in [s.ready, s.started, s.ended].into_iter().flatten() {
+		for t in [
+			s.ready,
+			s.started,
+			s.ended,
+			s.cpu_user_seconds,
+			s.cpu_system_seconds,
+		]
+		.into_iter()
+		.flatten()
+		{
 			ensure!(time(t), "{}: a time is not finite and nonnegative", s.name);
+		}
+		let mut child_last = 0.0;
+		for child in &s.children {
+			ensure!(
+				CHILD_KINDS.contains(&child.kind.as_str()),
+				"{}: unknown child kind {}",
+				s.name,
+				child.kind
+			);
+			ensure!(
+				time(child.started)
+					&& time(child.ended)
+					&& time(child.cpu_user_seconds)
+					&& time(child.cpu_system_seconds),
+				"{}: child {} has invalid time or CPU value",
+				s.name,
+				child.label
+			);
+			if let Some(q) = child.queued {
+				ensure!(
+					time(q) && q <= child.started,
+					"{}: child {} has invalid queued time",
+					s.name,
+					child.label
+				);
+				if let Some(start) = s.started {
+					ensure!(
+						q >= start,
+						"{}: child {} queued before stage",
+						s.name,
+						child.label
+					);
+				}
+			}
+			if let Some(a) = child.acquired {
+				ensure!(
+					time(a) && a <= child.started,
+					"{}: child {} has invalid acquired time",
+					s.name,
+					child.label
+				);
+				if let Some(q) = child.queued {
+					ensure!(
+						q <= a,
+						"{}: child {} acquired before queued",
+						s.name,
+						child.label
+					);
+				}
+				if let Some(start) = s.started {
+					ensure!(
+						a >= start,
+						"{}: child {} acquired before stage",
+						s.name,
+						child.label
+					);
+				}
+			}
+			ensure!(
+				child.started <= child.ended,
+				"{}: child {} ended before it started",
+				s.name,
+				child.label
+			);
+			ensure!(
+				child.started >= child_last,
+				"{}: child records out of order",
+				s.name
+			);
+			if let Some(start) = s.started {
+				ensure!(
+					child.started >= start,
+					"{}: child {} started before stage",
+					s.name,
+					child.label
+				);
+			}
+			if let Some(end) = s.ended {
+				ensure!(
+					child.ended <= end,
+					"{}: child {} ended after stage",
+					s.name,
+					child.label
+				);
+			}
+			child_last = child.started;
 		}
 		if let Some(start) = s.started {
 			// The writer establishes readiness before it starts a stage.
@@ -264,6 +463,60 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 			"the controller was woken by an unknown stage"
 		);
 		last = e.at;
+	}
+	let mut js_last = 0.0;
+	for e in &schedule.jobserver {
+		ensure!(
+			JOBSERVER_EVENTS.contains(&e.event.as_str()),
+			"unknown jobserver event {}",
+			e.event
+		);
+		ensure!(
+			time(e.at) && e.at >= js_last,
+			"jobserver events out of order"
+		);
+		ensure!(
+			e.stage.as_ref().is_none_or(|s| selected.contains(s)),
+			"jobserver event names an unknown stage"
+		);
+		ensure!(e.capacity >= 1, "jobserver event capacity must be positive");
+		match e.event.as_str() {
+			"restored" => {
+				ensure!(
+					e.restored > 0 && e.observed.is_some_and(|o| o + e.restored == e.capacity),
+					"invalid restored jobserver event"
+				);
+			}
+			"surplus" => {
+				ensure!(
+					e.restored == 0
+						&& e.observed.is_some_and(|o| o > e.capacity)
+						&& e.error.is_some(),
+					"invalid surplus jobserver event"
+				);
+			}
+			"unreconciled_drain" => {
+				ensure!(
+					e.restored == 0 && e.error.is_some(),
+					"invalid unreconciled_drain jobserver event"
+				);
+			}
+			"error" => {
+				ensure!(e.error.is_some(), "jobserver error event missing message");
+			}
+			_ => unreachable!(),
+		}
+		js_last = e.at;
+	}
+	if let Some(pool) = &schedule.pool {
+		ensure!(
+			pool.effective_width >= 1 && pool.derived_width >= 1,
+			"pool widths must be positive"
+		);
+		ensure!(
+			!pool.binding_limit.is_empty(),
+			"pool binding_limit must not be empty"
+		);
 	}
 	Ok(())
 }

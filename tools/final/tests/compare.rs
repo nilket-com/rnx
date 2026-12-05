@@ -139,6 +139,8 @@ impl Hooks for Fake {
 				returncode: 0,
 				validation: json!({"path": result, "sha256": digest(&result)?}),
 				declared_output: None,
+				cpu_user_seconds: None,
+				cpu_system_seconds: None,
 			})
 		})())
 	}

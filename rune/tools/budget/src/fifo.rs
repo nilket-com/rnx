@@ -220,6 +220,31 @@ impl Pool {
 		Ok(count.max(0) as usize)
 	}
 
+	/// Reconcile the physical byte count in the fifo once no stage or lease is
+	/// active (`outstanding() == 0`) and every child process group has been
+	/// reaped. Restores any tokens lost by a noncooperative or SIGKILL-ed
+	/// borrower and returns the number of restored tokens.
+	pub fn reconcile_idle(&self) -> Result<usize> {
+		let outstanding = self.outstanding();
+		ensure!(
+			outstanding == 0,
+			"cannot reconcile jobserver while {outstanding} controller tokens are still leased"
+		);
+		let avail = self.available()?;
+		ensure!(
+			avail <= self.capacity,
+			"jobserver fifo holds {avail} tokens, exceeding capacity {}",
+			self.capacity
+		);
+		let missing = self.capacity - avail;
+		if missing > 0 {
+			self.state
+				.write(&vec![b'+'; missing])
+				.context("restore missing jobserver tokens after idle drain")?;
+		}
+		Ok(missing)
+	}
+
 	/// A watch on the fifo for writes by any process; see [`Watch`].
 	pub fn watch(&self) -> Result<Watch> {
 		Watch::new(&self.path)
@@ -262,6 +287,7 @@ impl Pool {
 /// the controller set: a permit client, never a second pool. The tokens
 /// it reads belong to the controller's [`Pool`]; every permit puts each
 /// token back where it came from.
+#[derive(Clone, Debug)]
 pub struct Client {
 	path: PathBuf,
 	capacity: usize,
@@ -424,6 +450,139 @@ impl Client {
 		Ok(permit)
 	}
 
+	/// Try to take `count` tokens from the pool without blocking or holding a
+	/// partial reservation. If fewer than `count` tokens are immediately
+	/// available, any bytes read are returned to the pool before `Ok(None)`.
+	pub fn try_acquire(&self, count: usize) -> Result<Option<Permit<'static>>> {
+		if count == 0 {
+			return Ok(Some(Permit {
+				pool: None,
+				slots: None,
+				own: Vec::new(),
+				pooled: Vec::new(),
+			}));
+		}
+		let mut permit = Permit {
+			pool: Some(self.open()?),
+			slots: None,
+			own: Vec::new(),
+			pooled: Vec::with_capacity(count),
+		};
+		let pool = permit.pool.as_ref().unwrap();
+		let mut buffer = vec![0; count];
+		match (&*pool).read(&mut buffer) {
+			Ok(0) => bail!("the jobserver closed"),
+			Ok(n) if n == count => {
+				permit.pooled.extend_from_slice(&buffer[..n]);
+				Ok(Some(permit))
+			}
+			Ok(n) => {
+				permit.pooled.extend_from_slice(&buffer[..n]);
+				permit.release()?;
+				Ok(None)
+			}
+			Err(error)
+				if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) =>
+			{
+				Ok(None)
+			}
+			Err(error) => Err(error).context("read jobserver tokens"),
+		}
+	}
+
+	/// Acquire `count` tokens all-or-nothing without ever holding a partial
+	/// reservation while waiting. Uses `FIONREAD` before reading and puts back
+	/// any short read on a race, polling an inotify watch on the fifo so
+	/// cancellation exits promptly and other clients can never deadlock on a
+	/// partial reservation.
+	pub fn acquire_all_or_nothing_until(
+		&self,
+		count: usize,
+		cancelled: &dyn Fn() -> bool,
+	) -> Result<Option<Permit<'static>>> {
+		if count == 0 {
+			return Ok(Some(Permit {
+				pool: None,
+				slots: None,
+				own: Vec::new(),
+				pooled: Vec::new(),
+			}));
+		}
+		ensure!(
+			count <= self.capacity,
+			"requested {count} tokens from a {}-token jobserver",
+			self.capacity
+		);
+		let probe = self.open()?;
+		let watch = Watch::new(&self.path)?;
+		loop {
+			if cancelled() {
+				return Ok(None);
+			}
+			let mut avail: libc::c_int = 0;
+			// SAFETY: FIONREAD writes one int for a valid pipe descriptor.
+			if unsafe { libc::ioctl(probe.as_raw_fd(), libc::FIONREAD, &mut avail) } != 0 {
+				return Err(std::io::Error::last_os_error()).context("count jobserver tokens");
+			}
+			if (avail.max(0) as usize) >= count {
+				if let Some(permit) = self.try_acquire(count)? {
+					if cancelled() {
+						permit.release()?;
+						return Ok(None);
+					}
+					return Ok(Some(permit));
+				}
+			}
+			if cancelled() {
+				return Ok(None);
+			}
+			// Wait up to 25 ms for any write to the fifo (draining pending
+			// inotify events when triggered so the next poll sleeps cleanly).
+			if ready_timeout(&watch.inotify, 25)? {
+				let mut buf = [0u8; 4096];
+				let _ = (&watch.inotify).read(&mut buf);
+			}
+		}
+	}
+
+	/// Acquire `count` tokens from the pool, polling so cancellation stops the
+	/// wait and returns every already-read token to the pool.
+	pub fn acquire_until(
+		&self,
+		count: usize,
+		cancelled: &dyn Fn() -> bool,
+	) -> Result<Option<Permit<'static>>> {
+		let mut permit = Permit {
+			pool: Some(self.open()?),
+			slots: None,
+			own: Vec::new(),
+			pooled: Vec::with_capacity(count),
+		};
+		while permit.pooled.len() < count {
+			if cancelled() {
+				permit.release()?;
+				return Ok(None);
+			}
+			let pool = permit.pool.as_ref().unwrap();
+			if !ready_timeout(pool, 25)? {
+				continue;
+			}
+			let mut buffer = vec![0; count - permit.pooled.len()];
+			match (&*pool).read(&mut buffer) {
+				Ok(0) => bail!("the jobserver closed"),
+				Ok(n) => permit.pooled.extend_from_slice(&buffer[..n]),
+				Err(error)
+					if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+				Err(error) => return Err(error).context("read jobserver tokens"),
+			}
+		}
+		if cancelled() {
+			permit.release()?;
+			return Ok(None);
+		}
+		Ok(Some(permit))
+	}
+
 	/// One token from the stage's own slots or from the pool, whichever
 	/// frees first, so a one-token pool still runs every case on the slot
 	/// the controller holds for the stage.
@@ -477,6 +636,27 @@ fn ready(files: &[&File]) -> Result<usize> {
 		{
 			return Ok(i);
 		}
+	}
+}
+
+/// True when `file` becomes readable within `timeout_ms` milliseconds.
+fn ready_timeout(file: &File, timeout_ms: i32) -> Result<bool> {
+	let mut fd = libc::pollfd {
+		fd: file.as_raw_fd(),
+		events: libc::POLLIN,
+		revents: 0,
+	};
+	loop {
+		// SAFETY: single valid pollfd for the duration of the call.
+		let n = unsafe { libc::poll(&mut fd, 1, timeout_ms) };
+		if n < 0 {
+			let error = std::io::Error::last_os_error();
+			if error.kind() == ErrorKind::Interrupted {
+				continue;
+			}
+			return Err(error).context("poll the jobserver");
+		}
+		return Ok(n > 0 && fd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0);
 	}
 }
 
@@ -1122,6 +1302,109 @@ mod tests {
 		pool.give(pool.take(1).unwrap().expect("the client's token came back"))
 			.unwrap();
 		pool.give(held).unwrap();
+		pool.close().unwrap();
+	}
+
+	#[test]
+	fn try_acquire_is_whole_or_nothing_and_acquire_until_returns_tokens_on_cancel() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		use std::time::Duration;
+		let (_dir, pool) = pool(4);
+		let held = pool.take(1).unwrap().unwrap();
+		let client = Client::from_environment(Some(&pool.flags()), Some("1"))
+			.unwrap()
+			.unwrap();
+		// Only 3 tokens are free in the FIFO: asking for 4 must return None with 0 held!
+		assert!(client.try_acquire(4).unwrap().is_none());
+		// All 3 free tokens are still available immediately.
+		let three = client.try_acquire(3).unwrap().expect("all three free");
+		assert!(client.try_acquire(1).unwrap().is_none());
+		three.release().unwrap();
+
+		// Hold 2 outside tokens so acquire_until(3) reads 1 token then cancels and returns it.
+		let outside = client.acquire(2).unwrap();
+		let cancel = Arc::new(AtomicBool::new(false));
+		let cancel_t = Arc::clone(&cancel);
+		let handle = std::thread::spawn(move || {
+			std::thread::sleep(Duration::from_millis(60));
+			cancel_t.store(true, Ordering::SeqCst);
+		});
+		let res = client
+			.acquire_until(3, &|| cancel.load(Ordering::SeqCst))
+			.unwrap();
+		handle.join().unwrap();
+		assert!(res.is_none());
+		outside.release().unwrap();
+		pool.give(held).unwrap();
+		pool.close().unwrap();
+	}
+
+	#[test]
+	fn acquire_all_or_nothing_until_holds_zero_partial_tokens_and_cancels_cleanly() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		use std::time::Duration;
+		let (_dir, pool) = pool(5);
+		let held = pool.take(1).unwrap().unwrap();
+		let client = Client::from_environment(Some(&pool.flags()), Some("1"))
+			.unwrap()
+			.unwrap();
+		// Outside client holds 2 tokens (leaving 2 in FIFO). A waiter requesting
+		// all 4 remaining tokens all-or-nothing must leave those 2 bytes untouched
+		// so another client can blockingly acquire them!
+		let outside_a = client.acquire(2).unwrap();
+		let cancel = Arc::new(AtomicBool::new(false));
+		let c_waiter = client.clone();
+		let cancel_w = Arc::clone(&cancel);
+		let waiter = std::thread::spawn(move || {
+			c_waiter
+				.acquire_all_or_nothing_until(4, &|| cancel_w.load(Ordering::SeqCst))
+				.unwrap()
+		});
+		std::thread::sleep(Duration::from_millis(50));
+		// Mandatory blocking acquire(2) must succeed because waiter holds 0 partial bytes!
+		let outside_b = client.acquire(2).unwrap();
+		outside_b.release().unwrap();
+		outside_a.release().unwrap();
+		let all_four = waiter.join().unwrap().expect("acquired all 4 once free");
+		assert_eq!(all_four.count(), 4);
+		assert_eq!(pool.available().unwrap(), 0);
+		all_four.release().unwrap();
+
+		// Cancellation while blocked leaves all physical bytes intact.
+		let outside_c = client.acquire(1).unwrap();
+		let cancel2 = Arc::new(AtomicBool::new(false));
+		let c2 = Arc::clone(&cancel2);
+		let stopper = std::thread::spawn(move || {
+			std::thread::sleep(Duration::from_millis(40));
+			c2.store(true, Ordering::SeqCst);
+		});
+		assert!(client
+			.acquire_all_or_nothing_until(4, &|| cancel2.load(Ordering::SeqCst))
+			.unwrap()
+			.is_none());
+		stopper.join().unwrap();
+		outside_c.release().unwrap();
+		pool.give(held).unwrap();
+		assert_eq!(pool.available().unwrap(), 5);
+		pool.close().unwrap();
+	}
+
+	#[test]
+	fn reconcile_idle_restores_tokens_lost_by_noncooperative_borrower() {
+		let (_dir, pool) = pool(4);
+		// Simulate a noncooperative/SIGKILLed child reading 2 raw bytes from the fifo without returning them.
+		let mut thief = OpenOptions::new()
+			.read(true)
+			.custom_flags(libc::O_NONBLOCK)
+			.open(pool.path())
+			.unwrap();
+		let mut stolen = [0u8; 2];
+		assert_eq!(thief.read(&mut stolen).unwrap(), 2);
+		drop(thief);
+		assert_eq!(pool.available().unwrap(), 2);
+		assert_eq!(pool.reconcile_idle().unwrap(), 2);
+		assert_eq!(pool.available().unwrap(), 4);
+		assert_eq!(pool.reconcile_idle().unwrap(), 0);
 		pool.close().unwrap();
 	}
 }

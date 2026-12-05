@@ -16,9 +16,9 @@ use std::sync::Mutex;
 pub const GIB: u64 = 1024 * 1024 * 1024;
 /// Before anything else: the commit checks and the dependency fetches.
 pub const FIRST: &str = "first";
-/// Nothing else runs while it does: its screen needs a quiet machine.
+/// Nothing else runs while it does: its screen or exclusive contract needs a quiet machine.
 pub const ALONE: &str = "alone";
-pub const ALONE_STAGES: [&str; 1] = ["fixed-route"];
+pub const ALONE_STAGES: [&str; 2] = ["rune-contracts-exclusive", "fixed-route"];
 /// Test threads where a command names none.
 pub const TEST_THREADS: usize = 4;
 /// A warm target directory grows by what a candidate rebuilds; a missing
@@ -64,7 +64,11 @@ fn wrapper(script: &str) -> Option<&'static [(&'static str, &'static str)]> {
 		],
 		JUPYTER => &[("Cargo.toml", "debug"), ("jupyter/Cargo.toml", "debug")],
 		CLI => &[("adapters/polars/Cargo.toml", "release")],
-		CROSS | FIXED | "ci/preflight.py" | "tools/test_refresh_census.py" => &[],
+		CROSS
+		| FIXED
+		| CONTRACTS_EXCLUSIVE
+		| "ci/preflight.py"
+		| "tools/test_refresh_census.py" => &[],
 		_ => return None,
 	})
 }
@@ -101,6 +105,14 @@ pub fn cargo_verb(command: &[String]) -> &str {
 		.unwrap_or_default()
 }
 
+/// The explicit Cargo `+toolchain` selector, without its leading `+`, if any.
+pub fn toolchain(command: &[String]) -> Option<&str> {
+	command
+		.get(1)
+		.and_then(|a| a.strip_prefix('+'))
+		.filter(|tc| !tc.is_empty())
+}
+
 pub fn manifest(command: &[String]) -> &str {
 	command
 		.iter()
@@ -121,6 +133,7 @@ pub fn script(command: &[String]) -> Option<&str> {
 			Some("inventories") => Some(INVENTORIES),
 			Some("file-adapter-parity") => Some(PARITY),
 			Some("cross") => Some(CROSS),
+			Some("contracts-exclusive") => Some(CONTRACTS_EXCLUSIVE),
 			Some("fixed-route") => Some(FIXED),
 			_ => None,
 		};
@@ -139,6 +152,7 @@ pub const CLI: &str = "rnx-final stage cli";
 pub const JUPYTER: &str = "rnx-final stage jupyter";
 pub const INVENTORIES: &str = "rnx-final stage inventories";
 pub const CROSS: &str = "rnx-final stage cross";
+pub const CONTRACTS_EXCLUSIVE: &str = "rnx-final stage contracts-exclusive";
 pub const FIXED: &str = "rnx-final stage fixed-route";
 
 fn is_cargo(command: &[String]) -> bool {

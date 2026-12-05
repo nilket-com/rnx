@@ -10,6 +10,14 @@ pub type Stage = (String, Command);
 
 pub(crate) const OPTIMIZED_CORE_FEATURES: &str = "emit,workspace,fmt,execution,native-code";
 
+/// The pinned stable toolchain selector shared across final recipes and lanes.
+pub const TOOLCHAIN: &str = "+1.98.1";
+
+/// The pinned stable toolchain name without its leading `+`.
+pub fn stable_toolchain() -> &'static str {
+	TOOLCHAIN.strip_prefix('+').unwrap_or(TOOLCHAIN)
+}
+
 pub const MANIFESTS: [&str; 8] = [
 	"Cargo.toml",
 	"tools/project/Cargo.toml",
@@ -23,9 +31,10 @@ pub const MANIFESTS: [&str; 8] = [
 
 /// Inputs produced by another stage, not supplied by the checkout. Selection
 /// closes over this relation and keeps command order.
-pub const PREREQUISITES: [(&str, &[&str]); 2] = [
+pub const PREREQUISITES: [(&str, &[&str]); 3] = [
 	("polars-suite", &["polars-inventories"]),
 	("production-cli-controls", &["production-cli-build"]),
+	("rune-contracts-exclusive", &["rune-suite"]),
 ];
 
 pub fn prerequisites(stage: &str) -> &'static [&'static str] {
@@ -67,7 +76,7 @@ pub fn bulk_roots(stage: &str) -> Vec<Bulk> {
 		"fixed-route" => vec![Bulk::Fixed],
 		"generated-projects" => vec![Bulk::Project],
 		"cross" => vec![Bulk::Cross],
-		"rune-suite" => vec![Bulk::Contracts],
+		"rune-suite" | "rune-contracts-exclusive" => vec![Bulk::Contracts],
 		"file-adapter-parity" => vec![Bulk::Parity],
 		_ if lints().iter().any(|(name, _)| name == stage) => vec![Bulk::Baseline],
 		_ => vec![],
@@ -79,7 +88,7 @@ fn strings(parts: &[&str]) -> Command {
 }
 
 fn cargo(rest: &[&str]) -> Command {
-	let mut command = strings(&["cargo", "+1.98.1"]);
+	let mut command = strings(&["cargo", TOOLCHAIN]);
 	command.extend(rest.iter().map(|s| s.to_string()));
 	command
 }
@@ -380,7 +389,11 @@ pub fn quality(manifest: &str) -> Result<Quality> {
 		// The existing Rune-family feature matrix, not a lint of every
 		// upstream workspace member.
 		return Ok((
-			vec!["rune-suite".into(), "cross".into()],
+			vec![
+				"rune-suite".into(),
+				"rune-contracts-exclusive".into(),
+				"cross".into(),
+			],
 			"format".into(),
 			"rune-clippy".into(),
 		));
@@ -820,6 +833,18 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 		steps.push(suite(stage));
 	}
 	steps.push((
+		"rune-contracts-exclusive".into(),
+		strings(&[
+			crate::stage::PROGRAM,
+			"stage",
+			"contracts-exclusive",
+			"--out",
+			&out_text("rune-contracts-exclusive"),
+			"--handoff",
+			&out_text("rune-suite"),
+		]),
+	));
+	steps.push((
 		"fixed-route".into(),
 		strings(&[
 			crate::stage::PROGRAM,
@@ -899,7 +924,12 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 			]);
 		}
 		if p.starts_with("rune/crates/") {
-			add(&["rune-suite", "rune-clippy", "cross"]);
+			add(&[
+				"rune-suite",
+				"rune-contracts-exclusive",
+				"rune-clippy",
+				"cross",
+			]);
 			if p.contains("/src/") {
 				add(&["fixed-route"]);
 			}
@@ -1051,7 +1081,12 @@ pub fn required(
 		if manifest == "Cargo.toml" {
 			add(&["root-tests", "inventory"]);
 		} else if manifest.starts_with("rune/crates/") {
-			add(&["rune-suite", "rune-clippy", "fixed-route"]);
+			add(&[
+				"rune-suite",
+				"rune-contracts-exclusive",
+				"rune-clippy",
+				"fixed-route",
+			]);
 		} else if manifest.starts_with("adapters/") {
 			let parent = Path::new(&manifest)
 				.parent()

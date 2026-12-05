@@ -248,6 +248,7 @@ pub fn contract(command: &[String], cwd: &Path, root: &Path) -> Result<&'static 
 					| "jupyter"
 					| "inventories"
 					| "cross"
+					| "contracts-exclusive"
 					| "fixed-route"
 					| "file-adapter-parity",
 				),
@@ -396,6 +397,8 @@ pub struct Done {
 	pub returncode: i32,
 	pub validation: Value,
 	pub declared_output: Option<Value>,
+	pub cpu_user_seconds: Option<f64>,
+	pub cpu_system_seconds: Option<f64>,
 }
 
 pub struct Run<'a> {
@@ -418,7 +421,7 @@ pub struct Run<'a> {
 /// once stopped, the stage starts no further child.
 pub struct Stopper {
 	state: std::sync::Mutex<(bool, Vec<guardian::Process>)>,
-	signal: guardian::StopSignal,
+	pub(crate) signal: guardian::StopSignal,
 }
 
 impl Default for Stopper {
@@ -442,13 +445,13 @@ impl Stopper {
 		self.signal.raise();
 	}
 
-	fn enter(&self, process: &guardian::Process) -> bool {
+	pub(crate) fn enter(&self, process: &guardian::Process) -> bool {
 		let mut state = self.state.lock().unwrap();
 		state.1.push(process.clone());
 		!state.0
 	}
 
-	fn leave(&self, process: &guardian::Process) {
+	pub(crate) fn leave(&self, process: &guardian::Process) {
 		self.state.lock().unwrap().1.retain(|p| p != process);
 	}
 }
@@ -471,7 +474,14 @@ fn class(error: &anyhow::Error) -> (&'static str, String) {
 	}
 }
 
-fn run_guarded(run: &Run, command: &[String], env: &Environment, log: &Path) -> Result<i32> {
+fn run_guarded(
+	run: &Run,
+	command: &[String],
+	env: &Environment,
+	log: &Path,
+	cpu_user: &mut Option<f64>,
+	cpu_system: &mut Option<f64>,
+) -> Result<i32> {
 	let file = std::fs::OpenOptions::new().append(true).open(log)?;
 	let environment: Vec<(OsString, OsString)> =
 		env.iter().map(|(k, v)| (k.into(), v.into())).collect();
@@ -505,6 +515,14 @@ fn run_guarded(run: &Run, command: &[String], env: &Environment, log: &Path) -> 
 		stop.leave(&process);
 	}
 	let outcome = outcome?;
+	// Record reaped CPU before checking stop/timeout so cancelled and timed-out
+	// stages still attribute their consumed CPU-seconds.
+	if let Some(u) = outcome.cpu_user_seconds {
+		*cpu_user = Some(cpu_user.unwrap_or(0.0) + u);
+	}
+	if let Some(s) = outcome.cpu_system_seconds {
+		*cpu_system = Some(cpu_system.unwrap_or(0.0) + s);
+	}
 	if run.stop.is_some_and(|s| s.state.lock().unwrap().0) {
 		return Err(raise("RuntimeError", "producer interrupted by signal 15"));
 	}
@@ -547,6 +565,8 @@ pub fn run(run: Run) -> Result<Done> {
 	row.insert("command".into(), json!(run.command));
 	row.insert("process_exit".into(), Value::Null);
 	let mut returncode = 1;
+	let mut cpu_user_seconds: Option<f64> = None;
+	let mut cpu_system_seconds: Option<f64> = None;
 	std::fs::OpenOptions::new()
 		.create_new(true)
 		.write(true)
@@ -628,7 +648,15 @@ pub fn run(run: Run) -> Result<Done> {
 				.create_new(true)
 				.write(true)
 				.open(&discovery_log)?;
-			if run_guarded(&run, &discovery, &clean, &discovery_log)? != 0 {
+			let disc_code = run_guarded(
+				&run,
+				&discovery,
+				&clean,
+				&discovery_log,
+				&mut cpu_user_seconds,
+				&mut cpu_system_seconds,
+			)?;
+			if disc_code != 0 {
 				return Err(value_error("test discovery failed"));
 			}
 			row.insert(
@@ -636,7 +664,14 @@ pub fn run(run: Run) -> Result<Done> {
 				json!(discovered(&std::fs::read_to_string(&discovery_log)?)?),
 			);
 		}
-		let code = run_guarded(&run, &resolved, &clean, run.log)?;
+		let code = run_guarded(
+			&run,
+			&resolved,
+			&clean,
+			run.log,
+			&mut cpu_user_seconds,
+			&mut cpu_system_seconds,
+		)?;
 		row.insert("process_exit".into(), json!(code));
 		returncode = code;
 		if let Some(after) = run.after {
@@ -756,6 +791,8 @@ pub fn run(run: Run) -> Result<Done> {
 		},
 		validation: json!({"path": result_path.to_string_lossy(), "sha256": digest(&result_path)?}),
 		declared_output: row.get("declared_output").filter(|v| !v.is_null()).cloned(),
+		cpu_user_seconds,
+		cpu_system_seconds,
 	})
 }
 

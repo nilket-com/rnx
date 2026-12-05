@@ -46,15 +46,19 @@ fn writer(args: &[String]) -> bool {
 		&& !matches!(scheduler::cargo_verb(args), "fetch" | "fmt" | "metadata")
 }
 
-/// Use the target directory the writer shared before cache ownership. A
-/// differential lint's archived source has a separate published target.
-fn sharing_group(
+/// Use the target directory the writer shared before cache ownership, refined
+/// by ADR 0407 Decision 4: non-`rnx`/`rune` tool packages and nightly
+/// toolchains leave the stable root `target/debug` lane so they build
+/// concurrently inside the final's build area. A differential lint's archived
+/// source keeps a separate published target.
+pub fn sharing_group(
 	root: &Path,
 	targets: &scheduler::Targets,
 	stage: &str,
 	cmd: &[String],
 	published: bool,
 ) -> Result<PathBuf> {
+	let manifest = scheduler::manifest(cmd);
 	let directory = match stage {
 		"commit-discipline" => PathBuf::from("target/execute-guard"),
 		"clippy" | "adapter-clippy" => {
@@ -67,18 +71,50 @@ fn sharing_group(
 			PathBuf::from(format!("target/column-clippy-{adapter}{role}"))
 		}
 		_ => {
-			let target = targets.resolve(scheduler::manifest(cmd))?;
-			let relative = target
-				.strip_prefix(root)
-				.context("external Cargo target directory")?;
-			if published {
-				PathBuf::from("baseline").join(relative)
+			let moved = if !published {
+				match manifest {
+					// Nightly no-std package shares no compiled artifacts with stable stages.
+					"rune/no-std/Cargo.toml" => Some(PathBuf::from("target/no-std")),
+					// Sibling tools sharing `job-budget` share one lane off root `target/debug`.
+					"rune/tools/budget/Cargo.toml"
+					| "tools/final/Cargo.toml"
+					| "rune/tools/xtask/Cargo.toml" => Some(PathBuf::from("target/tools-debug")),
+					// Independent non-`rnx`/`rune` workspace tools each get their own lane.
+					"rune/tools/builder/Cargo.toml" => Some(PathBuf::from("target/builder-debug")),
+					"rune/tools/generate/Cargo.toml" => {
+						Some(PathBuf::from("target/generate-debug"))
+					}
+					"rune/tools/site/Cargo.toml" => Some(PathBuf::from("target/site-debug")),
+					_ => None,
+				}
 			} else {
-				relative.to_owned()
+				None
+			};
+			if let Some(dir) = moved {
+				dir
+			} else {
+				let target = targets.resolve(manifest)?;
+				let relative = target
+					.strip_prefix(root)
+					.context("external Cargo target directory")?;
+				if published {
+					PathBuf::from("baseline").join(relative)
+				} else {
+					relative.to_owned()
+				}
 			}
 		}
 	};
 	let mut group = directory;
+	if let Some(tc) = scheduler::toolchain(cmd)
+		&& tc != catalogue::stable_toolchain()
+	{
+		ensure!(
+			!tc.contains('/') && !tc.contains('\\') && tc != "." && tc != "..",
+			"invalid Cargo toolchain {tc:?}"
+		);
+		group.push(format!("toolchain-{tc}"));
+	}
 	for args in cmd.windows(2).take_while(|a| a[0] != "--") {
 		if args[0] == "--target" {
 			group.push(&args[1]);
@@ -95,7 +131,7 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 		declarations.push((
 			[
 				"cargo",
-				"+1.98.1",
+				catalogue::TOOLCHAIN,
 				"build",
 				"--locked",
 				"--manifest-path",
@@ -135,6 +171,12 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 						&& catalogue::bulk_roots(name).contains(&catalogue::Bulk::Baseline)
 					{
 						declarations.push((cmd.clone(), true));
+					}
+					if name == "rune-suite" && scheduler::cargo_verb(&cmd) == "test" {
+						let parsed = crate::rune_suite::ParsedTestCommand::parse(&cmd)?;
+						if !parsed.is_doc {
+							declarations.push((parsed.build_command, false));
+						}
 					}
 					declarations.push((cmd, false));
 				}

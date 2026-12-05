@@ -187,6 +187,8 @@ fn passing_stage(fail: bool) -> Box<StageFn> {
 			returncode: fail as i32,
 			validation: json!({"path": receipt, "sha256": digest(&receipt)?}),
 			declared_output: None,
+			cpu_user_seconds: None,
+			cpu_system_seconds: None,
 		})
 	})
 }
@@ -563,6 +565,8 @@ fn a_failed_stage_cause_survives_release() {
 				returncode: 1,
 				validation: json!({"path": result, "sha256": digest(&result)?}),
 				declared_output: None,
+				cpu_user_seconds: None,
+				cpu_system_seconds: None,
 			})
 		});
 		struct NoCompact(Fake);
@@ -812,6 +816,8 @@ fn a_census_failure_keeps_its_cases_through_the_final() {
 				returncode: 1,
 				validation: json!({"path": result, "sha256": digest(&result)?}),
 				declared_output: None,
+				cpu_user_seconds: None,
+				cpu_system_seconds: None,
 			})
 		});
 		let fake = Arc::new(Released(Fake {

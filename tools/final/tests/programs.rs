@@ -214,6 +214,8 @@ impl ChildRun for Children {
 			returncode: if self.fail_second && n == 2 { 1 } else { 0 },
 			validation: json!({"planted": n}),
 			declared_output: None,
+			cpu_user_seconds: None,
+			cpu_system_seconds: None,
 		})
 	}
 }

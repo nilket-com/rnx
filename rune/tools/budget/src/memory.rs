@@ -15,12 +15,15 @@ pub const GIB: u64 = 1024 * 1024 * 1024;
 pub const RESERVE_BYTES: u64 = 2 * GIB;
 /// A rustc job on the Polars crates peaks near this.
 pub const JOB_MEMORY_BYTES: u64 = 3 * GIB;
+/// Scored complete-final pool budget per token (2.75 GiB; ADR 0407 Decision 1).
+/// `build_jobs` and the bootstrap keep `JOB_MEMORY_BYTES` (3 GiB).
+pub const FINAL_TOKEN_MEMORY_BYTES: u64 = (11 * GIB) / 4;
 /// A native contract case: one test thread and its interpreter children.
 pub const CASE_MEMORY_BYTES: u64 = 2 * GIB;
 /// A final's stages share one control group with their page cache and test
 /// children; a group pushed to its high limit is throttled until
-/// deadline-bounded tests fail, so a quarter of its memory stays free.
-pub const FINAL_RESERVE_SHARE: f64 = 0.25;
+/// deadline-bounded tests fail, so a fifth of its memory stays free (ADR 0407).
+pub const FINAL_RESERVE_SHARE: f64 = 0.20;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Limit {
@@ -259,7 +262,8 @@ pub fn build_jobs(observation: &Observation) -> Result<usize> {
 	)
 }
 
-/// The whole final's tokens: a build's jobs with a quarter of its memory held back.
+/// The whole final's tokens: a fifth of memory held back, sized at
+/// `FINAL_TOKEN_MEMORY_BYTES` (2.75 GiB) per token.
 pub fn final_jobs(observation: &Observation) -> Result<usize> {
 	let limit = observation
 		.mem_available_bytes
@@ -269,7 +273,7 @@ pub fn final_jobs(observation: &Observation) -> Result<usize> {
 		observation.cpu_ids.len(),
 		observation,
 		reserve,
-		JOB_MEMORY_BYTES,
+		FINAL_TOKEN_MEMORY_BYTES,
 	)
 }
 
@@ -314,10 +318,45 @@ mod tests {
 	}
 
 	#[test]
-	fn a_final_holds_a_quarter_of_its_memory_back() {
+	fn a_final_holds_a_fifth_of_its_memory_back() {
+		assert_eq!(JOB_MEMORY_BYTES, 3 * GIB);
+		assert_eq!(FINAL_TOKEN_MEMORY_BYTES, 2_952_790_016);
 		let o = observation(28, 100 * GIB, 48 * GIB);
+		// build_jobs keeps 3 GiB per job: (48 - 2) / 3 = 15.
 		assert_eq!(build_jobs(&o).unwrap(), 15);
-		assert_eq!(final_jobs(&o).unwrap(), 12);
+		// 48 GiB with a fifth held back leaves 38.4 GiB -> 13 tokens at 2.75 GiB.
+		assert_eq!(final_jobs(&o).unwrap(), 13);
+		// nano idle observation: 52,796,468 kB (50.35 GiB) -> 14 tokens at 2.75 GiB,
+		// while build_jobs stays at 3 GiB ((50.35 - 2) / 3 = 16).
+		let nano_bytes: u64 = 52_796_468 * 1024;
+		let nano = observation(16, nano_bytes, nano_bytes);
+		assert_eq!(final_jobs(&nano).unwrap(), 14);
+		assert_eq!(build_jobs(&nano).unwrap(), 16);
+		// Exact 14-token threshold: 14 * 2.75 / 0.80 = 48.125 GiB.
+		let exact_14 = (385 * GIB) / 8;
+		assert_eq!(
+			final_jobs(&observation(16, exact_14, 100 * GIB)).unwrap(),
+			14
+		);
+		assert_eq!(
+			final_jobs(&observation(16, 100 * GIB, exact_14)).unwrap(),
+			14
+		);
+		// Below 48.125 GiB (e.g. 48.1 GiB) derives 13 on either host or ancestor limit.
+		let below_threshold = (481 * GIB) / 10;
+		assert_eq!(
+			final_jobs(&observation(16, below_threshold, 100 * GIB)).unwrap(),
+			13
+		);
+		assert_eq!(
+			final_jobs(&observation(16, 100 * GIB, below_threshold)).unwrap(),
+			13
+		);
+		// Larger availability derives > 14 (capped to 14 by the controller on complete runs).
+		assert_eq!(
+			final_jobs(&observation(28, 60 * GIB, 100 * GIB)).unwrap(),
+			17
+		);
 	}
 
 	#[test]

@@ -120,6 +120,17 @@ pub const FIXED_ROUTE_COUNTS: [&str; 15] = [
 /// (`nested_checks`).
 pub const JUPYTER_RUN_SPECIFIC: [&str; 1] = ["checks[].validation.sha256"];
 
+/// Run-specific handoff paths and digests in `rune-suite` and
+/// `rune-contracts-exclusive` receipts: the shared handoff receipt carries
+/// `seconds`, so its digest varies across runs.
+pub const RUNE_CONTRACTS_RUN_SPECIFIC: [&str; 5] = [
+	"contracts.binary",
+	"contracts.binary_receipt",
+	"contracts.binary_receipt_sha256",
+	"contracts.handoff_sha256",
+	"contracts.handoff_result_sha256",
+];
+
 /// The run-specific places of one producer's receipt.
 fn semantic_run_specific(stage: &str) -> Vec<&'static str> {
 	let mut places = SEMANTIC_RUN_SPECIFIC.to_vec();
@@ -130,6 +141,7 @@ fn semantic_run_specific(stage: &str) -> Vec<&'static str> {
 			places.extend(FIXED_ROUTE_COUNTS);
 		}
 		"jupyter-kernel" => places.extend(JUPYTER_RUN_SPECIFIC),
+		"rune-suite" | "rune-contracts-exclusive" => places.extend(RUNE_CONTRACTS_RUN_SPECIFIC),
 		_ => {}
 	}
 	places
@@ -407,6 +419,343 @@ fn comparable<T: serde::Serialize>(final_: &Final, value: &T, patterns: &[&str])
 	Ok(value)
 }
 
+/// Verify each `rune-suite` check's `discovered` list and `{i}-test.log`
+/// artifact digest, then extract its ignored test names in sorted order.
+pub fn verified_rune_suite_ignored(suite_dir: &Path, receipt: &Value) -> Result<Vec<Vec<String>>> {
+	let checks = receipt
+		.get("checks")
+		.and_then(Value::as_array)
+		.context("rune-suite receipt missing checks array")?;
+	let artifacts = receipt
+		.get("artifacts")
+		.and_then(Value::as_object)
+		.context("rune-suite receipt missing artifacts map")?;
+	let mut per_check = Vec::with_capacity(checks.len());
+	for (i, check) in checks.iter().enumerate() {
+		let disc_arr = check
+			.get("discovered")
+			.and_then(Value::as_array)
+			.with_context(|| format!("rune-suite check {i} missing discovered array"))?;
+		let mut disc = Vec::with_capacity(disc_arr.len());
+		for entry in disc_arr {
+			let name = entry.as_str().with_context(|| {
+				format!("rune-suite check {i} discovered entry is not a string")
+			})?;
+			disc.push(name.to_owned());
+		}
+		let log_name = format!("{i}-test.log");
+		let matches: Vec<&Value> = artifacts
+			.iter()
+			.filter(|(k, _)| Path::new(k).file_name() == Some(log_name.as_ref()))
+			.map(|(_, v)| v)
+			.collect();
+		anyhow::ensure!(
+			matches.len() == 1,
+			"rune-suite receipt expected one bound artifact for {log_name}, found {}",
+			matches.len()
+		);
+		let expected_sha = matches[0].as_str().with_context(|| {
+			format!("rune-suite artifact digest for {log_name} is not a string")
+		})?;
+		let log_path = suite_dir.join(&log_name);
+		let bytes =
+			std::fs::read(&log_path).with_context(|| format!("read {}", log_path.display()))?;
+		let actual_sha: String = <sha2::Sha256 as sha2::Digest>::digest(&bytes)
+			.iter()
+			.map(|b| format!("{b:02x}"))
+			.collect();
+		anyhow::ensure!(
+			actual_sha == expected_sha,
+			"rune-suite {log_name} differs from its bound artifact digest"
+		);
+		let text = std::str::from_utf8(&bytes)
+			.with_context(|| format!("decode UTF-8 {}", log_path.display()))?;
+		per_check.push(crate::rune_suite::ignored_tests_in_log(&disc, text));
+	}
+	Ok(per_check)
+}
+
+/// Extract a comparable, run-agnostic view of one native contract case row.
+fn comparable_contract_case(case: &Value) -> Value {
+	let mut copy = case.clone();
+	exclude(&mut copy, &["seconds", "artifacts.*"]);
+	copy
+}
+
+/// Extract and cross-check the complete native contract case table from
+/// already-loaded producer receipts (`rune-suite`, and `rune-contracts-exclusive`
+/// when present in the ADR 0407 split layout).
+fn extract_native_contracts(suite: &Value, exclusive: Option<&Value>) -> Result<Value> {
+	let suite_contracts = suite
+		.get("contracts")
+		.context("rune-suite RESULT.json missing contracts")?;
+	if let Some(exclusive) = exclusive {
+		let ex_contracts = exclusive
+			.get("contracts")
+			.context("rune-contracts-exclusive RESULT.json missing contracts")?;
+		anyhow::ensure!(
+			suite_contracts.get("manifest_sha256") == ex_contracts.get("manifest_sha256"),
+			"rune-suite and rune-contracts-exclusive manifest_sha256 differ"
+		);
+		anyhow::ensure!(
+			suite_contracts.get("binary_sha256") == ex_contracts.get("binary_sha256"),
+			"rune-suite and rune-contracts-exclusive binary_sha256 differ"
+		);
+		anyhow::ensure!(
+			suite_contracts.get("source") == ex_contracts.get("source"),
+			"rune-suite and rune-contracts-exclusive source differ"
+		);
+		let shared_cases = suite_contracts
+			.get("cases")
+			.and_then(Value::as_array)
+			.context("rune-suite contracts missing cases")?;
+		let combined_cases = ex_contracts
+			.get("cases")
+			.and_then(Value::as_array)
+			.context("rune-contracts-exclusive contracts missing cases")?;
+		let by_name: BTreeMap<&str, &Value> = combined_cases
+			.iter()
+			.filter_map(|c| c.get("name").and_then(Value::as_str).map(|n| (n, c)))
+			.collect();
+		for shared in shared_cases {
+			let name = shared
+				.get("name")
+				.and_then(Value::as_str)
+				.context("shared contract case missing name")?;
+			let combined = by_name
+				.get(name)
+				.with_context(|| format!("rune-contracts-exclusive missing shared case {name}"))?;
+			anyhow::ensure!(
+				comparable_contract_case(shared) == comparable_contract_case(combined),
+				"shared contract case {name} differs between rune-suite and rune-contracts-exclusive"
+			);
+		}
+		let cases: Vec<Value> = combined_cases
+			.iter()
+			.map(comparable_contract_case)
+			.collect();
+		Ok(json!({
+			"layout": "split",
+			"manifest_sha256": ex_contracts["manifest_sha256"],
+			"status": ex_contracts["status"],
+			"shared_cases": shared_cases.len(),
+			"total_cases": cases.len(),
+			"cases": cases,
+		}))
+	} else {
+		anyhow::ensure!(
+			suite_contracts.get("mode").and_then(Value::as_str) != Some("shared-handoff"),
+			"shared-handoff rune-suite missing rune-contracts-exclusive receipt"
+		);
+		let cases: Vec<Value> = suite_contracts
+			.get("cases")
+			.and_then(Value::as_array)
+			.context("rune-suite contracts missing cases")?
+			.iter()
+			.map(comparable_contract_case)
+			.collect();
+		Ok(json!({
+			"layout": "single",
+			"manifest_sha256": suite_contracts["manifest_sha256"],
+			"status": suite_contracts["status"],
+			"shared_cases": cases.len(),
+			"total_cases": cases.len(),
+			"cases": cases,
+		}))
+	}
+}
+
+/// Compare two extracted native contract tables (ordered cases, manifest digest
+/// and overall status).
+fn compare_native_contract_views(left: &Value, right: &Value) -> Value {
+	let mut differences = Vec::new();
+	differ(
+		"contracts.manifest_sha256",
+		&left["manifest_sha256"],
+		&right["manifest_sha256"],
+		&mut differences,
+	);
+	differ(
+		"contracts.status",
+		&left["status"],
+		&right["status"],
+		&mut differences,
+	);
+	differ(
+		"contracts.cases",
+		&left["cases"],
+		&right["cases"],
+		&mut differences,
+	);
+	json!({
+		"status": if differences.is_empty() { "PASS" } else { "FAIL" },
+		"first_layout": left["layout"],
+		"second_layout": right["layout"],
+		"first_cases": left["total_cases"],
+		"second_cases": right["total_cases"],
+		"differences": differences,
+	})
+}
+
+/// Read the complete native contract case table from a final directory,
+/// supporting both the legacy single-stage `rune-suite` receipt (ADR 0406)
+/// and the split `rune-suite` + `rune-contracts-exclusive` stages (ADR 0407).
+/// In the split layout, verifies that `rune-suite`'s shared cases match their
+/// corresponding rows in `rune-contracts-exclusive` and share the same
+/// manifest, source and binary digest.
+pub fn verified_native_contracts(out: &Path) -> Result<Value> {
+	let suite_path = out.join("rune-suite/RESULT.json");
+	let suite: Value = serde_json::from_slice(
+		&std::fs::read(&suite_path).with_context(|| format!("read {}", suite_path.display()))?,
+	)
+	.with_context(|| format!("parse {}", suite_path.display()))?;
+	let exclusive_path = out.join("rune-contracts-exclusive/RESULT.json");
+	let exclusive = if exclusive_path.is_file() {
+		Some(
+			serde_json::from_slice::<Value>(
+				&std::fs::read(&exclusive_path)
+					.with_context(|| format!("read {}", exclusive_path.display()))?,
+			)
+			.with_context(|| format!("parse {}", exclusive_path.display()))?,
+		)
+	} else {
+		None
+	};
+	extract_native_contracts(&suite, exclusive.as_ref())
+}
+
+/// Compare the complete native contract case sets of two finals, supporting
+/// single-stage (ADR 0406) vs split-stage (ADR 0407) receipts.
+pub fn compare_native_contracts(a: &Path, b: &Path) -> Result<Value> {
+	let left = verified_native_contracts(a)?;
+	let right = verified_native_contracts(b)?;
+	Ok(compare_native_contract_views(&left, &right))
+}
+
+fn has_stage(f: &Final, name: &str) -> bool {
+	f.selection.stages.iter().any(|(n, _)| n == name)
+}
+
+fn strip_exclusive_from_selection(value: &mut Value) {
+	if let Some(stages) = value.get_mut("stages").and_then(Value::as_array_mut) {
+		stages.retain(|s| s.get(0).and_then(Value::as_str) != Some("rune-contracts-exclusive"));
+	}
+	if let Some(required) = value
+		.get_mut("record")
+		.and_then(|r| r.get_mut("required"))
+		.and_then(Value::as_array_mut)
+	{
+		required.retain(|s| s.as_str() != Some("rune-contracts-exclusive"));
+	}
+}
+
+fn strip_exclusive_from_result(value: &mut Value) {
+	if let Some(checks) = value.get_mut("checks").and_then(Value::as_array_mut) {
+		checks.retain(|c| {
+			!(c.get("name").and_then(Value::as_str) == Some("rune-contracts-exclusive")
+				&& c.get("exit").and_then(Value::as_i64) == Some(0))
+		});
+	}
+}
+
+fn strip_exclusive_from_environments(value: &mut Value) {
+	if let Some(map) = value.as_object_mut() {
+		map.remove("rune-contracts-exclusive");
+	}
+}
+
+/// Verify the split side's `rune-contracts-exclusive` stage receipt, its
+/// environment key coverage, and its bound producer receipt.
+fn load_bound_exclusive(which: &str, f: &Final, differences: &mut Vec<String>) -> Option<Value> {
+	let row = match f.stage("rune-contracts-exclusive") {
+		Ok(row) => row,
+		Err(error) => {
+			differences.push(format!(
+				"rune-contracts-exclusive: {which} final: {error:#}"
+			));
+			return None;
+		}
+	};
+	let declared: Vec<&String> = row
+		.context
+		.value()
+		.map(|c| c.environment.keys.iter().collect())
+		.unwrap_or_default();
+	let recorded: Vec<&String> = f
+		.environments
+		.get("rune-contracts-exclusive")
+		.map(|m| m.keys().collect())
+		.unwrap_or_default();
+	if declared != recorded {
+		differences.push(format!(
+			"rune-contracts-exclusive: the {which} final's environment record covers {recorded:?}, its context declares {declared:?}"
+		));
+	}
+	match f.semantic("rune-contracts-exclusive", &row) {
+		Ok(Some(receipt)) => Some(receipt),
+		Ok(None) => {
+			differences.push(format!(
+				"rune-contracts-exclusive: the {which} final has no producer receipt"
+			));
+			None
+		}
+		Err(error) => {
+			differences.push(format!(
+				"rune-contracts-exclusive: {which} final: {error:#}"
+			));
+			None
+		}
+	}
+}
+
+/// Compare ignored test identities per `rune-suite` command (Decision 7)
+/// using each command's digest-verified `{i}-test.log` and discovered list.
+fn rune_suite_ignored_parity(
+	a: &Final,
+	p: &Value,
+	b: &Final,
+	q: &Value,
+	differences: &mut Vec<String>,
+) {
+	if p.get("checks").is_none() && q.get("checks").is_none() {
+		return;
+	}
+	match (
+		verified_rune_suite_ignored(&a.out.join("rune-suite"), p),
+		verified_rune_suite_ignored(&b.out.join("rune-suite"), q),
+	) {
+		(Ok(left), Ok(right)) => {
+			if left.len() != right.len() {
+				differences.push(format!(
+					"rune-suite checks: {} != {}",
+					left.len(),
+					right.len()
+				));
+				return;
+			}
+			for (i, (li, ri)) in left.iter().zip(&right).enumerate() {
+				if li != ri {
+					differ(
+						&format!("rune-suite check {i} ignored tests"),
+						&json!(li),
+						&json!(ri),
+						differences,
+					);
+				}
+			}
+		}
+		(x, y) => {
+			for (which, err) in [("first", x.err()), ("second", y.err())] {
+				if let Some(error) = err {
+					differences.push(format!(
+						"rune-suite ignored tests ({which} final): {error:#}"
+					));
+				}
+			}
+		}
+	}
+}
+
 /// Each nested check of the Jupyter controls: its receipt must match its
 /// bound digest and read as a stage receipt, and the two finals' receipts
 /// are compared as stage receipts are.
@@ -598,25 +947,36 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 	let (a, b) = (Final::load(a)?, Final::load(b)?);
 	let witness = witness.map(Final::load).transpose()?;
 	let mut fixed_route = json!(null);
+	let mut native_contracts = json!(null);
 	let mut differences = Vec::new();
-	differ(
-		"SELECTION",
-		&comparable(&a, &a.selection, &SELECTION_RUN_SPECIFIC)?,
-		&comparable(&b, &b.selection, &SELECTION_RUN_SPECIFIC)?,
-		&mut differences,
-	);
-	differ(
-		"RESULT",
-		&comparable(&a, &a.result, &RESULT_RUN_SPECIFIC)?,
-		&comparable(&b, &b.result, &RESULT_RUN_SPECIFIC)?,
-		&mut differences,
-	);
-	differ(
-		"ENVIRONMENTS",
-		&json!(a.environments),
-		&json!(b.environments),
-		&mut differences,
-	);
+	let a_split = has_stage(&a, "rune-contracts-exclusive");
+	let b_split = has_stage(&b, "rune-contracts-exclusive");
+	// Cross-layout comparison (legacy single-stage 0406 vs split 0407): keep
+	// same-layout comparisons 100% strict while routing single-vs-split native
+	// contracts through the unified 50-case contract comparison.
+	let split_contracts =
+		has_stage(&a, "rune-suite") && has_stage(&b, "rune-suite") && (a_split != b_split);
+	let mut sel_a = comparable(&a, &a.selection, &SELECTION_RUN_SPECIFIC)?;
+	let mut sel_b = comparable(&b, &b.selection, &SELECTION_RUN_SPECIFIC)?;
+	let mut res_a = comparable(&a, &a.result, &RESULT_RUN_SPECIFIC)?;
+	let mut res_b = comparable(&b, &b.result, &RESULT_RUN_SPECIFIC)?;
+	let mut env_a = json!(a.environments);
+	let mut env_b = json!(b.environments);
+	if split_contracts {
+		if a_split {
+			strip_exclusive_from_selection(&mut sel_a);
+			strip_exclusive_from_result(&mut res_a);
+			strip_exclusive_from_environments(&mut env_a);
+		}
+		if b_split {
+			strip_exclusive_from_selection(&mut sel_b);
+			strip_exclusive_from_result(&mut res_b);
+			strip_exclusive_from_environments(&mut env_b);
+		}
+	}
+	differ("SELECTION", &sel_a, &sel_b, &mut differences);
+	differ("RESULT", &res_a, &res_b, &mut differences);
+	differ("ENVIRONMENTS", &env_a, &env_b, &mut differences);
 	// Each final's environments cover exactly the stages it started.
 	for (which, f) in [("first", &a), ("second", &b)] {
 		let ran: std::collections::BTreeSet<&String> =
@@ -628,8 +988,30 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 			));
 		}
 	}
-	let names: Vec<String> = a.selection.stages.iter().map(|(n, _)| n.clone()).collect();
+	let names: Vec<String> = a
+		.selection
+		.stages
+		.iter()
+		.map(|(n, _)| n.clone())
+		.filter(|n| !(split_contracts && n == "rune-contracts-exclusive"))
+		.collect();
 	let ran = |f: &Final, name: &str| f.acceptance.checks.iter().any(|c| c.name == name);
+	let mut suite_receipts: (Option<Value>, Option<Value>) = (None, None);
+	let mut exclusive_receipts: (Option<Value>, Option<Value>) = (None, None);
+	if split_contracts {
+		if a_split && ran(&a, "rune-contracts-exclusive") {
+			exclusive_receipts.0 = load_bound_exclusive("first", &a, &mut differences);
+		} else if a_split {
+			differences
+				.push("rune-contracts-exclusive: missing from first final acceptance".into());
+		}
+		if b_split && ran(&b, "rune-contracts-exclusive") {
+			exclusive_receipts.1 = load_bound_exclusive("second", &b, &mut differences);
+		} else if b_split {
+			differences
+				.push("rune-contracts-exclusive: missing from second final acceptance".into());
+		}
+	}
 	for name in &names {
 		if !ran(&a, name) && !ran(&b, name) {
 			continue;
@@ -691,16 +1073,27 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 		}
 		match (a.semantic(name, &x), b.semantic(name, &y)) {
 			(Ok(Some(p)), Ok(Some(q))) => {
+				let mut places = semantic_run_specific(name);
+				if split_contracts && name == "rune-suite" {
+					// In single-vs-split comparison, `contracts` is checked
+					// across `rune-suite` + `rune-contracts-exclusive` below.
+					places.push("contracts");
+				}
 				differ(
 					&format!("{name} receipt"),
-					&comparable(&a, &p, &semantic_run_specific(name))?,
-					&comparable(&b, &q, &semantic_run_specific(name))?,
+					&comparable(&a, &p, &places)?,
+					&comparable(&b, &q, &places)?,
 					&mut differences,
 				);
 				if name == "jupyter-kernel" {
 					nested_checks(&a, &p, &b, &q, &mut differences);
 				}
-				if name == "fixed-route" {
+				if name == "rune-suite" {
+					rune_suite_ignored_parity(&a, &p, &b, &q, &mut differences);
+					suite_receipts = (Some(p), Some(q));
+				} else if name == "rune-contracts-exclusive" {
+					exclusive_receipts = (Some(p), Some(q));
+				} else if name == "fixed-route" {
 					fixed_route = route_parity(&a, &p, &b, &q, witness.as_ref(), &mut differences);
 				}
 			}
@@ -712,6 +1105,33 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 						Ok(None) => differences
 							.push(format!("{name}: the {which} final has no producer receipt")),
 						Ok(Some(_)) => {}
+					}
+				}
+			}
+		}
+	}
+	if let (Some(sa), Some(sb)) = (&suite_receipts.0, &suite_receipts.1)
+		&& (split_contracts || (a_split && b_split))
+	{
+		match (
+			extract_native_contracts(sa, exclusive_receipts.0.as_ref()),
+			extract_native_contracts(sb, exclusive_receipts.1.as_ref()),
+		) {
+			(Ok(left), Ok(right)) => {
+				let report = compare_native_contract_views(&left, &right);
+				if let Some(diffs) = report["differences"].as_array() {
+					for d in diffs {
+						if let Some(text) = d.as_str() {
+							differences.push(format!("native contracts: {text}"));
+						}
+					}
+				}
+				native_contracts = report;
+			}
+			(x, y) => {
+				for (which, r) in [("first", x.err()), ("second", y.err())] {
+					if let Some(error) = r {
+						differences.push(format!("native contracts ({which} final): {error:#}"));
 					}
 				}
 			}
@@ -736,11 +1156,15 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 			"jupyter-kernel producer RESULT, also",
 			&JUPYTER_RUN_SPECIFIC[..],
 		),
+		(
+			"rune-suite and rune-contracts-exclusive producer RESULT, also",
+			&RUNE_CONTRACTS_RUN_SPECIFIC[..],
+		),
 	] {
 		excluded.insert(receipt.into(), json!(places));
 	}
 	Ok(
-		json!({"status": if differences.is_empty() { "PASS" } else { "FAIL" }, "differences": differences, "stages": names.len(), "run_specific": excluded, "fixed_route": fixed_route, "variable_case": {"case": route::VARIABLE_CASE, "bound": route::VARIATION_BOUND}}),
+		json!({"status": if differences.is_empty() { "PASS" } else { "FAIL" }, "differences": differences, "stages": names.len(), "run_specific": excluded, "fixed_route": fixed_route, "native_contracts": native_contracts, "variable_case": {"case": route::VARIABLE_CASE, "bound": route::VARIATION_BOUND}}),
 	)
 }
 

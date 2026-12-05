@@ -39,6 +39,12 @@ pub struct Completion {
 	pub status: i32,
 	/// Descendants killed after the stage itself ended.
 	pub killed: u64,
+	/// Reaped user CPU-seconds of the guarded command and its descendants.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cpu_user_seconds: Option<f64>,
+	/// Reaped system CPU-seconds of the guarded command and its descendants.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cpu_system_seconds: Option<f64>,
 }
 
 /// GUARD-<id>.json in the final's group registry. Distinct from the Python
@@ -356,6 +362,11 @@ pub struct Outcome {
 	pub record: PathBuf,
 	/// Why the stage did not end normally, if it did not.
 	pub stopped: Option<String>,
+	/// Positive drain evidence: the guardian exited without forced drain and
+	/// wrote its completion record after reaping every descendant.
+	pub drain_complete: bool,
+	pub cpu_user_seconds: Option<f64>,
+	pub cpu_system_seconds: Option<f64>,
 }
 
 /// One guarded stage, from the controller's side.
@@ -438,6 +449,7 @@ impl Guarded {
 		stop: Option<&StopSignal>,
 	) -> Result<Outcome> {
 		let mut stopped = None;
+		let mut forced = false;
 		match wait_either(&self.pidfd, stop, timeout)? {
 			Woke::Exited => {}
 			woke => {
@@ -453,6 +465,7 @@ impl Guarded {
 					// The guardian did not finish draining: kill it, its own
 					// group and its stage group, and report the drain incomplete.
 					self.force_drain()?;
+					forced = true;
 					stopped = Some("stage did not drain after it was stopped".into());
 				}
 			}
@@ -462,14 +475,23 @@ impl Guarded {
 			128 + std::os::unix::process::ExitStatusExt::signal(&status).unwrap_or(0)
 		});
 		let record = read_record(&self.record)?;
-		if record.completion.is_absent() || matches!(record.completion, Field::Null) {
-			stopped
-				.get_or_insert_with(|| "stage guardian ended without a completion record".into());
-		}
+		let has_completion = record.completion.value().is_some();
+		let (cpu_user_seconds, cpu_system_seconds) = match &record.completion {
+			Field::Value(c) => (c.cpu_user_seconds, c.cpu_system_seconds),
+			_ => {
+				stopped.get_or_insert_with(|| {
+					"stage guardian ended without a completion record".into()
+				});
+				(None, None)
+			}
+		};
 		Ok(Outcome {
 			status,
 			record: self.record,
 			stopped,
+			drain_complete: !forced && has_completion,
+			cpu_user_seconds,
+			cpu_system_seconds,
 		})
 	}
 }
@@ -728,10 +750,31 @@ fn run(record_path: &Path, command: &[OsString], blocked: &libc::sigset_t) -> Re
 		}
 	}
 	let killed = drain(pid)?;
+	let (cpu_user_seconds, cpu_system_seconds) = children_cpu_seconds()?;
 	let status = status.unwrap_or(128 + libc::SIGKILL);
-	record.completion = Field::Value(Completion { status, killed });
+	record.completion = Field::Value(Completion {
+		status,
+		killed,
+		cpu_user_seconds: Some(cpu_user_seconds),
+		cpu_system_seconds: Some(cpu_system_seconds),
+	});
 	atomic_json(record_path, &record)?;
 	Ok(status)
+}
+
+/// Cumulative user and system CPU-seconds of all children and adopted
+/// descendants reaped by this dedicated guardian subreaper process.
+fn children_cpu_seconds() -> Result<(f64, f64)> {
+	// SAFETY: zero-initialized rusage passed to getrusage(RUSAGE_CHILDREN).
+	let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+	if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) } != 0 {
+		return Err(last_error("getrusage"));
+	}
+	let secs = |tv: libc::timeval| -> f64 {
+		let v = tv.tv_sec as f64 + tv.tv_usec as f64 * 1e-6;
+		if v.is_finite() && v > 0.0 { v } else { 0.0 }
+	};
+	Ok((secs(usage.ru_utime), secs(usage.ru_stime)))
 }
 
 /// Reap whatever has exited; the stage's own status when it is among them.
@@ -987,6 +1030,52 @@ pub fn drain_guardians(groups: &Path, unit: Option<&str>) -> Result<()> {
 	ensure!(
 		incomplete.is_empty(),
 		"stage drain incomplete, roots kept until the final's unit has ended: {}",
+		incomplete.join(", ")
+	);
+	Ok(())
+}
+
+/// Positive drain evidence for a final's group registry: every recorded
+/// `GUARD-*.json` must carry a written completion record (meaning its
+/// subreaper guardian reaped every descendant, detached ones included) and
+/// every Python `GROUP-*.json` must be marked drained. Refuses to treat an
+/// unreadable or incomplete record as drained.
+pub fn verify_all_drained(groups: &Path) -> Result<()> {
+	let mut entries: Vec<PathBuf> = std::fs::read_dir(groups)
+		.with_context(|| format!("read group registry {}", groups.display()))?
+		.collect::<std::io::Result<Vec<_>>>()
+		.with_context(|| format!("iterate group registry {}", groups.display()))?
+		.into_iter()
+		.map(|e| e.path())
+		.collect();
+	entries.sort();
+	let mut incomplete = Vec::new();
+	for path in entries {
+		let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+			continue;
+		};
+		if name.starts_with("GUARD-") && name.ends_with(".json") {
+			match read_record(&path) {
+				Ok(record) if record.completion.value().is_some() => {}
+				Ok(_) => incomplete.push(format!("{name} (missing completion record)")),
+				Err(err) => incomplete.push(format!("{name} (unreadable: {err:#})")),
+			}
+		} else if name.starts_with("GROUP-") && name.ends_with(".json") {
+			match std::fs::read(&path)
+				.map_err(anyhow::Error::from)
+				.and_then(|bytes| {
+					serde_json::from_slice::<serde_json::Value>(&bytes).map_err(anyhow::Error::from)
+				}) {
+				Ok(row) if row.get("drained") == Some(&serde_json::Value::Bool(true)) => {}
+				Ok(_) => incomplete.push(format!("{name} (not marked drained)")),
+				Err(err) => incomplete.push(format!("{name} (unreadable: {err:#})")),
+			}
+		}
+	}
+	ensure!(
+		incomplete.is_empty(),
+		"incomplete guardian drain in {}: {}",
+		groups.display(),
 		incomplete.join(", ")
 	);
 	Ok(())

@@ -154,6 +154,7 @@
 						"python-list",
 						"root-tests",
 						"rune-clippy",
+						"rune-contracts-exclusive",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -1476,6 +1477,18 @@
 						]
 					],
 					[
+						"rune-contracts-exclusive",
+						[
+							"rnx-final",
+							"stage",
+							"contracts-exclusive",
+							"--out",
+							"<OUT>/rune-contracts-exclusive",
+							"--handoff",
+							"<OUT>/rune-suite"
+						]
+					],
+					[
 						"fixed-route",
 						[
 							"rnx-final",
@@ -1643,6 +1656,7 @@
 						"python-list",
 						"root-tests",
 						"rune-clippy",
+						"rune-contracts-exclusive",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -1819,6 +1833,7 @@
 						"python-list",
 						"root-tests",
 						"rune-clippy",
+						"rune-contracts-exclusive",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -2784,6 +2799,18 @@
 						]
 					],
 					[
+						"rune-contracts-exclusive",
+						[
+							"rnx-final",
+							"stage",
+							"contracts-exclusive",
+							"--out",
+							"<OUT>/rune-contracts-exclusive",
+							"--handoff",
+							"<OUT>/rune-suite"
+						]
+					],
+					[
 						"fixed-route",
 						[
 							"rnx-final",
@@ -2954,6 +2981,7 @@
 						"python-list",
 						"root-tests",
 						"rune-clippy",
+						"rune-contracts-exclusive",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -3919,6 +3947,18 @@
 						]
 					],
 					[
+						"rune-contracts-exclusive",
+						[
+							"rnx-final",
+							"stage",
+							"contracts-exclusive",
+							"--out",
+							"<OUT>/rune-contracts-exclusive",
+							"--handoff",
+							"<OUT>/rune-suite"
+						]
+					],
+					[
 						"fixed-route",
 						[
 							"rnx-final",
@@ -3980,6 +4020,10 @@
 		{
 			"record": "0381",
 			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
+		},
+		{
+			"record": "0407",
+			"change": "Selections that include rune-suite also include rune-contracts-exclusive immediately before fixed-route so the complete native contract verdict stays intact."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

@@ -211,6 +211,8 @@ impl Hooks for Fake {
 				returncode: 0,
 				validation: json!({"path": receipt, "sha256": digest(&receipt)?}),
 				declared_output: None,
+				cpu_user_seconds: None,
+				cpu_system_seconds: None,
 			})
 		})())
 	}

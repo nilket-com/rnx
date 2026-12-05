@@ -97,6 +97,8 @@ impl Hooks for Fake {
 				returncode: fail as i32,
 				validation: json!({"path": receipt, "sha256": digest(&receipt)?}),
 				declared_output: None,
+				cpu_user_seconds: None,
+				cpu_system_seconds: None,
 			})
 		})())
 	}

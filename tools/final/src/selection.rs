@@ -451,6 +451,9 @@ pub fn select(
 				.map(str::to_owned),
 		);
 	}
+	if wanted.contains("rune-suite") {
+		wanted.insert("rune-contracts-exclusive".into());
+	}
 	let selected = close_prerequisites(&commands, wanted)?;
 	check_tools(&selected, &root, environment)?;
 	for (name, command) in &commands {
@@ -619,6 +622,7 @@ pub fn requires_producer(name: &str) -> bool {
 			"cross",
 			"fixed-route",
 			"rune-suite",
+			"rune-contracts-exclusive",
 			"rune-clippy",
 			"project-suite",
 			"project-clippy",
@@ -827,6 +831,35 @@ fn finalize_inner(
 			parity_sha = Some(digest(path)?);
 		}
 		if name == "rune-suite" {
+			let semantic: Value = serde_json::from_slice(&std::fs::read(
+				row["producer"]["receipt"].as_str().unwrap_or_default(),
+			)?)?;
+			let contracts = &semantic["contracts"];
+			if contracts.get("manifest_sha256").and_then(Value::as_str)
+				!= Some(digest(&root.join(NATIVE_MANIFEST))?.as_str())
+			{
+				return Err(value_error("native contract manifest changed"));
+			}
+			let is_shared_handoff =
+				contracts.get("mode").and_then(Value::as_str) == Some("shared-handoff");
+			let cases = contracts["cases"]
+				.as_array()
+				.map(Vec::as_slice)
+				.unwrap_or_default();
+			if names.contains("rune-contracts-exclusive") {
+				if is_shared_handoff {
+					crate::contracts::shared_catalogue_check(&native_manifest(root)?, cases)?;
+				}
+			} else if is_shared_handoff {
+				return Err(value_error(
+					"shared-handoff rune-suite requires rune-contracts-exclusive",
+				));
+			} else {
+				// Legacy 0406 single-stage receipt holds all 50 cases on rune-suite.
+				catalogue_check(&native_manifest(root)?, cases)?;
+			}
+		}
+		if name == "rune-contracts-exclusive" {
 			let semantic: Value = serde_json::from_slice(&std::fs::read(
 				row["producer"]["receipt"].as_str().unwrap_or_default(),
 			)?)?;

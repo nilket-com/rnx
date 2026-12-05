@@ -56,6 +56,7 @@
 					"format",
 					"python-list",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -72,6 +73,7 @@
 					"format",
 					"python-list",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -86,6 +88,7 @@
 					"cross",
 					"python-list",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -354,6 +357,7 @@
 					"python-list",
 					"root-tests",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -396,6 +400,7 @@
 					"python-list",
 					"root-tests",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -435,6 +440,7 @@
 					"python-list",
 					"root-tests",
 					"rune-clippy",
+					"rune-contracts-exclusive",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -575,6 +581,10 @@
 		{
 			"record": "0381",
 			"change": "File-adapter parity builds the root and Candle demo release targets and runs the stock comparison. Place it after python-list, with a private allowance for archives and launchers."
+		},
+		{
+			"record": "0407",
+			"change": "Any path or manifest change that requires rune-suite also requires rune-contracts-exclusive so a scoped selection still gets the complete native contract verdict."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"
