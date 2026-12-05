@@ -555,6 +555,20 @@ impl Ready {
 				room,
 				|_, buf, record, inputs| self.native.call_three(buf, record, inputs).unwrap_or(0),
 			)
+		} else if self.region.writes_three() {
+			commit::enter_write_three(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_, buf, record, scratch, [first, second]| {
+					self.native
+						.call_write_three(buf, record, scratch, first, second)
+						.unwrap_or(0)
+				},
+			)
 		} else if self.region.writes_pair() {
 			commit::enter_write_pair(
 				&self.region,

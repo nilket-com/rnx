@@ -1,0 +1,776 @@
+use super::write_pair::{add_test_charge, assert_bits, scalars, store_pc};
+use super::*;
+use crate::experimental_core::region::commit::{Refused, ROOM_FOR_TEST};
+use crate::experimental_core::region::{
+	abi::ExitRecord, commit, simulate, CollectionAccess, Region, RegionRefusal, Status,
+};
+use crate::experimental_native::{audit, boundary::NativeRegion, lower};
+use crate::packed_array::{Kind, NumericSlice};
+use cranelift_codegen::{
+	cursor::{Cursor, FuncCursor},
+	ir::{self, condcodes::IntCC, types, InstBuilder, InstructionData, MemFlagsData, Opcode},
+};
+
+const FUSED: &str = r#"
+pub fn main(n) {
+	let z = std::num::Array::from_f64_vec([9.0, 8.0, 7.0, 6.0, 5.0, 4.0]);
+	let x = std::num::Array::from_f64_vec([1.25, 2.0, 3.0, 4.0, 5.0]);
+	let y = std::num::Array::from_f64_vec([2.0, 3.0, 4.0, 5.0]);
+	let factor = 2.25;
+	let result = z;
+	let j = 0;
+	while j < n {
+		z[j] = x[j] * y[j] + x[j];
+		j += 1;
+	}
+	(result[0], result[1])
+}
+"#;
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_write_three() {
+	run_child("packed::write_three::child_packed_write_three");
+}
+
+#[test]
+#[ignore = "native two-source write worker"]
+fn child_packed_write_three() {
+	require_child();
+	execution();
+	for (source, expect_native) in [
+		(FUSED.to_owned(), true),
+		(
+			FUSED.replace("x[j] * y[j] + x[j]", "(x[j] - y[j]) * factor"),
+			true,
+		),
+		(
+			FUSED.replace(
+				"let y = std::num::Array::from_f64_vec([2.0, 3.0, 4.0, 5.0])",
+				"let y = x",
+			),
+			true,
+		),
+		(
+			FUSED.replace(
+				"let y = std::num::Array::from_f64_vec([2.0, 3.0, 4.0, 5.0])",
+				"let y = z",
+			),
+			false,
+		),
+		(
+			FUSED.replace(
+				"let x = std::num::Array::from_f64_vec([1.25, 2.0, 3.0, 4.0, 5.0])",
+				"let x = z",
+			),
+			false,
+		),
+	] {
+		let program = program(&source);
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let code = &program.code;
+		let regions = analyze(code, main).unwrap();
+		let (header, _) = regions
+			.iter()
+			.find(|(_, region)| region.as_ref().is_ok_and(Region::writes_three))
+			.unwrap_or_else(|| {
+				std::panic!(
+					"no writer: {source}: {:?}",
+					regions
+						.iter()
+						.map(|(h, r)| (h, r.as_ref().err()))
+						.collect::<Vec<_>>()
+				)
+			});
+		cache::prepare(code).unwrap();
+		let args = [Arg::I(2)];
+		let done = plain(code, main, &args, BIG_FUEL);
+		let consumed = BIG_FUEL - done.fuel_left.unwrap();
+		for fuel in 0..=consumed + 1 {
+			let expected = plain(code, main, &args, fuel);
+			hook::install(code);
+			let simulated = invoke(code, main, &args, fuel);
+			hook::uninstall();
+			assert_eq!(simulated, expected, "{source} fuel {fuel}");
+			assert_eq!(
+				native(code, main, &args, fuel),
+				expected,
+				"{source} fuel {fuel}"
+			);
+		}
+		let seen = counters(code);
+		let row = seen.iter().find(|row| row.header == *header).unwrap();
+		if expect_native {
+			assert!(row.exits[0] > 0 && row.exits[1] > 0, "{row:?}");
+		} else {
+			assert_eq!(row.entries, 0, "{row:?}");
+		}
+	}
+	let p = program(FUSED);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let f = p.code.function(main).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = find_writer(&regions);
+	let code = lower::compile(region, 0).unwrap();
+	assert!(code.listing().optimized.contains("fmul"));
+	assert!(code.listing().optimized.contains("fadd"));
+	audit_controls(region);
+	direct_exits(f, region);
+	short_operands();
+	for refused in [
+		FUSED.replace("x[j] * y[j] + x[j]", "x[j] * y[j] + z[j]"),
+		FUSED
+			.replace("let j = 0;", "let j = 0; let prior = 0.0;")
+			.replace(
+				"z[j] = x[j] * y[j] + x[j];",
+				"prior += x[j] * y[j]; z[j] = prior;",
+			),
+		FUSED.replace(
+			"z[j] = x[j] * y[j] + x[j];",
+			"if j < 2 { z[j] = x[j] * y[j] + x[j]; }",
+		),
+		FUSED
+			.replace(
+				"let j = 0;",
+				"let j = 0; let t = std::num::Array::from_f64_vec([1.0, 2.0]);",
+			)
+			.replace("x[j] * y[j] + x[j]", "x[j] * y[j] + t[j]"),
+	] {
+		let p = program(&refused);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		assert!(
+			!regions
+				.iter()
+				.any(|(_, r)| r.as_ref().is_ok_and(Region::writes_three)),
+			"{refused}"
+		);
+		let args = [Arg::I(2)];
+		assert_eq!(
+			native(&p.code, main, &args, BIG_FUEL),
+			plain(&p.code, main, &args, BIG_FUEL)
+		);
+	}
+}
+
+fn find_writer(regions: &[(u32, Result<Region, RegionRefusal>)]) -> &Region {
+	regions
+		.iter()
+		.find_map(|(_, r)| r.as_ref().ok().filter(|r| r.writes_three()))
+		.unwrap()
+}
+
+fn refuses(f: &ir::Function, map: &audit::AccessMap) {
+	assert!(
+		matches!(audit::ir(f, map), Err(audit::Finding::Memory(_))),
+		"{}",
+		f.display()
+	);
+}
+
+fn address_index(f: &ir::Function, address: ir::Value, base: ir::Value) -> Option<ir::Value> {
+	let resolve = |v| f.dfg.resolve_aliases(v);
+	let inst = |v| f.dfg.value_def(resolve(v)).inst();
+	let add = inst(address)?;
+	if f.dfg.insts[add].opcode() != Opcode::Iadd {
+		return None;
+	}
+	let args = f.dfg.inst_args(add);
+	let scaled = if resolve(args[0]) == base {
+		args[1]
+	} else if resolve(args[1]) == base {
+		args[0]
+	} else {
+		return None;
+	};
+	let shift = inst(scaled)?;
+	let select = inst(f.dfg.inst_args(shift)[0])?;
+	assert_eq!(f.dfg.insts[select].opcode(), Opcode::SelectSpectreGuard);
+	Some(f.dfg.inst_args(select)[1])
+}
+
+fn clamped_address(
+	c: &mut FuncCursor<'_>,
+	base: ir::Value,
+	len: ir::Value,
+	index: ir::Value,
+) -> ir::Value {
+	let guard = c.ins().icmp(IntCC::UnsignedLessThan, index, len);
+	let zero = c.ins().iconst(types::I64, 0);
+	let safe = c.ins().select_spectre_guard(guard, index, zero);
+	let shift = c.ins().ishl_imm_s(safe, 3);
+	c.ins().iadd(base, shift)
+}
+
+fn plants(f: &ir::Function, map: &audit::AccessMap) {
+	let params = f.dfg.block_params(f.layout.entry_block().unwrap());
+	let operands = [
+		(params[2], params[3]),
+		(params[4], params[5]),
+		(params[6], params[7]),
+	];
+	let mut counts = [0; 3];
+	let mut refused = 0;
+	for block in f.layout.blocks() {
+		for inst in f.layout.block_insts(block) {
+			match f.dfg.insts[inst] {
+				InstructionData::Load { arg, .. } => {
+					for (i, (base, len)) in operands.into_iter().enumerate().skip(1) {
+						let Some(index) = address_index(f, arg, base) else {
+							continue;
+						};
+						counts[i] += 1;
+						for (j, (_, other_len)) in operands.into_iter().enumerate() {
+							if i == j {
+								continue;
+							}
+							let mut mutant = f.clone();
+							let mut cursor = FuncCursor::new(&mut mutant);
+							cursor.goto_inst(inst);
+							let addr = clamped_address(&mut cursor, base, other_len, index);
+							cursor.func.dfg.inst_args_mut(inst)[0] = addr;
+							refuses(&mutant, map);
+							refused += 1;
+						}
+						for plant in 0..3 {
+							let mut mutant = f.clone();
+							let mut cursor = FuncCursor::new(&mut mutant);
+							cursor.goto_inst(inst);
+							match plant {
+								0 => {
+									let shift = cursor.ins().ishl_imm_s(index, 3);
+									let addr = cursor.ins().iadd(base, shift);
+									cursor.func.dfg.inst_args_mut(inst)[0] = addr;
+								}
+								1 => {
+									let InstructionData::Load { offset, .. } =
+										&mut cursor.func.dfg.insts[inst]
+									else {
+										unreachable!()
+									};
+									*offset = ir::immediates::Offset32::new(8);
+								}
+								_ => {
+									cursor.ins().store(MemFlagsData::trusted(), len, arg, 0);
+								}
+							}
+							refuses(&mutant, map);
+							refused += 1;
+						}
+					}
+				}
+				InstructionData::Store { args, .. } => {
+					let (base, _) = operands[0];
+					let Some(index) = address_index(f, args[1], base) else {
+						continue;
+					};
+					counts[0] += 1;
+					for (_, bound) in operands {
+						// With the right length the new clamp has no dominating taken edge.
+						let mut mutant = f.clone();
+						let mut cursor = FuncCursor::new(&mut mutant);
+						cursor.goto_inst(inst);
+						let addr = clamped_address(&mut cursor, base, bound, index);
+						cursor.func.dfg.inst_args_mut(inst)[1] = addr;
+						refuses(&mutant, map);
+						refused += 1;
+					}
+					let mut mutant = f.clone();
+					let mut cursor = FuncCursor::new(&mut mutant);
+					cursor.goto_inst(inst);
+					cursor
+						.ins()
+						.load(types::I64, MemFlagsData::trusted(), args[1], 0);
+					refuses(&mutant, map);
+					refused += 1;
+				}
+				_ => {}
+			}
+		}
+	}
+	let mut arity = f.clone();
+	arity.signature.params.pop();
+	refuses(&arity, map);
+	assert!(counts[0] == 1 && counts[1] > 0 && counts[2] > 0);
+	assert_eq!(refused, 4 + 5 * (counts[1] + counts[2]));
+}
+
+fn audit_controls(region: &Region) {
+	let isa = lower::shared_isa().unwrap();
+	let map = audit::AccessMap::of(region);
+	let wr = lower::build(region, &isa).unwrap();
+	let old_pair = program(&FUSED.replace("x[j] * y[j] + x[j]", "z[j] + 0.5*x[j]"));
+	let old_read = program(
+		r#"
+pub fn main(n) {
+	let s = std::num::Array::from_i64_vec([1,2]);
+	let x = std::num::Array::from_f64_vec([2.0,3.0]);
+	let y = std::num::Array::from_f64_vec([3.0,4.0]);
+	let total = 7.25; let count = 1; let j = 0;
+	while j < n {
+		if s[j] < 50 { let a=x[j]; let b=y[j]; total += a*b + 0.5*a - b; count += 1; }
+		j += 1;
+	}
+	(count,total)
+}
+"#,
+	);
+	let code = lower::compile(region, 0).unwrap();
+	let native = NativeRegion::load(&code).unwrap();
+	let mut buf = vec![0; code.cells()];
+	let mut rec = ExitRecord::new(5);
+	let before = rec;
+	let mut dest = [7.0];
+	let x = [2.0];
+	let y = [3.0];
+	assert_eq!(native.call(&mut buf, &mut rec), Some(0));
+	assert!(native
+		.call_collection(&mut buf, &mut rec, &mut [0], 1)
+		.is_none());
+	assert!(native
+		.call_write_pair(&mut buf, &mut rec, &mut dest, &x)
+		.is_none());
+	assert!(native
+		.call_three(
+			&mut buf,
+			&mut rec,
+			[
+				NumericSlice::I64(&[1]),
+				NumericSlice::F64(&x),
+				NumericSlice::F64(&y)
+			]
+		)
+		.is_none());
+	assert_eq!(rec, before);
+	assert_eq!(dest, [7.0]);
+	for (fixture, is_old_region) in [
+		(&old_pair, Region::writes_pair as fn(&Region) -> bool),
+		(&old_read, |r: &Region| r.reads_three().is_some()),
+	] {
+		let main = fixture.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&fixture.code, main).unwrap();
+		let old = regions
+			.iter()
+			.find_map(|(_, r)| r.as_ref().ok().filter(|r| is_old_region(r)))
+			.unwrap();
+		refuses(&wr, &audit::AccessMap::of(old));
+		refuses(&lower::build(old, &isa).unwrap(), &map);
+		let old = lower::compile(old, 0).unwrap();
+		let load = NativeRegion::load(&old).unwrap();
+		assert!(load
+			.call_write_three(&mut vec![0; old.cells()], &mut rec, &mut dest, &x, &y)
+			.is_none());
+		assert_eq!(rec, before);
+		assert_eq!(dest, [7.0]);
+	}
+	plants(&wr, &map);
+	let mut ctx = cranelift_codegen::Context::for_function(wr);
+	ctx.set_disasm(true);
+	ctx.compile(
+		&*isa,
+		&mut cranelift_codegen::control::ControlPlane::default(),
+	)
+	.unwrap();
+	assert_eq!(ctx.func.display().to_string(), code.listing().optimized);
+	plants(&ctx.func, &map);
+}
+
+fn arrays(store: &mut crate::experimental_core::heap::Store, inputs: [&[f64]; 3]) -> [Value; 3] {
+	inputs.map(|row| {
+		store.packed_array_for_test(
+			Kind::F64,
+			&row.iter().copied().map(Value::F64).collect::<Vec<_>>(),
+		)
+	})
+}
+
+fn window_for(f: &Function, r: &Region, [z, x, y]: [Value; 3], n: i64) -> Vec<Value> {
+	let c = r.collection.unwrap();
+	let CollectionAccess::WriteThree { source, proof } = c.access else {
+		unreachable!()
+	};
+	let mut window = vec![Value::Unit; f.slots as usize];
+	window[c.slot as usize] = z;
+	window[c.second.unwrap() as usize] = x;
+	window[source as usize] = y;
+	window[proof.index as usize] = Value::I64(0);
+	window[proof.limit as usize] = Value::I64(n);
+	window
+}
+
+fn direct_exits(f: &Function, r: &Region) {
+	let fma_x: f64 = 1.0000000000000002;
+	let fma_y = -0.9999999999999998;
+	assert_ne!(
+		(fma_x * fma_y + fma_x).to_bits(),
+		fma_x.mul_add(fma_y, fma_x).to_bits()
+	);
+	let z0 = [9.0, 8.0, 7.0, 6.0, 5.0];
+	let x0 = [fma_x, -0.0, f64::NAN, f64::INFINITY, 3.0, 4.0];
+	let y0 = [fma_y, 2.0, 1.0, 0.0];
+	let n = y0.len();
+	let after_store = add_test_charge(f, store_pc(r));
+	let extra_f = after_store.function(0).unwrap();
+	let extra = analyze(&after_store, 0).unwrap();
+	let extra_r = find_writer(&extra);
+	for (f, r, step) in [(f, r, 2), (extra_f, extra_r, 3)] {
+		let code = lower::compile(r, 0).unwrap();
+		let loaded = NativeRegion::load(&code).unwrap();
+		let put = store_pc(r);
+		for fuel in 0..=step * n + 2 {
+			let i = n.min(fuel / step);
+			let phase = fuel - i * step;
+			let prefix = i + usize::from(i < n && phase == 2);
+			let mut expected = z0;
+			for j in 0..prefix {
+				expected[j] = x0[j] * y0[j] + x0[j];
+			}
+			let mut native_state = None;
+			for sim in [false, true] {
+				let mut store = store();
+				let [z, x, y] = arrays(&mut store, [&z0, &x0, &y0]);
+				let alias = store.root_retain(&store.export(z)).unwrap();
+				let mut window = window_for(f, r, [z, x, y], n as i64);
+				let room = store.native_snapshot_room();
+				let mut raw = None;
+				let exit = commit::enter_write_three(
+					r,
+					&mut window,
+					&mut store,
+					false,
+					fuel,
+					ROOM_FOR_TEST,
+					|r, frame, rec, dst, [x, y]| {
+						let status = if sim {
+							simulate::simulate_write_three(r, frame, rec, dst, [x, y])
+						} else {
+							loaded.call_write_three(frame, rec, dst, x, y).unwrap()
+						};
+						raw = Some((frame.to_vec(), *rec, status));
+						status
+					},
+				)
+				.unwrap()
+				.unwrap();
+				let (status, pc, remaining) = if i == n && phase > 0 {
+					let Op::Branch { no, .. } = f.operation(r.header as usize + 1).unwrap() else {
+						unreachable!()
+					};
+					(Status::Continue, no, phase - 1)
+				} else {
+					(Status::Fuel, [r.header, put, put + 1][phase], 0)
+				};
+				assert_eq!(
+					(exit.status, exit.pc, exit.fuel),
+					(status, pc as usize, remaining)
+				);
+				assert_eq!(store.native_snapshot_room(), room);
+				assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
+				assert_bits(scalars(&store, x), &x0);
+				assert_bits(scalars(&store, y), &y0);
+				if let Some((native_frame, native_record, native_status)) = native_state.take() {
+					let (frame, record, status) = raw.unwrap();
+					assert_eq!((record, status), (native_record, native_status));
+					let floats = r.exits[record.exit as usize].floats;
+					for (i, (a, b)) in frame.into_iter().zip(native_frame).enumerate() {
+						if floats & (1 << i) == 0 {
+							assert_eq!(a, b);
+						} else {
+							assert_bits(&[f64::from_bits(a as u64)], &[f64::from_bits(b as u64)]);
+						}
+					}
+				} else {
+					native_state = raw;
+				}
+			}
+		}
+	}
+	malformed(f, r);
+	guard_controls(f, r);
+}
+
+fn malformed(f: &Function, region: &Region) {
+	let code = lower::compile(region, 0).unwrap();
+	let native = NativeRegion::load(&code).unwrap();
+	let CollectionAccess::WriteThree { proof, .. } = region.collection.unwrap().access else {
+		unreachable!()
+	};
+	let index = region.slots.binary_search(&proof.index).unwrap();
+	let store_pc = store_pc(region);
+	let rhs = region
+		.nodes
+		.iter()
+		.find_map(|node| match node.op {
+			NodeOp::Set { new, .. } => Some(new),
+			_ => None,
+		})
+		.unwrap();
+	let destination = [41.0, 42.0];
+	let first = [1.0, 2.0];
+	let second = [3.0, 4.0];
+	for (fuel, plant) in [
+		(1, 0),
+		(3, 0),
+		(1, 1),
+		(3, 2),
+		(3, 3),
+		(3, 4),
+		(3, 5),
+		(3, 6),
+		(3, 7),
+		(3, 8),
+	] {
+		let mut store = store();
+		let [z, x, y] = arrays(&mut store, [&destination, &first, &second]);
+		let alias = store.root_retain(&store.export(z)).unwrap();
+		let mut window = window_for(f, region, [z, x, y], 2);
+		let before = window.clone();
+		let room = store.native_snapshot_room();
+		commit::take_write_pair_bytes();
+		let result = commit::enter_write_three(
+			region,
+			&mut window,
+			&mut store,
+			false,
+			fuel,
+			ROOM_FOR_TEST,
+			|_, frame, rec, dst, [x, y]| {
+				let status = native.call_write_three(frame, rec, dst, x, y).unwrap();
+				assert_eq!(rec.pc, store_pc);
+				assert_eq!(dst[0].to_bits() != destination[0].to_bits(), fuel == 3);
+				match plant {
+					0 => {
+						assert_ne!(rec.written & (1 << rhs), 0);
+						rec.written &= !(1 << rhs);
+					}
+					1 => {
+						assert_eq!(rec.written & (1 << index), 0);
+						rec.written |= 1 << index;
+					}
+					2 => frame[region.cells()] = 2,
+					3 => {
+						frame[index] = 2;
+						frame[region.cells()] = 2;
+					}
+					4 => rec.status = 0,
+					5 => rec.pc = u32::MAX,
+					6 => rec.fuel = 1,
+					7 => rec.exit = u32::MAX,
+					8 => rec.bools = u64::MAX,
+					_ => unreachable!(),
+				}
+				status
+			},
+		)
+		.unwrap();
+		assert_eq!(
+			result,
+			Err(Refused::InvalidExit),
+			"fuel {fuel}, plant {plant}"
+		);
+		assert_eq!(window, before);
+		assert_bits(scalars(&store, store.import(&alias).unwrap()), &destination);
+		assert_bits(scalars(&store, x), &first);
+		assert_bits(scalars(&store, y), &second);
+		assert_eq!(store.native_snapshot_room(), room);
+		assert_eq!(commit::take_write_pair_bytes(), (0, 0));
+	}
+}
+
+fn guard_controls(f: &Function, region: &Region) {
+	let data = [1.0, 2.0, 3.0];
+	for which in 0..16 {
+		let mut store = store();
+		let [z, x, y] = arrays(&mut store, [&data, &data, &data]);
+		let mut operands = [z, x, y];
+		let (limit, cancel) = match which {
+			0 => (0, false),
+			1 => (1_048_577, false),
+			2 => (2, true),
+			3..=5 => {
+				operands[which - 3] = arrays(&mut store, [&data[..1]; 3])[0];
+				(2, false)
+			}
+			6..=8 => {
+				operands[which - 6] =
+					store.packed_array_for_test(Kind::I64, &[Value::I64(1), Value::I64(2)]);
+				(2, false)
+			}
+			9 => {
+				store.set_readers_for_test(z, 1);
+				(2, false)
+			}
+			10 => {
+				operands[1] = z;
+				(2, false)
+			}
+			11 => {
+				operands[2] = z;
+				(2, false)
+			}
+			12..=14 => {
+				store.release(operands[which - 12]).unwrap();
+				(2, false)
+			}
+			15 => {
+				store.limit_native_room_for_test(15);
+				assert_eq!(store.native_snapshot_room(), 15);
+				(2, false)
+			}
+			_ => unreachable!(),
+		};
+		let mut window = window_for(f, region, operands, limit);
+		let before = window.clone();
+		let result = commit::enter_write_three(
+			region,
+			&mut window,
+			&mut store,
+			cancel,
+			20,
+			ROOM_FOR_TEST,
+			|_, _, _, _, _| std::panic!("guard {which} invoked native code"),
+		)
+		.unwrap();
+		assert_eq!(
+			result,
+			Err(if cancel {
+				Refused::Cancel
+			} else {
+				Refused::Store
+			}),
+			"guard {which}"
+		);
+		assert_eq!(window, before);
+		if which != 12 {
+			assert_bits(scalars(&store, z), &data);
+		}
+	}
+}
+
+/// Execute the checked body with externally held owners to observe the
+/// committed prefix after failure. Use its actual intrinsic PCs and spans.
+fn checked_body(f: &Function, region: &Region) -> Code {
+	use crate::experimental_core::code::Builder;
+	let collection = region.collection.unwrap();
+	let CollectionAccess::WriteThree { source, proof } = collection.access else {
+		unreachable!()
+	};
+	let mut checked = Function::new(f.slots + 4, 4).unwrap();
+	checked.arguments(&f.args).unwrap();
+	let loc = f.locations[(region.header - 1) as usize];
+	for i in 0..4 {
+		checked
+			.push(
+				Op::Copy {
+					out: f.slots + i,
+					value: i,
+				},
+				loc,
+			)
+			.unwrap();
+	}
+	for (i, out) in [
+		collection.slot,
+		collection.second.unwrap(),
+		source,
+		proof.limit,
+	]
+	.into_iter()
+	.enumerate()
+	{
+		checked
+			.push(
+				Op::Copy {
+					out,
+					value: f.slots + i as u32,
+				},
+				loc,
+			)
+			.unwrap();
+	}
+	while checked.len() + 1 < region.header as usize {
+		checked
+			.push(
+				Op::Literal {
+					out: f.slots,
+					value: Value::Unit,
+				},
+				loc,
+			)
+			.unwrap();
+	}
+	assert_eq!(checked.len() + 1, region.header as usize);
+	let Op::Branch { no, .. } = f.operation(region.header as usize + 1).unwrap() else {
+		unreachable!()
+	};
+	for pc in region.header - 1..no {
+		checked
+			.push(f.operation(pc as usize).unwrap(), f.locations[pc as usize])
+			.unwrap();
+		if pc == store_pc(region) {
+			checked.charge_for_axpy_test(pc).unwrap();
+		}
+	}
+	checked
+		.push(Op::Return { value: proof.index }, f.locations[no as usize])
+		.unwrap();
+	let mut builder = Builder::default();
+	builder.push(checked).unwrap();
+	builder.finish_packed_control().unwrap()
+}
+
+fn short_operands() {
+	use super::super::Outcome;
+	let destination = [9.0, 8.0, 7.0, 6.0, 5.0, 4.0];
+	let first = [1.25, 2.0, 3.0, 4.0, 5.0];
+	let second = [2.0, 3.0, 4.0, 5.0];
+	for (short, (literal, one)) in [
+		("[9.0, 8.0, 7.0, 6.0, 5.0, 4.0]", "[9.0]"),
+		("[1.25, 2.0, 3.0, 4.0, 5.0]", "[1.25]"),
+		("[2.0, 3.0, 4.0, 5.0]", "[2.0]"),
+	]
+	.into_iter()
+	.enumerate()
+	{
+		let p = program(&FUSED.replace(literal, one));
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let f = p.code.function(main).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let region = find_writer(&regions);
+		let args = [Arg::I(2)];
+		let stock = plain(&p.code, main, &args, BIG_FUEL);
+		let actual = native(&p.code, main, &args, BIG_FUEL);
+		assert_eq!(actual, stock);
+		assert!(counters(&p.code)
+			.iter()
+			.any(|row| row.header == region.header && row.entries == 0));
+		let Outcome::Failure { error, .. } = stock.outcome else {
+			std::panic!("missing short operand diagnostic");
+		};
+		assert_eq!(error.kind, ErrorKind::IndexOutOfBounds);
+		let code = checked_body(f, region);
+		let mut storage = store();
+		let mut slices = [&destination[..], &first[..], &second[..]];
+		slices[short] = &slices[short][..1];
+		let [z, x, y] = arrays(&mut storage, slices);
+		let alias = storage.root_retain(&storage.export(z)).unwrap();
+		let (z, x, y, n) = (
+			storage.export(z),
+			storage.export(x),
+			storage.export(y),
+			storage.root_i64(2),
+		);
+		let mut exec = Executor::new().unwrap();
+		exec.set_native_enabled(false);
+		let checked = exec
+			.invoke_code(&code, &mut storage, 0, &[&z, &x, &y, &n], BIG_FUEL)
+			.unwrap_err();
+		assert_eq!(checked.error, error);
+		let mut desired = destination;
+		desired[0] = first[0] * second[0] + first[0];
+		let retained = storage.import(&alias).unwrap();
+		assert_bits(scalars(&storage, retained), &desired[..slices[0].len()]);
+		assert_bits(scalars(&storage, storage.import(&x).unwrap()), slices[1]);
+		assert_bits(scalars(&storage, storage.import(&y).unwrap()), slices[2]);
+	}
+}

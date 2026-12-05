@@ -116,6 +116,27 @@ impl Store {
 		Some((destination.get(..len)?, source))
 	}
 
+	/// Shares both read-only inputs while the sole writable interval is privately staged.
+	#[cfg(feature = "native-code")]
+	pub(crate) fn stage_packed_f64_three(
+		&self,
+		destination: Value,
+		first: Value,
+		second: Value,
+		len: usize,
+	) -> Option<(&[f64], [&[f64]; 2])> {
+		use crate::packed_array::NumericSlice;
+		if destination == second {
+			return None;
+		}
+		let (original, first) = self.stage_packed_f64(destination, first, len)?;
+		let NumericSlice::F64(second) = self.numeric_array(second)? else {
+			return None;
+		};
+		second.get(..len)?;
+		Some((original, [first, second]))
+	}
+
 	#[cfg(feature = "native-code")]
 	pub(crate) fn commit_packed_f64(&mut self, value: Value, prefix: &[f64]) -> Option<()> {
 		let Payload::Host { value, .. } = self.mutable(handle(value).ok()?).ok()? else {

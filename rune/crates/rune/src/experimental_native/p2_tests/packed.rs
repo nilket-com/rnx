@@ -491,3 +491,5 @@ fn child_packed_assignment() {
 }
 
 mod write_pair;
+
+mod write_three;

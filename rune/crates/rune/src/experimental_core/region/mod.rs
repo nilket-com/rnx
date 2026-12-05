@@ -481,6 +481,10 @@ pub(crate) enum CollectionAccess {
 	ReadThree(read_three::ReadThree),
 	Append(Append),
 	WritePair(write_pair::WritePair),
+	WriteThree {
+		source: u32,
+		proof: write_pair::WritePair,
+	},
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,18 +509,24 @@ impl Collection {
 		}
 	}
 
+	pub(crate) fn third(self) -> Option<u32> {
+		match self.access {
+			CollectionAccess::ReadThree(read) => Some(read.slot),
+			CollectionAccess::WriteThree { source, .. } => Some(source),
+			_ => None,
+		}
+	}
+
 	fn has_float(self) -> bool {
 		self.ty == Scalar::F64 || self.read_three().is_some()
 	}
 
 	fn owns(self, slot: u32) -> bool {
-		self.slot == slot
-			|| self.second == Some(slot)
-			|| self.read_three().is_some_and(|read| read.slot == slot)
+		self.slot == slot || self.second == Some(slot) || self.third() == Some(slot)
 	}
 
 	fn read_operand(self, slot: u32) -> u8 {
-		if self.read_three().is_some_and(|read| read.slot == slot) {
+		if self.third() == Some(slot) {
 			2
 		} else {
 			u8::from(self.second.is_some() && self.slot != slot)
@@ -563,7 +573,9 @@ impl Region {
 			+ usize::from(self.collection.is_some_and(|c| {
 				matches!(
 					c.access,
-					CollectionAccess::Append(_) | CollectionAccess::WritePair(_)
+					CollectionAccess::Append(_)
+						| CollectionAccess::WritePair(_)
+						| CollectionAccess::WriteThree { .. }
 				)
 			}))
 	}
@@ -575,6 +587,11 @@ impl Region {
 	pub(crate) fn writes_pair(&self) -> bool {
 		self.collection
 			.is_some_and(|c| matches!(c.access, CollectionAccess::WritePair(_)))
+	}
+
+	pub(crate) fn writes_three(&self) -> bool {
+		self.collection
+			.is_some_and(|c| matches!(c.access, CollectionAccess::WriteThree { .. }))
 	}
 
 	/// The entry buffer's cells: one per touched slot, plus `next` and `end`.
@@ -1580,6 +1597,17 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					else {
 						return Err(invalid().into());
 					};
+					if let [Some(a), Some(b)] = roots {
+						if a != value && b != value && bound.is_none() {
+							let Some(writer) =
+								self.prove_write_three(&body, header, pc, value, [a, b])?
+							else {
+								return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+							};
+							collection = Some(writer);
+							break 'packed;
+						}
+					}
 					if roots[1] == Some(value) {
 						roots.swap(0, 1);
 					}

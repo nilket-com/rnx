@@ -420,14 +420,14 @@ fn arrays(store: &mut Store, y0: &[f64], x0: &[f64]) -> [Value; 2] {
 	[y0, x0].map(|data| store.packed_array_for_test(Kind::F64, &values(data)))
 }
 
-fn scalars(store: &Store, value: Value) -> &[f64] {
+pub(super) fn scalars(store: &Store, value: Value) -> &[f64] {
 	let Some(NumericSlice::F64(values)) = store.numeric_array(value) else {
 		std::panic!("expected packed F64");
 	};
 	values
 }
 
-fn add_test_charge(f: &Function, store_pc: u32) -> Code {
+pub(super) fn add_test_charge(f: &Function, store_pc: u32) -> Code {
 	let mut fixture = Function::new(f.slots, f.parameters).unwrap();
 	fixture.arguments(&f.args).unwrap();
 	for pc in 0..f.len() {
@@ -443,7 +443,7 @@ fn add_test_charge(f: &Function, store_pc: u32) -> Code {
 	builder.finish_packed_control().unwrap()
 }
 
-fn store_pc(region: &Region) -> u32 {
+pub(super) fn store_pc(region: &Region) -> u32 {
 	region
 		.nodes
 		.iter()
@@ -503,7 +503,7 @@ fn observed_checked(
 	(result, stop, remaining)
 }
 
-fn assert_bits(actual: &[f64], expected: &[f64]) {
+pub(super) fn assert_bits(actual: &[f64], expected: &[f64]) {
 	assert_eq!(actual.len(), expected.len());
 	for (&a, &b) in actual.iter().zip(expected) {
 		if b.is_nan() {

@@ -102,6 +102,7 @@ fn compile_shared<const METHODS: bool>(
 	drop((vcode, report));
 	Ok(CompiledRecursion(Compiled {
 		read_three: None,
+		write_three: false,
 		pair: None,
 		collection: true,
 		bytes,

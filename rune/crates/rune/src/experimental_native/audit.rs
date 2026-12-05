@@ -70,6 +70,7 @@ const NONE: Perm = Perm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
 	read_three: bool,
+	write_three: bool,
 	bitmap: bool,
 	collection: Option<Perm>,
 	pair: Option<crate::experimental_core::region::pair::Storage>,
@@ -88,6 +89,7 @@ impl AccessMap {
 		};
 		Self {
 			read_three: false,
+			write_three: false,
 			bitmap: false,
 			pair: None,
 			collection: Some(Perm {
@@ -126,7 +128,7 @@ impl AccessMap {
 		}
 		if region.native_cells() > cells && cells < MAX_REGION_CELLS {
 			buf[cells] = Perm {
-				load: !region.writes_pair(),
+				load: !region.writes_pair() && !region.writes_three(),
 				store: true,
 			};
 			cells += 1;
@@ -135,13 +137,14 @@ impl AccessMap {
 			buf,
 			cells,
 			read_three: region.reads_three().is_some(),
+			write_three: region.writes_three(),
 			bitmap: region.collection.is_some_and(|c| {
 				c.storage == crate::experimental_core::region::pair::Storage::Packed
 					&& c.ty == crate::experimental_core::region::Scalar::Bool
 			}),
 			pair: region
 				.collection
-				.filter(|c| c.second.is_some() && c.read_three().is_none())
+				.filter(|c| c.second.is_some() && c.third().is_none())
 				.map(|c| {
 					use crate::experimental_core::region::pair::Storage;
 					if region.writes_pair() {
@@ -178,6 +181,7 @@ impl AccessMap {
 		}
 		Self {
 			read_three: false,
+			write_three: false,
 			buf,
 			cells,
 			bitmap: false,
@@ -213,9 +217,9 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		.entry_block()
 		.ok_or_else(|| Finding::Opcode("no entry block".into()))?;
 	let params = func.dfg.block_params(entry);
-	let triple = map.read_three;
+	let triple = map.read_three || map.write_three;
 	if triple && func.signature != super::lower::three_signature() {
-		return Err(Finding::Memory("three-read signature".into()));
+		return Err(Finding::Memory("three-operand signature".into()));
 	}
 	if params.len()
 		!= if triple {
@@ -367,6 +371,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							&& offset == 0 && ty == types::I64
 							&& [(2, 3), (4, 5), (6, 7)]
 								.into_iter()
+								.skip(usize::from(map.write_three))
 								.any(|(b, l)| snapshot_address(func, base, params[b], params[l], 3))
 					} else if map.bitmap {
 						!is_store
@@ -398,9 +403,11 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						false
 					};
 					let allowed = allowed
-						|| (map.pair
-							== Some(crate::experimental_core::region::pair::Storage::StagedF64)
-							&& is_store && offset == 0
+						|| ((map.write_three
+							|| map.pair
+								== Some(
+									crate::experimental_core::region::pair::Storage::StagedF64,
+								)) && is_store && offset == 0
 							&& ty == types::I64 && scaled_index_guard(
 							func,
 							base,

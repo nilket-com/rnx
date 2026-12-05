@@ -89,6 +89,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 
 /// One loaded region: owned executable memory plus its private entry point.
 pub(crate) struct NativeRegion {
+	write_three: bool,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
 	pair: Option<(
@@ -111,7 +112,7 @@ impl NativeRegion {
 		let isa = lower::shared_isa()?;
 		let mut module = JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()));
 		let result = (|| {
-			let signature = if compiled.read_three.is_some() {
+			let signature = if compiled.read_three.is_some() || compiled.write_three {
 				lower::three_signature()
 			} else if compiled.pair.is_some() {
 				lower::packed_signature()
@@ -149,6 +150,7 @@ impl NativeRegion {
 		match result {
 			Ok(entry) => Ok(Self {
 				read_three: compiled.read_three,
+				write_three: compiled.write_three,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
@@ -204,6 +206,7 @@ impl NativeRegion {
 		len: usize,
 	) -> Option<u32> {
 		if self.read_three.is_some()
+			|| self.write_three
 			|| self.pair.is_some()
 			|| self.collection_entry.is_null()
 			|| buf.len() != self.cells
@@ -301,6 +304,52 @@ impl NativeRegion {
 			)
 		})
 	}
+	pub(crate) fn call_write_three(
+		&self,
+		buf: &mut [i64],
+		record: &mut ExitRecord,
+		destination: &mut [f64],
+		x: &[f64],
+		y: &[f64],
+	) -> Option<u32> {
+		type WriteThree = unsafe extern "C" fn(
+			*mut i64,
+			*mut ExitRecord,
+			*mut f64,
+			u64,
+			*const f64,
+			u64,
+			*const f64,
+			u64,
+		) -> u32;
+		if !self.write_three
+			|| self.collection_entry.is_null()
+			|| self.module.is_none()
+			|| buf.len() != self.cells
+			|| record.reserved != 0
+			|| destination.is_empty()
+			|| x.len() < destination.len()
+			|| y.len() < destination.len()
+		{
+			return None;
+		}
+		// SAFETY: the private mode preserves the exact audited signature, destination
+		// write-only permission and two read-only operands through loading.
+		Some(unsafe {
+			let entry = core::mem::transmute::<*const u8, WriteThree>(self.collection_entry);
+			entry(
+				buf.as_mut_ptr(),
+				record,
+				destination.as_mut_ptr(),
+				destination.len() as u64,
+				x.as_ptr(),
+				x.len() as u64,
+				y.as_ptr(),
+				y.len() as u64,
+			)
+		})
+	}
+
 	/// Exclusive staged destination and shared packed source. The sealed mode
 	/// distinguishes this entry from the six-argument read pair.
 	pub(crate) fn call_write_pair(

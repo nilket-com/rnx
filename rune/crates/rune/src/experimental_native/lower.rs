@@ -179,7 +179,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	}
 	let mut func = ir::Function::with_name_signature(
 		UserFuncName::user(0, region.header),
-		if region.reads_three().is_some() {
+		if region.reads_three().is_some() || region.writes_three() {
 			three_signature()
 		} else if region.collection.is_some_and(|c| c.second.is_some()) {
 			packed_signature()
@@ -214,9 +214,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		.filter(|c| c.second.is_some())
 		.map(|_| (b.block_params(entry)[4], b.block_params(entry)[5]));
 
-	let third_operand = region
-		.reads_three()
-		.map(|_| (b.block_params(entry)[6], b.block_params(entry)[7]));
+	let third_operand = (region.reads_three().is_some() || region.writes_three())
+		.then(|| (b.block_params(entry)[6], b.block_params(entry)[7]));
 
 	let vars: Vec<Variable> = (0..n).map(|_| b.declare_var(types::I64)).collect();
 	let fuel = b.declare_var(types::I64);
@@ -310,7 +309,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	let f0 = b.ins().load(types::I64, mem, rec, ExitRecord::FUEL);
 	b.def_var(fuel, f0);
 	let zero = b.ins().iconst(types::I64, 0);
-	let progress = region.writes_pair().then(|| {
+	let progress = (region.writes_pair() || region.writes_three()).then(|| {
 		let count = b.declare_var(types::I64);
 		b.def_var(count, zero);
 		count
@@ -1136,6 +1135,7 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 /// [`Listing`] exists in test builds only (diagnostics).
 pub(crate) struct Compiled {
 	collection: bool,
+	pub(super) write_three: bool,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
@@ -1197,10 +1197,11 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
+		write_three: region.writes_three(),
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
 			.collection
-			.filter(|c| c.second.is_some() && c.read_three().is_none())
+			.filter(|c| c.second.is_some() && c.third().is_none())
 			.map(|c| {
 				use crate::experimental_core::region::pair::Storage;
 				(

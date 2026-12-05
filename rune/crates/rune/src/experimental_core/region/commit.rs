@@ -836,6 +836,40 @@ pub(crate) fn enter_write_pair(
 	room: Room,
 	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
+	enter_staged_write(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		|r, frame, rec, dest, [input]| run(r, frame, rec, dest, input),
+	)
+}
+
+#[inline(never)]
+pub(crate) fn enter_write_three(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> u32,
+) -> Result<core::result::Result<Exited, Refused>> {
+	enter_staged_write(region, window, store, cancel_pending, fuel, room, run)
+}
+
+#[inline(never)]
+fn enter_staged_write<const N: usize>(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+) -> Result<core::result::Result<Exited, Refused>> {
 	let mut storage = [0i64; MAX_REGION_CELLS];
 	let (fuel, iter) = match unbox(
 		region,
@@ -852,10 +886,13 @@ pub(crate) fn enter_write_pair(
 	let Some(collection) = region.collection else {
 		return Ok(Err(Refused::Window));
 	};
-	let (Some(source_slot), super::CollectionAccess::WritePair(proof)) =
-		(collection.second, collection.access)
-	else {
+	let Some(source_slot) = collection.second else {
 		return Ok(Err(Refused::Window));
+	};
+	let (proof, third_slot) = match collection.access {
+		super::CollectionAccess::WritePair(proof) if N == 1 => (proof, None),
+		super::CollectionAccess::WriteThree { source, proof } if N == 2 => (proof, Some(source)),
+		_ => return Ok(Err(Refused::Window)),
 	};
 	let cells = region.cells();
 	let Some(out) = storage.get_mut(..region.native_cells()) else {
@@ -884,8 +921,23 @@ pub(crate) fn enter_write_pair(
 		return Ok(Err(Refused::Store));
 	}
 	let len = limit as usize;
-	let Some((original, input)) = store.stage_packed_f64(destination, source, len) else {
-		return Ok(Err(Refused::Store));
+	let mut inputs = [&[][..]; N];
+	let original = if let Some(slot) = third_slot {
+		let Some(&third) = window.get(slot as usize) else {
+			return Ok(Err(Refused::Store));
+		};
+		let Some((original, both)) = store.stage_packed_f64_three(destination, source, third, len)
+		else {
+			return Ok(Err(Refused::Store));
+		};
+		inputs.copy_from_slice(&both);
+		original
+	} else {
+		let Some((original, input)) = store.stage_packed_f64(destination, source, len) else {
+			return Ok(Err(Refused::Store));
+		};
+		inputs[0] = input;
+		original
 	};
 
 	let budget = super::budget::Budget::new(capacity);
@@ -897,7 +949,7 @@ pub(crate) fn enter_write_pair(
 	}
 
 	let mut record = ExitRecord::new(fuel);
-	let returned = run(region, out, &mut record, &mut scratch, input);
+	let returned = run(region, out, &mut record, &mut scratch, inputs);
 	let plan = match validate(
 		region,
 		window,

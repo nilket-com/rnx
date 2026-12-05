@@ -29,15 +29,19 @@ fn read_f64(facts: &mut [Fact], slot: u32) -> Result<bool, Stop> {
 
 #[cold]
 #[inline(never)]
-pub(super) fn prove(
+pub(super) fn prove<const N: usize>(
 	context: &FunctionContext<'_, '_>,
 	header: u32,
 	back: u32,
 	test: u32,
-	fixed: [u32; 4],
+	destination: u32,
+	sources: [u32; N],
 	proof: WritePair,
 ) -> Result<Option<WritePair>, Stop> {
-	let [destination, source, index, _] = fixed;
+	let index = proof.index;
+	let fixed = |slot| {
+		slot == destination || slot == index || slot == proof.limit || sources.contains(&slot)
+	};
 	let f = context.f;
 	// The predecessor ends in the initial zero assignment to the index. Use
 	// its types for the first iteration and prove the one mutable live-in
@@ -47,7 +51,7 @@ pub(super) fn prove(
 	};
 	let mut facts = BVec::with_capacity(context.budget, entry.len())?;
 	for (slot, ty) in entry.iter().enumerate() {
-		let origin = if *ty == Ty::F64 && slot as u32 != test && !fixed.contains(&(slot as u32)) {
+		let origin = if *ty == Ty::F64 && slot as u32 != test && !fixed(slot as u32) {
 			Origin::F64
 		} else {
 			Origin::Unknown
@@ -59,7 +63,7 @@ pub(super) fn prove(
 		})?;
 	}
 
-	let mut read_source = false;
+	let mut read_sources = [false; N];
 	let mut advanced = false;
 	for pc in header + 2..back {
 		let instruction = f.instructions().get(pc as usize).ok_or_else(invalid)?;
@@ -71,102 +75,105 @@ pub(super) fn prove(
 		}
 		let op = f.operation(pc as usize)?;
 		let get = |slot: u32| facts.get(slot as usize).copied().ok_or_else(invalid);
-		let (out, origin) =
-			match op {
-				Op::Literal {
-					out,
-					value: Value::I64(1),
-				} if pc > proof.store => (out, Origin::One),
-				Op::Literal {
-					out,
-					value: Value::Unit,
-				} => (out, Origin::Unit),
-				Op::Release { value: out } if get(out)?.writes != 0 => (out, Origin::Unit),
-				Op::Literal {
-					out,
-					value: Value::F64(_),
-				} if pc < proof.store => (out, Origin::F64),
-				Op::Binary {
-					out,
-					op: Binary::Add,
-					lhs,
-					rhs,
+		let (out, origin) = match op {
+			Op::Literal {
+				out,
+				value: Value::I64(1),
+			} if pc > proof.store => (out, Origin::One),
+			Op::Literal {
+				out,
+				value: Value::Unit,
+			} => (out, Origin::Unit),
+			Op::Release { value: out } if get(out)?.writes != 0 => (out, Origin::Unit),
+			Op::Literal {
+				out,
+				value: Value::F64(_),
+			} if pc < proof.store => (out, Origin::F64),
+			Op::Binary {
+				out,
+				op: Binary::Add,
+				lhs,
+				rhs,
+			}
+			| Op::AssignBinary {
+				out,
+				op: Binary::Add,
+				lhs,
+				rhs,
+			} if pc > proof.store
+				&& !advanced && out == index
+				&& lhs == index
+				&& get(rhs)?.origin == Origin::One =>
+			{
+				advanced = true;
+				continue;
+			}
+			Op::Binary { out, op, lhs, rhs } | Op::AssignBinary { out, op, lhs, rhs }
+				if pc < proof.store && float_binary(op) && !COMPARE.contains(&op) =>
+			{
+				if !read_f64(&mut facts, lhs)? || !read_f64(&mut facts, rhs)? {
+					return Ok(None);
 				}
-				| Op::AssignBinary {
-					out,
-					op: Binary::Add,
-					lhs,
-					rhs,
-				} if pc > proof.store
-					&& !advanced && out == index
-					&& lhs == index && get(rhs)?.origin == Origin::One =>
-				{
-					advanced = true;
-					continue;
+				(out, Origin::F64)
+			}
+			Op::Unary {
+				out,
+				op: Unary::Neg,
+				value,
+			}
+			| Op::Copy { out, value }
+				if pc < proof.store =>
+			{
+				if !read_f64(&mut facts, value)? {
+					return Ok(None);
 				}
-				Op::Binary { out, op, lhs, rhs } | Op::AssignBinary { out, op, lhs, rhs }
-					if pc < proof.store && float_binary(op) && !COMPARE.contains(&op) =>
-				{
-					if !read_f64(&mut facts, lhs)? || !read_f64(&mut facts, rhs)? {
-						return Ok(None);
-					}
-					(out, Origin::F64)
-				}
-				Op::Unary {
-					out,
-					op: Unary::Neg,
-					value,
-				}
-				| Op::Copy { out, value }
-					if pc < proof.store =>
-				{
-					if !read_f64(&mut facts, value)? {
-						return Ok(None);
-					}
-					(out, Origin::F64)
-				}
-				Op::Call { .. } if pc == proof.store => {
-					let Some((
-						Op::Set {
-							value,
-							index: at,
-							new,
-						},
-						out,
-					)) = packed_store(f, op)?
-					else {
-						return Ok(None);
-					};
-					let new = get(new)?;
-					if value != destination
-						|| at != index || new.origin != Origin::F64
-						|| new.writes == 0 || fixed.contains(&out)
-						|| get(out)?.origin != Origin::Unit
-					{
-						return Ok(None);
-					}
-					// ARRAY_SET's result slot is already unit. The projected store
-					// does not write it into the scalar continuation.
-					continue;
-				}
-				Op::Call { .. } if pc < proof.store && !read_source => {
-					let Some(Op::Get {
-						out,
+				(out, Origin::F64)
+			}
+			Op::Call { .. } if pc == proof.store => {
+				let Some((
+					Op::Set {
 						value,
 						index: at,
-					}) = packed_read(f, op)?
-					else {
-						return Ok(None);
-					};
-					if value != source || at != index {
-						return Ok(None);
-					}
-					read_source = true;
-					(out, Origin::F64)
+						new,
+					},
+					out,
+				)) = packed_store(f, op)?
+				else {
+					return Ok(None);
+				};
+				let new = get(new)?;
+				if value != destination
+					|| at != index || new.origin != Origin::F64
+					|| new.writes == 0
+					|| fixed(out) || get(out)?.origin != Origin::Unit
+				{
+					return Ok(None);
 				}
-				_ => return Ok(None),
-			};
-		if fixed.contains(&out) || out == test {
+				// ARRAY_SET's result slot is already unit. The projected store
+				// does not write it into the scalar continuation.
+				continue;
+			}
+			Op::Call { .. } if pc < proof.store => {
+				let Some(Op::Get {
+					out,
+					value,
+					index: at,
+				}) = packed_read(f, op)?
+				else {
+					return Ok(None);
+				};
+				let Some(i) = sources.iter().position(|&source| source == value) else {
+					return Ok(None);
+				};
+				if at != index || (N == 1 && read_sources[i]) {
+					return Ok(None);
+				}
+				read_sources[i] = true;
+				(out, Origin::F64)
+			}
+			_ => return Ok(None),
+		};
+		if fixed(out) || out == test {
 			return Ok(None);
 		}
 		let fact = facts.get_mut(out as usize).ok_or_else(invalid)?;
@@ -177,13 +184,17 @@ pub(super) fn prove(
 	let mut carried = facts
 		.iter()
 		.filter(|fact| fact.read_entry && fact.writes != 0);
-	let Some(carry) = carried.next() else {
-		return Ok(None);
+	let float_state_valid = if N == 1 {
+		carried
+			.next()
+			.is_some_and(|carry| carry.writes == 1 && carry.origin == Origin::F64)
+			&& carried.next().is_none()
+	} else {
+		// Any floating input read before its first write in this iteration is invariant.
+		carried.next().is_none()
 	};
-	Ok((advanced
-		&& read_source
-		&& carry.writes == 1
-		&& carry.origin == Origin::F64
-		&& carried.next().is_none())
-	.then_some(proof))
+	Ok(
+		(advanced && read_sources.into_iter().all(|read| read) && float_state_valid)
+			.then_some(proof),
+	)
 }

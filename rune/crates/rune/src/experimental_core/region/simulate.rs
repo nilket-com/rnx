@@ -148,6 +148,29 @@ pub(crate) fn simulate_write_pair(
 	)
 }
 
+#[cfg(test)]
+pub(crate) fn simulate_write_three(
+	region: &Region,
+	buf: &mut [i64],
+	record: &mut ExitRecord,
+	destination: &mut [f64],
+	[first, second]: [&[f64]; 2],
+) -> u32 {
+	use crate::packed_array::NumericSlice;
+	let operands =
+		[first, first, second].map(|s| super::pair::Operand::Packed(NumericSlice::F64(s)));
+	run(
+		region,
+		buf,
+		record,
+		&mut None,
+		&mut [],
+		0,
+		Some(operands),
+		Some(destination),
+	)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run(
 	region: &Region,

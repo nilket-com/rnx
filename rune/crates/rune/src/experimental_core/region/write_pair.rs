@@ -58,69 +58,19 @@ impl FunctionContext<'_, '_> {
 		source: u32,
 		reads_destination: bool,
 	) -> Result<Option<WritePair>, Stop> {
-		let f = self.f;
-		let op = |pc| f.operation(pc as usize);
-		let charged = |pc| f.instructions()[pc as usize].is_charged();
-		let Some(&back) = body.last() else {
-			return Ok(None);
-		};
-		if destination == source
-			|| body.first() != Some(&header)
-			|| body.len() != (back - header + 1) as usize
-			|| !(header + 2..back).contains(&store_pc)
-			|| !matches!(op(back)?, Op::Jump { target } if target == header)
-			|| !charged(store_pc)
-		{
-			return Ok(None);
-		}
-		let Op::Binary {
-			out: test,
-			op: Binary::Lt,
-			lhs: index,
-			rhs: limit,
-		} = op(header)?
+		let Some((proof, back, test)) =
+			self.write_header(body, header, store_pc, destination, [source])?
 		else {
 			return Ok(None);
 		};
-		if !matches!(op(header + 1)?, Op::Branch { condition, yes, no }
-			if condition == test && yes == header + 2 && no == back + 1)
-		{
-			return Ok(None);
-		}
-		let mut entry = self
-			.preds(header)
-			.iter()
-			.filter(|&&(_, pc)| self.reachable[pc as usize] && pc != back);
-		let Some(&(_, before)) = entry.next() else {
-			return Ok(None);
-		};
-		if entry.next().is_some()
-			|| before + 1 != header
-			|| !matches!(op(before)?, Op::Literal {out, value: Value::I64(0)} if out == index)
-			|| packed_kind_hint(f, header, destination)? != Some(Scalar::F64)
-			|| packed_kind_hint(f, header, source)? != Some(Scalar::F64)
-		{
-			return Ok(None);
-		}
-		let fixed = [destination, source, index, limit];
-		if fixed.contains(&test)
-			|| fixed
-				.iter()
-				.enumerate()
-				.any(|(i, slot)| fixed[..i].contains(slot))
-		{
-			return Ok(None);
-		}
-
-		let after_store_charge = cfg!(test) && charged(store_pc + 1);
-		let proof = WritePair {
-			index,
-			limit,
-			store: store_pc,
-			after_store_charge,
-		};
+		let f = self.f;
+		let op = |pc| f.operation(pc as usize);
+		let charged = |pc| f.instructions()[pc as usize].is_charged();
+		let index = proof.index;
+		let fixed = [destination, source, index, proof.limit];
+		let after_store_charge = proof.after_store_charge;
 		if !reads_destination {
-			return carried::prove(self, header, back, test, fixed, proof);
+			return carried::prove(self, header, back, test, destination, [source], proof);
 		}
 
 		let mut facts = BVec::with_capacity(self.budget, f.slots as usize)?;
@@ -250,6 +200,118 @@ impl FunctionContext<'_, '_> {
 			facts[out as usize] = origin;
 		}
 		Ok((advanced && reads == [true; 2]).then_some(proof))
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn prove_write_three(
+		&self,
+		body: &[u32],
+		header: u32,
+		store_pc: u32,
+		destination: u32,
+		sources: [u32; 2],
+	) -> Result<Option<Collection>, Stop> {
+		let Some((proof, back, test)) =
+			self.write_header(body, header, store_pc, destination, sources)?
+		else {
+			return Ok(None);
+		};
+		let Some(proof) = carried::prove(self, header, back, test, destination, sources, proof)?
+		else {
+			return Ok(None);
+		};
+		let [first, source] = sources;
+		Ok(Some(Collection {
+			storage: pair::Storage::Packed,
+			slot: destination,
+			second: Some(first),
+			access: CollectionAccess::WriteThree { source, proof },
+			iteration: false,
+			ty: Scalar::F64,
+			writes: true,
+			scratch_bytes: cache::MAX_TRANSIENT_ANALYSIS_BYTES,
+		}))
+	}
+
+	#[inline(always)]
+	fn write_header<const N: usize>(
+		&self,
+		body: &[u32],
+		header: u32,
+		store_pc: u32,
+		destination: u32,
+		sources: [u32; N],
+	) -> Result<Option<(WritePair, u32, u32)>, Stop> {
+		let f = self.f;
+		let op = |pc| f.operation(pc as usize);
+		let charged = |pc| f.instructions()[pc as usize].is_charged();
+		let Some(&back) = body.last() else {
+			return Ok(None);
+		};
+		if body.first() != Some(&header)
+			|| body.len() != (back - header + 1) as usize
+			|| !(header + 2..back).contains(&store_pc)
+			|| !matches!(op(back)?, Op::Jump { target } if target == header)
+			|| !charged(store_pc)
+		{
+			return Ok(None);
+		}
+		let Op::Binary {
+			out: test,
+			op: Binary::Lt,
+			lhs: index,
+			rhs: limit,
+		} = op(header)?
+		else {
+			return Ok(None);
+		};
+		if !matches!(op(header + 1)?, Op::Branch { condition, yes, no }
+			if condition == test && yes == header + 2 && no == back + 1)
+		{
+			return Ok(None);
+		}
+		let mut entry = self
+			.preds(header)
+			.iter()
+			.filter(|&&(_, pc)| self.reachable[pc as usize] && pc != back);
+		let Some(&(_, before)) = entry.next() else {
+			return Ok(None);
+		};
+		if entry.next().is_some()
+			|| before + 1 != header
+			|| !matches!(op(before)?, Op::Literal {out, value: Value::I64(0)} if out == index)
+			|| packed_kind_hint(f, header, destination)? != Some(Scalar::F64)
+		{
+			return Ok(None);
+		}
+		let fixed = [destination, index, limit];
+		if fixed.contains(&test)
+			|| fixed
+				.iter()
+				.enumerate()
+				.any(|(i, slot)| fixed[..i].contains(slot))
+		{
+			return Ok(None);
+		}
+		for (i, &slot) in sources.iter().enumerate() {
+			if slot == test
+				|| fixed.contains(&slot)
+				|| sources[..i].contains(&slot)
+				|| packed_kind_hint(f, header, slot)? != Some(Scalar::F64)
+			{
+				return Ok(None);
+			}
+		}
+
+		let after_store_charge = cfg!(test) && charged(store_pc + 1);
+		let proof = WritePair {
+			index,
+			limit,
+			store: store_pc,
+			after_store_charge,
+		};
+		Ok(Some((proof, back, test)))
 	}
 }
 
