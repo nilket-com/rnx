@@ -564,9 +564,13 @@ impl Ready {
 				fuel,
 				room,
 				|_, buf, record, scratch, [first, second]| {
-					self.native
+					let status = self
+						.native
 						.call_write_three(buf, record, scratch, first, second)
-						.unwrap_or(0)
+						.unwrap_or(0);
+					#[cfg(test)]
+					let status = injected_write_exit(status, record);
+					status
 				},
 			)
 		} else if self.region.writes_pair() {
@@ -578,9 +582,13 @@ impl Ready {
 				fuel,
 				room,
 				|_, buf, record, scratch, source| {
-					self.native
+					let status = self
+						.native
 						.call_write_pair(buf, record, scratch, source)
-						.unwrap_or(0)
+						.unwrap_or(0);
+					#[cfg(test)]
+					let status = injected_write_exit(status, record);
+					status
 				},
 			)
 		} else if self.region.collection.is_some_and(|c| c.second.is_some()) {
@@ -617,6 +625,9 @@ impl Ready {
 		};
 		match outcome {
 			Ok(Ok(exited)) => {
+				if exited.rejected_tile {
+					self.invalid_after_prefix(Refused::InvalidExit, true);
+				}
 				self.entries.set(self.entries.get() + 1);
 				self.exits[exited.status as usize - 1]
 					.set(self.exits[exited.status as usize - 1].get() + 1);
@@ -794,10 +805,20 @@ impl Ready {
 	#[cold]
 	#[inline(never)]
 	fn invalid(&self, refused: Refused) {
+		self.invalid_after_prefix(refused, false);
+	}
+
+	#[inline(never)]
+	fn invalid_after_prefix(&self, refused: Refused, committed: bool) {
 		self.state.set(State::Poisoned);
 		INVALID_EXITS.with(|c| c.set(c.get() + 1));
+		let state = if committed {
+			"the committed tile checkpoint"
+		} else {
+			"the original state"
+		};
 		std::eprintln!(
-			"rune native-code: INVALID native region exit ({refused:?}) in function {} at header pc {}: region poisoned, interpreter fallback with the original state",
+			"rune native-code: INVALID native region exit ({refused:?}) in function {} at header pc {}: region poisoned, interpreter fallback with {state}",
 			self.region.function,
 			self.region.header
 		);
@@ -1976,6 +1997,9 @@ std::thread_local! {
 
 	/// Set when an injected invalid exit is consumed; read by `invalid`.
 	static INJECTED_INVALID_SEEN: Cell<bool> = const { Cell::new(false) };
+
+	/// One-based ordinal of the packed write call to corrupt after native execution.
+	static INJECT_WRITE_EXIT: Cell<usize> = const { Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -2106,6 +2130,28 @@ fn take_injected_invalid_exit() -> bool {
 			c.set(n - 1);
 			INJECTED_INVALID_SEEN.with(|s| s.set(true));
 			true
+		}
+	})
+}
+
+#[cfg(test)]
+pub(crate) fn inject_write_exit_at_call_for_test(call: usize) {
+	INJECT_WRITE_EXIT.with(|slot| slot.set(call));
+}
+
+#[cfg(test)]
+fn injected_write_exit(status: u32, record: &mut super::abi::ExitRecord) -> u32 {
+	INJECT_WRITE_EXIT.with(|slot| match slot.get() {
+		0 => status,
+		1 => {
+			slot.set(0);
+			INJECTED_INVALID_SEEN.with(|seen| seen.set(true));
+			record.pc = u32::MAX;
+			status
+		}
+		n => {
+			slot.set(n - 1);
+			status
 		}
 	})
 }

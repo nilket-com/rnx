@@ -316,6 +316,12 @@ impl FunctionContext<'_, '_> {
 }
 
 impl WritePair {
+	pub(super) fn charges(self, iterations: usize) -> Option<u64> {
+		u64::try_from(iterations)
+			.ok()?
+			.checked_mul(2 + u64::from(self.after_store_charge))
+	}
+
 	/// Validate native progress independently against the exact number of bytecode charges.
 	/// Runtime entry proves all logical accesses in range and the increment cannot overflow.
 	pub(super) fn prefix(
@@ -330,9 +336,7 @@ impl WritePair {
 		let j = usize::try_from(index).ok()?;
 		let count = usize::try_from(count).ok()?;
 		let spent = initial_fuel.checked_sub(exit.fuel)?;
-		let iterations = u64::try_from(j)
-			.ok()?
-			.checked_mul(2 + u64::from(self.after_store_charge))?;
+		let iterations = self.charges(j)?;
 		let (want_count, want_spent) = match Status::from_u32(exit.status)? {
 			Status::Fuel if exit.pc == header && j <= limit => (j, iterations),
 			Status::Fuel if exit.pc == self.store && j < limit => (j, iterations.checked_add(1)?),

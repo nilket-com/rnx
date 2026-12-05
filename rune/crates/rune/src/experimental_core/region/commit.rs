@@ -12,8 +12,13 @@
 //! store, with no callback between them.
 mod append;
 mod read_three;
+mod staged_tiles;
 pub(crate) use append::enter as enter_append;
 pub(crate) use read_three::enter as enter_three;
+#[cfg(test)]
+pub(crate) use staged_tiles::{
+	cancel_after_tile_for_test, set_tile_width_for_test, take_tile_stats, TileStats,
+};
 
 use super::abi::ExitRecord;
 use super::{EntryClass, Region, ReplayReason, Scalar, Status, MAX_REGION_CELLS, MAX_REGION_SLOTS};
@@ -68,6 +73,7 @@ pub(crate) struct Exited {
 	pub(crate) status: Status,
 	pub(crate) pc: usize,
 	pub(crate) fuel: usize,
+	pub(crate) rejected_tile: bool,
 }
 
 /// B1: the iterator as entry read it.
@@ -468,6 +474,7 @@ fn validate_mode<'r, const VECTOR: bool>(
 			status: exit.status,
 			pc: exit.pc as usize,
 			fuel,
+			rejected_tile: false,
 		},
 	})
 }
@@ -834,7 +841,7 @@ pub(crate) fn enter_write_pair(
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> u32,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	enter_staged_write(
 		region,
@@ -855,7 +862,7 @@ pub(crate) fn enter_write_three(
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> u32,
+	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	enter_staged_write(region, window, store, cancel_pending, fuel, room, run)
 }
@@ -868,7 +875,7 @@ fn enter_staged_write<const N: usize>(
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	run: impl FnOnce(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let mut storage = [0i64; MAX_REGION_CELLS];
 	let (fuel, iter) = match unbox(
@@ -913,14 +920,42 @@ fn enter_staged_write<const N: usize>(
 		.scratch_bytes
 		.min(8 << 20)
 		.min(store.native_snapshot_room());
-	if index_value != Value::I64(0)
-		|| iter.is_some()
-		|| limit <= 0
-		|| limit as u64 > (capacity / 8) as u64
-	{
+	if index_value != Value::I64(0) || iter.is_some() || limit <= 0 {
 		return Ok(Err(Refused::Store));
 	}
 	let len = limit as usize;
+	if staged_tiles::applies(len) {
+		let third = match third_slot {
+			Some(slot) => {
+				let Some(&third) = window.get(slot as usize) else {
+					return Ok(Err(Refused::Store));
+				};
+				Some(third)
+			}
+			None => None,
+		};
+		return staged_tiles::enter(
+			region,
+			staged_tiles::Writer {
+				proof,
+				index,
+				len,
+				destination_slot: collection.slot,
+				destination,
+				source,
+				third,
+			},
+			window,
+			store,
+			fuel as usize,
+			room,
+			capacity,
+			run,
+		);
+	}
+	if len > capacity / 8 {
+		return Ok(Err(Refused::Store));
+	}
 	let mut inputs = [&[][..]; N];
 	let original = if let Some(slot) = third_slot {
 		let Some(&third) = window.get(slot as usize) else {

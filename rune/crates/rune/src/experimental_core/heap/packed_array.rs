@@ -145,6 +145,19 @@ impl Store {
 		value.array_mut().ok()?.publish_f64_prefix(prefix)
 	}
 
+	#[cfg(feature = "native-code")]
+	pub(crate) fn commit_packed_f64_range(
+		&mut self,
+		owner: Value,
+		start: usize,
+		prefix: &[f64],
+	) -> Option<()> {
+		let Payload::Host { value, .. } = self.mutable(handle(owner).ok()?).ok()? else {
+			return None;
+		};
+		value.array_mut().ok()?.publish_f64_range(start, prefix)
+	}
+
 	pub(crate) fn array_set(&mut self, receiver: Value, index: Value, value: Value) -> Result<()> {
 		let handle = handle(receiver)?;
 		self.mutable(handle)?;
