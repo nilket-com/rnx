@@ -70,11 +70,16 @@
 //! Loop-carried slots are `cranelift_frontend` variables, so they live in registers across
 //! the back edge; memory is touched only at entry and exits.
 mod count_prefix;
+mod fused_prefix;
 pub(crate) mod recursion;
 mod writer_prefix;
 
 pub(in crate::experimental_native) fn count_prefix_bound(region: &Region) -> Option<i32> {
 	count_prefix::admits(region).then_some(slot_offset(count_prefix::BOUND as usize))
+}
+
+pub(in crate::experimental_native) fn fused_prefix_limit(region: &Region) -> Option<i32> {
+	fused_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
 }
 
 pub(in crate::experimental_native) fn writer_prefix_limit(region: &Region) -> Option<i32> {
@@ -404,6 +409,41 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		let mask = b.ins().iconst(types::I64, writer.written as i64);
 		b.def_var(written, mask);
 	}
+	if let Some(writer) = fused_prefix::analyze(region) {
+		let (Some(dst), Some(x), Some(y), Some(progress)) =
+			(collection, second_operand, third_operand, progress)
+		else {
+			return Err(NativeRefusal::Shape);
+		};
+		let index = b.use_var(var(writer.index)?);
+		let limit = b.use_var(var(writer.limit)?);
+		let count = fused_prefix::emit(
+			&mut b,
+			index,
+			limit,
+			f0,
+			[dst, x, y],
+			nodes[region.header_node as usize],
+			mem,
+		);
+		b.def_var(var(writer.index)?, count);
+		let one = b.ins().iconst(types::I64, 1);
+		for (slot, &var) in vars.iter().enumerate() {
+			let bit = 1_u64 << slot;
+			if writer.ones & bit != 0 {
+				b.def_var(var, one);
+			} else if writer.units & bit != 0 {
+				b.def_var(var, zero);
+			}
+		}
+		let spent = b.ins().ishl_imm_s(count, 1);
+		let remaining = b.ins().isub(f0, spent);
+		b.def_var(fuel, remaining);
+		b.def_var(progress, count);
+		let mask = b.ins().iconst(types::I64, writer.written as i64);
+		b.def_var(written, mask);
+	}
+
 	b.ins().jump(nodes[region.header_node as usize], &[]);
 
 	// FUEL (module docs): when `fuel_fold` selects the region, a second copy of every node

@@ -1,6 +1,7 @@
 use super::write_pair::{
 	add_test_charge, assert_bits, invariant_coefficient_fixture, scalars, store_pc,
 };
+use super::write_three::assert_raw;
 use super::*;
 use crate::experimental_core::{
 	heap::Store,
@@ -83,6 +84,10 @@ fn child_packed_write_tiles() {
 			assert_eq!(
 				lower::writer_prefix_limit(region).is_some(),
 				stride == 2 && body.starts_with("z[j] = z[j]")
+			);
+			assert_eq!(
+				lower::fused_prefix_limit(region).is_some(),
+				stride == 2 && body == "z[j] = x[j] * y[j] + x[j];"
 			);
 			let compiled = lower::compile(region, 0).unwrap();
 			let loaded = NativeRegion::load(&compiled).unwrap();
@@ -246,10 +251,14 @@ fn assert_released(stats: TileStats) {
 }
 
 fn fuel_sweep(f: &Function, r: &Region, loaded: &NativeRegion, stride: usize) {
+	let compare_raw = lower::fused_prefix_limit(r).is_some();
 	for fuel in 0..=stride * ROWS + 2 {
 		let mut whole = Fixture::new(f, r);
 		let expected = whole.run(r, loaded, fuel, false, |_, _, _| {}).unwrap();
+		let mut native: Vec<(Vec<i64>, crate::experimental_core::region::abi::ExitRecord)> =
+			Vec::new();
 		for sim in [false, true] {
+			let mut calls_seen = 0;
 			let mut tiled = Fixture::new(f, r);
 			let alias = tiled
 				.store
@@ -258,7 +267,21 @@ fn fuel_sweep(f: &Function, r: &Region, loaded: &NativeRegion, stride: usize) {
 			let room = tiled.store.native_snapshot_room();
 			commit::take_tile_stats();
 			commit::set_tile_width_for_test(Some(TILE));
-			let actual = tiled.run(r, loaded, fuel, sim, |_, _, _| {}).unwrap();
+			let actual = tiled
+				.run(r, loaded, fuel, sim, |frame, record, _| {
+					if !compare_raw {
+						return;
+					}
+					if sim {
+						let (expected_frame, expected_record) = &native[calls_seen];
+						assert_raw(r, (frame, *record), (expected_frame, *expected_record));
+					} else {
+						native.push((frame.to_vec(), *record));
+					}
+					calls_seen += 1;
+				})
+				.unwrap();
+			assert_eq!(native.len(), calls_seen);
 			commit::set_tile_width_for_test(None);
 			assert_eq!(actual, expected, "fuel {fuel} simulator {sim}");
 			tiled.assert_same(&whole, r);

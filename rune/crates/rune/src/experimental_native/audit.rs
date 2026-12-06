@@ -14,6 +14,9 @@ pub(in crate::experimental_native) use count_prefix::plants as count_prefix_plan
 mod writer_prefix;
 
 #[cfg(test)]
+pub(in crate::experimental_native) use writer_prefix::fused_plants;
+
+#[cfg(test)]
 pub(in crate::experimental_native) use writer_prefix::prefix_plants;
 
 use crate::experimental_core::region::abi::ExitRecord;
@@ -78,6 +81,7 @@ const NONE: Perm = Perm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
 	writer_prefix_limit: Option<i32>,
+	fused_prefix_limit: Option<i32>,
 	count_prefix_bound: Option<i32>,
 	read_three: bool,
 	write_three: bool,
@@ -99,6 +103,7 @@ impl AccessMap {
 		};
 		Self {
 			writer_prefix_limit: None,
+			fused_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -147,6 +152,7 @@ impl AccessMap {
 		}
 		Self {
 			writer_prefix_limit: super::lower::writer_prefix_limit(region),
+			fused_prefix_limit: super::lower::fused_prefix_limit(region),
 			count_prefix_bound: super::lower::count_prefix_bound(region),
 			buf,
 			cells,
@@ -195,6 +201,7 @@ impl AccessMap {
 		}
 		Self {
 			writer_prefix_limit: None,
+			fused_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -251,6 +258,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	}
 	let (buf, rec) = (params[0], params[1]);
 	let mut prefix = writer_prefix::Prefix::default();
+	let mut fused = writer_prefix::Fused::default();
 	let mut counted_byte = false;
 	let constant = |v: ir::Value| -> Option<i64> {
 		let v = func.dfg.resolve_aliases(v);
@@ -441,6 +449,12 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							prefix.access(func, params, block, base, is_store, limit)
 						}));
 					let allowed = allowed
+						|| (map.write_three
+							&& offset == 0 && ty == types::I64
+							&& map.fused_prefix_limit.is_some_and(|limit| {
+								fused.access(func, params, block, base, is_store, limit)
+							}));
+					let allowed = allowed
 						|| (!counted_byte
 							&& offset == 0 && opcode == Opcode::Uload8
 							&& map.count_prefix_bound.is_some_and(|offset| {
@@ -455,6 +469,9 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 				other => return Err(Finding::Opcode(format!("{other}"))),
 			}
 		}
+	}
+	if map.fused_prefix_limit.is_some() && !fused.complete() {
+		return Err(Finding::Memory("incomplete shared fused prefix".into()));
 	}
 	if map.count_prefix_bound.is_some() && !counted_byte {
 		return Err(Finding::Memory("missing audited count prefix byte".into()));
