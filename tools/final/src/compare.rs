@@ -708,9 +708,96 @@ fn load_bound_exclusive(which: &str, f: &Final, differences: &mut Vec<String>) -
 	}
 }
 
+/// Verify a direct two-phase stage's bound `<stage>.log` digest and extract
+/// its ignored test names in sorted order from `discovery` and the log.
+pub fn verified_direct_stage_ignored(
+	out: &Path,
+	name: &str,
+	row: &ChildResult,
+) -> Result<Vec<String>> {
+	let disc = row
+		.discovery
+		.value()
+		.with_context(|| format!("{name} child receipt missing discovery list"))?;
+	let log_name = format!("{name}.log");
+	let matches: Vec<&String> = row
+		.artifacts
+		.iter()
+		.filter(|(k, _)| Path::new(k).file_name() == Some(log_name.as_ref()))
+		.map(|(_, v)| v)
+		.collect();
+	anyhow::ensure!(
+		matches.len() == 1,
+		"{name} child receipt expected one bound artifact for {log_name}, found {}",
+		matches.len()
+	);
+	let expected_sha = matches[0];
+	let log_path = out.join(&log_name);
+	let bytes = std::fs::read(&log_path).with_context(|| format!("read {}", log_path.display()))?;
+	let actual_sha: String = <sha2::Sha256 as sha2::Digest>::digest(&bytes)
+		.iter()
+		.map(|b| format!("{b:02x}"))
+		.collect();
+	anyhow::ensure!(
+		&actual_sha == expected_sha,
+		"{name} {log_name} differs from its bound artifact digest"
+	);
+	let text = std::str::from_utf8(&bytes)
+		.with_context(|| format!("decode UTF-8 {}", log_path.display()))?;
+	Ok(crate::rune_suite::ignored_tests_in_log(disc, text))
+}
+
+/// Compare ignored test identities for a direct or suite two-phase stage
+/// (ADR 0409 Decision 7).
+fn two_phase_direct_ignored_parity(
+	name: &str,
+	a: &Final,
+	x: &ChildResult,
+	b: &Final,
+	y: &ChildResult,
+	differences: &mut Vec<String>,
+) {
+	if x.discovery.value().is_none() && y.discovery.value().is_none() {
+		return;
+	}
+	match (
+		verified_direct_stage_ignored(&a.out, name, x),
+		verified_direct_stage_ignored(&b.out, name, y),
+	) {
+		(Ok(left), Ok(right)) => {
+			if left != right {
+				differ(
+					&format!("{name} ignored tests"),
+					&json!(left),
+					&json!(right),
+					differences,
+				);
+			}
+		}
+		(l, r) => {
+			for (which, err) in [("first", l.err()), ("second", r.err())] {
+				if let Some(error) = err {
+					differences.push(format!("{name} ignored tests ({which} final): {error:#}"));
+				}
+			}
+		}
+	}
+}
+
 /// Compare ignored test identities per `rune-suite` command (Decision 7)
 /// using each command's digest-verified `{i}-test.log` and discovered list.
 fn rune_suite_ignored_parity(
+	a: &Final,
+	p: &Value,
+	b: &Final,
+	q: &Value,
+	differences: &mut Vec<String>,
+) {
+	suite_ignored_parity("rune-suite", a, p, b, q, differences);
+}
+
+fn suite_ignored_parity(
+	stage_name: &str,
 	a: &Final,
 	p: &Value,
 	b: &Final,
@@ -721,13 +808,13 @@ fn rune_suite_ignored_parity(
 		return;
 	}
 	match (
-		verified_rune_suite_ignored(&a.out.join("rune-suite"), p),
-		verified_rune_suite_ignored(&b.out.join("rune-suite"), q),
+		verified_rune_suite_ignored(&a.out.join(stage_name), p),
+		verified_rune_suite_ignored(&b.out.join(stage_name), q),
 	) {
 		(Ok(left), Ok(right)) => {
 			if left.len() != right.len() {
 				differences.push(format!(
-					"rune-suite checks: {} != {}",
+					"{stage_name} checks: {} != {}",
 					left.len(),
 					right.len()
 				));
@@ -736,7 +823,7 @@ fn rune_suite_ignored_parity(
 			for (i, (li, ri)) in left.iter().zip(&right).enumerate() {
 				if li != ri {
 					differ(
-						&format!("rune-suite check {i} ignored tests"),
+						&format!("{stage_name} check {i} ignored tests"),
 						&json!(li),
 						&json!(ri),
 						differences,
@@ -748,7 +835,7 @@ fn rune_suite_ignored_parity(
 			for (which, err) in [("first", x.err()), ("second", y.err())] {
 				if let Some(error) = err {
 					differences.push(format!(
-						"rune-suite ignored tests ({which} final): {error:#}"
+						"{stage_name} ignored tests ({which} final): {error:#}"
 					));
 				}
 			}
@@ -1042,6 +1129,11 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 			&stage_view(comparable(&b, &y, &child_run_specific(name))?, &child(&b)),
 			&mut differences,
 		);
+		if let Some(spec) = crate::two_phase::spec_by_name(name)
+			&& spec.flavor == crate::two_phase::StageFlavor::Direct
+		{
+			two_phase_direct_ignored_parity(name, &a, &x, &b, &y, &mut differences);
+		}
 		// And each stage's recorded keys are the ones its context declared.
 		for (which, f, row) in [("first", &a, &x), ("second", &b, &y)] {
 			let declared: Vec<&String> = row
@@ -1091,6 +1183,10 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 				if name == "rune-suite" {
 					rune_suite_ignored_parity(&a, &p, &b, &q, &mut differences);
 					suite_receipts = (Some(p), Some(q));
+				} else if let Some(spec) = crate::two_phase::spec_by_name(name)
+					&& spec.flavor == crate::two_phase::StageFlavor::Suite
+				{
+					suite_ignored_parity(name, &a, &p, &b, &q, &mut differences);
 				} else if name == "rune-contracts-exclusive" {
 					exclusive_receipts = (Some(p), Some(q));
 				} else if name == "fixed-route" {

@@ -24,6 +24,130 @@ pub struct Schedule {
 	/// by the controller; omitted when no mismatch or error occurred.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub jobserver: Vec<JobserverEvent>,
+	/// ADR 0409 Decision 6 schedule summary: excess reservation, root-lane
+	/// occupancy and blocker-partitioned idle gaps, and last required stage.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub metrics: Option<ScheduleMetrics>,
+}
+
+/// One timed phase interval of a two-phase test stage with the jobserver
+/// weight actually held during that interval (ADR 0409 Decision 6).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseInterval {
+	pub started: f64,
+	pub ended: f64,
+	pub weight: usize,
+}
+
+/// The queued-to-finished run interval of a two-phase test stage (ADR 0409 Decision 6).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RunInterval {
+	pub queued: f64,
+	/// Jobserver tokens held while queued (always 0 under Decision 2).
+	pub queued_weight: usize,
+	pub acquired: f64,
+	pub started: f64,
+	pub ended: f64,
+	/// Jobserver tokens held during the run (exact declared width).
+	pub weight: usize,
+}
+
+/// Per-stage two-phase execution record (ADR 0409 Decisions 1, 2, 3 and 6).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TwoPhaseTrace {
+	pub declared_weight: usize,
+	pub early_lane_release: bool,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub lane_released: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub build: Option<PhaseInterval>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub bind: Option<PhaseInterval>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub run: Option<RunInterval>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub doc_test: Option<PhaseInterval>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub fallback: Option<PhaseInterval>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub fallback_reason: Option<String>,
+	/// Phase that failed when a two-phase stage fails (`init`, `build`,
+	/// `doc_list`, `bind`, `discover`, `run`, `doc_test`, `fallback`, `queued`).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub failed_phase: Option<String>,
+}
+
+/// Idle gaps on the root `target/debug` lane partitioned by interval-bound
+/// blocker, distinguishing owned reservations from observed nested borrowing
+/// and queued-run token blocks (ADR 0409 Decision 6).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IdleGapBreakdown {
+	pub no_ready_writer: f64,
+	pub tokens_owned: f64,
+	pub tokens_nested_borrow: f64,
+	pub queued_run_tokens_owned: f64,
+	pub queued_run_tokens_nested_borrow: f64,
+	pub producer: f64,
+	pub barrier: f64,
+	pub handoff: f64,
+}
+
+/// Root `target/debug` writer occupancy and idle gaps (ADR 0409 Decision 6).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RootLaneSummary {
+	pub span_seconds: f64,
+	pub writer_occupancy_seconds: f64,
+	pub idle_gap_seconds: f64,
+	pub idle_gaps: IdleGapBreakdown,
+	pub writers: Vec<String>,
+}
+
+/// Excess reservation summary with strictly comparable cohorts and calculations
+/// separating compile-only excess from whole-phase reservation upper bounds
+/// (ADR 0409 Decision 6).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ExcessReservationSummary {
+	/// Compile-only excess `(weight - 1) * compile_seconds` across the 13
+	/// two-phase stages (`0.0` when build/bind/doc hold weight 1).
+	pub two_phase_compile_excess_token_seconds: f64,
+	/// Step 1 0408 FINAL-v1 compile-only excess for the exact same 13-stage cohort.
+	pub baseline_0408_two_phase_compile_excess_token_seconds: f64,
+	/// Whole-phase reservation upper bound `(weight - 1) * fallback_seconds`
+	/// for any two-phase stages that fell back to single-Cargo execution.
+	pub two_phase_fallback_whole_stage_bound_token_seconds: f64,
+	pub fallback_count: usize,
+	/// Whole-stage reservation upper bound `(weight - 1) * (ended - started)`
+	/// across the remaining non-two-phase, non-`rune-suite`, non-`ALONE`
+	/// weight>1 stages (explicitly a whole-stage bound, not compile-only excess).
+	pub single_phase_whole_stage_bound_token_seconds: f64,
+	/// Step 1 0408 FINAL-v1 whole-stage bound (`3 * (ended - started)`) for
+	/// the exact same 5 single-phase weight=4 stages (`root-tests`,
+	/// `polars-suite`, `final-controls`, `engine-image-controls`,
+	/// `controller-controls`): `2,030.2` token-s.
+	pub baseline_0408_single_phase_whole_stage_bound_token_seconds: f64,
+	/// Step 1 0408 FINAL-v1 compile-only excess across all 18 non-`rune-suite`
+	/// weight=4 stages (reported for compile-only reference; never compared
+	/// against whole-stage bounds).
+	pub baseline_0408_all_non_rune_suite_compile_excess_token_seconds: f64,
+}
+
+/// Top-level ADR 0409 Decision 6 metrics recorded in `SCHEDULE.json`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleMetrics {
+	pub excess_reservation: ExcessReservationSummary,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub root_debug_lane: Option<RootLaneSummary>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub last_required_stage: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub last_required_cleared_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -98,6 +222,9 @@ pub struct StageTrace {
 	/// Per-child command observations recorded by `rune-suite`.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub children: Vec<ChildTrace>,
+	/// Two-phase execution intervals and weights recorded for ADR 0409 stages.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub two_phase: Option<TwoPhaseTrace>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -155,11 +282,13 @@ impl Recorder {
 						cpu_user_seconds: None,
 						cpu_system_seconds: None,
 						children: vec![],
+						two_phase: None,
 					})
 					.collect(),
 				controller: vec![],
 				pool: None,
 				jobserver: vec![],
+				metrics: None,
 			},
 		}
 	}
@@ -178,11 +307,12 @@ impl Recorder {
 		if trace.started.is_some() {
 			return;
 		}
-		if trace
-			.waits
-			.last()
-			.is_some_and(|w| w.gate == gate && w.behind == behind)
-		{
+		if trace.waits.last().is_some_and(|w| {
+			w.gate == gate
+				&& w.behind == behind
+				&& w.evidence.get("reason") == evidence.get("reason")
+				&& w.evidence.get("nested_borrow") == evidence.get("nested_borrow")
+		}) {
 			return;
 		}
 		trace.waits.push(Wait {
@@ -236,6 +366,18 @@ impl Recorder {
 
 	pub fn started_at(&self, index: usize) -> Option<f64> {
 		self.schedule.stages[index].started
+	}
+
+	pub fn record_two_phase(&mut self, index: usize, trace: TwoPhaseTrace) {
+		self.schedule.stages[index].two_phase = Some(trace);
+	}
+
+	pub fn record_metrics(&mut self, metrics: ScheduleMetrics) {
+		self.schedule.metrics = Some(metrics);
+	}
+
+	pub fn stages(&self) -> &[StageTrace] {
+		&self.schedule.stages
 	}
 
 	/// The controller blocked for an event, or was woken by one; a repeat
@@ -436,6 +578,132 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 				"invalid debug lane release"
 			);
 		}
+		if let Some(tp) = &s.two_phase {
+			ensure!(
+				tp.declared_weight >= 1,
+				"{}: invalid declared_weight",
+				s.name
+			);
+			let check_interval =
+				|label: &str, iv: &PhaseInterval, expected_wt: usize| -> Result<()> {
+					ensure!(
+						time(iv.started) && time(iv.ended) && iv.started <= iv.ended,
+						"{}: invalid {label} interval",
+						s.name
+					);
+					ensure!(
+						iv.weight == expected_wt,
+						"{}: {label} held weight {} != expected {}",
+						s.name,
+						iv.weight,
+						expected_wt
+					);
+					if let Some(st) = s.started {
+						ensure!(iv.started >= st, "{}: {label} started before stage", s.name);
+					}
+					if let Some(en) = s.ended {
+						ensure!(iv.ended <= en, "{}: {label} ended after stage", s.name);
+					}
+					Ok(())
+				};
+			if let Some(at) = tp.lane_released {
+				ensure!(
+					tp.early_lane_release
+						&& time(at) && s.started.is_some_and(|t| t <= at)
+						&& s.ended.is_none_or(|t| at <= t),
+					"{}: invalid early lane release time",
+					s.name
+				);
+			}
+			if let Some(build) = &tp.build {
+				check_interval("build", build, 1)?;
+			}
+			if let Some(bind) = &tp.bind {
+				check_interval("bind", bind, 1)?;
+				if let Some(build) = &tp.build {
+					ensure!(
+						build.ended <= bind.started,
+						"{}: bind started before build ended",
+						s.name
+					);
+				}
+			}
+			if let Some(run) = &tp.run {
+				ensure!(
+					run.queued_weight == 0,
+					"{}: queued run held {} tokens (must be 0)",
+					s.name,
+					run.queued_weight
+				);
+				ensure!(
+					run.weight == tp.declared_weight,
+					"{}: run held weight {} != declared {}",
+					s.name,
+					run.weight,
+					tp.declared_weight
+				);
+				ensure!(
+					time(run.queued)
+						&& time(run.acquired)
+						&& time(run.started)
+						&& time(run.ended) && run.queued <= run.acquired
+						&& run.acquired <= run.started
+						&& run.started <= run.ended,
+					"{}: invalid run interval ordering",
+					s.name
+				);
+				if let Some(st) = s.started {
+					ensure!(run.queued >= st, "{}: run queued before stage", s.name);
+				}
+				if let Some(en) = s.ended {
+					ensure!(run.ended <= en, "{}: run ended after stage", s.name);
+				}
+				if let Some(bind) = &tp.bind {
+					ensure!(
+						bind.ended <= run.queued,
+						"{}: run queued before bind ended",
+						s.name
+					);
+				}
+			}
+			if let Some(doc) = &tp.doc_test {
+				check_interval("doc_test", doc, 1)?;
+				if let Some(run) = &tp.run {
+					ensure!(
+						run.ended <= doc.started,
+						"{}: doc_test started before run ended",
+						s.name
+					);
+				}
+			}
+			if let Some(fb) = &tp.fallback {
+				check_interval("fallback", fb, tp.declared_weight)?;
+				ensure!(
+					tp.fallback_reason.as_deref().is_some_and(|r| !r.is_empty()),
+					"{}: fallback missing fallback_reason",
+					s.name
+				);
+				ensure!(
+					tp.run.is_none() && tp.doc_test.is_none(),
+					"{}: fallback cannot coexist with direct run or doc_test",
+					s.name
+				);
+			}
+			if let Some(ref fp) = tp.failed_phase {
+				ensure!(
+					matches!(
+						fp.as_str(),
+						"init"
+							| "build" | "doc_list"
+							| "bind" | "discover" | "run"
+							| "doc_test" | "fallback"
+							| "queued"
+					),
+					"{}: unknown failed_phase {fp}",
+					s.name
+				);
+			}
+		}
 		match (s.started, s.ended, s.state.as_str()) {
 			(None, None, "not started" | "waiting") => {}
 			(Some(_), None, "running") => {}
@@ -517,6 +785,38 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 			!pool.binding_limit.is_empty(),
 			"pool binding_limit must not be empty"
 		);
+	}
+	if let Some(metrics) = &schedule.metrics {
+		let ex = &metrics.excess_reservation;
+		ensure!(
+			time(ex.two_phase_compile_excess_token_seconds)
+				&& time(ex.baseline_0408_two_phase_compile_excess_token_seconds)
+				&& time(ex.two_phase_fallback_whole_stage_bound_token_seconds)
+				&& time(ex.single_phase_whole_stage_bound_token_seconds)
+				&& time(ex.baseline_0408_single_phase_whole_stage_bound_token_seconds)
+				&& time(ex.baseline_0408_all_non_rune_suite_compile_excess_token_seconds),
+			"invalid excess_reservation metric"
+		);
+		if let Some(root_lane) = &metrics.root_debug_lane {
+			let g = &root_lane.idle_gaps;
+			ensure!(
+				time(root_lane.span_seconds)
+					&& time(root_lane.writer_occupancy_seconds)
+					&& time(root_lane.idle_gap_seconds)
+					&& time(g.no_ready_writer)
+					&& time(g.tokens_owned)
+					&& time(g.tokens_nested_borrow)
+					&& time(g.queued_run_tokens_owned)
+					&& time(g.queued_run_tokens_nested_borrow)
+					&& time(g.producer)
+					&& time(g.barrier)
+					&& time(g.handoff),
+				"invalid root_debug_lane metric"
+			);
+		}
+		if let Some(at) = metrics.last_required_cleared_at {
+			ensure!(time(at), "invalid last_required_cleared_at");
+		}
 	}
 	Ok(())
 }

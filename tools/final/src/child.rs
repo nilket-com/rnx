@@ -219,7 +219,7 @@ fn script(command: &[String], cwd: &Path) -> Option<PathBuf> {
 }
 
 /// Python's `Path.resolve()` (non-strict).
-fn lexical_resolve(path: &Path) -> PathBuf {
+pub(crate) fn lexical_resolve(path: &Path) -> PathBuf {
 	if let Ok(real) = std::fs::canonicalize(path) {
 		return real;
 	}
@@ -454,9 +454,13 @@ impl Stopper {
 	pub(crate) fn leave(&self, process: &guardian::Process) {
 		self.state.lock().unwrap().1.retain(|p| p != process);
 	}
+
+	pub(crate) fn is_stopped(&self) -> bool {
+		self.state.lock().unwrap().0
+	}
 }
 
-fn class(error: &anyhow::Error) -> (&'static str, String) {
+pub(crate) fn class(error: &anyhow::Error) -> (&'static str, String) {
 	match error.downcast_ref::<Raised>() {
 		Some(raised) => (raised.class, raised.repr.clone()),
 		None => {
@@ -796,7 +800,7 @@ pub fn run(run: Run) -> Result<Done> {
 	})
 }
 
-fn retain_failure(
+pub(crate) fn retain_failure(
 	run: &Run,
 	directory: &Path,
 	row: &mut Map<String, Value>,

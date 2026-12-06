@@ -13,7 +13,7 @@ use crate::types;
 use anyhow::{Context as _, Result, bail};
 use job_budget::fifo::{Pool, Tokens};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -150,6 +150,14 @@ pub trait Hooks: Send + Sync {
 	/// Resource observation used to derive the final's jobserver pool width.
 	fn memory_observation(&self) -> Result<job_budget::memory::Observation> {
 		job_budget::memory::observe(&Default::default())
+	}
+	/// Two-phase specification for a stage, defaulting to ADR 0409's 13 stages.
+	fn two_phase_spec(
+		&self,
+		name: &str,
+		command: &[String],
+	) -> Option<crate::two_phase::TwoPhaseSpec> {
+		crate::two_phase::spec_for_command(name, command)
 	}
 }
 
@@ -927,7 +935,13 @@ fn stage_failure(
 
 enum Event {
 	DebugReleased,
-	Done(usize, Result<child::Done>),
+	Done(
+		usize,
+		Result<child::Done>,
+		Option<Box<crate::schedule::TwoPhaseTrace>>,
+	),
+	BuildReady(usize, Box<crate::two_phase::PreparedRun>),
+	RunNeedsDoc(usize, Box<crate::two_phase::PreparedDoc>),
 	Signal(i32),
 	/// The jobserver fifo was written, or its watch overflowed: capacity
 	/// may have changed (ADR 0290). At most one is outstanding.
@@ -1239,12 +1253,19 @@ fn run_stages(
 
 	let mut running: BTreeMap<usize, (Tokens, Arc<Stopper>, std::thread::JoinHandle<()>)> =
 		BTreeMap::new();
+	let mut queued_runs: VecDeque<(usize, f64, Box<crate::two_phase::PreparedRun>)> =
+		VecDeque::new();
+	let mut queued_docs: VecDeque<(usize, Box<crate::two_phase::PreparedDoc>)> = VecDeque::new();
 	let (mut finished, mut succeeded) = (BTreeSet::new(), BTreeSet::new());
 	let mut done_rows: BTreeMap<usize, Value> = BTreeMap::new();
 	let mut failed: Option<StageFailed> = None;
 	let (sender, receiver) = events;
 	let mut environments: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
 	let names: Vec<String> = stages.iter().map(|(n, _)| n.clone()).collect();
+	let two_phase_specs: Vec<Option<crate::two_phase::TwoPhaseSpec>> = stages
+		.iter()
+		.map(|(n, c)| settings.hooks.two_phase_spec(n, c))
+		.collect();
 	let order = scheduler::admission_order(&names);
 	let mut pending = order.clone();
 	let mut held_lanes = plan.clone();
@@ -1252,6 +1273,16 @@ fn run_stages(
 		.iter()
 		.position(|n| n == "rune-suite")
 		.zip(settings.hooks.suite_debug_target(build_targets.as_ref()));
+	let root_debug_lane_key: Option<String> = settings
+		.hooks
+		.suite_debug_target(build_targets.as_ref())
+		.map(|p| p.to_string_lossy().into_owned())
+		.or_else(|| {
+			plan.iter()
+				.flatten()
+				.find(|r| r.ends_with("/target/debug") || *r == "target/debug")
+				.cloned()
+		});
 	let marker = scratch_roots.temporaries.join("release-rune-suite-debug");
 	let _release_watch = suite_debug
 		.as_ref()
@@ -1269,22 +1300,27 @@ fn run_stages(
 		}
 	};
 
-	let mut stage_thread_panicked: Option<String> = None;
+	let stage_thread_panicked: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
 	let suite_handoff: std::cell::RefCell<Option<(String, String)>> = std::cell::RefCell::new(None);
 	let mut complete = |owner: &Owners,
 	                    index: usize,
 	                    result: Result<child::Done>,
+	                    tp_trace: Option<crate::schedule::TwoPhaseTrace>,
 	                    running: &mut BTreeMap<
 		usize,
 		(Tokens, Arc<Stopper>, std::thread::JoinHandle<()>),
 	>,
+	                    held_lanes: &mut [Resources],
 	                    failed: &mut Option<StageFailed>,
 	                    finished: &mut BTreeSet<usize>,
 	                    succeeded: &mut BTreeSet<usize>,
 	                    preserving_failure: bool| {
-		let (tokens, _, handle) = running.remove(&index).expect("a running stage");
-		let join_res = handle.join();
-		let give_res = pool.give(tokens);
+		let (join_res, give_res) = if let Some((tokens, _, handle)) = running.remove(&index) {
+			(handle.join(), pool.give(tokens))
+		} else {
+			(Ok(()), Ok(()))
+		};
+		held_lanes[index].clear();
 		finished.insert(index);
 		let name = &stages[index].0;
 		let result = result.and_then(|done| {
@@ -1414,7 +1450,9 @@ fn run_stages(
 		};
 		if join_res.is_err() {
 			let msg = format!("stage thread for {name} panicked");
-			stage_thread_panicked.get_or_insert_with(|| msg.clone());
+			stage_thread_panicked
+				.borrow_mut()
+				.get_or_insert_with(|| msg.clone());
 			recorder
 				.borrow_mut()
 				.jobserver(crate::schedule::JobserverEvent {
@@ -1448,7 +1486,7 @@ fn run_stages(
 				&pool,
 				&owner.groups,
 				name,
-				stage_thread_panicked.as_deref(),
+				stage_thread_panicked.borrow().as_deref(),
 				now(),
 			) {
 			recorder.borrow_mut().jobserver(event);
@@ -1479,13 +1517,92 @@ fn run_stages(
 				}
 				rec.record_children(index, children);
 			}
+			if let Some(mut trace) = tp_trace {
+				let base = rec.started_at(index).unwrap_or(0.0);
+				clamp_two_phase_trace(&mut trace, base, ended_at);
+				rec.record_two_phase(index, trace);
+			}
 		}
 		done_rows.insert(index, row);
 	};
+	let finish_phase_tokens =
+		|owner: &Owners,
+		 index: usize,
+		 running: &mut BTreeMap<usize, (Tokens, Arc<Stopper>, std::thread::JoinHandle<()>)>,
+		 failed: &mut Option<StageFailed>| {
+			let (tokens, _, handle) = running.remove(&index).expect("a running phase");
+			let join_res = handle.join();
+			let give_res = pool.give(tokens);
+			let name = &stages[index].0;
+			let capacity = pool.capacity();
+			if join_res.is_err() {
+				let msg = format!("stage thread for {name} panicked");
+				stage_thread_panicked
+					.borrow_mut()
+					.get_or_insert_with(|| msg.clone());
+				recorder
+					.borrow_mut()
+					.jobserver(crate::schedule::JobserverEvent {
+						at: now(),
+						event: "error".into(),
+						stage: Some(name.clone()),
+						capacity,
+						observed: pool.available().ok(),
+						restored: 0,
+						error: Some(msg.clone()),
+					});
+				if failed.is_none() {
+					*failed = Some(StageFailed {
+						message: msg.clone(),
+						row: json!({"name": name, "exit": 1, "error": msg}),
+					});
+				}
+			}
+			if let Err(error) = give_res {
+				let msg = format!("return jobserver tokens after {name} phase: {error:#}");
+				recorder
+					.borrow_mut()
+					.jobserver(crate::schedule::JobserverEvent {
+						at: now(),
+						event: "error".into(),
+						stage: Some(name.clone()),
+						capacity,
+						observed: pool.available().ok(),
+						restored: 0,
+						error: Some(msg.clone()),
+					});
+				if failed.is_none() {
+					*failed = Some(StageFailed {
+						message: msg.clone(),
+						row: json!({"name": name, "exit": 1, "error": msg}),
+					});
+				}
+			}
+			if running.is_empty()
+				&& let Some((event, msg)) = reconcile_idle_pool(
+					&pool,
+					&owner.groups,
+					name,
+					stage_thread_panicked.borrow().as_deref(),
+					now(),
+				) {
+				recorder.borrow_mut().jobserver(event);
+				if failed.is_none() {
+					*failed = Some(StageFailed {
+						message: msg.clone(),
+						row: json!({"name": name, "exit": 1, "error": msg}),
+					});
+				}
+			}
+		};
 	let (mut token_waiting, mut tokens_noted) = (false, false);
 	let outcome = (|| -> Result<()> {
 		loop {
-			if pending.is_empty() && running.is_empty() {
+			if pending.is_empty()
+				&& running.is_empty()
+				&& queued_runs.is_empty()
+				&& queued_docs.is_empty()
+			{
 				return Ok(());
 			}
 			let signal = interrupted.load(Ordering::SeqCst);
@@ -1495,210 +1612,547 @@ fn run_stages(
 					&format!("final interrupted by signal {signal}")
 				));
 			}
-			// A refused stage waits for tokens until a later pass admits it.
+			// A refused stage or queued run waits for tokens until a later pass admits it.
 			token_waiting = false;
 			if failed.is_none() {
-				let pass = pending.clone();
+				// Drain already-arrived events before admitting new work.
 				let mut revisit = false;
-				// The stages a refusal leaves unevaluated in this pass.
-				let queue_rest = |position: usize, by: usize| {
-					for &later in &pass[position + 1..] {
-						recorder.borrow_mut().wait(
-							later,
-							now(),
-							"queued",
-							vec![stages[by].0.clone()],
-							Value::Null,
-						);
-					}
-				};
-				for (position, &index) in pass.iter().enumerate() {
-					// A stage that already failed stops admission before the next start.
-					while let Ok(event) = receiver.try_recv() {
-						match event {
-							Event::Done(done, result) => {
+				while let Ok(event) = receiver.try_recv() {
+					match event {
+						Event::Done(done, result, tp_trace) => {
+							complete(
+								owner,
+								done,
+								result,
+								tp_trace.map(|t| *t),
+								&mut running,
+								&mut held_lanes,
+								&mut failed,
+								&mut finished,
+								&mut succeeded,
+								false,
+							);
+							recheck_written_selection(settings, selection_value, root)?;
+						}
+						Event::BuildReady(idx, mut prepared) => {
+							finish_phase_tokens(owner, idx, &mut running, &mut failed);
+							if prepared.release_lane_early {
+								held_lanes[idx].clear();
+								prepared.state.trace.lane_released = Some(now());
+								revisit = true;
+							}
+							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+								let (done, trace) = crate::two_phase::cancel_queued_stage(
+									&prepared.state,
+									"cancelled before run phase",
+								);
+								drop(prepared);
 								complete(
 									owner,
+									idx,
 									done,
-									result,
+									Some(trace),
 									&mut running,
+									&mut held_lanes,
 									&mut failed,
 									&mut finished,
 									&mut succeeded,
-									false,
+									true,
 								);
-								recheck_written_selection(settings, selection_value, root)?;
-							}
-							Event::Signal(signal) => interrupted.store(signal, Ordering::SeqCst),
-							// Noted, its flag still set: earlier stages of this
-							// pass are rechecked only by the next pass.
-							Event::Tokens => tokens_noted = true,
-							Event::DebugReleased => {
-								release_debug(&finished, &mut held_lanes);
-								revisit = true;
-							}
-							Event::WatchFailed(error) => {
-								bail!(value_error(&format!("jobserver watch failed: {error}")))
+							} else {
+								queued_runs.push_back((idx, now(), prepared));
 							}
 						}
-					}
-					if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
-						break;
-					}
-					let running_set: BTreeSet<usize> = running.keys().copied().collect();
-					if let Some(gate) = scheduler::gate_after(
-						index,
-						order.iter().copied().take_while(|i| *i != index),
-						&held_lanes,
-						&finished,
-						&running_set,
-						&needs[index],
-						&succeeded,
-					) {
-						let name = |j: &usize| stages[*j].0.clone();
-						let (gate, behind) = match gate {
-							scheduler::Gate::Alone => {
-								("alone", running_set.iter().map(name).collect())
+						Event::RunNeedsDoc(idx, prepared_doc) => {
+							finish_phase_tokens(owner, idx, &mut running, &mut failed);
+							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+								let (done, trace) = crate::two_phase::cancel_queued_stage(
+									&prepared_doc.state,
+									"cancelled before doc phase",
+								);
+								drop(prepared_doc);
+								complete(
+									owner,
+									idx,
+									done,
+									Some(trace),
+									&mut running,
+									&mut held_lanes,
+									&mut failed,
+									&mut finished,
+									&mut succeeded,
+									true,
+								);
+							} else {
+								queued_docs.push_back((idx, prepared_doc));
 							}
-							scheduler::Gate::Producers(p) => {
-								("producers", p.iter().map(name).collect())
-							}
-							scheduler::Gate::Lanes(j) => ("lanes", vec![name(&j)]),
+						}
+						Event::Signal(signal) => interrupted.store(signal, Ordering::SeqCst),
+						Event::Tokens => tokens_noted = true,
+						Event::DebugReleased => {
+							release_debug(&finished, &mut held_lanes);
+							revisit = true;
+						}
+						Event::WatchFailed(error) => {
+							bail!(value_error(&format!("jobserver watch failed: {error}")))
+						}
+					}
+				}
+				if failed.is_none() && interrupted.load(Ordering::SeqCst) == 0 {
+					// Decision 2: The oldest eligible queued run has the first claim on
+					// width returned to the pool, ahead of new weight-1 builds; when the
+					// full declared width is not free, stop the admission pass, record
+					// the actual producer/lane/alone blocker on ineligible pending stages
+					// and the queued-run token block ONLY on eligible pending stages, and
+					// wait on existing FIFO events.
+					let mut queued_block: Option<(String, Value)> = None;
+					while let Some((q_idx, _, _)) = queued_runs.front() {
+						let need = weights[*q_idx];
+						let avail = pool.available()?;
+						let lease = if avail >= need {
+							pool.take(need)?
+						} else {
+							None
 						};
-						recorder
-							.borrow_mut()
-							.wait(index, now(), gate, behind, Value::Null);
-						continue;
-					}
-					recorder.borrow_mut().ready(index, now());
-					let estimates =
-						declared(&mut pending.iter().copied().chain(running.keys().copied()));
-					let mut refusal = None;
-					for (site, &path) in sites.iter().enumerate() {
-						if bindings[site] != site {
-							continue;
-						}
-						let key = keys[site].2;
-						let bytes = estimates[site];
-						let free = settings.hooks.disk_free(path)?;
-						if disk
-							.get(key)
-							.and_then(Value::as_u64)
-							.is_none_or(|l| free < l)
-						{
-							disk.insert(key.into(), json!(free));
-						}
-						let needed = DISK_FLOOR_BYTES + bytes;
-						if free < needed {
-							refusal = Some((path, free, needed));
+						let Some(lease) = lease else {
+							let owned_held: usize =
+								running.values().map(|(l, _, _)| l.count()).sum();
+							let pool_width = pool.capacity();
+							let nested_borrow = owned_held + need <= pool_width;
+							let blocker = stages[*q_idx].0.clone();
+							let ev = json!({
+								"reason": "queued_run_tokens",
+								"weight": need,
+								"owned_held": owned_held,
+								"pool_width": pool_width,
+								"available": avail,
+								"nested_borrow": nested_borrow,
+							});
+							queued_block = Some((blocker, ev));
+							token_waiting = true;
+							settings.hooks.after_token_refusal();
 							break;
-						}
-					}
-					if let Some((path, free, needed)) = refusal {
-						recorder.borrow_mut().wait(
+						};
+						let (index, queued_at, prepared) = queued_runs.pop_front().unwrap();
+						let acquired_at = now().max(queued_at);
+						let stopper = Arc::new(Stopper::default());
+						let handle = spawn_two_phase_run(
 							index,
-							now(),
-							"disk",
-							vec![],
-							json!({"path": path,"free_bytes": free, "needed_bytes": needed}),
+							*prepared,
+							queued_at,
+							acquired_at,
+							stopper.clone(),
+							sender.clone(),
 						);
-						queue_rest(position, index);
-						if !running.is_empty() {
-							break;
-						}
-						return Err(value_error(&format!(
-							"disk admission before {} at {}: {free} bytes free, {needed} needed",
-							stages[index].0,
-							path.display()
-						)));
+						running.insert(index, (lease, stopper, handle));
 					}
-					// A stage's tokens, whole or not at all: no part is held while
-					// it waits, so a running stage's clients can always take them.
-					// Too few is a refusal with nothing read or written back, so
-					// it raises no write to wake on.
-					let lease = if pool.available()? >= weights[index] {
-						pool.take(weights[index])?
+					// Decision 1: trailing weight-1 `--doc` phase for empty-doc stages
+					// after their direct run returned its width.
+					if queued_block.is_none() {
+						while let Some((d_idx, _)) = queued_docs.front() {
+							let avail = pool.available()?;
+							let lease = if avail >= 1 { pool.take(1)? } else { None };
+							let Some(lease) = lease else {
+								let owned_held: usize =
+									running.values().map(|(l, _, _)| l.count()).sum();
+								let pool_width = pool.capacity();
+								let nested_borrow = owned_held < pool_width;
+								let blocker = stages[*d_idx].0.clone();
+								let ev = json!({
+									"reason": "queued_doc_tokens",
+									"weight": 1,
+									"owned_held": owned_held,
+									"pool_width": pool_width,
+									"available": avail,
+									"nested_borrow": nested_borrow,
+								});
+								queued_block = Some((blocker, ev));
+								token_waiting = true;
+								settings.hooks.after_token_refusal();
+								break;
+							};
+							let (index, prepared_doc) = queued_docs.pop_front().unwrap();
+							let stopper = Arc::new(Stopper::default());
+							let handle = spawn_two_phase_doc(
+								index,
+								*prepared_doc,
+								stopper.clone(),
+								sender.clone(),
+							);
+							running.insert(index, (lease, stopper, handle));
+						}
+					}
+					let blocked_by_queued = if let Some((blocker, ev)) = queued_block {
+						let t = now();
+						let mut active_set: BTreeSet<usize> = running.keys().copied().collect();
+						for (idx, _, _) in &queued_runs {
+							active_set.insert(*idx);
+						}
+						for (idx, _) in &queued_docs {
+							active_set.insert(*idx);
+						}
+						let name = |j: &usize| stages[*j].0.clone();
+						for &later in &pending {
+							if let Some(gate) = scheduler::gate_after(
+								later,
+								order.iter().copied().take_while(|i| *i != later),
+								&held_lanes,
+								&finished,
+								&active_set,
+								&needs[later],
+								&succeeded,
+							) {
+								let (gate_name, behind) = match gate {
+									scheduler::Gate::Alone => {
+										("alone", active_set.iter().map(name).collect())
+									}
+									scheduler::Gate::Producers(p) => {
+										("producers", p.iter().map(name).collect())
+									}
+									scheduler::Gate::Lanes(j) => ("lanes", vec![name(&j)]),
+								};
+								recorder.borrow_mut().wait(
+									later,
+									t,
+									gate_name,
+									behind,
+									Value::Null,
+								);
+							} else {
+								recorder.borrow_mut().ready(later, t);
+								recorder.borrow_mut().wait(
+									later,
+									t,
+									"queued",
+									vec![blocker.clone()],
+									ev.clone(),
+								);
+							}
+						}
+						true
 					} else {
-						None
+						false
 					};
-					let Some(lease) = lease else {
-						token_waiting = true;
-						settings.hooks.after_token_refusal();
-						recorder.borrow_mut().wait(
-							index,
-							now(),
-							"tokens",
-							vec![],
-							json!({"weight": weights[index]}),
-						);
-						queue_rest(position, index);
-						break;
-					};
-					let (name, command) = stages[index].clone();
-					recheck_written_selection(settings, selection_value, root)?;
-					let shared = (!plan[index].contains(ALONE)).then_some((&*pool, weights[index]));
-					let mut env = match stage_environment(
-						settings,
-						(index, &name),
-						&scratch_roots,
-						&command,
-						owner,
-						base,
-						shared,
-					) {
-						Ok(env) => env,
-						Err(error) => {
-							drop(lease);
-							return Err(error);
-						}
-					};
-					env.remove(DEBUG_RELEASE);
-					env.remove(HANDOFF_RECEIPT);
-					env.remove(HANDOFF_SHA256);
-					if suite_debug.as_ref().is_some_and(|(i, _)| *i == index) {
-						env.insert(DEBUG_RELEASE.into(), marker.display().to_string());
-					}
-					if name == "rune-contracts-exclusive" {
-						match suite_handoff.borrow().as_ref() {
-							Some((receipt, sha)) => {
-								env.insert(HANDOFF_RECEIPT.into(), receipt.clone());
-								env.insert(HANDOFF_SHA256.into(), sha.clone());
+
+					if !blocked_by_queued {
+						let pass = pending.clone();
+						// The stages a refusal leaves unevaluated in this pass.
+						let queue_rest = |position: usize, by: usize| {
+							for &later in &pass[position + 1..] {
+								recorder.borrow_mut().wait(
+									later,
+									now(),
+									"queued",
+									vec![stages[by].0.clone()],
+									Value::Null,
+								);
 							}
-							None => {
-								drop(lease);
-								return Err(value_error(
-									"rune-contracts-exclusive admitted without accepted rune-suite producer binding",
-								));
+						};
+						for (position, &index) in pass.iter().enumerate() {
+							// A stage that already failed stops admission before the next start.
+							let mut queued_arrived = false;
+							while let Ok(event) = receiver.try_recv() {
+								match event {
+									Event::Done(done, result, tp_trace) => {
+										complete(
+											owner,
+											done,
+											result,
+											tp_trace.map(|t| *t),
+											&mut running,
+											&mut held_lanes,
+											&mut failed,
+											&mut finished,
+											&mut succeeded,
+											false,
+										);
+										recheck_written_selection(settings, selection_value, root)?;
+									}
+									Event::BuildReady(idx, mut prepared) => {
+										finish_phase_tokens(owner, idx, &mut running, &mut failed);
+										if prepared.release_lane_early {
+											held_lanes[idx].clear();
+											prepared.state.trace.lane_released = Some(now());
+										}
+										if failed.is_some()
+											|| interrupted.load(Ordering::SeqCst) != 0
+										{
+											let (done, trace) =
+												crate::two_phase::cancel_queued_stage(
+													&prepared.state,
+													"cancelled before run phase",
+												);
+											drop(prepared);
+											complete(
+												owner,
+												idx,
+												done,
+												Some(trace),
+												&mut running,
+												&mut held_lanes,
+												&mut failed,
+												&mut finished,
+												&mut succeeded,
+												true,
+											);
+										} else {
+											queued_runs.push_back((idx, now(), prepared));
+											queued_arrived = true;
+										}
+									}
+									Event::RunNeedsDoc(idx, prepared_doc) => {
+										finish_phase_tokens(owner, idx, &mut running, &mut failed);
+										if failed.is_some()
+											|| interrupted.load(Ordering::SeqCst) != 0
+										{
+											let (done, trace) =
+												crate::two_phase::cancel_queued_stage(
+													&prepared_doc.state,
+													"cancelled before doc phase",
+												);
+											drop(prepared_doc);
+											complete(
+												owner,
+												idx,
+												done,
+												Some(trace),
+												&mut running,
+												&mut held_lanes,
+												&mut failed,
+												&mut finished,
+												&mut succeeded,
+												true,
+											);
+										} else {
+											queued_docs.push_back((idx, prepared_doc));
+											queued_arrived = true;
+										}
+									}
+									Event::Signal(signal) => {
+										interrupted.store(signal, Ordering::SeqCst)
+									}
+									// Noted, its flag still set: earlier stages of this
+									// pass are rechecked only by the next pass.
+									Event::Tokens => tokens_noted = true,
+									Event::DebugReleased => {
+										release_debug(&finished, &mut held_lanes);
+										revisit = true;
+									}
+									Event::WatchFailed(error) => {
+										bail!(value_error(&format!(
+											"jobserver watch failed: {error}"
+										)))
+									}
+								}
+							}
+							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+								break;
+							}
+							if queued_arrived {
+								// Re-enter pass so the newly queued run gets first claim.
+								revisit = true;
+								break;
+							}
+							// Decision 2: queued runs and queued docs count as outstanding
+							// at the alone boundary.
+							let mut active_set: BTreeSet<usize> = running.keys().copied().collect();
+							for (idx, _, _) in &queued_runs {
+								active_set.insert(*idx);
+							}
+							for (idx, _) in &queued_docs {
+								active_set.insert(*idx);
+							}
+							if let Some(gate) = scheduler::gate_after(
+								index,
+								order.iter().copied().take_while(|i| *i != index),
+								&held_lanes,
+								&finished,
+								&active_set,
+								&needs[index],
+								&succeeded,
+							) {
+								let name = |j: &usize| stages[*j].0.clone();
+								let (gate, behind) = match gate {
+									scheduler::Gate::Alone => {
+										("alone", active_set.iter().map(name).collect())
+									}
+									scheduler::Gate::Producers(p) => {
+										("producers", p.iter().map(name).collect())
+									}
+									scheduler::Gate::Lanes(j) => ("lanes", vec![name(&j)]),
+								};
+								recorder
+									.borrow_mut()
+									.wait(index, now(), gate, behind, Value::Null);
+								continue;
+							}
+							recorder.borrow_mut().ready(index, now());
+							let estimates = declared(
+								&mut pending.iter().copied().chain(active_set.iter().copied()),
+							);
+							let mut refusal = None;
+							for (site, &path) in sites.iter().enumerate() {
+								if bindings[site] != site {
+									continue;
+								}
+								let key = keys[site].2;
+								let bytes = estimates[site];
+								let free = settings.hooks.disk_free(path)?;
+								if disk
+									.get(key)
+									.and_then(Value::as_u64)
+									.is_none_or(|l| free < l)
+								{
+									disk.insert(key.into(), json!(free));
+								}
+								let needed = DISK_FLOOR_BYTES + bytes;
+								if free < needed {
+									refusal = Some((path, free, needed));
+									break;
+								}
+							}
+							if let Some((path, free, needed)) = refusal {
+								recorder.borrow_mut().wait(
+									index,
+									now(),
+									"disk",
+									vec![],
+									json!({"path": path,"free_bytes": free, "needed_bytes": needed}),
+								);
+								queue_rest(position, index);
+								if !active_set.is_empty() {
+									break;
+								}
+								return Err(value_error(&format!(
+									"disk admission before {} at {}: {free} bytes free, {needed} needed",
+									stages[index].0,
+									path.display()
+								)));
+							}
+							// Decision 1: a two-phase stage's build phase is admitted on 1
+							// token; every other stage takes its full declared weight whole.
+							let admit_weight = if two_phase_specs[index].is_some() {
+								1
+							} else {
+								weights[index]
+							};
+							let avail = pool.available()?;
+							let lease = if avail >= admit_weight {
+								pool.take(admit_weight)?
+							} else {
+								None
+							};
+							let Some(lease) = lease else {
+								let owned_held: usize =
+									running.values().map(|(l, _, _)| l.count()).sum();
+								let pool_width = pool.capacity();
+								let nested_borrow = owned_held + admit_weight <= pool_width;
+								let ev = if nested_borrow {
+									json!({
+										"weight": admit_weight,
+										"nested_borrow": true,
+										"owned_held": owned_held,
+										"pool_width": pool_width,
+										"available": avail,
+									})
+								} else {
+									json!({"weight": admit_weight})
+								};
+								token_waiting = true;
+								settings.hooks.after_token_refusal();
+								recorder
+									.borrow_mut()
+									.wait(index, now(), "tokens", vec![], ev);
+								queue_rest(position, index);
+								break;
+							};
+							let (name, command) = stages[index].clone();
+							recheck_written_selection(settings, selection_value, root)?;
+							let shared =
+								(!plan[index].contains(ALONE)).then_some((&*pool, weights[index]));
+							let mut env = match stage_environment(
+								settings,
+								(index, &name),
+								&scratch_roots,
+								&command,
+								owner,
+								base,
+								shared,
+							) {
+								Ok(env) => env,
+								Err(error) => {
+									drop(lease);
+									return Err(error);
+								}
+							};
+							env.remove(DEBUG_RELEASE);
+							env.remove(HANDOFF_RECEIPT);
+							env.remove(HANDOFF_SHA256);
+							if suite_debug.as_ref().is_some_and(|(i, _)| *i == index) {
+								env.insert(DEBUG_RELEASE.into(), marker.display().to_string());
+							}
+							if name == "rune-contracts-exclusive" {
+								match suite_handoff.borrow().as_ref() {
+									Some((receipt, sha)) => {
+										env.insert(HANDOFF_RECEIPT.into(), receipt.clone());
+										env.insert(HANDOFF_SHA256.into(), sha.clone());
+									}
+									None => {
+										drop(lease);
+										return Err(value_error(
+											"rune-contracts-exclusive admitted without accepted rune-suite producer binding",
+										));
+									}
+								}
+							}
+							if let Some(targets) = build_targets.as_ref() {
+								targets.environment(&name, &mut env)?;
+							}
+							let cross = command
+								.windows(2)
+								.find(|w| w[0] == "--out" && w[1].contains("rnx-verify"))
+								.and_then(|w| Path::new(&w[1]).parent().map(Path::to_owned));
+							environments.insert(
+								name.clone(),
+								environment_digests(
+									&env,
+									&settings.out,
+									&owner.id,
+									cross.as_deref(),
+								)?,
+							);
+							pending.retain(|i| *i != index);
+							recorder.borrow_mut().start(index, now());
+							let stopper = Arc::new(Stopper::default());
+							let handle = if let Some(spec) = two_phase_specs[index] {
+								spawn_two_phase_build(
+									settings,
+									index,
+									name,
+									spec,
+									weights[index],
+									command,
+									env,
+									stopper.clone(),
+									sender.clone(),
+								)
+							} else {
+								spawn_stage(
+									settings,
+									index,
+									name,
+									command,
+									env,
+									stopper.clone(),
+									sender.clone(),
+								)
+							};
+							running.insert(index, (lease, stopper, handle));
+							if plan[index].contains(ALONE) {
+								queue_rest(position, index);
+								break;
 							}
 						}
-					}
-					if let Some(targets) = build_targets.as_ref() {
-						targets.environment(&name, &mut env)?;
-					}
-					let cross = command
-						.windows(2)
-						.find(|w| w[0] == "--out" && w[1].contains("rnx-verify"))
-						.and_then(|w| Path::new(&w[1]).parent().map(Path::to_owned));
-					environments.insert(
-						name.clone(),
-						environment_digests(&env, &settings.out, &owner.id, cross.as_deref())?,
-					);
-					pending.retain(|i| *i != index);
-					recorder.borrow_mut().start(index, now());
-					let stopper = Arc::new(Stopper::default());
-					let handle = spawn_stage(
-						settings,
-						index,
-						name,
-						command,
-						env,
-						stopper.clone(),
-						sender.clone(),
-					);
-					running.insert(index, (lease, stopper, handle));
-					if plan[index].contains(ALONE) {
-						queue_rest(position, index);
-						break;
 					}
 				}
 				if revisit && failed.is_none() {
@@ -1706,14 +2160,63 @@ fn run_stages(
 				}
 			}
 			if running.is_empty() {
-				if failed.is_some() || pending.is_empty() {
+				if failed.is_some() {
+					while let Some((idx, _, prepared)) = queued_runs.pop_front() {
+						let (done, trace) = crate::two_phase::cancel_queued_stage(
+							&prepared.state,
+							"cancelled after sibling failure",
+						);
+						drop(prepared);
+						complete(
+							owner,
+							idx,
+							done,
+							Some(trace),
+							&mut running,
+							&mut held_lanes,
+							&mut failed,
+							&mut finished,
+							&mut succeeded,
+							true,
+						);
+					}
+					while let Some((idx, prepared_doc)) = queued_docs.pop_front() {
+						let (done, trace) = crate::two_phase::cancel_queued_stage(
+							&prepared_doc.state,
+							"cancelled after sibling failure",
+						);
+						drop(prepared_doc);
+						complete(
+							owner,
+							idx,
+							done,
+							Some(trace),
+							&mut running,
+							&mut held_lanes,
+							&mut failed,
+							&mut finished,
+							&mut succeeded,
+							true,
+						);
+					}
 					return Ok(());
 				}
-				// Nothing runs and nothing could start: no later pass would differ.
-				return Err(value_error(&format!(
-					"no selected stage can start: {}",
-					stages[pending[0]].0
-				)));
+				if pending.is_empty() && queued_runs.is_empty() && queued_docs.is_empty() {
+					return Ok(());
+				}
+				if !queued_runs.is_empty() || !queued_docs.is_empty() {
+					// Idle pool can immediately satisfy queued phases on the next pass
+					// unless an outside token holder is still draining; wait on tokens.
+					if !token_waiting {
+						continue;
+					}
+				} else {
+					// Nothing runs and nothing could start: no later pass would differ.
+					return Err(value_error(&format!(
+						"no selected stage can start: {}",
+						stages[pending[0]].0
+					)));
+				}
 			}
 			// Wait on a stage's end, a signal, or a write to the jobserver
 			// while a stage waits on tokens.
@@ -1758,19 +2261,23 @@ fn run_stages(
 				Woken::Closed => None,
 			};
 			let by = match &event {
-				Some(Event::Done(index, _)) => Some(stages[*index].0.clone()),
+				Some(Event::Done(index, _, _))
+				| Some(Event::BuildReady(index, _))
+				| Some(Event::RunNeedsDoc(index, _)) => Some(stages[*index].0.clone()),
 				Some(Event::Signal(_)) => Some("signal".to_string()),
 				Some(Event::DebugReleased) => Some("rune-suite".to_string()),
 				_ => None,
 			};
 			recorder.borrow_mut().controller(now(), "woken", by);
 			match event {
-				Some(Event::Done(index, result)) => {
+				Some(Event::Done(index, result, tp_trace)) => {
 					complete(
 						owner,
 						index,
 						result,
+						tp_trace.map(|t| *t),
 						&mut running,
+						&mut held_lanes,
 						&mut failed,
 						&mut finished,
 						&mut succeeded,
@@ -1779,6 +2286,58 @@ fn run_stages(
 					// Recheck the clean tree and the pinned selection after every stage.
 					recheck_written_selection(settings, selection_value, root)?;
 				}
+				Some(Event::BuildReady(idx, mut prepared)) => {
+					finish_phase_tokens(owner, idx, &mut running, &mut failed);
+					if prepared.release_lane_early {
+						held_lanes[idx].clear();
+						prepared.state.trace.lane_released = Some(now());
+					}
+					if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+						let (done, trace) = crate::two_phase::cancel_queued_stage(
+							&prepared.state,
+							"cancelled before run phase",
+						);
+						drop(prepared);
+						complete(
+							owner,
+							idx,
+							done,
+							Some(trace),
+							&mut running,
+							&mut held_lanes,
+							&mut failed,
+							&mut finished,
+							&mut succeeded,
+							true,
+						);
+					} else {
+						queued_runs.push_back((idx, now(), prepared));
+					}
+				}
+				Some(Event::RunNeedsDoc(idx, prepared_doc)) => {
+					finish_phase_tokens(owner, idx, &mut running, &mut failed);
+					if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+						let (done, trace) = crate::two_phase::cancel_queued_stage(
+							&prepared_doc.state,
+							"cancelled before doc phase",
+						);
+						drop(prepared_doc);
+						complete(
+							owner,
+							idx,
+							done,
+							Some(trace),
+							&mut running,
+							&mut held_lanes,
+							&mut failed,
+							&mut finished,
+							&mut succeeded,
+							true,
+						);
+					} else {
+						queued_docs.push_back((idx, prepared_doc));
+					}
+				}
 				Some(Event::DebugReleased) => release_debug(&finished, &mut held_lanes),
 				Some(Event::Signal(signal)) => interrupted.store(signal, Ordering::SeqCst),
 				_ => {}
@@ -1786,27 +2345,108 @@ fn run_stages(
 		}
 	})();
 	if outcome.is_err() {
-		// A signal or controller error: stop every running stage, keep receipts.
+		// A signal or controller error: stop every running stage, keep receipts,
+		// drop queued runs cleanly, and return every token.
 		for (_, stopper, _) in running.values() {
 			stopper.stop();
 		}
 		while !running.is_empty() {
 			match receiver.recv() {
-				Ok(Event::Done(index, result)) => complete(
+				Ok(Event::Done(index, result, tp_trace)) => complete(
 					owner,
 					index,
 					result,
+					tp_trace.map(|t| *t),
 					&mut running,
+					&mut held_lanes,
 					&mut failed,
 					&mut finished,
 					&mut succeeded,
 					true,
 				),
+				Ok(Event::BuildReady(idx, prepared)) => {
+					finish_phase_tokens(owner, idx, &mut running, &mut failed);
+					let (done, trace) = crate::two_phase::cancel_queued_stage(
+						&prepared.state,
+						"producer interrupted by signal 15",
+					);
+					drop(prepared);
+					complete(
+						owner,
+						idx,
+						done,
+						Some(trace),
+						&mut running,
+						&mut held_lanes,
+						&mut failed,
+						&mut finished,
+						&mut succeeded,
+						true,
+					);
+				}
+				Ok(Event::RunNeedsDoc(idx, prepared_doc)) => {
+					finish_phase_tokens(owner, idx, &mut running, &mut failed);
+					let (done, trace) = crate::two_phase::cancel_queued_stage(
+						&prepared_doc.state,
+						"producer interrupted by signal 15",
+					);
+					drop(prepared_doc);
+					complete(
+						owner,
+						idx,
+						done,
+						Some(trace),
+						&mut running,
+						&mut held_lanes,
+						&mut failed,
+						&mut finished,
+						&mut succeeded,
+						true,
+					);
+				}
 				Ok(
 					Event::Signal(_) | Event::Tokens | Event::DebugReleased | Event::WatchFailed(_),
 				) => {}
 				Err(_) => break,
 			}
+		}
+		while let Some((idx, _, prepared)) = queued_runs.pop_front() {
+			let (done, trace) = crate::two_phase::cancel_queued_stage(
+				&prepared.state,
+				"producer interrupted by signal 15",
+			);
+			drop(prepared);
+			complete(
+				owner,
+				idx,
+				done,
+				Some(trace),
+				&mut running,
+				&mut held_lanes,
+				&mut failed,
+				&mut finished,
+				&mut succeeded,
+				true,
+			);
+		}
+		while let Some((idx, prepared_doc)) = queued_docs.pop_front() {
+			let (done, trace) = crate::two_phase::cancel_queued_stage(
+				&prepared_doc.state,
+				"producer interrupted by signal 15",
+			);
+			drop(prepared_doc);
+			complete(
+				owner,
+				idx,
+				done,
+				Some(trace),
+				&mut running,
+				&mut held_lanes,
+				&mut failed,
+				&mut finished,
+				&mut succeeded,
+				true,
+			);
 		}
 	}
 	rows.extend(done_rows.into_values());
@@ -1837,6 +2477,16 @@ fn run_stages(
 			.zip(events_after.as_ref().and_then(|a| a.get("high")))
 			.map(|(before, after)| after.saturating_sub(*before));
 		recorder.borrow_mut().record_pool(obs);
+	}
+	{
+		let mut rec = recorder.borrow_mut();
+		let metrics = crate::two_phase::compute_schedule_metrics(
+			rec.stages(),
+			&plan,
+			&weights,
+			root_debug_lane_key.as_deref(),
+		);
+		rec.record_metrics(metrics);
 	}
 	let schedule = std::mem::replace(
 		&mut *recorder.borrow_mut(),
@@ -2064,7 +2714,115 @@ fn spawn_stage(
 				})
 			}
 		};
-		let _ = sender.send(Event::Done(index, result));
+		let _ = sender.send(Event::Done(index, result, None));
+	})
+}
+
+fn clamp_two_phase_trace(trace: &mut crate::schedule::TwoPhaseTrace, base: f64, end: f64) {
+	let end = end.max(base);
+	let mut cursor = base;
+	if let Some(ref mut b) = trace.build {
+		b.started = b.started.clamp(cursor, end);
+		b.ended = b.ended.clamp(b.started, end);
+		cursor = b.ended;
+	}
+	if let Some(ref mut b) = trace.bind {
+		b.started = b.started.clamp(cursor, end);
+		b.ended = b.ended.clamp(b.started, end);
+		cursor = b.ended;
+	}
+	if let Some(ref mut lr) = trace.lane_released {
+		*lr = (*lr).clamp(base, end);
+	}
+	if let Some(ref mut r) = trace.run {
+		r.queued = r.queued.clamp(cursor, end);
+		r.acquired = r.acquired.clamp(r.queued, end);
+		r.started = r.started.clamp(r.acquired, end);
+		r.ended = r.ended.clamp(r.started, end);
+		cursor = r.ended;
+	}
+	if let Some(ref mut d) = trace.doc_test {
+		d.started = d.started.clamp(cursor, end);
+		d.ended = d.ended.clamp(d.started, end);
+	}
+	if let Some(ref mut fb) = trace.fallback {
+		fb.started = fb.started.clamp(base, end);
+		fb.ended = fb.ended.clamp(fb.started, end);
+	}
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_two_phase_build(
+	settings: &Settings,
+	index: usize,
+	name: String,
+	spec: crate::two_phase::TwoPhaseSpec,
+	declared_weight: usize,
+	command: Vec<String>,
+	env: Environment,
+	stopper: Arc<Stopper>,
+	sender: Notifier,
+) -> std::thread::JoinHandle<()> {
+	let groups = PathBuf::from(env.get("RNX_FINAL_GROUPS").cloned().unwrap_or_default());
+	let params = crate::two_phase::BuildParams {
+		index,
+		name,
+		spec,
+		declared_weight,
+		command,
+		root: settings.root.clone(),
+		out: settings.out.clone(),
+		env,
+		groups,
+		guardian: settings.guardian.clone(),
+		final_started: settings.started,
+		timeout: STAGE_TIMEOUT,
+	};
+	std::thread::spawn(
+		move || match crate::two_phase::execute_build_phase(params, &stopper) {
+			crate::two_phase::BuildOutcome::Ready(prepared) => {
+				let _ = sender.send(Event::BuildReady(index, prepared));
+			}
+			crate::two_phase::BuildOutcome::Finished { done, trace } => {
+				let _ = sender.send(Event::Done(index, done, Some(trace)));
+			}
+		},
+	)
+}
+
+fn spawn_two_phase_run(
+	index: usize,
+	prepared: crate::two_phase::PreparedRun,
+	queued_at: f64,
+	acquired_at: f64,
+	stopper: Arc<Stopper>,
+	sender: Notifier,
+) -> std::thread::JoinHandle<()> {
+	std::thread::spawn(move || {
+		match crate::two_phase::execute_run_phase(prepared, queued_at, acquired_at, &stopper) {
+			crate::two_phase::RunOutcome::NeedsDoc(prepared_doc) => {
+				let _ = sender.send(Event::RunNeedsDoc(index, prepared_doc));
+			}
+			crate::two_phase::RunOutcome::Finished { done, trace } => {
+				let _ = sender.send(Event::Done(index, done, Some(trace)));
+			}
+		}
+	})
+}
+
+fn spawn_two_phase_doc(
+	index: usize,
+	prepared: crate::two_phase::PreparedDoc,
+	stopper: Arc<Stopper>,
+	sender: Notifier,
+) -> std::thread::JoinHandle<()> {
+	std::thread::spawn(move || {
+		let outcome = crate::two_phase::execute_doc_phase(prepared, &stopper);
+		let _ = sender.send(Event::Done(
+			index,
+			outcome.done,
+			Some(Box::new(outcome.trace)),
+		));
 	})
 }
 

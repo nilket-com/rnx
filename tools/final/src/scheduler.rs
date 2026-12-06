@@ -365,10 +365,150 @@ pub fn conflict(a: &Resources, b: &Resources) -> bool {
 			.any(|r| r.contains(FIRST) || r.contains(ALONE))
 }
 
-/// Selection and receipts keep catalogue order. Admission gives the mixed-profile
-/// Rune suite first use of its lanes after the commit and fetch barrier.
+/// Frozen ADR 0409 Decision 5 admission order (`Order C`, Step 2 replay freeze):
+/// FIRST stages, `rune-suite`, short format and non-Cargo checks, then the root
+/// `target/debug` lane ahead of longest-remaining-path order of the rest (with
+/// `adapters/polars/target/debug` placed immediately after the initial weight-1
+/// heavy lane heads to avoid early queued-run head-of-line blocking), preserving
+/// relative order within every shared target lane and keeping ALONE stages last.
+pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
+	"commit-discipline",
+	"fetch-Cargo.toml",
+	"fetch-tools-project-Cargo.toml",
+	"fetch-adapters-candle-Cargo.toml",
+	"fetch-adapters-polars-Cargo.toml",
+	"fetch-adapters-postgres-Cargo.toml",
+	"fetch-demos-candle-Cargo.toml",
+	"fetch-demos-polars-Cargo.toml",
+	"fetch-servers-http-postgres-Cargo.toml",
+	"rune-suite",
+	"controller-controls",
+	"polars-inventory-preflight",
+	"format",
+	"adapter-format",
+	"project-format",
+	"format-adapter-candle",
+	"format-adapter-postgres",
+	"format-package-no-std",
+	"format-package-examples",
+	"format-package-benches",
+	"format-package-hegel",
+	"format-package-column-probe",
+	"format-package-measure-harness",
+	"format-package-xtask",
+	"format-package-polars-gen",
+	"format-package-execute-guard",
+	"format-package-builder",
+	"format-package-generate",
+	"format-package-site",
+	"format-check-demos-candle-Cargo.toml",
+	"format-check-demos-polars-Cargo.toml",
+	"format-check-servers-http-postgres-Cargo.toml",
+	"census-refresh-controls",
+	"benchmark-protocol",
+	"jupyter-format",
+	"format-budget",
+	"format-final",
+	"format-engine-image",
+	"format-file-provider",
+	"inventory",
+	"column-host",
+	"root-tests",
+	"async-test-support",
+	"generated-projects",
+	"python-list",
+	"file-adapter-parity",
+	"polars-inventories",
+	"lint-package-examples",
+	"production-cli-build",
+	"cross",
+	"lint-package-benches",
+	"adapter-clippy",
+	"column-adapter-unit",
+	"column-adapter-integration",
+	"adapter-polars",
+	"polars-suite",
+	"jupyter-clippy",
+	"jupyter-tests",
+	"jupyter-kernel",
+	"engine-image-controls",
+	"clippy-engine-image",
+	"file-provider-controls",
+	"lint-package-xtask",
+	"project-suite",
+	"lint-check-demos-candle-Cargo.toml",
+	"lint-check-demos-polars-Cargo.toml",
+	"adapter-postgres",
+	"lint-package-builder",
+	"lint-package-no-std",
+	"clippy",
+	"lint-package-generate",
+	"adapter-candle",
+	"lint-check-servers-http-postgres-Cargo.toml",
+	"clippy-adapter-polars",
+	"rune-clippy",
+	"lint-package-site",
+	"budget-controls",
+	"clippy-budget",
+	"final-controls",
+	"lint-package-hegel",
+	"suite-adapter-candle",
+	"lint-package-measure-harness",
+	"clippy-file-provider",
+	"suite-adapter-postgres",
+	"clippy-adapter-postgres",
+	"clippy-adapter-candle",
+	"lint-package-column-probe",
+	"project-clippy",
+	"package-no-std",
+	"package-hegel",
+	"lint-package-polars-gen",
+	"package-examples",
+	"clippy-final",
+	"package-benches",
+	"lint-package-execute-guard",
+	"package-polars-gen",
+	"package-xtask",
+	"package-site",
+	"check-servers-http-postgres-Cargo.toml",
+	"package-builder",
+	"package-generate",
+	"check-demos-polars-Cargo.toml",
+	"production-cli-controls",
+	"package-execute-guard",
+	"check-demos-candle-Cargo.toml",
+	"package-measure-harness",
+	"package-column-probe",
+	"rune-contracts-exclusive",
+	"fixed-route",
+];
+
+/// Pinned SHA-256 of `FROZEN_ADMISSION_ORDER.join("\n")` (ADR 0409 Step 2).
+pub const FROZEN_ADMISSION_ORDER_SHA256: &str =
+	"9a3e5e60029ea5beb3e70567a770451fd5d8d709b1510ecc4662fdefc7b2485e";
+
+/// Compute the SHA-256 hex digest of [`FROZEN_ADMISSION_ORDER`] joined by `'\n'`.
+pub fn frozen_admission_order_sha256() -> String {
+	let joined = FROZEN_ADMISSION_ORDER.join("\n");
+	crate::pyjson::hex(&<sha2::Sha256 as sha2::Digest>::digest(joined.as_bytes()))
+}
+
+/// Selection and receipts keep catalogue order. Admission uses the frozen
+/// ADR 0409 Decision 5 order (`Order C`) for every real catalogue selection
+/// (complete or scoped). Synthetic test selections containing non-catalogue
+/// names keep input order with `rune-suite` moved first after any FIRST/ALONE
+/// prefix so synthetic unit controls remain deterministic.
 pub fn admission_order(names: &[String]) -> Vec<usize> {
-	let mut order: Vec<_> = (0..names.len()).collect();
+	let rank: BTreeMap<&str, usize> = FROZEN_ADMISSION_ORDER
+		.iter()
+		.enumerate()
+		.map(|(pos, &name)| (name, pos))
+		.collect();
+	let mut order: Vec<usize> = (0..names.len()).collect();
+	if names.iter().all(|name| rank.contains_key(name.as_str())) {
+		order.sort_by_key(|&i| (rank[names[i].as_str()], i));
+		return order;
+	}
 	if let Some(i) = names.iter().position(|name| name == "rune-suite") {
 		let first = names[..i]
 			.iter()

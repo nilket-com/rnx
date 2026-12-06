@@ -284,6 +284,40 @@ impl ParsedTestCommand {
 		})
 	}
 
+	/// True when the Cargo test command omits target selectors (so Cargo
+	/// implicitly runs doc tests after lib/integration/bin tests).
+	pub fn has_implicit_doc(&self) -> bool {
+		!self.is_doc
+			&& !self.all_targets
+			&& !self.lib_only
+			&& !self.bins_all
+			&& !self.tests_all
+			&& !self.examples_all
+			&& !self.benches_all
+			&& self.selected_tests.is_empty()
+			&& self.selected_bins.is_empty()
+			&& self.selected_examples.is_empty()
+			&& self.selected_benches.is_empty()
+	}
+
+	/// Build the `cargo [+tc] test ... --doc` command preserving features,
+	/// manifest-path, package, locked/offline flags, and filters (without
+	/// `--no-run` or `--message-format`).
+	pub fn doc_command(&self) -> Vec<String> {
+		let mut cmd = Vec::with_capacity(self.build_command.len() + self.filters.len() + 1);
+		for arg in &self.build_command {
+			if arg == "--no-run" || arg.starts_with("--message-format") {
+				continue;
+			}
+			cmd.push(arg.clone());
+		}
+		if !cmd.iter().any(|a| a == "--doc") {
+			cmd.push("--doc".into());
+		}
+		cmd.extend(self.filters.iter().cloned());
+		cmd
+	}
+
 	/// Arguments passed to a compiled test executable for `--list`.
 	pub fn list_args(&self) -> Vec<String> {
 		let mut args = self.filters.clone();
@@ -404,6 +438,24 @@ pub struct TestArtifact {
 	pub features: Vec<String>,
 }
 
+/// One `build-script-executed` native link search path pointing into the build
+/// tree, recorded so ADR 0409's 13 split stages can evaluate the committed,
+/// audited static-only exception without altering ADR 0407's shared rule.
+#[derive(Clone, Debug)]
+pub struct BuildScriptLinkSearch {
+	pub package_id: String,
+	pub package_name: String,
+	pub package_version: String,
+	/// Source part of Cargo's `package_id` (e.g.
+	/// `registry+https://github.com/rust-lang/crates.io-index`, `path+file://...`,
+	/// `git+https://...`). Required so a path- or git-patched crate with the same
+	/// name and version cannot match a registry audit entry.
+	pub package_source: Option<String>,
+	pub out_dir: Option<PathBuf>,
+	pub linked_libs: Vec<String>,
+	pub raw_link_path: String,
+}
+
 /// All artifacts collected from one `cargo test --no-run --message-format=json`.
 #[derive(Clone, Debug)]
 pub struct BuiltArtifacts {
@@ -413,6 +465,10 @@ pub struct BuiltArtifacts {
 	/// or target-directory runtime environment paths that require Cargo's live
 	/// execution environment (fail-closed fallback to Cargo).
 	pub unsupported_runtime_reason: Option<String>,
+	/// Every live build-tree `linked_paths` entry observed from
+	/// `build-script-executed` messages (inspected only by ADR 0409's 13
+	/// split stages against their committed audited static-only policy).
+	pub build_script_link_searches: Vec<BuildScriptLinkSearch>,
 }
 
 /// Parse package name and version from Cargo's `package_id` (both v1 and v2 formats).
@@ -453,6 +509,27 @@ fn parse_package_id(id: &str, manifest_path: &Path) -> (String, String) {
 	(String::new(), String::new())
 }
 
+/// Parse the source specifier from Cargo's `package_id` (both v2 `SRC#name@ver`
+/// and v1 `name ver (SRC)` formats). Returns `None` if no non-empty source is present.
+fn parse_package_source(id: &str) -> Option<String> {
+	if let Some((prefix, _)) = id.split_once('#') {
+		let src = prefix.trim();
+		if !src.is_empty() {
+			return Some(src.to_owned());
+		}
+		return None;
+	}
+	if let Some(open) = id.find('(')
+		&& let Some(close) = id[open + 1..].rfind(')')
+	{
+		let src = id[open + 1..open + 1 + close].trim();
+		if !src.is_empty() {
+			return Some(src.to_owned());
+		}
+	}
+	None
+}
+
 /// Extract test and binary executables from a single command's Cargo JSON messages.
 pub fn parse_test_artifacts(
 	json_output: &str,
@@ -465,6 +542,7 @@ pub fn parse_test_artifacts(
 	let mut tests = Vec::new();
 	let mut bins = BTreeMap::new();
 	let mut unsupported_runtime_reason: Option<String> = None;
+	let mut build_script_link_searches = Vec::new();
 
 	for line in json_output.lines().filter(|l| l.starts_with('{')) {
 		let msg: Value = serde_json::from_str(line)
@@ -476,6 +554,8 @@ pub fn parse_test_artifacts(
 			Some("build-script-executed") => {
 				// Only `linked_paths` participates in Cargo's runtime `LD_LIBRARY_PATH`
 				// (`env` entries from `cargo:rustc-env` are compile-time `env!()` only).
+				// Keep ADR 0407's unconditional fail-closed rule in this shared parser
+				// so `rune-suite` and every non-split stage are completely unchanged.
 				let out_dir = msg["out_dir"]
 					.as_str()
 					.filter(|s| !s.is_empty())
@@ -492,15 +572,32 @@ pub fn parse_test_artifacts(
 					expected_target.as_ref().is_some_and(|td| p.starts_with(td))
 						|| out_dir.as_ref().is_some_and(|od| p.starts_with(od))
 				};
-				if unsupported_runtime_reason.is_none()
-					&& let Some(paths) = msg["linked_paths"].as_array()
-				{
+				let package_id = msg["package_id"].as_str().unwrap_or_default().to_owned();
+				let (package_name, package_version) = parse_package_id(&package_id, Path::new(""));
+				let package_source = parse_package_source(&package_id);
+				let linked_libs: Vec<String> = msg["linked_libs"]
+					.as_array()
+					.into_iter()
+					.flatten()
+					.filter_map(|v| v.as_str().map(str::to_owned))
+					.collect();
+				if let Some(paths) = msg["linked_paths"].as_array() {
 					for lp in paths.iter().filter_map(Value::as_str) {
 						if points_into_build(lp) {
-							unsupported_runtime_reason = Some(format!(
-								"build script emitted live target-dir link search path: {lp}"
-							));
-							break;
+							if unsupported_runtime_reason.is_none() {
+								unsupported_runtime_reason = Some(format!(
+									"build script emitted live target-dir link search path: {lp}"
+								));
+							}
+							build_script_link_searches.push(BuildScriptLinkSearch {
+								package_id: package_id.clone(),
+								package_name: package_name.clone(),
+								package_version: package_version.clone(),
+								package_source: package_source.clone(),
+								out_dir: out_dir.clone(),
+								linked_libs: linked_libs.clone(),
+								raw_link_path: lp.to_owned(),
+							});
 						}
 					}
 				}
@@ -594,6 +691,7 @@ pub fn parse_test_artifacts(
 		tests,
 		bins,
 		unsupported_runtime_reason,
+		build_script_link_searches,
 	})
 }
 
@@ -604,6 +702,7 @@ pub struct BoundTest {
 	pub bound_exe: PathBuf,
 	pub sha256: String,
 	pub bound_bins: BTreeMap<String, (PathBuf, String)>,
+	pub original_bins: BTreeMap<String, (PathBuf, String)>,
 	pub bound_libs: BTreeMap<String, (PathBuf, String)>,
 	pub bound_deps_dir: PathBuf,
 	pub snapshot_dir: PathBuf,
@@ -735,6 +834,7 @@ fn bind_artifacts_accounted(
 				bound_exe: dst,
 				sha256: art.sha256.clone(),
 				bound_bins: bound_bins.clone(),
+				original_bins: built.bins.clone(),
 				bound_libs: bound_libs.clone(),
 				bound_deps_dir: bound_deps_dir.clone(),
 				snapshot_dir: snapshot_dir.to_path_buf(),
@@ -1892,7 +1992,7 @@ fn allocate_short_scratch_dir(child_env: &Environment) -> Result<PathBuf> {
 /// Place bulk bound executable/library copies inside the accounted build area
 /// rather than `TMPDIR`, so scoped or tmpfs-backed `TMPDIR` never absorbs bulk
 /// copies.
-fn allocate_bound_copy_root(root: &Path, child_env: &Environment) -> Result<PathBuf> {
+pub(crate) fn allocate_bound_copy_root(root: &Path, child_env: &Environment) -> Result<PathBuf> {
 	let id = format!("rune-suite-bound-{}", invocation_id());
 	let dir = if let Some(checkout) = child_env
 		.get("RNX_FINAL_BUILD_CHECKOUT")
@@ -1981,7 +2081,11 @@ impl CopyAccounting {
 	}
 }
 
-fn preserve_build_diagnostics(build_log: &Path, build_err: &Path, dest: &Path) -> Result<()> {
+pub(crate) fn preserve_build_diagnostics(
+	build_log: &Path,
+	build_err: &Path,
+	dest: &Path,
+) -> Result<()> {
 	let mut diag = String::new();
 	if let Ok(json_text) = fs::read_to_string(build_log) {
 		for line in json_text.lines() {

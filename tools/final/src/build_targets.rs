@@ -85,6 +85,12 @@ pub fn sharing_group(
 						Some(PathBuf::from("target/generate-debug"))
 					}
 					"rune/tools/site/Cargo.toml" => Some(PathBuf::from("target/site-debug")),
+					// ADR 0409 Decision 4: examples and benches candidate routes share
+					// one sibling lane off root `target/debug`; published baselines keep
+					// `baseline/target/debug`.
+					"rune/examples/Cargo.toml" | "rune/benches/Cargo.toml" => {
+						Some(PathBuf::from("target/examples-benches-debug"))
+					}
 					_ => None,
 				}
 			} else {
@@ -126,6 +132,15 @@ pub fn sharing_group(
 fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<String>, bool)>> {
 	let mut declarations = Vec::new();
 	if writer(args) {
+		if crate::two_phase::is_two_phase_stage(name) && scheduler::cargo_verb(args) == "test" {
+			let parsed = crate::rune_suite::ParsedTestCommand::parse(args)?;
+			if !parsed.is_doc {
+				declarations.push((parsed.build_command.clone(), false));
+				if parsed.has_implicit_doc() {
+					declarations.push((parsed.doc_command(), false));
+				}
+			}
+		}
 		declarations.push((args.to_vec(), false));
 	} else if name == "fixed-route" {
 		declarations.push((
@@ -172,10 +187,17 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 					{
 						declarations.push((cmd.clone(), true));
 					}
-					if name == "rune-suite" && scheduler::cargo_verb(&cmd) == "test" {
+					if (name == "rune-suite" || crate::two_phase::is_two_phase_stage(name))
+						&& scheduler::cargo_verb(&cmd) == "test"
+					{
 						let parsed = crate::rune_suite::ParsedTestCommand::parse(&cmd)?;
 						if !parsed.is_doc {
-							declarations.push((parsed.build_command, false));
+							declarations.push((parsed.build_command.clone(), false));
+							if crate::two_phase::is_two_phase_stage(name)
+								&& parsed.has_implicit_doc()
+							{
+								declarations.push((parsed.doc_command(), false));
+							}
 						}
 					}
 					declarations.push((cmd, false));
