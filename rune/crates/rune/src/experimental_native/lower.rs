@@ -69,8 +69,13 @@
 //!
 //! Loop-carried slots are `cranelift_frontend` variables, so they live in registers across
 //! the back edge; memory is touched only at entry and exits.
+mod count_prefix;
 pub(crate) mod recursion;
 mod writer_prefix;
+
+pub(in crate::experimental_native) fn count_prefix_bound(region: &Region) -> Option<i32> {
+	count_prefix::admits(region).then_some(slot_offset(count_prefix::BOUND as usize))
+}
 
 pub(in crate::experimental_native) fn writer_prefix_limit(region: &Region) -> Option<i32> {
 	writer_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
@@ -418,6 +423,48 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	let schedule = (0..region.nodes.len())
 		.map(|i| (i, false))
 		.chain((0..fast.len()).map(|i| (i, true)));
+	let define = |b: &mut FunctionBuilder<'_>,
+	              out: u32,
+	              v: ir::Value,
+	              ty: Scalar|
+	 -> Result<(), NativeRefusal> {
+		// A virtual local defines its variable only: no written bit, no tag, no cell.
+		if out >= VIRTUAL_BASE {
+			b.def_var(var(out)?, v);
+			return Ok(());
+		}
+		let dest = if ty == Scalar::F64 {
+			float_var(out)?
+		} else {
+			var(out)?
+		};
+		b.def_var(dest, v);
+		let w = b.use_var(written);
+		let w = b.ins().bor_imm_s(w, 1i64 << out);
+		b.def_var(written, w);
+		let bit = (1u64 << out) & region.tracked;
+		if bit != 0 {
+			let t = b.use_var(bools);
+			let t = if ty == Scalar::Bool {
+				b.ins().bor_imm_s(t, bit as i64)
+			} else {
+				b.ins().band_imm_s(t, !bit as i64)
+			};
+			b.def_var(bools, t);
+		}
+		let bit = bit & unit_tracked;
+		if bit != 0 {
+			let u = b.use_var(units);
+			let u = if ty == Scalar::Unit {
+				b.ins().bor_imm_s(u, bit as i64)
+			} else {
+				b.ins().band_imm_s(u, !bit as i64)
+			};
+			b.def_var(units, u);
+		}
+		Ok(())
+	};
+	let count_prefix = count_prefix::admits(region);
 	for (i, fast_copy) in schedule {
 		let node = &region.nodes[i];
 		// A target's block in this copy. The fast copy's edges to the header go to the
@@ -435,6 +482,31 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			b.switch_to_block(fast[i]);
 		} else {
 			b.switch_to_block(nodes[i]);
+		}
+		if count_prefix && i == count_prefix::HEADER && !fast_copy {
+			let scalar = b.create_block();
+			let index = b.use_var(var(count_prefix::INDEX)?);
+			let bound = b.use_var(var(count_prefix::BOUND)?);
+			let total = b.use_var(var(count_prefix::TOTAL)?);
+			let offered = b.use_var(fuel);
+			let view = collection.ok_or(NativeRefusal::Shape)?;
+			let scan =
+				count_prefix::scan(&mut b, (index, bound, total, offered), view, scalar, mem);
+			let one = b.ins().iconst(types::I64, 1);
+			define(&mut b, count_prefix::INDEX, scan.rows, Scalar::I64)?;
+			define(&mut b, count_prefix::CONDITION, one, Scalar::Bool)?;
+			define(&mut b, count_prefix::TEMP, one, Scalar::I64)?;
+			let remaining = b.ins().isub(offered, scan.rows);
+			b.def_var(fuel, remaining);
+			let any = b.ins().icmp_imm_s(IntCC::NotEqual, scan.ones, 0);
+			let incremented = b.create_block();
+			b.ins().brif(any, incremented, &[], scalar, &[]);
+			b.switch_to_block(incremented);
+			let updated = b.ins().iadd(total, scan.ones);
+			define(&mut b, count_prefix::TOTAL, updated, Scalar::I64)?;
+			define(&mut b, count_prefix::TRUE_ONE, one, Scalar::I64)?;
+			b.ins().jump(scalar, &[]);
+			b.switch_to_block(scalar);
 		}
 		if let Some(e) = node.charged {
 			let f = b.use_var(fuel);
@@ -480,47 +552,6 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 					b.use_var(var(slot)?)
 				})
 			};
-		let define = |b: &mut FunctionBuilder<'_>,
-		              out: u32,
-		              v: ir::Value,
-		              ty: Scalar|
-		 -> Result<(), NativeRefusal> {
-			// A virtual local defines its variable only: no written bit, no tag, no cell.
-			if out >= VIRTUAL_BASE {
-				b.def_var(var(out)?, v);
-				return Ok(());
-			}
-			let dest = if ty == Scalar::F64 {
-				float_var(out)?
-			} else {
-				var(out)?
-			};
-			b.def_var(dest, v);
-			let w = b.use_var(written);
-			let w = b.ins().bor_imm_s(w, 1i64 << out);
-			b.def_var(written, w);
-			let bit = (1u64 << out) & region.tracked;
-			if bit != 0 {
-				let t = b.use_var(bools);
-				let t = if ty == Scalar::Bool {
-					b.ins().bor_imm_s(t, bit as i64)
-				} else {
-					b.ins().band_imm_s(t, !bit as i64)
-				};
-				b.def_var(bools, t);
-			}
-			let bit = bit & unit_tracked;
-			if bit != 0 {
-				let u = b.use_var(units);
-				let u = if ty == Scalar::Unit {
-					b.ins().bor_imm_s(u, bit as i64)
-				} else {
-					b.ins().band_imm_s(u, !bit as i64)
-				};
-				b.def_var(units, u);
-			}
-			Ok(())
-		};
 		match node.op {
 			NodeOp::Length { out } => {
 				let (_, len) = collection.ok_or(NativeRefusal::Shape)?;

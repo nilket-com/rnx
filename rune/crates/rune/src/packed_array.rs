@@ -66,6 +66,12 @@ pub(crate) struct BitSlice<'a> {
 
 #[cfg(feature = "native-code")]
 impl BitSlice<'_> {
+	#[cfg(test)]
+	pub(crate) fn from_bytes_for_test(bytes: &[u8], len: usize) -> BitSlice<'_> {
+		assert_eq!(bytes.len(), len.div_ceil(8));
+		BitSlice { bytes, len }
+	}
+
 	pub(crate) fn address(self) -> *const u8 {
 		self.bytes.as_ptr()
 	}
