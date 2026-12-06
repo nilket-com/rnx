@@ -128,9 +128,18 @@ struct Fixture {
 
 impl Fixture {
 	fn new(f: &Function, r: &Region) -> Self {
-		let mut store = store();
-		let [destination, first, second] = [&DESTINATION, &FIRST, &SECOND].map(|row| {
-			let values = row.map(Value::F64);
+		Self::with_arrays(store(), f, r, ROWS, [&DESTINATION, &FIRST, &SECOND])
+	}
+
+	fn with_arrays(
+		mut store: Store,
+		f: &Function,
+		r: &Region,
+		rows: usize,
+		arrays: [&[f64]; 3],
+	) -> Self {
+		let [destination, first, second] = arrays.map(|array| {
+			let values: Vec<_> = array.iter().copied().map(Value::F64).collect();
 			store.packed_array_for_test(Kind::F64, &values)
 		});
 		let c = r.collection.unwrap();
@@ -152,7 +161,7 @@ impl Fixture {
 			window[slot as usize] = second;
 		}
 		window[proof.index as usize] = Value::I64(0);
-		window[proof.limit as usize] = Value::I64(ROWS as i64);
+		window[proof.limit as usize] = Value::I64(rows as i64);
 		Self {
 			store,
 			window,
@@ -438,4 +447,143 @@ fn short_source(body: &str) {
 		.unwrap();
 	assert_eq!(row.entries, 0);
 	commit::set_tile_width_for_test(None);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_write_tile_threshold() {
+	run_child("packed::write_tiles::child_packed_write_tile_threshold");
+}
+
+#[test]
+#[ignore = "native tiled writer threshold worker"]
+fn child_packed_write_tile_threshold() {
+	require_child();
+	const THRESHOLD: usize = 65_536;
+	const WIDTH: usize = 1_024;
+	let old = vec![41.0; THRESHOLD + 2];
+	let x = vec![2.0; old.len()];
+	let y = vec![4.0; old.len()];
+	for (name, body) in [
+		("axpy", "z[j] = z[j] + 0.5 * x[j];"),
+		("cumsum", "acc += x[j]; z[j] = acc + -0.0;"),
+		("fused", "z[j] = x[j] * y[j] + x[j];"),
+	] {
+		let p = program(&source(body));
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let regions = analyze(&p.code, main).unwrap();
+		let r = writer(&regions);
+		assert_eq!(lower::writer_prefix_limit(r).is_some(), name == "axpy");
+		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
+		let function = p.code.function(main).unwrap();
+		let fixture = |rows| {
+			let store = Store::new(crate::experimental_core::heap::Limits {
+				entries: 256,
+				bytes: 8 << 20,
+			})
+			.unwrap();
+			Fixture::with_arrays(store, function, r, rows, [&old, &x, &y])
+		};
+		let check_output = |values: &[f64], count| {
+			for (index, &value) in values.iter().enumerate() {
+				let expected = if index >= count {
+					41.0
+				} else {
+					match name {
+						"axpy" => 42.0,
+						"cumsum" => 1.0 + 2.0 * (index + 1) as f64,
+						_ => 10.0,
+					}
+				};
+				assert_eq!(value.to_bits(), expected.to_bits(), "{name} at {index}");
+			}
+		};
+
+		for rows in [THRESHOLD - 1, THRESHOLD, THRESHOLD + 1] {
+			let mut f = fixture(rows);
+			let alias = f.store.root_retain(&f.store.export(f.destination)).unwrap();
+			let room = f.store.native_snapshot_room();
+			commit::take_tile_stats();
+			commit::take_write_pair_bytes();
+			let exit = f.run(r, &loaded, BIG_FUEL, false, |_, _, _| {}).unwrap();
+			assert_eq!(
+				(exit.status, exit.fuel),
+				(Status::Continue, BIG_FUEL - 2 * rows - 1)
+			);
+			check_output(scalars(&f.store, f.store.import(&alias).unwrap()), rows);
+			assert_eq!(f.store.native_snapshot_room(), room);
+			let stats = commit::take_tile_stats();
+			let whole = commit::take_write_pair_bytes();
+			if rows < THRESHOLD {
+				assert_eq!(stats, TileStats::default());
+				assert_eq!(whole, (rows * 8, rows * 8));
+			} else {
+				assert_eq!(whole, (0, 0));
+				assert_eq!(
+					stats,
+					TileStats {
+						calls: rows.div_ceil(WIDTH),
+						boundaries: rows.div_ceil(WIDTH) - 1,
+						staged_bytes: rows * 8,
+						committed_bytes: rows * 8,
+						peak_bytes: WIDTH * 8,
+						last_rows: (rows - 1) % WIDTH + 1,
+						bytes_after_release: 0,
+					}
+				);
+			}
+			std::println!("TILE-THRESHOLD {name} {rows} whole={whole:?} {stats:?}");
+		}
+
+		// The first seam and the single-element tail both preserve the charged prefix.
+		for fuel in [
+			2 * WIDTH - 1,
+			2 * WIDTH,
+			2 * WIDTH + 1,
+			2 * THRESHOLD - 1,
+			2 * THRESHOLD,
+			2 * THRESHOLD + 1,
+			2 * THRESHOLD + 2,
+		] {
+			let mut f = fixture(THRESHOLD + 1);
+			let exit = f.run(r, &loaded, fuel, false, |_, _, _| {}).unwrap();
+			assert_eq!((exit.status, exit.fuel), (Status::Fuel, 0));
+			check_output(scalars(&f.store, f.destination), fuel / 2);
+			assert_eq!(commit::take_tile_stats().committed_bytes, (fuel / 2) * 8);
+		}
+		let mut f = fixture(THRESHOLD);
+		commit::cancel_after_tile_for_test();
+		let exit = f.run(r, &loaded, BIG_FUEL, false, |_, _, _| {}).unwrap();
+		cancel_at_charge_for_test(None);
+		assert_eq!(
+			(exit.status, exit.fuel),
+			(Status::Replay, BIG_FUEL - 2 * WIDTH)
+		);
+		check_output(scalars(&f.store, f.destination), WIDTH);
+
+		let mut reader = fixture(THRESHOLD);
+		reader.store.set_readers_for_test(reader.destination, 1);
+		assert_eq!(
+			reader.run(r, &loaded, BIG_FUEL, false, |_, _, _| unreachable!()),
+			Err(Refused::Store)
+		);
+
+		for (rows, room, permits) in [
+			(THRESHOLD - 1, WIDTH * 8, false),
+			(THRESHOLD, WIDTH * 8 - 1, false),
+			(THRESHOLD, WIDTH * 8, true),
+		] {
+			let mut f = fixture(rows);
+			f.store.limit_native_room_for_test(room);
+			let exit = f.run(r, &loaded, BIG_FUEL, false, |_, _, _| {});
+			if permits {
+				assert_eq!(exit.unwrap().status, Status::Continue);
+				check_output(scalars(&f.store, f.destination), rows);
+			} else {
+				assert_eq!(exit, Err(Refused::Store));
+				check_output(scalars(&f.store, f.destination), 0);
+			}
+			assert_eq!(f.store.native_snapshot_room(), room);
+		}
+	}
 }

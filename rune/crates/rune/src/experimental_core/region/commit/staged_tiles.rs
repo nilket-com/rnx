@@ -41,7 +41,7 @@ pub(super) fn applies(len: usize) -> bool {
 	if TEST_WIDTH.with(|width| width.get().is_some_and(|width| len > width)) {
 		return true;
 	}
-	len > (8 << 20) / size_of::<f64>()
+	len >= 65_536
 }
 
 #[cfg(test)]
@@ -305,6 +305,7 @@ fn tile<const N: usize>(
 #[cfg(test)]
 #[test]
 fn stages_large_intervals_only() {
-	assert!(!applies((8 << 20) / size_of::<f64>()));
+	assert!(!applies(65_535));
+	assert!(applies(65_536));
 	assert!(applies((8 << 20) / size_of::<f64>() + 1));
 }
