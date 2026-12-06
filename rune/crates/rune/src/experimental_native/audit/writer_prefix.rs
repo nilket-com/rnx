@@ -249,13 +249,13 @@ pub(in crate::experimental_native) fn prefix_plants(region: &Region) {
 }
 
 #[derive(Default)]
-pub(super) struct Fused {
+pub(super) struct SharedOffset {
 	address: Option<(IndexedClamp, Value)>,
 	accesses: u8,
 }
 
 /// `indexed_clamp` verifies the add and shift; keep the actual offset SSA
-/// value as well so the two reads and store must share it.
+/// value as well so the reads and store must share it.
 fn offset(f: &ir::Function, address: Value, base: Value) -> Option<Value> {
 	let [a, b] = f.dfg.inst_args(def(f, address)?).try_into().ok()?;
 	let a = f.dfg.resolve_aliases(a);
@@ -269,7 +269,7 @@ fn offset(f: &ir::Function, address: Value, base: Value) -> Option<Value> {
 	}
 }
 
-impl Fused {
+impl SharedOffset {
 	fn address(f: &ir::Function, address: Value, base: Value) -> Option<(IndexedClamp, Value)> {
 		let clamp = indexed_clamp(f, address, base, Opcode::Ishl, 3)?;
 		Some((clamp, offset(f, address, base)?))
@@ -284,15 +284,20 @@ impl Fused {
 		store: bool,
 		limit: i32,
 	) -> bool {
-		let &[_, _, dst, _, x, _, y, _] = params else {
+		let &[_, _, dst, _, x, _, ref third @ ..] = params else {
 			return false;
+		};
+		let (y, leaves) = match third {
+			[] => (None, 15),
+			&[y, _] => (Some(y), 31),
+			_ => return false,
 		};
 		let found = if store {
 			Self::address(f, address, dst).map(|proof| (4, proof))
 		} else {
 			Self::address(f, address, x)
 				.map(|proof| (1, proof))
-				.or_else(|| Self::address(f, address, y).map(|proof| (2, proof)))
+				.or_else(|| Self::address(f, address, y?).map(|proof| (2, proof)))
 		};
 		let Some((role, proof)) = found else {
 			return false;
@@ -300,7 +305,7 @@ impl Fused {
 		let (clamp, _) = proof;
 		if self.accesses & role != 0
 			|| self.address.is_some_and(|seen| seen != proof)
-			|| minimum(f, clamp.length, params, 3, limit) != Some(31)
+			|| minimum(f, clamp.length, params, 3, limit) != Some(leaves)
 			|| !dominated_bound(f, block, clamp.condition)
 			|| !induction(f, block, clamp)
 		{
@@ -311,8 +316,8 @@ impl Fused {
 		true
 	}
 
-	pub(super) fn complete(&self) -> bool {
-		self.accesses == 7
+	pub(super) fn complete(&self, has_third: bool) -> bool {
+		self.accesses == if has_third { 7 } else { 5 }
 	}
 }
 
@@ -337,7 +342,7 @@ pub(in crate::experimental_native) fn fused_plants(region: &Region) {
 				let InstructionData::Load { arg, .. } = initial.dfg.insts[inst] else {
 					return None;
 				};
-				let proof = Fused::address(&initial, arg, y)?;
+				let proof = SharedOffset::address(&initial, arg, y)?;
 				(minimum(&initial, proof.0.length, &params, 3, limit) == Some(31))
 					.then_some((inst, proof))
 			})
@@ -395,6 +400,104 @@ pub(in crate::experimental_native) fn fused_plants(region: &Region) {
 		cursor.ins().iadd(y, bytes)
 	};
 	crossed.dfg.inst_args_mut(y_load)[0] = crossed_address;
+	assert!(matches!(ir(&crossed, &map), Err(Finding::Memory(_))));
+	std::println!("PLANT crossed index rejected");
+
+	let mut bypass = initial;
+	let branch = bypass
+		.layout
+		.blocks()
+		.filter_map(|block| bypass.layout.last_inst(block))
+		.find(|&inst| {
+			matches!(bypass.dfg.insts[inst], InstructionData::Brif { arg, .. }
+			if bypass.dfg.resolve_aliases(arg) == clamp.condition)
+		})
+		.unwrap();
+	let InstructionData::Brif { blocks, .. } = &mut bypass.dfg.insts[branch] else {
+		unreachable!()
+	};
+	blocks.swap(0, 1);
+	assert!(matches!(ir(&bypass, &map), Err(Finding::Memory(_))));
+	std::println!("PLANT store bypass rejected");
+}
+
+#[cfg(test)]
+pub(in crate::experimental_native) fn carried_plants(region: &Region) {
+	use cranelift_codegen::cursor::{Cursor, FuncCursor};
+	use cranelift_codegen::ir::{condcodes::IntCC, types, InstBuilder};
+
+	let isa = super::super::lower::isa().unwrap();
+	let initial = super::super::lower::build(region, &isa).unwrap();
+	let map = AccessMap::of(region);
+	assert!(ir(&initial, &map).is_ok());
+	let entry = initial.layout.entry_block().unwrap();
+	let params: [Value; 6] = initial.dfg.block_params(entry).try_into().unwrap();
+	let [_, _, _, dlen, x, xlen] = params;
+	let limit = map.carried_prefix_limit.unwrap();
+	let (load, (clamp, _)) = initial
+		.layout
+		.blocks()
+		.find_map(|block| {
+			initial.layout.block_insts(block).find_map(|inst| {
+				let InstructionData::Load { arg, .. } = initial.dfg.insts[inst] else {
+					return None;
+				};
+				let proof = SharedOffset::address(&initial, arg, x)?;
+				(minimum(&initial, proof.0.length, &params, 3, limit) == Some(15))
+					.then_some((inst, proof))
+			})
+		})
+		.expect("prefix source load");
+
+	let end = def(&initial, clamp.length).unwrap();
+	let physical = def(&initial, initial.dfg.inst_args(end)[0]).unwrap();
+	let requested = def(&initial, initial.dfg.inst_args(end)[1]).unwrap();
+	let scalar_limit = initial.dfg.inst_args(requested)[0];
+	for (label, at, term, omitted, replacement) in [
+		("destination length", physical, 0, dlen, xlen),
+		("x length", physical, 1, xlen, dlen),
+		(
+			"fuel",
+			requested,
+			1,
+			initial.dfg.inst_args(requested)[1],
+			scalar_limit,
+		),
+	] {
+		assert_eq!(
+			initial.dfg.resolve_aliases(initial.dfg.inst_args(at)[term]),
+			omitted
+		);
+		let mut plant = initial.clone();
+		plant.dfg.inst_args_mut(at)[term] = replacement;
+		assert!(
+			matches!(ir(&plant, &map), Err(Finding::Memory(_))),
+			"{label}"
+		);
+		std::println!("PLANT omitted {label} rejected");
+	}
+
+	let mut raw = initial.clone();
+	let raw_address = {
+		let mut cursor = FuncCursor::new(&mut raw).at_inst(load);
+		let bytes = cursor.ins().ishl_imm_s(clamp.index, 3);
+		cursor.ins().iadd(x, bytes)
+	};
+	raw.dfg.inst_args_mut(load)[0] = raw_address;
+	assert!(matches!(ir(&raw, &map), Err(Finding::Memory(_))));
+	std::println!("PLANT raw index rejected");
+
+	let mut crossed = initial.clone();
+	let crossed_address = {
+		let mut cursor = FuncCursor::new(&mut crossed).at_inst(load);
+		let next = cursor.ins().iadd_imm_s(clamp.index, 1);
+		let guard = cursor.ins().icmp(IntCC::UnsignedLessThan, next, xlen);
+		let zero = cursor.ins().iconst(types::I64, 0);
+		let guarded = cursor.ins().select_spectre_guard(guard, next, zero);
+		let bytes = cursor.ins().ishl_imm_s(guarded, 3);
+		cursor.ins().iadd(x, bytes)
+	};
+	crossed.dfg.inst_args_mut(load)[0] = crossed_address;
 	assert!(matches!(ir(&crossed, &map), Err(Finding::Memory(_))));
 	std::println!("PLANT crossed index rejected");
 

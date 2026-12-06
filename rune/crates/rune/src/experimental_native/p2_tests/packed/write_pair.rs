@@ -105,11 +105,14 @@ fn packed_carried_write() {
 #[ignore = "native packed carried write worker"]
 fn child_packed_carried_write() {
 	require_child();
-	for source in [
-		CARRIED_SOURCE.to_owned(),
-		CARRIED_SOURCE
-			.replace("let j = 0;", "let scale = 0.5; let j = 0;")
-			.replace("acc += x[j]", "acc += scale * x[j]"),
+	for (source, prefixed) in [
+		(CARRIED_SOURCE.to_owned(), true),
+		(
+			CARRIED_SOURCE
+				.replace("let j = 0;", "let scale = 0.5; let j = 0;")
+				.replace("acc += x[j]", "acc += scale * x[j]"),
+			false,
+		),
 	] {
 		let p = program(&source);
 		let main = p.function(Hash::type_hash(["main"])).unwrap();
@@ -126,7 +129,11 @@ fn child_packed_carried_write() {
 						.collect::<Vec<_>>()
 				)
 			});
+		assert_eq!(lower::carried_prefix_limit(write).is_some(), prefixed);
 		lower::compile(write, 0).unwrap();
+		if prefixed {
+			audit::carried_plants(write);
+		}
 		execution();
 		cache::prepare(&p.code).unwrap();
 		let args = [Arg::I(5)];
@@ -139,29 +146,37 @@ fn child_packed_carried_write() {
 				&& row.exits == [1, 0, 0, 0]),
 			"{count:?}"
 		);
-		let spent = BIG_FUEL - want.fuel_left.unwrap();
-		for fuel in 0..=spent + 1 {
-			let checked = plain(&p.code, main, &args, fuel);
-			hook::install(&p.code);
-			let simulated = invoke(&p.code, main, &args, fuel);
-			hook::uninstall();
-			assert_eq!(simulated, checked, "simulated fuel {fuel}");
-			assert_eq!(
-				native(&p.code, main, &args, fuel),
-				checked,
-				"native fuel {fuel}"
-			);
+		for n in [1, 4, 5] {
+			let args = [Arg::I(n)];
+			let spent = BIG_FUEL - plain(&p.code, main, &args, BIG_FUEL).fuel_left.unwrap();
+			for fuel in 0..=spent + 1 {
+				let checked = plain(&p.code, main, &args, fuel);
+				hook::install(&p.code);
+				let simulated = invoke(&p.code, main, &args, fuel);
+				hook::uninstall();
+				assert_eq!(simulated, checked, "simulated fuel {fuel}");
+				assert_eq!(
+					native(&p.code, main, &args, fuel),
+					checked,
+					"native fuel {fuel}"
+				);
+			}
 		}
 	}
-	carried_exit_controls();
+	carried_exit_controls(true);
+	carried_exit_controls(false);
 	carried_source_guards();
 }
 
-fn carried_exit_controls() {
+fn carried_exit_controls(prefixed: bool) {
+	use super::write_three::assert_raw;
 	use crate::experimental_core::region::Status;
 
-	// The output RHS occupies a different scalar slot from the accumulator.
-	let source = CARRIED_SOURCE.replace("y[j] = acc", "y[j] = acc + -0.0");
+	let source = if prefixed {
+		CARRIED_SOURCE.to_owned()
+	} else {
+		CARRIED_SOURCE.replace("y[j] = acc", "y[j] = acc + -0.0")
+	};
 	let p = program(&source);
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
 	let f = p.code.function(main).unwrap();
@@ -180,7 +195,7 @@ fn carried_exit_controls() {
 		std::panic!("missing checked array store");
 	};
 	let rhs = f.args[args_start as usize + 2];
-	assert_ne!(rhs, carried);
+	assert_eq!(rhs == carried, prefixed);
 
 	const LEN: usize = 5;
 	let y0 = [11.0, 9.0, 7.0, 5.0, 3.0, 99.0];
@@ -203,93 +218,116 @@ fn carried_exit_controls() {
 			.unwrap();
 		let carried_bit = 1u64 << region.slots.binary_search(&carried).unwrap();
 		let rhs_bit = 1u64 << region.slots.binary_search(&rhs).unwrap();
+		assert_eq!(
+			lower::carried_prefix_limit(region).is_some(),
+			prefixed && stride == 2
+		);
 		let code = lower::compile(region, 0).unwrap();
 		let native = NativeRegion::load(&code).unwrap();
 
 		for (initial, x0) in cases {
-			for fuel in 0..=stride * LEN + 2 {
-				let j = (fuel / stride).min(LEN);
-				let phase = fuel - j * stride;
-				let computed = j + usize::from(j < LEN && phase >= 1);
-				let written = j + usize::from(j < LEN && phase == 2);
-				let mut expected_acc = initial;
-				let mut expected = y0;
-				for (at, lane) in x0[..computed].iter().enumerate() {
-					expected_acc += lane;
-					if at < written {
-						expected[at] = expected_acc + -0.0;
-					}
-				}
-
-				let mut observed = None;
-				for simulated in [false, true] {
-					let mut store = super::super::store();
-					let [y, x] = arrays(&mut store, &y0, &x0);
-					let alias = store.root_retain(&store.export(y)).unwrap();
-					let mut window = window_for(f, region, y, x, LEN as i64);
-					window[carried as usize] = Value::F64(initial);
-					let room = store.native_snapshot_room();
-					let exited = commit::enter_write_pair(
-						region,
-						&mut window,
-						&mut store,
-						false,
-						fuel,
-						ROOM_FOR_TEST,
-						|r, frame, record, scratch, source| {
-							let status = if simulated {
-								simulate::simulate_write_pair(r, frame, record, scratch, source)
+			for n in [1, 4, LEN] {
+				for fuel in 0..=stride * n + 2 {
+					let j = (fuel / stride).min(n);
+					let phase = fuel - j * stride;
+					let computed = j + usize::from(j < n && phase >= 1);
+					let written = j + usize::from(j < n && phase == 2);
+					let mut expected_acc = initial;
+					let mut expected = y0;
+					for (at, lane) in x0[..computed].iter().enumerate() {
+						expected_acc += lane;
+						if at < written {
+							expected[at] = if prefixed {
+								expected_acc
 							} else {
-								native
-									.call_write_pair(frame, record, scratch, source)
-									.unwrap()
+								expected_acc + -0.0
 							};
-							if j < LEN && phase == 1 {
-								assert_eq!(
-									record.written & (carried_bit | rhs_bit),
-									carried_bit | rhs_bit
-								);
-							}
-							status
-						},
-					)
-					.unwrap()
-					.unwrap();
+						}
+					}
 
-					let (status, expected_pc, remaining) = match (j == LEN, phase) {
-						(true, fuel) if fuel > 0 => {
-							let Op::Branch { no, .. } =
-								f.operation(region.header as usize + 1).unwrap()
-							else {
-								std::panic!("missing loop branch");
-							};
-							(Status::Continue, no, fuel - 1)
-						}
-						(_, 0) => (Status::Fuel, region.header, 0),
-						(false, 1) => (Status::Fuel, put, 0),
-						(false, 2) => (Status::Fuel, put + 1, 0),
-						_ => unreachable!(),
-					};
-					assert_eq!(
-						(exited.status, exited.pc, exited.fuel),
-						(status, expected_pc as usize, remaining)
-					);
-					let Value::F64(actual_acc) = window[carried as usize] else {
-						std::panic!("accumulator lost its F64 tag");
-					};
-					assert_bits(&[actual_acc], &[expected_acc]);
-					assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
-					assert_bits(scalars(&store, x), &x0);
-					assert_eq!(store.native_snapshot_room(), room);
-					if let Some(expected_window) = observed.take() {
-						for (&actual, expected) in window.iter().zip(expected_window) {
-							match (actual, expected) {
-								(Value::F64(a), Value::F64(b)) => assert_bits(&[a], &[b]),
-								_ => assert_eq!(actual, expected),
+					let mut observed = None;
+					let mut native_raw: Option<(Vec<i64>, ExitRecord, u32)> = None;
+					for simulated in [false, true] {
+						let mut store = super::super::store();
+						let [y, x] = arrays(&mut store, &y0, &x0);
+						let alias = store.root_retain(&store.export(y)).unwrap();
+						let mut window = window_for(f, region, y, x, n as i64);
+						window[carried as usize] = Value::F64(initial);
+						let room = store.native_snapshot_room();
+						let exited = commit::enter_write_pair(
+							region,
+							&mut window,
+							&mut store,
+							false,
+							fuel,
+							ROOM_FOR_TEST,
+							|r, frame, record, scratch, source| {
+								let status = if simulated {
+									simulate::simulate_write_pair(r, frame, record, scratch, source)
+								} else {
+									native
+										.call_write_pair(frame, record, scratch, source)
+										.unwrap()
+								};
+								if let Some((expected_frame, expected_record, expected_status)) =
+									native_raw.take()
+								{
+									assert_eq!(status, expected_status);
+									assert_raw(
+										region,
+										(frame, *record),
+										(&expected_frame, expected_record),
+									);
+								} else {
+									native_raw = Some((frame.to_vec(), *record, status));
+								}
+								if j < n && phase == 1 {
+									assert_eq!(
+										record.written & (carried_bit | rhs_bit),
+										carried_bit | rhs_bit
+									);
+								}
+								status
+							},
+						)
+						.unwrap()
+						.unwrap();
+
+						let (status, expected_pc, remaining) = match (j == n, phase) {
+							(true, fuel) if fuel > 0 => {
+								let Op::Branch { no, .. } =
+									f.operation(region.header as usize + 1).unwrap()
+								else {
+									std::panic!("missing loop branch");
+								};
+								(Status::Continue, no, fuel - 1)
 							}
+							(_, 0) => (Status::Fuel, region.header, 0),
+							(false, 1) => (Status::Fuel, put, 0),
+							(false, 2) => (Status::Fuel, put + 1, 0),
+							_ => unreachable!(),
+						};
+						assert_eq!(
+							(exited.status, exited.pc, exited.fuel),
+							(status, expected_pc as usize, remaining)
+						);
+						let Value::F64(actual_acc) = window[carried as usize] else {
+							std::panic!("accumulator lost its F64 tag");
+						};
+						assert_bits(&[actual_acc], &[expected_acc]);
+						assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
+						assert_bits(scalars(&store, x), &x0);
+						assert_eq!(store.native_snapshot_room(), room);
+						if let Some(expected_window) = observed.take() {
+							for (&actual, expected) in window.iter().zip(expected_window) {
+								match (actual, expected) {
+									(Value::F64(a), Value::F64(b)) => assert_bits(&[a], &[b]),
+									_ => assert_eq!(actual, expected),
+								}
+							}
+						} else {
+							observed = Some(window);
 						}
-					} else {
-						observed = Some(window);
 					}
 				}
 			}

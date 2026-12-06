@@ -17,6 +17,15 @@ const TILE: usize = 2;
 const ROWS: usize = 5;
 const DESTINATION: [f64; 6] = [41.0, -0.0, 43.0, 44.0, 45.0, 99.0];
 const FIRST: [f64; 6] = [2.0, -0.0, f64::NAN, f64::INFINITY, 1.0, 97.0];
+const CARRIED: &str = "acc += x[j]; z[j] = acc;";
+const ORDERED: [f64; 6] = [
+	9_007_199_254_740_992.0,
+	1.0,
+	-9_007_199_254_740_992.0,
+	1.0,
+	1.0,
+	97.0,
+];
 const SECOND: [f64; 6] = [4.0, -0.0, 7.0, -1.0, -0.0, 98.0];
 
 fn source(body: &str) -> String {
@@ -66,6 +75,7 @@ fn child_packed_write_tiles() {
 	let bodies = [
 		"z[j] = z[j] + 0.5 * x[j];",
 		"z[j] = z[j] + acc * x[j];",
+		CARRIED,
 		"acc += x[j]; z[j] = acc + -0.0;",
 		"z[j] = x[j] * y[j] + x[j];",
 	];
@@ -89,10 +99,17 @@ fn child_packed_write_tiles() {
 				lower::fused_prefix_limit(region).is_some(),
 				stride == 2 && body == "z[j] = x[j] * y[j] + x[j];"
 			);
+			assert_eq!(
+				lower::carried_prefix_limit(region).is_some(),
+				stride == 2 && body == CARRIED
+			);
 			let compiled = lower::compile(region, 0).unwrap();
 			let loaded = NativeRegion::load(&compiled).unwrap();
 			let f = code.function(function).unwrap();
-			fuel_sweep(f, region, &loaded, stride);
+			fuel_sweep(f, region, &loaded, stride, ROWS, &FIRST);
+			if lower::carried_prefix_limit(region).is_some() {
+				fuel_sweep(f, region, &loaded, stride, 4, &ORDERED);
+			}
 
 			execution();
 			commit::set_tile_width_for_test(Some(TILE));
@@ -240,7 +257,10 @@ impl Fixture {
 			scalars(&self.store, self.destination),
 			scalars(&expected.store, expected.destination),
 		);
-		assert_bits(scalars(&self.store, self.sources[0]), &FIRST);
+		assert_bits(
+			scalars(&self.store, self.sources[0]),
+			scalars(&expected.store, expected.sources[0]),
+		);
 		assert_bits(scalars(&self.store, self.sources[1]), &SECOND);
 	}
 }
@@ -250,16 +270,25 @@ fn assert_released(stats: TileStats) {
 	assert_eq!(stats.bytes_after_release, 0);
 }
 
-fn fuel_sweep(f: &Function, r: &Region, loaded: &NativeRegion, stride: usize) {
-	let compare_raw = lower::fused_prefix_limit(r).is_some();
-	for fuel in 0..=stride * ROWS + 2 {
-		let mut whole = Fixture::new(f, r);
+fn fuel_sweep(
+	f: &Function,
+	r: &Region,
+	loaded: &NativeRegion,
+	stride: usize,
+	rows: usize,
+	first: &[f64],
+) {
+	let compare_raw =
+		lower::fused_prefix_limit(r).is_some() || lower::carried_prefix_limit(r).is_some();
+	let fixture = || Fixture::with_arrays(store(), f, r, rows, [&DESTINATION, first, &SECOND]);
+	for fuel in 0..=stride * rows + 2 {
+		let mut whole = fixture();
 		let expected = whole.run(r, loaded, fuel, false, |_, _, _| {}).unwrap();
 		let mut native: Vec<(Vec<i64>, crate::experimental_core::region::abi::ExitRecord)> =
 			Vec::new();
 		for sim in [false, true] {
 			let mut calls_seen = 0;
-			let mut tiled = Fixture::new(f, r);
+			let mut tiled = fixture();
 			let alias = tiled
 				.store
 				.root_retain(&tiled.store.export(tiled.destination))
@@ -285,6 +314,7 @@ fn fuel_sweep(f: &Function, r: &Region, loaded: &NativeRegion, stride: usize) {
 			commit::set_tile_width_for_test(None);
 			assert_eq!(actual, expected, "fuel {fuel} simulator {sim}");
 			tiled.assert_same(&whole, r);
+			assert_bits(scalars(&tiled.store, tiled.sources[0]), first);
 			assert_bits(
 				scalars(&tiled.store, tiled.store.import(&alias).unwrap()),
 				scalars(&whole.store, whole.destination),
@@ -292,13 +322,13 @@ fn fuel_sweep(f: &Function, r: &Region, loaded: &NativeRegion, stride: usize) {
 			assert_eq!(tiled.store.native_snapshot_room(), room);
 			let stats = commit::take_tile_stats();
 			assert_released(stats);
-			let index = (fuel / stride).min(ROWS);
-			let written = index + usize::from(index < ROWS && fuel % stride == 2);
+			let index = (fuel / stride).min(rows);
+			let written = index + usize::from(index < rows && fuel % stride == 2);
 			assert_eq!(stats.committed_bytes, written * size_of::<f64>());
 			let calls = if fuel == 0 {
 				1
 			} else {
-				fuel.div_ceil(stride * TILE).min(ROWS.div_ceil(TILE))
+				fuel.div_ceil(stride * TILE).min(rows.div_ceil(TILE))
 			};
 			assert_eq!(stats.calls, calls, "{fuel} stride {stride}");
 			assert_eq!(stats.boundaries, calls - 1);
