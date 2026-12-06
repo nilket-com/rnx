@@ -70,6 +70,11 @@
 //! Loop-carried slots are `cranelift_frontend` variables, so they live in registers across
 //! the back edge; memory is touched only at entry and exits.
 pub(crate) mod recursion;
+mod writer_prefix;
+
+pub(in crate::experimental_native) fn writer_prefix_limit(region: &Region) -> Option<i32> {
+	writer_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
+}
 
 use super::NativeRefusal;
 use crate::experimental_core::arithmetic::Binary;
@@ -348,6 +353,52 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			vars.get(l as usize).copied().ok_or(NativeRefusal::Shape)
 		}
 	};
+	if let Some(writer) = writer_prefix::analyze(region) {
+		let (Some(dst), Some(src), Some(progress)) = (collection, second_operand, progress) else {
+			return Err(NativeRefusal::Shape);
+		};
+		let j = b.use_var(var(writer.index)?);
+		let limit = b.use_var(var(writer.limit)?);
+		let coefficient = match writer.coefficient {
+			writer_prefix::Coefficient::Literal { bits, .. } => b
+				.ins()
+				.f64const(ir::immediates::Ieee64::with_bits(bits as u64)),
+			writer_prefix::Coefficient::Entry(slot) => b.use_var(float_var(slot)?),
+		};
+		let prefix = writer.prefix(
+			&mut b,
+			j,
+			limit,
+			f0,
+			coefficient,
+			dst,
+			src,
+			nodes[region.header_node as usize],
+			mem,
+		);
+		b.def_var(var(writer.index)?, prefix.count);
+		let one = b.ins().iconst(types::I64, 1);
+		for (slot, &var) in vars.iter().enumerate() {
+			let bit = 1_u64 << slot;
+			if writer.ones & bit != 0 {
+				b.def_var(var, one);
+			} else if writer.units & bit != 0 {
+				b.def_var(var, zero);
+			}
+		}
+		if let Some(slot) = writer.product {
+			b.def_var(float_var(slot)?, prefix.product);
+		}
+		if let writer_prefix::Coefficient::Literal { slot, .. } = writer.coefficient {
+			b.def_var(float_var(slot)?, prefix.coefficient);
+		}
+		let spent = b.ins().ishl_imm_s(prefix.count, 1);
+		let remaining = b.ins().isub(f0, spent);
+		b.def_var(fuel, remaining);
+		b.def_var(progress, prefix.count);
+		let mask = b.ins().iconst(types::I64, writer.written as i64);
+		b.def_var(written, mask);
+	}
 	b.ins().jump(nodes[region.header_node as usize], &[]);
 
 	// FUEL (module docs): when `fuel_fold` selects the region, a second copy of every node

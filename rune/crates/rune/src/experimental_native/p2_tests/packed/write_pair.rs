@@ -48,6 +48,7 @@ fn child_packed_write_pair() {
 					.collect::<std::vec::Vec<_>>()
 			)
 		});
+	assert!(lower::writer_prefix_limit(write).is_some());
 	let compiled = crate::experimental_native::lower::compile(write, 0).unwrap();
 	assert!(compiled.listing().optimized.contains("fmul"));
 	assert!(compiled.listing().optimized.contains("fadd"));
@@ -73,6 +74,7 @@ fn child_packed_write_pair() {
 		"{counters:?}"
 	);
 	audit_controls(write);
+	audit::prefix_plants(write);
 	refusal_sources();
 	guard_controls(p.code.function(main).unwrap(), write);
 	fuel_and_exit_controls();
@@ -443,6 +445,62 @@ pub(super) fn add_test_charge(f: &Function, store_pc: u32) -> Code {
 	builder.finish_packed_control().unwrap()
 }
 
+// The current writer proof accepts an F64 entry coefficient. The source
+// compiler copies a named coefficient before evaluating the indexed RHS,
+// a shape the proof deliberately declines. Use a verified bytecode fixture
+// with the multiply referring directly to the invariant slot.
+pub(super) fn invariant_coefficient_fixture(f: &Function) -> Code {
+	use crate::experimental_core::arithmetic::Binary;
+	let (mul, temp) = (0..f.len())
+		.find_map(|pc| match f.operation(pc).unwrap() {
+			Op::Binary {
+				op: Binary::Mul,
+				lhs,
+				..
+			} => Some((pc, lhs)),
+			_ => None,
+		})
+		.unwrap();
+	let (copy, live) = (0..mul)
+		.rev()
+		.find_map(|pc| match f.operation(pc).unwrap() {
+			Op::Copy { out, value } if out == temp => Some((pc, value)),
+			_ => None,
+		})
+		.unwrap();
+	let mut fixture = Function::new(f.slots, f.parameters).unwrap();
+	fixture.arguments(&f.args).unwrap();
+	for pc in 0..f.len() {
+		let mut op = f.operation(pc).unwrap();
+		if pc == copy {
+			op = Op::Literal {
+				out: temp,
+				value: Value::Unit,
+			};
+		} else if pc == mul {
+			let Op::Binary {
+				out, op: kind, rhs, ..
+			} = op
+			else {
+				unreachable!()
+			};
+			op = Op::Binary {
+				out,
+				op: kind,
+				lhs: live,
+				rhs,
+			};
+		}
+		fixture.push(op, f.locations[pc]).unwrap();
+		if f.instructions()[pc].is_charged() {
+			fixture.charge_for_axpy_test(pc as u32).unwrap();
+		}
+	}
+	let mut builder = Builder::default();
+	builder.push(fixture).unwrap();
+	builder.finish_packed_control().unwrap()
+}
+
 pub(super) fn store_pc(region: &Region) -> u32 {
 	region
 		.nodes
@@ -526,6 +584,16 @@ fn fuel_and_exit_controls() {
 		.find_map(|(_, result)| result.as_ref().ok().filter(|r| r.writes_pair()))
 		.unwrap();
 	let extra = add_test_charge(f, store_pc(write));
+	let invariant_source = SOURCE
+		.replace(
+			"let pass = 0;",
+			"let coefficient = 1.0000000000000002; let pass = 0;",
+		)
+		.replace("0.5 *", "coefficient *");
+	let invariant = program(&invariant_source);
+	let invariant_main = invariant.function(Hash::type_hash(["main"])).unwrap();
+	let invariant_code =
+		invariant_coefficient_fixture(invariant.code.function(invariant_main).unwrap());
 	let y0 = [-1.0, -0.0, 0.0, f64::INFINITY, 801.0];
 	let x0 = [
 		0.9999999999999998,
@@ -540,7 +608,11 @@ fn fuel_and_exit_controls() {
 		0.0f64.to_bits()
 	);
 
-	for (has_extra, code, main) in [(false, &p.code, main), (true, &extra, 0)] {
+	for (has_extra, code, main) in [
+		(false, &p.code, main),
+		(false, &invariant_code, 0),
+		(true, &extra, 0),
+	] {
 		let (checked_code, checked_pcs) = axpy_fixture_code(has_extra, COEFFICIENT);
 		let f = code.function(main).unwrap();
 		let rs = analyze(code, main).unwrap();
@@ -548,84 +620,108 @@ fn fuel_and_exit_controls() {
 			.iter()
 			.find_map(|(_, result)| result.as_ref().ok().filter(|r| r.writes_pair()))
 			.unwrap();
+		assert_eq!(lower::writer_prefix_limit(r).is_some(), !has_extra);
 		let code = lower::compile(r, 0).unwrap();
 		let native = NativeRegion::load(&code).unwrap();
 		let put = store_pc(r);
-		let len = 4usize;
 		let iteration = 2 + usize::from(has_extra);
-		for fuel in 0..=iteration * len + 2 {
-			let (expected, pc, remaining) =
-				observed_checked(&checked_code, fuel, &y0, &x0, len as i64);
-			let mut observed = None;
-			for simulation in [false, true] {
-				let mut store = super::super::store();
-				let [y, x] = arrays(&mut store, &y0, &x0);
-				let alias = store.root_retain(&store.export(y)).unwrap();
-				let used = store.native_snapshot_room();
-				let mut window = window_for(f, r, y, x, len as i64);
-				let mut raw_record = None;
-				let result = commit::enter_write_pair(
-					r,
-					&mut window,
-					&mut store,
-					false,
-					fuel,
-					ROOM_FOR_TEST,
-					|region, frame, record, staged, src| {
-						let status = if simulation {
-							simulate::simulate_write_pair(region, frame, record, staged, src)
-						} else {
-							native.call_write_pair(frame, record, staged, src).unwrap()
-						};
-						raw_record = Some((*record, frame.to_vec(), status));
-						status
-					},
-				)
-				.unwrap()
-				.unwrap();
-				assert_eq!(result.fuel, remaining);
-				assert_eq!(
-					result.status == crate::experimental_core::region::Status::Fuel,
-					pc.is_some()
-				);
-				if let Some(original_pc) = pc {
-					let translated = match original_pc {
-						pc if pc == checked_pcs[0] => r.header,
-						pc if pc == checked_pcs[1] => put,
-						pc if pc == checked_pcs[2] => put + 1,
-						_ => std::panic!("unexpected checked region stop {original_pc}"),
-					};
-					assert_eq!(result.pc as u32, translated);
-				}
-				assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
-				assert_bits(scalars(&store, x), &x0);
-				assert_eq!(store.native_snapshot_room(), used);
-				if !simulation {
-					observed = Some((result, window, raw_record));
-				} else {
-					let (native_exit, native_window, native_raw) = observed.take().unwrap();
-					assert_eq!(result, native_exit);
-					// The NaN class is the floating-point contract, including scratch cells.
-					let (native_record, nv, native_status) = native_raw.unwrap();
-					let (record, sv, status) = raw_record.unwrap();
-					assert_eq!((record, status), (native_record, native_status));
-					for (i, (a, b)) in nv.into_iter().zip(sv).enumerate() {
-						if r.exits[record.exit as usize].floats & (1 << i) != 0 {
-							assert_bits(&[f64::from_bits(a as u64)], &[f64::from_bits(b as u64)]);
-						} else {
-							assert_eq!(a, b);
+		for len in [1, 3, 4] {
+			for fuel in 0..=iteration * len + 2 {
+				let (expected, pc, remaining) =
+					observed_checked(&checked_code, fuel, &y0, &x0, len as i64);
+				let mut observed = None;
+				for simulation in [false, true] {
+					let mut store = super::super::store();
+					let [y, x] = arrays(&mut store, &y0, &x0);
+					let alias = store.root_retain(&store.export(y)).unwrap();
+					let used = store.native_snapshot_room();
+					let mut window = window_for(f, r, y, x, len as i64);
+					for (&slot, entry) in r.slots.iter().zip(&r.entry) {
+						if matches!(
+							entry,
+							crate::experimental_core::region::EntryClass::Guard(
+								crate::experimental_core::region::Scalar::F64
+							)
+						) {
+							window[slot as usize] = Value::F64(COEFFICIENT);
 						}
 					}
-					for (a, b) in window.into_iter().zip(native_window) {
-						match (a, b) {
-							(Value::F64(a), Value::F64(b)) => assert_bits(&[a], &[b]),
-							(a, b) => assert_eq!(a, b),
+					let mut raw_record = None;
+					let result = commit::enter_write_pair(
+						r,
+						&mut window,
+						&mut store,
+						false,
+						fuel,
+						ROOM_FOR_TEST,
+						|region, frame, record, staged, src| {
+							let status = if simulation {
+								simulate::simulate_write_pair(region, frame, record, staged, src)
+							} else {
+								native.call_write_pair(frame, record, staged, src).unwrap()
+							};
+							raw_record = Some((*record, frame.to_vec(), status));
+							status
+						},
+					)
+					.unwrap()
+					.unwrap();
+					assert_eq!(result.fuel, remaining);
+					assert_eq!(
+						result.status == crate::experimental_core::region::Status::Fuel,
+						pc.is_some()
+					);
+					if let Some(original_pc) = pc {
+						let translated = match original_pc {
+							pc if pc == checked_pcs[0] => r.header,
+							pc if pc == checked_pcs[1] => put,
+							pc if pc == checked_pcs[2] => put + 1,
+							_ => std::panic!("unexpected checked region stop {original_pc}"),
+						};
+						assert_eq!(result.pc as u32, translated);
+					}
+					assert_bits(scalars(&store, store.import(&alias).unwrap()), &expected);
+					assert_bits(scalars(&store, x), &x0);
+					assert_eq!(store.native_snapshot_room(), used);
+					if !simulation {
+						observed = Some((result, window, raw_record));
+					} else {
+						let (native_exit, native_window, native_raw) = observed.take().unwrap();
+						assert_eq!(result, native_exit);
+						// The NaN class is the floating-point contract, including scratch cells.
+						let (native_record, nv, native_status) = native_raw.unwrap();
+						let (record, sv, status) = raw_record.unwrap();
+						assert_eq!((record, status), (native_record, native_status));
+						for (i, (a, b)) in nv.into_iter().zip(sv).enumerate() {
+							if r.exits[record.exit as usize].floats & (1 << i) != 0 {
+								assert_bits(
+									&[f64::from_bits(a as u64)],
+									&[f64::from_bits(b as u64)],
+								);
+							} else {
+								assert_eq!(a, b);
+							}
+						}
+						for (a, b) in window.into_iter().zip(native_window) {
+							match (a, b) {
+								(Value::F64(a), Value::F64(b)) => assert_bits(&[a], &[b]),
+								(a, b) => assert_eq!(a, b),
+							}
 						}
 					}
 				}
 			}
 		}
-		malformed_exit_controls(f, r, &native, iteration);
+		if r.entry.iter().all(|entry| {
+			!matches!(
+				entry,
+				crate::experimental_core::region::EntryClass::Guard(
+					crate::experimental_core::region::Scalar::F64
+				)
+			)
+		}) {
+			malformed_exit_controls(f, r, &native, iteration);
+		}
 	}
 }
 

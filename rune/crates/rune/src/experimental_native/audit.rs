@@ -7,6 +7,10 @@
 //! (which raises #DE on those inputs) and to Cranelift trap sites, so a region with a
 //! runtime divisor is refused even though its branches make those paths unreachable.
 mod listing;
+mod writer_prefix;
+
+#[cfg(test)]
+pub(in crate::experimental_native) use writer_prefix::prefix_plants;
 
 use crate::experimental_core::region::abi::ExitRecord;
 use crate::experimental_core::region::{EntryClass, Region, MAX_REGION_CELLS};
@@ -69,6 +73,7 @@ const NONE: Perm = Perm {
 /// written has both (the union). `next` is load and store; `end` is load only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
+	writer_prefix_limit: Option<i32>,
 	read_three: bool,
 	write_three: bool,
 	bitmap: bool,
@@ -88,6 +93,7 @@ impl AccessMap {
 			store: false,
 		};
 		Self {
+			writer_prefix_limit: None,
 			read_three: false,
 			write_three: false,
 			bitmap: false,
@@ -134,6 +140,7 @@ impl AccessMap {
 			cells += 1;
 		}
 		Self {
+			writer_prefix_limit: super::lower::writer_prefix_limit(region),
 			buf,
 			cells,
 			read_three: region.reads_three().is_some(),
@@ -180,6 +187,7 @@ impl AccessMap {
 			};
 		}
 		Self {
+			writer_prefix_limit: None,
 			read_three: false,
 			write_three: false,
 			buf,
@@ -234,6 +242,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		return Err(Finding::Memory("signature".into()));
 	}
 	let (buf, rec) = (params[0], params[1]);
+	let mut prefix = writer_prefix::Prefix::default();
 	let constant = |v: ir::Value| -> Option<i64> {
 		let v = func.dfg.resolve_aliases(v);
 		let inst = func.dfg.value_def(v).inst()?;
@@ -417,6 +426,11 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							3,
 						)
 						.is_some_and(|guard| dominated_bound(func, block, guard)));
+					let allowed = allowed
+						|| (offset == 0
+							&& ty == types::I64 && map.writer_prefix_limit.is_some_and(|limit| {
+							prefix.access(func, params, block, base, is_store, limit)
+						}));
 					if !allowed {
 						return Err(Finding::Memory(format!("{}", func.dfg.display_inst(inst))));
 					}
@@ -424,6 +438,9 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 				other => return Err(Finding::Opcode(format!("{other}"))),
 			}
 		}
+	}
+	if map.writer_prefix_limit.is_some() && !prefix.complete() {
+		return Err(Finding::Memory("incomplete shared writer prefix".into()));
 	}
 	Ok(())
 }
@@ -577,6 +594,24 @@ fn scaled_index_guard(
 	opcode: Opcode,
 	shift_bits: u32,
 ) -> Option<ir::Value> {
+	let proof = indexed_clamp(f, address, base, opcode, shift_bits)?;
+	(proof.length == len).then_some(proof.condition)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IndexedClamp {
+	condition: ir::Value,
+	index: ir::Value,
+	length: ir::Value,
+}
+
+fn indexed_clamp(
+	f: &ir::Function,
+	address: ir::Value,
+	base: ir::Value,
+	opcode: Opcode,
+	shift_bits: u32,
+) -> Option<IndexedClamp> {
 	let resolve = |v| f.dfg.resolve_aliases(v);
 	let inst = |v| f.dfg.value_def(resolve(v)).inst();
 	let constant = |v| {
@@ -622,20 +657,24 @@ fn scaled_index_guard(
 	// The optimizer swaps constant comparisons (1 < len becomes len > 1),
 	// and may materialize separate definitions of the same constant at the select.
 	let same = |a, b| same_checked_index(f, a, b);
-	let same_bound = match f.dfg.insts[check] {
+	let (index, length) = match f.dfg.insts[check] {
 		InstructionData::IntCompare {
 			cond: ir::condcodes::IntCC::UnsignedLessThan,
-			args: check,
+			args,
 			..
-		} => same(check[0], args[1]) && resolve(check[1]) == len,
+		} => (args[0], args[1]),
 		InstructionData::IntCompare {
 			cond: ir::condcodes::IntCC::UnsignedGreaterThan,
-			args: check,
+			args,
 			..
-		} => resolve(check[0]) == len && same(check[1], args[1]),
-		_ => false,
+		} => (args[1], args[0]),
+		_ => return None,
 	};
-	same_bound.then(|| resolve(args[0]))
+	same(index, args[1]).then(|| IndexedClamp {
+		condition: resolve(args[0]),
+		index: resolve(index),
+		length: resolve(length),
+	})
 }
 
 /// Machine audit from the backend's own tables plus the lowered listing.

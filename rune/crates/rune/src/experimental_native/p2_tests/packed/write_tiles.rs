@@ -1,4 +1,6 @@
-use super::write_pair::{add_test_charge, assert_bits, scalars, store_pc};
+use super::write_pair::{
+	add_test_charge, assert_bits, invariant_coefficient_fixture, scalars, store_pc,
+};
 use super::*;
 use crate::experimental_core::{
 	heap::Store,
@@ -62,18 +64,26 @@ fn child_packed_write_tiles() {
 	require_child();
 	let bodies = [
 		"z[j] = z[j] + 0.5 * x[j];",
+		"z[j] = z[j] + acc * x[j];",
 		"acc += x[j]; z[j] = acc + -0.0;",
 		"z[j] = x[j] * y[j] + x[j];",
 	];
 	for body in bodies {
 		let p = program(&source(body));
 		let main = p.function(Hash::type_hash(["main"])).unwrap();
-		let regions = analyze(&p.code, main).unwrap();
+		let fixture = (body == "z[j] = z[j] + acc * x[j];")
+			.then(|| invariant_coefficient_fixture(p.code.function(main).unwrap()));
+		let (code, main) = fixture.as_ref().map_or((&p.code, main), |code| (code, 0));
+		let regions = analyze(code, main).unwrap();
 		let r = writer(&regions);
-		let extra = add_test_charge(p.code.function(main).unwrap(), store_pc(r));
-		for (code, function, stride) in [(&p.code, main, 2), (&extra, 0, 3)] {
+		let extra = add_test_charge(code.function(main).unwrap(), store_pc(r));
+		for (code, function, stride) in [(code, main, 2), (&extra, 0, 3)] {
 			let regions = analyze(code, function).unwrap();
 			let region = writer(&regions);
+			assert_eq!(
+				lower::writer_prefix_limit(region).is_some(),
+				stride == 2 && body.starts_with("z[j] = z[j]")
+			);
 			let compiled = lower::compile(region, 0).unwrap();
 			let loaded = NativeRegion::load(&compiled).unwrap();
 			let f = code.function(function).unwrap();
@@ -99,9 +109,9 @@ fn child_packed_write_tiles() {
 			commit::set_tile_width_for_test(None);
 		}
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
-		torn_tiles(p.code.function(main).unwrap(), r, &loaded);
-		guards(p.code.function(main).unwrap(), r, &loaded);
-		checkpoint_resume(&p.code, main, r.header);
+		torn_tiles(code.function(main).unwrap(), r, &loaded);
+		guards(code.function(main).unwrap(), r, &loaded);
+		checkpoint_resume(code, main, r.header);
 		short_source(body);
 	}
 }
@@ -406,20 +416,23 @@ fn checkpoint_resume(code: &Code, main: u32, header: u32) {
 fn short_source(body: &str) {
 	let p = program(&source(body).replace("[2.0, -0.0, 5.0, 8.0, 1.0, 97.0]", "[2.0, -0.0, 5.0]"));
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
-	let regions = analyze(&p.code, main).unwrap();
+	let fixture = (body == "z[j] = z[j] + acc * x[j];")
+		.then(|| invariant_coefficient_fixture(p.code.function(main).unwrap()));
+	let (code, main) = fixture.as_ref().map_or((&p.code, main), |code| (code, 0));
+	let regions = analyze(code, main).unwrap();
 	let header = writer(&regions).header;
 	execution();
 	let args = [Arg::I(ROWS as i64)];
-	let expected = plain(&p.code, main, &args, BIG_FUEL);
+	let expected = plain(code, main, &args, BIG_FUEL);
 	assert!(
 		matches!(expected.outcome, Outcome::Failure { ref error, .. }
 		if error.kind == ErrorKind::IndexOutOfBounds)
 	);
 	commit::take_tile_stats();
 	commit::set_tile_width_for_test(Some(TILE));
-	assert_eq!(native(&p.code, main, &args, BIG_FUEL), expected);
+	assert_eq!(native(code, main, &args, BIG_FUEL), expected);
 	assert_eq!(commit::take_tile_stats(), TileStats::default());
-	let row = counters(&p.code)
+	let row = counters(code)
 		.into_iter()
 		.find(|row| row.header == header)
 		.unwrap();
