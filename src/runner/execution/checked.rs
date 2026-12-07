@@ -73,8 +73,7 @@ pub(super) fn run(
 	}
 	let code = match outcome {
 		Err(StartError::Prepare(PrepareError::Refused(why))) => {
-			options.refused(why, why.name(), None);
-			None
+			refusal::preparation(options, why, file.sources())
 		}
 		Err(StartError::Prepare(PrepareError::Invalid(error))) => {
 			options.selected("execution", None);

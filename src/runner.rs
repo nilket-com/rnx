@@ -312,16 +312,6 @@ pub(crate) fn run_loaded(
 		) {
 			return code;
 		}
-		#[cfg(all(
-			target_os = "linux",
-			feature = "project-handoff",
-			feature = "engine-image"
-		))]
-		if crate::image_file::has_pair() {
-			let Err(err) = crate::image_file::continue_pair(loader, budget);
-			eprintln!("error: project continuation: {err}");
-			return 1;
-		}
 		loader.replay_module_reads();
 	} else {
 		engine.selected("legacy", None);

@@ -74,15 +74,16 @@ pub(crate) fn recipes() -> Vec<Vec<String>> {
 			"--example",
 			"engine_image",
 			"--features",
-			"image-controls",
+			"image-controls,project-files",
 		],
 	]
 	.iter()
-	.map(|args| {
-		[
+	.enumerate()
+	.map(|(i, args)| {
+		let mut command: Vec<_> = [
 			"cargo",
 			"+1.98.1",
-			"build",
+			if i == 2 { "rustc" } else { "build" },
 			"--locked",
 			"--offline",
 			"--release",
@@ -91,7 +92,11 @@ pub(crate) fn recipes() -> Vec<Vec<String>> {
 		.iter()
 		.chain(args.iter())
 		.map(|s| (*s).to_owned())
-		.collect()
+		.collect();
+		if i == 2 {
+			command.extend(["--", "--cfg", "rnx_installed_start"].map(str::to_owned));
+		}
+		command
 	})
 	.collect()
 }
@@ -154,6 +159,7 @@ fn expected_cases() -> BTreeMap<String, String> {
 	}
 	for mode in ["off", "on"] {
 		add(&format!("append-model-fallback-{mode}"), "0/0");
+		add(&format!("paired-model-refusal-{mode}"), "0/1");
 		for case in ["file", "other", "script-method"] {
 			add(&format!("options-{case}-{mode}"), "0/0");
 		}
@@ -232,7 +238,7 @@ pub(crate) fn validate(r: &Value, candidate: &Value) -> Result<()> {
 		.context("missing parity artifacts")?;
 	for key in [
 		"stock", "oracle", "ordinary", "witness", "image", "plain", "extended", "observed",
-		"product",
+		"product", "paired",
 	] {
 		ensure!(
 			artifacts
@@ -292,11 +298,50 @@ fn run(root: &Path, work: &Path, env: Environment) -> Result<Value> {
 				"demo-target"
 			})
 		});
+		let mut build_env = vec![("CARGO_TARGET_DIR".into(), lane.display().to_string())];
+		if i == 2 {
+			let start = work.join("installed-start");
+			fs::create_dir(&start)?;
+			live.invoke(
+				&[
+					"sh".into(),
+					"engine/launcher/installed/image.sh".into(),
+					start.display().to_string(),
+					"--start-only".into(),
+				],
+				root,
+				&work.join("installed-start.log"),
+				&[
+					("RUSTC".into(), "rustc".into()),
+					("TARGET".into(), "x86_64-unknown-linux-gnu".into()),
+				],
+			)?;
+			let mut flags = live
+				.env
+				.get("CARGO_ENCODED_RUSTFLAGS")
+				.cloned()
+				.unwrap_or_else(|| {
+					live.env.get("RUSTFLAGS").map_or_else(String::new, |flags| {
+						flags.split_whitespace().collect::<Vec<_>>().join("\u{1f}")
+					})
+				});
+			if !flags.is_empty() {
+				flags.push('\u{1f}');
+			}
+			flags.push_str(&format!("-Lnative={}", start.display()));
+			build_env.extend([
+				("CARGO_ENCODED_RUSTFLAGS".into(), flags),
+				(
+					"RNX_INSTALLED_RUNTIME_IMPORTS".into(),
+					start.join("runtime_imports.rs").display().to_string(),
+				),
+			]);
+		}
 		let log = live.invoke(
 			recipe,
 			root,
 			&work.join(format!("build-{i}.log")),
-			&[("CARGO_TARGET_DIR".into(), lane.display().to_string())],
+			&build_env,
 		)?;
 		let products = match i {
 			0 => vec![
@@ -372,17 +417,17 @@ fn run(root: &Path, work: &Path, env: Environment) -> Result<Value> {
 		root.join("demos/data").display().to_string(),
 		products["oracle"].display().to_string(),
 		path("observed"),
+		products["image"].display().to_string(),
 	];
 	let log = live.invoke(&args, root, &work.join("parity.log"), &[])?;
-	let hashes: Vec<_> = log
-		.lines()
-		.filter_map(|l| l.strip_prefix("PRODUCT\t"))
-		.collect();
-	ensure!(
-		hashes.len() == 1 && hex_digest(hashes[0]),
-		"missing product launcher identity"
-	);
-	artifacts.insert("product".into(), json!(hashes[0]));
+	for (role, prefix) in [("product", "PRODUCT\t"), ("paired", "PAIRED\t")] {
+		let hashes: Vec<_> = log.lines().filter_map(|l| l.strip_prefix(prefix)).collect();
+		ensure!(
+			hashes.len() == 1 && hex_digest(hashes[0]),
+			"missing {role} launcher identity"
+		);
+		artifacts.insert(role.into(), json!(hashes[0]));
+	}
 	let cases = read_cases(&log)?;
 	let mut usage = std::mem::MaybeUninit::uninit();
 	// SAFETY: getrusage initializes the struct on success. On Linux, the
@@ -590,7 +635,7 @@ mod tests {
 		let mut artifacts = Map::new();
 		for (i, role) in [
 			"stock", "oracle", "ordinary", "witness", "image", "plain", "extended", "observed",
-			"product",
+			"product", "paired",
 		]
 		.iter()
 		.enumerate()
@@ -611,6 +656,7 @@ mod tests {
 		validate(&r, &candidate).unwrap();
 		for (pointer, replace) in [
 			("/artifacts/stock", Value::Null),
+			("/artifacts/paired", Value::Null),
 			("/artifacts/observed", Value::Null),
 			("/artifacts/observed", r["artifacts"]["plain"].clone()),
 			("/artifacts/witness", r["artifacts"]["ordinary"].clone()),

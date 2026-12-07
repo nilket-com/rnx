@@ -6,11 +6,7 @@ use std::path::PathBuf;
 pub(super) struct Mounts(Vec<(Vec<String>, PathBuf)>);
 
 impl Mounts {
-	#[cfg(all(
-		target_os = "linux",
-		feature = "project-handoff",
-		any(test, feature = "engine-image")
-	))]
+	#[cfg(all(target_os = "linux", feature = "project-handoff", test))]
 	pub(super) fn into_entries(self) -> Vec<(Vec<String>, PathBuf)> {
 		self.0
 	}

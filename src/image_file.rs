@@ -238,25 +238,10 @@ pub(crate) fn route_event(
 	location: Option<rune::experimental_core::error::Location>,
 ) {
 	let observer = ROUTE_OBSERVER.get();
-	#[cfg(not(all(target_os = "linux", feature = "project-handoff")))]
-	let capture = false;
-	#[cfg(all(target_os = "linux", feature = "project-handoff"))]
-	let capture = route == "legacy_refusal" && has_pair();
-	if observer.is_none() && !capture {
+	if observer.is_none() {
 		return;
 	}
 	let event = serde_json::json!({"route":route,"category":category,"reason":reason,"location":location.map(|at| serde_json::json!({"source":at.source,"revision":at.revision,"start":at.start,"end":at.end}))});
-	#[cfg(all(target_os = "linux", feature = "project-handoff"))]
-	if capture {
-		PAIR.with_borrow_mut(|slot| {
-			if let Some(pair) = slot {
-				pair.refusal = Some(
-					crate::project_handoff::block_interrupt()
-						.map(|unblock| (event.clone(), unblock)),
-				);
-			}
-		});
-	}
 	if let Some(report) = observer {
 		let bytes = event.to_string();
 		report(bytes.as_ptr(), bytes.len());
@@ -281,15 +266,13 @@ pub fn installed_file(observer: Option<RouteObserver>) -> crate::Result<()> {
 #[cfg(all(target_os = "linux", feature = "project-handoff"))]
 mod project {
 	use super::*;
-	use std::{fs::File, io, os::fd::RawFd};
+	use std::os::fd::RawFd;
 
-	pub(super) struct Pair {
+	struct Pair {
 		modules: Option<Vec<rune::Module>>,
-		target: File,
 		check: fn() -> Result<(), String>,
-		pub(super) refusal: Option<io::Result<(serde_json::Value, bool)>>,
 	}
-	thread_local! {pub(super) static PAIR: RefCell<Option<Pair>> = const {RefCell::new(None)};}
+	thread_local! {static PAIR: RefCell<Option<Pair>> = const {RefCell::new(None)};}
 
 	pub(crate) fn has_pair() -> bool {
 		PAIR.with_borrow(Option::is_some)
@@ -317,37 +300,97 @@ mod project {
 		})?))
 	}
 
-	pub(crate) fn continue_pair(
-		loader: Loader,
-		budget: usize,
-	) -> crate::Result<std::convert::Infallible> {
-		check_provider()?;
-		let pair = PAIR.take().ok_or("missing project executable")?;
-		let (route, unblock) = pair.refusal.ok_or("missing typed refusal")??;
-		crate::project_handoff::forward(&pair.target, route, unblock, loader, budget)
-	}
-
 	pub fn installed_pair(
 		modules: Vec<rune::Module>,
 		target: RawFd,
 		observer: Option<RouteObserver>,
 		check: fn() -> Result<(), String>,
 	) -> crate::Result<()> {
-		let target = crate::project_handoff::owned_target(target)?;
+		// The supported launcher ABI still passes its executable descriptor.
+		// The file image no longer retains it for a continuation.
+		if target < 3 || unsafe { libc::fcntl(target, libc::F_GETFD) } < 0 {
+			return Err("invalid project executable descriptor".into());
+		}
 		PAIR.set(Some(Pair {
 			modules: Some(modules),
-			target,
 			check,
-			refusal: None,
 		}));
 		let outcome = installed_file(observer);
 		PAIR.take();
 		outcome
 	}
+	#[cfg(test)]
+	mod tests {
+		use super::*;
+		use serde_json::{Value, json};
+
+		thread_local! {
+			static EVENTS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+		}
+
+		extern "C" fn observe(bytes: *const u8, len: usize) {
+			// The route callback lends the event only during this call.
+			let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+			let event = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+			EVENTS.with_borrow_mut(|events| events.push(event));
+		}
+
+		#[test]
+		fn provider_fault_takes_precedence_over_a_compile_refusal() {
+			let mut loader = Loader::new();
+			let mut sources = Sources::new();
+			sources
+				.insert(
+					loader
+						.memory("refused.rn", "pub fn main(_) { 1 + }")
+						.unwrap(),
+				)
+				.unwrap();
+			let context = Context::with_default_modules().unwrap();
+			let lifecycle = Lifecycle::new(false).unwrap();
+			ROUTE_OBSERVER.set(Some(observe));
+			REPORT.set(Some(Diagnostic {
+				bytes: Vec::new(),
+				capacity: 4096,
+				needed: 0,
+			}));
+			PAIR.set(Some(Pair {
+				modules: None,
+				check: || Err("planted provider fault".into()),
+			}));
+
+			let exit = execution::run(
+				&context,
+				&sources,
+				&rune::runtime::Value::empty(),
+				false,
+				1_000_000,
+				Options::default(),
+				&lifecycle,
+				None,
+				&mut loader,
+			);
+
+			PAIR.take();
+			ROUTE_OBSERVER.set(None);
+			let diagnostics = REPORT.take().unwrap();
+			let diagnostic = std::str::from_utf8(diagnostics.bytes()).unwrap();
+			assert_eq!(exit, Some(1));
+			assert!(diagnostic.contains("error: project provider: planted provider fault"));
+			assert!(!diagnostic.contains("compile error"));
+			assert_eq!(
+				EVENTS.take(),
+				[json!({
+					"route": "provider_fault",
+					"category": null,
+					"reason": "project provider",
+					"location": null,
+				})]
+			);
+		}
+	}
 }
-#[cfg(all(target_os = "linux", feature = "project-handoff"))]
-use project::PAIR;
 #[cfg(all(target_os = "linux", feature = "project-handoff"))]
 pub use project::installed_pair;
 #[cfg(all(target_os = "linux", feature = "project-handoff"))]
-pub(crate) use project::{check_provider, continue_pair, has_pair, install_pair};
+pub(crate) use project::{check_provider, has_pair, install_pair};

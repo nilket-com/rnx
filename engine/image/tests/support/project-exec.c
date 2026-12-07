@@ -1,8 +1,7 @@
-// Observe our own test child at entry to execve. At the third exec the image
-// has finished observing sources and blocked SIGINT, but legacy has not run.
+// Count actual process-image boundaries in our own child. A re-exec enters
+// the legacy runtime without creating another child.
 #define _GNU_SOURCE
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -19,36 +18,32 @@ static void fail(const char *operation) {
 	exit(1);
 }
 
-static void start(const char *app, const char *entry) {
+static void start(const char *app, const char *entry, const char *native) {
 	if (setenv("RNX_FILE_ROUTE_FD", "9", 1) || ptrace(PTRACE_TRACEME, 0, 0, 0) < 0)
 		_exit(125);
 	raise(SIGSTOP);
-	execl(app, app, "run", "--budget", "1000000", entry, "with space", (char *)NULL);
+	execl(app, app, "run", native, "--budget", "1000000", entry, (char *)NULL);
 	_exit(125);
 }
 
-static void change_inputs(const char *mode, pid_t child) {
-	if (unlink("main.rn")) fail("unlink entry");
-	if (!strcmp(mode, "Native")) {
-		FILE *module = fopen("witness.rn", "w");
-		if (!module || fputs("pub fn tag(){999}", module) < 0 || fclose(module))
-			fail("change observed module");
-	} else if (!strcmp(mode, "interrupt") && kill(child, SIGINT)) {
-		fail("interrupt continuation");
-	}
+static int handoff_memfd(pid_t child, unsigned long long address) {
+	const char name[] = "rnx-project-file";
+	_Static_assert(sizeof(long) * 2 == sizeof(name) - 1, "expected 64-bit trace word");
+	long first = ptrace(PTRACE_PEEKDATA, child, address, 0);
+	if (memcmp(&first, name, sizeof(first)) != 0) return 0;
+	long second = ptrace(PTRACE_PEEKDATA, child, address + sizeof(first), 0);
+	return memcmp(&second, name + sizeof(first), sizeof(second)) == 0;
 }
 
 int main(int argc, char **argv) {
 	if (argc != 4) return 2;
-	const char *mode = argv[3];
-	if (chdir(argv[2])) fail("chdir");
 	char entry[PATH_MAX];
-	if (!realpath("main.rn", entry)) fail("resolve entry");
+	if (!realpath(argv[2], entry)) fail("resolve entry");
 	pid_t child = fork();
 	if (child < 0) fail("fork");
-	if (!child) start(argv[1], entry);
+	if (!child) start(argv[1], entry, argv[3]);
 
-	int status, signal = 0, execs = 0, deliveries = 0;
+	int status, signal = 0, execs = 0, captures = 0;
 	if (waitpid(child, &status, 0) != child || !WIFSTOPPED(status)) fail("initial stop");
 	if (ptrace(PTRACE_SETOPTIONS, child, 0,
 	           PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC | PTRACE_O_EXITKILL) < 0)
@@ -61,19 +56,20 @@ int main(int argc, char **argv) {
 		if (signal == (SIGTRAP | 0x80)) {
 			struct user_regs_struct regs;
 			if (ptrace(PTRACE_GETREGS, child, 0, &regs) < 0) fail("read registers");
-			if (regs.orig_rax == SYS_execve && (long)regs.rax == -ENOSYS && ++execs == 3)
-				change_inputs(mode, child);
+			if ((long)regs.rax == -ENOSYS) {
+				if (regs.orig_rax == SYS_execve || regs.orig_rax == SYS_execveat) ++execs;
+				if (regs.orig_rax == SYS_memfd_create && handoff_memfd(child, regs.rdi)) ++captures;
+			}
 			signal = 0;
 		} else if (signal == SIGTRAP && (status >> 16) == PTRACE_EVENT_EXEC) {
 			signal = 0;
-		} else if (signal == SIGINT) {
-			++deliveries;
 		}
 	}
 	int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-	int interrupt = !strcmp(mode, "interrupt");
-	if (execs == 3 && deliveries == interrupt && code == (interrupt ? 130 : 17)) return 0;
-	fprintf(stderr, "pid=%ld execs=%d SIGINT deliveries=%d exit=%d\n",
-	        (long)child, execs, deliveries, code);
+	if (execs == 2 && captures == 0 && code == 1) {
+		fprintf(stderr, "execs=%d handoff-captures=%d exit=%d\n", execs, captures, code);
+		return 0;
+	}
+	fprintf(stderr, "unexpected execs=%d handoff-captures=%d exit=%d\n", execs, captures, code);
 	return 1;
 }

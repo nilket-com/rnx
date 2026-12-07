@@ -1,14 +1,15 @@
 #!/bin/sh
-# Usage: project-scalar-methods.sh STOCK_MANAGER EMPTY_OUTPUT_DIR
+# Usage: project-scalar-methods.sh STOCK_MANAGER EMPTY_OUTPUT_DIR MINILM_MODEL_DIR
 set -eu
 manager=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
+model=$(realpath -- "$3")
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 mkdir -- "$out"
 trap 'printf "FAIL %s\n" "$out" >&2' EXIT
 mkdir -p "$out/project/src" "$out/images"
 export RNX_PROJECT_CACHE="$out/cache" XDG_CACHE_HOME="$out/images"
-export LC_ALL=C POLARS_MAX_THREADS=4 RAYON_NUM_THREADS=4
+export LC_ALL=C POLARS_MAX_THREADS=4 RAYON_NUM_THREADS=4 TOKENIZERS_PARALLELISM=false
 unset PERF_BUILDID_DIR RNX_FILE_ROUTE_FD
 manifest=$out/project/rnx.toml
 entry=$out/project/src/main.rn
@@ -36,6 +37,8 @@ TOML
 # Seed the supported project lock path with the runtime's pinned versions.
 cp "$root/Cargo.lock" "$out/project/rnx.Cargo.lock"
 app=
+effect=
+needle=
 compare() {
 	label=$1 expected=$2 reason=$3
 	shift 3
@@ -55,8 +58,10 @@ compare() {
 	for native in off on; do
 		legacy=$dir/legacy-$native
 		code=0
+		if [ -n "$effect" ]; then rm -f -- "$effect"; fi
 		"$app" run --native="$native" --engine=legacy "$entry" "$@" >"$legacy.out" 2>"$legacy.err" || code=$?
 		test "$code" = "$expected"
+		if [ -n "$effect" ]; then printf x | cmp - "$effect"; fi
 		if [ "$reason" = execution ]; then
 			case $label in
 				mortgage|00179) cmp "$root/demos/out/01_mortgage.txt" "$legacy.out" ;;
@@ -82,6 +87,7 @@ compare() {
 		for via in manager direct; do
 			record=$dir/$via-$native
 			code=0
+			if [ -n "$effect" ]; then rm -f -- "$effect"; fi
 			if [ "$via" = manager ]; then
 				RNX_FILE_ROUTE_FD=9 "$manager" project run --verify --manifest "$manifest" --native="$native" -- "$@" \
 					>"$record.out" 2>"$record.err" 9>"$record.route" || code=$?
@@ -89,14 +95,24 @@ compare() {
 				RNX_FILE_ROUTE_FD=9 "$app" run --native="$native" "$entry" "$@" \
 					>"$record.out" 2>"$record.err" 9>"$record.route" || code=$?
 			fi
-			test "$code" = "$expected"
-			cmp "$legacy.out" "$record.out"
-			cmp "$legacy.err" "$record.err"
 			if [ "$reason" = execution ]; then
+				test "$code" = "$expected"
+				cmp "$legacy.out" "$record.out"
+				cmp "$legacy.err" "$record.err"
 				jq -es 'length == 1 and .[0].route == "execution"' "$record.route" >/dev/null
+				if [ -n "$effect" ]; then printf x | cmp - "$effect"; fi
 			else
-				jq -es --arg reason "$reason" \
-					'length == 1 and .[0].route == "legacy_refusal" and .[0].category == $reason' "$record.route" >/dev/null
+				test "$code" = 1
+				test ! -s "$record.out"
+				if [ -n "$effect" ]; then test ! -e "$effect"; fi
+				grep -F 'compile error' "$record.err" | grep -Fq "$reason"
+				if [ -n "$needle" ]; then grep -Fq "$needle" "$record.err"; fi
+				jq -es --arg category "$reason" '
+					length == 1 and .[0].route == "compile_refusal" and .[0].category == $category
+					and (.[0].reason | type == "string" and length > 0)
+					and (if $category == "Import" then .[0].location == null
+						else .[0].location | .source == 0 and (.revision | type == "number") and .end > .start end)
+				' "$record.route" >/dev/null
 			fi
 		done
 	done
@@ -143,6 +159,104 @@ printf 'pub fn main(args) { %s t.powf(2.0)?.elem_count() }\n' "$tensor" >"$entry
 compare tensor-powf 0 OpaqueReceiver "$data/features.csv"
 printf 'struct User; impl User { fn abs(self) { 99 } } pub fn main(_) { (-2.5).abs() }\n' >"$entry"
 compare script-shadow 0 Method
+cat >"$entry" <<'RUNE'
+pub fn main(args) {
+	let frame = polars::read_csv(args[0], [("id","i64"),("a","f64"),("b","f64"),("c","f64")])?;
+	let input = candle::Tensor::from_dense(frame.to_dense(["a","b","c"], "f32")?)?;
+	let model = candle::Mlp::load(args[1])?;
+	model.forward(input)?.elem_count()
+}
+RUNE
+compare model-prefix 0 execution "$data/features.csv" "$data/mlp.safetensors"
+cat >"$entry" <<'RUNE'
+pub fn main(args) {
+	let frame = polars::read_csv(args[0], [("id","i64"),("a","f64"),("b","f64"),("c","f64")])?;
+	let input = candle::Tensor::from_dense(frame.to_dense(["a","b","c"], "f32")?)?;
+	let model = candle::Mlp::load(args[1])?;
+	let values = model.forward(input)?;
+	let dense = values.to_dense(["score"])?;
+	let scored = frame.with_dense(dense)?;
+	[scored.width(), values.elem_count()]
+}
+RUNE
+compare model-shape 0 execution "$data/features.csv" "$data/mlp.safetensors"
+cat >"$entry" <<'RUNE'
+pub fn main(args) {
+	println!("before");
+	let initial = polars::SortMultipleOptions::new();
+	let descending = initial.with_order_descending(args[0] == "down");
+	descending.with_order_descending(false).with_order_descending(true);
+	initial.with_order_descending(false);
+	println!("after");
+	Ok(())
+}
+RUNE
+compare sort-options 0 execution down
+cat >"$out/project/src/dep.rn" <<'RUNE'
+pub fn value() { [325, 1.25, true] }
+pub fn fail(message) { panic!("{}", message); }
+RUNE
+effect=$out/effect
+cat >"$entry" <<'RUNE'
+mod dep;
+pub fn main(args) {
+	fs::append(args[0], "x")?;
+	println!("module-start");
+	[dep::value(), args[1], args[2], env::args()[1], env::args()[2]]
+}
+RUNE
+compare module-args 0 execution "$effect" "two words" ""
+cat >"$entry" <<'RUNE'
+mod dep;
+pub fn main(args) {
+	fs::append(args[0], "x")?;
+	println!("terminal-start");
+	dep::fail(args[1])
+}
+RUNE
+compare module-terminal 1 execution "$effect" intentional-runtime-failure
+rm -- "$out/project/src/dep.rn"
+effect=
+for case in model sales search; do
+	case $case in
+		model) cp "$root/demos/candle/model.rn" "$entry"; needle='scored.sort('; set -- "$data" ;;
+		sales) cp "$root/demos/polars/sales.rn" "$entry"; needle='sales.lazy('; set -- "$data/sales.csv" ;;
+		search) cp "$root/demos/candle/search.rn" "$entry"; needle='articles.strings('; set -- "$data" "$model" ;;
+	esac
+	compare "$case" 0 OpaqueReceiver "$@"
+done
+effect=$out/effect
+for case in polars-unenrolled candle-unenrolled unregistered; do
+	case $case in
+		polars-unenrolled) call='polars::version()'; needle='polars::version('; reason=Native; code=0 ;;
+		candle-unenrolled) call='candle::Tensor::ones([2,2], "f32")?.to_vec2()'; needle='candle::Tensor::ones('; reason=Native; code=0 ;;
+		unregistered) call='let d = polars::read_csv(args[1], [("id","i64")])?; d.no_such_0420_method()'; needle='d.no_such_0420_method('; reason=OpaqueReceiver; code=1 ;;
+	esac
+	printf 'pub fn main(args) { fs::append(args[0], "x")?; println!("effect"); %s }\n' "$call" >"$entry"
+	compare "$case" "$code" "$reason" "$effect" "$data/features.csv"
+done
+effect=
+needle=$entry
+printf '%s\n' 'mod inner { pub fn work(_) { 7 } } pub use inner::work as main;' >"$entry"
+compare alias-entry 0 Import
+# A generated project without the reviewed adapter pair retains its routes.
+mkdir -p "$out/retained/src"
+retained_manifest=$out/retained/rnx.toml
+sed '/^\[native.candle\]/,$d' "$manifest" >"$retained_manifest"
+cp "$root/Cargo.lock" "$out/retained/rnx.Cargo.lock"
+cp "$entry" "$out/retained/src/main.rn"
+"$manager" project lock --manifest "$retained_manifest" --offline >"$out/retained-lock.log" 2>&1
+"$manager" project build --manifest "$retained_manifest" --offline >"$out/retained-build.log" 2>&1
+retained_key=$(jq -er '"\(.assembly_key)/artifacts/\(.executable_blake3)"' "$out/retained/.rnx/receipt.json")
+retained=$out/cache/entries/$retained_key
+for native in off on; do
+	RNX_FILE_ROUTE_FD=9 "$manager" project run --verify --manifest "$retained_manifest" --native="$native" \
+		>"$out/retained-$native.out" 9>"$out/retained-$native.route"
+	printf '7\n' | cmp - "$out/retained-$native.out"
+	jq -es 'length == 1 and .[0].route == "legacy_refusal" and .[0].category == "Import"' \
+		"$out/retained-$native.route" >/dev/null
+done
+sh "$root/engine/image/tests/project-continuation.sh" "$app" "$retained" >"$out/continuation.log" 2>&1
 sha256sum -c --status "$out/artifacts.sha256"
 printf 'PASS %s\n' "$out"
 trap - EXIT

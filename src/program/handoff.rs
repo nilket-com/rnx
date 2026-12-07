@@ -31,7 +31,7 @@ pub(crate) struct Journal {
 }
 
 impl Journal {
-	#[cfg(any(test, feature = "engine-image"))]
+	#[cfg(test)]
 	pub(crate) fn take(loader: Loader) -> Result<Self, String> {
 		let reads = loader.modules.ok_or("file observation did not start")?;
 		if reads.entry_texts != 1 || reads.replayed_texts.is_some() || loader.memory {

@@ -139,6 +139,17 @@ impl Loader {
 		});
 	}
 
+	#[cfg(all(
+		target_os = "linux",
+		feature = "project-handoff",
+		feature = "engine-image"
+	))]
+	pub(crate) fn module_read_failed(&self) -> bool {
+		self.modules
+			.as_ref()
+			.is_some_and(|modules| modules.outcomes.values().flatten().any(Result::is_err))
+	}
+
 	pub(crate) fn replay_module_reads(&mut self) {
 		if let Some(modules) = &mut self.modules {
 			modules.replayed_texts = Some((0..modules.entry_texts).collect());

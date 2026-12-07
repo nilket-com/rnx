@@ -12,6 +12,7 @@ use rune::experimental_core::{
 
 mod awaiting;
 pub(crate) mod checked;
+mod refusal;
 use rune::experimental_core::domain::file::{FileModules, FileProgram};
 
 #[allow(clippy::too_many_arguments)]
@@ -85,16 +86,13 @@ fn attempt(
 			return Some(1);
 		}
 	};
+	let mut diagnostics = Diagnostics::new();
 	let compiled = match file_modules {
-		Some(modules) => modules.compile(&mut sources, context, &mut Diagnostics::new(), 1, loader),
-		None => frontend::compile_file_with_loader(
-			&mut sources,
-			context,
-			&mut Diagnostics::new(),
-			1,
-			loader,
-		)
-		.map(|(program, mode)| FileProgram::Ordinary(program, mode)),
+		Some(modules) => modules.compile(&mut sources, context, &mut diagnostics, 1, loader),
+		None => {
+			frontend::compile_file_with_loader(&mut sources, context, &mut diagnostics, 1, loader)
+				.map(|(program, mode)| FileProgram::Ordinary(program, mode))
+		}
 	}
 	.and_then(|entry| {
 		if let FileProgram::Ordinary(program, _) = &entry
@@ -112,9 +110,8 @@ fn attempt(
 		}
 
 		Err(error) => {
-			if let Some(refusal) = error.refusal {
-				options.refused(refusal, error.operation, error.location);
-				return None;
+			if let Some(why) = error.refusal {
+				return refusal::compilation(options, why, &error, &sources, loader, &diagnostics);
 			}
 			options.selected("execution", None);
 			unplaced("error", &format!("{}: {:?}", error.operation, error.kind));
@@ -229,8 +226,7 @@ fn invoke(
 	let prepared = match preparation {
 		Ok(prepared) => prepared,
 		Err(PrepareError::Refused(refusal)) => {
-			options.refused(refusal, refusal.name(), None);
-			return None;
+			return refusal::preparation(options, refusal, program.sources());
 		}
 		Err(PrepareError::Invalid(error)) => {
 			options.selected("execution", None);

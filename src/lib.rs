@@ -211,7 +211,7 @@ pub fn main_with_project_files(
 	extensions: Extensions,
 	launch: fn(bool) -> std::io::Result<()>,
 ) -> Result<()> {
-	if project_handoff::resume_requested()? {
+	if project_handoff::resume_requested(launch)? {
 		return main_inner(extensions, false, None, true);
 	}
 	run_cli(extensions, Some(launch))

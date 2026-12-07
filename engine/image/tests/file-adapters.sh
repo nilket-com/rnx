@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run on the frozen image pair. Both providers use the image-controls feature.
 # Arguments: stock runner, ordinary and extended launchers, demo data, stock installer oracle,
-# optionally a prebuilt optimized observer launcher.
+# optionally the observer launcher and the startup-linked image.
 set -eu
 stock=$(realpath -- "$1")
 plain=$(realpath -- "$2")
@@ -168,3 +168,6 @@ printf 'PRODUCT\t%s\n' "${product_hash%% *}"
 sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
 sh "$here/frame-append.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
 sh "$here/sort-options.sh" "$stock" "$tmp/file-product/rnx" "$tmp"
+if [ "$#" -ge 7 ]; then
+	sh "$here/paired-file-refusal.sh" "$stock" "$7" "$archive" "$data" "$tmp"
+fi

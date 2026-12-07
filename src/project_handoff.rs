@@ -1,6 +1,6 @@
-//! Private, same-process transition between two independently linked file runners.
+//! Receiver for the retained private file-resume protocol.
 use crate::program::{Loader, handoff::Journal};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{
 	cell::RefCell,
 	fs::File,
@@ -11,17 +11,10 @@ use std::{
 	},
 };
 
-#[cfg(feature = "engine-image")]
-use std::{
-	io::{Seek, Write},
-	os::unix::process::CommandExt,
-	process::Command,
-};
-
 const MARKER: &str = "--rnx-resume-project-file-v1";
 const SEALS: i32 = libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Invocation {
 	version: u32,
 	pid: u32,
@@ -63,16 +56,6 @@ fn interrupt_mask(how: libc::c_int) -> io::Result<bool> {
 	}
 }
 
-#[cfg(feature = "engine-image")]
-pub(crate) fn block_interrupt() -> io::Result<bool> {
-	let already_blocked = interrupt_mask(libc::SIG_BLOCK)?;
-	// A signal handled before this block is no longer pending in the kernel.
-	if crate::platform::redirect_project_interrupt() && unsafe { libc::raise(libc::SIGINT) } != 0 {
-		return Err(io::Error::last_os_error());
-	}
-	Ok(!already_blocked)
-}
-
 fn duplicate(fd: RawFd) -> io::Result<File> {
 	let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
 	if copy < 0 {
@@ -81,117 +64,44 @@ fn duplicate(fd: RawFd) -> io::Result<File> {
 	Ok(unsafe { File::from_raw_fd(copy) })
 }
 
-#[cfg(feature = "engine-image")]
-fn memory_file(name: &std::ffi::CStr, flags: u32) -> io::Result<File> {
-	let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC | flags) };
-	if fd < 0 {
-		return Err(io::Error::last_os_error());
-	}
-	let file = unsafe { File::from_raw_fd(fd) };
-	if fd < 3 { duplicate(fd) } else { Ok(file) }
+// A generated project already supplies its reviewed launcher. Ask that
+// launcher about the existing resume before opening the supplied descriptor.
+// Outside this scoped query the explicit-legacy callback keeps its behavior.
+#[cfg(all(
+	target_arch = "x86_64",
+	target_env = "gnu",
+	feature = "project-file-bundle"
+))]
+thread_local! {
+	static RESUME_QUERY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(feature = "engine-image")]
-pub(crate) fn owned_target(fd: RawFd) -> io::Result<File> {
-	if fd < 3 {
-		return Err(io::Error::other("invalid project executable descriptor"));
-	}
-	duplicate(fd)
+#[cfg(all(
+	target_arch = "x86_64",
+	target_env = "gnu",
+	feature = "project-file-bundle"
+))]
+pub(crate) fn checking_resume() -> bool {
+	RESUME_QUERY.get()
 }
 
-#[cfg(feature = "engine-image")]
-pub(crate) fn forward(
-	exe: &File,
-	route: serde_json::Value,
-	unblock: bool,
-	loader: Loader,
-	budget: usize,
-) -> crate::Result<std::convert::Infallible> {
-	let meta = exe.metadata()?;
-	let argv = crate::env::command_line(std::env::args_os().skip(1))?;
-	let invocation = Invocation {
-		version: 1,
-		pid: std::process::id(),
-		device: meta.dev(),
-		inode: meta.ino(),
-		argv,
-		budget,
-		route,
-		unblock,
-		title: crate::terminal::handoff_title(None),
-		sources: Journal::take(loader)?,
-	};
-	let mut file = memory_file(c"rnx-project-file", libc::MFD_ALLOW_SEALING)?;
-	let fd = file.as_raw_fd();
-	serde_json::to_writer(&mut file, &invocation)?;
-	file.rewind()?;
-	if unsafe { libc::fcntl(fd, libc::F_ADD_SEALS, SEALS) } < 0 {
-		return Err(io::Error::last_os_error().into());
-	}
-	let mut command = Command::new(format!("/proc/self/fd/{}", exe.as_raw_fd()));
-	command.arg(format!("{MARKER}={fd}")).args(&invocation.argv);
-	// Only the sealed journal is inherited by the compatibility executable.
-	unsafe {
-		command.pre_exec(move || {
-			if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
-				return Err(io::Error::last_os_error());
-			}
-			Ok(())
-		});
-	}
-	assert_empty_output()?;
-	Err(command.exec().into())
-}
-
-// Rust's stdout exposes flush but not its buffered length. Drain under the two
-// stream locks into a private file. Bytes pending at the boundary are a fault.
-#[cfg(feature = "engine-image")]
-fn assert_empty_output() -> io::Result<()> {
-	let mut stdout = io::stdout().lock();
-	let mut stderr = io::stderr().lock();
-	let sink = memory_file(c"rnx-stdio-check", 0)?;
-	fn inspect(stream: &mut impl Write, fd: RawFd, sink: &File) -> io::Result<()> {
-		let saved = duplicate(fd);
-		if saved
-			.as_ref()
-			.is_err_and(|e| e.raw_os_error() == Some(libc::EBADF))
-		{
-			// A closed descriptor still reports an error if data is pending.
-			return stream.flush();
+#[cfg(all(
+	target_arch = "x86_64",
+	target_env = "gnu",
+	feature = "project-file-bundle"
+))]
+fn check_resume_route(launch: fn(bool) -> io::Result<()>) -> io::Result<()> {
+	struct Reset(bool);
+	impl Drop for Reset {
+		fn drop(&mut self) {
+			RESUME_QUERY.set(self.0);
 		}
-		let saved = saved?;
-		let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-		if flags < 0 || unsafe { libc::dup2(sink.as_raw_fd(), fd) } < 0 {
-			return Err(io::Error::last_os_error());
-		}
-		let flushed = stream.flush();
-		if unsafe {
-			libc::dup3(
-				saved.as_raw_fd(),
-				fd,
-				if flags & libc::FD_CLOEXEC != 0 {
-					libc::O_CLOEXEC
-				} else {
-					0
-				},
-			)
-		} < 0
-		{
-			return Err(io::Error::last_os_error());
-		}
-		flushed
 	}
-	inspect(&mut stdout, libc::STDOUT_FILENO, &sink)?;
-	inspect(&mut stderr, libc::STDERR_FILENO, &sink)?;
-	if sink.metadata()?.len() != 0 {
-		return Err(io::Error::other(
-			"buffered output before project continuation",
-		));
-	}
-	Ok(())
+	let _reset = Reset(RESUME_QUERY.replace(true));
+	launch(true)
 }
 
-pub(crate) fn resume_requested() -> crate::Result<bool> {
+pub(crate) fn resume_requested(launch: fn(bool) -> io::Result<()>) -> crate::Result<bool> {
 	let Some(arg) = std::env::args_os().nth(1) else {
 		return Ok(false);
 	};
@@ -202,6 +112,18 @@ pub(crate) fn resume_requested() -> crate::Result<bool> {
 	else {
 		return Ok(false);
 	};
+	#[cfg(all(
+		target_arch = "x86_64",
+		target_env = "gnu",
+		feature = "project-file-bundle"
+	))]
+	check_resume_route(launch)?;
+	#[cfg(not(all(
+		target_arch = "x86_64",
+		target_env = "gnu",
+		feature = "project-file-bundle"
+	)))]
+	let _ = launch;
 	let fd: RawFd = value.parse()?;
 	if fd < 3 {
 		return Err("invalid project handoff descriptor".into());

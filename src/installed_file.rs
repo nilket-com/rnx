@@ -498,6 +498,9 @@ const EXPLICIT: &[u8] =
 #[cfg(feature = "project-file-bundle")]
 #[doc(hidden)]
 pub fn report_current_file(explicit: bool, manifest_event: &'static [u8]) -> io::Result<()> {
+	if crate::project_handoff::checking_resume() {
+		return Ok(());
+	}
 	report(if explicit { EXPLICIT } else { manifest_event })
 }
 
@@ -510,6 +513,14 @@ pub fn launch_bundle<B: EmbeddedFileBundle, const PROJECT: bool, const PAIR: boo
 			generation_name(B::GENERATION),
 			"invalid embedded file bundle generation"
 		);
+	}
+	#[cfg(feature = "project-file-bundle")]
+	if crate::project_handoff::checking_resume() {
+		return if PAIR {
+			Err(io::Error::other("paired project legacy resume is disabled"))
+		} else {
+			Ok(())
+		};
 	}
 	if explicit_legacy {
 		return report(EXPLICIT);

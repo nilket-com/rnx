@@ -29,6 +29,7 @@ awk '$1 ~ /^_R[A-Za-z0-9_]+$/ {
 	printf "unsafe extern \"C\" { #[link_name=\"%s\"] fn import_%d(); }\n", $1, NR
 	printf "#[used] static KEEP_%d: unsafe extern \"C\" fn() = import_%d;\n", NR, NR
 }' "$work/imports" >"$work/runtime_imports.rs"
+if [ "${1-}" = --start-only ]; then exit 0; fi
 export RNX_INSTALLED_RUNTIME_IMPORTS="$work/runtime_imports.rs"
 "$CARGO" rustc --locked --release --manifest-path engine/image/Cargo.toml \
 	--target "$TARGET" --target-dir "$work/target" --example engine_image --features "$@" -- --cfg rnx_installed_start -L "native=$work"
