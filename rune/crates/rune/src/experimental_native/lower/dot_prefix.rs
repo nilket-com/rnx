@@ -2,24 +2,24 @@
 use super::*;
 use crate::experimental_core::region::{pair::Storage, CollectionAccess, Node};
 
-pub(super) struct DotPrefix {
+pub(super) struct ReductionPrefix {
 	pub(super) preheader: usize,
 	pub(super) limit: u32,
 	pub(super) index: u32,
 	pub(super) sum: u32,
 	pub(super) flag: u32,
 	pub(super) one: u32,
-	pub(super) cleared: [u32; 2],
+	pub(super) cleared: [Option<u32>; 2],
 }
 
-fn literal(node: &Node, kind: Scalar, bits: i64) -> Option<u32> {
+pub(super) fn literal(node: &Node, kind: Scalar, bits: i64) -> Option<u32> {
 	match node.op {
 		NodeOp::Literal { out, value, ty } if ty == kind && value == bits => Some(out),
 		_ => None,
 	}
 }
 
-fn comparison(node: &Node) -> Option<(u32, u32, u32)> {
+pub(super) fn comparison(node: &Node) -> Option<(u32, u32, u32)> {
 	match node.op {
 		NodeOp::Compare {
 			out,
@@ -32,14 +32,14 @@ fn comparison(node: &Node) -> Option<(u32, u32, u32)> {
 	}
 }
 
-fn increments(node: &Node, index: u32, one: u32) -> bool {
+pub(super) fn increments(node: &Node, index: u32, one: u32) -> bool {
 	matches!(node.op, NodeOp::Arith { out, op: Binary::Add, lhs, rhs, retry: Some(_), divisor: None }
 		if (out, lhs, rhs) == (index, index, one))
 }
 
 #[cold]
 #[inline(never)]
-pub(super) fn analyze(region: &Region) -> Option<DotPrefix> {
+pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 	let c = region.collection?;
 	if c.access != CollectionAccess::ReadOnly
 		|| c.second.is_none()
@@ -178,26 +178,30 @@ pub(super) fn analyze(region: &Region) -> Option<DotPrefix> {
 		return None;
 	}
 
-	Some(DotPrefix {
+	Some(ReductionPrefix {
 		preheader: 4,
 		limit,
 		index,
 		sum,
 		flag,
 		one,
-		cleared: [x, y],
+		cleared: [Some(x), Some(y)],
 	})
 }
 
 pub(super) fn emit(
 	b: &mut FunctionBuilder<'_>,
 	(limit, fuel, seed): (ir::Value, ir::Value, ir::Value),
-	[(x, xlen), (y, ylen)]: [(ir::Value, ir::Value); 2],
+	(x, xlen): (ir::Value, ir::Value),
+	y: Option<(ir::Value, ir::Value)>,
 	scalar: Block,
 	mem: MemFlagsData,
 ) -> (ir::Value, ir::Value) {
 	let zero = b.ins().iconst(types::I64, 0);
-	let physical = b.ins().umin(xlen, ylen);
+	let physical = match y {
+		Some((_, ylen)) => b.ins().umin(xlen, ylen),
+		None => xlen,
+	};
 	let requested = b.ins().umin(limit, fuel);
 	let end = b.ins().umin(physical, requested);
 	let positive = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, limit, 0);
@@ -216,14 +220,20 @@ pub(super) fn emit(
 	b.ins().brif(within, body, &[], finish, &[]);
 	b.switch_to_block(body);
 	let offset = b.ins().ishl_imm_s(safe, 3);
-	let (x, y) = (b.ins().iadd(x, offset), b.ins().iadd(y, offset));
+	let x = b.ins().iadd(x, offset);
+	let y = y.map(|(base, _)| b.ins().iadd(base, offset));
 	let x = b.ins().load(types::I64, mem, x, 0);
-	let y = b.ins().load(types::I64, mem, y, 0);
+	let y = y.map(|address| b.ins().load(types::I64, mem, address, 0));
 	let plain = MemFlagsData::new();
 	let x = b.ins().bitcast(types::F64, plain, x);
-	let y = b.ins().bitcast(types::F64, plain, y);
-	let product = b.ins().fmul(x, y);
-	let total = b.ins().fadd(sum, product);
+	let value = match y {
+		Some(y) => {
+			let y = b.ins().bitcast(types::F64, plain, y);
+			b.ins().fmul(x, y)
+		}
+		None => x,
+	};
+	let total = b.ins().fadd(sum, value);
 	let next = b.ins().iadd_imm_s(index, 1);
 	b.ins().jump(head, &[next.into(), total.into()]);
 	b.switch_to_block(finish);

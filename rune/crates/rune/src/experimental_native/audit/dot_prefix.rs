@@ -13,14 +13,19 @@ pub(super) struct Reads {
 	bases: u8,
 }
 
-fn min_args(f: &ir::Function, value: Value) -> Option<[Value; 2]> {
+pub(super) fn min_args(f: &ir::Function, value: Value) -> Option<[Value; 2]> {
 	let instruction = def(f, value)?;
 	(f.dfg.insts[instruction].opcode() == Opcode::Umin)
 		.then(|| f.dfg.inst_args(instruction).try_into().ok())
 		.flatten()
 }
 
-fn predecessor_arg(f: &ir::Function, inst: ir::Inst, block: Block, arg: usize) -> Option<Value> {
+pub(super) fn predecessor_arg(
+	f: &ir::Function,
+	inst: ir::Inst,
+	block: Block,
+	arg: usize,
+) -> Option<Value> {
 	let pool = &f.dfg.value_lists;
 	let destination = match &f.dfg.insts[inst] {
 		InstructionData::Jump { destination, .. } if destination.block(pool) == block => {
@@ -51,7 +56,7 @@ fn charged_from(f: &ir::Function, fuel: Value) -> Option<Value> {
 	}
 }
 
-fn pass_header(
+pub(super) fn pass_header(
 	f: &ir::Function,
 	cfg: &ControlFlowGraph,
 	body: Block,
@@ -193,8 +198,19 @@ fn bound(f: &ir::Function, params: &[Value], body: Block, end: Value, limit: i32
 	} else {
 		return None;
 	};
+	requested_bound(f, body, requested, buf, rec, limit)
+}
+
+pub(super) fn requested_bound(
+	f: &ir::Function,
+	body: Block,
+	[logic, offered]: [Value; 2],
+	buf: Value,
+	rec: Value,
+	limit: i32,
+) -> Option<Value> {
 	let cfg = ControlFlowGraph::with_function(f);
-	for [length, fuel] in [requested, [requested[1], requested[0]]] {
+	for [length, fuel] in [[logic, offered], [offered, logic]] {
 		if let Some(header) = pass_header(f, &cfg, body, fuel, rec) {
 			if limit_field(f, &cfg, header, length, buf, limit) {
 				return Some(fuel);

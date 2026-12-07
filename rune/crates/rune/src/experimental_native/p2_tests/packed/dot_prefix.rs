@@ -132,7 +132,7 @@ fn child_packed_dot_prefix() {
 	}
 }
 
-fn checked_sweep(code: &Code, main: u32, args: [Arg; 2]) {
+pub(super) fn checked_sweep(code: &Code, main: u32, args: [Arg; 2]) {
 	let complete = plain(code, main, &args, BIG_FUEL);
 	let spent = complete.fuel_left.map_or(128, |left| BIG_FUEL - left);
 	for fuel in 0..=spent + 1 {
