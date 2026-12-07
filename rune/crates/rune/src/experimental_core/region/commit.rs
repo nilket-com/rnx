@@ -855,7 +855,7 @@ pub(crate) fn enter_write_pair(
 	)
 }
 
-/// Entry for a sealed write-only carried pair. Only tiled intervals use live storage.
+/// Entry for a pair certified to use a live destination. Only tiled intervals use live storage.
 #[inline(never)]
 pub(crate) fn enter_live_write_pair(
 	region: &Region,

@@ -30,7 +30,13 @@ pub(super) fn field(f: &ir::Function, value: Value, owner: Value, at: i32) -> bo
 	})
 }
 
-fn minimum(f: &ir::Function, value: Value, params: &[Value], depth: u8, limit: i32) -> Option<u8> {
+pub(super) fn minimum(
+	f: &ir::Function,
+	value: Value,
+	params: &[Value],
+	depth: u8,
+	limit: i32,
+) -> Option<u8> {
 	let &[buf, rec, _, dst_len, _, src_len, ..] = params else {
 		return None;
 	};
@@ -193,7 +199,7 @@ pub(in crate::experimental_native) fn prefix_plants(region: &Region) {
 							clamp.length,
 							initial.dfg.block_params(entry),
 							3,
-							map.writer_prefix_limit.unwrap(),
+							map.writer_prefix_slots.unwrap().1,
 						) == Some(15)
 						{
 							accesses.push((inst, clamp));

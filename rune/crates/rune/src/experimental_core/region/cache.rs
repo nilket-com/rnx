@@ -573,7 +573,7 @@ impl Ready {
 					status
 				},
 			)
-		} else if self.region.writes_pair() && self.native.write_only_destination() {
+		} else if self.region.writes_pair() && self.native.live_destination() {
 			#[cfg(test)]
 			capture_live_write_destination(&self.region, window, store, fuel);
 			commit::enter_live_write_pair(
@@ -585,10 +585,13 @@ impl Ready {
 				room,
 				|_region, buf, record, destination, source| {
 					#[cfg(test)]
-					INJECT_LIVE_BOUNDARY_REFUSAL.with(|flag| {
-						if flag.replace(false) {
+					INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| match calls.get() {
+						0 => (),
+						1 => {
+							calls.set(0);
 							record.reserved = 1;
 						}
+						n => calls.set(n - 1),
 					});
 					let status = self
 						.native
@@ -2186,7 +2189,7 @@ pub(crate) fn inject_write_exit_at_call_for_test(call: usize) {
 
 #[cfg(test)]
 std::thread_local! {
-	static INJECT_LIVE_BOUNDARY_REFUSAL: Cell<bool> = const { Cell::new(false) };
+	static INJECT_LIVE_BOUNDARY_REFUSAL: Cell<usize> = const { Cell::new(0) };
 	static INJECT_LIVE_BAD_COUNT: Cell<usize> = const { Cell::new(0) };
 	static CAPTURE_LIVE_DESTINATION: Cell<bool> = const { Cell::new(false) };
 	static LIVE_DESTINATION: RefCell<Option<(crate::experimental_core::value::Root, usize)>> =
@@ -2205,8 +2208,8 @@ pub(crate) fn take_live_write_destination_for_test(
 }
 
 #[cfg(test)]
-pub(crate) fn inject_live_boundary_refusal_for_test() {
-	INJECT_LIVE_BOUNDARY_REFUSAL.with(|flag| flag.set(true));
+pub(crate) fn inject_live_boundary_refusal_for_test(call: usize) {
+	INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| calls.set(call));
 }
 
 #[cfg(test)]

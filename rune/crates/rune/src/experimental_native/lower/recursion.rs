@@ -103,7 +103,7 @@ fn compile_shared<const METHODS: bool>(
 	Ok(CompiledRecursion(Compiled {
 		read_three: None,
 		write_three: false,
-		write_only_destination: false,
+		live_destination: false,
 		pair: None,
 		collection: true,
 		bytes,

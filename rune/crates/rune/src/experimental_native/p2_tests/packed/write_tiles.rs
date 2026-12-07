@@ -18,6 +18,7 @@ const TILE: usize = 2;
 const ROWS: usize = 5;
 const DESTINATION: [f64; 6] = [41.0, -0.0, 43.0, 44.0, 45.0, 99.0];
 const FIRST: [f64; 6] = [2.0, -0.0, f64::NAN, f64::INFINITY, 1.0, 97.0];
+const AXPY: &str = "z[j] = z[j] + 0.5 * x[j];";
 const CARRIED: &str = "acc += x[j]; z[j] = acc;";
 const ORDERED: [f64; 6] = [
 	9_007_199_254_740_992.0,
@@ -74,7 +75,7 @@ fn packed_write_tiles() {
 fn child_packed_write_tiles() {
 	require_child();
 	let bodies = [
-		"z[j] = z[j] + 0.5 * x[j];",
+		AXPY,
 		"z[j] = z[j] + acc * x[j];",
 		CARRIED,
 		"acc += x[j]; z[j] = acc + -0.0;",
@@ -106,6 +107,10 @@ fn child_packed_write_tiles() {
 			);
 			let compiled = lower::compile(region, 0).unwrap();
 			let loaded = NativeRegion::load(&compiled).unwrap();
+			assert_eq!(
+				loaded.live_destination(),
+				stride == 2 && (body == CARRIED || body.starts_with("z[j] = z[j]"))
+			);
 			let f = code.function(function).unwrap();
 			fuel_sweep(f, region, &loaded, stride, ROWS, &FIRST);
 			if lower::carried_prefix_limit(region).is_some() {
@@ -132,11 +137,11 @@ fn child_packed_write_tiles() {
 			commit::set_tile_width_for_test(None);
 		}
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
-		if !loaded.write_only_destination() {
+		if !loaded.live_destination() {
 			torn_tiles(code.function(main).unwrap(), r, &loaded);
 		}
 		guards(code.function(main).unwrap(), r, &loaded);
-		checkpoint_resume(code, main, r.header, loaded.write_only_destination());
+		checkpoint_resume(code, main, r.header, loaded.live_destination());
 		short_source(body);
 	}
 }
@@ -235,7 +240,7 @@ impl Fixture {
 				ROOM_FOR_TEST,
 				|r, frame, record, dest, [x, y]| call(r, frame, record, dest, x, Some(y)),
 			)
-		} else if !sim && loaded.write_only_destination() {
+		} else if !sim && loaded.live_destination() {
 			commit::enter_live_write_pair(
 				region,
 				&mut self.window,
@@ -294,8 +299,7 @@ fn fuel_sweep(
 	rows: usize,
 	first: &[f64],
 ) {
-	let compare_raw =
-		lower::fused_prefix_limit(r).is_some() || lower::carried_prefix_limit(r).is_some();
+	let compare_raw = loaded.live_destination() || lower::fused_prefix_limit(r).is_some();
 	let fixture = || Fixture::with_arrays(store(), f, r, rows, [&DESTINATION, first, &SECOND]);
 	for fuel in 0..=stride * rows + 2 {
 		let mut whole = fixture();
@@ -337,7 +341,7 @@ fn fuel_sweep(
 			);
 			assert_eq!(tiled.store.native_snapshot_room(), room);
 			let stats = commit::take_tile_stats();
-			assert_released(stats, !sim && loaded.write_only_destination());
+			assert_released(stats, !sim && loaded.live_destination());
 			let index = (fuel / stride).min(rows);
 			let written = index + usize::from(index < rows && fuel % stride == 2);
 			assert_eq!(stats.committed_bytes, written * size_of::<f64>());
@@ -422,7 +426,7 @@ fn guards(f: &Function, r: &Region, loaded: &NativeRegion) {
 		let stats = commit::take_tile_stats();
 		if room == TILE * 8 {
 			assert_eq!(result.unwrap().status, Status::Continue);
-			assert_released(stats, loaded.write_only_destination());
+			assert_released(stats, loaded.live_destination());
 		} else {
 			assert_eq!(result, Err(Refused::Store));
 			assert_eq!(stats, TileStats::default());
@@ -532,11 +536,10 @@ fn child_packed_write_tile_threshold() {
 	require_child();
 	const THRESHOLD: usize = 65_536;
 	const WIDTH: usize = 1_024;
-	let old = vec![41.0; THRESHOLD + 2];
-	let x = vec![2.0; old.len()];
-	let y = vec![4.0; old.len()];
+	let x = vec![2.0; THRESHOLD + 2];
+	let y = vec![4.0; x.len()];
 	for (name, body) in [
-		("axpy", "z[j] = z[j] + 0.5 * x[j];"),
+		("axpy", AXPY),
 		("cumsum", CARRIED),
 		("cumsum-nonprefix", "acc += x[j]; z[j] = acc + -0.0;"),
 		("fused", "z[j] = x[j] * y[j] + x[j];"),
@@ -547,23 +550,33 @@ fn child_packed_write_tile_threshold() {
 		let r = writer(&regions);
 		assert_eq!(lower::writer_prefix_limit(r).is_some(), name == "axpy");
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
-		assert_eq!(loaded.write_only_destination(), name == "cumsum");
+		let live = matches!(name, "axpy" | "cumsum");
+		assert_eq!(loaded.live_destination(), live);
+		let old: Vec<_> = (0..x.len())
+			.map(|i| {
+				if name == "axpy" {
+					41.0 + 4.0 * i as f64
+				} else {
+					41.0
+				}
+			})
+			.collect();
 		let function = p.code.function(main).unwrap();
-		let fixture = |rows| {
-			let store = Store::new(crate::experimental_core::heap::Limits {
+		let new_store = || {
+			Store::new(crate::experimental_core::heap::Limits {
 				entries: 256,
 				bytes: 8 << 20,
 			})
-			.unwrap();
-			Fixture::with_arrays(store, function, r, rows, [&old, &x, &y])
+			.unwrap()
 		};
+		let fixture = |rows| Fixture::with_arrays(new_store(), function, r, rows, [&old, &x, &y]);
 		let check_output = |values: &[f64], count| {
 			for (index, &value) in values.iter().enumerate() {
 				let expected = if index >= count {
-					41.0
+					old[index]
 				} else {
 					match name {
-						"axpy" => 42.0,
+						"axpy" => old[index] + 1.0,
 						"cumsum" | "cumsum-nonprefix" => 1.0 + 2.0 * (index + 1) as f64,
 						_ => 10.0,
 					}
@@ -597,15 +610,44 @@ fn child_packed_write_tile_threshold() {
 					TileStats {
 						calls: rows.div_ceil(WIDTH),
 						boundaries: rows.div_ceil(WIDTH) - 1,
-						staged_bytes: if name == "cumsum" { 0 } else { rows * 8 },
+						staged_bytes: if live { 0 } else { rows * 8 },
 						committed_bytes: rows * 8,
-						peak_bytes: if name == "cumsum" { 0 } else { WIDTH * 8 },
+						peak_bytes: if live { 0 } else { WIDTH * 8 },
 						last_rows: (rows - 1) % WIDTH + 1,
 						bytes_after_release: 0,
 					}
 				);
 			}
 			std::println!("TILE-THRESHOLD {name} {rows} whole={whole:?} {stats:?}");
+		}
+
+		if name == "axpy" {
+			let code = add_test_charge(function, store_pc(r));
+			let regions = analyze(&code, 0).unwrap();
+			let uncertified = writer(&regions);
+			let staged = NativeRegion::load(&lower::compile(uncertified, 0).unwrap()).unwrap();
+			assert!(!staged.live_destination());
+			let mut f = Fixture::with_arrays(
+				new_store(),
+				code.function(0).unwrap(),
+				uncertified,
+				THRESHOLD,
+				[&old, &x, &y],
+			);
+			let exit = f
+				.run(uncertified, &staged, BIG_FUEL, false, |_, _, _| {})
+				.unwrap();
+			assert_eq!(
+				(exit.status, exit.fuel),
+				(Status::Continue, BIG_FUEL - 3 * THRESHOLD - 1)
+			);
+			check_output(scalars(&f.store, f.destination), THRESHOLD);
+			let stats = commit::take_tile_stats();
+			assert_eq!(
+				(stats.peak_bytes, stats.staged_bytes),
+				(WIDTH * 8, THRESHOLD * 8)
+			);
+			std::println!("TILE-THRESHOLD axpy-uncertified {THRESHOLD} {stats:?}");
 		}
 
 		// The first seam and the single-element tail both preserve the charged prefix.
@@ -619,9 +661,11 @@ fn child_packed_write_tile_threshold() {
 			2 * THRESHOLD + 2,
 		] {
 			let mut f = fixture(THRESHOLD + 1);
+			let alias = f.store.root_retain(&f.store.export(f.destination)).unwrap();
 			let exit = f.run(r, &loaded, fuel, false, |_, _, _| {}).unwrap();
 			assert_eq!((exit.status, exit.fuel), (Status::Fuel, 0));
-			check_output(scalars(&f.store, f.destination), fuel / 2);
+			check_output(scalars(&f.store, f.store.import(&alias).unwrap()), fuel / 2);
+			f.store.root_release(alias).unwrap();
 			assert_eq!(commit::take_tile_stats().committed_bytes, (fuel / 2) * 8);
 		}
 		let mut f = fixture(THRESHOLD);
@@ -733,7 +777,7 @@ fn child_carried_write_only_proof() {
 	}
 
 	let loaded = NativeRegion::load(&lower::compile(region, 0).unwrap()).unwrap();
-	assert!(loaded.write_only_destination());
+	assert!(loaded.live_destination());
 	let mut alias = Fixture::new(p.code.function(main).unwrap(), region);
 	assert_ne!(region.collection.unwrap().slot, alias.source_slot);
 	alias.window[alias.source_slot as usize] = alias.destination;
@@ -759,7 +803,14 @@ fn packed_live_write_failure() {
 #[ignore = "native in-place writer failure worker"]
 fn child_packed_live_write_failure() {
 	require_child();
-	let p = program(&source(CARRIED));
+	for body in [CARRIED, AXPY] {
+		live_write_failure(body);
+	}
+}
+
+fn live_write_failure(body: &str) {
+	let text = source(body).replace("2.0, -0.0, 5.0, 8.0", "2.0, 3.0, 5.0, 8.0");
+	let p = program(&text);
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
 	let regions = analyze(&p.code, main).unwrap();
 	let region = writer(&regions);
@@ -810,9 +861,13 @@ fn child_packed_live_write_failure() {
 			let actual = scalars(&store, store.import(&alias).unwrap());
 			let mut expected = DESTINATION;
 			let mut acc = 1.0;
-			for (value, input) in expected[..hi].iter_mut().zip([2.0, -0.0, 5.0, 8.0]) {
-				acc += input;
-				*value = acc;
+			for (value, input) in expected[..hi].iter_mut().zip([2.0, 3.0, 5.0, 8.0]) {
+				if body == AXPY {
+					*value += 0.5 * input;
+				} else {
+					acc += input;
+					*value = acc;
+				}
 			}
 			assert_bits(actual, &expected);
 			store.root_release(alias).unwrap();
@@ -829,22 +884,68 @@ fn child_packed_live_write_failure() {
 		}
 	}
 
-	execution();
 	let checked = plain(&p.code, main, &[Arg::I(n)], BIG_FUEL);
-	commit::take_tile_stats();
-	let invalid = cache::invalid_exits();
-	cache::inject_live_boundary_refusal_for_test();
-	assert_eq!(native(&p.code, main, &[Arg::I(n)], BIG_FUEL), checked);
-	assert_eq!(commit::take_tile_stats(), TileStats::default());
-	assert_eq!(cache::invalid_exits(), invalid);
-	let ready = counters(&p.code)
-		.into_iter()
-		.find(|row| row.header == region.header)
-		.unwrap();
-	assert_eq!(ready.state, State::Live);
-	assert_eq!(ready.entries, 0);
-	// The checked loop revisits the header after the boundary refusal. Later
-	// native offers refuse on the nonzero index before making any call.
-	assert_ne!(ready.refused_store, 0);
+	for call in [1, 2] {
+		execution();
+		commit::take_tile_stats();
+		let invalid = cache::invalid_exits();
+		cache::inject_live_boundary_refusal_for_test(call);
+		assert_eq!(native(&p.code, main, &[Arg::I(n)], BIG_FUEL), checked);
+		let stats = commit::take_tile_stats();
+		assert_eq!(
+			(stats.calls, stats.committed_bytes),
+			(call - 1, (call - 1) * TILE * 8)
+		);
+		assert_eq!(stats.staged_bytes, 0);
+		assert_eq!(cache::invalid_exits(), invalid);
+		let ready = counters(&p.code)
+			.into_iter()
+			.find(|row| row.header == region.header)
+			.unwrap();
+		assert_eq!(ready.state, State::Live);
+		assert_eq!(ready.entries, (call - 1) as u64);
+		// The checked continuation revisits the header with a nonzero index,
+		// and any later native offers refuse without running a tile.
+		assert_ne!(ready.refused_store, 0);
+	}
+	std::println!("LIVE-WRITE-FAILURE {body} passed");
 	commit::set_tile_width_for_test(None);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_live_axpy_proof() {
+	run_child("packed::write_tiles::child_packed_live_axpy_proof");
+}
+
+#[test]
+#[ignore = "native live AXPY proof worker"]
+fn child_packed_live_axpy_proof() {
+	use crate::experimental_native::audit;
+	use cranelift_codegen::{control::ControlPlane, Context};
+
+	require_child();
+	let text = std::env::var_os("RNX_AXPY_SOURCE").map_or_else(
+		|| source(AXPY),
+		|path| std::fs::read_to_string(path).unwrap(),
+	);
+	let p = program(&text);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = regions
+		.iter()
+		.filter_map(|(_, r)| r.as_ref().ok())
+		.find(|r| lower::writer_prefix_limit(r).is_some())
+		.unwrap();
+	let isa = lower::shared_isa().unwrap();
+	let mut ctx = Context::for_function(lower::build(region, &isa).unwrap());
+	let map = audit::AccessMap::of(region);
+	assert!(audit::ir(&ctx.func, &map).is_ok());
+	audit::axpy_live_plants(&ctx.func, &map);
+	ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
+	assert!(audit::ir(&ctx.func, &map).is_ok());
+	audit::axpy_live_plants(&ctx.func, &map);
+	assert!(NativeRegion::load(&lower::compile(region, 0).unwrap())
+		.unwrap()
+		.live_destination());
 }

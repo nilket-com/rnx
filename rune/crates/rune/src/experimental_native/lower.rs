@@ -102,8 +102,18 @@ pub(in crate::experimental_native) fn fused_prefix_limit(region: &Region) -> Opt
 	fused_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
 }
 
+#[cfg(test)]
 pub(in crate::experimental_native) fn writer_prefix_limit(region: &Region) -> Option<i32> {
-	writer_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
+	writer_prefix_slots(region).map(|(_, limit)| limit)
+}
+
+pub(super) fn writer_prefix_slots(region: &Region) -> Option<(i32, i32)> {
+	writer_prefix::analyze(region).map(|prefix| {
+		(
+			slot_offset(prefix.index as usize),
+			slot_offset(prefix.limit as usize),
+		)
+	})
 }
 
 use super::NativeRefusal;
@@ -1357,7 +1367,7 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 pub(crate) struct Compiled {
 	collection: bool,
 	pub(super) write_three: bool,
-	pub(super) write_only_destination: bool,
+	pub(super) live_destination: bool,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
@@ -1416,12 +1426,11 @@ enum Gates {
 /// (the cache bound).
 pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled, NativeRefusal> {
 	#[cfg_attr(not(test), allow(unused_variables))]
-	let (bytes, alignment, listing, write_only_destination) =
-		lower(region, program_bytes, Gates::All)?;
+	let (bytes, alignment, listing, live_destination) = lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
-		write_only_destination,
+		live_destination,
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
 			.collection
@@ -1498,10 +1507,11 @@ fn lower_with(
 		.map_err(|e| NativeRefusal::Verifier(e.to_string()))?;
 
 	let map = super::audit::AccessMap::of(region);
-	let mut write_only_destination = false;
+	let mut live_destination = false;
 	if ir_gate {
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
-		write_only_destination = super::audit::write_only_carried(&func, &map);
+		live_destination =
+			super::audit::write_only_carried(&func, &map) || super::audit::live_axpy(&func, &map);
 	}
 
 	#[cfg(test)]
@@ -1527,8 +1537,9 @@ fn lower_with(
 	// contract forbids.
 	if ir_gate {
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
-		write_only_destination =
-			write_only_destination && super::audit::write_only_carried(&ctx.func, &map);
+		live_destination = live_destination
+			&& (super::audit::write_only_carried(&ctx.func, &map)
+				|| super::audit::live_axpy(&ctx.func, &map));
 	}
 
 	#[cfg(test)]
@@ -1553,5 +1564,5 @@ fn lower_with(
 	#[cfg(not(test))]
 	let diagnostics = ();
 
-	Ok((bytes, alignment, diagnostics, write_only_destination))
+	Ok((bytes, alignment, diagnostics, live_destination))
 }
