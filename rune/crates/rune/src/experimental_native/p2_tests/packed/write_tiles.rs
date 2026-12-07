@@ -4,6 +4,7 @@ use super::write_pair::{
 use super::write_three::assert_raw;
 use super::*;
 use crate::experimental_core::{
+	error::Detail,
 	heap::Store,
 	region::{
 		commit::{self, Exited, Refused, TileStats, ROOM_FOR_TEST},
@@ -131,9 +132,11 @@ fn child_packed_write_tiles() {
 			commit::set_tile_width_for_test(None);
 		}
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
-		torn_tiles(code.function(main).unwrap(), r, &loaded);
+		if !loaded.write_only_destination() {
+			torn_tiles(code.function(main).unwrap(), r, &loaded);
+		}
 		guards(code.function(main).unwrap(), r, &loaded);
-		checkpoint_resume(code, main, r.header);
+		checkpoint_resume(code, main, r.header, loaded.write_only_destination());
 		short_source(body);
 	}
 }
@@ -232,6 +235,16 @@ impl Fixture {
 				ROOM_FOR_TEST,
 				|r, frame, record, dest, [x, y]| call(r, frame, record, dest, x, Some(y)),
 			)
+		} else if !sim && loaded.write_only_destination() {
+			commit::enter_live_write_pair(
+				region,
+				&mut self.window,
+				&mut self.store,
+				false,
+				fuel,
+				ROOM_FOR_TEST,
+				|r, frame, record, dest, x| Some(call(r, frame, record, dest, x, None)),
+			)
 		} else {
 			commit::enter_write_pair(
 				region,
@@ -265,8 +278,11 @@ impl Fixture {
 	}
 }
 
-fn assert_released(stats: TileStats) {
-	assert_eq!(stats.peak_bytes, TILE * size_of::<f64>());
+fn assert_released(stats: TileStats, live: bool) {
+	assert_eq!(
+		stats.peak_bytes,
+		if live { 0 } else { TILE * size_of::<f64>() }
+	);
 	assert_eq!(stats.bytes_after_release, 0);
 }
 
@@ -321,7 +337,7 @@ fn fuel_sweep(
 			);
 			assert_eq!(tiled.store.native_snapshot_room(), room);
 			let stats = commit::take_tile_stats();
-			assert_released(stats);
+			assert_released(stats, !sim && loaded.write_only_destination());
 			let index = (fuel / stride).min(rows);
 			let written = index + usize::from(index < rows && fuel % stride == 2);
 			assert_eq!(stats.committed_bytes, written * size_of::<f64>());
@@ -376,7 +392,7 @@ fn torn_tiles(f: &Function, r: &Region, loaded: &NativeRegion) {
 			assert_eq!(calls, torn);
 			assert_eq!(tiled.store.native_snapshot_room(), room);
 			let stats = commit::take_tile_stats();
-			assert_released(stats);
+			assert_released(stats, false);
 			assert_eq!(stats.staged_bytes, torn * TILE * 8);
 			assert_eq!(stats.committed_bytes, (torn - 1) * TILE * 8);
 			if torn == 1 {
@@ -406,7 +422,7 @@ fn guards(f: &Function, r: &Region, loaded: &NativeRegion) {
 		let stats = commit::take_tile_stats();
 		if room == TILE * 8 {
 			assert_eq!(result.unwrap().status, Status::Continue);
-			assert_released(stats);
+			assert_released(stats, loaded.write_only_destination());
 		} else {
 			assert_eq!(result, Err(Refused::Store));
 			assert_eq!(stats, TileStats::default());
@@ -444,23 +460,25 @@ fn guards(f: &Function, r: &Region, loaded: &NativeRegion) {
 	commit::set_tile_width_for_test(None);
 }
 
-fn checkpoint_resume(code: &Code, main: u32, header: u32) {
+fn checkpoint_resume(code: &Code, main: u32, header: u32, live: bool) {
 	execution();
 	let args = [Arg::I(ROWS as i64)];
 	let checked = plain(code, main, &args, BIG_FUEL);
 	commit::set_tile_width_for_test(Some(TILE));
-	cache::inject_write_exit_at_call_for_test(2);
-	commit::take_tile_stats();
-	assert_eq!(native(code, main, &args, BIG_FUEL), checked);
-	let stats = commit::take_tile_stats();
-	assert_released(stats);
-	assert_eq!((stats.calls, stats.committed_bytes), (2, TILE * 8));
-	let row = counters(code)
-		.into_iter()
-		.find(|row| row.header == header)
-		.unwrap();
-	assert_eq!(row.state, State::Poisoned);
-	assert_eq!(row.exits, [0, 0, 0, 1]);
+	if !live {
+		cache::inject_write_exit_at_call_for_test(2);
+		commit::take_tile_stats();
+		assert_eq!(native(code, main, &args, BIG_FUEL), checked);
+		let stats = commit::take_tile_stats();
+		assert_released(stats, false);
+		assert_eq!((stats.calls, stats.committed_bytes), (2, TILE * 8));
+		let row = counters(code)
+			.into_iter()
+			.find(|row| row.header == header)
+			.unwrap();
+		assert_eq!(row.state, State::Poisoned);
+		assert_eq!(row.exits, [0, 0, 0, 1]);
+	}
 
 	execution();
 	commit::cancel_after_tile_for_test();
@@ -519,7 +537,8 @@ fn child_packed_write_tile_threshold() {
 	let y = vec![4.0; old.len()];
 	for (name, body) in [
 		("axpy", "z[j] = z[j] + 0.5 * x[j];"),
-		("cumsum", "acc += x[j]; z[j] = acc + -0.0;"),
+		("cumsum", CARRIED),
+		("cumsum-nonprefix", "acc += x[j]; z[j] = acc + -0.0;"),
 		("fused", "z[j] = x[j] * y[j] + x[j];"),
 	] {
 		let p = program(&source(body));
@@ -528,6 +547,7 @@ fn child_packed_write_tile_threshold() {
 		let r = writer(&regions);
 		assert_eq!(lower::writer_prefix_limit(r).is_some(), name == "axpy");
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
+		assert_eq!(loaded.write_only_destination(), name == "cumsum");
 		let function = p.code.function(main).unwrap();
 		let fixture = |rows| {
 			let store = Store::new(crate::experimental_core::heap::Limits {
@@ -544,7 +564,7 @@ fn child_packed_write_tile_threshold() {
 				} else {
 					match name {
 						"axpy" => 42.0,
-						"cumsum" => 1.0 + 2.0 * (index + 1) as f64,
+						"cumsum" | "cumsum-nonprefix" => 1.0 + 2.0 * (index + 1) as f64,
 						_ => 10.0,
 					}
 				};
@@ -577,9 +597,9 @@ fn child_packed_write_tile_threshold() {
 					TileStats {
 						calls: rows.div_ceil(WIDTH),
 						boundaries: rows.div_ceil(WIDTH) - 1,
-						staged_bytes: rows * 8,
+						staged_bytes: if name == "cumsum" { 0 } else { rows * 8 },
 						committed_bytes: rows * 8,
-						peak_bytes: WIDTH * 8,
+						peak_bytes: if name == "cumsum" { 0 } else { WIDTH * 8 },
 						last_rows: (rows - 1) % WIDTH + 1,
 						bytes_after_release: 0,
 					}
@@ -639,4 +659,192 @@ fn child_packed_write_tile_threshold() {
 			assert_eq!(f.store.native_snapshot_room(), room);
 		}
 	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_carried_write_only_proof() {
+	run_child("packed::write_tiles::child_carried_write_only_proof");
+}
+
+#[test]
+#[ignore = "native carried write-only proof worker"]
+fn child_carried_write_only_proof() {
+	use crate::experimental_native::audit;
+	use cranelift_codegen::{
+		cursor::{Cursor, FuncCursor},
+		ir::{types, InstBuilder, InstructionData, MemFlagsData, Opcode},
+	};
+
+	require_child();
+	let text = std::env::var_os("RNX_CARRIED_SOURCE").map_or_else(
+		|| source(CARRIED),
+		|path| std::fs::read_to_string(path).unwrap(),
+	);
+	let p = program(&text);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = regions
+		.iter()
+		.filter_map(|(_, r)| r.as_ref().ok())
+		.find(|r| lower::carried_prefix_limit(r).is_some())
+		.unwrap();
+	let isa = lower::shared_isa().unwrap();
+	let ir = lower::build(region, &isa).unwrap();
+	let map = audit::AccessMap::of(region);
+	assert!(audit::ir(&ir, &map).is_ok());
+	assert!(audit::write_only_carried(&ir, &map));
+
+	let params = ir.dfg.block_params(ir.layout.entry_block().unwrap());
+	let [frame, record, destination, _, _, _] = *params else {
+		unreachable!()
+	};
+	let stores: Vec<_> = ir
+		.layout
+		.blocks()
+		.flat_map(|block| ir.layout.block_insts(block))
+		.filter(|&inst| {
+			let InstructionData::Store { args, .. } = ir.dfg.insts[inst] else {
+				return false;
+			};
+			![frame, record].contains(&ir.dfg.resolve_aliases(args[1]))
+		})
+		.collect();
+	let &[prefix, fallback] = stores.as_slice() else {
+		unreachable!()
+	};
+	let exit = ir
+		.layout
+		.blocks()
+		.filter_map(|block| ir.layout.last_inst(block))
+		.find(|&inst| ir.dfg.insts[inst].opcode() == Opcode::Return)
+		.unwrap();
+	for (location, at) in [("prefix", prefix), ("fallback", fallback), ("exit", exit)] {
+		let mut plant = ir.clone();
+		FuncCursor::new(&mut plant).at_inst(at).ins().load(
+			types::I64,
+			MemFlagsData::trusted(),
+			destination,
+			0,
+		);
+		assert!(audit::ir(&plant, &map).is_ok(), "{location}");
+		assert!(!audit::write_only_carried(&plant, &map), "{location}");
+		std::println!("PLANT destination read in {location} rejected");
+	}
+
+	let loaded = NativeRegion::load(&lower::compile(region, 0).unwrap()).unwrap();
+	assert!(loaded.write_only_destination());
+	let mut alias = Fixture::new(p.code.function(main).unwrap(), region);
+	assert_ne!(region.collection.unwrap().slot, alias.source_slot);
+	alias.window[alias.source_slot as usize] = alias.destination;
+	commit::set_tile_width_for_test(Some(TILE));
+	commit::take_tile_stats();
+	assert_eq!(
+		alias.run(region, &loaded, BIG_FUEL, false, |_, _, _| unreachable!()),
+		Err(Refused::Store)
+	);
+	assert_eq!(commit::take_tile_stats(), TileStats::default());
+	assert_bits(scalars(&alias.store, alias.destination), &DESTINATION);
+	commit::set_tile_width_for_test(None);
+	std::println!("PLANT runtime shared destination/source owner rejected");
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_live_write_failure() {
+	run_child("packed::write_tiles::child_packed_live_write_failure");
+}
+
+#[test]
+#[ignore = "native in-place writer failure worker"]
+fn child_packed_live_write_failure() {
+	require_child();
+	let p = program(&source(CARRIED));
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = writer(&regions);
+	let slot = region.collection.unwrap().slot;
+	let n = ROWS as i64;
+
+	for call in [1, 2] {
+		for bad_count in [false, true] {
+			execution();
+			let mut store = store();
+			let mut executor = Executor::new().unwrap();
+			let limit = store.root_i64(n);
+			let invalid = cache::invalid_exits();
+			commit::set_tile_width_for_test(Some(TILE));
+			commit::take_tile_stats();
+			cache::capture_live_write_destination_for_test();
+			if bad_count {
+				cache::inject_live_bad_count_for_test(call);
+			} else {
+				cache::inject_write_exit_at_call_for_test(call);
+			}
+			let failure = executor
+				.invoke_code(&p.code, &mut store, main, &[&limit], BIG_FUEL)
+				.expect_err("native writes must not replay on a malformed exit");
+			assert!(executor.is_idle());
+			assert!(failure.cleanup_error.is_none());
+			assert_eq!(failure.error.kind, ErrorKind::InvalidCode);
+			let (alias, entry_fuel) = cache::take_live_write_destination_for_test();
+			let lo = (call - 1) * TILE;
+			let hi = call * TILE;
+			let checkpoint_fuel = entry_fuel - 2 * lo;
+			assert_eq!(failure.remaining_work, Some(checkpoint_fuel));
+			assert_eq!(
+				failure.error.detail,
+				Detail::NativePackedWriteExit {
+					slot,
+					lo,
+					hi,
+					checkpoint_fuel,
+				}
+			);
+			assert_eq!(
+				failure.error.message(&p).to_string(),
+				format!(
+				"native packed write contract violation at destination slot {slot}, tile [{lo}, {hi})"
+			)
+			);
+			let actual = scalars(&store, store.import(&alias).unwrap());
+			let mut expected = DESTINATION;
+			let mut acc = 1.0;
+			for (value, input) in expected[..hi].iter_mut().zip([2.0, -0.0, 5.0, 8.0]) {
+				acc += input;
+				*value = acc;
+			}
+			assert_bits(actual, &expected);
+			store.root_release(alias).unwrap();
+			assert_eq!(cache::invalid_exits(), invalid + 1);
+			let ready = counters(&p.code)
+				.into_iter()
+				.find(|row| row.header == region.header)
+				.unwrap();
+			assert_eq!(ready.state, State::Poisoned);
+			assert_eq!(ready.entries, 0);
+			let stats = commit::take_tile_stats();
+			assert_eq!(stats.calls, call);
+			assert_eq!(stats.committed_bytes, lo * size_of::<f64>());
+		}
+	}
+
+	execution();
+	let checked = plain(&p.code, main, &[Arg::I(n)], BIG_FUEL);
+	commit::take_tile_stats();
+	let invalid = cache::invalid_exits();
+	cache::inject_live_boundary_refusal_for_test();
+	assert_eq!(native(&p.code, main, &[Arg::I(n)], BIG_FUEL), checked);
+	assert_eq!(commit::take_tile_stats(), TileStats::default());
+	assert_eq!(cache::invalid_exits(), invalid);
+	let ready = counters(&p.code)
+		.into_iter()
+		.find(|row| row.header == region.header)
+		.unwrap();
+	assert_eq!(ready.state, State::Live);
+	assert_eq!(ready.entries, 0);
+	// The checked loop revisits the header after the boundary refusal. Later
+	// native offers refuse on the nonzero index before making any call.
+	assert_ne!(ready.refused_store, 0);
+	commit::set_tile_width_for_test(None);
 }

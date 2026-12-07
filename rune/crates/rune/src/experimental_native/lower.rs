@@ -1352,11 +1352,12 @@ fn condition(op: Binary) -> Result<IntCC, NativeRefusal> {
 /// inspect a value but cannot build or change one, so a `Compiled` is evidence that every
 /// gate passed for exactly these bytes.
 ///
-/// A production `Compiled` holds the bytes and two numbers only: no listing, no text. The
+/// A production `Compiled` holds the bytes and their entry metadata. The
 /// [`Listing`] exists in test builds only (diagnostics).
 pub(crate) struct Compiled {
 	collection: bool,
 	pub(super) write_three: bool,
+	pub(super) write_only_destination: bool,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
@@ -1415,10 +1416,12 @@ enum Gates {
 /// (the cache bound).
 pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled, NativeRefusal> {
 	#[cfg_attr(not(test), allow(unused_variables))]
-	let (bytes, alignment, listing) = lower(region, program_bytes, Gates::All)?;
+	let (bytes, alignment, listing, write_only_destination) =
+		lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
+		write_only_destination,
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
 			.collection
@@ -1465,14 +1468,15 @@ pub(crate) fn diagnose_isa(
 	uncached_isa: bool,
 ) -> Result<(Vec<u8>, u64, Listing), NativeRefusal> {
 	let isa = if uncached_isa { isa()? } else { shared_isa()? };
-	lower_with(region, 0, Gates::All, &isa)
+	let (bytes, alignment, listing, _) = lower_with(region, 0, Gates::All, &isa)?;
+	Ok((bytes, alignment, listing))
 }
 
 fn lower(
 	region: &Region,
 	program_bytes: usize,
 	gates: Gates,
-) -> Result<(Vec<u8>, u64, Diagnostics), NativeRefusal> {
+) -> Result<(Vec<u8>, u64, Diagnostics, bool), NativeRefusal> {
 	lower_with(region, program_bytes, gates, &shared_isa()?)
 }
 
@@ -1487,15 +1491,17 @@ fn lower_with(
 	program_bytes: usize,
 	gates: Gates,
 	isa: &OwnedTargetIsa,
-) -> Result<(Vec<u8>, u64, Diagnostics), NativeRefusal> {
+) -> Result<(Vec<u8>, u64, Diagnostics, bool), NativeRefusal> {
 	let ir_gate = gates == Gates::All;
 	let func = build(region, isa)?;
 	cranelift_codegen::verify_function(&func, &**isa)
 		.map_err(|e| NativeRefusal::Verifier(e.to_string()))?;
 
 	let map = super::audit::AccessMap::of(region);
+	let mut write_only_destination = false;
 	if ir_gate {
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
+		write_only_destination = super::audit::write_only_carried(&func, &map);
 	}
 
 	#[cfg(test)]
@@ -1521,6 +1527,8 @@ fn lower_with(
 	// contract forbids.
 	if ir_gate {
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
+		write_only_destination =
+			write_only_destination && super::audit::write_only_carried(&ctx.func, &map);
 	}
 
 	#[cfg(test)]
@@ -1545,5 +1553,5 @@ fn lower_with(
 	#[cfg(not(test))]
 	let diagnostics = ();
 
-	Ok((bytes, alignment, diagnostics))
+	Ok((bytes, alignment, diagnostics, write_only_destination))
 }

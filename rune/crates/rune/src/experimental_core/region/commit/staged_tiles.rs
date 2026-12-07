@@ -1,6 +1,8 @@
 //! A bounded transaction for the existing packed F64 write entries. The native
 //! call sees a tile-relative frame and slices. The VM sees only charged work
 //! in the original frame and the committed prefix of the live destination.
+//! The sealed carried writer can instead store directly. A malformed exit on
+//! that route is terminal because none of its live stores can be rolled back.
 use super::super::{budget, write_pair::WritePair};
 use super::*;
 
@@ -81,7 +83,7 @@ pub(crate) fn take_tile_stats() -> TileStats {
 
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
-pub(super) fn enter<const N: usize>(
+pub(super) fn enter<const N: usize, const LIVE: bool>(
 	region: &Region,
 	writer: Writer,
 	window: &mut [Value],
@@ -89,31 +91,48 @@ pub(super) fn enter<const N: usize>(
 	fuel: usize,
 	room: Room,
 	capacity: usize,
-	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let width = TILE_WIDTH;
 	#[cfg(test)]
 	let width = TEST_WIDTH.with(|current| current.get().unwrap_or(width));
 	let width = width.min(writer.len);
-	let budget = budget::Budget::new(capacity);
+	let Ok(limit) = region.slots.binary_search(&writer.proof.limit) else {
+		return Ok(Err(Refused::Window));
+	};
 	let Some((original, _)) = writer.views::<N>(store) else {
 		return Ok(Err(Refused::Store));
 	};
+	if LIVE {
+		if width > capacity / size_of::<f64>() {
+			return Ok(Err(Refused::Store));
+		}
+		return run_tiles::<N, LIVE>(
+			region,
+			&writer,
+			limit,
+			window,
+			store,
+			fuel,
+			room,
+			width,
+			&mut [],
+			run,
+		);
+	}
+	let budget = budget::Budget::new(capacity);
 	let Ok(mut scratch) = budget::BVec::with_capacity(&budget, width) else {
 		return Ok(Err(Refused::Store));
 	};
 	if scratch.copy_reserved(&original[..width]).is_err() {
 		return Ok(Err(Refused::Store));
 	}
-	let Ok(limit) = region.slots.binary_search(&writer.proof.limit) else {
-		return Ok(Err(Refused::Window));
-	};
 	#[cfg(test)]
 	STATS.with(|stats| {
 		let mut stats = stats.borrow_mut();
 		stats.peak_bytes = stats.peak_bytes.max(budget.peak());
 	});
-	let result = run_tiles(
+	let result = run_tiles::<N, LIVE>(
 		region,
 		&writer,
 		limit,
@@ -121,6 +140,7 @@ pub(super) fn enter<const N: usize>(
 		store,
 		fuel,
 		room,
+		width,
 		&mut scratch,
 		run,
 	);
@@ -131,7 +151,7 @@ pub(super) fn enter<const N: usize>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_tiles<const N: usize>(
+fn run_tiles<const N: usize, const LIVE: bool>(
 	region: &Region,
 	writer: &Writer,
 	limit: usize,
@@ -139,25 +159,21 @@ fn run_tiles<const N: usize>(
 	store: &mut Store,
 	mut fuel: usize,
 	room: Room,
+	width: usize,
 	scratch: &mut [f64],
-	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let mut lo = 0;
 	loop {
-		let rows = scratch.len().min(writer.len - lo);
+		let rows = width.min(writer.len - lo);
 		let hi = lo + rows;
-		let result = tile(
-			region,
-			writer,
-			limit,
-			window,
-			store,
-			fuel,
-			room,
-			lo,
-			hi,
-			&mut scratch[..rows],
-			&mut run,
+		let staged = if LIVE {
+			&mut [][..]
+		} else {
+			&mut scratch[..rows]
+		};
+		let result = tile::<N, LIVE>(
+			region, writer, limit, window, store, fuel, room, lo, hi, staged, &mut run,
 		)?;
 		match result {
 			Ok(exited) if hi < writer.len && exited.fuel > 0 => {
@@ -193,7 +209,7 @@ fn checkpoint(region: &Region, fuel: usize, rejected_tile: bool) -> Exited {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn tile<const N: usize>(
+fn tile<const N: usize, const LIVE: bool>(
 	region: &Region,
 	writer: &Writer,
 	limit: usize,
@@ -204,7 +220,7 @@ fn tile<const N: usize>(
 	lo: usize,
 	hi: usize,
 	staged: &mut [f64],
-	run: &mut impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+	run: &mut impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let mut storage = [0i64; MAX_REGION_CELLS];
 	let (real_fuel, _) = match unbox(region, window, store, false, fuel, room, &mut storage) {
@@ -228,7 +244,25 @@ fn tile<const N: usize>(
 	};
 
 	let mut record = ExitRecord::new(offered);
-	let returned = {
+	let returned = if LIVE {
+		let Some((destination, source)) =
+			store.in_place_packed_f64(writer.destination, writer.source, writer.len)
+		else {
+			return Ok(Err(Refused::Store));
+		};
+		let mut inputs = [&[][..]; N];
+		inputs[0] = &source[lo..hi];
+		let Some(status) = run(region, out, &mut record, &mut destination[lo..hi], inputs) else {
+			return Ok(Err(Refused::Store));
+		};
+		#[cfg(test)]
+		STATS.with(|stats| {
+			let mut stats = stats.borrow_mut();
+			stats.calls += 1;
+			stats.last_rows = hi - lo;
+		});
+		status
+	} else {
 		let Some((original, inputs)) = writer.views::<N>(store) else {
 			return Ok(Err(Refused::Store));
 		};
@@ -249,24 +283,32 @@ fn tile<const N: usize>(
 			staged,
 			inputs.map(|input| &input[lo..hi]),
 		)
+		.unwrap_or(0)
 	};
 
+	let invalid = || {
+		if LIVE {
+			Err(live_write_failure(writer.destination_slot, lo, hi, fuel))
+		} else {
+			Ok(Err(Refused::InvalidExit))
+		}
+	};
 	let j = out[writer.index];
 	let Some(count) = writer
 		.proof
 		.prefix(region.header, hi - lo, j, out[cells], offered, &record)
 	else {
-		return Ok(Err(Refused::InvalidExit));
+		return invalid();
 	};
 	let Some(exit) = region.exits.get(record.exit as usize) else {
-		return Ok(Err(Refused::InvalidExit));
+		return invalid();
 	};
 	let expected = exit.definite | if j == 0 { 0 } else { exit.maybe };
 	if record.written != expected
 		|| (offered < real_fuel
 			&& (exit.status != Status::Fuel || exit.pc != region.header || count != hi - lo))
 	{
-		return Ok(Err(Refused::InvalidExit));
+		return invalid();
 	}
 	// The written mask has been checked at the local index. Only the
 	// induction cell ever needs rebasing before applying the plan.
@@ -282,24 +324,43 @@ fn tile<const N: usize>(
 		returned,
 	) {
 		Ok(plan) => plan,
-		Err(refused) => return Ok(Err(refused)),
+		Err(_) => return invalid(),
 	};
 	plan.exited.fuel = (real_fuel - (offered - record.fuel)) as usize;
 	if window.get(writer.destination_slot as usize) != Some(&writer.destination)
-		|| store
-			.commit_packed_f64_range(writer.destination, lo, &staged[..count])
-			.is_none()
+		|| (!LIVE
+			&& store
+				.commit_packed_f64_range(writer.destination, lo, &staged[..count])
+				.is_none())
 	{
-		return Ok(Err(Refused::InvalidExit));
+		return invalid();
 	}
 	#[cfg(test)]
 	STATS.with(|stats| {
-		stats.borrow_mut().committed_bytes += core::mem::size_of_val(&staged[..count]);
+		stats.borrow_mut().committed_bytes += count * size_of::<f64>();
 	});
-	match apply(plan, window, store)? {
-		Ok(exit) => Ok(Ok(exit)),
-		Err(_) => Err(write_back_invariant()),
+	match apply(plan, window, store) {
+		Ok(Ok(exit)) => Ok(Ok(exit)),
+		_ if LIVE => invalid(),
+		Ok(Err(_)) => Err(write_back_invariant()),
+		Err(error) => Err(error),
 	}
+}
+
+#[cold]
+#[inline(never)]
+fn live_write_failure(slot: u32, lo: usize, hi: usize, checkpoint_fuel: usize) -> Error {
+	use crate::experimental_core::error::Detail;
+	Error::new(
+		ErrorKind::InvalidCode,
+		"native packed write contract violation",
+	)
+	.with_detail(Detail::NativePackedWriteExit {
+		slot,
+		lo,
+		hi,
+		checkpoint_fuel,
+	})
 }
 
 #[cfg(test)]

@@ -13,8 +13,9 @@
 //!   `units` 0. Native code stores `units` only when some tracked slot can hold a `Unit`
 //!   (P2b); otherwise the field keeps its initial 0, which is also the simulator's value.
 //! - The return value equals the `status` the native code stored. Safe Rust validates the
-//!   record against the region's static exit table before it mutates anything; an invalid
-//!   record is an interpreter fallback at the header with the original state.
+//!   record against the region's static exit table before publishing staged state. The
+//!   certified in-place carried writer has already stored into its live tile. Its
+//!   invalid record stops the invocation without interpreter fallback.
 
 /// The `#[repr(C)]` exit record. Offsets: fuel 0, written 8, bools 16, status 24, exit 28,
 /// pc 32, reserved 36, units 40 (P2b, appended); size 48, align 8. Field widths are fixed

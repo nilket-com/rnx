@@ -7,6 +7,18 @@
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "e8652cbf87aa775dc27aa39020713919c4f2a21d",
+      "old_sha256": "b91104cbc2ca372aae2650cebea9467c58ef3125d3869e27d77d7e9ca1ce3b0c",
+      "new_sha256": "f3def5fca252ddbd073a94cbb7d7aabfe4dd2ac61d1b8b04444083680b1f86c4",
+      "adr": "plans/adr/0418_a_native_carried_packed_write_stores_in_place_and_stops_on_a_malformed_exit.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
         "name": "fixed_intrinsic"
       },
       "baseline": "baff4cf2d8331bbb091bf4a475ddce8908af1f8a",

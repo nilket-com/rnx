@@ -90,6 +90,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 /// One loaded region: owned executable memory plus its private entry point.
 pub(crate) struct NativeRegion {
 	write_three: bool,
+	write_only_destination: bool,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
 	pair: Option<(
@@ -151,6 +152,7 @@ impl NativeRegion {
 			Ok(entry) => Ok(Self {
 				read_three: compiled.read_three,
 				write_three: compiled.write_three,
+				write_only_destination: compiled.write_only_destination,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
@@ -174,6 +176,11 @@ impl NativeRegion {
 				Err(refusal)
 			}
 		}
+	}
+
+	/// The carried writer passed the write-only checks before and after optimization.
+	pub(crate) fn write_only_destination(&self) -> bool {
+		self.write_only_destination
 	}
 
 	/// The one call site. Returns `None` (no call made) if the buffer or record does not

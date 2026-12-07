@@ -167,6 +167,14 @@ impl Array {
 	}
 
 	#[cfg(feature = "native-code")]
+	pub(crate) fn f64_slice_mut(&mut self) -> Option<&mut [f64]> {
+		let ColumnValues::F64(values) = &mut self.values else {
+			return None;
+		};
+		Some(values)
+	}
+
+	#[cfg(feature = "native-code")]
 	pub(crate) fn publish_f64_prefix(&mut self, prefix: &[f64]) -> Option<()> {
 		let ColumnValues::F64(values) = &mut self.values else {
 			return None;

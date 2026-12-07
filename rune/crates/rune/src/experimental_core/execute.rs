@@ -1596,9 +1596,15 @@ impl Executor {
 										}
 										Ok(None) => (),
 										Err(e) => {
-											// Unreachable by the entry proof (every released
-											// value is a scalar in an open, idle store); raised
-											// at the header like an instruction error.
+											// A failed in-place tile accounts for earlier accepted
+											// tiles before normal invocation cleanup.
+											if let Detail::NativePackedWriteExit {
+												checkpoint_fuel,
+												..
+											} = e.detail
+											{
+												fuel = checkpoint_fuel;
+											}
 											if let Some(current) = self.frames.get_mut(frame_index)
 											{
 												current.pc = pc;

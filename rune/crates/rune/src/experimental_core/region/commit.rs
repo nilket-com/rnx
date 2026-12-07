@@ -9,7 +9,8 @@
 //! then M2, exactly the validated written slots. Steps 1 to 4 leave every slot, the store
 //! and the fuel untouched, so any refusal there is an exact interpreter fallback. Steps 4
 //! and 5 are adjacent in [`enter`], under its exclusive borrows of the window and the
-//! store, with no callback between them.
+//! store, with no callback between them. The certified in-place carried writer is an
+//! exception. It gives native code the live tile, so a later failure is terminal.
 mod append;
 mod read_three;
 mod staged_tiles;
@@ -831,8 +832,8 @@ pub(crate) fn enter_pair(
 	}
 }
 
-/// The only writable slice passed into native code belongs to staging. Every fallible
-/// check precedes the live copy. The existing scalar plan holds no iterator transaction.
+/// Every fallible check on the staged pair route precedes the live copy.
+/// The existing scalar plan holds no iterator transaction.
 #[inline(never)]
 pub(crate) fn enter_write_pair(
 	region: &Region,
@@ -843,7 +844,29 @@ pub(crate) fn enter_write_pair(
 	room: Room,
 	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
-	enter_staged_write(
+	enter_staged_write::<1, false>(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		|r, frame, rec, dest, [input]| Some(run(r, frame, rec, dest, input)),
+	)
+}
+
+/// Entry for a sealed write-only carried pair. Only tiled intervals use live storage.
+#[inline(never)]
+pub(crate) fn enter_live_write_pair(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], &[f64]) -> Option<u32>,
+) -> Result<core::result::Result<Exited, Refused>> {
+	enter_staged_write::<1, true>(
 		region,
 		window,
 		store,
@@ -862,20 +885,28 @@ pub(crate) fn enter_write_three(
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> u32,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> u32,
 ) -> Result<core::result::Result<Exited, Refused>> {
-	enter_staged_write(region, window, store, cancel_pending, fuel, room, run)
+	enter_staged_write::<2, false>(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		|r, frame, rec, dest, inputs| Some(run(r, frame, rec, dest, inputs)),
+	)
 }
 
 #[inline(never)]
-fn enter_staged_write<const N: usize>(
+fn enter_staged_write<const N: usize, const LIVE: bool>(
 	region: &Region,
 	window: &mut [Value],
 	store: &mut Store,
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
-	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> u32,
+	mut run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let mut storage = [0i64; MAX_REGION_CELLS];
 	let (fuel, iter) = match unbox(
@@ -934,7 +965,7 @@ fn enter_staged_write<const N: usize>(
 			}
 			None => None,
 		};
-		return staged_tiles::enter(
+		return staged_tiles::enter::<N, LIVE>(
 			region,
 			staged_tiles::Writer {
 				proof,
@@ -984,7 +1015,7 @@ fn enter_staged_write<const N: usize>(
 	}
 
 	let mut record = ExitRecord::new(fuel);
-	let returned = run(region, out, &mut record, &mut scratch, inputs);
+	let returned = run(region, out, &mut record, &mut scratch, inputs).unwrap_or(0);
 	let plan = match validate(
 		region,
 		window,

@@ -415,6 +415,13 @@ pub enum Detail {
 	ArrayElement {
 		index: usize,
 	},
+	/// A native carried tile may already have modified these live rows.
+	NativePackedWriteExit {
+		slot: u32,
+		lo: usize,
+		hi: usize,
+		checkpoint_fuel: usize,
+	},
 }
 
 impl Detail {
@@ -808,6 +815,10 @@ impl fmt::Display for Message<'_> {
 			GeneratorComplete => {
 				fmt::Display::fmt(&crate::runtime::VmErrorKind::GeneratorComplete, f)
 			}
+			NativePackedWriteExit { slot, lo, hi, .. } => write!(
+				f,
+				"native packed write contract violation at destination slot {slot}, tile [{lo}, {hi})"
+			),
 			ExpectedBool { found } => messages::expected_type(f, TypeName::Bool, found),
 			CapacityOverflow => f.write_str("Capacity overflow"),
 			ValueDepth => f.write_str("Value is nested too deeply to walk, limit is 64"),

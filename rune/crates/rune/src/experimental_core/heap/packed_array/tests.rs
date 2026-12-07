@@ -575,3 +575,38 @@ fn sliced_store_can_cancel_on_both_sides_of_commit() {
 		Some([Value::I64(11), Value::I64(2), Value::I64(3)])
 	);
 }
+
+#[cfg(feature = "native-code")]
+#[test]
+fn packed_in_place_views_have_disjoint_live_owners() {
+	let mut store = Store::new(Limits::default()).unwrap();
+	let left = store.packed_array_for_test(Kind::F64, &[Value::F64(-0.0), Value::F64(1.0)]);
+	let right = store.packed_array_for_test(Kind::F64, &[Value::F64(2.0), Value::F64(3.0)]);
+	let alias = store.root_retain(&store.export(left)).unwrap();
+
+	assert!(store.in_place_packed_f64(left, left, 1).is_none());
+	assert!(store.in_place_packed_f64(left, right, 3).is_none());
+	store.set_readers_for_test(left, 1);
+	assert!(store.in_place_packed_f64(left, right, 1).is_none());
+	store.set_readers_for_test(left, 0);
+
+	let (dst, src) = store.in_place_packed_f64(left, right, 1).unwrap();
+	dst[0] = src[0];
+	let (dst, src) = store.in_place_packed_f64(right, left, 2).unwrap();
+	dst[1] = src[1];
+
+	let left_alias = store.import(&alias).unwrap();
+	for (owner, values) in [(left_alias, [2.0, 1.0]), (right, [2.0, 1.0])] {
+		for (index, value) in values.into_iter().enumerate() {
+			same(
+				store
+					.array_operation(ARRAY_INDEX, &[owner, Value::I64(index as i64)])
+					.unwrap(),
+				Value::F64(value),
+			);
+		}
+	}
+	store.root_release(alias).unwrap();
+	store.release(left).unwrap();
+	store.release(right).unwrap();
+}

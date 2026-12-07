@@ -573,6 +573,41 @@ impl Ready {
 					status
 				},
 			)
+		} else if self.region.writes_pair() && self.native.write_only_destination() {
+			#[cfg(test)]
+			capture_live_write_destination(&self.region, window, store, fuel);
+			commit::enter_live_write_pair(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_region, buf, record, destination, source| {
+					#[cfg(test)]
+					INJECT_LIVE_BOUNDARY_REFUSAL.with(|flag| {
+						if flag.replace(false) {
+							record.reserved = 1;
+						}
+					});
+					let status = self
+						.native
+						.call_write_pair(buf, record, destination, source)?;
+					#[cfg(test)]
+					let status = {
+						INJECT_LIVE_BAD_COUNT.with(|calls| match calls.get() {
+							0 => (),
+							1 => {
+								calls.set(0);
+								buf[_region.cells()] -= 1;
+							}
+							n => calls.set(n - 1),
+						});
+						injected_write_exit(status, record)
+					};
+					Some(status)
+				},
+			)
 		} else if self.region.writes_pair() {
 			commit::enter_write_pair(
 				&self.region,
@@ -661,7 +696,17 @@ impl Ready {
 				Ok(None)
 			}
 			Err(error) => {
-				self.invalid(Refused::InvalidExit);
+				if matches!(
+					error.detail,
+					crate::experimental_core::error::Detail::NativePackedWriteExit { .. }
+				) {
+					self.state.set(State::Poisoned);
+					INVALID_EXITS.with(|c| c.set(c.get() + 1));
+					#[cfg(test)]
+					INJECTED_INVALID_SEEN.with(|flag| flag.set(false));
+				} else {
+					self.invalid(Refused::InvalidExit);
+				}
 				Err(error)
 			}
 		}
@@ -2137,6 +2182,50 @@ fn take_injected_invalid_exit() -> bool {
 #[cfg(test)]
 pub(crate) fn inject_write_exit_at_call_for_test(call: usize) {
 	INJECT_WRITE_EXIT.with(|slot| slot.set(call));
+}
+
+#[cfg(test)]
+std::thread_local! {
+	static INJECT_LIVE_BOUNDARY_REFUSAL: Cell<bool> = const { Cell::new(false) };
+	static INJECT_LIVE_BAD_COUNT: Cell<usize> = const { Cell::new(0) };
+	static CAPTURE_LIVE_DESTINATION: Cell<bool> = const { Cell::new(false) };
+	static LIVE_DESTINATION: RefCell<Option<(crate::experimental_core::value::Root, usize)>> =
+		const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn capture_live_write_destination_for_test() {
+	CAPTURE_LIVE_DESTINATION.with(|flag| flag.set(true));
+}
+
+#[cfg(test)]
+pub(crate) fn take_live_write_destination_for_test(
+) -> (crate::experimental_core::value::Root, usize) {
+	LIVE_DESTINATION.with(|root| root.borrow_mut().take().unwrap())
+}
+
+#[cfg(test)]
+pub(crate) fn inject_live_boundary_refusal_for_test() {
+	INJECT_LIVE_BOUNDARY_REFUSAL.with(|flag| flag.set(true));
+}
+
+#[cfg(test)]
+pub(crate) fn inject_live_bad_count_for_test(call: usize) {
+	INJECT_LIVE_BAD_COUNT.with(|calls| calls.set(call));
+}
+
+#[cfg(test)]
+fn capture_live_write_destination(
+	region: &Region,
+	window: &[Value],
+	store: &mut Store,
+	fuel: usize,
+) {
+	if CAPTURE_LIVE_DESTINATION.with(|flag| flag.replace(false)) {
+		let destination = window[region.collection.unwrap().slot as usize];
+		let root = store.root_retain(&store.export(destination)).unwrap();
+		LIVE_DESTINATION.with(|old| assert!(old.borrow_mut().replace((root, fuel)).is_none()));
+	}
 }
 
 #[cfg(test)]

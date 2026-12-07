@@ -625,6 +625,31 @@ pub(super) fn element_load_counts_at(func: &ir::Function, shift: u32) -> [usize;
 	counts
 }
 
+/// After the memory audit, certify that the exact carried writer never
+/// reads the tile. Inspect every block, including fallback and exit blocks.
+pub(super) fn write_only_carried(func: &ir::Function, map: &AccessMap) -> bool {
+	if map.carried_prefix_limit.is_none() {
+		return false;
+	}
+	let Some(entry) = func.layout.entry_block() else {
+		return false;
+	};
+	let &[frame, record, _, _, source, _] = func.dfg.block_params(entry) else {
+		return false;
+	};
+	func.layout
+		.blocks()
+		.flat_map(|block| func.layout.block_insts(block))
+		.all(|inst| match func.dfg.insts[inst] {
+			InstructionData::Load { arg, .. } => {
+				let base = func.dfg.resolve_aliases(arg);
+				[frame, record, source].contains(&base)
+					|| indexed_clamp(func, base, source, Opcode::Ishl, 3).is_some()
+			}
+			_ => true,
+		})
+}
+
 /// Match only base + (select_spectre_guard(index < len, index, 0) << shift_bits).
 /// The boundary supplies max(1,len) cells, so even the false arm's zero names a
 /// live sentinel. This proof is independent of CFG dominance and remains safe
