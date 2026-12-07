@@ -789,6 +789,19 @@ impl UnitBuilder {
 		Ok(())
 	}
 
+	/// The unit metadata retained during execution lowering knows about
+	/// constructors and constants. Script offsets are owned by the collector.
+	#[cfg(feature = "execution")]
+	pub(crate) fn reexport_is_constructor(&self, target: Hash) -> Option<bool> {
+		if self.functions.contains_key(&target) {
+			Some(true)
+		} else if self.constants.contains_key(&target) {
+			Some(false)
+		} else {
+			None
+		}
+	}
+
 	/// Declare a new instance function at the current instruction pointer.
 	pub(crate) fn new_function(
 		&mut self,

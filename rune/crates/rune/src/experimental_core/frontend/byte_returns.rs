@@ -63,6 +63,7 @@ impl Returns {
 	pub(super) fn seal(
 		&self,
 		sync_file: bool,
+		main: Hash,
 		uses: &[Hash],
 		entries: &[(Hash, Option<Function>, Option<Location>)],
 		internal: &mut Vec<u32>,
@@ -74,7 +75,6 @@ impl Returns {
 		if !sync_file || self.producers.len() != 1 {
 			return Err(refusal());
 		}
-		let main = Hash::type_hash(["main"]);
 		let mut current = main;
 		let mut chain = crate::alloc::HashSet::new();
 		loop {

@@ -9,7 +9,7 @@ use rune::experimental_core::{
 	value::Type,
 };
 use rune::sync::Arc;
-use rune::{Context, Diagnostics, Hash, Source, Sources, Vm};
+use rune::{Context, Diagnostics, Source, Sources, Vm};
 
 fn sources(text: &str) -> Result<Sources> {
 	let mut sources = Sources::new();
@@ -47,12 +47,7 @@ impl Engines {
 			&mut Diagnostics::new(),
 			1,
 		) {
-			Ok((program, mode))
-				if crate::engine::legacy_alias_entry_refusal(&program, text).is_none() =>
-			{
-				Ok(Some((program, mode)))
-			}
-			Ok(_) => Ok(None),
+			Ok((program, mode)) => Ok(Some((program, mode))),
 			Err(error) if error.refusal.is_some() => Ok(None),
 			Err(error) => Err(format!("host probe compilation failed: {error:?}: {text}").into()),
 		}
@@ -115,17 +110,16 @@ impl Engines {
 		executor.set_native_enabled(native);
 		executor.set_format_limits(FormatLimits::permissive());
 		let argv = store.root_list(Type::Vec, &[]).map_err(opaque_error)?;
-		let main = program
-			.function(Hash::type_hash(["main"]))
-			.ok_or("missing main")?;
+		let main = mode.function(program).ok_or("missing main")?;
 		let args = [&argv];
 		let prepared = executor
 			.prepare(program, &mut store, main, &args)
 			.map_err(opaque_error)?;
 		self.lifecycle.begin()?;
-		let result = match mode {
-			FileEntry::Sync => self.driver.run_sync(|| prepared.invoke(fuel)),
-			FileEntry::Async => self.driver.with_host_wait(|| prepared.invoke(fuel))?,
+		let result = if mode.is_async() {
+			self.driver.with_host_wait(|| prepared.invoke(fuel))?
+		} else {
+			self.driver.run_sync(|| prepared.invoke(fuel))
 		};
 		self.lifecycle.finish(result.is_err())?;
 		let outcome = match result {

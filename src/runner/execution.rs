@@ -93,16 +93,7 @@ fn attempt(
 			frontend::compile_file_with_loader(&mut sources, context, &mut diagnostics, 1, loader)
 				.map(|(program, mode)| FileProgram::Ordinary(program, mode))
 		}
-	}
-	.and_then(|entry| {
-		if let FileProgram::Ordinary(program, _) = &entry
-			&& let Some(refusal) =
-				crate::engine::legacy_alias_entry_refusal(program, &loader.texts[0].text)
-		{
-			return Err(rune::experimental_core::error::Error::refused(refusal));
-		}
-		Ok(entry)
-	});
+	};
 	let (program, mode) = match compiled {
 		Ok(FileProgram::Ordinary(program, mode)) => (program, mode),
 		Ok(FileProgram::Checked(main)) => {
@@ -118,13 +109,15 @@ fn attempt(
 			return Some(1);
 		}
 	};
-	let Some(entry) = program.function(rune::Hash::type_hash(["main"])) else {
+	let Some(entry) = mode.function(&program) else {
 		options.selected("execution", None);
 		let hash = rune::Hash::type_hash(["main"]);
-		unlocated(
-			"runtime error",
-			&format!("Missing entry `main` with hash `{hash}`"),
-		);
+		let message = if matches!(mode, FileEntry::Constructor) {
+			format!("Missing function with hash `{hash}`")
+		} else {
+			format!("Missing entry `main` with hash `{hash}`")
+		};
+		unlocated("runtime error", &message);
 		return Some(1);
 	};
 	let setup = || -> Result<Executor, String> {
@@ -276,9 +269,10 @@ fn invoke(
 					}),
 			))
 		}
-		Prepared::Ordinary(prepared) => match mode {
-			FileEntry::Sync => Ok(Some(driver.run_sync(|| prepared.invoke(budget)))),
-			FileEntry::Async => awaiting::run(&mut driver, prepared, budget),
+		Prepared::Ordinary(prepared) => if mode.is_async() {
+			awaiting::run(&mut driver, prepared, budget)
+		} else {
+			Ok(Some(driver.run_sync(|| prepared.invoke(budget))))
 		}
 		.map(|result| result.map(|run| run.map(Output::Root))),
 	};

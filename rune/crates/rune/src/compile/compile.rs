@@ -347,9 +347,12 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						&& collector.allows_file_async_functions()
 						&& f.impl_item.is_none()
 						&& matches!(&f.ast, FunctionAst::Node(..));
-					let root_main = named_file_async && hash == crate::Hash::type_hash(["main"]);
-					let file_async =
-						named_file_async && (!root_main || item_meta.is_public(self.q.pool));
+					let file_main = (named_file_async || collector.allows_checked_file_main())
+						&& collector.is_file_main(hash);
+					let public_entry = file_main
+						&& (collector.is_file_reexport(hash) || item_meta.is_public(self.q.pool));
+					let root_main = named_file_async && file_main;
+					let file_async = named_file_async && (!root_main || public_entry);
 					let admits_async = collector.allows_async_functions() || file_async;
 					// Copy bounded summaries while every body in this HIR arena is
 					// available, before lowering can stop at its first refusal.
@@ -447,8 +450,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								&& f.impl_item.is_none() && matches!(
 								&f.ast,
 								FunctionAst::Node(..)
-							) && hash == crate::Hash::type_hash(["main"])
-								&& item_meta.is_public(self.q.pool)
+							) && file_main && public_entry
 							{
 								crate::experimental_core::frontend::BodyKind::PublicFileMain
 							} else {
@@ -772,6 +774,17 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 					self.q.pool.item(item_meta.item),
 					self.q.pool.item(import),
 				)?;
+				#[cfg(feature = "execution")]
+				// The indexer queues public re-exports before building the
+				// resolved function bodies. Keep that order so the preceding
+				// module queries establish normal import visibility.
+				if let Some(collector) = self.collector.as_deref_mut().filter(|collector| {
+					collector.allows_file_async_functions()
+						&& self.q.pool.item_type_hash(item_meta.item)
+							== crate::Hash::type_hash(["main"])
+				}) {
+					collector.set_file_reexport(self.q.pool.item_type_hash(import));
+				}
 			}
 		}
 

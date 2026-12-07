@@ -188,6 +188,7 @@ pub(crate) struct Collector {
 	checked_main: bool,
 	opaque_session: Option<opaque::Envelope>,
 	file_entry: Option<FileEntry>,
+	file_reexport: Option<Hash>,
 	revision: u64,
 	entries: Vec<(Hash, Option<Function>, Option<Location>)>,
 	transaction: CompileTransaction,
@@ -221,6 +222,23 @@ impl Collector {
 
 	pub(crate) fn allows_file_async_functions(&self) -> bool {
 		self.file_entry.is_some()
+	}
+
+	pub(crate) fn is_file_main(&self, hash: Hash) -> bool {
+		hash == self.file_main_hash()
+	}
+
+	pub(crate) fn is_file_reexport(&self, hash: Hash) -> bool {
+		self.file_reexport == Some(hash)
+	}
+
+	pub(crate) fn set_file_reexport(&mut self, hash: Hash) {
+		self.file_reexport = Some(hash);
+	}
+
+	fn file_main_hash(&self) -> Hash {
+		self.file_reexport
+			.unwrap_or_else(|| Hash::type_hash(["main"]))
 	}
 
 	pub(crate) fn allows_held_closure(&self, closure: &crate::query::Closure<'_>) -> bool {
@@ -916,6 +934,7 @@ impl Collector {
 			self.proofs.ready_to_seal(),
 			"unresolved receiver site at sealing"
 		);
+		let main = self.file_main_hash();
 		let mut entry_ineligible = self.proof_entries;
 		self.transaction.seal_callbacks(&mut entry_ineligible)?;
 		self.transaction.seal_generators(
@@ -926,6 +945,7 @@ impl Collector {
 		)?;
 		let byte_file_main = self.byte_returns.seal(
 			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
+			main,
 			&self.source_uses,
 			&self.entries,
 			&mut entry_ineligible,
@@ -1033,6 +1053,38 @@ pub enum FileEntry {
 	Sync,
 	/// Drive the declared async `main` in slices with a waiting host runtime.
 	Async,
+	/// A public re-export of a compiled script function.
+	ReExport {
+		/// The original function ID.
+		function: u32,
+		/// Drive the target with the file async driver.
+		asynchronous: bool,
+	},
+	/// A public export with a constructor entry, which cannot run as a file.
+	Constructor,
+}
+
+impl FileEntry {
+	/// Find the script function selected by the compiled entry.
+	pub fn function(self, program: &Program) -> Option<u32> {
+		match self {
+			Self::Sync | Self::Async => program.function(Hash::type_hash(["main"])),
+			Self::ReExport { function, .. } => Some(function),
+			Self::Constructor => None,
+		}
+	}
+
+	/// Whether the selected entry uses the file async driver.
+	pub fn is_async(self) -> bool {
+		matches!(
+			self,
+			Self::Async
+				| Self::ReExport {
+					asynchronous: true,
+					..
+				}
+		)
+	}
 }
 
 /// Compile for the file runner. Named async functions may directly await one
@@ -1207,6 +1259,7 @@ pub(super) fn compile_with_entry(
 		checked_main: false,
 		opaque_session,
 		file_entry,
+		file_reexport: None,
 		revision,
 		entries: Vec::new(),
 		transaction: CompileTransaction::default(),
@@ -1277,18 +1330,46 @@ pub(super) fn compile_with_entry(
 		return Err(error);
 	}
 
+	let mut file_entry = collector.file_entry;
+	if let Some(target) = collector.file_reexport.filter(|_| !diagnostics.has_error()) {
+		if let Some(function) = collector
+			.entries
+			.iter()
+			.position(|(hash, body, _)| *hash == target && body.is_some())
+		{
+			file_entry = Some(FileEntry::ReExport {
+				function: function as u32,
+				asynchronous: matches!(file_entry, Some(FileEntry::Async)),
+			});
+		} else {
+			match unit.reexport_is_constructor(target) {
+				Some(true) => file_entry = Some(FileEntry::Constructor),
+				Some(false) => {}
+				None => diagnostics.error(
+					SourceId::empty(),
+					compile::Error::new(
+						Span::empty(),
+						compile::ErrorKind::MissingFunctionHash { hash: target },
+					),
+				)?,
+			}
+		}
+	}
+
 	if diagnostics.has_error() {
 		let mut error = Error::refused(Refusal::FrontendDiagnostic);
 		for diagnostic in diagnostics.diagnostics() {
 			if let crate::diagnostics::Diagnostic::Fatal(fatal) = diagnostic {
 				if let Some(compile) = fatal.as_compile_error() {
 					let span = compile.span();
-					error.location = Some(Location {
-						source: fatal.source_id().into_index() as u32,
-						revision,
-						start: span.start.0,
-						end: span.end.0,
-					});
+					if fatal.source_id() != SourceId::empty() {
+						error.location = Some(Location {
+							source: fatal.source_id().into_index() as u32,
+							revision,
+							start: span.start.0,
+							end: span.end.0,
+						});
+					}
 					break;
 				}
 			}
@@ -1297,7 +1378,6 @@ pub(super) fn compile_with_entry(
 		return Err(error);
 	}
 
-	let file_entry = collector.file_entry;
 	let checked_main = collector.checked_main;
 	let mut program = collector.finish(context, diagnostics)?;
 	program.sources = match retained {

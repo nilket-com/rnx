@@ -212,7 +212,7 @@ impl FileModules {
 			return Ok(FileProgram::Ordinary(program, entry));
 		}
 		let refuse = || Error::refused(super::super::error::Refusal::OpaqueEntry);
-		if !matches!(entry, FileEntry::Sync) || program.epoch != Some(self.epoch) {
+		if entry.is_async() || program.epoch != Some(self.epoch) {
 			return Err(refuse());
 		}
 		let mut runtime = context.execution_runtime()?;
@@ -297,9 +297,7 @@ impl FileModules {
 		if !selected {
 			return Err(refuse());
 		}
-		let function = program
-			.function(Hash::type_hash(["main"]))
-			.ok_or_else(refuse)?;
+		let function = entry.function(&program).ok_or_else(refuse)?;
 		Ok(FileProgram::Checked(CheckedMain {
 			program,
 			runtime,

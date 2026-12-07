@@ -703,7 +703,7 @@ fn real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_on() -> Re
 }
 
 #[test]
-fn entry_reexports_fall_back_before_effects_and_missing_entry_is_terminal() -> Result<()> {
+fn entry_reexports_run_directly_and_missing_entry_is_terminal() -> Result<()> {
 	let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
 	let out = final_output::assigned("RNX_FINAL_ROUTING_ROOT", "alias").unwrap_or_else(|| {
 		Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -733,6 +733,10 @@ fn entry_reexports_fall_back_before_effects_and_missing_entry_is_terminal() -> R
 		(
 			"nested-group",
 			"mod inner{pub mod nested{pub fn work(args){println!(\"once\");7}}}pub use inner::{nested::{work as main}};",
+		),
+		(
+			"chain",
+			"mod inner{pub fn work(args){println!(\"once\");7}}mod api{pub use crate::inner::work as run;}pub use api::run as main;",
 		),
 		("direct", "pub fn main(args){println!(\"once\");7}"),
 		("missing", "pub fn work(args){println!(\"never\");7}"),
@@ -777,11 +781,7 @@ fn entry_reexports_fall_back_before_effects_and_missing_entry_is_terminal() -> R
 				case.budget,
 				&format!("{mode}-route"),
 			)?;
-			let route = if matches!(id, "missing" | "direct") {
-				format!("rnx: engine=execution native-requested={mode}\n")
-			} else {
-				"rnx: engine=legacy refusal=Import\n".to_owned()
-			};
+			let route = format!("rnx: engine=execution native-requested={mode}\n");
 			assert!(
 				evidence.stderr.starts_with(route.as_bytes()),
 				"{id}: {}",

@@ -1559,6 +1559,19 @@ fn an_entry_point_reached_through_an_alias_is_executed_as_what_it_is() {
 	assert_eq!(ran.stdout, "5\n");
 
 	let path = script(
+		"alias-production-async.rn",
+		"mod inner { pub async fn work(_) { time::sleep(1).await?; 7 } }\npub use inner::work as main;",
+	);
+	let ran = rnx(&["run", "--debug-engine", path.to_str().unwrap()], None);
+	assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+	assert_eq!(ran.stdout, "7\n");
+	assert!(
+		ran.stderr.contains("rnx: engine=execution"),
+		"{}",
+		ran.stderr
+	);
+
+	let path = script(
 		"alias-sync.rn",
 		"mod inner {\n    pub fn work(_) { 7 }\n}\npub use inner::work as main;\n",
 	);

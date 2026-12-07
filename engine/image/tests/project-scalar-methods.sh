@@ -202,6 +202,13 @@ pub fn main(args) {
 }
 RUNE
 compare sort-options 0 execution down
+{
+	printf '%s\n' 'mod inner {'
+	sed 's/^pub fn main(/pub fn work(/' "$entry"
+	printf '%s\n' '}' 'pub use inner::work as main;'
+} >"$out/alias-checked.rn"
+cp "$out/alias-checked.rn" "$entry"
+compare alias-checked 0 execution down
 cat >"$out/project/src/dep.rn" <<'RUNE'
 pub fn value() { [325, 1.25, true] }
 pub fn fail(message) { panic!("{}", message); }
@@ -248,7 +255,7 @@ done
 effect=
 needle=$entry
 printf '%s\n' 'mod inner { pub fn work(_) { 7 } } pub use inner::work as main;' >"$entry"
-compare alias-entry 0 Import
+compare alias-entry 0 execution
 # A generated project without the reviewed adapter pair retains its routes.
 mkdir -p "$out/retained/src"
 retained_manifest=$out/retained/rnx.toml
@@ -263,8 +270,19 @@ for native in off on; do
 	RNX_FILE_ROUTE_FD=9 "$manager" project run --verify --manifest "$retained_manifest" --native="$native" \
 		>"$out/retained-$native.out" 9>"$out/retained-$native.route"
 	printf '7\n' | cmp - "$out/retained-$native.out"
-	jq -es 'length == 1 and .[0].route == "legacy_refusal" and .[0].category == "Import"' \
+	jq -es 'length == 1 and .[0].route == "execution"' \
 		"$out/retained-$native.route" >/dev/null
+done
+printf '%s\n' 'mod inner { pub fn work(_) { let value = async || 7; let saved = value; 7 } } pub use inner::work as main;' \
+	>"$out/retained/src/main.rn"
+"$manager" project lock --manifest "$retained_manifest" --offline >"$out/retained-refusal-lock.log" 2>&1
+"$manager" project build --manifest "$retained_manifest" --offline >"$out/retained-refusal-build.log" 2>&1
+for native in off on; do
+	RNX_FILE_ROUTE_FD=9 "$manager" project run --verify --manifest "$retained_manifest" --native="$native" \
+		>"$out/retained-refusal-$native.out" 9>"$out/retained-refusal-$native.route"
+	printf '7\n' | cmp - "$out/retained-refusal-$native.out"
+	jq -es 'length == 1 and .[0].route == "legacy_refusal" and .[0].category == "CallClosure"' \
+		"$out/retained-refusal-$native.route" >/dev/null
 done
 sh "$root/engine/image/tests/project-continuation.sh" "$app" "$retained" "$legacy_file_oracle" >"$out/continuation.log" 2>&1
 sha256sum -c --status "$out/artifacts.sha256"
