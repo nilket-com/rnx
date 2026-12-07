@@ -147,6 +147,10 @@ impl Proof {
 		}))
 	}
 
+	pub(crate) fn is_plain(&self, id: hir::ExprId) -> bool {
+		self.facts.get(id.index()) == Some(&Fact::Plain)
+	}
+
 	pub(crate) fn exact(&self, id: hir::ExprId) -> Option<Hash> {
 		match self.facts.get(id.index()).copied().unwrap_or(Fact::Plain) {
 			Fact::Exact(hash) => Some(hash),

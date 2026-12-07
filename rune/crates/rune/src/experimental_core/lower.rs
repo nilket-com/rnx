@@ -128,6 +128,7 @@ pub(crate) fn function(
 	proofs: &mut super::frontend::receiver_proofs::Proofs,
 	body_hash: Hash,
 	opaque: Option<&super::frontend::opaque::Proof>,
+	sealed_file: bool,
 	file_locals: bool,
 	clone_tail: Option<hir::ExprId>,
 	await_policy: AwaitPolicy,
@@ -143,6 +144,7 @@ pub(crate) fn function(
 		clone_tail,
 		await_policy,
 		opaque,
+		sealed_file,
 		self_binding: self_receiver.and_then(|receiver| {
 			self_receiver::binding(exprs, item).map(|binding| (binding, receiver))
 		}),
@@ -267,6 +269,7 @@ struct Lower<'a, 'hir> {
 	file_locals: bool,
 	await_policy: AwaitPolicy,
 	opaque: Option<&'a super::frontend::opaque::Proof>,
+	sealed_file: bool,
 	proofs: &'a mut super::frontend::receiver_proofs::Proofs,
 	body_hash: Hash,
 	self_binding: Option<(hir::Variable, Hash)>,
@@ -2780,8 +2783,13 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		if !self.context.numeric_method(method) || self.constants.numeric_script & method.bit() != 0
-		{
+		// A checked body needs a plain receiver fact. Other bodies in this
+		// file cannot obtain an opaque value through their inputs or captures.
+		let admitted = self.context.numeric_method(method)
+			|| self.sealed_file
+				&& self.opaque.is_none_or(|proof| proof.is_plain(target))
+				&& self.context.numeric_plain_file_method(method);
+		if !admitted || self.constants.numeric_script & method.bit() != 0 {
 			return Err(self.refused(span, Refusal::Method));
 		}
 		if call.args.len() + 1 != method.arity() as usize {

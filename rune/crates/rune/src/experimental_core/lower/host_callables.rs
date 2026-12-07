@@ -634,6 +634,7 @@ impl<'hir> Lower<'_, 'hir> {
 			adapter_sites: Vec::new(),
 			loops: Vec::new(),
 			opaque: None,
+			sealed_file: false,
 			self_binding: None,
 			body_hash: Hash::EMPTY,
 			moved_error: self.moved_error,

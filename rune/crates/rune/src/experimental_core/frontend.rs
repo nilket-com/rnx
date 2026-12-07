@@ -855,6 +855,7 @@ impl Collector {
 			&mut self.proofs,
 			hash,
 			opaque.as_ref(),
+			self.checked_files,
 			self.opaque_session.is_none(),
 			tail,
 			if matches!(body_kind, BodyKind::FileAsync { .. }) {

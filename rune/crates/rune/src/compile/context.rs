@@ -316,7 +316,11 @@ impl TraitContext<'_> {
 			kind: ModuleAssociatedKind::Function(function),
 		};
 
-		self.cx.install_associated(&assoc)?;
+		self.cx.install_associated(
+			&assoc,
+			#[cfg(feature = "execution")]
+			None,
+		)?;
 		Ok(())
 	}
 }
@@ -910,7 +914,11 @@ impl Context {
 
 		tracing::trace!(associated = module.associated.len(), "associated");
 		for assoc in &module.associated {
-			self.install_associated(assoc)?;
+			self.install_associated(
+				assoc,
+				#[cfg(feature = "execution")]
+				Some(&module.opaque),
+			)?;
 			#[cfg(feature = "execution")]
 			if (module.clone != 0 || module.vec_resize)
 				&& assoc.name.function_parameters == Hash::EMPTY
@@ -1451,7 +1459,15 @@ impl Context {
 	}
 	#[cfg(feature = "execution")]
 	pub(crate) fn numeric_method(&self, method: crate::function::numeric::Method) -> bool {
-		self.numeric.method(method)
+		self.numeric.method(method, false)
+	}
+
+	#[cfg(feature = "execution")]
+	pub(crate) fn numeric_plain_file_method(
+		&self,
+		method: crate::function::numeric::Method,
+	) -> bool {
+		self.numeric.method(method, true)
 	}
 	#[cfg(feature = "execution")]
 	pub(crate) fn numeric_direct(&self, pair: crate::function::numeric::Pair) -> bool {
@@ -2002,7 +2018,11 @@ impl Context {
 		Ok(())
 	}
 
-	fn install_associated(&mut self, assoc: &ModuleAssociated) -> Result<(), ContextError> {
+	fn install_associated(
+		&mut self,
+		assoc: &ModuleAssociated,
+		#[cfg(feature = "execution")] opaque: Option<&crate::function::host::opaque::State>,
+	) -> Result<(), ContextError> {
 		let base = assoc.name.kind.hash(assoc.container);
 		let hash = base.with_function_parameters(assoc.name.function_parameters);
 		#[cfg(feature = "execution")]
@@ -2146,7 +2166,6 @@ impl Context {
 					}),
 			};
 			selected.map(|method| {
-				let previous = self.numeric.begin(method, assoc.container);
 				let pair = Pair::ALL
 					.into_iter()
 					.find(|p| p.receiver() == assoc.container && p.method() == method);
@@ -2154,6 +2173,13 @@ impl Context {
 					&& (matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
 						|| matches!(&assoc.name.kind, meta::AssociatedKind::Protocol(p) if method == Method::Cmp && p.hash == Protocol::CMP.hash))
 					&& matches!(&assoc.kind, ModuleAssociatedKind::Function(_));
+				// This uses the installing module's validated descriptor, never a
+				// same-name registration or metadata left by another module.
+				let file_unary = pair.is_none()
+					&& valid
+					&& matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
+					&& opaque.is_some_and(|o| o.file_unary.contains_key(&hash));
+				let previous = self.numeric.begin(method, assoc.container, file_unary);
 				(pair.filter(|_| valid), previous)
 			})
 		};

@@ -300,6 +300,10 @@ fn file_unary_methods_keep_their_receiver_and_handler_identity() {
 	.unwrap();
 	m.file_unary_producer("increment", |v: &Sample| Ok(Sample(v.0 + 1)))
 		.unwrap();
+	m.file_unary_producer("abs", |v: &Sample| Ok(Sample(v.0 + 3)))
+		.unwrap();
+	m.file_unary_producer("round", |v: &Sample| Ok(Sample(v.0 + 4)))
+		.unwrap();
 	m.file_unary_producer("fail", |_: &Sample| Err("worker failed".into()))
 		.unwrap();
 	m.opaque_method::<Sample, _, _>("value", |v: &Sample| v.0, None)
@@ -331,6 +335,10 @@ fn file_unary_methods_keep_their_receiver_and_handler_identity() {
 			"fixture::Sample::double(x)?.value()",
 			Refusal::OpaqueReceiver,
 		),
+		(
+			"let value=if args.len()==1 { -2.5 } else { x }; value.abs()",
+			Refusal::OpaqueReturn,
+		),
 	] {
 		assert_eq!(compile(&files, body).err().unwrap().refusal, Some(reason));
 	}
@@ -351,6 +359,54 @@ fn file_unary_methods_keep_their_receiver_and_handler_identity() {
 		),
 		FileOutcome::Complete
 	));
+	assert!(matches!(
+		drive(
+			r#"let a=x.abs()?.value(); let b=x.round()?.value();
+			if a!=5 || b!=6 || (-2.5).abs()!=2.5 || (-2.5).round()!=-3.0 {
+				panic!("dispatch");
+			}
+			0"#
+		),
+		FileOutcome::Complete
+	));
+	let FileProgram::Checked(main) = compile(
+		&files,
+		"x.abs()?.value(); [(-0.0).abs(), (-0.0).round(), std::f64::NAN.abs(),
+			std::f64::NAN.round(), (-2.5).round(), (2.5).round()]",
+	)
+	.unwrap() else {
+		panic!("not checked")
+	};
+	let mut numeric = main
+		.prepare(&["x".into()], Limits::default(), false)
+		.unwrap();
+	assert!(matches!(
+		numeric.drive(10000, |_| true, || false).unwrap(),
+		FileOutcome::Complete
+	));
+	{
+		use crate::experimental_core::{heap::ViewKind, value::Scalar};
+		let view = numeric.result(Default::default()).unwrap();
+		let root = view.root().unwrap();
+		for (i, expected) in [
+			(-0.0_f64).abs(),
+			(-0.0_f64).round(),
+			f64::NAN.abs(),
+			f64::NAN.round(),
+			-3.0,
+			3.0,
+		]
+		.into_iter()
+		.enumerate()
+		{
+			let ViewKind::Scalar(Scalar::F64(actual)) = root.child(i).unwrap().kind().unwrap()
+			else {
+				panic!("expected float")
+			};
+			assert_eq!(actual.to_bits(), expected.to_bits());
+		}
+	}
+	numeric.close().unwrap();
 	let FileOutcome::Failed { error, .. } = drive("drop(x); x.double()?.value()") else {
 		panic!("moved")
 	};

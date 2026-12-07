@@ -172,6 +172,8 @@ pub(crate) struct State {
 	seen: u8,
 	certified: u8,
 	closed: u8,
+	// Only a sealed file site that proves its receiver plain may ignore these.
+	file_unary: u8,
 	pending_methods: u8,
 	pending_pairs: u8,
 	// Stock CMP protocol providers; named aliases are certified only after forwarding.
@@ -189,6 +191,7 @@ impl Default for State {
 			seen: 0,
 			certified: 0,
 			closed: 0,
+			file_unary: 0,
 			pending_methods: 0,
 			pending_pairs: 0,
 			cmp_protocols: 0,
@@ -209,10 +212,14 @@ impl State {
 		self.pending_methods = old.0;
 		self.pending_pairs = old.1;
 	}
-	pub(crate) fn begin(&mut self, method: Method, receiver: Hash) -> bool {
+	pub(crate) fn begin(&mut self, method: Method, receiver: Hash, file_unary: bool) -> bool {
 		let old = self.closed & method.bit() != 0;
 		if method.closes_for(receiver) {
-			self.closed |= method.bit();
+			if file_unary && matches!(method, Method::Abs | Method::Round) {
+				self.file_unary |= method.bit();
+			} else {
+				self.closed |= method.bit();
+			}
 		}
 		old
 	}
@@ -246,8 +253,12 @@ impl State {
 			}
 		}
 	}
-	pub(crate) fn method(&self, m: Method) -> bool {
-		(self.closed | self.pending_methods) & m.bit() == 0
+	pub(crate) fn method(&self, m: Method, plain_file: bool) -> bool {
+		let mut closed = self.closed | self.pending_methods;
+		if !plain_file {
+			closed |= self.file_unary;
+		}
+		closed & m.bit() == 0
 			&& self.seen & m.pairs() == m.pairs()
 			&& self.certified & m.pairs() == m.pairs()
 	}
@@ -398,7 +409,7 @@ mod cmp_receiver_controls {
 			state.installed(pair, false);
 			state.certify(pair);
 		}
-		assert!(state.method(Method::Cmp));
+		assert!(state.method(Method::Cmp, false));
 		state
 	}
 	#[test]
@@ -418,8 +429,8 @@ mod cmp_receiver_controls {
 		for receiver in hashes {
 			assert!(Method::Cmp.closes_for(receiver));
 			let mut state = trusted();
-			assert!(!state.begin(Method::Cmp, receiver));
-			assert!(!state.method(Method::Cmp));
+			assert!(!state.begin(Method::Cmp, receiver, false));
+			assert!(!state.method(Method::Cmp, false));
 		}
 		for receiver in [
 			crate::runtime::OwnedTuple::HASH,
@@ -437,11 +448,11 @@ mod cmp_receiver_controls {
 		] {
 			assert!(!Method::Cmp.closes_for(receiver));
 			let mut state = trusted();
-			assert!(!state.begin(Method::Cmp, receiver));
-			assert!(state.method(Method::Cmp));
-			state.begin(Method::Cmp, bool::HASH);
-			assert!(state.begin(Method::Cmp, receiver));
-			assert!(!state.method(Method::Cmp)); // irrelevant registration never reopens a closed method.
+			assert!(!state.begin(Method::Cmp, receiver, false));
+			assert!(state.method(Method::Cmp, false));
+			state.begin(Method::Cmp, bool::HASH, false);
+			assert!(state.begin(Method::Cmp, receiver, false));
+			assert!(!state.method(Method::Cmp, false)); // irrelevant registration never reopens a closed method.
 			assert!(Method::Abs.closes_for(receiver)); // C6 global rules unchanged.
 		}
 	}
@@ -449,24 +460,24 @@ mod cmp_receiver_controls {
 	fn pending_modules_and_protocol_invalidation_still_block_cmp() {
 		let mut state = trusted();
 		let outer = state.begin_module(Method::Cmp.bit(), 0);
-		assert!(!state.method(Method::Cmp));
+		assert!(!state.method(Method::Cmp, false));
 		let inner = state.begin_module(0, 0);
 		state.finish_module(inner);
-		assert!(!state.method(Method::Cmp));
+		assert!(!state.method(Method::Cmp, false));
 		state.finish_module(outer);
-		assert!(state.method(Method::Cmp));
+		assert!(state.method(Method::Cmp, false));
 		for pair in [Pair::I64Cmp, Pair::U64Cmp, Pair::F64Cmp, Pair::StringCmp] {
 			let mut state = trusted();
 			let _failed = state.begin_module(Method::Cmp.bit(), pair.bit());
-			assert!(!state.method(Method::Cmp));
+			assert!(!state.method(Method::Cmp, false));
 			assert!(!state.direct(pair)); // failed whole-module install leaves pending certificate blocked.
 			let mut state = trusted();
 			state.invalidate_hash(pair.cmp_protocol().unwrap());
-			assert!(!state.method(Method::Cmp));
+			assert!(!state.method(Method::Cmp, false));
 			// A successful protocol install may restore its temporary close, but cannot certify a named alias.
-			let prior = state.begin(Method::Cmp, pair.receiver());
+			let prior = state.begin(Method::Cmp, pair.receiver(), false);
 			state.installed(pair, prior);
-			assert!(!state.method(Method::Cmp));
+			assert!(!state.method(Method::Cmp, false));
 		}
 	}
 }

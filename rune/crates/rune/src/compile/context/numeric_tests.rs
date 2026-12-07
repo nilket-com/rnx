@@ -110,6 +110,44 @@ fn matrix(cx: &Context, methods: [bool; 3], pairs: [bool; 4]) {
 	}
 }
 #[test]
+#[cfg_attr(miri, ignore = "builds a standard Context with file handlers")]
+fn file_unary_names_only_reopen_for_plain_files_with_stock_certificates() {
+	let mut cx = Context::with_default_modules().unwrap();
+	let mut m = Module::with_item(["c6"]).unwrap();
+	m.file_path_constructor("load", |_: &str| Ok(Missing), |_: &Missing| 0)
+		.unwrap();
+	for method in [Method::Abs, Method::Round] {
+		m.file_unary_producer(method.name(), |_: &Missing| Ok(Missing))
+			.unwrap();
+	}
+	cx.install(m).unwrap();
+
+	for method in [Method::Abs, Method::Round] {
+		assert!(!cx.numeric_method(method));
+		assert!(cx.numeric_plain_file_method(method));
+	}
+
+	let pending = cx
+		.numeric
+		.begin_module(Method::Abs.bit(), Method::Abs.pairs());
+	assert!(!cx.numeric_plain_file_method(Method::Abs));
+	cx.numeric.finish_module(pending);
+	assert!(cx.numeric_plain_file_method(Method::Abs));
+
+	cx.install(extra("round")).unwrap();
+	assert!(!cx.numeric_plain_file_method(Method::Round));
+	assert!(cx.numeric_plain_file_method(Method::Abs));
+
+	let hash = Pair::F64Abs.item();
+	let handler = cx.functions.get(&hash).unwrap().clone();
+	assert!(matches!(
+		cx.insert_native_fn(&"competing f64 abs", hash, &handler, None, false),
+		Err(ContextError::ConflictingFunction { .. })
+	));
+	assert!(!cx.numeric_plain_file_method(Method::Abs));
+}
+
+#[test]
 #[cfg_attr(
 	miri,
 	ignore = "compiles standard Context/source; cheap runtime helpers run under Miri"
