@@ -9,11 +9,11 @@ pub(super) struct Prefix {
 	accesses: u8,
 }
 
-fn def(f: &ir::Function, value: Value) -> Option<Inst> {
+pub(super) fn def(f: &ir::Function, value: Value) -> Option<Inst> {
 	f.dfg.value_def(f.dfg.resolve_aliases(value)).inst()
 }
 
-fn integer(f: &ir::Function, value: Value) -> Option<i64> {
+pub(super) fn integer(f: &ir::Function, value: Value) -> Option<i64> {
 	match f.dfg.insts[def(f, value)?] {
 		InstructionData::UnaryImm {
 			opcode: Opcode::Iconst,
@@ -23,7 +23,7 @@ fn integer(f: &ir::Function, value: Value) -> Option<i64> {
 	}
 }
 
-fn field(f: &ir::Function, value: Value, owner: Value, at: i32) -> bool {
+pub(super) fn field(f: &ir::Function, value: Value, owner: Value, at: i32) -> bool {
 	def(f, value).is_some_and(|i| {
 		matches!(f.dfg.insts[i], InstructionData::Load { arg, offset, .. }
 			if f.dfg.resolve_aliases(arg) == owner && i32::from(offset) == at)
@@ -63,7 +63,7 @@ fn minimum(f: &ir::Function, value: Value, params: &[Value], depth: u8, limit: i
 	}
 }
 
-fn induction(f: &ir::Function, body: Block, clamp: IndexedClamp) -> bool {
+pub(super) fn induction(f: &ir::Function, body: Block, clamp: IndexedClamp) -> bool {
 	let ir::ValueDef::Param(head, 0) = f.dfg.value_def(clamp.index) else {
 		return false;
 	};
@@ -256,7 +256,7 @@ pub(super) struct SharedOffset {
 
 /// `indexed_clamp` verifies the add and shift; keep the actual offset SSA
 /// value as well so the reads and store must share it.
-fn offset(f: &ir::Function, address: Value, base: Value) -> Option<Value> {
+pub(super) fn offset(f: &ir::Function, address: Value, base: Value) -> Option<Value> {
 	let [a, b] = f.dfg.inst_args(def(f, address)?).try_into().ok()?;
 	let a = f.dfg.resolve_aliases(a);
 	let b = f.dfg.resolve_aliases(b);

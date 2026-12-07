@@ -497,3 +497,4 @@ mod write_three;
 mod write_tiles;
 
 mod count_prefix;
+mod dot_prefix;

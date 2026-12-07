@@ -11,10 +11,14 @@ mod listing;
 
 #[cfg(test)]
 pub(in crate::experimental_native) use count_prefix::plants as count_prefix_plants;
+mod dot_prefix;
 mod writer_prefix;
 
 #[cfg(test)]
 pub(in crate::experimental_native) use writer_prefix::{carried_plants, fused_plants};
+
+#[cfg(test)]
+pub(in crate::experimental_native) use dot_prefix::plants as dot_plants;
 
 #[cfg(test)]
 pub(in crate::experimental_native) use writer_prefix::prefix_plants;
@@ -83,6 +87,7 @@ pub(crate) struct AccessMap {
 	writer_prefix_limit: Option<i32>,
 	fused_prefix_limit: Option<i32>,
 	carried_prefix_limit: Option<i32>,
+	dot_prefix_limit: Option<i32>,
 	count_prefix_bound: Option<i32>,
 	read_three: bool,
 	write_three: bool,
@@ -106,6 +111,7 @@ impl AccessMap {
 			writer_prefix_limit: None,
 			fused_prefix_limit: None,
 			carried_prefix_limit: None,
+			dot_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -156,6 +162,7 @@ impl AccessMap {
 			writer_prefix_limit: super::lower::writer_prefix_limit(region),
 			fused_prefix_limit: super::lower::fused_prefix_limit(region),
 			carried_prefix_limit: super::lower::carried_prefix_limit(region),
+			dot_prefix_limit: super::lower::dot_prefix_limit(region),
 			count_prefix_bound: super::lower::count_prefix_bound(region),
 			buf,
 			cells,
@@ -206,6 +213,7 @@ impl AccessMap {
 			writer_prefix_limit: None,
 			fused_prefix_limit: None,
 			carried_prefix_limit: None,
+			dot_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -263,6 +271,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	let (buf, rec) = (params[0], params[1]);
 	let mut prefix = writer_prefix::Prefix::default();
 	let mut shared = writer_prefix::SharedOffset::default();
+	let mut dot = dot_prefix::Reads::default();
 	let shared_limit = if map.write_three {
 		map.fused_prefix_limit
 	} else {
@@ -463,6 +472,12 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							shared.access(func, params, block, base, is_store, limit)
 						}));
 					let allowed = allowed
+						|| (!is_store
+							&& offset == 0 && ty == types::I64
+							&& map
+								.dot_prefix_limit
+								.is_some_and(|limit| dot.access(func, params, block, base, limit)));
+					let allowed = allowed
 						|| (!counted_byte
 							&& offset == 0 && opcode == Opcode::Uload8
 							&& map.count_prefix_bound.is_some_and(|offset| {
@@ -483,6 +498,9 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	}
 	if map.carried_prefix_limit.is_some() && !shared.complete(false) {
 		return Err(Finding::Memory("incomplete shared carried prefix".into()));
+	}
+	if map.dot_prefix_limit.is_some() && !dot.complete() {
+		return Err(Finding::Memory("incomplete shared dot prefix".into()));
 	}
 	if map.count_prefix_bound.is_some() && !counted_byte {
 		return Err(Finding::Memory("missing audited count prefix byte".into()));

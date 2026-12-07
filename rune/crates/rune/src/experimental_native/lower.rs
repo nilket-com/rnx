@@ -71,6 +71,7 @@
 //! the back edge; memory is touched only at entry and exits.
 mod carried_prefix;
 mod count_prefix;
+mod dot_prefix;
 mod fused_prefix;
 pub(crate) mod recursion;
 mod writer_prefix;
@@ -81,6 +82,10 @@ pub(in crate::experimental_native) fn count_prefix_bound(region: &Region) -> Opt
 
 pub(in crate::experimental_native) fn carried_prefix_limit(region: &Region) -> Option<i32> {
 	carried_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
+}
+
+pub(in crate::experimental_native) fn dot_prefix_limit(region: &Region) -> Option<i32> {
+	dot_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
 }
 
 pub(in crate::experimental_native) fn fused_prefix_limit(region: &Region) -> Option<i32> {
@@ -548,6 +553,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		Ok(())
 	};
 	let count_prefix = count_prefix::admits(region);
+	let dot_prefix = dot_prefix::analyze(region);
 	for (i, fast_copy) in schedule {
 		let node = &region.nodes[i];
 		// A target's block in this copy. The fast copy's edges to the header go to the
@@ -970,7 +976,31 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			}
 		}
 		if let Some(next) = node.next {
-			b.ins().jump(block(next), &[]);
+			let scalar = block(next);
+			if let Some(dot) = dot_prefix
+				.as_ref()
+				.filter(|dot| i == dot.preheader && !fast_copy)
+			{
+				let (Some(x), Some(y)) = (collection, second_operand) else {
+					return Err(NativeRefusal::Shape);
+				};
+				let limit = b.use_var(var(dot.limit)?);
+				let offered = b.use_var(fuel);
+				let seed = b.use_var(float_var(dot.sum)?);
+				let (count, sum) =
+					dot_prefix::emit(&mut b, (limit, offered, seed), [x, y], scalar, mem);
+				let one = b.ins().iconst(types::I64, 1);
+				define(&mut b, dot.index, count, Scalar::I64)?;
+				define(&mut b, dot.sum, sum, Scalar::F64)?;
+				define(&mut b, dot.flag, one, Scalar::Bool)?;
+				define(&mut b, dot.one, one, Scalar::I64)?;
+				for slot in dot.cleared {
+					define(&mut b, slot, zero, Scalar::Unit)?;
+				}
+				let remaining = b.ins().isub(offered, count);
+				b.def_var(fuel, remaining);
+			}
+			b.ins().jump(scalar, &[]);
 		}
 	}
 
