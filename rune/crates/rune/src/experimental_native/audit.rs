@@ -12,6 +12,7 @@ mod listing;
 #[cfg(test)]
 pub(in crate::experimental_native) use count_prefix::plants as count_prefix_plants;
 mod dot_prefix;
+mod filtered_prefix;
 mod sum_prefix;
 mod writer_prefix;
 
@@ -20,6 +21,8 @@ pub(in crate::experimental_native) use writer_prefix::{carried_plants, fused_pla
 
 #[cfg(test)]
 pub(in crate::experimental_native) use dot_prefix::plants as dot_plants;
+#[cfg(test)]
+pub(in crate::experimental_native) use filtered_prefix::plants as filtered_plants;
 #[cfg(test)]
 pub(in crate::experimental_native) use sum_prefix::plants as sum_plants;
 
@@ -92,6 +95,7 @@ pub(crate) struct AccessMap {
 	carried_prefix_limit: Option<i32>,
 	dot_prefix_limit: Option<i32>,
 	sum_prefix_limit: Option<i32>,
+	filtered_prefix_limit: Option<i32>,
 	count_prefix_bound: Option<i32>,
 	read_three: bool,
 	write_three: bool,
@@ -117,6 +121,7 @@ impl AccessMap {
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
+			filtered_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -169,6 +174,7 @@ impl AccessMap {
 			carried_prefix_limit: super::lower::carried_prefix_limit(region),
 			dot_prefix_limit: super::lower::dot_prefix_limit(region),
 			sum_prefix_limit: super::lower::sum_prefix_limit(region),
+			filtered_prefix_limit: super::lower::filtered_prefix_limit(region),
 			count_prefix_bound: super::lower::count_prefix_bound(region),
 			buf,
 			cells,
@@ -221,6 +227,7 @@ impl AccessMap {
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
+			filtered_prefix_limit: None,
 			count_prefix_bound: None,
 			read_three: false,
 			write_three: false,
@@ -286,6 +293,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	};
 	let mut counted_byte = false;
 	let mut counted_sum = false;
+	let mut counted_filtered = false;
 	let constant = |v: ir::Value| -> Option<i64> {
 		let v = func.dfg.resolve_aliases(v);
 		let inst = func.dfg.value_def(v).inst()?;
@@ -493,6 +501,16 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							counted_sum
 						}));
 					let allowed = allowed
+						|| (!counted_filtered
+							&& !is_store && offset == 0
+							&& ty == types::I64 && map.filtered_prefix_limit.is_some_and(
+							|limit| {
+								counted_filtered =
+									filtered_prefix::access(func, params, block, inst, base, limit);
+								counted_filtered
+							},
+						));
+					let allowed = allowed
 						|| (!counted_byte
 							&& offset == 0 && opcode == Opcode::Uload8
 							&& map.count_prefix_bound.is_some_and(|offset| {
@@ -519,6 +537,11 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	}
 	if map.sum_prefix_limit.is_some() && !counted_sum {
 		return Err(Finding::Memory("missing audited sum prefix load".into()));
+	}
+	if map.filtered_prefix_limit.is_some() && !counted_filtered {
+		return Err(Finding::Memory(
+			"missing audited filtered prefix load".into(),
+		));
 	}
 	if map.count_prefix_bound.is_some() && !counted_byte {
 		return Err(Finding::Memory("missing audited count prefix byte".into()));

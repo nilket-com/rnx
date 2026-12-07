@@ -1,5 +1,5 @@
 //! Proof of the ordered one-source reduction on the outer-to-inner edge.
-use super::dot_prefix::{comparison, increments, literal, ReductionPrefix};
+use super::dot_prefix::{comparison, increments, literal, Reduction, ReductionPrefix};
 use super::*;
 use crate::experimental_core::region::{pair::Storage, CollectionAccess};
 
@@ -123,6 +123,7 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 	}
 
 	Some(ReductionPrefix {
+		reduction: Reduction::Sum,
 		preheader: 4,
 		limit,
 		index,

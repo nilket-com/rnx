@@ -72,6 +72,7 @@
 mod carried_prefix;
 mod count_prefix;
 mod dot_prefix;
+mod filtered_prefix;
 mod fused_prefix;
 pub(crate) mod recursion;
 mod sum_prefix;
@@ -91,6 +92,10 @@ pub(in crate::experimental_native) fn dot_prefix_limit(region: &Region) -> Optio
 
 pub(in crate::experimental_native) fn sum_prefix_limit(region: &Region) -> Option<i32> {
 	sum_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
+}
+
+pub(in crate::experimental_native) fn filtered_prefix_limit(region: &Region) -> Option<i32> {
+	filtered_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
 }
 
 pub(in crate::experimental_native) fn fused_prefix_limit(region: &Region) -> Option<i32> {
@@ -559,8 +564,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	};
 	let count_prefix = count_prefix::admits(region);
 	let reduction = dot_prefix::analyze(region)
-		.map(|proof| (proof, true))
-		.or_else(|| sum_prefix::analyze(region).map(|proof| (proof, false)));
+		.or_else(|| sum_prefix::analyze(region))
+		.or_else(|| filtered_prefix::analyze(region));
 	for (i, fast_copy) in schedule {
 		let node = &region.nodes[i];
 		// A target's block in this copy. The fast copy's edges to the header go to the
@@ -984,12 +989,12 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		}
 		if let Some(next) = node.next {
 			let scalar = block(next);
-			if let Some((proof, dot)) = reduction
+			if let Some(proof) = reduction
 				.as_ref()
-				.filter(|(proof, _)| i == proof.preheader && !fast_copy)
+				.filter(|proof| i == proof.preheader && !fast_copy)
 			{
 				let x = collection.ok_or(NativeRefusal::Shape)?;
-				let y = if *dot {
+				let y = if matches!(proof.reduction, dot_prefix::Reduction::Dot) {
 					Some(second_operand.ok_or(NativeRefusal::Shape)?)
 				} else {
 					None
@@ -997,8 +1002,15 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				let limit = b.use_var(var(proof.limit)?);
 				let offered = b.use_var(fuel);
 				let seed = b.use_var(float_var(proof.sum)?);
-				let (count, sum) =
-					dot_prefix::emit(&mut b, (limit, offered, seed), x, y, scalar, mem);
+				let (count, sum) = dot_prefix::emit(
+					&mut b,
+					(limit, offered, seed),
+					x,
+					y,
+					proof.reduction,
+					scalar,
+					mem,
+				);
 				let one = b.ins().iconst(types::I64, 1);
 				define(&mut b, proof.index, count, Scalar::I64)?;
 				define(&mut b, proof.sum, sum, Scalar::F64)?;
@@ -1006,6 +1018,10 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				define(&mut b, proof.one, one, Scalar::I64)?;
 				for &slot in proof.cleared.iter().flatten() {
 					define(&mut b, slot, zero, Scalar::Unit)?;
+				}
+				if let dot_prefix::Reduction::Filtered { threshold } = proof.reduction {
+					let zero = b.ins().f64const(0.0);
+					define(&mut b, threshold, zero, Scalar::F64)?;
 				}
 				let remaining = b.ins().isub(offered, count);
 				b.def_var(fuel, remaining);

@@ -4,7 +4,13 @@ use super::writer_prefix::induction;
 use super::*;
 use cranelift_codegen::ir::{Block, Value};
 
-fn bound(f: &ir::Function, params: &[Value], body: Block, end: Value, limit: i32) -> Option<Value> {
+pub(super) fn bound(
+	f: &ir::Function,
+	params: &[Value],
+	body: Block,
+	end: Value,
+	limit: i32,
+) -> Option<Value> {
 	// The existing packed ABI passes the same one-owner view through both
 	// roles. Bind its primary base to its primary length even in this case.
 	let &[buf, rec, _, length, _, _] = params else {
@@ -50,6 +56,15 @@ pub(super) fn access(
 
 #[cfg(test)]
 pub(in crate::experimental_native) fn plants(region: &Region) {
+	let isa = super::super::lower::isa().unwrap();
+	let initial = super::super::lower::build(region, &isa).unwrap();
+	let map = AccessMap::of(region);
+	assert!(ir(&initial, &map).is_ok());
+	access_plants(&initial, &map, map.sum_prefix_limit.unwrap());
+}
+
+#[cfg(test)]
+pub(super) fn access_plants(initial: &ir::Function, map: &AccessMap, limit: i32) {
 	use super::dot_prefix::{pass_header, predecessor_arg};
 	use super::writer_prefix::def;
 	use cranelift_codegen::{
@@ -59,16 +74,11 @@ pub(in crate::experimental_native) fn plants(region: &Region) {
 		ir::{types, InstBuilder, ValueDef},
 	};
 
-	let isa = super::super::lower::isa().unwrap();
-	let initial = super::super::lower::build(region, &isa).unwrap();
-	let map = AccessMap::of(region);
-	assert!(ir(&initial, &map).is_ok());
 	let entry = initial.layout.entry_block().unwrap();
 	let params = initial.dfg.block_params(entry);
 	let &[_, rec, base, length, other, _] = params else {
 		unreachable!()
 	};
-	let limit = map.sum_prefix_limit.unwrap();
 	let (load, clamp, fuel) = initial
 		.layout
 		.blocks()
@@ -77,19 +87,19 @@ pub(in crate::experimental_native) fn plants(region: &Region) {
 				let InstructionData::Load { arg, .. } = initial.dfg.insts[inst] else {
 					return None;
 				};
-				let clamp = indexed_clamp(&initial, arg, base, Opcode::Ishl, 3)?;
-				let fuel = bound(&initial, params, block, clamp.length, limit)?;
+				let clamp = indexed_clamp(initial, arg, base, Opcode::Ishl, 3)?;
+				let fuel = bound(initial, params, block, clamp.length, limit)?;
 				Some((inst, clamp, fuel))
 			})
 		})
 		.expect("sum prefix load");
 
 	let reject = |label: &str, f: &ir::Function| {
-		assert!(matches!(ir(f, &map), Err(Finding::Memory(_))), "{label}");
+		assert!(matches!(ir(f, map), Err(Finding::Memory(_))), "{label}");
 		std::println!("PLANT {label} rejected");
 	};
-	let [physical, requested] = min_args(&initial, clamp.length).unwrap();
-	let [logical, offered] = min_args(&initial, requested).unwrap();
+	let [physical, requested] = min_args(initial, clamp.length).unwrap();
+	let [logical, offered] = min_args(initial, requested).unwrap();
 	assert_eq!(physical, length);
 	assert_eq!(
 		initial.dfg.resolve_aliases(offered),
@@ -100,14 +110,14 @@ pub(in crate::experimental_native) fn plants(region: &Region) {
 		("omitted fuel", requested, 1, logical),
 	] {
 		let mut plant = initial.clone();
-		plant.dfg.inst_args_mut(def(&initial, at).unwrap())[index] = replacement;
+		plant.dfg.inst_args_mut(def(initial, at).unwrap())[index] = replacement;
 		reject(label, &plant);
 	}
 
 	let body = initial.layout.inst_block(load).unwrap();
-	let cfg = ControlFlowGraph::with_function(&initial);
-	let dom = DominatorTree::with_function(&initial, &cfg);
-	let (outer, inner) = pass_header(&initial, &cfg, body, fuel, rec).unwrap();
+	let cfg = ControlFlowGraph::with_function(initial);
+	let dom = DominatorTree::with_function(initial, &cfg);
+	let (outer, inner) = pass_header(initial, &cfg, body, fuel, rec).unwrap();
 	let ValueDef::Param(block, outer_index) =
 		initial.dfg.value_def(initial.dfg.resolve_aliases(logical))
 	else {
@@ -119,7 +129,7 @@ pub(in crate::experimental_native) fn plants(region: &Region) {
 		.find(|p| p.block != entry)
 		.unwrap()
 		.inst;
-	let inner_arg = predecessor_arg(&initial, outer_back, outer, outer_index).unwrap();
+	let inner_arg = predecessor_arg(initial, outer_back, outer, outer_index).unwrap();
 	let ValueDef::Param(block, inner_index) = initial
 		.dfg
 		.value_def(initial.dfg.resolve_aliases(inner_arg))
@@ -177,7 +187,7 @@ pub(in crate::experimental_native) fn plants(region: &Region) {
 		reject(label, &plant);
 	}
 
-	let mut bypass = initial;
+	let mut bypass = initial.clone();
 	let branch = bypass
 		.layout
 		.blocks()

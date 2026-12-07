@@ -2,7 +2,15 @@
 use super::*;
 use crate::experimental_core::region::{pair::Storage, CollectionAccess, Node};
 
+#[derive(Clone, Copy)]
+pub(super) enum Reduction {
+	Dot,
+	Sum,
+	Filtered { threshold: u32 },
+}
+
 pub(super) struct ReductionPrefix {
+	pub(super) reduction: Reduction,
 	pub(super) preheader: usize,
 	pub(super) limit: u32,
 	pub(super) index: u32,
@@ -179,6 +187,7 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 	}
 
 	Some(ReductionPrefix {
+		reduction: Reduction::Dot,
 		preheader: 4,
 		limit,
 		index,
@@ -194,6 +203,7 @@ pub(super) fn emit(
 	(limit, fuel, seed): (ir::Value, ir::Value, ir::Value),
 	(x, xlen): (ir::Value, ir::Value),
 	y: Option<(ir::Value, ir::Value)>,
+	reduction: Reduction,
 	scalar: Block,
 	mem: MemFlagsData,
 ) -> (ir::Value, ir::Value) {
@@ -233,7 +243,10 @@ pub(super) fn emit(
 		}
 		None => x,
 	};
-	let total = b.ins().fadd(sum, value);
+	let total = match reduction {
+		Reduction::Filtered { .. } => super::filtered_prefix::add_masked(b, sum, value),
+		_ => b.ins().fadd(sum, value),
+	};
 	let next = b.ins().iadd_imm_s(index, 1);
 	b.ins().jump(head, &[next.into(), total.into()]);
 	b.switch_to_block(finish);
