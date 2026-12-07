@@ -810,7 +810,13 @@ pub fn text_mode(bytes: &[u8]) -> Result<String> {
 /// and both budgets, each run held to the contract, and the binary
 /// unchanged throughout. The receipt, without its seconds; the error, if
 /// any, is also written as `TRACEBACK.txt`.
-pub fn cli(binary: &Path, out: &Path, root: &Path, run: &mut dyn CliRun) -> Result<Value> {
+pub fn cli(
+	binary: &Path,
+	oracle: &Path,
+	out: &Path,
+	root: &Path,
+	run: &mut dyn CliRun,
+) -> Result<Value> {
 	let mut result = json!({"status": "FAIL", "cases": []});
 	let outcome = (|| -> Result<()> {
 		cli_controls()?;
@@ -818,6 +824,9 @@ pub fn cli(binary: &Path, out: &Path, root: &Path, run: &mut dyn CliRun) -> Resu
 			.map_err(|e| crate::child::raise("FileNotFoundError", &e.to_string()))?;
 		result["binary"] = json!(binary.to_string_lossy());
 		result["binary_sha256"] = json!(digest(&binary)?);
+		let oracle = oracle.canonicalize()?;
+		result["legacy_file_oracle"] = json!(oracle.to_string_lossy());
+		result["legacy_file_oracle_sha256"] = json!(digest(&oracle)?);
 		for engine in ["default", "legacy"] {
 			for stock in [false, true] {
 				let fixture =
@@ -832,15 +841,14 @@ pub fn cli(binary: &Path, out: &Path, root: &Path, run: &mut dyn CliRun) -> Resu
 						if stock { "stock" } else { "primitives" }
 					);
 					let mut command: Vec<String> = vec![
-						binary.to_string_lossy().into_owned(),
+						if engine == "legacy" { &oracle } else { &binary }
+							.to_string_lossy()
+							.into_owned(),
 						"run".into(),
 						"--debug-engine".into(),
 						"--budget".into(),
 						work.to_string(),
 					];
-					if engine == "legacy" {
-						command.push("--engine=legacy".into());
-					}
 					command.push(fixture.to_string_lossy().into_owned());
 					let (code, stdout, stderr) =
 						run.run(&command, root, Duration::from_secs(120))?;
@@ -853,7 +861,9 @@ pub fn cli(binary: &Path, out: &Path, root: &Path, run: &mut dyn CliRun) -> Resu
 				}
 			}
 		}
-		if json!(digest(&binary)?) != result["binary_sha256"] {
+		if json!(digest(&binary)?) != result["binary_sha256"]
+			|| json!(digest(&oracle)?) != result["legacy_file_oracle_sha256"]
+		{
 			bail!(assertion(""));
 		}
 		result["status"] = json!("PASS");
@@ -1739,11 +1749,21 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 		Some("cli") => {
 			let declared = value("--binary").context("the CLI stage needs --binary")?;
 			let binary = PathBuf::from(env.get("RNX_FINAL_PRODUCTION_BINARY").unwrap_or(&declared));
+			let oracle = env
+				.get(crate::legacy_file_oracle::PATH)
+				.cloned()
+				.or_else(|| value("--oracle"))
+				.context("the CLI stage needs --oracle outside a final")?;
+			let oracle = PathBuf::from(oracle);
+			if let Some(expected) = env.get(crate::legacy_file_oracle::SHA256) {
+				anyhow::ensure!(&digest(&oracle)? == expected, "the declared oracle changed");
+			}
 			std::fs::create_dir_all(out.parent().context("--out has no parent")?)?;
 			std::fs::create_dir(&out)?;
 			let started = std::time::Instant::now();
 			let mut result = cli(
 				&binary,
+				&oracle,
 				&out,
 				root,
 				&mut LiveCli {

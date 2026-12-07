@@ -2965,6 +2965,40 @@ fn signal_events(sender: Notifier) -> Result<()> {
 	}
 }
 
+struct DriverLock {
+	file: std::fs::File,
+	held: bool,
+}
+
+impl DriverLock {
+	fn open(path: &Path) -> std::io::Result<Self> {
+		let file = std::fs::OpenOptions::new()
+			.read(true)
+			.append(true)
+			.create(true)
+			.open(path)?;
+		Ok(Self { file, held: false })
+	}
+
+	fn acquire(&mut self) -> Result<()> {
+		self.file
+			.try_lock()
+			.map_err(|_| child::raise("BlockingIOError", "another final holds the driver lock"))?;
+		self.held = true;
+		Ok(())
+	}
+}
+
+impl Drop for DriverLock {
+	fn drop(&mut self) {
+		if self.held {
+			// A parallel fork can retain this open file description until exec.
+			// Release its lock even if the child still has a copy.
+			let _ = self.file.unlock();
+		}
+	}
+}
+
 pub fn run(settings: &Settings) -> Result<Value> {
 	let scope = settings.scope.as_str();
 	publication_eligible(scope)?;
@@ -3048,25 +3082,9 @@ pub fn run(settings: &Settings) -> Result<Value> {
 
 	let (mut evidence_map, mut tools, mut rows, mut disk) =
 		(Map::new(), json!({}), Vec::new(), Map::new());
-	let lock = std::fs::OpenOptions::new()
-		.read(true)
-		.append(true)
-		.create(true)
-		.open(registry.join("DRIVER.lock"))?;
+	let mut lock = DriverLock::open(&registry.join("DRIVER.lock"))?;
 	let outcome = (|| -> Result<()> {
-		// SAFETY: flock on a descriptor this function owns.
-		if unsafe {
-			libc::flock(
-				std::os::fd::AsRawFd::as_raw_fd(&lock),
-				libc::LOCK_EX | libc::LOCK_NB,
-			)
-		} != 0
-		{
-			bail!(child::raise(
-				"BlockingIOError",
-				"another final holds the driver lock"
-			));
-		}
+		lock.acquire()?;
 		let recovered = evidence::recover(&registry, guardian::drain_registry)?;
 		let mut owners = Owners::with_unit(&registry, out, settings.unit.as_deref())?;
 		environment.insert(
@@ -3514,6 +3532,23 @@ pub fn revalidate_successor(out: &Path, root: Option<&Path>) -> Result<Value> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn driver_lock_is_released_even_if_a_child_still_has_the_descriptor() -> Result<()> {
+		let path = std::env::temp_dir().join(crate::receipt::invocation_id());
+		let mut first = DriverLock::open(&path)?;
+		let mut next = DriverLock::open(&path)?;
+		first.acquire()?;
+		let inherited = first.file.try_clone()?;
+		assert!(next.acquire().is_err());
+
+		drop(first);
+		let reacquired = next.acquire();
+		drop(inherited);
+		drop(next);
+		std::fs::remove_file(path)?;
+		reacquired
+	}
 
 	#[test]
 	fn clean_stage_temporaries_fit_the_admitted_socket_budget() -> Result<()> {

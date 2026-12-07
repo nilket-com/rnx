@@ -2,6 +2,7 @@
 # Keep the standalone oracle and exercise the installed project CLI as well.
 set -eu
 stock=$1 image=$2 archive=$3 data=$4 tmp=$5
+legacy_file_oracle=$6
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
 pair=$tmp/paired
@@ -13,7 +14,7 @@ printf 'PAIRED\t%s\n' "${hash%% *}"
 entry=$pair/main.rn
 sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$entry"
 for mode in off on; do
-	"$stock" run --engine=legacy --native="$mode" "$entry" "$data" >"$pair/legacy.out" 2>"$pair/legacy.err"
+	"$legacy_file_oracle" run --native="$mode" "$entry" "$data" >"$pair/legacy.out" 2>"$pair/legacy.err"
 	test "$(grep -Fxc model-start "$pair/legacy.out")" = 1
 	code=0
 	RNX_FILE_ROUTE_FD=8 bash -c '

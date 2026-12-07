@@ -4,10 +4,11 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
 stock=$1 linked=$2 tmp=$3
+legacy_file_oracle=$4
 file=$tmp/options.rn
 compare_file() {
     label=$1 arg=$2
-    "$stock" run --engine=legacy "$file" "$arg" >"$tmp/want" 2>"$tmp/legacy.err"
+    "$legacy_file_oracle" run "$file" "$arg" >"$tmp/want" 2>"$tmp/legacy.err"
     cmp "$tmp/lines" "$tmp/want"
     for mode in off on; do
         "$stock" run --native="$mode" --debug-engine "$file" "$arg" >"$tmp/got" 2>"$tmp/route"
@@ -63,7 +64,7 @@ for form in other flag receiver arity factory-arity; do
     esac
     printf 'pub fn main(args){println!("before");let o=polars::SortMultipleOptions::new();%sOk(())}\n' "$body" >"$file"
     old=0
-    "$stock" run --engine=legacy "$file" invalid >"$tmp/want" 2>"$tmp/legacy.err" || old=$?
+    "$legacy_file_oracle" run "$file" invalid >"$tmp/want" 2>"$tmp/legacy.err" || old=$?
     case $form in other) test "$old" = 0 && grep -Fxq before "$tmp/want";; *) test "$old" = 1;; esac
     for mode in off on; do
         code=0

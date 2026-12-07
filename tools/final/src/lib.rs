@@ -22,6 +22,7 @@ pub mod fixed_route_stage;
 mod gate_inputs;
 pub mod guardian;
 pub mod jobs;
+mod legacy_file_oracle;
 pub mod outputs;
 pub mod owned;
 pub mod producer;

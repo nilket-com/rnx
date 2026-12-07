@@ -571,6 +571,44 @@ pub(super) fn vm_constructors(root: &Path) -> Result<Vec<Site>> {
 		.filter(|s| s.tokens.starts_with("VM-CONSTRUCTOR"))
 		.collect())
 }
+/// The fixtures borrow the existing legacy constructor through one fixed file
+/// entry. Keep them out of the product constructor inventory.
+pub(super) fn file_oracles(root: &Path) -> Result<Vec<Site>> {
+	let mut fixtures = Vec::new();
+	for file in [
+		"tests/fixtures/legacy_file_oracle.rs",
+		"adapters/candle/tests/fixtures/legacy_file_oracle.rs",
+		"adapters/polars/tests/fixtures/legacy_file_oracle.rs",
+		"adapters/postgres/tests/fixtures/legacy_file_oracle.rs",
+		"demos/candle/file-provider/legacy_file_oracle.rs",
+	] {
+		let mut scan = Scan::new(file.into());
+		scan.visit_file(&syn::parse_file(&std::fs::read_to_string(
+			root.join(file),
+		)?)?);
+		assert!(
+			scan.sites
+				.iter()
+				.all(|s| !s.tokens.starts_with("VM-CONSTRUCTOR")),
+			"the file oracle must reuse the product's legacy file constructor: {file}"
+		);
+		let mut entries = scan
+			.sites
+			.into_iter()
+			.filter(|s| s.owner == "main" && s.tokens == "CALL rnx::main_with_legacy_file_oracle");
+		fixtures.push(
+			entries
+				.next()
+				.ok_or("missing fixed legacy file oracle call")?,
+		);
+		assert!(
+			entries.next().is_none(),
+			"duplicate file oracle call: {file}"
+		);
+	}
+	Ok(fixtures)
+}
+
 pub(super) fn registrations(root: &Path) -> Result<Vec<Registration>> {
 	Ok(scan(root)?
 		.into_iter()

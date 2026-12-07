@@ -212,9 +212,16 @@ pub fn main_with_project_files(
 	launch: fn(bool) -> std::io::Result<()>,
 ) -> Result<()> {
 	if project_handoff::resume_requested(launch)? {
-		return main_inner(extensions, false, None, true);
+		return main_inner::<false>(extensions, false, None, true);
 	}
 	run_cli(extensions, Some(launch))
+}
+
+/// Fixed file entry for the test-owned legacy oracle.
+#[cfg(feature = "legacy-file-oracle")]
+#[doc(hidden)]
+pub fn main_with_legacy_file_oracle(extensions: Extensions) -> Result<()> {
+	main_inner::<true>(extensions, false, None, false)
 }
 
 fn run_cli(extensions: Extensions, launch: Option<fn(bool) -> std::io::Result<()>>) -> Result<()> {
@@ -222,14 +229,14 @@ fn run_cli(extensions: Extensions, launch: Option<fn(bool) -> std::io::Result<()
 		std::process::exit(status);
 	}
 	let probe = dep_startup::Probe::take()?;
-	let result = main_inner(extensions, probe.is_some(), launch, false);
+	let result = main_inner::<false>(extensions, probe.is_some(), launch, false);
 	if let Some(probe) = probe {
 		probe.finish(result)
 	} else {
 		dep_transition::finish(result)
 	}
 }
-fn main_inner(
+fn main_inner<const FILE_ORACLE: bool>(
 	extensions: Extensions,
 	startup: bool,
 	launch: Option<fn(bool) -> std::io::Result<()>>,
@@ -269,7 +276,7 @@ fn main_inner(
 	}
 
 	let file = args.first().is_some_and(|arg| arg == "run");
-	if file_only && !file {
+	if (file_only || FILE_ORACLE) && !file {
 		return Err("installed file entry requires run".into());
 	}
 
@@ -343,7 +350,7 @@ fn main_inner(
 	};
 
 	if file && let Some(launch) = launch {
-		let request = FileOptions::parse(&args[1..])?;
+		let request = FileOptions::parse::<FILE_ORACLE>(&args[1..])?;
 		launch(request.engine.choice == engine::EngineChoice::Legacy)?;
 	}
 	let settings = if args.is_empty() || args.first().is_some_and(|s| s == "repl") {
@@ -357,7 +364,7 @@ fn main_inner(
 	// HTTP uses the same lifecycle as extensions, even in the stock executable.
 	// Keep activation after version/help and pure settings evaluation.
 	let lifecycle = lifecycle::Lifecycle::new(true)?;
-	let result = serve(
+	let result = serve::<FILE_ORACLE>(
 		args,
 		extensions,
 		worker_transport,
@@ -378,15 +385,21 @@ struct FileOptions<'a> {
 	source_map: Option<&'a str>,
 }
 impl<'a> FileOptions<'a> {
-	fn parse(arguments: &'a [String]) -> Result<Self> {
+	fn parse<const FILE_ORACLE: bool>(arguments: &'a [String]) -> Result<Self> {
 		let mut rest = arguments;
 		let mut debug_source = false;
 		let mut engine = engine::Options::default();
+		if FILE_ORACLE {
+			engine.choice = engine::EngineChoice::Legacy;
+		}
 		#[cfg(feature = "project-sources")]
 		let mut source_map = None;
 		let mut budget = runner::BUDGET;
 		loop {
 			if let Some(option) = rest.first().and_then(|arg| arg.strip_prefix("--engine=")) {
+				if FILE_ORACLE {
+					return Err("the legacy file oracle takes no engine flag".into());
+				}
 				engine.choice = match option {
 					"execution" => {
 						return Err("--engine=execution is available only with rnx repl".into());
@@ -493,7 +506,7 @@ fn serving_context(
 	Ok((context, host_functions, http))
 }
 
-fn serve(
+fn serve<const FILE_ORACLE: bool>(
 	args: Vec<String>,
 	extensions: Extensions,
 	worker_transport: Option<worker::Transport>,
@@ -695,7 +708,7 @@ fn serve(
 			budget,
 			#[cfg(feature = "project-sources")]
 			source_map,
-		} = FileOptions::parse(&args[1..])?;
+		} = FileOptions::parse::<FILE_ORACLE>(&args[1..])?;
 		#[cfg(all(target_os = "linux", feature = "project-handoff"))]
 		if let Some(resume) = project_handoff::take_resume() {
 			if resume.budget != budget || resume.loader.texts[0].path != std::path::Path::new(path)

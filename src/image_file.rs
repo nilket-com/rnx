@@ -260,7 +260,7 @@ pub fn installed_file(observer: Option<RouteObserver>) -> crate::Result<()> {
 	ROUTE_OBSERVER.set(observer);
 	let _restore = Restore;
 	rune::experimental_core::domain::file::initialize_image_thread();
-	crate::main_inner(crate::Extensions::none(), false, None, true)
+	crate::main_inner::<false>(crate::Extensions::none(), false, None, true)
 }
 
 #[cfg(all(target_os = "linux", feature = "project-handoff"))]

@@ -1,10 +1,7 @@
 //! ADR 0335's frozen workload. The spans are observations of 0334 FINAL-v1.
 //! Admission in the prediction uses durations; observed starts are used only
 //! to validate the historical schedule and account for its timed overhead.
-use rnx_final::{
-	catalogue,
-	scheduler::{self, Resources},
-};
+use rnx_final::scheduler::{self, Resources};
 use std::collections::BTreeSet;
 
 const SECOND: u64 = 1_000_000;
@@ -66,10 +63,13 @@ fn witness() -> Work {
 		.names
 		.iter()
 		.map(|name| {
-			catalogue::prerequisites(name)
-				.iter()
-				.map(|p| work.names.iter().position(|n| n == p).unwrap())
-				.collect()
+			// Replay the producer edges in the published 0334 schedule.
+			let producer = match name.as_str() {
+				"polars-suite" => "polars-inventories",
+				"production-cli-controls" => "production-cli-build",
+				_ => return Vec::new(),
+			};
+			vec![work.names.iter().position(|n| n == producer).unwrap()]
 		})
 		.collect();
 	work

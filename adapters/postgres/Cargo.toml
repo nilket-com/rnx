@@ -8,6 +8,7 @@ description = "A typed PostgreSQL query extension for rnx"
 [workspace]
 
 [features]
+legacy-file-oracle = ["rnx/legacy-file-oracle"]
 test-support = []
 
 [dependencies]
@@ -54,3 +55,8 @@ incremental = false
 
 [profile.dev.package.rune-tracing-macros]
 incremental = false
+
+[[example]]
+name = "legacy_file_oracle_postgres"
+path = "tests/fixtures/legacy_file_oracle.rs"
+required-features = ["legacy-file-oracle"]

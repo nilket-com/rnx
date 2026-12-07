@@ -371,7 +371,7 @@ pub fn conflict(a: &Resources, b: &Resources) -> bool {
 /// `adapters/polars/target/debug` placed immediately after the initial weight-1
 /// heavy lane heads to avoid early queued-run head-of-line blocking), preserving
 /// relative order within every shared target lane and keeping ALONE stages last.
-pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
+pub const FROZEN_ADMISSION_ORDER: [&str; 113] = [
 	"commit-discipline",
 	"fetch-Cargo.toml",
 	"fetch-tools-project-Cargo.toml",
@@ -411,6 +411,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
 	"format-final",
 	"format-engine-image",
 	"format-file-provider",
+	"file-oracle-stock-build",
 	"inventory",
 	"column-host",
 	"root-tests",
@@ -420,6 +421,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
 	"file-adapter-parity",
 	"polars-inventories",
 	"lint-package-examples",
+	"file-oracle-polars-build",
 	"production-cli-build",
 	"cross",
 	"lint-package-benches",
@@ -438,11 +440,13 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
 	"project-suite",
 	"lint-check-demos-candle-Cargo.toml",
 	"lint-check-demos-polars-Cargo.toml",
+	"file-oracle-postgres-build",
 	"adapter-postgres",
 	"lint-package-builder",
 	"lint-package-no-std",
 	"clippy",
 	"lint-package-generate",
+	"file-oracle-candle-build",
 	"adapter-candle",
 	"lint-check-servers-http-postgres-Cargo.toml",
 	"clippy-adapter-polars",
@@ -485,7 +489,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 109] = [
 
 /// Pinned SHA-256 of `FROZEN_ADMISSION_ORDER.join("\n")` (ADR 0409 Step 2).
 pub const FROZEN_ADMISSION_ORDER_SHA256: &str =
-	"9a3e5e60029ea5beb3e70567a770451fd5d8d709b1510ecc4662fdefc7b2485e";
+	"5e601b93ad263fc2261bbe9fb9e457ccbd9f101e6026f8da7ddc3aec9d7761cf";
 
 /// Compute the SHA-256 hex digest of [`FROZEN_ADMISSION_ORDER`] joined by `'\n'`.
 pub fn frozen_admission_order_sha256() -> String {

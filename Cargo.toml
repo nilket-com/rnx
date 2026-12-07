@@ -50,6 +50,7 @@ test-support = ["rnx-project?/test-support", "allocation-peak"]
 # Record 0129: the allocator's peak, readable by an adapter's own tests (a
 # dev-dependency feature) to show a refusal comes before an allocation.
 allocation-peak = []
+legacy-file-oracle = []
 # Record 0056: caller-owned handler execution, without HTTP server dependencies.
 server-runtime = []
 # The stock HTTP/1 host, separate from the dependency-free embedding boundary.
@@ -177,3 +178,8 @@ incremental = true
 [profile.engine-dev.package.rune-tracing-macros]
 opt-level = 0
 incremental = true
+
+[[example]]
+name = "legacy_file_oracle_stock"
+path = "tests/fixtures/legacy_file_oracle.rs"
+required-features = ["legacy-file-oracle"]

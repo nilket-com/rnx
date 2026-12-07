@@ -128,12 +128,15 @@ fn every_cli_run_matches_the_witness() {
 		let s = scratch();
 		let binary = s.0.join("rnx-polars");
 		std::fs::write(&binary, b"planted binary").unwrap();
+		let oracle = s.0.join("legacy_file_oracle_polars");
+		std::fs::write(&oracle, b"planted oracle").unwrap();
 		let out = s.0.join("out");
 		std::fs::create_dir(&out).unwrap();
 		let want = fixture(
 			"cli-controls",
 			&[
 				("<BINARY>", &binary.to_string_lossy()),
+				("<ORACLE>", &oracle.to_string_lossy()),
 				("<OUT>", &out.to_string_lossy()),
 				("<ROOT>", &root().to_string_lossy()),
 			],
@@ -144,7 +147,7 @@ fn every_cli_run_matches_the_witness() {
 			binary: binary.clone(),
 			calls: Vec::new(),
 		};
-		let receipt = stage::cli(&binary, &out, &root(), &mut answers).unwrap();
+		let receipt = stage::cli(&binary, &oracle, &out, &root(), &mut answers).unwrap();
 		let calls: Vec<Value> = want["calls"]
 			.as_array()
 			.unwrap()

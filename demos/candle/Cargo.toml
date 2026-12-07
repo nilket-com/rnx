@@ -46,6 +46,7 @@ incremental = false
 incremental = false
 
 [features]
+legacy-file-oracle = ["rnx/legacy-file-oracle", "rnx/project-sources"]
 image-provider = ["rnx-candle/image-provider", "rnx-polars/image-provider", "dep:rnx-file-provider"]
 image-witness = ["image-provider", "rnx-file-provider/image-witness"]
 image-controls = ["image-provider", "rnx/file-inventory-controls", "rnx-file-provider/image-controls"]
@@ -60,3 +61,8 @@ required-features = ["image-provider"]
 name = "stock_file_inventory"
 path = "file-provider/stock_inventory.rs"
 required-features = ["image-controls"]
+
+[[example]]
+name = "legacy_file_oracle_candle_polars"
+path = "file-provider/legacy_file_oracle.rs"
+required-features = ["legacy-file-oracle"]

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Test generated applications. Pass the reviewed pair and a retained cohort.
+# Test generated applications. Pass the reviewed pair, a retained cohort and the file oracle.
 set -eu
 app=$(realpath -- "$1")
 retained=$(realpath -- "$2")
+legacy_file_oracle=$(realpath -- "$3")
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -32,8 +33,12 @@ RN
 			length == 1 and .[0].route == "compile_refusal" and .[0].category == $category
 			and (if $category == "SourceLimit" then .[0].location == null else .[0].location.end > .[0].location.start end)
 		' "$dir/route" >/dev/null
-		"$app" run "--native=$native" --engine=legacy "$entry" >"$dir/legacy"
+		"$legacy_file_oracle" run "--native=$native" "$entry" >"$dir/legacy"
 		test "$(grep -Fxc effect "$dir/legacy")" = 1
+		if [ "$category" = Native ] && [ "$native" = off ]; then
+			"$app" run --native=off --engine=legacy "$entry" >"$dir/product-legacy"
+			cmp "$dir/legacy" "$dir/product-legacy"
+		fi
 	done
 done
 (
@@ -63,7 +68,7 @@ jq -n --arg entry "$entry" --arg root "$tmp/mounted" \
 	'{format:1,entry:$entry,mounts:[{prefix:["dep"],root:$root}]}' >"$tmp/map.json"
 for native in off on; do
 	rm -f -- "$tmp/effect"
-	"$app" run "--native=$native" --engine=legacy --source-map "$tmp/map.json" \
+	"$legacy_file_oracle" run "--native=$native" --source-map "$tmp/map.json" \
 		"$entry" "$tmp/effect" "two words" >"$tmp/legacy.out" 2>"$tmp/legacy.err"
 	printf x | cmp - "$tmp/effect"
 	rm -- "$tmp/effect"

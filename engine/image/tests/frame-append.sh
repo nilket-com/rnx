@@ -4,11 +4,12 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
 stock=$1 linked=$2 data=$3 tmp=$4
+legacy_file_oracle=$5
 file=$tmp/append.rn
 compare_append() {
 	name=$1 input=$2 status=$3
 	old=0
-	"$stock" run --engine=legacy "$file" "$input" >"$tmp/expected" 2>"$tmp/legacy.err" || old=$?
+	"$legacy_file_oracle" run "$file" "$input" >"$tmp/expected" 2>"$tmp/legacy.err" || old=$?
 	test "$old" = "$status"
 	for mode in off on; do
 		stock_code=0
@@ -77,7 +78,7 @@ done
 # The unmodified script's next operation requires fallback. An effect before
 # the newly enrolled prefix must still be emitted only once.
 sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$file"
-"$stock" run --engine=legacy "$file" "$data" >"$tmp/expected" 2>"$tmp/legacy.err"
+"$legacy_file_oracle" run "$file" "$data" >"$tmp/expected" 2>"$tmp/legacy.err"
 for mode in off on; do
 	"$stock" run --native="$mode" --debug-engine "$file" "$data" >"$tmp/actual" 2>"$tmp/route"
 	grep -q '^rnx: engine=legacy refusal=OpaqueReceiver' "$tmp/route"

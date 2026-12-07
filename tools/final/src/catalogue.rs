@@ -31,9 +31,25 @@ pub const MANIFESTS: [&str; 8] = [
 
 /// Inputs produced by another stage, not supplied by the checkout. Selection
 /// closes over this relation and keeps command order.
-pub const PREREQUISITES: [(&str, &[&str]); 3] = [
-	("polars-suite", &["polars-inventories"]),
-	("production-cli-controls", &["production-cli-build"]),
+pub const PREREQUISITES: [(&str, &[&str]); 10] = [
+	("root-tests", &[crate::legacy_file_oracle::STOCK]),
+	("async-test-support", &[crate::legacy_file_oracle::STOCK]),
+	(
+		"polars-suite",
+		&["polars-inventories", crate::legacy_file_oracle::POLARS],
+	),
+	("adapter-polars", &[crate::legacy_file_oracle::POLARS]),
+	("adapter-candle", &[crate::legacy_file_oracle::CANDLE]),
+	("adapter-postgres", &[crate::legacy_file_oracle::POSTGRES]),
+	("suite-adapter-candle", &[crate::legacy_file_oracle::CANDLE]),
+	(
+		"suite-adapter-postgres",
+		&[crate::legacy_file_oracle::POSTGRES],
+	),
+	(
+		"production-cli-controls",
+		&["production-cli-build", crate::legacy_file_oracle::POLARS],
+	),
 	("rune-contracts-exclusive", &["rune-suite"]),
 ];
 
@@ -484,6 +500,7 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 			"python-list",
 		]),
 	));
+	steps.extend(crate::legacy_file_oracle::commands());
 	steps.push((
 		"file-adapter-parity".into(),
 		strings(&[
@@ -887,6 +904,8 @@ const ASYNC_TEST_SOURCES: &[&str] = &[
 	"tests/async_execution.rs",
 	"tests/harness/scratch.rs",
 	"tests/harness/owned_scratch.rs",
+	"tests/support/legacy_file_oracle.rs",
+	"tests/fixtures/legacy_file_oracle.rs",
 ];
 
 /// Stages a change requires from its paths alone.
@@ -912,6 +931,20 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 				"polars-suite",
 				"clippy-adapter-polars",
 			]);
+		}
+		if matches!(
+			p.as_str(),
+			"tests/support/legacy_file_oracle.rs" | "tests/support/adapter_routing.rs"
+		) {
+			add(&[
+				"adapter-candle",
+				"adapter-polars",
+				"adapter-postgres",
+				"suite-adapter-candle",
+				"polars-suite",
+				"suite-adapter-postgres",
+			]);
+			add(&["production-cli-controls"]);
 		}
 		if ASYNC_TEST_SOURCES.contains(&p.as_str()) {
 			add(&["async-test-support"]);

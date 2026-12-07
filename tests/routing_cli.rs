@@ -10,6 +10,9 @@ mod final_output;
 #[path = "harness/scratch.rs"]
 mod scratch;
 
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 use serde_json::{Value, json};
 use std::{
 	fs,
@@ -328,12 +331,17 @@ fn run(
 		.arg(cache)
 		.args(["--setenv", "TMPDIR"])
 		.arg(&work)
-		.arg(env!("CARGO_BIN_EXE_rnx"))
+		.arg(if legacy {
+			file_oracle::fixture(
+				"stock",
+				env!("CARGO_MANIFEST_DIR"),
+				env!("CARGO_BIN_EXE_rnx"),
+			)
+		} else {
+			Path::new(env!("CARGO_BIN_EXE_rnx"))
+		})
 		.args(["--color=never", "run"])
 		.arg(format!("--native={}", if native { "on" } else { "off" }));
-	if legacy {
-		command.arg("--engine=legacy");
-	}
 	if debug {
 		command.arg("--debug-engine");
 	}
@@ -675,7 +683,7 @@ fn real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_on() -> Re
 	fs::write(
 		&receipt,
 		serde_json::to_vec_pretty(
-			&json!({"status":if failed{"FAIL"}else{"PASS"},"workers":workers,"execution_by_class":execution_by_class,"controls_by_class":controls_by_class,"named_differences":{"unit-clone":{"rows":unit_clone_rows,"row_count":unit_clone_row_count,"observations":unit_clone_observations}},"results":results}),
+			&json!({"status":if failed{"FAIL"}else{"PASS"},"legacy_file_oracle_sha256":std::env::var("RNX_TEST_LEGACY_FILE_ORACLE_SHA256").ok(),"workers":workers,"execution_by_class":execution_by_class,"controls_by_class":controls_by_class,"named_differences":{"unit-clone":{"rows":unit_clone_rows,"row_count":unit_clone_row_count,"observations":unit_clone_observations}},"results":results}),
 		)?,
 	)?;
 	println!(

@@ -3,10 +3,10 @@
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
-stock=$1
-linked=$2
-data=$3
-tmp=$4
+linked=$1
+data=$2
+tmp=$3
+legacy_file_oracle=$4
 file=$tmp/export.rn
 start='let frame=polars::read_csv(args[0],[("a","f64"),("b","f64"),("c","f64")])?;'
 printf 'a,b,c\n1.25,-2.5,3.75\n8.5,-9.25,10.125\n' >"$tmp/matrix.csv"
@@ -16,7 +16,7 @@ parity() {
 	expected=$3
 	shift 3
 	old=0
-	"$stock" run --engine=legacy "$file" "$input" >"$tmp/expected" 2>"$tmp/stock.err" || old=$?
+	"$legacy_file_oracle" run "$file" "$input" >"$tmp/expected" 2>"$tmp/stock.err" || old=$?
 	test "$old" = "$expected"
 	for mode in off on; do
 		new=0

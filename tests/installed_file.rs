@@ -5,6 +5,8 @@
 	target_env = "gnu"
 ))]
 
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
 #[path = "harness/scratch.rs"]
 mod scratch;
 
@@ -31,16 +33,31 @@ impl Installed {
 		Self { root }
 	}
 
-	fn command(&self, explicit: bool) -> Command {
-		let mut cmd = Command::new(env!("CARGO_BIN_EXE_rnx"));
+	fn file_command(&self, binary: &Path) -> Command {
+		let mut cmd = Command::new(binary);
 		cmd.current_dir(&*self.root)
 			.env("XDG_CACHE_HOME", self.root.join("cache"))
 			.env("GLIBC_TUNABLES", "glibc.rtld.nns=1")
 			.env_remove("RNX_FILE_ROUTE_FD")
 			.arg("run");
+		cmd
+	}
+
+	fn command(&self, explicit: bool) -> Command {
+		let mut cmd = self.file_command(Path::new(env!("CARGO_BIN_EXE_rnx")));
 		if explicit {
 			cmd.arg("--engine=legacy");
 		}
+		cmd.arg("test.rn");
+		cmd
+	}
+
+	fn oracle(&self) -> Command {
+		let mut cmd = self.file_command(file_oracle::fixture(
+			"stock",
+			env!("CARGO_MANIFEST_DIR"),
+			env!("CARGO_BIN_EXE_rnx"),
+		));
 		cmd.arg("test.rn");
 		cmd
 	}
@@ -415,13 +432,13 @@ fn publishing_retires_old_generations_while_a_mapped_script_finishes() {
 #[test]
 fn closed_stdout_reports_the_script_error() {
 	let app = Installed::new(r#"pub fn main(args){println!("pipe control");42}"#);
-	let run = |legacy| {
+	let run = |mut command: Command| {
 		let (reader, writer) = std::io::pipe().unwrap();
 		drop(reader);
-		app.command(legacy).stdout(writer).output().unwrap()
+		command.stdout(writer).output().unwrap()
 	};
-	let installed = run(false);
-	let legacy = run(true);
+	let installed = run(app.command(false));
+	let legacy = run(app.oracle());
 	assert_eq!(installed.status.code(), Some(1));
 	assert!(String::from_utf8_lossy(&installed.stderr).contains("Broken pipe"));
 	assert_eq!(installed, legacy);
@@ -442,7 +459,7 @@ fn closed_child_stdin_preserves_the_childs_output_and_status() {
 	// must encounter the closed reader regardless of which process runs first.
 	fs::write(app.root.join("input"), vec![b'X'; 2 * 1024 * 1024]).unwrap();
 	let installed = app.command(false).output().unwrap();
-	let legacy = app.command(true).output().unwrap();
+	let legacy = app.oracle().output().unwrap();
 	assert_eq!(installed.status.code(), Some(0), "{installed:?}");
 	assert_eq!(installed.stdout, b"child=7 output=closed\n");
 	assert!(installed.stderr.is_empty());

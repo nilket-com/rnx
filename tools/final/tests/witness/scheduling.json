@@ -61,35 +61,11 @@
 			[],
 			[],
 			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
 			[
-				78
+				10
 			],
-			[],
-			[],
-			[],
-			[],
-			[],
 			[
-				84
+				10
 			],
 			[],
 			[],
@@ -108,12 +84,56 @@
 			[],
 			[],
 			[],
+			[
+				12
+			],
+			[
+				11
+			],
+			[
+				13
+			],
+			[],
+			[
+				82,
+				11
+			],
+			[],
 			[],
 			[],
 			[],
 			[],
 			[
-				86
+				88,
+				11
+			],
+			[],
+			[],
+			[],
+			[],
+			[
+				12
+			],
+			[
+				13
+			],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[
+				90
 			],
 			[]
 		],
@@ -255,6 +275,62 @@
 				"name": "python-list",
 				"resources": [
 					"<ROOT>/target/release"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "file-oracle-stock-build",
+				"resources": [
+					"<ROOT>/target/debug"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "file-oracle-polars-build",
+				"resources": [
+					"<ROOT>/adapters/polars/target/release"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "file-oracle-candle-build",
+				"resources": [
+					"<ROOT>/adapters/candle/target/debug"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "file-oracle-postgres-build",
+				"resources": [
+					"<ROOT>/adapters/postgres/target/debug"
 				],
 				"weight": 1
 			},
@@ -1610,6 +1686,10 @@
 		{
 			"record": "0407",
 			"change": "The exclusive native contract case leaves rune-suite for its own alone stage rune-contracts-exclusive immediately before fixed-route, with rune-suite (index 86) as its producer, alone lane, weight 1, no jobserver environment and a contracts bulk allowance."
+		},
+		{
+			"record": "0422",
+			"change": "The declared test-oracle Cargo builds take one token in their profile lanes. Both adapter routing and adapter suite stages require the appropriate build."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

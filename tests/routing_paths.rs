@@ -1,5 +1,8 @@
 //! Live file/module/source-map routing through the actual rnx executable.
 #![cfg(unix)]
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 use std::{
 	fs,
 	path::{Path, PathBuf},
@@ -28,21 +31,22 @@ fn run(
 	label: &str,
 ) -> Output {
 	let mut c = Command::new("/usr/bin/timeout");
-	c.args([
-		"--kill-after=2s",
-		"60s",
-		env!("CARGO_BIN_EXE_rnx"),
-		"--color=never",
-		"run",
-	])
-	.arg(if native {
-		"--native=on"
-	} else {
-		"--native=off"
-	});
-	if legacy {
-		c.arg("--engine=legacy");
-	}
+	c.args(["--kill-after=2s", "60s"])
+		.arg(if legacy {
+			file_oracle::fixture(
+				"stock",
+				env!("CARGO_MANIFEST_DIR"),
+				env!("CARGO_BIN_EXE_rnx"),
+			)
+		} else {
+			Path::new(env!("CARGO_BIN_EXE_rnx"))
+		})
+		.args(["--color=never", "run"])
+		.arg(if native {
+			"--native=on"
+		} else {
+			"--native=off"
+		});
 	c.args(debug);
 	if !extra.is_empty() {
 		c.arg("--source-map").arg(extra[0]);
@@ -109,7 +113,7 @@ fn verify_outcome(root: &Path, extra: &[&Path], route: &str, success: bool) {
 	}
 	fs::write(
 		root.join("RESULT.json"),
-		serde_json::json!({"status":"PASS","native_modes":["off","on"],"auto_routes":routes})
+		serde_json::json!({"status":"PASS","legacy_file_oracle_sha256":std::env::var("RNX_TEST_LEGACY_FILE_ORACLE_SHA256").ok(),"native_modes":["off","on"],"auto_routes":routes})
 			.to_string(),
 	)
 	.unwrap();

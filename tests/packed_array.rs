@@ -1,3 +1,6 @@
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 #[path = "harness/scratch.rs"]
 mod scratch;
 
@@ -7,11 +10,20 @@ use std::{
 	process::{Command, Output},
 };
 
-fn run(path: &Path, route: &str) -> Output {
-	let mut cmd = Command::new(env!("CARGO_BIN_EXE_rnx"));
-	cmd.args(["--color=never", "run", route]);
-	if route != "--engine=legacy" {
-		cmd.arg("--debug-engine");
+fn run(path: &Path, mode: Option<&str>) -> Output {
+	let binary = if mode.is_some() {
+		Path::new(env!("CARGO_BIN_EXE_rnx"))
+	} else {
+		file_oracle::fixture(
+			"stock",
+			env!("CARGO_MANIFEST_DIR"),
+			env!("CARGO_BIN_EXE_rnx"),
+		)
+	};
+	let mut cmd = Command::new(binary);
+	cmd.args(["--color=never", "run"]);
+	if let Some(native) = mode {
+		cmd.args([native, "--debug-engine"]);
 	}
 	cmd.arg(path).output().unwrap()
 }
@@ -28,10 +40,10 @@ fn a_file_can_pack_read_alias_and_unpack_each_type() {
 			"pub fn main(_){{let v=[{first},{last}]; let a=std::num::Array::from_{kind}_vec(v); let b=a;let copy=b.to_vec(); v[0]={last};copy[1]={first};println!(\"{{}} {{}} {{}} {{}} {{}}\",a.len(),a[0],b[1],v[0],copy[1]);}}"
 		);
 		fs::write(&*path, &file).unwrap();
-		let stock = run(&path, "--engine=legacy");
+		let stock = run(&path, None);
 		assert!(stock.status.success(), "{stock:?}");
 		for (flag, mode) in [("--native=off", "off"), ("--native=on", "on")] {
-			let got = run(&path, flag);
+			let got = run(&path, Some(flag));
 			assert!(got.status.success(), "{got:?}");
 			assert_eq!(got.stdout, stock.stdout);
 			assert_eq!(
@@ -53,7 +65,7 @@ fn array_indices_fail_like_vector_indices_on_each_engine() {
 		"v.len()",
 		"v.len() + 97",
 	] {
-		for engine in ["--native=off", "--native=on", "--engine=legacy"] {
+		for engine in [Some("--native=off"), Some("--native=on"), None] {
 			let mut failures = Vec::new();
 			for receiver in ["v", "a"] {
 				fs::write(
@@ -66,7 +78,7 @@ fn array_indices_fail_like_vector_indices_on_each_engine() {
 				let got = run(&path, engine);
 				assert_eq!(got.status.code(), Some(1), "{got:?}");
 				let text = String::from_utf8(got.stderr).unwrap();
-				if engine != "--engine=legacy" {
+				if engine.is_some() {
 					assert!(text.starts_with("rnx: engine=execution "), "{text}");
 				}
 				let error = text
@@ -96,9 +108,9 @@ fn unproven_array_uses_fall_back_before_file_effects() {
 		"let _ = \"1\".parse::<u64>();",
 	] {
 		fs::write(&*path,format!("pub fn main(_){{println!(\"entered\");let a=std::num::Array::from_i64_vec([1]);println!(\"{{}}\",a[0]);{body}}}")).unwrap();
-		let stock = run(&path, "--engine=legacy");
+		let stock = run(&path, None);
 		for flag in ["--native=off", "--native=on"] {
-			let got = run(&path, flag);
+			let got = run(&path, Some(flag));
 			let (route, diagnostic) = got
 				.stderr
 				.split_at(got.stderr.iter().position(|&b| b == b'\n').unwrap() + 1);
@@ -127,10 +139,10 @@ fn packing_reports_the_invalid_argument_or_element() {
 			format!("pub fn main(_){{let a=std::num::Array::from_i64_vec({input});a.len()}}"),
 		)
 		.unwrap();
-		let stock = run(&path, "--engine=legacy");
+		let stock = run(&path, None);
 		assert!(String::from_utf8_lossy(&stock.stderr).contains(message));
 		for (flag, mode) in [("--native=off", "off"), ("--native=on", "on")] {
-			let got = run(&path, flag);
+			let got = run(&path, Some(flag));
 			assert_eq!(got.status.code(), Some(1));
 			let route = format!("rnx: engine=execution native-requested={mode}\n");
 			assert_eq!(
@@ -142,11 +154,11 @@ fn packing_reports_the_invalid_argument_or_element() {
 }
 
 fn compare_write_routes(path: &Path, code: i32, stdout: &str) -> String {
-	let legacy = run(path, "--engine=legacy");
+	let legacy = run(path, None);
 	assert_eq!(legacy.status.code(), Some(code), "{legacy:?}");
 	assert_eq!(legacy.stdout, stdout.as_bytes());
 	for mode in ["--native=on", "--native=off"] {
-		let checked = run(path, mode);
+		let checked = run(path, Some(mode));
 		assert_eq!(checked.status.code(), Some(code), "{checked:?}");
 		assert_eq!(checked.stdout, legacy.stdout);
 		let err = String::from_utf8(checked.stderr).unwrap();
@@ -268,21 +280,33 @@ pub fn main(_) {
 	let mut lengths = [false; 5];
 	let mut completed = false;
 	for budget in 1..=128 {
-		let invoke = |route| {
-			Command::new(env!("CARGO_BIN_EXE_rnx"))
-				.args(["--color=never", "run", route, "--debug-engine", "--budget"])
+		let invoke = |binary: &Path, native| {
+			let mut command = Command::new(binary);
+			command.args(["--color=never", "run"]);
+			if let Some(mode) = native {
+				command.arg(mode);
+			}
+			command
+				.args(["--debug-engine", "--budget"])
 				.arg(budget.to_string())
 				.arg(&*path)
 				.output()
 				.unwrap()
 		};
-		let forced = invoke("--engine=legacy");
+		let forced = invoke(
+			file_oracle::fixture(
+				"stock",
+				env!("CARGO_MANIFEST_DIR"),
+				env!("CARGO_BIN_EXE_rnx"),
+			),
+			None,
+		);
 		let code = forced.status.code().unwrap();
 		let out = std::str::from_utf8(&forced.stdout).unwrap();
 		assert!(full.starts_with(out), "{budget}: {forced:?}");
 		lengths[out.lines().count()] = true;
 		for mode in ["--native=on", "--native=off"] {
-			let fallback = invoke(mode);
+			let fallback = invoke(Path::new(env!("CARGO_BIN_EXE_rnx")), Some(mode));
 			assert_eq!(fallback.status.code(), Some(code));
 			assert_eq!(fallback.stdout, forced.stdout);
 			let tail = |stderr: &[u8]| {

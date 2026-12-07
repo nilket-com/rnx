@@ -1,9 +1,10 @@
 #!/bin/sh
-# Usage: project-scalar-methods.sh STOCK_MANAGER EMPTY_OUTPUT_DIR MINILM_MODEL_DIR
+# Usage: project-scalar-methods.sh STOCK_MANAGER EMPTY_OUTPUT_DIR MINILM_MODEL_DIR LEGACY_FILE_ORACLE
 set -eu
 manager=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
 model=$(realpath -- "$3")
+legacy_file_oracle=$(realpath -- "$4")
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 mkdir -- "$out"
 trap 'printf "FAIL %s\n" "$out" >&2' EXIT
@@ -52,16 +53,25 @@ compare() {
 		test "$app" = "$out/cache/entries/$candidate"
 	else
 		app=$out/cache/entries/$candidate
-		sha256sum "$app" "$manager" >"$out/artifacts.sha256"
+		sha256sum "$app" "$manager" "$legacy_file_oracle" >"$out/artifacts.sha256"
 	fi
 
 	for native in off on; do
 		legacy=$dir/legacy-$native
 		code=0
 		if [ -n "$effect" ]; then rm -f -- "$effect"; fi
-		"$app" run --native="$native" --engine=legacy "$entry" "$@" >"$legacy.out" 2>"$legacy.err" || code=$?
+		"$legacy_file_oracle" run --native="$native" "$entry" "$@" >"$legacy.out" 2>"$legacy.err" || code=$?
 		test "$code" = "$expected"
 		if [ -n "$effect" ]; then printf x | cmp - "$effect"; fi
+		# Keep a real project flag witness for an unenrolled host call.
+		if [ "$label" = polars-unenrolled ] && [ "$native" = on ]; then
+			rm -- "$effect"
+			"$app" run --native=on --engine=legacy "$entry" "$@" \
+				>"$dir/product-legacy.out" 2>"$dir/product-legacy.err"
+			cmp "$legacy.out" "$dir/product-legacy.out"
+			cmp "$legacy.err" "$dir/product-legacy.err"
+			printf x | cmp - "$effect"
+		fi
 		if [ "$reason" = execution ]; then
 			case $label in
 				mortgage|00179) cmp "$root/demos/out/01_mortgage.txt" "$legacy.out" ;;
@@ -256,7 +266,7 @@ for native in off on; do
 	jq -es 'length == 1 and .[0].route == "legacy_refusal" and .[0].category == "Import"' \
 		"$out/retained-$native.route" >/dev/null
 done
-sh "$root/engine/image/tests/project-continuation.sh" "$app" "$retained" >"$out/continuation.log" 2>&1
+sh "$root/engine/image/tests/project-continuation.sh" "$app" "$retained" "$legacy_file_oracle" >"$out/continuation.log" 2>&1
 sha256sum -c --status "$out/artifacts.sha256"
 printf 'PASS %s\n' "$out"
 trap - EXIT

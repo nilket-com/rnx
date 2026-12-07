@@ -292,6 +292,7 @@ fn cross_is_added_and_omission_or_spoof_is_refused() {
 			"clippy",
 			"cross",
 			"file-adapter-parity",
+			"file-oracle-stock-build",
 			"root-tests",
 			"inventory",
 			"commit-discipline",

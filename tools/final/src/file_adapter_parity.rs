@@ -50,13 +50,15 @@ pub(crate) fn recipes() -> Vec<Vec<String>> {
 			"--manifest-path",
 			"demos/candle/Cargo.toml",
 			"--features",
-			"image-controls",
+			"image-controls,legacy-file-oracle",
 			"--bin",
 			"rnx-candle-demo",
 			"--example",
 			"file_provider",
 			"--example",
 			"stock_file_inventory",
+			"--example",
+			"legacy_file_oracle_candle_polars",
 		][..],
 		&[
 			"--manifest-path",
@@ -237,8 +239,17 @@ pub(crate) fn validate(r: &Value, candidate: &Value) -> Result<()> {
 		.as_object()
 		.context("missing parity artifacts")?;
 	for key in [
-		"stock", "oracle", "ordinary", "witness", "image", "plain", "extended", "observed",
-		"product", "paired",
+		"stock",
+		"oracle",
+		"legacy_file_oracle",
+		"ordinary",
+		"witness",
+		"image",
+		"plain",
+		"extended",
+		"observed",
+		"product",
+		"paired",
 	] {
 		ensure!(
 			artifacts
@@ -347,6 +358,11 @@ fn run(root: &Path, work: &Path, env: Environment) -> Result<Value> {
 			0 => vec![
 				("stock", "rnx-candle-demo", "rnx-candle-demo"),
 				("oracle", "stock_file_inventory", "stock_file_inventory"),
+				(
+					"legacy_file_oracle",
+					"legacy_file_oracle_candle_polars",
+					"legacy_file_oracle_candle_polars",
+				),
 				("ordinary", "file_provider", ARCHIVE),
 			],
 			1 => vec![("witness", "file_provider", ARCHIVE)],
@@ -418,8 +434,13 @@ fn run(root: &Path, work: &Path, env: Environment) -> Result<Value> {
 		products["oracle"].display().to_string(),
 		path("observed"),
 		products["image"].display().to_string(),
+		products["legacy_file_oracle"].display().to_string(),
 	];
 	let log = live.invoke(&args, root, &work.join("parity.log"), &[])?;
+	ensure!(
+		artifacts["legacy_file_oracle"] == json!(digest(&products["legacy_file_oracle"])?),
+		"the legacy file oracle changed during parity"
+	);
 	for (role, prefix) in [("product", "PRODUCT\t"), ("paired", "PAIRED\t")] {
 		let hashes: Vec<_> = log.lines().filter_map(|l| l.strip_prefix(prefix)).collect();
 		ensure!(
@@ -634,8 +655,17 @@ mod tests {
 	fn parity_receipt_requires_all_inputs_variants_and_cases() {
 		let mut artifacts = Map::new();
 		for (i, role) in [
-			"stock", "oracle", "ordinary", "witness", "image", "plain", "extended", "observed",
-			"product", "paired",
+			"stock",
+			"oracle",
+			"legacy_file_oracle",
+			"ordinary",
+			"witness",
+			"image",
+			"plain",
+			"extended",
+			"observed",
+			"product",
+			"paired",
 		]
 		.iter()
 		.enumerate()
@@ -656,6 +686,7 @@ mod tests {
 		validate(&r, &candidate).unwrap();
 		for (pointer, replace) in [
 			("/artifacts/stock", Value::Null),
+			("/artifacts/legacy_file_oracle", Value::Null),
 			("/artifacts/paired", Value::Null),
 			("/artifacts/observed", Value::Null),
 			("/artifacts/observed", r["artifacts"]["plain"].clone()),

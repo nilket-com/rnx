@@ -33,6 +33,7 @@ safetensors = "=0.8.0"
 rayon = { version = "1", optional = true }
 
 [features]
+legacy-file-oracle = ["rnx/legacy-file-oracle"]
 image-provider = []
 image-witness = ["image-provider"]
 # Record 0131: lowered activation caps for the batch-halving controls, and
@@ -83,3 +84,8 @@ incremental = false
 
 [profile.dev.package.rune-tracing-macros]
 incremental = false
+
+[[example]]
+name = "legacy_file_oracle_candle"
+path = "tests/fixtures/legacy_file_oracle.rs"
+required-features = ["legacy-file-oracle"]

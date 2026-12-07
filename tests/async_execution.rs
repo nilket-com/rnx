@@ -5,6 +5,9 @@
 //! something to await exists under that feature, and interruption is sent
 //! as `SIGINT` the way a terminal sends it.
 #![cfg(all(unix, feature = "test-support"))]
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::fd::AsRawFd;
@@ -29,8 +32,24 @@ struct Ran {
 }
 
 fn rnx(args: &[&str], stdin: Option<&str>) -> Ran {
+	run_command(std::path::Path::new(env!("CARGO_BIN_EXE_rnx")), args, stdin)
+}
+
+fn legacy_file(args: &[&str], stdin: Option<&str>) -> Ran {
+	run_command(
+		file_oracle::fixture(
+			"stock",
+			env!("CARGO_MANIFEST_DIR"),
+			env!("CARGO_BIN_EXE_rnx"),
+		),
+		args,
+		stdin,
+	)
+}
+
+fn run_command(binary: &std::path::Path, args: &[&str], stdin: Option<&str>) -> Ran {
 	let start = Instant::now();
-	let mut child = Command::new(env!("CARGO_BIN_EXE_rnx"))
+	let mut child = Command::new(binary)
 		.args(args)
 		.stdin(if stdin.is_some() {
 			Stdio::piped()
@@ -106,6 +125,20 @@ fn interrupted_when_pending(args: &[&str], stdin: Option<&str>) -> Ran {
 /// collect what it did. The wait is bounded: a run that ignores the interrupt
 /// is killed and reported as such rather than hanging the suite.
 fn interrupt(args: &[&str], stdin: Option<&str>, signal: Signal) -> Ran {
+	interrupt_file(
+		std::path::Path::new(env!("CARGO_BIN_EXE_rnx")),
+		args,
+		stdin,
+		signal,
+	)
+}
+
+fn interrupt_file(
+	binary: &std::path::Path,
+	args: &[&str],
+	stdin: Option<&str>,
+	signal: Signal,
+) -> Ran {
 	let start = Instant::now();
 	let ready = std::env::temp_dir().join(format!(
 		"rnx-0032-ready-{}-{}",
@@ -113,7 +146,7 @@ fn interrupt(args: &[&str], stdin: Option<&str>, signal: Signal) -> Ran {
 		NEXT.fetch_add(1, Ordering::Relaxed)
 	));
 	let _ = std::fs::remove_file(&ready);
-	let mut child = Command::new(env!("CARGO_BIN_EXE_rnx"))
+	let mut child = Command::new(binary)
 		.args(args)
 		.env("RNX_TEST_PENDING_READY", &ready)
 		.env("NO_PROXY", "127.0.0.1")
@@ -306,7 +339,7 @@ fn a_file_waits_on_the_execution_engine_and_keeps_argv_and_errors() {
 	] {
 		let path = script(name, source);
 		let path = path.to_str().unwrap();
-		let old = rnx(&["run", "--engine=legacy", path, "one", "two"], None);
+		let old = legacy_file(&["run", path, "one", "two"], None);
 		let new = rnx(&["run", "--debug-engine", path, "one", "two"], None);
 		let (engine, diagnostics) = new.stderr.split_once('\n').unwrap();
 		assert!(
@@ -350,7 +383,7 @@ pub async fn main(_) {{ outer().await }}"
 		);
 		let path = script("nested.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(code), "{}", stock.stderr);
 		assert_eq!(stock.stdout, stdout);
 		for mode in ["on", "off"] {
@@ -412,7 +445,7 @@ pub async fn main(_) {
 	] {
 		let path = script("held.rn", &text);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(code), "{}", stock.stderr);
 		assert_eq!(stock.stdout, stdout);
 		for mode in ["off", "on"] {
@@ -455,7 +488,7 @@ pub async fn main(_) {
 	] {
 		let path = script("held-closure.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
 		assert_eq!(stock.stdout, stdout);
 		for mode in ["off", "on"] {
@@ -496,7 +529,7 @@ pub async fn main(_) {
 "#;
 	let path = script("async-callback.rn", source);
 	let path = path.to_str().unwrap();
-	let stock = rnx(&["run", "--engine=legacy", path], None);
+	let stock = legacy_file(&["run", path], None);
 	assert_eq!(stock.code, Some(0), "{}", stock.stderr);
 	assert_eq!(
 		stock.stdout,
@@ -565,7 +598,7 @@ fn async_closure_forms_outside_the_held_call_proof_fall_back_before_effects() {
 		let source = format!("pub async fn main(_){{println!(\"once\");{body}}} {helpers}");
 		let path = script("closure-fallback.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(
 			stock.stdout.lines().filter(|s| *s == "once").count(),
 			1,
@@ -608,7 +641,7 @@ fn public_select_and_stream_entries_run_on_the_execution_engine() {
 		let source = format!("{module}\npub async fn main(_) {{ {entry}().await }}");
 		let path = script("select-module.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
 		assert!(stock.stdout.is_empty() && stock.stderr.is_empty());
 		for mode in ["on", "off"] {
@@ -658,7 +691,7 @@ pub async fn main(_) {
 	let path = script("stream-select.rn", source);
 	let path = path.to_str().unwrap();
 	for mode in ["off", "on"] {
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
 		let actual = rnx(
 			&["run", "--debug-engine", &format!("--native={mode}"), path],
@@ -700,7 +733,7 @@ pub async fn main(_){
 "#;
 	let path = script("stream-ready-closure.rn", source);
 	let path = path.to_str().unwrap();
-	let stock = rnx(&["run", "--engine=legacy", path], None);
+	let stock = legacy_file(&["run", path], None);
 	assert_eq!(
 		(stock.code, stock.stdout.as_str(), stock.stderr.as_str()),
 		(Some(0), "", "")
@@ -738,7 +771,7 @@ fn stream_local_async_closure_escapes_and_waits_fall_back_before_effects() {
 		);
 		let path = script("stream-closure-refusal.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.stdout, "once\n7\n", "{step}: {}", stock.stderr);
 		for mode in ["on", "off"] {
 			let actual = rnx(
@@ -776,7 +809,7 @@ fn unsupported_streams_fall_back_before_effects() {
 		);
 		let path = script("unsupported-stream.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.stdout, "once\n");
 		let actual = rnx(&["run", "--debug-engine", path], None);
 		let (route, diagnostic) = actual.stderr.split_once('\n').unwrap();
@@ -830,7 +863,7 @@ pub async fn main(_) {
 	] {
 		let path = script("ready-select.rn", text);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, Some(0), "{}", stock.stderr);
 		assert_eq!(stock.stdout, expect);
 		for mode in ["on", "off"] {
@@ -867,7 +900,7 @@ fn selects_outside_the_ready_proof_refuse_before_the_first_effect() {
 		);
 		let path = script("select-refusal.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(
 			stock.stdout.lines().filter(|s| *s == "once").count(),
 			1,
@@ -895,7 +928,7 @@ fn each_loop_iteration_can_create_and_await_its_own_call() {
 		"async fn identity(x){x} pub async fn main(_) { let sum=0; for i in 0..4 { let f=identity(i); if i!=1 { sum += f.await; } } sum }",
 	);
 	let path = path.to_str().unwrap();
-	let stock = rnx(&["run", "--engine=legacy", path], None);
+	let stock = legacy_file(&["run", path], None);
 	assert_eq!(stock.stdout, "5\n");
 	for mode in ["off", "on"] {
 		let auto = rnx(
@@ -925,7 +958,7 @@ fn a_repeated_drive_falls_back_before_the_first_effect() {
 			),
 		);
 		let path = path.to_str().unwrap();
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		let ran = rnx(&["run", "--debug-engine", path], None);
 		assert_eq!(ran.code, Some(1));
 		assert_eq!(ran.code, stock.code);
@@ -954,10 +987,7 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 			),
 		);
 		let path = path.to_str().unwrap();
-		let old = rnx(
-			&["run", "--engine=legacy", "--budget", "100000", path],
-			None,
-		);
+		let old = legacy_file(&["run", "--budget", "100000", path], None);
 		let new = rnx(&["run", "--debug-engine", "--budget", "100000", path], None);
 		let (engine, diagnostics) = new.stderr.split_once('\n').unwrap();
 		assert!(engine.starts_with("rnx: engine=execution "), "{engine}");
@@ -1000,7 +1030,7 @@ fn other_file_async_forms_decline_before_effects() {
 		);
 		assert_eq!(ran.code, Some(0), "{source}: {}", ran.stderr);
 		assert_eq!(ran.stdout, "once\n7\n", "{source}");
-		let stock = rnx(&["run", "--engine=legacy", path], None);
+		let stock = legacy_file(&["run", path], None);
 		assert_eq!(stock.code, ran.code);
 		assert_eq!(stock.stdout, ran.stdout);
 		assert_eq!(stock.stderr, ran.stderr.split_once('\n').unwrap().1);
@@ -1014,7 +1044,7 @@ fn awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect() {
 		"fn value() { 7 } pub async fn main(_) { println!(\"once\"); value().await }",
 	);
 	let path = path.to_str().unwrap();
-	let stock = rnx(&["run", "--engine=legacy", path], None);
+	let stock = legacy_file(&["run", path], None);
 	let auto = rnx(&["run", "--debug-engine", path], None);
 	assert_eq!(auto.code, Some(1));
 	assert_eq!(stock.code, auto.code);
@@ -1030,9 +1060,15 @@ fn awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect() {
 #[test]
 fn an_execution_file_interrupts_a_pending_host_wait_without_retrying() {
 	for (flag, engine) in [
-		("--engine=legacy", "rnx: engine=legacy"),
-		("--native=off", "rnx: engine=execution native-requested=off"),
-		("--native=on", "rnx: engine=execution native-requested=on"),
+		(None, "rnx: engine=legacy"),
+		(
+			Some("--native=off"),
+			"rnx: engine=execution native-requested=off",
+		),
+		(
+			Some("--native=on"),
+			"rnx: engine=execution native-requested=on",
+		),
 	] {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -1042,8 +1078,19 @@ fn an_execution_file_interrupts_a_pending_host_wait_without_retrying() {
 				"async fn leaf() {{ println!(\"once\"); http::get({url:?}).await?.body }} async fn outer() {{ let pending = leaf(); pending.await }} pub async fn main(_) {{ outer().await }}"
 			),
 		);
-		let args = ["run", "--debug-engine", flag, path.to_str().unwrap()];
-		let ran = interrupt(&args, None, Signal::WhenRequest(listener));
+		let mut args = vec!["run", "--debug-engine"];
+		let binary = if let Some(flag) = flag {
+			args.push(flag);
+			std::path::Path::new(env!("CARGO_BIN_EXE_rnx"))
+		} else {
+			file_oracle::fixture(
+				"stock",
+				env!("CARGO_MANIFEST_DIR"),
+				env!("CARGO_BIN_EXE_rnx"),
+			)
+		};
+		args.push(path.to_str().unwrap());
+		let ran = interrupt_file(binary, &args, None, Signal::WhenRequest(listener));
 		assert_eq!(ran.code, Some(130), "{engine}: {}", ran.stderr);
 		assert_eq!(ran.stdout, "once\n", "{engine}");
 		assert_eq!(ran.stderr, format!("{engine}\ninterrupted\n"), "{engine}");

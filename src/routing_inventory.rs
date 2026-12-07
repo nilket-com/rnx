@@ -956,7 +956,7 @@ fn policy_rows(root: &Path) -> Result<Json> {
 		);
 	}
 	Ok(
-		json!({"rows":rows,"counts":counts,"vm_boundaries":constructors,"observations":"live routing policy; API invariants belong to Rune, per-path runtime evidence belongs to CLI comparisons"}),
+		json!({"rows":rows,"counts":counts,"vm_boundaries":constructors,"test_file_oracles":syntax::file_oracles(root)?,"observations":"live routing policy; API invariants belong to Rune, per-path runtime evidence belongs to CLI comparisons"}),
 	)
 }
 

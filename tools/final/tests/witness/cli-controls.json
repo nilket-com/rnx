@@ -72,7 +72,9 @@
       }
      ],
      "error": "AssertionError('output equality/length checks never completed')",
-     "status": "FAIL"
+     "status": "FAIL",
+     "legacy_file_oracle": "<ORACLE>",
+     "legacy_file_oracle_sha256": "e183f551420ef90759d5b666e857657bd31e395785d38a9ac1d6ab07371504d1"
     },
     "receipt_path": "RESULT.json",
     "texts": {
@@ -144,12 +146,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "2000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-map.rn"
       ],
       "cwd": "<ROOT>",
@@ -159,12 +160,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "1000000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-map.rn"
       ],
       "cwd": "<ROOT>",
@@ -174,12 +174,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "2000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-stock.rn"
       ],
       "cwd": "<ROOT>",
@@ -189,12 +188,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "1000000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-stock.rn"
       ],
       "cwd": "<ROOT>",
@@ -280,12 +278,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "2000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-map.rn"
        ],
        "exit": 1,
@@ -294,12 +291,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "1000000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-map.rn"
        ],
        "exit": 0,
@@ -308,12 +304,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "2000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-stock.rn"
        ],
        "exit": 1,
@@ -322,12 +317,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "1000000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-stock.rn"
        ],
        "exit": 0,
@@ -336,7 +330,9 @@
       }
      ],
      "error": "AssertionError()",
-     "status": "FAIL"
+     "status": "FAIL",
+     "legacy_file_oracle": "<ORACLE>",
+     "legacy_file_oracle_sha256": "e183f551420ef90759d5b666e857657bd31e395785d38a9ac1d6ab07371504d1"
     },
     "receipt_path": "RESULT.json",
     "texts": {
@@ -420,12 +416,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "2000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-map.rn"
       ],
       "cwd": "<ROOT>",
@@ -435,12 +430,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "1000000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-map.rn"
       ],
       "cwd": "<ROOT>",
@@ -450,12 +444,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "2000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-stock.rn"
       ],
       "cwd": "<ROOT>",
@@ -465,12 +458,11 @@
      {
       "capture_output": true,
       "command": [
-       "<BINARY>",
+       "<ORACLE>",
        "run",
        "--debug-engine",
        "--budget",
        "1000000",
-       "--engine=legacy",
        "<ROOT>/tools/column/fixtures/cli-stock.rn"
       ],
       "cwd": "<ROOT>",
@@ -555,12 +547,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "2000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-map.rn"
        ],
        "exit": 1,
@@ -569,12 +560,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "1000000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-map.rn"
        ],
        "exit": 0,
@@ -583,12 +573,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "2000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-stock.rn"
        ],
        "exit": 1,
@@ -597,12 +586,11 @@
       },
       {
        "command": [
-        "<BINARY>",
+        "<ORACLE>",
         "run",
         "--debug-engine",
         "--budget",
         "1000000",
-        "--engine=legacy",
         "<ROOT>/tools/column/fixtures/cli-stock.rn"
        ],
        "exit": 0,
@@ -610,7 +598,9 @@
        "name": "legacy-stock-1000000"
       }
      ],
-     "status": "PASS"
+     "status": "PASS",
+     "legacy_file_oracle": "<ORACLE>",
+     "legacy_file_oracle_sha256": "e183f551420ef90759d5b666e857657bd31e395785d38a9ac1d6ab07371504d1"
     },
     "receipt_path": "RESULT.json",
     "texts": {
@@ -705,7 +695,8 @@
  "substitutions": {
   "<BINARY>": "the planted binary",
   "<OUT>": "the stage out directory",
-  "<ROOT>": "the checkout"
+  "<ROOT>": "the checkout",
+  "<ORACLE>": "test-owned Polars file oracle"
  },
  "witness": "427d0e3242b794698957773c421970905f68a6c7"
 }

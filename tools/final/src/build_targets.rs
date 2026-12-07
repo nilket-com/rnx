@@ -303,6 +303,21 @@ impl BuildTargets {
 				self.root.display().to_string(),
 			);
 		}
+		if let Some((producer, name)) = crate::legacy_file_oracle::producer(stage) {
+			let producer = self
+				.routes
+				.get(producer)
+				.context("undeclared file oracle producer")?
+				.values()
+				.next()
+				.context("missing oracle build")?;
+			let binary = producer.binary(name)?;
+			env.insert(crate::legacy_file_oracle::SHA256.into(), digest(&binary)?);
+			env.insert(
+				crate::legacy_file_oracle::PATH.into(),
+				binary.display().to_string(),
+			);
+		}
 		if stage == "production-cli-controls" {
 			let producer = self.routes["production-cli-build"]
 				.values()
@@ -486,7 +501,11 @@ pub fn cargo_main(args: &[OsString]) -> Result<i32> {
 			if build.is_none() && buf.starts_with(b"{") {
 				let msg: Value = serde_json::from_slice(&buf)?;
 				if msg["reason"] == "compiler-artifact" {
-					if msg["target"]["kind"] == json!(["bin"])
+					let oracle = msg["target"]["kind"] == json!(["example"])
+						&& msg["target"]["name"]
+							.as_str()
+							.is_some_and(|n| n.starts_with("legacy_file_oracle_"));
+					if (msg["target"]["kind"] == json!(["bin"]) || oracle)
 						&& msg["profile"]["test"] == false
 						&& let Some(exe) = msg["executable"].as_str()
 					{

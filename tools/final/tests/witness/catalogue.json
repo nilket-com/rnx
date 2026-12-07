@@ -51,6 +51,10 @@
 			"file-adapter-parity": [
 				"parity"
 			],
+			"file-oracle-candle-build": [],
+			"file-oracle-polars-build": [],
+			"file-oracle-postgres-build": [],
+			"file-oracle-stock-build": [],
 			"file-provider-controls": [],
 			"final-controls": [],
 			"fixed-route": [
@@ -274,6 +278,71 @@
 					"rnx-final",
 					"--",
 					"python-list"
+				]
+			],
+			[
+				"file-oracle-stock-build",
+				[
+					"cargo",
+					"+1.98.1",
+					"build",
+					"--locked",
+					"--offline",
+					"--manifest-path",
+					"Cargo.toml",
+					"--example",
+					"legacy_file_oracle_stock",
+					"--features",
+					"legacy-file-oracle,project-sources,test-support"
+				]
+			],
+			[
+				"file-oracle-polars-build",
+				[
+					"cargo",
+					"+1.98.1",
+					"build",
+					"--locked",
+					"--offline",
+					"--manifest-path",
+					"adapters/polars/Cargo.toml",
+					"--example",
+					"legacy_file_oracle_polars",
+					"--features",
+					"legacy-file-oracle",
+					"--release"
+				]
+			],
+			[
+				"file-oracle-candle-build",
+				[
+					"cargo",
+					"+1.98.1",
+					"build",
+					"--locked",
+					"--offline",
+					"--manifest-path",
+					"adapters/candle/Cargo.toml",
+					"--example",
+					"legacy_file_oracle_candle",
+					"--features",
+					"legacy-file-oracle"
+				]
+			],
+			[
+				"file-oracle-postgres-build",
+				[
+					"cargo",
+					"+1.98.1",
+					"build",
+					"--locked",
+					"--offline",
+					"--manifest-path",
+					"adapters/postgres/Cargo.toml",
+					"--example",
+					"legacy_file_oracle_postgres",
+					"--features",
+					"legacy-file-oracle"
 				]
 			],
 			[
@@ -1551,6 +1620,10 @@
 		{
 			"record": "0407",
 			"change": "The exclusive native contract case leaves rune-suite for its own alone stage rune-contracts-exclusive immediately before fixed-route, with rune-suite as its producer and a contracts bulk allowance."
+		},
+		{
+			"record": "0422",
+			"change": "Add four feature-gated standalone file-oracle producers and bind their consumers to the named Cargo artifacts."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

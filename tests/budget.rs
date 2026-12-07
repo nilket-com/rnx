@@ -1,5 +1,8 @@
 //! Record 0021: the budget a script may spend is the operator's to choose,
 //! two million unless they say otherwise, and never the script's.
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,6 +17,15 @@ struct Ran {
 /// Run a script with the given flags before its path, and the given arguments
 /// after it.
 fn run_with(source: &str, flags: &[&str], arguments: &[&str]) -> Ran {
+	run_file(
+		std::path::Path::new(env!("CARGO_BIN_EXE_rnx")),
+		source,
+		flags,
+		arguments,
+	)
+}
+
+fn run_file(binary: &std::path::Path, source: &str, flags: &[&str], arguments: &[&str]) -> Ran {
 	let dir = std::env::temp_dir().join(format!(
 		"rnx-budget-{}-{}",
 		std::process::id(),
@@ -22,7 +34,7 @@ fn run_with(source: &str, flags: &[&str], arguments: &[&str]) -> Ran {
 	std::fs::create_dir_all(&dir).unwrap();
 	let path = dir.join("script.rn");
 	std::fs::write(&path, source).unwrap();
-	let output = Command::new(env!("CARGO_BIN_EXE_rnx"))
+	let output = Command::new(binary)
 		.arg("run")
 		.args(flags)
 		.arg(&path)
@@ -256,11 +268,18 @@ fn the_halt_names_the_flag_of_the_path_that_ran() {
 fn exhausting_an_iterator_reports_once_in_both_engines_and_native_modes() {
 	for native in ["--native=off", "--native=on"] {
 		for legacy in [false, true] {
-			let mut flags = vec!["--budget", "50000", native];
-			if legacy {
-				flags.push("--engine=legacy");
-			}
-			let ran = run_with(
+			let flags = ["--budget", "50000", native];
+			let binary = if legacy {
+				file_oracle::fixture(
+					"stock",
+					env!("CARGO_MANIFEST_DIR"),
+					env!("CARGO_BIN_EXE_rnx"),
+				)
+			} else {
+				std::path::Path::new(env!("CARGO_BIN_EXE_rnx"))
+			};
+			let ran = run_file(
+				binary,
 				"pub fn main(_) { println!(\"start\"); (0..).iter().count() }",
 				&flags,
 				&[],

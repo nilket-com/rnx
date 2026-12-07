@@ -276,6 +276,71 @@
 						]
 					],
 					[
+						"file-oracle-stock-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"Cargo.toml",
+							"--example",
+							"legacy_file_oracle_stock",
+							"--features",
+							"legacy-file-oracle,project-sources,test-support"
+						]
+					],
+					[
+						"file-oracle-polars-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/polars/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_polars",
+							"--features",
+							"legacy-file-oracle",
+							"--release"
+						]
+					],
+					[
+						"file-oracle-candle-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/candle/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_candle",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
+						"file-oracle-postgres-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/postgres/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_postgres",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
 						"file-adapter-parity",
 						[
 							"rnx-final",
@@ -1867,6 +1932,71 @@
 						]
 					],
 					[
+						"file-oracle-stock-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"Cargo.toml",
+							"--example",
+							"legacy_file_oracle_stock",
+							"--features",
+							"legacy-file-oracle,project-sources,test-support"
+						]
+					],
+					[
+						"file-oracle-polars-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/polars/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_polars",
+							"--features",
+							"legacy-file-oracle",
+							"--release"
+						]
+					],
+					[
+						"file-oracle-candle-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/candle/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_candle",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
+						"file-oracle-postgres-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/postgres/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_postgres",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
 						"file-adapter-parity",
 						[
 							"rnx-final",
@@ -3015,6 +3145,71 @@
 						]
 					],
 					[
+						"file-oracle-stock-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"Cargo.toml",
+							"--example",
+							"legacy_file_oracle_stock",
+							"--features",
+							"legacy-file-oracle,project-sources,test-support"
+						]
+					],
+					[
+						"file-oracle-polars-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/polars/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_polars",
+							"--features",
+							"legacy-file-oracle",
+							"--release"
+						]
+					],
+					[
+						"file-oracle-candle-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/candle/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_candle",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
+						"file-oracle-postgres-build",
+						[
+							"cargo",
+							"+1.98.1",
+							"build",
+							"--locked",
+							"--offline",
+							"--manifest-path",
+							"adapters/postgres/Cargo.toml",
+							"--example",
+							"legacy_file_oracle_postgres",
+							"--features",
+							"legacy-file-oracle"
+						]
+					],
+					[
 						"file-adapter-parity",
 						[
 							"rnx-final",
@@ -4024,6 +4219,10 @@
 		{
 			"record": "0407",
 			"change": "Selections that include rune-suite also include rune-contracts-exclusive immediately before fixed-route so the complete native contract verdict stays intact."
+		},
+		{
+			"record": "0422",
+			"change": "Add the declared legacy file oracle producers to the complete selection and close scoped selections over the oracle used by each consumer."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

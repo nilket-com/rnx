@@ -2,6 +2,8 @@
 //! and exit statuses are retained; debug selection uses a separate invocation.
 #[path = "final_output.rs"]
 mod final_output;
+#[path = "legacy_file_oracle.rs"]
+mod legacy_file_oracle;
 
 use std::{
 	fs,
@@ -10,18 +12,17 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
-fn invoke(binary: &str, input: &Path, legacy: bool, native: bool, debug: bool) -> Output {
+fn invoke(binary: &Path, input: &Path, native: bool, debug: bool) -> Output {
 	let mut command = Command::new("/usr/bin/timeout");
 	command
-		.args(["--kill-after=2s", "60s", binary, "--color=never", "run"])
+		.args(["--kill-after=2s", "60s"])
+		.arg(binary)
+		.args(["--color=never", "run"])
 		.arg(if native {
 			"--native=on"
 		} else {
 			"--native=off"
 		});
-	if legacy {
-		command.arg("--engine=legacy");
-	}
 	if debug {
 		command.arg("--debug-engine");
 	}
@@ -38,10 +39,9 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 		.duration_since(UNIX_EPOCH)
 		.unwrap()
 		.as_nanos();
-	let label = format!(
-		"adapter-{}",
-		Path::new(manifest).file_name().unwrap().to_string_lossy()
-	);
+	let role = Path::new(manifest).file_name().unwrap().to_str().unwrap();
+	let label = format!("adapter-{role}");
+	let oracle = legacy_file_oracle::fixture(role, manifest, binary);
 	let root = final_output::assigned("RNX_FINAL_ROUTING_ROOT", &label).unwrap_or_else(|| {
 		Path::new(manifest).join(format!("target/routing-cli/{}-{nonce}", std::process::id()))
 	});
@@ -75,7 +75,12 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 				("auto", false, false),
 				("route", false, true),
 			] {
-				let out = invoke(binary, &input, legacy, native, debug);
+				let out = invoke(
+					if legacy { oracle } else { Path::new(binary) },
+					&input,
+					native,
+					debug,
+				);
 				let stem = format!("{mode}-{kind}");
 				fs::write(dir.join(format!("{stem}.stdout")), &out.stdout).unwrap();
 				fs::write(dir.join(format!("{stem}.stderr")), &out.stderr).unwrap();

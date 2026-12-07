@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run on the frozen image pair. Both providers use the image-controls feature.
 # Arguments: stock runner, ordinary and extended launchers, demo data, stock installer oracle,
-# optionally the observer launcher and the startup-linked image.
+# optionally the observer launcher, startup-linked image and legacy file oracle.
 set -eu
 stock=$(realpath -- "$1")
 plain=$(realpath -- "$2")
@@ -13,11 +13,20 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 counters=$here/file-effect-counters.sh
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+if [ "$#" -lt 8 ]; then
+	root=$(realpath "$here/../../..")
+	build=$(realpath -m "${CARGO_TARGET_DIR:-$root/target}")
+fi
+if [ "$#" -ge 8 ]; then
+	legacy_file_oracle=$(realpath -- "$8")
+else
+	cargo build --manifest-path "$root/demos/candle/Cargo.toml" --target-dir "$build" --locked --offline \
+		--release --example legacy_file_oracle_candle_polars --features image-controls,legacy-file-oracle
+	legacy_file_oracle=$build/release/examples/legacy_file_oracle_candle_polars
+fi
 if [ "$#" -ge 6 ]; then
 	observer=$(realpath -- "$6")
 else
-	root=$(realpath "$here/../../..")
-	build=$(realpath -m "${CARGO_TARGET_DIR:-$root/target}")
 	cargo build --manifest-path "$root/Cargo.toml" --target-dir "$build" --locked --offline \
 		--release -p rnx-engine-image --example engine_image --features image-controls
 	cargo build --manifest-path "$root/demos/candle/Cargo.toml" --target-dir "$build" --locked --offline \
@@ -26,7 +35,7 @@ else
 		"$build/release/examples/libfile_provider.a" "$tmp/observer" "$oracle" --observe
 	observer=$tmp/observer/rnx
 fi
-for input in "$stock" "$plain" "$extended" "$observer" "$oracle"; do test -x "$input"; done
+for input in "$stock" "$plain" "$extended" "$observer" "$oracle" "$legacy_file_oracle"; do test -x "$input"; done
 for tool in awk cat cc cmp comm cp cut diff env grep head mkdir mktemp realpath rm sed sha256sum sort tail wc; do
 	command -v "$tool" >/dev/null
 done
@@ -165,9 +174,9 @@ archive=$(sed -n '3s/^[^ ]*  //p' "$(dirname "$plain")/artifacts.sha256")
 sh "$here/../../launcher/link.sh" "$tmp/file-product" "$archive" "$tmp/file-product"
 product_hash=$(sha256sum <"$tmp/file-product/rnx")
 printf 'PRODUCT\t%s\n' "${product_hash%% *}"
-sh "$here/tensor-export.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
-sh "$here/frame-append.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp"
-sh "$here/sort-options.sh" "$stock" "$tmp/file-product/rnx" "$tmp"
+sh "$here/tensor-export.sh" "$tmp/file-product/rnx" "$data" "$tmp" "$legacy_file_oracle"
+sh "$here/frame-append.sh" "$stock" "$tmp/file-product/rnx" "$data" "$tmp" "$legacy_file_oracle"
+sh "$here/sort-options.sh" "$stock" "$tmp/file-product/rnx" "$tmp" "$legacy_file_oracle"
 if [ "$#" -ge 7 ]; then
-	sh "$here/paired-file-refusal.sh" "$stock" "$7" "$archive" "$data" "$tmp"
+	sh "$here/paired-file-refusal.sh" "$stock" "$7" "$archive" "$data" "$tmp" "$legacy_file_oracle"
 fi

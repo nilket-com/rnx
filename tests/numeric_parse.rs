@@ -1,3 +1,6 @@
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
+
 use std::{
 	path::Path,
 	process::{Command, Output},
@@ -8,16 +11,21 @@ mod scratch;
 use scratch::Scratch;
 
 fn run(source: &Path, legacy: bool, native: &str) -> Output {
-	let route = if legacy {
-		"--engine=legacy"
+	let binary = if legacy {
+		file_oracle::fixture(
+			"stock",
+			env!("CARGO_MANIFEST_DIR"),
+			env!("CARGO_BIN_EXE_rnx"),
+		)
 	} else {
-		"--debug-engine"
+		Path::new(env!("CARGO_BIN_EXE_rnx"))
 	};
-	Command::new(env!("CARGO_BIN_EXE_rnx"))
-		.args(["run", route, native])
-		.arg(source)
-		.output()
-		.unwrap()
+	let mut command = Command::new(binary);
+	command.args(["run", native]);
+	if !legacy {
+		command.arg("--debug-engine");
+	}
+	command.arg(source).output().unwrap()
 }
 
 #[test]
