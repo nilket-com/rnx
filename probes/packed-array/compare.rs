@@ -35,11 +35,14 @@ fn sample_file(
 		cmd.args([n.to_string(), passes.to_string()]);
 		cmd
 	} else {
-		let mut cmd = Command::new(runner);
-		cmd.args(["--color=never", "run", "--budget", "100000000000"]);
-		if native == "legacy" {
-			cmd.arg("--engine=legacy");
+		let executable = if native == "legacy" {
+			std::env::var("RNX_TEST_LEGACY_FILE_ORACLE")?
 		} else {
+			runner.to_owned()
+		};
+		let mut cmd = Command::new(executable);
+		cmd.args(["--color=never", "run", "--budget", "100000000000"]);
+		if native != "legacy" {
 			cmd.arg(format!("--native={native}"));
 		}
 		if route {

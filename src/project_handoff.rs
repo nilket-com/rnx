@@ -66,7 +66,7 @@ fn duplicate(fd: RawFd) -> io::Result<File> {
 
 // A generated project already supplies its reviewed launcher. Ask that
 // launcher about the existing resume before opening the supplied descriptor.
-// Outside this scoped query the explicit-legacy callback keeps its behavior.
+// Keep the callback signature used by retained launchers.
 #[cfg(all(
 	target_arch = "x86_64",
 	target_env = "gnu",

@@ -24,11 +24,14 @@ fn sample(
 		cmd.arg(pilot).args(&window.args);
 		cmd
 	} else {
-		let mut cmd = Command::new(runner);
-		cmd.args(["--color=never", "run", "--budget", "100000000000"]);
-		if mode == "legacy" {
-			cmd.arg("--engine=legacy");
+		let executable = if mode == "legacy" {
+			std::env::var("RNX_TEST_LEGACY_FILE_ORACLE")?
 		} else {
+			runner.to_owned()
+		};
+		let mut cmd = Command::new(executable);
+		cmd.args(["--color=never", "run", "--budget", "100000000000"]);
+		if mode != "legacy" {
 			cmd.arg(format!("--native={mode}"));
 			if check_route {
 				cmd.arg("--debug-engine");

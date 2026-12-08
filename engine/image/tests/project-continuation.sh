@@ -36,8 +36,13 @@ RN
 		"$legacy_file_oracle" run "--native=$native" "$entry" >"$dir/legacy"
 		test "$(grep -Fxc effect "$dir/legacy")" = 1
 		if [ "$category" = Native ] && [ "$native" = off ]; then
-			"$app" run --native=off --engine=legacy "$entry" >"$dir/product-legacy"
-			cmp "$dir/legacy" "$dir/product-legacy"
+			code=0
+			RNX_FILE_ROUTE_FD=9 "$app" run --native=off --engine=legacy "$entry" \
+				>"$dir/removed.out" 2>"$dir/removed.err" 9>"$dir/removed.route" || code=$?
+			test "$code" = 1
+			test ! -s "$dir/removed.out"
+			test ! -s "$dir/removed.route"
+			grep -Fq 'the file engine option --engine= was removed' "$dir/removed.err"
 		fi
 	done
 done

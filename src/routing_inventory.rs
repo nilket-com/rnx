@@ -714,7 +714,7 @@ fn entries() -> Vec<Entry> {
 			file: "src/runner.rs",
 			owner: "run_loaded",
 			call: "CALL execution::run",
-			needs: "entry/root/result/error/budget/lifecycle adapters",
+			needs: "automatic file admission with entry/root/result/error/budget/lifecycle adapters",
 		},
 		Entry {
 			name: "module-and-project-sources",

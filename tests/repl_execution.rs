@@ -74,19 +74,23 @@ fn default_stays_legacy_and_execution_session_is_sticky_across_reset() {
 }
 #[test]
 fn execution_spelling_is_repl_only() {
-	for entry in ["eval", "run"] {
+	for (entry, expected) in [
+		("eval", "--engine=execution is available only with rnx repl"),
+		(
+			"run",
+			"the file engine option --engine= was removed. For an execution session, use `rnx repl --engine=execution`.",
+		),
+	] {
 		let output = Command::new(env!("CARGO_BIN_EXE_rnx"))
 			.args([entry, "--engine=execution", "7"])
 			.env("RNX_CONFIG", "")
 			.env("NO_COLOR", "1")
 			.output()
 			.unwrap();
-		assert!(!output.status.success());
+		assert_eq!(output.status.code(), Some(1), "{entry}");
+		assert!(output.stdout.is_empty(), "{entry}");
 		let message = String::from_utf8(output.stderr).unwrap();
-		assert!(
-			message.contains("available only with rnx repl"),
-			"{message}"
-		);
+		assert!(message.contains(expected), "{entry}: {message}");
 	}
 }
 #[test]

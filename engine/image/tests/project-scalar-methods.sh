@@ -63,14 +63,17 @@ compare() {
 		"$legacy_file_oracle" run --native="$native" "$entry" "$@" >"$legacy.out" 2>"$legacy.err" || code=$?
 		test "$code" = "$expected"
 		if [ -n "$effect" ]; then printf x | cmp - "$effect"; fi
-		# Keep a real project flag witness for an unenrolled host call.
-		if [ "$label" = polars-unenrolled ] && [ "$native" = on ]; then
+		if [ "$label" = polars-unenrolled ]; then
 			rm -- "$effect"
-			"$app" run --native=on --engine=legacy "$entry" "$@" \
-				>"$dir/product-legacy.out" 2>"$dir/product-legacy.err"
-			cmp "$legacy.out" "$dir/product-legacy.out"
-			cmp "$legacy.err" "$dir/product-legacy.err"
-			printf x | cmp - "$effect"
+			code=0
+			RNX_FILE_ROUTE_FD=9 "$app" run --native="$native" --engine=legacy "$entry" "$@" \
+				>"$dir/removed-$native.out" 2>"$dir/removed-$native.err" \
+				9>"$dir/removed-$native.route" || code=$?
+			test "$code" = 1
+			test ! -s "$dir/removed-$native.out"
+			test ! -s "$dir/removed-$native.route"
+			test ! -e "$effect"
+			grep -Fq 'the file engine option --engine= was removed' "$dir/removed-$native.err"
 		fi
 		if [ "$reason" = execution ]; then
 			case $label in

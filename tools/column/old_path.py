@@ -16,6 +16,8 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--mode',choices=('preflight','full'),required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--build-receipt',type=Path,required=True)
+parser.add_argument('--published-oracle',type=Path,required=True)
+parser.add_argument('--candidate-oracle',type=Path,required=True)
 parser.add_argument('--rune-root',type=Path,required=True)
 parser.add_argument('--valgrind-root',type=Path,required=True)
 args=parser.parse_args()
@@ -41,11 +43,15 @@ def ready(lease,path):
 	try:return lease.ready(max_load=2,min_available_bytes=8*1024**3)
 	finally:readiness.require_ready=original
 
-def symbols(binary):
+def symbols(binary, policy):
 	raw=subprocess.check_output(['nm','--defined-only',binary],text=True).splitlines()
 	demangled=subprocess.check_output(['nm','-C','--defined-only',binary],text=True).splitlines()
 	out={}
-	for key,name in [('legacy','<rune::runtime::vm::Vm>::run'),('arm','rnx::execute::drive_async::<(rune::runtime::value::Value,)>'),('execution','<rune::experimental_core::execute::PreparedInvocation>::invoke')]:
+	boundaries = (
+		[('legacy','<rune::runtime::vm::Vm>::run'), ('arm','rnx::execute::drive_async::<(rune::runtime::value::Value,)>')]
+		if policy == 'legacy' else [('execution','<rune::experimental_core::execute::PreparedInvocation>::invoke')]
+	)
+	for key,name in boundaries:
 		addresses=[line.split()[0] for line in demangled if line.endswith(' '+name)]
 		assert len(addresses)==1,(key,addresses)
 		names=[line.split()[-1] for line in raw if line.split()[0]==addresses[0]]
@@ -64,14 +70,17 @@ try:
 	pins.update({str(p):sha(p) for p in (args.rune_root.resolve(strict=True)/'tools/xtask/measure').glob('*.py')})
 	for row in build['builds'].values():
 		assert sha(row['binary'])==row['sha256'];pins[row['binary']]=row['sha256']
-	entries={role:symbols(row['binary']) for role,row in build['builds'].items()}
-	result.update(build_receipt_sha256=sha(args.build_receipt.resolve(strict=True)),pins=pins,symbols=entries)
+	oracles = {'published': str(args.published_oracle.resolve(strict=True)), 'candidate': str(args.candidate_oracle.resolve(strict=True))}
+	pins.update({path: sha(path) for path in oracles.values()})
+	entries = {role: dict(symbols(row['binary'], 'execution'), **symbols(oracles[role], 'legacy'))
+		for role,row in build['builds'].items()}
+	result.update(build_receipt_sha256=sha(args.build_receipt.resolve(strict=True)),pins=pins,symbols=entries,oracles=oracles)
 	def exact():
 		for p,h in pins.items():assert sha(p)==h,p
 		assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()==source_commit
 		assert not subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip()
 	vgroot=args.valgrind_root.resolve(strict=True)
-	result['dependencies']=runtime.dependency_snapshot([Path(x['binary']) for x in build['builds'].values()]+[vgroot/'bin/valgrind',vgroot/'bin/vgdb',Path('/usr/bin/gdb'),Path('/usr/bin/python3')])
+	result['dependencies']=runtime.dependency_snapshot([Path(x['binary']) for x in build['builds'].values()]+[Path(path) for path in oracles.values()]+[vgroot/'bin/valgrind',vgroot/'bin/vgdb',Path('/usr/bin/gdb'),Path('/usr/bin/python3')])
 	result['profiler']=runtime.tool_tree(vgroot)
 	env={'PATH':os.defpath,'HOME':str(Path.home()),'LANG':'C','LC_ALL':'C','POLARS_MAX_THREADS':'1'}
 	result['environment']=env
@@ -86,10 +95,10 @@ try:
 			for n in values:
 				source=out/f'{kind}-{policy}-{n}.rn';source.write_text(fixture(kind,n))
 				opts=['--native=on' if policy=='execution-on' else '--native=off']
-				if policy=='legacy':opts+=['--engine=legacy']
 				outputs=[]
 				for role in ('published','candidate'):
-					exact();binary=build['builds'][role]['binary']
+					exact()
+					binary = oracles[role] if policy == 'legacy' else build['builds'][role]['binary']
 					case=out/f'{kind}-{policy}-{n}-{role}';case.mkdir()
 					route='legacy' if policy=='legacy' else 'execution'
 					before=ready(lease,case/'READY-direct.json')

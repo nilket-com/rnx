@@ -452,7 +452,7 @@ mod tests {
 			std::fs::write(root.join("helper.rn"), module).unwrap();
 		}
 		let lifecycle = crate::lifecycle::Lifecycle::new(false).unwrap();
-		let code = super::super::run_loaded(
+		let code = super::super::run_loaded::<false>(
 			crate::runner::FileContext {
 				context,
 				lifecycle: &lifecycle,

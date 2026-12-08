@@ -186,7 +186,7 @@ rnx — a Rune scripting environment
   rnx version               this build, and the Rune it is pinned to
   rnx help                  this
 
-Flags for `repl`: --engine=auto|legacy|execution (default: legacy; execution is synchronous and sticky).\nFlags for `eval`, before SOURCE: --budget N, --engine=legacy, --native=on|off, --debug-engine (fresh eval uses interpreted slices).\nFlags for `run`, before the file: --budget N (work units), --debug-source, --engine=legacy, --native=on|off (default: on), --debug-engine (requested policy).";
+Flags for `repl`: --engine=auto|legacy|execution (default: legacy; execution is synchronous and sticky).\nFlags for `eval`, before SOURCE: --budget N, --engine=legacy, --native=on|off, --debug-engine (fresh eval uses interpreted slices).\nFlags for `run`, before the file: --budget N (work units), --debug-source, --native=on|off (default: on), --debug-engine (requested policy).";
 
 /// Run rnx's normal CLI with the supplied trusted native extensions.
 ///
@@ -349,9 +349,13 @@ fn main_inner<const FILE_ORACLE: bool>(
 		None
 	};
 
-	if file && let Some(launch) = launch {
-		let request = FileOptions::parse::<FILE_ORACLE>(&args[1..])?;
-		launch(request.engine.choice == engine::EngineChoice::Legacy)?;
+	let file_options = file
+		.then(|| FileOptions::parse::<FILE_ORACLE>(&args[1..]))
+		.transpose()?;
+	if file_options.is_some()
+		&& let Some(launch) = launch
+	{
+		launch(false)?;
 	}
 	let settings = if args.is_empty() || args.first().is_some_and(|s| s == "repl") {
 		config::load()
@@ -365,7 +369,8 @@ fn main_inner<const FILE_ORACLE: bool>(
 	// Keep activation after version/help and pure settings evaluation.
 	let lifecycle = lifecycle::Lifecycle::new(true)?;
 	let result = serve::<FILE_ORACLE>(
-		args,
+		&args,
+		file_options,
 		extensions,
 		worker_transport,
 		splash,
@@ -379,7 +384,8 @@ struct FileOptions<'a> {
 	path: &'a str,
 	arguments: &'a [String],
 	debug_source: bool,
-	engine: engine::Options,
+	native: bool,
+	debug_engine: bool,
 	budget: usize,
 	#[cfg(feature = "project-sources")]
 	source_map: Option<&'a str>,
@@ -388,30 +394,24 @@ impl<'a> FileOptions<'a> {
 	fn parse<const FILE_ORACLE: bool>(arguments: &'a [String]) -> Result<Self> {
 		let mut rest = arguments;
 		let mut debug_source = false;
-		let mut engine = engine::Options::default();
-		if FILE_ORACLE {
-			engine.choice = engine::EngineChoice::Legacy;
-		}
+		let mut native = true;
+		let mut debug_engine = false;
 		#[cfg(feature = "project-sources")]
 		let mut source_map = None;
 		let mut budget = runner::BUDGET;
 		loop {
 			if let Some(option) = rest.first().and_then(|arg| arg.strip_prefix("--engine=")) {
-				if FILE_ORACLE {
-					return Err("the legacy file oracle takes no engine flag".into());
-				}
-				engine.choice = match option {
-					"execution" => {
-						return Err("--engine=execution is available only with rnx repl".into());
-					}
-					"legacy" => engine::EngineChoice::Legacy,
-					_ => return Err("--engine takes only `legacy`".into()),
+				let message = if FILE_ORACLE {
+					"the legacy file oracle takes no engine flag"
+				} else if option == "execution" {
+					"the file engine option --engine= was removed. For an execution session, use `rnx repl --engine=execution`."
+				} else {
+					"the file engine option --engine= was removed"
 				};
-				rest = &rest[1..];
-				continue;
+				return Err(message.into());
 			}
 			if let Some(option) = rest.first().and_then(|arg| arg.strip_prefix("--native=")) {
-				engine.native = match option {
+				native = match option {
 					"on" => true,
 					"off" => false,
 					_ => return Err("--native takes `on` or `off`".into()),
@@ -420,7 +420,7 @@ impl<'a> FileOptions<'a> {
 				continue;
 			}
 			if rest.first().is_some_and(|arg| arg == "--debug-engine") {
-				engine.debug = true;
+				debug_engine = true;
 				rest = &rest[1..];
 				continue;
 			}
@@ -477,7 +477,8 @@ impl<'a> FileOptions<'a> {
 			path,
 			arguments: &rest[1..],
 			debug_source,
-			engine,
+			native,
+			debug_engine,
 			budget,
 			#[cfg(feature = "project-sources")]
 			source_map,
@@ -507,7 +508,8 @@ fn serving_context(
 }
 
 fn serve<const FILE_ORACLE: bool>(
-	args: Vec<String>,
+	args: &[String],
+	file_options: Option<FileOptions<'_>>,
 	extensions: Extensions,
 	worker_transport: Option<worker::Transport>,
 	splash: bool,
@@ -696,19 +698,17 @@ fn serve<const FILE_ORACLE: bool>(
 			engine,
 		);
 	}
-	if args.first().is_some_and(|s| s == "run") {
-		// Flags are read only before the script path. Everything after the
-		// path is the script's, verbatim, so an argument that happens to read
-		// like a flag reaches the script instead of changing rnx's behavior.
-		let FileOptions {
-			path,
-			arguments,
-			debug_source,
-			engine,
-			budget,
-			#[cfg(feature = "project-sources")]
-			source_map,
-		} = FileOptions::parse::<FILE_ORACLE>(&args[1..])?;
+	if let Some(FileOptions {
+		path,
+		arguments,
+		debug_source,
+		native,
+		debug_engine,
+		budget,
+		#[cfg(feature = "project-sources")]
+		source_map,
+	}) = file_options
+	{
 		#[cfg(all(target_os = "linux", feature = "project-handoff"))]
 		if let Some(resume) = project_handoff::take_resume() {
 			if resume.budget != budget || resume.loader.texts[0].path != std::path::Path::new(path)
@@ -770,7 +770,7 @@ fn serve<const FILE_ORACLE: bool>(
 		};
 		#[cfg(not(feature = "project-sources"))]
 		let loader = program::Loader::new();
-		let code = runner::run_loaded(
+		let code = runner::run_loaded::<FILE_ORACLE>(
 			runner::FileContext {
 				context: &context,
 				lifecycle,
@@ -780,7 +780,11 @@ fn serve<const FILE_ORACLE: bool>(
 			arguments,
 			debug_source,
 			budget,
-			engine,
+			engine::Options {
+				native,
+				debug: debug_engine,
+				..engine::Options::default()
+			},
 			loader,
 		);
 		#[cfg(all(

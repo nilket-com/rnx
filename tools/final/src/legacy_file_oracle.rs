@@ -10,7 +10,9 @@ pub const SHA256: &str = "RNX_TEST_LEGACY_FILE_ORACLE_SHA256";
 
 pub fn producer(stage: &str) -> Option<(&'static str, &'static str)> {
 	Some(match stage {
-		"root-tests" | "async-test-support" => (STOCK, "legacy_file_oracle_stock"),
+		"root-tests" | "async-test-support" | "generated-projects" => {
+			(STOCK, "legacy_file_oracle_stock")
+		}
 		"adapter-polars" | "polars-suite" | "production-cli-controls" => {
 			(POLARS, "legacy_file_oracle_polars")
 		}

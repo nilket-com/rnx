@@ -31,9 +31,10 @@ pub const MANIFESTS: [&str; 8] = [
 
 /// Inputs produced by another stage, not supplied by the checkout. Selection
 /// closes over this relation and keeps command order.
-pub const PREREQUISITES: [(&str, &[&str]); 10] = [
+pub const PREREQUISITES: [(&str, &[&str]); 11] = [
 	("root-tests", &[crate::legacy_file_oracle::STOCK]),
 	("async-test-support", &[crate::legacy_file_oracle::STOCK]),
+	("generated-projects", &[crate::legacy_file_oracle::STOCK]),
 	(
 		"polars-suite",
 		&["polars-inventories", crate::legacy_file_oracle::POLARS],
@@ -920,6 +921,14 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 		}
 		if p.starts_with("src/") || p.starts_with("tests/") {
 			add(&["root-tests", "inventory", "cross"]);
+		}
+		if matches!(
+			p.as_str(),
+			"tests/routing_projects.rs"
+				| "tests/support/legacy_file_oracle.rs"
+				| "tests/fixtures/legacy_file_oracle.rs"
+		) {
+			add(&["generated-projects"]);
 		}
 		// `tests/async_execution.rs` is gated on `test-support`, which
 		// root-tests leaves off; only async-test-support compiles and runs it.

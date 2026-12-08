@@ -43,11 +43,8 @@ impl Installed {
 		cmd
 	}
 
-	fn command(&self, explicit: bool) -> Command {
+	fn command(&self) -> Command {
 		let mut cmd = self.file_command(Path::new(env!("CARGO_BIN_EXE_rnx")));
-		if explicit {
-			cmd.arg("--engine=legacy");
-		}
 		cmd.arg("test.rn");
 		cmd
 	}
@@ -104,12 +101,22 @@ fn success(out: Output) {
 	assert_eq!(out.stdout, b"once\n42\n");
 }
 
+fn assert_removed(out: Output) {
+	assert_eq!(out.status.code(), Some(1));
+	assert!(out.stdout.is_empty());
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	assert!(
+		stderr.contains("the file engine option --engine= was removed"),
+		"{stderr}"
+	);
+}
+
 #[test]
 fn simultaneous_cold_launch_and_warm_launch_use_one_generation_with_tight_tls() {
 	let app = Installed::new("pub fn main(args){println!(\"once\");42}");
 	let children = (0..4)
 		.map(|_| {
-			app.command(false)
+			app.command()
 				.stdout(Stdio::piped())
 				.stderr(Stdio::piped())
 				.spawn()
@@ -122,16 +129,16 @@ fn simultaneous_cold_launch_and_warm_launch_use_one_generation_with_tight_tls() 
 	let generation = app.generation();
 	assert!(generation.join("engine").is_file());
 	assert!(generation.join("helper").is_file());
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 }
 
 #[test]
 fn installed_members_and_directory_are_checked_before_any_script_effect() {
 	let app = Installed::new("pub fn main(args){println!(\"once\");42}");
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	let generation = app.generation();
 	let refused = || {
-		let out = app.command(false).output().unwrap();
+		let out = app.command().output().unwrap();
 		assert_eq!(out.status.code(), Some(1));
 		assert!(out.stdout.is_empty());
 		assert!(!out.stderr.is_empty());
@@ -157,7 +164,10 @@ fn installed_members_and_directory_are_checked_before_any_script_effect() {
 	}
 	fs::set_permissions(&generation, Permissions::from_mode(0o777)).unwrap();
 	refused();
-	success(app.command(true).output().unwrap());
+	let (out, events) = app.observed(&[OsStr::new("--engine=legacy"), OsStr::new("test.rn")]);
+	assert_removed(out);
+	assert!(events.is_empty());
+	refused();
 }
 
 #[test]
@@ -168,10 +178,11 @@ fn inherited_evidence_fd_distinguishes_routes_and_terminal_failures() {
 	success(out);
 	assert_eq!(events.len(), 1);
 	assert_eq!(events[0]["route"], "execution");
-	let (out, events) = app.observed(&[OsStr::new("--engine=legacy"), path]);
-	success(out);
-	assert_eq!(events.len(), 1);
-	assert_eq!(events[0]["route"], "legacy_explicit");
+	for flag in ["--engine=legacy", "--engine=execution", "--engine="] {
+		let (out, events) = app.observed(&[OsStr::new(flag), OsStr::new("missing.rn")]);
+		assert_removed(out);
+		assert!(events.is_empty());
+	}
 	fs::write(
 		app.root.join(path),
 		"pub fn main(args){let b=b\"a\";println!(\"once\");42}",
@@ -208,7 +219,7 @@ fn inherited_evidence_fd_distinguishes_routes_and_terminal_failures() {
 #[test]
 fn changing_either_name_after_open_is_terminal_in_the_startup_helper() {
 	let app = Installed::new("pub fn main(args){println!(\"once\");42}");
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	let dir = app.generation();
 	for case in ["engine", "helper", "unsealed"] {
 		// Plant the final's inherited bootstrap directory on fd 9. Bash
@@ -283,17 +294,17 @@ fn warm_verification_binds_inode_and_ctime_and_rechecks_a_stale_stamp() {
 	use std::os::unix::fs::MetadataExt;
 
 	let app = Installed::new("pub fn main(args){println!(\"once\");42}");
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	let dir = app.generation();
 	let stamp = dir.join("verified");
 	let before = fs::metadata(&stamp).unwrap().ino();
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	assert_eq!(fs::metadata(&stamp).unwrap().ino(), before);
 	let image = dir.join("engine");
 	let copy = dir.join("copy");
 	fs::copy(&image, &copy).unwrap();
 	fs::rename(copy, &image).unwrap();
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	assert_ne!(fs::metadata(&stamp).unwrap().ino(), before);
 	fs::set_permissions(&image, Permissions::from_mode(0o600)).unwrap();
 	let mut f = fs::OpenOptions::new().write(true).open(&image).unwrap();
@@ -301,7 +312,7 @@ fn warm_verification_binds_inode_and_ctime_and_rechecks_a_stale_stamp() {
 	f.write_all(b"broken").unwrap();
 	drop(f);
 	fs::set_permissions(image, Permissions::from_mode(0o400)).unwrap();
-	let output = app.command(false).output().unwrap();
+	let output = app.command().output().unwrap();
 	assert_eq!(output.status.code(), Some(1));
 	assert!(output.stdout.is_empty());
 	assert!(String::from_utf8_lossy(&output.stderr).contains("content mismatch"));
@@ -388,7 +399,7 @@ fn publishing_retires_old_generations_while_a_mapped_script_finishes() {
 		"pub fn main(args){println!(\"mapped\");io::stdin()?;println!(\"finished\");Ok(())}",
 	);
 	let mut child = app
-		.command(false)
+		.command()
 		.stdin(Stdio::piped())
 		.stdout(Stdio::piped())
 		.spawn()
@@ -420,7 +431,7 @@ fn publishing_retires_old_generations_while_a_mapped_script_finishes() {
 		"pub fn main(args){println!(\"once\");42}",
 	)
 	.unwrap();
-	success(app.command(false).output().unwrap());
+	success(app.command().output().unwrap());
 	assert_eq!(app.generation(), live);
 	assert_eq!(fs::read(sentinel).unwrap(), b"keep");
 	drop(child.stdin.take());
@@ -437,7 +448,7 @@ fn closed_stdout_reports_the_script_error() {
 		drop(reader);
 		command.stdout(writer).output().unwrap()
 	};
-	let installed = run(app.command(false));
+	let installed = run(app.command());
 	let legacy = run(app.oracle());
 	assert_eq!(installed.status.code(), Some(1));
 	assert!(String::from_utf8_lossy(&installed.stderr).contains("Broken pipe"));
@@ -458,7 +469,7 @@ fn closed_child_stdin_preserves_the_childs_output_and_status() {
 	// The child never reads. With more than a pipeful of input, the writer
 	// must encounter the closed reader regardless of which process runs first.
 	fs::write(app.root.join("input"), vec![b'X'; 2 * 1024 * 1024]).unwrap();
-	let installed = app.command(false).output().unwrap();
+	let installed = app.command().output().unwrap();
 	let legacy = app.oracle().output().unwrap();
 	assert_eq!(installed.status.code(), Some(0), "{installed:?}");
 	assert_eq!(installed.stdout, b"child=7 output=closed\n");

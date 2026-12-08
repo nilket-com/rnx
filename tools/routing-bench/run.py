@@ -22,7 +22,7 @@ import tomllib
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-MODES = ("legacy", "execution-off", "execution-on", "luajit")
+MODES = ("execution-off", "execution-on", "luajit")
 KERNELS = ("fib", "loops", "numeric_calls", "shared_rows", "awfy_sieve", "awfy_permute", "vec_iter_i64", "vec_iter_bool")
 SEED = 19720261030
 GROUP = "{cpu_core/instructions/u,cpu_core/cpu-cycles/u}"
@@ -143,7 +143,6 @@ def measure(args):
 			if mode=='luajit':return [str(args.luajit),str(directory/'main.lua')]
 			cmd=[str(args.rnx),'--color=never','run','--budget',budget]
 			cmd += ['--native=on' if mode=='execution-on' else '--native=off']
-			if mode=='legacy':cmd+=['--engine=legacy']
 			if debug:cmd+=['--debug-engine']
 			return cmd+[str(directory/'main.rn')]
 

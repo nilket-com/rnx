@@ -473,6 +473,7 @@ fn duplicate_above_image(fd: RawFd) -> io::Result<OwnedFd> {
 	Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
+#[cfg(feature = "project-file-bundle")]
 fn report(event: &[u8]) -> io::Result<()> {
 	if let Some(value) = env::var_os("RNX_FILE_ROUTE_FD") {
 		let fd = value
@@ -490,23 +491,20 @@ fn report(event: &[u8]) -> io::Result<()> {
 	Ok(())
 }
 
-const EXPLICIT: &[u8] =
-	b"{\"route\":\"legacy_explicit\",\"category\":null,\"reason\":null,\"location\":null}\n";
-
 /// A current-runtime generated app may keep its existing file route because
 /// of its manifest. The generator supplies the reviewed, static event.
 #[cfg(feature = "project-file-bundle")]
 #[doc(hidden)]
-pub fn report_current_file(explicit: bool, manifest_event: &'static [u8]) -> io::Result<()> {
+pub fn report_current_file(_resume_query: bool, manifest_event: &'static [u8]) -> io::Result<()> {
 	if crate::project_handoff::checking_resume() {
 		return Ok(());
 	}
-	report(if explicit { EXPLICIT } else { manifest_event })
+	report(manifest_event)
 }
 
 #[doc(hidden)]
 pub fn launch_bundle<B: EmbeddedFileBundle, const PROJECT: bool, const PAIR: bool>(
-	explicit_legacy: bool,
+	_resume_query: bool,
 ) -> io::Result<()> {
 	const {
 		assert!(
@@ -521,9 +519,6 @@ pub fn launch_bundle<B: EmbeddedFileBundle, const PROJECT: bool, const PAIR: boo
 		} else {
 			Ok(())
 		};
-	}
-	if explicit_legacy {
-		return report(EXPLICIT);
 	}
 	// Read the caller's slot before opening any files which might occupy it.
 	// SAFETY: F_GETFD only inspects an fd and returns EBADF when absent.

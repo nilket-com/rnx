@@ -279,7 +279,7 @@ pub(crate) fn file_sources(loader: &mut Loader, path: &str) -> Option<Sources> {
 /// Run one file. Returns the process exit code, and prints everything it
 /// has to say itself: diagnostics to standard error, script output to
 /// standard output.
-pub(crate) fn run_loaded(
+pub(crate) fn run_loaded<const FILE_ORACLE: bool>(
 	file: FileContext<'_>,
 	path: &str,
 	arguments: Value,
@@ -297,7 +297,9 @@ pub(crate) fn run_loaded(
 	let Some(sources) = file_sources(&mut loader, path) else {
 		return 1;
 	};
-	if engine.choice == crate::engine::EngineChoice::Auto {
+	if FILE_ORACLE {
+		engine.selected("legacy", None);
+	} else {
 		loader.record_module_reads();
 		if let Some(code) = execution::run(
 			context,
@@ -313,8 +315,6 @@ pub(crate) fn run_loaded(
 			return code;
 		}
 		loader.replay_module_reads();
-	} else {
-		engine.selected("legacy", None);
 	}
 	legacy_file(
 		context,

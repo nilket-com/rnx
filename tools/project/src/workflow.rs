@@ -818,7 +818,7 @@ pub(crate) fn cli(args: Vec<OsString>) -> Result<(), String> {
 	}
 	if args.len() == 1 && matches!(args[0].to_str(), Some("--help" | "help")) {
 		let help = String::from(
-			"rnx-project cache|runtime list [--root PATH] [--manifest FILE]...\nrnx-project cache|runtime remove ID [--root PATH] [--dry-run [--manifest FILE]...] [--resume] [--quiescent]\nRemoval requires stopping all consumers; named manifests are not a complete reference inventory.\nrnx-project runtime install --from PATH\nrnx-project runtime show\nrnx-project runtime select ID\nrnx-project adapters\nrnx-project add --manifest FILE NAME [NAME...]\nrnx-project lock|build|run|session|eval --manifest FILE\nrun [--verify] [--budget N] [--engine=legacy] [--native=on|off] [--debug-engine] [-- script arguments]\nsession [--verify] [--color=auto|always|never] [--no-splash] [--engine=auto|legacy|execution]\neval [--verify] [--color=auto|always|never] -- SOURCE\nLaunch checks your sources, trusts your build output unless you ask it to verify.\nUse --verify for a full artifact hash. Changed metadata triggers a full check.\nimage engine RUNTIME OUTPUT [--offline] builds the frozen engine bundle.\nimage stock RUNTIME ENGINE-BUNDLE OUTPUT [--offline] packages a stock launcher.\nimage project MANIFEST ENGINE-BUNDLE OUTPUT [--offline] assembles the explicit ABI client.\nlock/build accept --offline; run/session/eval never build.",
+			"rnx-project cache|runtime list [--root PATH] [--manifest FILE]...\nrnx-project cache|runtime remove ID [--root PATH] [--dry-run [--manifest FILE]...] [--resume] [--quiescent]\nRemoval requires stopping all consumers; named manifests are not a complete reference inventory.\nrnx-project runtime install --from PATH\nrnx-project runtime show\nrnx-project runtime select ID\nrnx-project adapters\nrnx-project add --manifest FILE NAME [NAME...]\nrnx-project lock|build|run|session|eval --manifest FILE\nrun [--verify] [--budget N] [--native=on|off] [--debug-engine] [-- script arguments]\nsession [--verify] [--color=auto|always|never] [--no-splash] [--engine=auto|legacy|execution]\neval [--verify] [--color=auto|always|never] -- SOURCE\nLaunch checks your sources, trusts your build output unless you ask it to verify.\nUse --verify for a full artifact hash. Changed metadata triggers a full check.\nimage engine RUNTIME OUTPUT [--offline] builds the frozen engine bundle.\nimage stock RUNTIME ENGINE-BUNDLE OUTPUT [--offline] packages a stock launcher.\nimage project MANIFEST ENGINE-BUNDLE OUTPUT [--offline] assembles the explicit ABI client.\nlock/build accept --offline; run/session/eval never build.",
 		);
 		println!(
 			"{}",
@@ -867,9 +867,15 @@ pub(crate) fn cli(args: Vec<OsString>) -> Result<(), String> {
 				})?);
 			}
 
-			Some("--engine=legacy" | "--native=on" | "--native=off" | "--debug-engine")
-				if command == "run" =>
-			{
+			Some(value) if command == "run" && value.starts_with("--engine=") => {
+				let message = if value == "--engine=execution" {
+					"the file engine option --engine= was removed. For an execution session, use `rnx repl --engine=execution`."
+				} else {
+					"the file engine option --engine= was removed"
+				};
+				return Err(message.into());
+			}
+			Some("--native=on" | "--native=off" | "--debug-engine") if command == "run" => {
 				flags.push(args[n].clone());
 			}
 			Some("--manifest") if manifest.is_none() => {

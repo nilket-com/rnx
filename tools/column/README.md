@@ -59,14 +59,17 @@ The repository-owned controller measures the first outer execution invocation,
 arming the legacy VM boundary only after `drive_async` begins, after compilation.
 Global collection includes joined-worker callbacks. Startup and compilation are
 outside this interval. Supply a receipt binding both production binaries to their
-source revisions, build commands and SHA256 values:
+source revisions, build commands and SHA256 values. Supply the test-owned
+legacy file oracle built from each corresponding revision for the legacy lane.
 
 ```
 python3 -B tools/column/old_path.py --mode preflight \
     --build-receipt /absolute/build/RESULT.json --rune-root /absolute/rune \
+    --published-oracle /absolute/published/oracle --candidate-oracle /absolute/candidate/oracle \
     --out /absolute/new/preflight
 python3 -B tools/column/old_path.py --mode full \
     --build-receipt /absolute/build/RESULT.json --rune-root /absolute/rune \
+    --published-oracle /absolute/published/oracle --candidate-oracle /absolute/candidate/oracle \
     --out /absolute/new/full
 ```
 

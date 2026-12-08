@@ -400,6 +400,23 @@ fn a_consumer_selection_closes_over_its_producers() {
 }
 
 #[test]
+fn a_change_to_generated_project_routing_selects_its_file_oracle_first() {
+	let g = Gates::new();
+	g.write("tests/routing_projects.rs", "change");
+	g.commit("impl: adr 9999 controls");
+	let names = stage_names(&g.select(None, "required").unwrap());
+	let oracle = names
+		.iter()
+		.position(|name| name == "file-oracle-stock-build")
+		.unwrap();
+	let projects = names
+		.iter()
+		.position(|name| name == "generated-projects")
+		.unwrap();
+	assert!(oracle < projects);
+}
+
+#[test]
 fn the_docs_scope_selects_only_the_stages_that_read_plans() {
 	let g = Gates::new();
 	g.write("adapters/polars/src/example.rs", "change");

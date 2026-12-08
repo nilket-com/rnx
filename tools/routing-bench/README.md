@@ -20,8 +20,8 @@ python3 -B tools/routing-bench/run.py \
 	--cpu 2 --out /absolute/new/output
 ```
 
-All four modes run the actual command: forced legacy, execution/native off,
-execution/native on, and LuaJIT with its normal JIT enabled. Rune commands receive the largest valid finite CLI budget (`usize::MAX-1`);
+The benchmark runs the installed file command with native code off and on,
+and LuaJIT with its normal JIT enabled. Rune commands receive the largest valid finite CLI budget (`usize::MAX-1`);
 the unlimited sentinel stays refused. Script output is
 compared live, including each calibration and repetition; no observed expected
 output is stored. A separate debug-engine invocation must prove admission of

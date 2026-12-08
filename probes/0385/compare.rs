@@ -29,11 +29,14 @@ fn sample(runner: &str, mode: &str, steps: u64, debug: bool) -> Result<Sample> {
 	let mut cmd = if mode == "c" {
 		Command::new(format!("./c-{steps}"))
 	} else {
-		let mut rnx = Command::new(runner);
-		rnx.args(["--color=never", "run", "--budget", BUDGET]);
-		if mode == "legacy" {
-			rnx.arg("--engine=legacy");
+		let executable = if mode == "legacy" {
+			std::env::var("RNX_TEST_LEGACY_FILE_ORACLE")?
 		} else {
+			runner.to_owned()
+		};
+		let mut rnx = Command::new(executable);
+		rnx.args(["--color=never", "run", "--budget", BUDGET]);
+		if mode != "legacy" {
 			rnx.arg(format!("--native={mode}"));
 		}
 		if debug {

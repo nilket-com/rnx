@@ -35,7 +35,7 @@ def program(path):
 ''' % json.dumps(str(path))
 
 
-def run(builds, out, processes, timer):
+def run(builds, oracles, out, processes, timer):
 	out.mkdir(parents=True, exist_ok=False)
 	result = dict(status='FAIL', processes=processes, calls_per_process=3, rows=[],
 		timing_scope='parse + outer result + unwrap; excludes file I/O, compilation, print, validation and final result destruction',
@@ -48,6 +48,8 @@ def run(builds, out, processes, timer):
 		for row in by_role.values():
 			assert child.digest(Path(row['binary'])) == row['sha256'], 'binary identity mismatch'
 		result['builds'] = {role: {k: row[k] for k in ('source_commit', 'sha256')} for role, row in by_role.items()}
+		oracle_digests = {role: child.digest(path) for role, path in oracles.items()}
+		result['oracles'] = {role: dict(path=str(path), sha256=oracle_digests[role]) for role, path in oracles.items()}
 		env = dict(os.environ, CARGO_TERM_COLOR='never', NO_COLOR='1')
 		for kind, count in [('object', 1000), ('object', 100000), ('array', 100000)]:
 			data = out / f'{kind}-{count}.json'
@@ -62,9 +64,8 @@ def run(builds, out, processes, timer):
 					for role in order:
 						stem = f'{kind}-{count}-{engine}-{role}-{process}'
 						log, rss = out / (stem + '.log'), out / (stem + '.rss')
-						cmd = [str(timer), '-f', '%M', '-o', str(rss), by_role[role]['binary'], 'run', '--debug-engine', '--budget', '2000000']
-						if engine == 'legacy': cmd.append('--engine=legacy')
-						cmd.append(str(script))
+						executable = oracles[role] if engine == 'legacy' else by_role[role]['binary']
+						cmd = [str(timer), '-f', '%M', '-o', str(rss), str(executable), 'run', '--debug-engine', '--budget', '2000000', str(script)]
 						start = time.monotonic()
 						with log.open('x') as stream:
 							p = run_process(cmd, cwd=out, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
@@ -81,6 +82,7 @@ def run(builds, out, processes, timer):
 					cell['median_parse_ns'] = statistics.median(statistics.median(v) for v in cell['calls'])
 					cell['median_peak_rss_kib'] = statistics.median(cell['rss_kib'])
 					result['rows'].append(cell)
+		assert all(child.digest(path) == oracle_digests[role] for role, path in oracles.items()), 'oracle changed'
 		result['status'] = 'PASS'
 	except BaseException:
 		result['error'] = traceback.format_exc()
@@ -93,12 +95,15 @@ def run(builds, out, processes, timer):
 def main():
 	p = argparse.ArgumentParser(description=__doc__)
 	p.add_argument('--builds', type=Path, required=True)
+	p.add_argument('--baseline-oracle', type=Path, required=True)
+	p.add_argument('--candidate-oracle', type=Path, required=True)
 	p.add_argument('--out', type=Path, required=True)
 	p.add_argument('--processes', type=int, default=6)
 	p.add_argument('--time', type=Path, default=Path(shutil.which('time') or '/usr/bin/time'))
 	a = p.parse_args()
 	if a.processes < 2 or a.processes % 2: p.error('an even process count >= 2 is required')
-	return run(a.builds.resolve(), a.out.resolve(), a.processes, a.time.resolve())
+	oracles = {'baseline': a.baseline_oracle.resolve(strict=True), 'candidate': a.candidate_oracle.resolve(strict=True)}
+	return run(a.builds.resolve(), oracles, a.out.resolve(), a.processes, a.time.resolve())
 
 
 if __name__ == '__main__':

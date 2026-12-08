@@ -1,6 +1,8 @@
 //! Explicit end-to-end gate: the real management CLI, an executable override,
 //! and a genuinely generated assembly. No mode change may relock or rebuild.
 #![cfg(all(unix, feature = "stock-management", feature = "project-sources"))]
+#[path = "support/legacy_file_oracle.rs"]
+mod file_oracle;
 #[path = "support/final_output.rs"]
 mod final_output;
 
@@ -121,13 +123,35 @@ fn actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuildi
 		}
 		let before = fingerprints(&root);
 		for native in ["--native=off", "--native=on"] {
-			let old = command(
+			let removed = command(
 				&root,
 				&manifest,
 				&["run", native, "--engine=legacy"],
-				&format!("{native}-legacy"),
+				&format!("{native}-removed"),
 				"60s",
 			);
+			assert_eq!(removed.status.code(), Some(1));
+			assert!(removed.stdout.is_empty());
+			let stderr = String::from_utf8_lossy(&removed.stderr);
+			assert!(
+				stderr.contains("the file engine option --engine= was removed"),
+				"{stderr}"
+			);
+			assert_eq!(before, fingerprints(&root));
+
+			let old = Command::new(file_oracle::fixture(
+				"stock",
+				env!("CARGO_MANIFEST_DIR"),
+				env!("CARGO_BIN_EXE_rnx"),
+			))
+			.args(["run", native, "--budget-hint", "project"])
+			.arg(root.join("main.rn"))
+			.args(["sentinel", "--engine=legacy"])
+			.current_dir(&root)
+			.stdin(Stdio::null())
+			.env("NO_COLOR", "1")
+			.output()
+			.unwrap();
 			let new = command(
 				&root,
 				&manifest,

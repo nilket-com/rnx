@@ -164,7 +164,7 @@ execution engine in interpreted slices, with async and unsupported forms selecti
 legacy before execution. `rnx eval --engine=legacy` explicitly selects legacy.
 Interactive sessions, Jupyter and servers continue to use the legacy engine.
 
-Use `rnx run --engine=legacy FILE` to force legacy execution. `--debug-engine`
+`--debug-engine`
 reports engine selection and the requested native policy on stderr; it does
 not claim that a native region was entered. Native code is built in and
 requested on by default; `--native=off` disables it for a run and
