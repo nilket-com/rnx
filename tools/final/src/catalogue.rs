@@ -10,13 +10,7 @@ pub type Stage = (String, Command);
 
 pub(crate) const OPTIMIZED_CORE_FEATURES: &str = "emit,workspace,fmt,execution,native-code";
 
-/// The pinned stable toolchain selector shared across final recipes and lanes.
-pub const TOOLCHAIN: &str = "+1.98.1";
-
-/// The pinned stable toolchain name without its leading `+`.
-pub fn stable_toolchain() -> &'static str {
-	TOOLCHAIN.strip_prefix('+').unwrap_or(TOOLCHAIN)
-}
+pub use crate::toolchain::{cargo_arg, stable_toolchain};
 
 pub const MANIFESTS: [&str; 8] = [
 	"Cargo.toml",
@@ -105,7 +99,7 @@ fn strings(parts: &[&str]) -> Command {
 }
 
 fn cargo(rest: &[&str]) -> Command {
-	let mut command = strings(&["cargo", TOOLCHAIN]);
+	let mut command = strings(&["cargo", cargo_arg()]);
 	command.extend(rest.iter().map(|s| s.to_string()));
 	command
 }

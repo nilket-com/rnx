@@ -30,6 +30,9 @@ fn policy() -> Value {
 		serde_json::from_str(&std::fs::read_to_string(root().join(fr::POLICY)).unwrap()).unwrap();
 	p["schema"] = json!(1);
 	p.as_object_mut().unwrap().remove("source_transitions");
+	p.as_object_mut()
+		.unwrap()
+		.remove("toolchain_shift_acceptance_sha256");
 	p.as_object_mut().unwrap().remove("native_setup");
 	p.as_object_mut().unwrap().remove("installed_setup");
 	p.as_object_mut().unwrap().remove("meter");

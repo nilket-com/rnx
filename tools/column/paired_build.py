@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import traceback
 from child_result import atomic_json, digest, environment
 from owned_build import OwnedBuild, run_process
@@ -22,7 +23,7 @@ BUILD_KEYS = frozenset({'HOME', 'PATH', 'TMPDIR', 'CARGO_HOME', 'RUSTUP_HOME',
 BUILD_PREFIXES = ('CARGO_', 'LC_')
 
 
-def build_environment(environ):
+def build_environment(environ, channel):
 	# Unknown compiler overrides fail rather than entering an unkeyed build.
 	for key in environ:
 		if key.startswith(('RUST', 'CC_', 'CXX_', 'CFLAGS_', 'LDFLAGS_', 'PKG_CONFIG_')) and key not in BUILD_KEYS:
@@ -30,7 +31,7 @@ def build_environment(environ):
 	env = {k:v for k,v in environ.items() if k in BUILD_KEYS or k.startswith(BUILD_PREFIXES)}
 	rustup = shutil.which('rustup')
 	if rustup is None: raise ValueError('rustup unavailable')
-	compiler = subprocess.check_output([rustup, 'which', '--toolchain', '1.98.1', 'rustc'], text=True).strip()
+	compiler = subprocess.check_output([rustup, 'which', '--toolchain', channel, 'rustc'], text=True).strip()
 	paths = [str(Path(rustup).absolute().parent), str(Path(compiler).parent), '/usr/local/bin', '/usr/bin', '/bin']
 	env = {k:v for k,v in env.items() if not k.startswith('LC_')}
 	env.update(PATH=os.pathsep.join(dict.fromkeys(paths)), LANG='C', LC_ALL='C', TZ='UTC',
@@ -101,23 +102,42 @@ def installed_artifacts(row, target, binary, role):
 	return [binary, helper, engine]
 
 
-def run(out, baseline, candidate, cargo, baseline_input=None):
+def revision_pin(revision):
+	blob = subprocess.check_output(
+		['git', 'show', revision + ':rust-toolchain.toml'], cwd=ROOT, text=True)
+	channel = tomllib.loads(blob)['toolchain']['channel']
+	if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', channel):
+		raise ValueError('expected an exact stable channel at ' + revision)
+	return channel
+
+
+def compiler_digests(channel):
+	return {name: digest(Path(subprocess.check_output(
+		['rustup', 'which', '--toolchain', channel, name], text=True).strip()))
+		for name in ('rustc', 'cargo')}
+
+
+def run(out, baseline, candidate, cargo, baseline_input=None, source_only=False):
 	out.mkdir(parents=True, exist_ok=False)
 	result = dict(status='FAIL', builds=[])
 	try:
 		subprocess.run([sys.executable, '-B', str(ROOT / 'ci/disk_space.py'),
 			'--path', str(out)], check=True, capture_output=True, text=True)
-		command = [str(cargo), '+1.98.1', 'build', '--locked', '--release',
-			'--bin', 'rnx']
+		candidate_channel = revision_pin(candidate)
 		for index, (role, revision) in enumerate((('baseline', baseline), ('candidate', candidate))):
 			revision = subprocess.check_output(['git', '-c', 'color.ui=false', 'rev-parse', revision + '^{commit}'], cwd=ROOT, text=True).strip()
+			channel = candidate_channel if source_only else revision_pin(revision)
+			command = [str(cargo), '+' + channel, 'build', '--locked', '--release', '--bin', 'rnx']
+			compiler = compiler_digests(channel)
 			if index == 0 and baseline_input is not None:
 				row = json.loads(baseline_input.read_text())
 				if row.get('publication_commit', row['source_commit']) != revision:
 					raise ValueError('verified baseline refers to a different revision')
 				if digest(row['binary']) != row['sha256']:
 					raise ValueError('verified runner changed')
-				result['builds'].append(dict(row, role=role))
+				if row['command'][1:] != command[1:] or row.get('compiler', compiler) != compiler:
+					raise ValueError('verified baseline has a different compiler recipe')
+				result['builds'].append(dict(row, role=role, compiler=compiler))
 				continue
 			if index == 1 and result['builds'][0]['source_commit'] == revision:
 				result['builds'].append(dict(result['builds'][0], role=role))
@@ -132,7 +152,9 @@ def run(out, baseline, candidate, cargo, baseline_input=None):
 			subprocess.run(['tar', '-xf', str(archive), '-C', str(source)], check=True)
 			with OwnedBuild(out, f'cache-{index:02d}') as owned:
 				target = fresh_target(out, index)
-				env = dict(build_environment(os.environ), CARGO_TARGET_DIR=str(target))
+				env = dict(build_environment(os.environ, channel), CARGO_TARGET_DIR=str(target))
+				if any(env.get(k) for k in ('RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER')):
+					raise ValueError('the paired build cannot override its pinned compiler')
 				log = out / (role + '.log')
 				with log.open('x') as stream:
 					wrapper = source / 'engine/launcher/installed/build-export.sh'
@@ -145,7 +167,7 @@ def run(out, baseline, candidate, cargo, baseline_input=None):
 				shutil.copy2(target / 'release/rnx', binary)
 				row = dict(role=role, source_commit=revision, rnx=revision, rune=revision,
 					binary=str(binary), sha256=digest(binary), archive_sha256=digest(archive),
-					command=command, export_recipe=digest(wrapper) if wrapper.is_file() else None,
+					command=command, compiler=compiler, export_recipe=digest(wrapper) if wrapper.is_file() else None,
 					environment=environment(env), target_directory=str(target),
 					compiled_crates=compiled, log_sha256=digest(log))
 				row['measured'] = {'version': 1, 'target': 'x86_64-unknown-linux-gnu',
@@ -175,8 +197,9 @@ def main():
 	p.add_argument('--baseline', required=True)
 	p.add_argument('--candidate', required=True)
 	p.add_argument('--baseline-input', type=Path)
+	p.add_argument('--source-only', action='store_true')
 	a = p.parse_args()
-	return run(a.out.resolve(), a.baseline, a.candidate, a.cargo.absolute(), a.baseline_input)
+	return run(a.out.resolve(), a.baseline, a.candidate, a.cargo.absolute(), a.baseline_input, a.source_only)
 
 
 if __name__ == '__main__':

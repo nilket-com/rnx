@@ -83,7 +83,7 @@ fn publication(area: &Path, root: &Path, commit: &str) -> Result<(PathBuf, Value
 	Ok((out, result))
 }
 
-pub fn prior_anchor(area: &Path, root: &Path, commit: &str, key: &str) -> Result<Value> {
+fn published_anchor_path(area: &Path, root: &Path, commit: &str) -> Result<PathBuf> {
 	let (out, _) = publication(area, root, commit)?;
 	let manifest = read(&out.join("GATEINPUTS.json"))?;
 	let path = Path::new(
@@ -95,8 +95,47 @@ pub fn prior_anchor(area: &Path, root: &Path, commit: &str, key: &str) -> Result
 		manifest["capture"]["sha256"] == digest(&path.join("ANCHOR.json"))?,
 		"anchor binding changed"
 	);
-	crate::fixed_route::Cache::verify(path, key)
+	Ok(path.to_owned())
 }
+pub fn prior_anchor(area: &Path, root: &Path, commit: &str, key: &str) -> Result<Value> {
+	crate::fixed_route::Cache::verify(&published_anchor_path(area, root, commit)?, key)
+}
+
+/// Verify the approved capture and the exact build that supplied its bytes.
+/// The recorded build environment and recipe stay attached to the retained
+/// image even if recreating that image in the caller's build area would differ.
+pub fn approved_anchor(
+	area: &Path,
+	root: &Path,
+	commit: &str,
+	expected: &Value,
+	policy: &Value,
+) -> Result<(Value, Value)> {
+	let path = published_anchor_path(area, root, commit)?;
+	let entry = read(&path.join("ANCHOR.json"))?;
+	let key = entry["capture_key"]
+		.as_str()
+		.context("missing approved anchor key")?;
+	let anchor = crate::fixed_route::Cache::verify(&path, key)?;
+	let recipe = &anchor["recipe"];
+	ensure!(
+		anchor["revision"] == policy["anchor"]
+			&& recipe["build"] == expected["build"]
+			&& recipe["toolchain"] == expected["toolchain"]
+			&& crate::fixed_route::measurement_recipe(recipe)?
+				== crate::fixed_route::measurement_recipe(expected)?,
+		"approved anchor source, compiler or measurement inputs differ"
+	);
+	let build = load(area, root, commit, "anchor", recipe, policy)?;
+	ensure!(
+		build["source_commit"] == anchor["revision"]
+			&& build["sha256"] == anchor["binary_sha256"]
+			&& build["measured"] == anchor["capture_paths"]["measured"],
+		"approved anchor does not match its retained build"
+	);
+	Ok((anchor, build))
+}
+
 /// The index is a hint. A missing, corrupt or stale entry is an ordinary miss.
 pub fn load(
 	area: &Path,

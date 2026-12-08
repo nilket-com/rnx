@@ -1037,7 +1037,8 @@ pub(crate) fn emit_oracle(
 			path: e.canonical_path.clone(),
 			script,
 			has_receiver: !mutating
-				&& !moved && (info.receiver == "self" || info.receiver == "&self"),
+				&& !moved
+				&& (info.receiver == "self" || info.receiver == "&self"),
 			fmt,
 			oracle,
 			unordered,

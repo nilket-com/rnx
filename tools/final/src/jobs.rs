@@ -595,7 +595,8 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 					SystemTime::now(),
 					active(&Live, dir),
 				)
-				.join("\n") + "\n"
+				.join("\n")
+					+ "\n"
 			}
 			None => snapshot(&Live, &finals_root, SystemTime::now()),
 		};

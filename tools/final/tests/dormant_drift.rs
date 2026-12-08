@@ -69,7 +69,8 @@ fn make_capture(
 	loops_off_delta: (i64, i64),
 ) -> Value {
 	let policy_sha = identity(policy).unwrap();
-	let recipe = json!({"policy": {"schema": 1}, "toolchain": "1.98.1"});
+	let recipe =
+		json!({"policy": {"schema": 1}, "toolchain": rnx_final::toolchain::stable_toolchain()});
 	let mut records = Vec::new();
 	for k in policy["kernels"].as_array().unwrap() {
 		let kind = k.as_str().unwrap();
@@ -1801,6 +1802,16 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	std::fs::create_dir_all(repo.0.join("tools/final/src")).unwrap();
 	std::fs::copy(&real_script, repo.0.join("tools/final/final.sh")).unwrap();
 	std::fs::write(
+		repo.0.join("tools/rust-toolchain.sh"),
+		include_bytes!("../../rust-toolchain.sh"),
+	)
+	.unwrap();
+	std::fs::write(
+		repo.0.join("rust-toolchain.toml"),
+		include_bytes!("../../../rust-toolchain.toml"),
+	)
+	.unwrap();
+	std::fs::write(
 		repo.0.join("Cargo.toml"),
 		"[workspace]\nmembers = [\"tools/final\"]\nresolver = \"3\"\n",
 	)
@@ -1824,7 +1835,11 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 
 	// Generate root Cargo.lock for the zero-dep workspace so `final.sh`'s `--locked` build passes.
 	let gen_root_lock = Command::new("cargo")
-		.args(["+1.98.1", "generate-lockfile", "--manifest-path"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"generate-lockfile",
+			"--manifest-path",
+		])
 		.arg(repo.0.join("Cargo.toml"))
 		.env("CARGO_HOME", &prep_cargo_home.0)
 		.env_remove("CARGO_NET_OFFLINE")
@@ -1853,7 +1868,11 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	)
 	.unwrap();
 	let gen_guard_lock = Command::new("cargo")
-		.args(["+1.98.1", "generate-lockfile", "--manifest-path"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"generate-lockfile",
+			"--manifest-path",
+		])
 		.arg(repo.0.join("ci/execute_guard/Cargo.toml"))
 		.env("CARGO_HOME", &prep_cargo_home.0)
 		.env_remove("CARGO_NET_OFFLINE")
@@ -1935,7 +1954,12 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	// `control6` works even when `final-controls` itself runs under `CARGO_NET_OFFLINE=true`.
 	let guard_build_dir = TempDir::new("rnx-0358-guard-build");
 	let build_fixture_guard = Command::new("cargo")
-		.args(["+1.98.1", "build", "--locked", "--manifest-path"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"build",
+			"--locked",
+			"--manifest-path",
+		])
 		.arg(repo.0.join("ci/execute_guard/Cargo.toml"))
 		.arg("--target-dir")
 		.arg(&guard_build_dir.0)

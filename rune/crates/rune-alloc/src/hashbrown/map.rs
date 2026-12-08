@@ -8219,7 +8219,7 @@ mod test_map {
 	#[test]
 	fn test_entry_take_doesnt_corrupt() {
 		#![allow(deprecated)] //rand
-						// Test for #19292
+							  // Test for #19292
 		fn check(m: &HashMap<i32, ()>) {
 			for k in m.keys() {
 				assert!(m.contains_key(k), "{k} is in keys() but not in the map?");
@@ -8256,7 +8256,7 @@ mod test_map {
 	#[test]
 	fn test_entry_ref_take_doesnt_corrupt() {
 		#![allow(deprecated)] //rand
-						// Test for #19292
+							  // Test for #19292
 		fn check(m: &HashMap<String, ()>) {
 			for k in m.keys() {
 				assert!(m.contains_key(k), "{k} is in keys() but not in the map?");
@@ -8728,7 +8728,7 @@ mod test_map {
 	#[test]
 	fn test_replace_entry_with_doesnt_corrupt() {
 		#![allow(deprecated)] //rand
-						// Test for #19292
+							  // Test for #19292
 		fn check(m: &HashMap<i32, ()>) {
 			for k in m.keys() {
 				assert!(m.contains_key(k), "{k} is in keys() but not in the map?");
@@ -8758,7 +8758,7 @@ mod test_map {
 	#[test]
 	fn test_replace_entry_ref_with_doesnt_corrupt() {
 		#![allow(deprecated)] //rand
-						// Test for #19292
+							  // Test for #19292
 		fn check(m: &HashMap<String, ()>) {
 			for k in m.keys() {
 				assert!(m.contains_key(k), "{k} is in keys() but not in the map?");

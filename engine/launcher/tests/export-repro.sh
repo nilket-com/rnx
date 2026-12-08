@@ -4,6 +4,8 @@
 set -euo pipefail
 repo=$(realpath "$1")
 rev=$(git -C "$repo" rev-parse --verify "$2^{commit}")
+helper=$(cd "$(dirname -- "$0")/../../.." && pwd -P)/tools/rust-toolchain.sh
+channel=$(git -C "$repo" show "$rev:rust-toolchain.toml" | sh "$helper")
 out=$(realpath -m "$3")
 mkdir "$out"
 trap 's=$?; if (( s )); then echo FAIL > "$out/verdict"; fi' EXIT
@@ -35,14 +37,14 @@ build() {
 	{
 		printf 'commit %s\nrune %s\n' "$revision" "$(git -C "$gitroot" rev-parse "$revision:rune")"
 		sha256sum "$src/Cargo.lock" "$src/engine/launcher/installed/"*.sh
-		rustc +1.98.1 -vV
-		cargo +1.98.1 -V
+		rustc "+$channel" -vV
+		cargo "+$channel" -V
 		cc --version
 		ld --version
 		printf 'CARGO_BUILD_JOBS=%s\nCARGO_INCREMENTAL=%s\n' "$CARGO_BUILD_JOBS" "$CARGO_INCREMENTAL"
 	} > "$row/inputs"
 	(cd "$src"; TMPDIR="$tmp" CARGO_TARGET_DIR="$target" sh engine/launcher/installed/build-export.sh \
-		cargo +1.98.1 build --locked --release --bin rnx) > "$row/build.log" 2>&1
+		cargo "+$channel" build --locked --release --bin rnx) > "$row/build.log" 2>&1
 	cp "$target/release/rnx" "$row/rnx"
 	local tree
 	tree=$(git -C "$gitroot" rev-parse "$revision:rune")

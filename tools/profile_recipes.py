@@ -5,6 +5,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "column"))
+from child_result import stable_arg
 
 
 def normalized(graph, packages):
@@ -52,7 +56,7 @@ def main():
 	result = {'status': 'FAIL', 'scope': 'effective unit identities/features/profile fields; no binary equivalence claim', 'cases': []}
 	env = dict(os.environ, RUSTC_BOOTSTRAP='1')
 	def capture(label, root, args):
-		command = ['cargo', '+1.98.1', *args]
+		command = ['cargo', stable_arg(root), *args]
 		with (a.out / (label + '.stdout')).open('x') as out, (a.out / (label + '.stderr')).open('x') as err:
 			subprocess.run(command, cwd=root, env=env, stdout=out, stderr=err, check=True)
 		return json.loads((a.out / (label + '.stdout')).read_text())

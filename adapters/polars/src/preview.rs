@@ -245,9 +245,12 @@ fn fixed_width(kind: &p::DataType) -> bool {
 		|| matches!(
 			kind,
 			D::Null
-				| D::Boolean | D::String
-				| D::Binary | D::BinaryOffset
-				| D::Date | D::Time
+				| D::Boolean
+				| D::String
+				| D::Binary
+				| D::BinaryOffset
+				| D::Date
+				| D::Time
 				| D::Duration(_)
 				| D::Datetime(_, None)
 				| D::Unknown(_)

@@ -270,52 +270,54 @@ impl Store {
 			self.protocol_borrow(a, None)?;
 			self.protocol_borrow(b, None)?;
 		}
-		let order =
-			match (a, b) {
-				(V(Value::Unit), V(Value::Unit)) => Ordering::Equal,
-				(V(Value::Bool(x)), V(Value::Bool(y))) => x.cmp(&y),
-				(V(Value::Char(x)), V(Value::Char(y))) => x.cmp(&y),
-				(V(Value::I64(x)), V(Value::I64(y))) => x.cmp(&y),
-				(V(Value::U64(x)), V(Value::U64(y))) => x.cmp(&y),
-				(V(Value::Ordering(x)), V(Value::Ordering(y))) => x.cmp(&y),
-				(V(Value::Type(x)), V(Value::Type(y))) => type_hash(x)?.cmp(&type_hash(y)?),
-				(V(Value::F64(x)), V(Value::F64(y))) => x.partial_cmp(&y).ok_or_else(|| {
-					error(ErrorKind::IllegalFloatComparison).with_detail(Detail::FloatComparison {
-						lhs_bits: x.to_bits(),
-						rhs_bits: y.to_bits(),
-					})
-				})?,
-				_ if matches!(
+		let order = match (a, b) {
+			(V(Value::Unit), V(Value::Unit)) => Ordering::Equal,
+			(V(Value::Bool(x)), V(Value::Bool(y))) => x.cmp(&y),
+			(V(Value::Char(x)), V(Value::Char(y))) => x.cmp(&y),
+			(V(Value::I64(x)), V(Value::I64(y))) => x.cmp(&y),
+			(V(Value::U64(x)), V(Value::U64(y))) => x.cmp(&y),
+			(V(Value::Ordering(x)), V(Value::Ordering(y))) => x.cmp(&y),
+			(V(Value::Type(x)), V(Value::Type(y))) => type_hash(x)?.cmp(&type_hash(y)?),
+			(V(Value::F64(x)), V(Value::F64(y))) => x.partial_cmp(&y).ok_or_else(|| {
+				error(ErrorKind::IllegalFloatComparison).with_detail(Detail::FloatComparison {
+					lhs_bits: x.to_bits(),
+					rhs_bits: y.to_bits(),
+				})
+			})?,
+			_ if matches!(
+				lhs,
+				TypeName::String
+					| TypeName::Tuple
+					| TypeName::Vec
+					| TypeName::Result
+					| TypeName::Option
+					| TypeName::Range
+					| TypeName::RangeFrom
+					| TypeName::RangeFull
+					| TypeName::RangeTo
+					| TypeName::RangeToInclusive
+					| TypeName::RangeInclusive
+			) =>
+			{
+				self.protocol_borrow(a, Some(0))?;
+				if lhs != rhs && !(lhs == TypeName::Tuple && rhs == TypeName::Unit) {
+					return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
+						expected: lhs,
+						found: rhs,
+					}));
+				}
+				self.protocol_borrow(b, Some(1))?;
+				return Ok(None);
+			}
+			_ if matches!(lhs, TypeName::Struct(_)) && lhs == rhs => return Ok(None),
+			_ => {
+				return Err(error(ErrorKind::Type).with_detail(Detail::Binary {
+					op: BinarySymbol::Cmp,
 					lhs,
-					TypeName::String
-						| TypeName::Tuple | TypeName::Vec
-						| TypeName::Result | TypeName::Option
-						| TypeName::Range | TypeName::RangeFrom
-						| TypeName::RangeFull
-						| TypeName::RangeTo
-						| TypeName::RangeToInclusive
-						| TypeName::RangeInclusive
-				) =>
-				{
-					self.protocol_borrow(a, Some(0))?;
-					if lhs != rhs && !(lhs == TypeName::Tuple && rhs == TypeName::Unit) {
-						return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
-							expected: lhs,
-							found: rhs,
-						}));
-					}
-					self.protocol_borrow(b, Some(1))?;
-					return Ok(None);
-				}
-				_ if matches!(lhs, TypeName::Struct(_)) && lhs == rhs => return Ok(None),
-				_ => {
-					return Err(error(ErrorKind::Type).with_detail(Detail::Binary {
-						op: BinarySymbol::Cmp,
-						lhs,
-						rhs,
-					}))
-				}
-			};
+					rhs,
+				}))
+			}
+		};
 		Ok(Some(order))
 	}
 

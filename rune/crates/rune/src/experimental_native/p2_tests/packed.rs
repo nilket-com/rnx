@@ -391,7 +391,8 @@ fn check_owner_overwrite_and_release(bound: &str) {
 		.iter()
 		.rfind(|n| matches!(n.op, NodeOp::Get { .. }))
 		.unwrap()
-		.pc + 1;
+		.pc
+		+ 1;
 	let Op::Call { out: element, .. } = src.operation(pc as usize - 1).unwrap() else {
 		unreachable!("indexed read")
 	};

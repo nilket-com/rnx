@@ -36,6 +36,7 @@ pub mod scheduler;
 pub mod selection;
 pub mod stage;
 pub mod suite_compare;
+pub mod toolchain;
 pub mod two_phase;
 pub mod types;
 

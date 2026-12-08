@@ -15,6 +15,7 @@ import tokenize
 import hygiene
 
 ROOT = Path(__file__).resolve().parents[3]
+TOOLCHAIN = child_result.stable_arg(ROOT)
 HERE = Path(__file__).resolve().parent
 
 
@@ -40,7 +41,7 @@ def main():
 		for name, digest in pins.items():
 			assert hashlib.sha256((source_root / name).read_bytes()).hexdigest() == digest, f"source changed during {record} job: {name}"
 	def run(name, command):
-		if command[:2] == ["cargo", "+1.98.1"] and command[2] in {"test", "clippy"} and "--manifest-path" not in command and not (ROOT / "Cargo.toml").exists():
+		if command[:2] == ["cargo", TOOLCHAIN] and command[2] in {"test", "clippy"} and "--manifest-path" not in command and not (ROOT / "Cargo.toml").exists():
 			command[3:3] = ["--profile", "engine-dev"]
 		exact()
 		with (out / (name + ".stdout")).open("x") as stdout, (out / (name + ".stderr")).open("x") as stderr:
@@ -66,24 +67,24 @@ def main():
 			run("cli-cache-controls", ["python3", "-B", str(HERE / "test_cli_cache.py")])
 			run("cli-capture-controls", ["python3", "-B", str(HERE / "test_cli_rules.py")])
 		run("adr-records", ["python3", "-B", str(HERE / "records.py"), "--repo", str(ROOT)])
-		run("fmt", ["cargo", "+1.98.1", "fmt", "--all", "--", "--check"])
+		run("fmt", ["cargo", TOOLCHAIN, "fmt", "--all", "--", "--check"])
 		run("dependencies", ["python3", "-B", str(HERE / "dependencies.py")])
 		# Tests exercise every public safe wrapper; no --extern links are allowed.
-		run("isolated-primitives-build", ["rustc", "+1.98.1", "--edition=2021", "--test", "-Dwarnings", "crates/rune/src/experimental_column_primitives.rs", "-o", str(out / "primitive-tests")])
+		run("isolated-primitives-build", ["rustc", TOOLCHAIN, "--edition=2021", "--test", "-Dwarnings", "crates/rune/src/experimental_column_primitives.rs", "-o", str(out / "primitive-tests")])
 		run("isolated-primitives", [str(out / "primitive-tests")])
-		run("clippy", ["cargo", "+1.98.1", "clippy", "--locked", "-p", "rune", "--all-features", "--lib", "--tests", "--", "-D", "warnings"])
+		run("clippy", ["cargo", TOOLCHAIN, "clippy", "--locked", "-p", "rune", "--all-features", "--lib", "--tests", "--", "-D", "warnings"])
 		if args.ck2:
-			run("clippy-xtask", ["cargo", "+1.98.1", "clippy", "--locked", "-p", "xtask", "--all-targets", "--", "-D", "warnings"])
-		run("column-tests", ["cargo", "+1.98.1", "test", "--locked", "-p", "rune", "--all-features", "--lib", "experimental_core::column"])
+			run("clippy-xtask", ["cargo", TOOLCHAIN, "clippy", "--locked", "-p", "xtask", "--all-targets", "--", "-D", "warnings"])
+		run("column-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "experimental_core::column"])
 		if args.budget:
-			run("budget-tests", ["cargo", "+1.98.1", "test", "--locked", "-p", "rune", "--all-features", "--lib", "runtime::budget::tests"])
+			run("budget-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "runtime::budget::tests"])
 		if args.budget_halt:
-			run("budget-halt-tests", ["cargo", "+1.98.1", "test", "--locked", "-p", "rune", "--all-features", "--lib", "runtime::vm_error::budget_tests"])
+			run("budget-halt-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "runtime::vm_error::budget_tests"])
 		if args.probe:
 			manifest = str(HERE / "probe/Cargo.toml")
-			run("probe-fmt", ["cargo", "+1.98.1", "fmt", "--manifest-path", manifest, "--", "--check"])
-			run("probe-clippy", ["cargo", "+1.98.1", "clippy", "--locked", "--manifest-path", manifest, "--", "-D", "warnings"])
-			run("probe-build", ["cargo", "+1.98.1", "build", "--locked", "--release", "--manifest-path", manifest])
+			run("probe-fmt", ["cargo", TOOLCHAIN, "fmt", "--manifest-path", manifest, "--", "--check"])
+			run("probe-clippy", ["cargo", TOOLCHAIN, "clippy", "--locked", "--manifest-path", manifest, "--", "-D", "warnings"])
+			run("probe-build", ["cargo", TOOLCHAIN, "build", "--locked", "--release", "--manifest-path", manifest])
 			binary = HERE / "probe/target/release/ck1-column-probe"
 			result["probe"] = {"path": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
 			operations = ("i64add", "axpy", "f64add", "boolnot", "f64pair", "mul3") if args.ck2 else ("i64add", "axpy", "f64add", "boolnot")
@@ -92,7 +93,7 @@ def main():
 					for path in ("scalar", "auto"):
 						run(f"probe-{operation}-{rows}-{path}", [str(binary), operation, str(rows), path])
 		if args.full:
-			run("full-library", ["cargo", "+1.98.1", "test", "--locked", "-p", "rune", "--all-features", "--lib"])
+			run("full-library", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib"])
 		result["status"] = "PASS"
 	except BaseException as error:
 		result["error"] = repr(error)

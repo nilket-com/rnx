@@ -94,13 +94,20 @@ impl Screen {
 		{
 			let policy = &receipt["policy"];
 			anyhow::ensure!(policy["schema"] == 2, "missing split capture policy");
-			let scored = crate::fixed_route::score(
+			let scored = crate::fixed_route::score_with_recipes(
 				&receipt["baseline"],
 				&receipt["candidate"],
 				Some(&anchor),
 				policy,
+				receipt.get("build_recipes"),
 			)?;
-			for field in ["status", "per_record", "cumulative", "dynamic"] {
+			for field in [
+				"status",
+				"per_record",
+				"cumulative",
+				"dynamic",
+				crate::fixed_route::toolchain_shift::RECEIPT_KEY,
+			] {
 				anyhow::ensure!(
 					scored[field] == receipt[field],
 					"split screen differs from recomputed {field}"

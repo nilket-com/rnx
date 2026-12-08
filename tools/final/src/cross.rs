@@ -25,7 +25,6 @@ const CENSUS_EVIDENCE: [(&str, &str); 6] = [
 	("fresh", "stdout"),
 ];
 const HEADLINE: &str = "unreviewed census execution differences";
-const TOOLCHAIN: &str = "+1.98.1";
 
 // --- Engine pin checks (ADR 0211): canonical path sources, no fetches. ---
 
@@ -922,7 +921,7 @@ pub fn launch(
 	}
 	let Some(cargo_path) = host.which("cargo", env) else {
 		return Ok(Launched::Refused(
-			"cargo is required on PATH (the runner uses toolchain 1.98.1)".into(),
+			"cargo is required on PATH for the pinned Rust toolchain".into(),
 		));
 	};
 	let version = host
@@ -1213,7 +1212,11 @@ fn run(
 			["--proc", "/proc", "--dev", "/dev", "--chdir"]
 				.map(String::from)
 				.into_iter()
-				.chain([text(rnx), cargo_path.to_owned(), TOOLCHAIN.to_owned()]),
+				.chain([
+					text(rnx),
+					cargo_path.to_owned(),
+					crate::toolchain::cargo_arg().to_owned(),
+				]),
 		);
 		Ok((request_path, child_env, namespace))
 	};

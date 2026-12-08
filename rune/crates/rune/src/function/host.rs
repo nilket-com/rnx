@@ -260,9 +260,10 @@ impl HostSignature {
 						&& !matches!(ok, HostType::OpaqueShared | HostType::OwnedTreeInput)
 				}
 				_ => true,
-			} && (self.output != HostOutputKind::OpaqueOwned
-			|| self.arity == 0
-			|| self.file_method_argument() == Some(HostType::Bool))
+			}
+			&& (self.output != HostOutputKind::OpaqueOwned
+				|| self.arity == 0
+				|| self.file_method_argument() == Some(HostType::Bool))
 			&& (self.output != HostOutputKind::OpaqueResultString
 				|| self.shared_producer()
 				|| (self.arity == 1 && self.arguments[0] == HostType::String)

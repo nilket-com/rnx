@@ -42,7 +42,12 @@ fn spans(root: &Path, pool: &Pool, name: &str) -> Vec<(u128, u128)> {
 	let stamps = root.join(format!("stamps-{name}"));
 	std::fs::create_dir(&stamps).unwrap();
 	let status = std::process::Command::new("cargo")
-		.args(["+1.98.1", "build", "-q", "--offline"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"build",
+			"-q",
+			"--offline",
+		])
 		.current_dir(root)
 		.env("CARGO_TARGET_DIR", root.join(name))
 		.env("CARGO_BUILD_JOBS", "16")

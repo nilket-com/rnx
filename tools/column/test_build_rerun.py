@@ -2,6 +2,7 @@
 
 Cargo then recompiles the package and everything above it, which made every
 Cargo invocation in the final recompile rnx. This refuses that mechanism."""
+from child_result import stable_arg
 from pathlib import Path
 import re
 import subprocess
@@ -43,7 +44,7 @@ class BuildRerun(unittest.TestCase):
 		# tests build loose, packed and deleted-file checkouts.
 		with tempfile.TemporaryDirectory() as tmp:
 			binary = Path(tmp)/'identity-tests'
-			subprocess.run(['rustc', '+1.98.1', '--edition', '2024', '--test', str(ROOT/'tools/build_identity.rs'),
+			subprocess.run(['rustc', stable_arg(), '--edition', '2024', '--test', str(ROOT/'tools/build_identity.rs'),
 				'-o', str(binary)], check=True, capture_output=True)
 			done = subprocess.run([str(binary), '--test-threads=1'], capture_output=True, text=True)
 			self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -78,7 +79,7 @@ class ArchiveIdentity(unittest.TestCase):
 			git(parent, 'commit', '--allow-empty', '-qm', 'enclosing repository')
 			env = dict(os.environ, CARGO_TARGET_DIR=str(parent/'warm-target'))
 			def invoke():
-				return subprocess.run(['cargo', '+1.98.1', 'run', '-q', '--offline'], cwd=export,
+				return subprocess.run(['cargo', stable_arg(), 'run', '-q', '--offline'], cwd=export,
 					env=env, capture_output=True, text=True)
 			for value in ('first', 'second'):
 				(repo/'rune/data').write_text(value)

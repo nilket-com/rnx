@@ -141,7 +141,8 @@ fn base_env() -> Environment {
 			!matches!(
 				k.as_str(),
 				"CARGO_TARGET_DIR"
-					| "MAKEFLAGS" | "CARGO_MAKEFLAGS"
+					| "MAKEFLAGS"
+					| "CARGO_MAKEFLAGS"
 					| "RNX_FINAL_STAGE_TOKENS"
 					| "RNX_VALIDATION_CONTEXT"
 			)
@@ -291,7 +292,7 @@ fn run_fixture_controller(
 fn cargo_test_cmd(extra: &[&str]) -> Vec<String> {
 	let mut cmd = vec![
 		"cargo".to_owned(),
-		catalogue::TOOLCHAIN.to_owned(),
+		catalogue::cargo_arg().to_owned(),
 		"test".to_owned(),
 		"--offline".to_owned(),
 	];
@@ -1251,7 +1252,7 @@ fn control_5_compare_verifies_direct_two_phase_log_digest_and_refuses_tamper() {
 	let row_val = json!({
 		"schema": 1,
 		"status": "PASS",
-		"command": ["cargo", "+1.98.1", "test"],
+		"command": ["cargo", rnx_final::toolchain::cargo_arg(), "test"],
 		"process_exit": 0,
 		"discovery": ["a::one", "a::two"],
 		"test_count": 1,
@@ -1310,7 +1311,7 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 	// Compile a real test executable so `bind_artifacts`, `readelf -d` and `ldd` run on a real ELF binary.
 	let build = Command::new("cargo")
 		.args([
-			"+1.98.1",
+			rnx_final::toolchain::cargo_arg(),
 			"test",
 			"--offline",
 			"--lib",
@@ -1330,7 +1331,7 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 	);
 	let parsed = ParsedTestCommand::parse(&[
 		"cargo".into(),
-		"+1.98.1".into(),
+		rnx_final::toolchain::cargo_arg().into(),
 		"test".into(),
 		"--lib".into(),
 	])
@@ -1338,13 +1339,19 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 	let real_stdout = String::from_utf8_lossy(&build.stdout).into_owned();
 	let base_built = parse_test_artifacts(&real_stdout, &parsed, Some(&target_dir)).unwrap();
 	assert!(base_built.unsupported_runtime_reason.is_none());
-	let toolchain = ToolchainRuntimeInfo::query(Some("1.98.1"), &env).unwrap();
+	let toolchain =
+		ToolchainRuntimeInfo::query(Some(rnx_final::toolchain::stable_toolchain()), &env).unwrap();
 	let profile_dir = target_dir.join("debug");
 
 	// Bind the real test executable into a snapshot dir so we test the actual bound loader proof.
 	let snap_dir = tmp.path().join("bound-snap");
 	let (bound, _) = bind_artifacts(&base_built, &snap_dir, &target_dir, &profile_dir).unwrap();
-	let pkg_meta = load_workspace_metadata(&root.join("Cargo.toml"), Some("1.98.1"), &env).unwrap();
+	let pkg_meta = load_workspace_metadata(
+		&root.join("Cargo.toml"),
+		Some(rnx_final::toolchain::stable_toolchain()),
+		&env,
+	)
+	.unwrap();
 
 	// Write a Cargo.lock containing the exact audited registry entry & checksum for ring 0.17.14.
 	let lock_good = tmp.path().join("Cargo.lock.good");
@@ -1388,7 +1395,11 @@ checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 	.unwrap();
 	let cdylib_path = tmp.path().join("libcompiled_cdylib.so");
 	let rustc = Command::new("rustc")
-		.args(["+1.98.1", "--crate-type=cdylib", "-o"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"--crate-type=cdylib",
+			"-o",
+		])
 		.arg(&cdylib_path)
 		.arg(&cdylib_src)
 		.env_clear()
@@ -1552,7 +1563,8 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 
 	let tmp = TempDir::new("rnx-0409-bound-loader-proof");
 	let env = base_env();
-	let toolchain = ToolchainRuntimeInfo::query(Some("1.98.1"), &env).unwrap();
+	let toolchain =
+		ToolchainRuntimeInfo::query(Some(rnx_final::toolchain::stable_toolchain()), &env).unwrap();
 
 	// Compile a real cdylib `liborigin_dep.so` in `live_dir`.
 	let live_dir = tmp.path().join("live_dir");
@@ -1571,7 +1583,11 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	.unwrap();
 	let lib_so = live_dir.join("liborigin_dep.so");
 	let st = Command::new("rustc")
-		.args(["+1.98.1", "--crate-type=cdylib", "-o"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"--crate-type=cdylib",
+			"-o",
+		])
 		.arg(&lib_so)
 		.arg(&lib_src)
 		.env_clear()
@@ -1593,7 +1609,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	let live_bin = live_dir.join("uses_origin");
 	let st = Command::new("rustc")
 		.args([
-			"+1.98.1",
+			rnx_final::toolchain::cargo_arg(),
 			"-L",
 			&format!("native={}", live_dir.display()),
 			"-l",
@@ -1615,7 +1631,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	fs::write(&clean_src, "fn main() {}\n").unwrap();
 	let clean_bin = bound_dir.join("clean_test_exe");
 	let st = Command::new("rustc")
-		.args(["+1.98.1", "-o"])
+		.args([rnx_final::toolchain::cargo_arg(), "-o"])
 		.arg(&clean_bin)
 		.arg(&clean_src)
 		.env_clear()
@@ -1721,7 +1737,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	let rpath_bin = bound_dir.join("test-rpath-audited");
 	let st = Command::new("rustc")
 		.args([
-			"+1.98.1",
+			rnx_final::toolchain::cargo_arg(),
 			"-C",
 			"link-arg=-Wl,-rpath,$ORIGIN/../audited_out",
 			"-o",
@@ -1752,7 +1768,12 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	//     RUNPATH component (`-Wl,-rpath,:/usr/lib`) on real ELF binaries -> fail closed!
 	let rel_rpath_bin = bound_dir.join("test-rpath-relative");
 	let st = Command::new("rustc")
-		.args(["+1.98.1", "-C", "link-arg=-Wl,-rpath,relative_lib", "-o"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"-C",
+			"link-arg=-Wl,-rpath,relative_lib",
+			"-o",
+		])
 		.arg(&rel_rpath_bin)
 		.arg(&clean_src)
 		.env_clear()
@@ -1777,7 +1798,12 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 
 	let empty_rpath_bin = bound_dir.join("test-rpath-empty-slot");
 	let st = Command::new("rustc")
-		.args(["+1.98.1", "-C", "link-arg=-Wl,-rpath,:/usr/lib", "-o"])
+		.args([
+			rnx_final::toolchain::cargo_arg(),
+			"-C",
+			"link-arg=-Wl,-rpath,:/usr/lib",
+			"-o",
+		])
 		.arg(&empty_rpath_bin)
 		.arg(&clean_src)
 		.env_clear()
@@ -1837,7 +1863,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	fs::create_dir_all(&pkg_audited).unwrap();
 	let cargo_cmd = vec![
 		"cargo".to_owned(),
-		"+1.98.1".to_owned(),
+		rnx_final::toolchain::cargo_arg().to_owned(),
 		"test".to_owned(),
 		"--manifest-path".to_owned(),
 		pkg_root.join("Cargo.toml").to_string_lossy().into_owned(),
@@ -2129,7 +2155,8 @@ fn control_4_comparable_d6_cohorts_and_interval_bound_root_lane_gaps() {
 		(m.excess_reservation
 			.single_phase_whole_stage_bound_token_seconds
 			- 502.17)
-			.abs() < 0.02,
+			.abs()
+			< 0.02,
 		"root-tests whole-stage bound should be ~502.17, got {}",
 		m.excess_reservation
 			.single_phase_whole_stage_bound_token_seconds

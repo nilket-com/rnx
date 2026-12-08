@@ -69,7 +69,8 @@ fn read_package(dir: &Path) -> Result<Published, String> {
 				5
 			} else {
 				4
-			} || p.recipe.target != TARGET
+			}
+		|| p.recipe.target != TARGET
 		|| p.engine_sha256 != sha(&dir.join(LIB))?
 		|| p.launcher_sha256
 			!= if launcher {

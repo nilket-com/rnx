@@ -307,7 +307,7 @@ pub fn suite_reuse_target(root: &Path, m: &Value, env: &Environment) -> Result<(
 	let features = contract_features(m)?;
 	let lookup_cmd: Vec<String> = [
 		"cargo",
-		"+1.98.1",
+		crate::toolchain::cargo_arg(),
 		"test",
 		"--locked",
 		"-p",
@@ -482,7 +482,7 @@ pub fn build_with_target(
 		cargo_env.insert("CARGO_BUILD_JOBS".into(), build_jobs(env)?.to_string());
 		let command: Vec<String> = [
 			"cargo",
-			"+1.98.1",
+			crate::toolchain::cargo_arg(),
 			"test",
 			"--locked",
 			"-p",

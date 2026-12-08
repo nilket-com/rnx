@@ -34,7 +34,8 @@ impl Store {
 					| Type::RangeFrom
 					| Type::RangeFull
 					| Type::RangeInclusive
-					| Type::RangeTo | Type::RangeToInclusive
+					| Type::RangeTo
+					| Type::RangeToInclusive
 			)
 		);
 		if !range {

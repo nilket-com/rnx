@@ -1,3 +1,4 @@
+from child_result import stable_arg
 import child_result
 import argparse,json,os,platform,shutil,subprocess,sys,traceback
 from pathlib import Path
@@ -15,7 +16,7 @@ try:
 	assert not subprocess.check_output(['git','status','--porcelain'],cwd=source,text=True).strip()
 	subprocess.run(['git','checkout','--detach',head],cwd=source,check=True)
 	subprocess.run(['git','verify-commit',head],cwd=source,check=True)
-	command=['cargo','+1.98.1','build','--locked','--release','--manifest-path','adapters/polars/Cargo.toml','--bin','rnx-polars']
+	command=['cargo',stable_arg(),'build','--locked','--release','--manifest-path','adapters/polars/Cargo.toml','--bin','rnx-polars']
 	env=dict(os.environ,CARGO_BUILD_JOBS='4',PYTHONDONTWRITEBYTECODE='1')
 	old=json.loads(Path(args.baseline_builds).read_text());baseline=dict(next(x for x in old['builds'] if x['role']=='candidate'),role='baseline')
 	assert digest(baseline['binary'])==baseline['sha256']

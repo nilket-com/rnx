@@ -110,7 +110,8 @@ fn writes_accept_only_text_or_bytes_and_preserve_existing_identity() {
 			std::fs::metadata(t.path("file"))
 				.unwrap()
 				.permissions()
-				.mode() & 0o777,
+				.mode()
+				& 0o777,
 			0o640
 		);
 		assert_eq!(std::fs::read(t.path("linked")).unwrap(), b"shorter");

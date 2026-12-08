@@ -60,7 +60,7 @@ fn sanitize_matches_python() {
 	let mut texts = vec![
 		"InsufficientMemory: host_available_bytes=41000000000, workers=0, reserve_bytes=2147483648".to_string(),
 		format!("File \"{home}/work/rnx/tools/a.py\", line 1, in x"),
-		"exit 1 with rust 1.98.1; run cargo test --locked again; s3cr3t-abcdef and s3cr3t-abcdef-and-more".into(),
+		"exit 1 with rust compiler-version; run cargo test --locked again; s3cr3t-abcdef and s3cr3t-abcdef-and-more".into(),
 		"/opt/bin 123456789 long-locale".into(),
 		"argv: [\"child\", \"--token=x\"]\nnext\r\nline\x0bsplit\u{2028}u\n['child', 'x']\ncommand ['a']\n  environment = {}\nfoo: execve(\n".into(),
 		"--Token X --api_key=1 --access-token 'a b' --client-secret \"q\\\"r\" --my-auth-flag=v,rest; --keyword=keep --tokens=y".into(),

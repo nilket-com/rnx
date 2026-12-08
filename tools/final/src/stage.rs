@@ -318,7 +318,11 @@ pub fn suite(
 				lint.extend(POLARS_LINT_ARGS.iter().map(|s| s.to_string()));
 			}
 			let mut sets = Vec::new();
+			let stable = crate::toolchain::uses_checkout_pin(&lint);
 			for (role, directory) in [("baseline", base.as_path()), ("candidate", root)] {
+				if stable {
+					lint[1] = format!("+{}", crate::toolchain::at(directory)?);
+				}
 				let log = out.join(format!("{i}-{role}-clippy.log"));
 				let messages = run.invoke(&lint, directory, &log, &probe)?;
 				sets.push(
@@ -521,6 +525,7 @@ pub fn render(counts: &BTreeMap<Identity, u64>) -> Value {
 pub(crate) fn clippy_command(adapter: bool) -> Command {
 	let mut command: Command = [
 		"cargo",
+		crate::toolchain::cargo_arg(),
 		"clippy",
 		"--locked",
 		"--lib",
@@ -561,9 +566,10 @@ pub fn clippy(
 	run.archive(root, CLIPPY_BASE, &archive)?;
 	extract(&archive, &base)?;
 	let jobs = build_jobs(env)?;
-	let command = clippy_command(adapter);
+	let mut command = clippy_command(adapter);
 	let mut sets = BTreeMap::new();
 	for (role, directory) in [("published", base.as_path()), ("candidate", root)] {
+		command[1] = format!("+{}", crate::toolchain::at(directory)?);
 		let target = root.join("target").join(format!(
 			"column-clippy-{}{role}",
 			if adapter { "adapter-" } else { "" }
@@ -895,13 +901,20 @@ fn jupyter_probe(python: &str, kernel: &Path, runner: &Path) -> Command {
 
 pub fn jupyter_children(python: &str, root: &Path) -> Vec<Command> {
 	vec![
-		["cargo", "+1.98.1", "build", "--locked", "--bin", "rnx"]
-			.iter()
-			.map(|s| s.to_string())
-			.collect(),
 		[
 			"cargo",
-			"+1.98.1",
+			crate::toolchain::cargo_arg(),
+			"build",
+			"--locked",
+			"--bin",
+			"rnx",
+		]
+		.iter()
+		.map(|s| s.to_string())
+		.collect(),
+		[
+			"cargo",
+			crate::toolchain::cargo_arg(),
 			"build",
 			"--locked",
 			"--manifest-path",
@@ -1317,7 +1330,7 @@ pub fn inventories(
 				&format!("fetch-tool-{i}"),
 				strings(&[
 					"cargo",
-					"+1.98.1",
+					crate::toolchain::cargo_arg(),
 					"fetch",
 					"--locked",
 					"--manifest-path",
@@ -1359,7 +1372,7 @@ pub fn inventories(
 			"build-extractor",
 			strings(&[
 				"cargo",
-				"+1.98.1",
+				crate::toolchain::cargo_arg(),
 				"build",
 				"--locked",
 				"--manifest-path",
@@ -1464,7 +1477,7 @@ pub fn inventories(
 			"generated-bindings-check",
 			vec![
 				"cargo".into(),
-				"+1.98.1".into(),
+				crate::toolchain::cargo_arg().into(),
 				"run".into(),
 				"--locked".into(),
 				"--manifest-path".into(),
@@ -1493,7 +1506,8 @@ pub fn inventories(
 		result["locks_sha256"] = Value::Object(before);
 		if run
 			.query(&strings(&["git", "rev-parse", "HEAD"]), root)?
-			.trim() != head
+			.trim()
+			!= head
 		{
 			bail!(assertion(""));
 		}

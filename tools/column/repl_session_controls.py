@@ -2,6 +2,7 @@
 
 The path-selected gates run in a Rust final of the explicit stages
 (tools/final/final.sh)."""
+from child_result import stable_arg
 import argparse
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def commands(scope, out):
-	cargo = ['cargo', '+1.98.1', 'test', '--locked']
+	cargo = ['cargo', stable_arg(), 'test', '--locked']
 	if scope == 'development':
 		return [
 			('session', cargo + ['--lib', 'session::', '--', '--test-threads=4']),

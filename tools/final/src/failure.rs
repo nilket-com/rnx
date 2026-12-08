@@ -455,7 +455,10 @@ pub fn reason(row: &Map<String, Value>) -> String {
 			.into_iter()
 			.flatten()
 		{
-			if check.get("pass_all") == Some(&Value::Bool(false)) {
+			if check["pass_all"] == false
+				&& (section != "per_record"
+					|| check[crate::fixed_route::toolchain_shift::VERDICT] != true)
+			{
 				let fields: Vec<String> = ["kind", "mode", "metric", "level_pass", "growth_pass"]
 					.iter()
 					.filter_map(|key| check.get(*key).map(|v| format!("{key}={}", python_str(v))))
@@ -515,7 +518,8 @@ pub fn projection(row: &Map<String, Value>, environment: &Environment) -> Map<St
 			.filter(|(k, v)| {
 				keys.contains(&k.as_str())
 					&& (v.is_string()
-						|| v.is_boolean() || v.as_number().is_some_and(|n| !n.is_f64()))
+						|| v.is_boolean()
+						|| v.as_number().is_some_and(|n| !n.is_f64()))
 			})
 			.map(|(k, v)| (k.clone(), v.clone()))
 			.collect();

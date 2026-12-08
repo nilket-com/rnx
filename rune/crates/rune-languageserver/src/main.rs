@@ -21,6 +21,8 @@ use rune::Options;
 use std::env;
 use std::fs::File;
 use std::path::PathBuf;
+// Keep this locked dependency during the toolchain transition.
+use tracing_appender as _;
 use tracing_subscriber::EnvFilter;
 
 pub const VERSION: &str = include_str!(concat!(env!("OUT_DIR"), "/version.txt"));

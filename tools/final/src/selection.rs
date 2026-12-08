@@ -91,7 +91,7 @@ pub fn graph(root: &Path, revision: &str) -> Result<Graph> {
 			}
 			let output = std::process::Command::new("cargo")
 				.args([
-					"+1.98.1",
+					crate::toolchain::cargo_arg(),
 					"metadata",
 					"--offline",
 					"--no-deps",

@@ -118,7 +118,8 @@ pub(super) fn analyze(region: &Region) -> Option<CarriedPrefix> {
 				rhs,
 				..
 			} if stored
-				&& !advanced && out == index
+				&& !advanced
+				&& out == index
 				&& lhs == index
 				&& ones & slot_bit(rhs)? != 0 =>
 			{

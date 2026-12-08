@@ -30,7 +30,7 @@
     },
     "adapters/polars/surface.json": {
       "class": "reviewed-retention",
-      "max_bytes": 6950792,
+      "max_bytes": 6953032,
       "reason": "ADR 0240 conservative retention: Polars tests consume generated inventory/oracle. Offline cheap regeneration is not yet established; compact without dropping fields."
     },
     "ci/data_consumers.json": {
@@ -1148,8 +1148,8 @@
         "expression": "(root/'tools/column/fixed_route_policy.json').read_text()",
         "path": "tools/column/fixed_route_vectors.py"
       },
-      "max_bytes": 26448,
-      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402 and 0418 source transitions, and the ADR 0386 setup level rule. The observer reads it for every installed dispatch."
+      "max_bytes": 27053,
+      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402 and 0418 source transitions, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
     },
     "tools/final/CONTROLS.txt": {
       "class": "source-configuration",
@@ -1162,7 +1162,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/common/witness.rs"
       },
-      "max_bytes": 31282,
+      "max_bytes": 31327,
       "reason": "ADR 0284 witness fixture: expected values generated once from the published Python controller at 2b7323ae (method recorded inside); the Rust tests compare against it. ADR 0286 adds two stages as a reviewed successor, recorded in the fixture. ADR 0287 moves 55 stage commands to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0289 moves rune-suite to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0291 moves jupyter-kernel and production-cli-controls to the Rust stage modes as a reviewed successor, recorded in the fixture. ADR 0293 moves polars-inventory-preflight and polars-inventories to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0294 moves cross to the Rust stage mode and removes pin-controls and engine-source-controls as a reviewed successor, recorded in the fixture. ADR 0298 moves fixed-route to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0318 adds the three engine image quality stages to the complete run. ADR 0322 adds the three product file provider quality stages. ADR 0381 adds the file-adapter-parity stage. ADR 0407 adds the rune-contracts-exclusive alone stage immediately before fixed-route. ADR 0422 adds the four feature-gated file-oracle build stages."
     },
     "tools/final/tests/witness/cli-controls.json": {
@@ -1180,7 +1180,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/cross.rs"
       },
-      "max_bytes": 71335,
+      "max_bytes": 71344,
       "reason": "ADR 0294 witness fixture: the Python cross launcher's refusals, calls, environments, requests, receipts and files generated once at 152b0c07 from controlled values with every child intercepted (method recorded inside); the Rust stage mode is compared against it. ADR 0318 adds the engine image to the checkout manifest inventory. ADR 0322 includes the product file provider in the checkout inventory."
     },
     "tools/final/tests/witness/fixed-route-anchor-cache.json": {
@@ -1207,7 +1207,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/fixed_route_stage.rs"
       },
-      "max_bytes": 846880,
+      "max_bytes": 846902,
       "reason": "ADR 0298 witness fixture: the published fixed_route_gate.main() over a planted host (scratch checkout with the real tooling and kernels, intercepted git, cargo, rustup and children, a real anchor cache): every call, the receipt, the files and the cache state of eleven scenarios, generated once at 7991e30d (method recorded inside); the Rust stage is compared against it."
     },
     "tools/final/tests/witness/fixed-route-git.json": {
@@ -1225,7 +1225,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/fixed_route_stage.rs"
       },
-      "max_bytes": 14693,
+      "max_bytes": 14694,
       "reason": "ADR 0298 witness fixture: paired_build.build_environment, ir_pool.capture_environment, the gate's recipe and capture_key, reuse_anchor and verified over planted inputs, generated once at 7991e30d (method recorded inside); the Rust port is compared against it."
     },
     "tools/final/tests/witness/inventories.json": {
@@ -1234,7 +1234,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/programs.rs"
       },
-      "max_bytes": 114849,
+      "max_bytes": 114893,
       "reason": "ADR 0293 witness fixture: the Python Polars inventory stage program's validator verdicts, calls, environments and receipts generated once at fe95b78e from controlled values (method recorded inside); the Rust stage mode is compared against it."
     },
     "tools/final/tests/witness/jupyter-controls.json": {
@@ -1243,7 +1243,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/programs.rs"
       },
-      "max_bytes": 6188,
+      "max_bytes": 6196,
       "reason": "ADR 0291 witness fixture: the Python CLI and Jupyter stage programs' children, verdicts and receipts generated once at 427d0e32 from controlled values (method recorded inside); the Rust stage modes are compared against it."
     },
     "tools/final/tests/witness/native-build.json": {
@@ -1252,7 +1252,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/contracts.rs"
       },
-      "max_bytes": 8898,
+      "max_bytes": 8905,
       "reason": "ADR 0289 witness fixture: the Python rune-suite stage program's and native contract runner's children, rows and verdicts generated once at 837f2b5d (method recorded inside); the Rust stage mode is compared against it."
     },
     "tools/final/tests/witness/native-cases.json": {
@@ -1288,7 +1288,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/contracts.rs"
       },
-      "max_bytes": 14589,
+      "max_bytes": 14625,
       "reason": "ADR 0289 witness fixture: the Python rune-suite stage program's and native contract runner's children, rows and verdicts generated once at 837f2b5d (method recorded inside); the optimized library command and its discovery and execution row are a documented successor."
     },
     "tools/final/tests/witness/scheduling.json": {
@@ -1306,7 +1306,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/common/witness.rs"
       },
-      "max_bytes": 89142,
+      "max_bytes": 89231,
       "reason": "ADR 0284 witness fixture: expected values generated once from the published Python controller at 2b7323ae (method recorded inside); the Rust tests compare against it. ADR 0286 adds two stages as a reviewed successor, recorded in the fixture. ADR 0287 moves 55 stage commands to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0289 moves rune-suite to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0291 moves jupyter-kernel and production-cli-controls to the Rust stage modes as a reviewed successor, recorded in the fixture. ADR 0293 moves polars-inventory-preflight and polars-inventories to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0294 moves cross to the Rust stage mode and removes pin-controls and engine-source-controls as a reviewed successor, recorded in the fixture. ADR 0298 moves fixed-route to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0318 adds the three engine image quality stages to the complete run. ADR 0322 adds the three product file provider quality stages. ADR 0381 adds the file-adapter-parity stage. ADR 0407 adds the rune-contracts-exclusive alone stage immediately before fixed-route. ADR 0422 adds the file-oracle producers to complete and scoped stage selections."
     },
     "tools/final/tests/witness/suite-recipes.json": {
@@ -1315,7 +1315,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/stage.rs"
       },
-      "max_bytes": 47496,
+      "max_bytes": 47627,
       "reason": "ADR 0287 witness fixture: the Python stage programs' children and rows generated once at f0a66636 (method recorded inside); the Rust stage mode is compared against it."
     },
     "tools/project/resolved-graph.json": {

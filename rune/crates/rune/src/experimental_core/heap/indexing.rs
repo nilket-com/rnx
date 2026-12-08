@@ -362,8 +362,10 @@ impl Store {
 				Value::Unit
 					| Value::Bool(_)
 					| Value::Char(_)
-					| Value::I64(_) | Value::U64(_)
-					| Value::F64(_) | Value::Type(_)
+					| Value::I64(_)
+					| Value::U64(_)
+					| Value::F64(_)
+					| Value::Type(_)
 			) {
 			return Err(
 				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::MissingKey {

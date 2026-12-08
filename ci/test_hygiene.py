@@ -3,7 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 import unittest
-from hygiene import blob, scan
+from hygiene import blob, scan, toolchain_violations
 
 
 class Hygiene(unittest.TestCase):
@@ -47,6 +47,22 @@ class Hygiene(unittest.TestCase):
 		self.track('ok.txt', b'./local/tool')
 		(self.root / 'untracked').write_bytes(b'chat' + b'ctl')
 		self.assertFalse(scan(self.root, {}))
+
+
+	def test_recorded_toolchain_and_mirror_are_not_build_selectors(self):
+		version = ".".join(("1", "97", "0"))
+		pin = f'[toolchain]\nchannel = "{version}"\n'.encode()
+		self.track('rust-toolchain.toml', pin)
+		self.track('rune/rust-toolchain.toml', pin)
+		self.track('rune/tools/xtask/supplemental/manifest.json',
+			json.dumps({'stable': version}).encode())
+		self.track('plans/old.md', f'cargo +{version} build'.encode())
+		self.assertFalse(toolchain_violations(self.root))
+		self.track('tools/build.sh', f'cargo +{version} build'.encode())
+		self.assertEqual([p for p, _ in toolchain_violations(self.root)], ['tools/build.sh'])
+		(self.root / 'rune/rust-toolchain.toml').write_bytes(pin.replace(b'97', b'96'))
+		self.assertEqual({p for p, _ in toolchain_violations(self.root)},
+			{'rune/rust-toolchain.toml', 'tools/build.sh'})
 
 
 class DataHygiene(unittest.TestCase):

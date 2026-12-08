@@ -177,7 +177,7 @@
 						"fetch-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -188,7 +188,7 @@
 						"fetch-tools-project-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -199,7 +199,7 @@
 						"fetch-adapters-candle-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -210,7 +210,7 @@
 						"fetch-adapters-polars-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -221,7 +221,7 @@
 						"fetch-adapters-postgres-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -232,7 +232,7 @@
 						"fetch-demos-candle-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -243,7 +243,7 @@
 						"fetch-demos-polars-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -254,7 +254,7 @@
 						"fetch-servers-http-postgres-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fetch",
 							"--locked",
 							"--manifest-path",
@@ -265,7 +265,7 @@
 						"python-list",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"run",
 							"--locked",
 							"--release",
@@ -279,7 +279,7 @@
 						"file-oracle-stock-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -295,7 +295,7 @@
 						"file-oracle-polars-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -312,7 +312,7 @@
 						"file-oracle-candle-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -328,7 +328,7 @@
 						"file-oracle-postgres-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -380,7 +380,7 @@
 						"format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--all",
 							"--check"
@@ -390,7 +390,7 @@
 						"adapter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/polars/Cargo.toml",
@@ -842,7 +842,7 @@
 						"inventory",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--features",
@@ -857,7 +857,7 @@
 						"column-host",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--no-default-features",
@@ -869,7 +869,7 @@
 						"column-adapter-unit",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -884,7 +884,7 @@
 						"column-adapter-integration",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -899,7 +899,7 @@
 						"root-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--no-fail-fast",
 							"--locked",
@@ -913,7 +913,7 @@
 						"async-test-support",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--features",
@@ -928,7 +928,7 @@
 						"generated-projects",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--features",
@@ -944,7 +944,7 @@
 						"jupyter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"jupyter/Cargo.toml",
@@ -955,7 +955,7 @@
 						"jupyter-clippy",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -972,7 +972,7 @@
 						"jupyter-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -995,7 +995,7 @@
 						"budget-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1006,7 +1006,7 @@
 						"format-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/budget/Cargo.toml",
@@ -1017,7 +1017,7 @@
 						"clippy-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1032,7 +1032,7 @@
 						"final-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1043,7 +1043,7 @@
 						"format-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/final/Cargo.toml",
@@ -1054,7 +1054,7 @@
 						"clippy-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1069,7 +1069,7 @@
 						"engine-image-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1082,7 +1082,7 @@
 						"format-engine-image",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"engine/image/Cargo.toml",
@@ -1093,7 +1093,7 @@
 						"clippy-engine-image",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1111,7 +1111,7 @@
 						"file-provider-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1122,7 +1122,7 @@
 						"format-file-provider",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/file-provider/Cargo.toml",
@@ -1133,7 +1133,7 @@
 						"clippy-file-provider",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1149,7 +1149,7 @@
 						"adapter-candle",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1164,7 +1164,7 @@
 						"adapter-polars",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1179,7 +1179,7 @@
 						"adapter-postgres",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1204,7 +1204,7 @@
 						"polars-suite",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -1219,7 +1219,7 @@
 						"check-demos-candle-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1231,7 +1231,7 @@
 						"check-demos-polars-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1243,7 +1243,7 @@
 						"check-servers-http-postgres-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1267,7 +1267,7 @@
 						"production-cli-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--release",
@@ -1921,7 +1921,7 @@
 						"python-list",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"run",
 							"--locked",
 							"--release",
@@ -1935,7 +1935,7 @@
 						"file-oracle-stock-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -1951,7 +1951,7 @@
 						"file-oracle-polars-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -1968,7 +1968,7 @@
 						"file-oracle-candle-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -1984,7 +1984,7 @@
 						"file-oracle-postgres-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -2025,7 +2025,7 @@
 						"format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--all",
 							"--check"
@@ -2035,7 +2035,7 @@
 						"adapter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/polars/Cargo.toml",
@@ -2453,7 +2453,7 @@
 						"inventory",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--features",
@@ -2468,7 +2468,7 @@
 						"root-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--no-fail-fast",
 							"--locked",
@@ -2482,7 +2482,7 @@
 						"jupyter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"jupyter/Cargo.toml",
@@ -2493,7 +2493,7 @@
 						"jupyter-clippy",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2510,7 +2510,7 @@
 						"jupyter-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2533,7 +2533,7 @@
 						"budget-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2544,7 +2544,7 @@
 						"format-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/budget/Cargo.toml",
@@ -2555,7 +2555,7 @@
 						"clippy-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2570,7 +2570,7 @@
 						"final-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2581,7 +2581,7 @@
 						"format-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/final/Cargo.toml",
@@ -2592,7 +2592,7 @@
 						"clippy-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2617,7 +2617,7 @@
 						"polars-suite",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2632,7 +2632,7 @@
 						"check-demos-candle-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -2644,7 +2644,7 @@
 						"check-demos-polars-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -2656,7 +2656,7 @@
 						"check-servers-http-postgres-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -3134,7 +3134,7 @@
 						"python-list",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"run",
 							"--locked",
 							"--release",
@@ -3148,7 +3148,7 @@
 						"file-oracle-stock-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -3164,7 +3164,7 @@
 						"file-oracle-polars-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -3181,7 +3181,7 @@
 						"file-oracle-candle-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -3197,7 +3197,7 @@
 						"file-oracle-postgres-build",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"build",
 							"--locked",
 							"--offline",
@@ -3238,7 +3238,7 @@
 						"format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--all",
 							"--check"
@@ -3248,7 +3248,7 @@
 						"adapter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/polars/Cargo.toml",
@@ -3666,7 +3666,7 @@
 						"inventory",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--features",
@@ -3681,7 +3681,7 @@
 						"root-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--no-fail-fast",
 							"--locked",
@@ -3695,7 +3695,7 @@
 						"jupyter-format",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"jupyter/Cargo.toml",
@@ -3706,7 +3706,7 @@
 						"jupyter-clippy",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -3723,7 +3723,7 @@
 						"jupyter-tests",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -3746,7 +3746,7 @@
 						"budget-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -3757,7 +3757,7 @@
 						"format-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/budget/Cargo.toml",
@@ -3768,7 +3768,7 @@
 						"clippy-budget",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -3783,7 +3783,7 @@
 						"final-controls",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -3794,7 +3794,7 @@
 						"format-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/final/Cargo.toml",
@@ -3805,7 +3805,7 @@
 						"clippy-final",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -3830,7 +3830,7 @@
 						"polars-suite",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -3845,7 +3845,7 @@
 						"check-demos-candle-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -3857,7 +3857,7 @@
 						"check-demos-polars-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -3869,7 +3869,7 @@
 						"check-servers-http-postgres-Cargo.toml",
 						[
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",

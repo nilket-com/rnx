@@ -65,7 +65,8 @@ pub(crate) fn check(
 			let now = summaries.get(f.rune.as_str()).copied();
 			let widened = widenings.iter().position(|w| {
 				w.rune == f.rune
-					&& w.old == *s && Some(w.new.as_str()) == now
+					&& w.old == *s
+					&& Some(w.new.as_str()) == now
 					&& !w.cite.trim().is_empty()
 			});
 			if let Some(i) = widened {

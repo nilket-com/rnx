@@ -131,7 +131,8 @@ fn contract_bundle_output(text: &str, selector: &str) -> Result<()> {
 	ensure!(
 		text.lines()
 			.filter(|line| line.starts_with(&marker))
-			.count() == 1,
+			.count()
+			== 1,
 		"contract_bundle must contain one outer test start"
 	);
 	Ok(())

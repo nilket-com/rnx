@@ -448,7 +448,8 @@ impl Host for Planted {
 				s,
 				"controller-fails-bound-child"
 					| "controller-fails-no-child"
-					| "both-fail" | "census-failure"
+					| "both-fail"
+					| "census-failure"
 			) {
 				return Ok(1);
 			}
@@ -544,7 +545,8 @@ fn the_launcher_refuses_as_the_published_python() {
 					.trim_start_matches(&*s.0.to_string_lossy())
 					.trim_start_matches('/')
 			)
-			.exists() || !argv[1].starts_with(&*s.0.to_string_lossy()),
+			.exists()
+				|| !argv[1].starts_with(&*s.0.to_string_lossy()),
 			"{label}: a refusal created its output"
 		);
 	}

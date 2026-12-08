@@ -189,6 +189,9 @@ def segment(repo, base, head, policy, engine=False, occupied=None, require_seque
 				# Keep plans, withdrawals and all later records on their existing rules.
 				if not engine and number == "0338" and "plans/impl/0338-final-limits.json" in changed:
 					allowed.add("plans/impl/0338-final-limits.json")
+				acceptance = "plans/impl/0425_toolchain_shift_acceptance.json"
+				if not engine and number == "0425" and acceptance in changed:
+					allowed.add(acceptance)
 				for path in changed:
 					if path.startswith(("plans/", "rune/plans/")):
 						need(path in allowed, "implementation changes another record's documents")

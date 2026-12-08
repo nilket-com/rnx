@@ -457,11 +457,12 @@ pub(crate) fn fits_nli(g: &Geometry, b: usize, seq: usize, caps: Caps) -> bool {
 			bh.and_then(|v| v.checked_mul(seq))
 				.and_then(|v| v.checked_mul(seq)),
 			caps.attention,
-		) && within(
-		bh.and_then(|v| v.checked_mul(seq))
-			.and_then(|v| v.checked_mul(g.buckets.checked_mul(2)?)),
-		caps.attention,
-	)
+		)
+		&& within(
+			bh.and_then(|v| v.checked_mul(seq))
+				.and_then(|v| v.checked_mul(g.buckets.checked_mul(2)?)),
+			caps.attention,
+		)
 }
 
 /// One pair batch: ids and mask, no token types; three logits per pair.

@@ -27,6 +27,7 @@ fn shell(script: &str) {
 		.args(["-euc", script, "clean-test"])
 		.arg(&tmp.0)
 		.arg(clean)
+		.env("RNX_TEST_TOOLCHAIN", rnx_final::toolchain::cargo_arg())
 		.env_remove("CARGO_TARGET_DIR")
 		.env_remove("CARGO_BUILD_BUILD_DIR")
 		.output()
@@ -64,9 +65,10 @@ fn passing_failed_and_interrupted_runs_release_targets_and_preserve_a_foreign_si
 			echo '{"seconds":7,"cargo_home_allocated_bytes":8192}' >"$run/fetch.json"
 			bash "$clean/space.sh" start "$run" "$out"
 			mkdir -p "$run/source/src"
+			printf '[toolchain]\nchannel="%s"\n' "${RNX_TEST_TOOLCHAIN#+}" >"$run/source/rust-toolchain.toml"
 			printf '[package]\nname="disposable"\nversion="0.1.0"\nedition="2024"\n' >"$run/source/Cargo.toml"
 			echo 'fn main(){if std::env::args().nth(1).as_deref()==Some("fail"){eprintln!("planted failure");std::process::exit(17)}}'  >"$run/source/src/main.rs"
-			cargo +1.98.1 build --offline --manifest-path "$run/source/Cargo.toml" --target-dir "$run/source/target/final-controller"
+			cargo "$RNX_TEST_TOOLCHAIN" build --offline --manifest-path "$run/source/Cargo.toml" --target-dir "$run/source/target/final-controller"
 			# Cargo has never used this declared group.
 			mkdir -p "$run/source/target/final-builds/unused" "$run/source/target/build-recipes"
 			jq -nc --arg t "$run/source/target/final-builds/unused" '{unused:{target:$t}}' >"$run/source/target/build-recipes/unused.json"
@@ -165,7 +167,7 @@ fn verified_downloads_fetch_locked_without_a_network_or_shared_checkout() {
 		lock=$(git -C origin rev-parse HEAD)
 		tree=$(git -C origin rev-parse 'HEAD^{tree}')
 		printf '[dependencies]\norigin={git="file://%s/origin", rev="%s"}\n' "$run" "$lock" >> app/Cargo.toml
-		CARGO_NET_OFFLINE=false GIT_ALLOW_PROTOCOL=file cargo +1.98.1 generate-lockfile --manifest-path app/Cargo.toml
+		CARGO_NET_OFFLINE=false GIT_ALLOW_PROTOCOL=file cargo "$RNX_TEST_TOOLCHAIN" generate-lockfile --manifest-path app/Cargo.toml
 		# A tiny crates.io-style archive and the pinned Cargo's sparse cache
 		# envelope. Cargo must resolve it, verify it, and unpack its source.
 		index=$CARGO_HOME/registry/index/$sparse
@@ -177,7 +179,7 @@ fn verified_downloads_fetch_locked_without_a_network_or_shared_checkout() {
 		entry=$(jq -nc --arg sha "$digest" '{name:"example",vers:"1.0.0",deps:[],cksum:$sha,features:{},yanked:false}')
 		printf '\003\002\000\000\000etag: "fixture"\0001.0.0\000%s\000' "$entry" > "$index/.cache/ex/am/example"
 		echo 'example="=1.0.0"' >>app/Cargo.toml
-		cargo +1.98.1 generate-lockfile --offline --manifest-path app/Cargo.toml
+		cargo "$RNX_TEST_TOOLCHAIN" generate-lockfile --offline --manifest-path app/Cargo.toml
 		download_plan app/Cargo.lock > "$run/download-plan"
 		mkdir -p "$downloads"/{archives,index,git}
 		save_downloads "$downloads" "$run/download-plan" "$run/scratch"
@@ -186,7 +188,7 @@ fn verified_downloads_fetch_locked_without_a_network_or_shared_checkout() {
 		restore_downloads "$downloads" "$run/download-plan"
 		[[ ! -e $CARGO_HOME/registry/src && ! -e $CARGO_HOME/git/checkouts && ! -e $CARGO_HOME/config.toml ]]
 		went_online=false
-		fetch_locked cargo +1.98.1 fetch --locked --manifest-path app/Cargo.toml
+		fetch_locked cargo "$RNX_TEST_TOOLCHAIN" fetch --locked --manifest-path app/Cargo.toml
 		[[ $went_online == false ]]
 		read -r -d '' checkout < <(find "$CARGO_HOME/git/checkouts" -name .git -print0)
 		[[ $(git -C "${checkout%/.git}" rev-parse HEAD) == "$lock" ]]

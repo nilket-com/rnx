@@ -21,6 +21,8 @@ fail() {
 	exit 1
 }
 
+channel=$(sh "$root/tools/rust-toolchain.sh" "$root/rust-toolchain.toml") || fail "invalid Rust pin"
+
 # Read-only modes can inspect a finished receipt from the caller checkout.
 
 reader=false
@@ -56,7 +58,7 @@ if $reader; then
 	export XDG_CACHE_HOME="$reader_dir/cache" TMPDIR="$reader_dir/tmp"
 	mkdir "$TMPDIR"
 	unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR
-	CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo +1.98.1 build --locked -p rnx-final --target-dir "$reader_dir/target"
+	CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo "+$channel" build --locked -p rnx-final --target-dir "$reader_dir/target"
 	"$reader_dir/target/debug/rnx-final" "$@"
 	exit $?
 fi
@@ -146,7 +148,7 @@ status=$(git status --porcelain) || fail "git status failed"
 lock_sha=$(sha256sum Cargo.lock) || fail "cannot hash Cargo.lock"
 lock_sha=${lock_sha%% *}
 digest "the lock file digest" "$lock_sha"
-toolchain=$(rustc +1.98.1 -vV) || fail "the pinned toolchain is missing"
+toolchain=$(rustc "+$channel" -vV) || fail "the pinned toolchain is missing"
 toolchain_sha=$(printf '%s\n' "$toolchain" | sha256sum) || fail "cannot hash the toolchain"
 toolchain_sha=${toolchain_sha%% *}
 digest "the toolchain digest" "$toolchain_sha"
@@ -177,7 +179,7 @@ owner_id "$target" | cmp -s - "$target/OWNER" || fail "bootstrap owner changed"
 exec 9<"$target"
 flock -nx 9 || fail "bootstrap target in use"
 exec 8<&-
-CARGO_INCREMENTAL=0 CARGO_BUILD_BUILD_DIR="$target" CARGO_BUILD_JOBS=1 cargo +1.98.1 build --locked --release -p rnx-final --message-format=json-render-diagnostics --target-dir "$target" > "$target/bootstrap-build.jsonl" || fail "the controller did not build"
+CARGO_INCREMENTAL=0 CARGO_BUILD_BUILD_DIR="$target" CARGO_BUILD_JOBS=1 cargo "+$channel" build --locked --release -p rnx-final --message-format=json-render-diagnostics --target-dir "$target" > "$target/bootstrap-build.jsonl" || fail "the controller did not build"
 artifact="$target/release/rnx-final"
 artifact_sha=$(sha256sum "$artifact") || fail "cannot hash the controller"
 artifact_sha=${artifact_sha%% *}
@@ -190,7 +192,7 @@ record="$handoff/$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n').json"
 cat > "$record.pending" <<EOF
 {"schema": 1, "started": $started, "built": $built, "candidate": "$candidate", "clean": true,
  "cargo_lock_sha256": "$lock_sha", "toolchain_sha256": "$toolchain_sha", "jobs": 1,
- "recipe": ["cargo", "+1.98.1", "build", "--locked", "--release", "-p", "rnx-final", "--target-dir", "$target"],
+ "recipe": ["cargo", "+$channel", "build", "--locked", "--release", "-p", "rnx-final", "--target-dir", "$target"],
  "artifact": "$artifact", "artifact_sha256": "$artifact_sha", "memory_usable_bytes": $usable, "disk_free_bytes": $free,
  "fixture": $fixture$run_member}
 EOF

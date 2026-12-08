@@ -633,11 +633,7 @@ impl VecDeque {
 			}
 		}
 
-		if b.next()?.is_some() {
-			return Ok(false);
-		}
-
-		Ok(true)
+		Ok(b.next()?.is_none())
 	}
 
 	/// Perform a total equality check with this deque.
@@ -671,11 +667,7 @@ impl VecDeque {
 			}
 		}
 
-		if b.next().is_some() {
-			return Ok(false);
-		}
-
-		Ok(true)
+		Ok(b.next().is_none())
 	}
 
 	/// Perform a partial comparison check with this deque.

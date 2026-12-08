@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const TOOLCHAIN: &str = "+1.98.1";
-
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct TestId {
 	pub kind: String,
@@ -497,11 +495,12 @@ fn collect_suite_tests(
 	spec: &SuiteSpec,
 	target_dir: &Path,
 ) -> Result<(BTreeSet<TestId>, BTreeSet<TestId>, usize)> {
+	let toolchain = format!("+{}", crate::toolchain::at(checkout)?);
 	let mut cmd = Command::new("cargo");
 	cmd.current_dir(checkout)
 		.env("CARGO_TARGET_DIR", target_dir)
 		.args([
-			TOOLCHAIN,
+			&toolchain,
 			"test",
 			"--locked",
 			"--no-run",
@@ -646,7 +645,7 @@ fn run_measured_workspace(
 
 	let mut cmd_words = vec![
 		"cargo".to_owned(),
-		TOOLCHAIN.to_owned(),
+		format!("+{}", crate::toolchain::at(checkout)?),
 		"test".to_owned(),
 		"--locked".to_owned(),
 		"--manifest-path".to_owned(),

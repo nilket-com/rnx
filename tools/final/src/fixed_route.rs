@@ -16,9 +16,12 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 
 pub fn bound_verdict(value: &Value) -> Option<&str> {
-	value
-		.as_str()
-		.filter(|v| matches!(*v, drift::VERDICT_ACCEPTED_DRIFT | setup::KIND))
+	value.as_str().filter(|v| {
+		matches!(
+			*v,
+			drift::VERDICT_ACCEPTED_DRIFT | setup::KIND | toolchain_shift::VERDICT
+		)
+	})
 }
 
 #[path = "fixed_route_drift.rs"]
@@ -27,6 +30,8 @@ pub mod drift;
 mod phases;
 #[path = "fixed_route_setup.rs"]
 pub mod setup;
+#[path = "fixed_route_toolchain_shift.rs"]
+pub(crate) mod toolchain_shift;
 pub(crate) use phases::validate_setup_context;
 
 /// The policy, under the checkout.
@@ -118,7 +123,8 @@ pub fn validate_policy(policy: &Value) -> Result<()> {
 					.get("native_setup")
 					.map(identity)
 					.transpose()?
-					.as_deref() == Some(phases::TABLE_DIGEST))
+					.as_deref()
+					== Some(phases::TABLE_DIGEST))
 	};
 	if meter.is_none()
 		&& let Some(installed) = policy.get("installed_setup")
@@ -650,6 +656,7 @@ pub fn compare(left: &Value, right: &Value, policy: &Value, limit: i128) -> Resu
 ///
 /// Excluded (declare or score only; never affect built images or captured counts):
 /// - `source_transitions`: per-record declared source changes (checked against full policy).
+/// - `toolchain_shift_acceptance_sha256`: ADR 0425's exact per-record ruling.
 /// - `inventory`: tracked source items (checked against full policy).
 /// - `anchor_transition`: historical anchor transition metadata.
 /// - `per_record_per_mille`, `cumulative_per_mille`: scoring bands (checked against full policy).
@@ -660,6 +667,7 @@ pub fn measurement_policy(policy: &Value) -> Result<Value> {
 	let mut out = object.clone();
 	for key in [
 		"source_transitions",
+		toolchain_shift::POLICY_KEY,
 		"inventory",
 		"anchor_transition",
 		"setup_level_rule",
@@ -726,6 +734,16 @@ pub fn score(
 	candidate: &Value,
 	anchor: Option<&Value>,
 	policy: &Value,
+) -> Result<Value> {
+	score_with_recipes(baseline, candidate, anchor, policy, None)
+}
+
+pub(crate) fn score_with_recipes(
+	baseline: &Value,
+	candidate: &Value,
+	anchor: Option<&Value>,
+	policy: &Value,
+	recipes: Option<&Value>,
 ) -> Result<Value> {
 	validate_policy(policy)?;
 	let Some(anchor) = anchor else {
@@ -809,7 +827,31 @@ pub fn score(
 				crate::fixed_route_images::validate_row(row, desc)?;
 			}
 		}
-		if at(receipt, "recipe")? != at(candidate, "recipe")? {
+		if let Some(recipes) = recipes {
+			let expected = &recipes[i];
+			let original = at(receipt, "recipe")?;
+			anyhow::ensure!(
+				!expected.is_null()
+					&& measurement_recipe(original)? == measurement_recipe(expected)?
+					&& measurement_recipe(expected)? == measurement_recipe(&recipes[1])?,
+				"role {i} measurement inputs differ"
+			);
+			if i == 2 {
+				let proof = &receipt["reuse_proof"];
+				anyhow::ensure!(
+					&proof["current_recipe"] == expected
+						&& original["build"] == expected["build"]
+						&& original["toolchain"] == expected["toolchain"]
+						&& proof["binary_sha256"] == receipt["binary_sha256"]
+						&& proof["current_build"]["sha256"] == receipt["binary_sha256"]
+						&& proof["current_build"]["measured"]
+							== receipt["capture_paths"]["measured"],
+					"anchor recipe or current binary binding differs"
+				);
+			} else {
+				anyhow::ensure!(original == expected, "role {i} build recipe differs");
+			}
+		} else if at(receipt, "recipe")? != at(candidate, "recipe")? {
 			let empty = json!({});
 			let proof = receipt.get("reuse_proof").unwrap_or(&empty);
 			if i != 2 || proof.get("current_recipe") != Some(at(candidate, "recipe")?) {
@@ -863,9 +905,9 @@ pub fn score(
 			dynamic.push(json!({"role": role, "kind": r["kind"], "mode": r["policy"], "n": r["n"], "Ir": r["accounting"]["dynamic_Ir"]}));
 		}
 	}
-	Ok(
-		json!({"status": if pass { "PASS" } else { "FAIL" }, "per_record": per_record, "cumulative": cumulative, "dynamic": dynamic}),
-	)
+	let mut scored = json!({"status": if pass { "PASS" } else { "FAIL" }, "per_record": per_record, "cumulative": cumulative, "dynamic": dynamic});
+	toolchain_shift::apply(policy, baseline, candidate, &mut scored)?;
+	Ok(scored)
 }
 
 // --- The anchor cache. ---

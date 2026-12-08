@@ -162,7 +162,10 @@ fn active_tools_have_real_graph_selected_quality_recipes() {
 			} else {
 				"check"
 			};
-			assert_eq!(&command[..3], ["cargo", "+1.98.1", verb]);
+			assert_eq!(
+				&command[..3],
+				["cargo", rnx_final::toolchain::cargo_arg(), verb]
+			);
 			assert!(
 				["--locked", "--all-targets", "--all-features"]
 					.iter()

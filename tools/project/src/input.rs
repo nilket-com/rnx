@@ -42,11 +42,16 @@ pub(crate) fn reserved(text: &str) -> bool {
 	matches!(
 		text,
 		"std"
-			| "json" | "io"
+			| "json"
+			| "io"
 			| "process"
-			| "fs" | "path"
-			| "time" | "text"
-			| "http" | "env"
-			| "web" | "rnx_test"
+			| "fs"
+			| "path"
+			| "time"
+			| "text"
+			| "http"
+			| "env"
+			| "web"
+			| "rnx_test"
 	)
 }

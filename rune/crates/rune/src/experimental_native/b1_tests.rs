@@ -1176,7 +1176,7 @@ fn alias_in_caller_frame() -> Code {
 	); // 5
 	op(&mut l, Op::Jump { target: 2 }, 106); // 6
 	op(&mut l, Op::Return { value: 1 }, 107); // 7
-										   // main(a, b): slots 0 a, 1 b, 2 range, 3 it, 4 r, 5 j.
+											  // main(a, b): slots 0 a, 1 b, 2 range, 3 it, 4 r, 5 j.
 	let mut m = Function::new(6, 2).unwrap();
 	op(
 		&mut m,

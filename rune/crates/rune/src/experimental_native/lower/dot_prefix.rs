@@ -85,10 +85,11 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 		|| back.op
 			!= (NodeOp::Jump {
 				target: Target::Node(5),
-			}) || repeat.op
-		!= (NodeOp::Jump {
-			target: Target::Node(0),
-		}) {
+			})
+		|| repeat.op
+			!= (NodeOp::Jump {
+				target: Target::Node(0),
+			}) {
 		return None;
 	}
 
@@ -141,7 +142,8 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 				op: FloatOp::Add,
 				lhs: sum,
 				rhs: product,
-			}) || one != product
+			})
+		|| one != product
 		|| !increments(step, index, one)
 		|| literal(clear_x, Scalar::Unit, 0)? != x
 		|| literal(clear_y, Scalar::Unit, 0)? != y

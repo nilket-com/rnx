@@ -596,10 +596,11 @@ impl SharedFlags {
 			test: c.test,
 		};
 
-		let mut context = entry
-			.context
-			.as_mut()
-			.context("Context builder not configured with Entry::context")?(opts)?;
+		let mut context =
+			entry
+				.context
+				.as_mut()
+				.context("Context builder not configured with Entry::context")?(opts)?;
 
 		if let Some(capture) = capture {
 			context.install(crate::modules::capture_io::module(capture)?)?;

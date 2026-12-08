@@ -208,15 +208,15 @@ pub(crate) fn generic_impls_self_test() {
 	};
 	#[allow(clippy::too_many_arguments)]
 	let row = |key: &str,
-	        owner: &str,
-	        trait_path: &str,
-	        name: &str,
-	        receiver: &str,
-	        params: Vec<&str>,
-	        ret: &str,
-	        impl_for: &str,
-	        assoc: Vec<(&str, &str)>,
-	        bounds: Vec<(&str, &str)>| Callable {
+	           owner: &str,
+	           trait_path: &str,
+	           name: &str,
+	           receiver: &str,
+	           params: Vec<&str>,
+	           ret: &str,
+	           impl_for: &str,
+	           assoc: Vec<(&str, &str)>,
+	           bounds: Vec<(&str, &str)>| Callable {
 		key: key.into(),
 		kind: "foreign_trait_impl".into(),
 		krate: "polars_core".into(),

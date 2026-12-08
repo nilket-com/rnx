@@ -110,7 +110,8 @@ impl FunctionContext<'_, '_> {
 					let coefficient = get(lhs) == Origin::Coefficient
 						|| (get(lhs) == Origin::Entry
 							&& self.static_at(header).and_then(|at| at.get(lhs as usize))
-								== Some(&Ty::F64) && lhs != test
+								== Some(&Ty::F64)
+							&& lhs != test
 							&& !(header + 2..back).any(|at| {
 								// Invalid operations also disqualify the entry coefficient.
 								op(at).map_or(true, |op| write(op) == Some(lhs))
@@ -143,8 +144,10 @@ impl FunctionContext<'_, '_> {
 					lhs,
 					rhs,
 				} if pc > store_pc
-					&& !advanced && out == index
-					&& lhs == index && get(rhs) == Origin::One =>
+					&& !advanced
+					&& out == index
+					&& lhs == index
+					&& get(rhs) == Origin::One =>
 				{
 					advanced = true;
 					continue;
@@ -162,7 +165,8 @@ impl FunctionContext<'_, '_> {
 						return Ok(None);
 					};
 					if value != destination
-						|| at != index || get(new) != Origin::Sum
+						|| at != index
+						|| get(new) != Origin::Sum
 						|| get(out) != Origin::Unit
 					{
 						return Ok(None);

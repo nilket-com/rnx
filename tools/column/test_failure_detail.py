@@ -45,7 +45,7 @@ class FailureControls(unittest.TestCase):
 			PATH='/usr/bin:/opt/bin', TOOL_PATH='/opt/bin', COUNT='123456789', LC_TEST='long-locale')
 		inputs = ['InsufficientMemory: host_available_bytes=41000000000, workers=0, reserve_bytes=2147483648',
 			f'File "{home}/work/rnx/tools/a.py", line 1, in x',
-			'exit 1 with rust 1.98.1; run cargo test --locked again; s3cr3t-abcdef']
+			'exit 1 with rust compiler-version; run cargo test --locked again; s3cr3t-abcdef']
 		for text in inputs:
 			self.assertEqual(detail.sanitize(text, env), text.replace(env['TOKEN'], '<redacted>'))
 		self.assertEqual(detail.sanitize('/opt/bin 123456789 long-locale', env), '/opt/bin 123456789 long-locale')

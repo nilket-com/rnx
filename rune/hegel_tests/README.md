@@ -9,7 +9,7 @@ raw settings, attribute-based bypasses, missing properties and reduced counts.
 Run the ordinary gate with:
 
 ```sh
-cargo +1.98.1 test --locked --manifest-path rune/hegel_tests/Cargo.toml
+cargo test --locked --manifest-path rune/hegel_tests/Cargo.toml
 ```
 
 Each property emits `HEGEL_CASE_DIGEST`, its name, case/draw counts and a SHA-256
@@ -21,7 +21,7 @@ Random exploration is an explicit development profile. Choose a seed and an
 optional minimum case count:
 
 ```sh
-RNX_HEGEL_SEED=42 RNX_HEGEL_CASES=1000 cargo +1.98.1 test --locked --manifest-path rune/hegel_tests/Cargo.toml --features explore
+RNX_HEGEL_SEED=42 RNX_HEGEL_CASES=1000 cargo test --locked --manifest-path rune/hegel_tests/Cargo.toml --features explore
 ```
 
 Each property retains its existing lower bound, so the formatter still runs

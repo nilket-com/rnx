@@ -129,7 +129,12 @@ pub fn sharing_group(
 	Ok(group.join(scheduler::profile(cmd)))
 }
 
-fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<String>, bool)>> {
+fn declarations(
+	name: &str,
+	args: &[String],
+	root: &Path,
+	baseline: &str,
+) -> Result<Vec<(Vec<String>, bool)>> {
 	let mut declarations = Vec::new();
 	if writer(args) {
 		if crate::two_phase::is_two_phase_stage(name) && scheduler::cargo_verb(args) == "test" {
@@ -146,7 +151,7 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 		declarations.push((
 			[
 				"cargo",
-				catalogue::TOOLCHAIN,
+				catalogue::cargo_arg(),
 				"build",
 				"--locked",
 				"--manifest-path",
@@ -185,7 +190,12 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 					if scheduler::cargo_verb(&cmd) == "clippy"
 						&& catalogue::bulk_roots(name).contains(&catalogue::Bulk::Baseline)
 					{
-						declarations.push((cmd.clone(), true));
+						let mut published = cmd.clone();
+						if crate::toolchain::uses_checkout_pin(&published) {
+							published[1] =
+								format!("+{}", crate::toolchain::at_revision(root, baseline)?);
+						}
+						declarations.push((published, true));
 					}
 					if (name == "rune-suite" || crate::two_phase::is_two_phase_stage(name))
 						&& scheduler::cargo_verb(&cmd) == "test"
@@ -205,7 +215,12 @@ fn declarations(name: &str, args: &[String], root: &Path) -> Result<Vec<(Vec<Str
 			}
 			Some("clippy") => {
 				let cmd = stage::clippy_command(name == "adapter-clippy");
-				declarations.extend([(cmd.clone(), true), (cmd, false)]);
+				let mut published = cmd.clone();
+				published[1] = format!(
+					"+{}",
+					crate::toolchain::at_revision(root, stage::CLIPPY_BASE)?
+				);
+				declarations.extend([(published, true), (cmd, false)]);
 			}
 			Some("jupyter") => declarations.extend(
 				stage::jupyter_children("", root)
@@ -226,7 +241,7 @@ pub struct BuildTargets {
 }
 
 impl BuildTargets {
-	pub fn prepare(root: &Path, out: &Path) -> Result<Self> {
+	pub fn prepare(root: &Path, out: &Path, baseline: &str) -> Result<Self> {
 		let base = root.join("target/final-builds");
 		fs::create_dir(&base)?;
 		let mut routes = BTreeMap::new();
@@ -234,7 +249,7 @@ impl BuildTargets {
 		let stage_dir = root.join("target/build-recipes");
 		fs::create_dir(&stage_dir)?;
 		for (name, args) in catalogue::commands(out, root)? {
-			let declarations = declarations(&name, &args, root)?;
+			let declarations = declarations(&name, &args, root, baseline)?;
 			let mut stage_routes = Routes::new();
 			for (cmd, published) in declarations {
 				let key = recipe_key(&cmd, published)?;
@@ -550,4 +565,23 @@ pub fn cargo_main(args: &[OsString]) -> Result<i32> {
 		}
 	}
 	Ok(status.code().unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn nightly_lint_keeps_its_declared_pin_for_both_roles() -> Result<()> {
+		let stage = "lint-package-no-std";
+		let root = Path::new(".");
+		let declared = catalogue::recipes(stage, root)?.remove(0);
+		let stage_command = ["rnx-final", "stage", "suite"].map(String::from);
+		assert_eq!(declared[1], "+nightly-2026-09-01");
+		assert_eq!(
+			declarations(stage, &stage_command, root, "unused-fixture-baseline")?,
+			[(declared.clone(), true), (declared, false)],
+		);
+		Ok(())
+	}
 }

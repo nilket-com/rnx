@@ -872,7 +872,7 @@ mod tests {
 				self.0.join("repo"),
 				self.0.clone(),
 				self.0.join("out"),
-				"1.98.1".into(),
+				crate::stable_channel(include_str!("../../../rust-toolchain.toml")).unwrap(),
 				1,
 				1,
 			)
@@ -1068,7 +1068,7 @@ mod tests {
 			ctx.repo.clone(),
 			tree.0.clone(),
 			ctx.out.clone(),
-			"1.98.1".into(),
+			crate::stable_channel(include_str!("../../../rust-toolchain.toml")).unwrap(),
 			1,
 			1
 		)
@@ -1084,7 +1084,7 @@ mod tests {
 			tree.0.join("repo"),
 			tree.0.clone(),
 			tree.0.join("link/new/out"),
-			"1.98.1".into(),
+			crate::stable_channel(include_str!("../../../rust-toolchain.toml")).unwrap(),
 			1,
 			1,
 		);

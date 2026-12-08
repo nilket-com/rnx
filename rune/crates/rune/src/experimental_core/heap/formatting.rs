@@ -913,7 +913,8 @@ impl Store {
 				Type::Range
 					| Type::RangeInclusive
 					| Type::RangeFrom
-					| Type::RangeTo | Type::RangeToInclusive
+					| Type::RangeTo
+					| Type::RangeToInclusive
 					| Type::RangeFull
 					| Type::Iterator
 			) {
@@ -944,9 +945,12 @@ impl Store {
 				if matches!(
 					self.entry(h)?.tag()?,
 					Type::Vec
-						| Type::Tuple | Type::Object
-						| Type::Option | Type::Result
-						| Type::Struct(_) | Type::Function
+						| Type::Tuple
+						| Type::Object
+						| Type::Option
+						| Type::Result
+						| Type::Struct(_)
+						| Type::Function
 				) {
 					return Err(self.no_display(value));
 				}
@@ -1070,7 +1074,8 @@ impl Store {
 							.bytes
 							.checked_add(sink.pending_bytes)
 							.and_then(|n| n.checked_add(needed_bytes))
-							.ok_or_else(limit)? > sink.limits.bytes
+							.ok_or_else(limit)?
+							> sink.limits.bytes
 					{
 						return Err(limit());
 					}

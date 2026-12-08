@@ -235,7 +235,8 @@ fn policy_inputs_have_no_saved_compile_warning_entries() {
 						!matches!(
 							kind,
 							"NotUsed"
-								| "Unreachable" | "LetPatternMightPanic"
+								| "Unreachable"
+								| "LetPatternMightPanic"
 								| "TemplateWithoutExpansions"
 								| "RemoveTupleCallParams"
 								| "UsedDeprecated"

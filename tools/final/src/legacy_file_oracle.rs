@@ -1,5 +1,5 @@
 //! Declared Cargo producers for the test-owned file comparators.
-use crate::catalogue::{Command, Stage, TOOLCHAIN};
+use crate::catalogue::{Command, Stage, cargo_arg};
 
 pub const STOCK: &str = "file-oracle-stock-build";
 pub const POLARS: &str = "file-oracle-polars-build";
@@ -53,7 +53,7 @@ pub fn commands() -> Vec<Stage> {
 	.map(|(name, manifest, example, features)| {
 		let mut command: Command = [
 			"cargo",
-			TOOLCHAIN,
+			cargo_arg(),
 			"build",
 			"--locked",
 			"--offline",

@@ -194,7 +194,8 @@ pub(crate) fn evaluate_selected(
 						let line = source.as_bytes()[..offset]
 							.iter()
 							.filter(|&&b| b == b'\n')
-							.count() + 1;
+							.count()
+							+ 1;
 						format!("cannot compile config at line {line}: {e}")
 					}),
 					_ => None,

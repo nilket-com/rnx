@@ -1749,10 +1749,12 @@ impl Executor {
 											args_start,
 											args_len,
 										)
-										.map_err(|failure| {
-											setup_cleanup_error = failure.cleanup_error;
-											failure.error
-										})?;
+										.map_err(
+											|failure| {
+												setup_cleanup_error = failure.cleanup_error;
+												failure.error
+											},
+										)?;
 										transferred = true;
 									}
 									_ => return Err(error(ErrorKind::Type)),
@@ -1798,12 +1800,18 @@ impl Executor {
 									&& !matches!(
 										store.tag(value)?,
 										super::value::Type::Vec
-											| super::value::Type::Tuple | super::value::Type::Object
-											| super::value::Type::String | super::value::Type::Unit
-											| super::value::Type::I64 | super::value::Type::U64
-											| super::value::Type::F64 | super::value::Type::Option
-											| super::value::Type::Result | super::value::Type::Function
-									) && !store.option_iterator_receiver(value)?
+											| super::value::Type::Tuple
+											| super::value::Type::Object
+											| super::value::Type::String
+											| super::value::Type::Unit
+											| super::value::Type::I64
+											| super::value::Type::U64
+											| super::value::Type::F64
+											| super::value::Type::Option
+											| super::value::Type::Result
+											| super::value::Type::Function
+									)
+									&& !store.option_iterator_receiver(value)?
 								{
 									return Err(error(ErrorKind::Type));
 								}
@@ -2044,8 +2052,10 @@ impl Executor {
 								let len = if matches!(
 									store.tag(get(value)?)?,
 									super::value::Type::Vec
-										| super::value::Type::Tuple | super::value::Type::String
-										| super::value::Type::Object | super::value::Type::Unit
+										| super::value::Type::Tuple
+										| super::value::Type::String
+										| super::value::Type::Object
+										| super::value::Type::Unit
 								) {
 									store.len(get(value)?)?
 								} else {
@@ -2830,224 +2840,226 @@ fn enrich_error(
 		) {
 		return error;
 	}
-	let detail =
-		(|| -> Option<Detail> {
-			let get = |n: u32| slots.get(base.checked_add(n as usize)?).copied();
-			let ty = |n| store.diagnostic_type(get(n)?);
-			let field = |key| FieldRef {
-				code: code.id(),
-				function: function_id,
-				string: key,
-			};
-			let bounds = |value, index| {
-				Some(Detail::OutOfRange {
-					index: index_value(get(index)?).ok()?,
-					length: store.len(get(value)?).ok()?,
-				})
-			};
-			Some(match *op {
-				Op::Binary { op, lhs, rhs, .. } | Op::AssignBinary { op, lhs, rhs, .. } => {
-					let (lhs, rhs) = (ty(lhs)?, ty(rhs)?);
-					if lhs == TypeName::String
-						&& rhs != TypeName::String
-						&& matches!(
-							op,
-							arithmetic::Binary::Add
-								| arithmetic::Binary::Eq | arithmetic::Binary::Ne
-								| arithmetic::Binary::Lt | arithmetic::Binary::Le
-								| arithmetic::Binary::Gt | arithmetic::Binary::Ge
-						) {
-						Detail::NumericArgumentType {
-							cause: super::error::HostCause::ExpectedType,
-							arg: 1,
-							expected: TypeName::String,
-							found: rhs,
-						}
-					} else {
-						Detail::Binary {
-							op: BinarySymbol::from_op(op, false),
-							lhs,
-							rhs,
-						}
-					}
-				}
-				Op::Unary { op, value, .. } => Detail::Unary {
-					op: match op {
-						arithmetic::Unary::Neg => UnarySymbol::Neg,
-						arithmetic::Unary::Not => UnarySymbol::Not,
-					},
-					operand: ty(value)?,
-				},
-				Op::Cast { value, tag, .. } => Detail::Cast {
-					found: ty(value)?,
-					to_numeric: matches!(
-						tag,
-						super::value::Type::I64 | super::value::Type::U64 | super::value::Type::F64
-					),
-				},
-				Op::StringFrom { value, .. } | Op::Panic { value } | Op::Print { value } => {
-					Detail::ExpectedType {
-						expected: TypeName::String,
-						found: ty(value)?,
-					}
-				}
-				Op::Branch { condition, .. } => Detail::ExpectedBool {
-					found: ty(condition)?,
-				},
-				Op::CallValue {
-					value, args_len, ..
-				} => match get(value)? {
-					Value::Function { code: owner, .. } if owner != code.id() => {
-						Detail::ForeignFunction
-					}
-					Value::Function { id, .. } => Detail::Arity {
-						given: args_len,
-						expected: code.function(id)?.parameters,
-					},
-					Value::Heap(value) => match store.closure_parts(Value::Heap(value)).ok() {
-						Some((owner, _, _)) if owner != code.id() => Detail::ForeignFunction,
-						Some((_, id, captures)) => {
-							let captured = u32::try_from(captures.len()).ok()?;
-							let expected = code.function(id)?.parameters.checked_sub(captured)?;
-							Detail::Arity {
-								given: args_len,
-								expected,
-							}
-						}
-						None => Detail::NotCallable {
-							found: store.diagnostic_type(Value::Heap(value))?,
-						},
-					},
-					_ => Detail::NotCallable { found: ty(value)? },
-				},
-				Op::Range { start, end, .. } => {
-					let bad = if matches!(get(start)?, Value::I64(_)) {
-						end
-					} else {
-						start
-					};
-					Detail::ExpectedNumber { found: ty(bad)? }
-				}
-				Op::IterStart { value, .. } => {
-					let target = ty(value)?;
-					let instance = match target {
-						TypeName::Struct(n) => super::nominal::hash_copy(n).map(crate::Hash::new),
-						_ => target.builtin_hash(),
-					};
-					let Some(instance) = instance else {
-						error.kind = ErrorKind::InvalidCode;
-						return None;
-					};
-					Detail::MissingInstanceFunction {
-						target,
-						instance,
-						hash: crate::Hash::associated_function(
-							instance,
-							&crate::runtime::Protocol::INTO_ITER,
-						),
-					}
-				}
-				Op::Try { value, .. } => Detail::TryOperand { found: ty(value)? },
-				Op::Clone {
-					value,
-					mode: CloneMode::Associated,
-					..
-				}
-				| Op::Len { value, .. }
-				| Op::Push { value, .. } => {
-					let method = match *op {
-						Op::Clone { .. } => AdmittedMethod::Clone,
-						Op::Len { .. } => AdmittedMethod::Len,
-						_ => AdmittedMethod::Push,
-					};
-					let target = ty(value)?;
-					let instance = match target {
-						TypeName::Struct(n) => super::nominal::hash_copy(n).map(crate::Hash::new),
-						_ => target.builtin_hash(),
-					};
-					let Some(instance) = instance else {
-						error.kind = ErrorKind::InvalidCode;
-						return None;
-					};
-					Detail::MissingInstanceFunction {
-						target,
-						instance,
-						hash: crate::Hash::associated_function(instance, method.hash()),
-					}
-				}
-				Op::Field { value, key, .. } | Op::FieldGetMut { value, key, .. } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						Detail::MissingField {
-							target: ty(value)?,
-							field: field(key),
-						}
-					} else {
-						Detail::FieldOnNonRecord {
-							target: ty(value)?,
-							field: field(key),
-						}
-					}
-				}
-				Op::SetField { value, key, .. } | Op::FieldSetMut { value, key, .. } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						Detail::MissingField {
-							target: ty(value)?,
-							field: field(key),
-						}
-					} else {
-						Detail::FieldSetUnsupported {
-							target: ty(value)?,
-							field: field(key),
-						}
-					}
-				}
-				Op::TupleField { value, index, .. } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						return bounds(value, index);
-					}
-					let index = index_value(get(index)?).ok()?;
-					Detail::TupleIndexGet {
-						target: ty(value)?,
-						index,
-					}
-				}
-				Op::SetTupleField { value, index, .. } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						return bounds(value, index);
-					}
-					Detail::TupleIndexSet { target: ty(value)? }
-				}
-				Op::Get { value, index, .. } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						return bounds(value, index);
-					}
-					let target = ty(value)?;
-					if matches!(target, TypeName::Vec | TypeName::Tuple) {
-						Detail::ExpectedNumber { found: ty(index)? }
-					} else {
-						Detail::IndexTarget {
-							target,
-							index: ty(index)?,
-						}
-					}
-				}
-				Op::Set { value, index, new } => {
-					if error.kind == ErrorKind::IndexOutOfBounds {
-						return bounds(value, index);
-					}
-					if !matches!(get(index)?, Value::I64(_) | Value::U64(_)) {
-						Detail::ExpectedNumber { found: ty(index)? }
-					} else {
-						Detail::IndexSet {
-							target: ty(value)?,
-							index: ty(index)?,
-							value: ty(new)?,
-						}
-					}
-				}
-				_ => return None,
+	let detail = (|| -> Option<Detail> {
+		let get = |n: u32| slots.get(base.checked_add(n as usize)?).copied();
+		let ty = |n| store.diagnostic_type(get(n)?);
+		let field = |key| FieldRef {
+			code: code.id(),
+			function: function_id,
+			string: key,
+		};
+		let bounds = |value, index| {
+			Some(Detail::OutOfRange {
+				index: index_value(get(index)?).ok()?,
+				length: store.len(get(value)?).ok()?,
 			})
-		})();
+		};
+		Some(match *op {
+			Op::Binary { op, lhs, rhs, .. } | Op::AssignBinary { op, lhs, rhs, .. } => {
+				let (lhs, rhs) = (ty(lhs)?, ty(rhs)?);
+				if lhs == TypeName::String
+					&& rhs != TypeName::String
+					&& matches!(
+						op,
+						arithmetic::Binary::Add
+							| arithmetic::Binary::Eq
+							| arithmetic::Binary::Ne
+							| arithmetic::Binary::Lt
+							| arithmetic::Binary::Le
+							| arithmetic::Binary::Gt
+							| arithmetic::Binary::Ge
+					) {
+					Detail::NumericArgumentType {
+						cause: super::error::HostCause::ExpectedType,
+						arg: 1,
+						expected: TypeName::String,
+						found: rhs,
+					}
+				} else {
+					Detail::Binary {
+						op: BinarySymbol::from_op(op, false),
+						lhs,
+						rhs,
+					}
+				}
+			}
+			Op::Unary { op, value, .. } => Detail::Unary {
+				op: match op {
+					arithmetic::Unary::Neg => UnarySymbol::Neg,
+					arithmetic::Unary::Not => UnarySymbol::Not,
+				},
+				operand: ty(value)?,
+			},
+			Op::Cast { value, tag, .. } => Detail::Cast {
+				found: ty(value)?,
+				to_numeric: matches!(
+					tag,
+					super::value::Type::I64 | super::value::Type::U64 | super::value::Type::F64
+				),
+			},
+			Op::StringFrom { value, .. } | Op::Panic { value } | Op::Print { value } => {
+				Detail::ExpectedType {
+					expected: TypeName::String,
+					found: ty(value)?,
+				}
+			}
+			Op::Branch { condition, .. } => Detail::ExpectedBool {
+				found: ty(condition)?,
+			},
+			Op::CallValue {
+				value, args_len, ..
+			} => match get(value)? {
+				Value::Function { code: owner, .. } if owner != code.id() => {
+					Detail::ForeignFunction
+				}
+				Value::Function { id, .. } => Detail::Arity {
+					given: args_len,
+					expected: code.function(id)?.parameters,
+				},
+				Value::Heap(value) => match store.closure_parts(Value::Heap(value)).ok() {
+					Some((owner, _, _)) if owner != code.id() => Detail::ForeignFunction,
+					Some((_, id, captures)) => {
+						let captured = u32::try_from(captures.len()).ok()?;
+						let expected = code.function(id)?.parameters.checked_sub(captured)?;
+						Detail::Arity {
+							given: args_len,
+							expected,
+						}
+					}
+					None => Detail::NotCallable {
+						found: store.diagnostic_type(Value::Heap(value))?,
+					},
+				},
+				_ => Detail::NotCallable { found: ty(value)? },
+			},
+			Op::Range { start, end, .. } => {
+				let bad = if matches!(get(start)?, Value::I64(_)) {
+					end
+				} else {
+					start
+				};
+				Detail::ExpectedNumber { found: ty(bad)? }
+			}
+			Op::IterStart { value, .. } => {
+				let target = ty(value)?;
+				let instance = match target {
+					TypeName::Struct(n) => super::nominal::hash_copy(n).map(crate::Hash::new),
+					_ => target.builtin_hash(),
+				};
+				let Some(instance) = instance else {
+					error.kind = ErrorKind::InvalidCode;
+					return None;
+				};
+				Detail::MissingInstanceFunction {
+					target,
+					instance,
+					hash: crate::Hash::associated_function(
+						instance,
+						&crate::runtime::Protocol::INTO_ITER,
+					),
+				}
+			}
+			Op::Try { value, .. } => Detail::TryOperand { found: ty(value)? },
+			Op::Clone {
+				value,
+				mode: CloneMode::Associated,
+				..
+			}
+			| Op::Len { value, .. }
+			| Op::Push { value, .. } => {
+				let method = match *op {
+					Op::Clone { .. } => AdmittedMethod::Clone,
+					Op::Len { .. } => AdmittedMethod::Len,
+					_ => AdmittedMethod::Push,
+				};
+				let target = ty(value)?;
+				let instance = match target {
+					TypeName::Struct(n) => super::nominal::hash_copy(n).map(crate::Hash::new),
+					_ => target.builtin_hash(),
+				};
+				let Some(instance) = instance else {
+					error.kind = ErrorKind::InvalidCode;
+					return None;
+				};
+				Detail::MissingInstanceFunction {
+					target,
+					instance,
+					hash: crate::Hash::associated_function(instance, method.hash()),
+				}
+			}
+			Op::Field { value, key, .. } | Op::FieldGetMut { value, key, .. } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					Detail::MissingField {
+						target: ty(value)?,
+						field: field(key),
+					}
+				} else {
+					Detail::FieldOnNonRecord {
+						target: ty(value)?,
+						field: field(key),
+					}
+				}
+			}
+			Op::SetField { value, key, .. } | Op::FieldSetMut { value, key, .. } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					Detail::MissingField {
+						target: ty(value)?,
+						field: field(key),
+					}
+				} else {
+					Detail::FieldSetUnsupported {
+						target: ty(value)?,
+						field: field(key),
+					}
+				}
+			}
+			Op::TupleField { value, index, .. } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					return bounds(value, index);
+				}
+				let index = index_value(get(index)?).ok()?;
+				Detail::TupleIndexGet {
+					target: ty(value)?,
+					index,
+				}
+			}
+			Op::SetTupleField { value, index, .. } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					return bounds(value, index);
+				}
+				Detail::TupleIndexSet { target: ty(value)? }
+			}
+			Op::Get { value, index, .. } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					return bounds(value, index);
+				}
+				let target = ty(value)?;
+				if matches!(target, TypeName::Vec | TypeName::Tuple) {
+					Detail::ExpectedNumber { found: ty(index)? }
+				} else {
+					Detail::IndexTarget {
+						target,
+						index: ty(index)?,
+					}
+				}
+			}
+			Op::Set { value, index, new } => {
+				if error.kind == ErrorKind::IndexOutOfBounds {
+					return bounds(value, index);
+				}
+				if !matches!(get(index)?, Value::I64(_) | Value::U64(_)) {
+					Detail::ExpectedNumber { found: ty(index)? }
+				} else {
+					Detail::IndexSet {
+						target: ty(value)?,
+						index: ty(index)?,
+						value: ty(new)?,
+					}
+				}
+			}
+			_ => return None,
+		})
+	})();
 	if let Some(mut detail) = detail {
 		if let (Op::AssignBinary { op, .. }, Detail::Binary { lhs, rhs, .. }) = (*op, detail) {
 			detail = Detail::Binary {

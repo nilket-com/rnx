@@ -96,7 +96,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -129,7 +129,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -258,7 +258,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -461,7 +461,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -473,7 +473,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -518,7 +518,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -668,7 +668,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -701,7 +701,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -830,7 +830,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -1057,7 +1057,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "run",
        "--locked",
        "--manifest-path",
@@ -1155,7 +1155,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -1167,7 +1167,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -1212,7 +1212,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -1284,7 +1284,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "run",
         "--locked",
         "--manifest-path",
@@ -1392,7 +1392,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -1426,7 +1426,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -1559,7 +1559,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -1786,7 +1786,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "run",
        "--locked",
        "--manifest-path",
@@ -1893,7 +1893,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -1905,7 +1905,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -1950,7 +1950,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -2022,7 +2022,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "run",
         "--locked",
         "--manifest-path",
@@ -2129,7 +2129,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -2162,7 +2162,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -2291,7 +2291,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -2518,7 +2518,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "run",
        "--locked",
        "--manifest-path",
@@ -2606,7 +2606,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -2618,7 +2618,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -2663,7 +2663,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -2735,7 +2735,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "run",
         "--locked",
         "--manifest-path",
@@ -2836,7 +2836,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -2869,7 +2869,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -2998,7 +2998,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -3099,7 +3099,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -3111,7 +3111,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -3156,7 +3156,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -3243,7 +3243,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -3276,7 +3276,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "fetch",
        "--locked",
        "--manifest-path",
@@ -3405,7 +3405,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "build",
        "--locked",
        "--manifest-path",
@@ -3632,7 +3632,7 @@
      {
       "command": [
        "cargo",
-       "+1.98.1",
+       "+1.100.1",
        "run",
        "--locked",
        "--manifest-path",
@@ -3739,7 +3739,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -3751,7 +3751,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "fetch",
         "--locked",
         "--manifest-path",
@@ -3796,7 +3796,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "build",
         "--locked",
         "--manifest-path",
@@ -3868,7 +3868,7 @@
       {
        "command": [
         "cargo",
-        "+1.98.1",
+        "+1.100.1",
         "run",
         "--locked",
         "--manifest-path",

@@ -101,7 +101,8 @@ pub(super) fn prove<const N: usize>(
 				lhs,
 				rhs,
 			} if pc > proof.store
-				&& !advanced && out == index
+				&& !advanced
+				&& out == index
 				&& lhs == index
 				&& get(rhs)?.origin == Origin::One =>
 			{
@@ -143,9 +144,11 @@ pub(super) fn prove<const N: usize>(
 				};
 				let new = get(new)?;
 				if value != destination
-					|| at != index || new.origin != Origin::F64
+					|| at != index
+					|| new.origin != Origin::F64
 					|| new.writes == 0
-					|| fixed(out) || get(out)?.origin != Origin::Unit
+					|| fixed(out)
+					|| get(out)?.origin != Origin::Unit
 				{
 					return Ok(None);
 				}

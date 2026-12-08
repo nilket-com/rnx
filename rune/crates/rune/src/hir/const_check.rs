@@ -183,8 +183,10 @@ impl<'a, 'h> Walker<'a, 'h> {
 					e.kind,
 					E::Lit(
 						hir::Lit::Bool(_)
-							| hir::Lit::Signed(_) | hir::Lit::Unsigned(_)
-							| hir::Lit::Char(_) | hir::Lit::Str(_)
+							| hir::Lit::Signed(_)
+							| hir::Lit::Unsigned(_)
+							| hir::Lit::Char(_)
+							| hir::Lit::Str(_)
 							| hir::Lit::ByteStr(_)
 					)
 				) {

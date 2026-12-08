@@ -585,7 +585,8 @@ pub(crate) mod cases {
 	const WORST: usize = {
 		let header = "<div><small>".len()
 			+ "Tensor[f64; ".len()
-			+ 6 * 20 + 5
+			+ 6 * 20
+			+ 5
 			+ "]".len()
 			+ " (the [0, 0, 0, 0] slice)".len()
 			+ "</small><table>".len();

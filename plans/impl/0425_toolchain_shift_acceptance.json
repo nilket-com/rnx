@@ -1,0 +1,55 @@
+{
+  "adr": "0425",
+  "ruling_date": "2026-12-08",
+  "approved_by": "Joel Bondurant",
+  "prior_receipt_sha256": "968affc9d4a2c82c925413ec0af11afe45d7b642bd7e7132411a0949a571d999",
+  "baseline": "5807543fd10abf3def7e50118103e9912e03943f",
+  "baseline_toolchain": {
+    "channel": "1.98.1",
+    "cargo": "da77c8b33849312255ccde3179198ada4c8deb370488d050286146b1d1b27e14",
+    "rustc": "859254978c0a0402c32f949f6de0d99aee73be8d15f45aac00ae1448aac51e74"
+  },
+  "candidate_toolchain": {
+    "channel": "1.100.1",
+    "cargo": "f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f",
+    "rustc": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df"
+  },
+  "rows": [
+    {
+      "kind": "vec_iter_i64",
+      "mode": "off",
+      "metric": "W",
+      "B1": 35891069,
+      "B5": 179443937,
+      "C1": 36280985,
+      "C5": 181393569
+    },
+    {
+      "kind": "vec_iter_i64",
+      "mode": "off",
+      "metric": "T",
+      "B1": 35895965,
+      "B5": 179466853,
+      "C1": 36285966,
+      "C5": 181416827
+    },
+    {
+      "kind": "vec_iter_bool",
+      "mode": "off",
+      "metric": "W",
+      "B1": 36714077,
+      "B5": 183559977,
+      "C1": 37103993,
+      "C5": 185509609
+    },
+    {
+      "kind": "vec_iter_bool",
+      "mode": "off",
+      "metric": "T",
+      "B1": 36718905,
+      "B5": 183583118,
+      "C1": 37108764,
+      "C5": 185532400
+    }
+  ]
+}

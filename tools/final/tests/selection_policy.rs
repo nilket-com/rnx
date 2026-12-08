@@ -425,7 +425,8 @@ fn the_docs_scope_selects_only_the_stages_that_read_plans() {
 		g.select(None, "required").unwrap()["stages"]
 			.as_array()
 			.unwrap()
-			.len() > rnx_final::catalogue::READS_PLANS.len()
+			.len()
+			> rnx_final::catalogue::READS_PLANS.len()
 	);
 	let docs = g.select(None, "docs").unwrap();
 	assert_eq!(stage_names(&docs), rnx_final::catalogue::READS_PLANS);

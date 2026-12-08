@@ -29,27 +29,28 @@ pub(super) fn prove(
 	}
 	for &pc in body {
 		let op = f.operation(pc as usize)?;
-		let invalid_use =
-			if let Some(Op::Get { out, value, index }) = packed_read(f, op)? {
-				!roots.contains(&value) || roots.contains(&out) || roots.contains(&index)
-			} else {
-				if matches!(
-					op,
-					Op::Get { .. }
-						| Op::Set { .. } | Op::Push { .. }
-						| Op::Len { .. } | Op::Call {
+		let invalid_use = if let Some(Op::Get { out, value, index }) = packed_read(f, op)? {
+			!roots.contains(&value) || roots.contains(&out) || roots.contains(&index)
+		} else {
+			if matches!(
+				op,
+				Op::Get { .. }
+					| Op::Set { .. }
+					| Op::Push { .. }
+					| Op::Len { .. }
+					| Op::Call {
 						function: code::ARRAY_SET | code::ARRAY_LEN,
 						..
 					}
-				) {
-					return Ok(Err(RegionRefusal::Op { pc }));
-				}
-				let (args, fixed) = footprint(f, op)?;
-				args.iter()
-					.copied()
-					.chain(fixed.into_iter().flatten())
-					.any(|slot| roots.contains(&slot))
-			};
+			) {
+				return Ok(Err(RegionRefusal::Op { pc }));
+			}
+			let (args, fixed) = footprint(f, op)?;
+			args.iter()
+				.copied()
+				.chain(fixed.into_iter().flatten())
+				.any(|slot| roots.contains(&slot))
+		};
 		if invalid_use {
 			return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 		}

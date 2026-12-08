@@ -113,11 +113,13 @@ fn admission_policy(text: &str) -> CensusResult<std::collections::BTreeMap<&str,
 			|| !matches!(
 				class,
 				"both-admit"
-					| "stock-fails" | "fresh-refuses-Native"
+					| "stock-fails"
+					| "fresh-refuses-Native"
 					| "fresh-refuses-Method"
 					| "fresh-refuses-Await"
 					| "fresh-refuses-AsyncFunction"
-			) || rows.insert(id, class).is_some()
+			)
+			|| rows.insert(id, class).is_some()
 		{
 			return Err("invalid or duplicate census admission".into());
 		}

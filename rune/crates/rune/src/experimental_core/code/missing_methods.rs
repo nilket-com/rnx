@@ -582,14 +582,15 @@ impl CompileTransaction {
 					super::super::receiver_domain::unreachable(receiver)
 						|| context
 							.lookup_function(Hash::associated_function(receiver, name))
-							.is_none() || native_method(
-						context,
-						receiver,
-						name,
-						query.method_script.closed(name),
-						query.items.keys().map(|id| pool.item_type_hash(*id)),
-					)
-					.is_some()
+							.is_none()
+						|| native_method(
+							context,
+							receiver,
+							name,
+							query.method_script.closed(name),
+							query.items.keys().map(|id| pool.item_type_hash(*id)),
+						)
+						.is_some()
 				})
 	}
 

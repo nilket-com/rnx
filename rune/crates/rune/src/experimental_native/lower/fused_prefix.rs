@@ -128,7 +128,8 @@ pub(super) fn analyze(region: &Region) -> Option<FusedPrefix> {
 				lhs,
 				rhs,
 			} if !stored
-				&& !product && *last.get(lhs as usize)? == Last::FirstX
+				&& !product
+				&& *last.get(lhs as usize)? == Last::FirstX
 				&& *last.get(rhs as usize)? == Last::Y =>
 			{
 				product = true;
@@ -140,7 +141,8 @@ pub(super) fn analyze(region: &Region) -> Option<FusedPrefix> {
 				lhs,
 				rhs,
 			} if !stored
-				&& !sum && *last.get(lhs as usize)? == Last::Product
+				&& !sum
+				&& *last.get(lhs as usize)? == Last::Product
 				&& *last.get(rhs as usize)? == Last::SecondX =>
 			{
 				sum = true;
@@ -169,7 +171,8 @@ pub(super) fn analyze(region: &Region) -> Option<FusedPrefix> {
 				rhs,
 				..
 			} if stored
-				&& !advanced && out == index
+				&& !advanced
+				&& out == index
 				&& lhs == index
 				&& *last.get(rhs as usize)? == Last::One =>
 			{

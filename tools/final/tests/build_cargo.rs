@@ -41,7 +41,12 @@ fn build_cargo_keeps_program_output_and_binds_the_actual_target_binary() {
 	let command = |args: &[&str]| {
 		let result = Command::new(tool)
 			.current_dir(&root)
-			.args(["build-cargo", &route.to_string(), "cargo", "+1.98.1"])
+			.args([
+				"build-cargo",
+				&route.to_string(),
+				"cargo",
+				rnx_final::toolchain::cargo_arg(),
+			])
 			.args(args)
 			.env("CARGO_TARGET_DIR", root.join("foreign-target"))
 			.env("CARGO_BUILD_BUILD_DIR", root.join("foreign-build"))
@@ -55,7 +60,7 @@ fn build_cargo_keeps_program_output_and_binds_the_actual_target_binary() {
 		String::from_utf8(result.stdout).unwrap()
 	};
 	let version = Command::new("rustc")
-		.args(["+1.98.1", "-vV"])
+		.args([rnx_final::toolchain::cargo_arg(), "-vV"])
 		.output()
 		.unwrap();
 	assert!(version.status.success());
@@ -90,7 +95,7 @@ fn build_cargo_keeps_program_output_and_binds_the_actual_target_binary() {
 			"build-cargo",
 			&route.to_string(),
 			"cargo",
-			"+1.98.1",
+			rnx_final::toolchain::cargo_arg(),
 			"test",
 			"--offline",
 		])

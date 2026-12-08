@@ -36,9 +36,11 @@ impl Options {
 			if !matches!(
 				flag.as_str(),
 				"--bind"
-					| "--workers" | "--budget"
+					| "--workers"
+					| "--budget"
 					| "--request-timeout-ms"
-					| "--grace-ms" | "--log"
+					| "--grace-ms"
+					| "--log"
 			) {
 				return Err(format!(
 					"unknown serve option `{}`",

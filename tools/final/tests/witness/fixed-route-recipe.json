@@ -204,7 +204,7 @@
    "ok": {
     "build": [
      "cargo",
-     "+1.98.1",
+     "+1.100.1",
      "build",
      "--locked",
      "--release",
@@ -321,7 +321,7 @@
      "tools/column/ir_accounting.py": "079e5d933670377b53ef8b8c5d053d94fc18ce6dd13f8c1075f1f0126e5c5445",
      "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
      "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
-     "tools/column/paired_build.py": "55d5a7a77b91e7d497927db1d38b10b2a7d8b33039b898975b9c3b4581bc9422",
+     "tools/column/paired_build.py": "fd3ecb0b04d90c1d728204d2cf8c4ad743189df490d55936281ef613d821033d",
      "tools/export-source.sh": "71d123045e40b70f53b7a8b0d76277d5ea74d12031958b72e4fb54bee309ea2a"
     }
    }

@@ -51,7 +51,8 @@ pub(super) fn access(
 					Opcode::Load | Opcode::Store | Opcode::Uload8
 				)
 			})
-			.count() == 1
+			.count()
+			== 1
 }
 
 #[cfg(test)]

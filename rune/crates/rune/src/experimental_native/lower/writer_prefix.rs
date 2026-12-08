@@ -158,7 +158,8 @@ pub(super) fn analyze(region: &Region) -> Option<WriterPrefix> {
 				rhs,
 				..
 			} if stored
-				&& !advanced && out == index
+				&& !advanced
+				&& out == index
 				&& lhs == index
 				&& *last.get(rhs as usize)? == Last::One =>
 			{

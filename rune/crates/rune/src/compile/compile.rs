@@ -447,10 +447,10 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								}
 							} else if collector.allows_checked_file_main()
 								&& matches!(f.call, crate::runtime::Call::Immediate)
-								&& f.impl_item.is_none() && matches!(
-								&f.ast,
-								FunctionAst::Node(..)
-							) && file_main && public_entry
+								&& f.impl_item.is_none()
+								&& matches!(&f.ast, FunctionAst::Node(..))
+								&& file_main
+								&& public_entry
 							{
 								crate::experimental_core::frontend::BodyKind::PublicFileMain
 							} else {

@@ -160,7 +160,8 @@ fn a_signal_drains_every_running_stage() {
 	assert!(
 		std::fs::metadata(root.join("final/DIAGNOSTICS.json"))
 			.unwrap()
-			.len() <= 4 * 1024 * 1024
+			.len()
+			<= 4 * 1024 * 1024
 	);
 	rnx_final::evidence::abandon_diagnostics(&root.join("final")).unwrap();
 	assert!(!root.join("final/DIAGNOSTICS.json").exists());

@@ -16,7 +16,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -34,7 +34,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -55,7 +55,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -82,7 +82,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -102,7 +102,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -125,7 +125,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -152,7 +152,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -170,7 +170,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -191,7 +191,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -209,7 +209,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/candle/Cargo.toml",
@@ -225,7 +225,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/candle/Cargo.toml",
@@ -240,7 +240,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/postgres/Cargo.toml",
@@ -256,7 +256,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"adapters/postgres/Cargo.toml",
@@ -271,7 +271,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"demos/candle/Cargo.toml",
@@ -287,7 +287,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"demos/candle/Cargo.toml",
@@ -302,7 +302,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"demos/polars/Cargo.toml",
@@ -318,7 +318,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"demos/polars/Cargo.toml",
@@ -333,7 +333,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"servers/http-postgres/Cargo.toml",
@@ -349,7 +349,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"servers/http-postgres/Cargo.toml",
@@ -364,7 +364,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/benches/Cargo.toml",
@@ -380,7 +380,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/benches/Cargo.toml",
@@ -395,7 +395,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/builder/Cargo.toml",
@@ -411,7 +411,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/builder/Cargo.toml",
@@ -426,7 +426,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/column/probe/Cargo.toml",
@@ -442,7 +442,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/column/probe/Cargo.toml",
@@ -457,7 +457,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/examples/Cargo.toml",
@@ -473,7 +473,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/examples/Cargo.toml",
@@ -488,7 +488,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"ci/execute_guard/Cargo.toml",
@@ -504,7 +504,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"ci/execute_guard/Cargo.toml",
@@ -519,7 +519,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/generate/Cargo.toml",
@@ -535,7 +535,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/generate/Cargo.toml",
@@ -550,7 +550,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -566,7 +566,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -581,7 +581,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/measure/harness/Cargo.toml",
@@ -597,7 +597,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/measure/harness/Cargo.toml",
@@ -612,7 +612,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/no-std/Cargo.toml",
@@ -628,7 +628,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/no-std/Cargo.toml",
@@ -643,7 +643,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/polars-gen/Cargo.toml",
@@ -659,7 +659,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/polars-gen/Cargo.toml",
@@ -674,7 +674,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/site/Cargo.toml",
@@ -690,7 +690,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/site/Cargo.toml",
@@ -705,7 +705,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/Cargo.toml",
@@ -721,7 +721,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"rune/tools/xtask/Cargo.toml",
@@ -745,7 +745,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -760,7 +760,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -778,7 +778,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -802,7 +802,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -817,7 +817,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -835,7 +835,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -859,7 +859,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -874,7 +874,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -892,7 +892,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -916,7 +916,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -931,7 +931,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -949,7 +949,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -973,7 +973,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -988,7 +988,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1006,7 +1006,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1030,7 +1030,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1046,7 +1046,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1065,7 +1065,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1090,7 +1090,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1105,7 +1105,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1123,7 +1123,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1147,7 +1147,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1162,7 +1162,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1180,7 +1180,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1204,7 +1204,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1219,7 +1219,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1237,7 +1237,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1261,7 +1261,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -1275,7 +1275,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -1292,7 +1292,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -1315,7 +1315,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1331,7 +1331,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1350,7 +1350,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1435,7 +1435,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1450,7 +1450,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1468,7 +1468,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1492,7 +1492,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1507,7 +1507,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1525,7 +1525,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -1549,7 +1549,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1566,7 +1566,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1586,7 +1586,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--all-targets",
@@ -1603,7 +1603,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1619,7 +1619,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1634,7 +1634,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1650,7 +1650,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1665,7 +1665,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1682,7 +1682,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1698,7 +1698,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1714,7 +1714,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1729,7 +1729,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1745,7 +1745,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1760,7 +1760,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1776,7 +1776,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1791,7 +1791,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -1805,7 +1805,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml",
@@ -1821,7 +1821,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--manifest-path",
 							"rune/hegel_tests/Cargo.toml"
@@ -1838,7 +1838,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1855,7 +1855,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--all-targets",
@@ -1904,7 +1904,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1920,7 +1920,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1935,7 +1935,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1951,7 +1951,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"check",
 							"--locked",
 							"--manifest-path",
@@ -1966,7 +1966,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--all-targets",
@@ -1983,7 +1983,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--all-targets",
@@ -2002,7 +2002,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--all-targets",
@@ -2031,7 +2031,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2049,7 +2049,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2070,7 +2070,7 @@
 						"baseline": "0000000000000000000000000000000000000001",
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"--manifest-path",
@@ -2088,7 +2088,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/project/Cargo.toml",
@@ -2104,7 +2104,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"fmt",
 							"--manifest-path",
 							"tools/project/Cargo.toml",
@@ -2119,7 +2119,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2138,7 +2138,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2159,7 +2159,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2181,7 +2181,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2203,7 +2203,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2225,7 +2225,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2247,7 +2247,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2271,7 +2271,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2290,7 +2290,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2309,7 +2309,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2328,7 +2328,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"clippy",
 							"--locked",
 							"-p",
@@ -2351,7 +2351,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2370,7 +2370,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2391,7 +2391,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2413,7 +2413,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2432,7 +2432,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",
@@ -2453,7 +2453,7 @@
 					{
 						"command": [
 							"cargo",
-							"+1.98.1",
+							"+1.100.1",
 							"test",
 							"--locked",
 							"--manifest-path",

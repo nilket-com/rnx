@@ -1,5 +1,6 @@
 """Content-keyed prepared targets and one exact Miri test per durable job."""
 import argparse
+from child_result import stable_channel
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
@@ -23,7 +24,7 @@ def manifest(package, inventory):
 	if inventory.get('schema') != 1 or not inventory.get('tests'): raise ValueError('empty/invalid inventory')
 	names = [row['name'] for row in inventory['tests']]
 	if len(set(names)) != len(names) or not all(isinstance(n, str) and n for n in names): raise ValueError('duplicate/invalid test')
-	m = dict(package=package, stable='1.98.1', nightly=inventory['toolchain'], features={'selected': inventory['features']}, subsets=[])
+	m = dict(package=package, stable=stable_channel(), nightly=inventory['toolchain'], features={'selected': inventory['features']}, subsets=[])
 	for i, row in enumerate(inventory['tests']):
 		if type(row['ignored']) is not bool or type(row['timeout_seconds']) is not int or row['timeout_seconds'] <= 0:
 			raise ValueError('invalid ignored/timeout declaration')

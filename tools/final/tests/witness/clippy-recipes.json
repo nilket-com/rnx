@@ -18,6 +18,7 @@
 					"CARGO_TARGET_DIR": "<ROOT>/target/column-clippy-adapter-published",
 					"command": [
 						"cargo",
+						"+1.100.1",
 						"clippy",
 						"--locked",
 						"--lib",
@@ -37,6 +38,7 @@
 					"CARGO_TARGET_DIR": "<ROOT>/target/column-clippy-adapter-candidate",
 					"command": [
 						"cargo",
+						"+1.100.1",
 						"clippy",
 						"--locked",
 						"--lib",
@@ -75,6 +77,7 @@
 					"CARGO_TARGET_DIR": "<ROOT>/target/column-clippy-published",
 					"command": [
 						"cargo",
+						"+1.100.1",
 						"clippy",
 						"--locked",
 						"--lib",
@@ -89,6 +92,7 @@
 					"CARGO_TARGET_DIR": "<ROOT>/target/column-clippy-candidate",
 					"command": [
 						"cargo",
+						"+1.100.1",
 						"clippy",
 						"--locked",
 						"--lib",

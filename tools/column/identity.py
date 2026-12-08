@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import platform
+import re
 import struct
 
 
@@ -11,7 +12,9 @@ def validate_pair_metadata(pair, baseline):
 	assert len(rows) == 2 and [row['role'] for row in rows] == ['baseline', 'candidate']
 	assert rows[0]['source_commit'] == baseline
 	assert rows[0]['command'] == rows[1]['command']
-	assert rows[0]['command'] == ['cargo', '+1.98.1', 'build', '--locked', '--release', '--manifest-path', 'adapters/polars/Cargo.toml', '--bin', 'rnx-polars']
+	command = rows[0]['command']
+	assert command[0] == 'cargo' and re.fullmatch(r'\+[0-9]+\.[0-9]+\.[0-9]+', command[1])
+	assert command[2:] == ['build', '--locked', '--release', '--manifest-path', 'adapters/polars/Cargo.toml', '--bin', 'rnx-polars']
 	for name in ('.text', '.rodata'):
 		assert rows[0]['sections'][name]['size'] > 0
 		assert rows[0]['sections'][name] == rows[1]['sections'][name], ('production section differs', name)

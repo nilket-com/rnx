@@ -41,11 +41,15 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
 			matches!(
 				key.as_str(),
 				"--repo"
-					| "--rev" | "--profile"
-					| "--role" | "--out"
-					| "--hosts" | "--toolchain-root"
+					| "--rev"
+					| "--profile"
+					| "--role"
+					| "--out"
+					| "--hosts"
+					| "--toolchain-root"
 					| "--cargo-cache"
-					| "--jobs" | "--timeout"
+					| "--jobs"
+					| "--timeout"
 			),
 			"unknown build option {key}"
 		);

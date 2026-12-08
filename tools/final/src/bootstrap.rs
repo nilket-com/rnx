@@ -144,7 +144,7 @@ pub fn accept(record_path: &Path, root: &Path) -> Result<(Value, Instant)> {
 		return Err(value_error("Cargo.lock changed after the bootstrap build"));
 	}
 	if record["toolchain_sha256"].as_str()
-		!= Some(sha256_of_command("rustc", &["+1.98.1", "-vV"])?.as_str())
+		!= Some(sha256_of_command("rustc", &[crate::toolchain::cargo_arg(), "-vV"])?.as_str())
 	{
 		return Err(value_error("toolchain changed after the bootstrap build"));
 	}

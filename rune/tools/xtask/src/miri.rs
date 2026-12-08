@@ -225,7 +225,8 @@ fn pass(stdout: &str, stderr: &str, selector: &str) -> Result<()> {
 			stdout
 				.lines()
 				.filter(|l| *l == format!("test {selector} ... ok"))
-				.count() == 1,
+				.count()
+				== 1,
 			"missing exact helper pass"
 		);
 	}
@@ -236,7 +237,8 @@ fn selection(listing: &str, selector: &str) -> Result<()> {
 		listing
 			.lines()
 			.filter(|l| *l == format!("{selector}: test"))
-			.count() == 1,
+			.count()
+			== 1,
 		"missing or multiple Miri selection: {selector}"
 	);
 	Ok(())

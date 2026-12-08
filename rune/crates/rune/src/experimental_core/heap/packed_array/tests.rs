@@ -529,7 +529,8 @@ fn store_commits_one_element_per_charged_instruction_on_every_exit() {
 							.iter()
 							.zip(initial)
 							.filter(|(x, y)| **x != *y)
-							.count() + 1,
+							.count()
+							+ 1,
 						current
 							.iter()
 							.zip(initial)

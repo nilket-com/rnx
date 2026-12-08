@@ -246,8 +246,9 @@ pub fn build_guard_from_revision(root: &Path, candidate: &str) -> Result<BuiltGu
 	}
 	ensure!(wrote, "ci/execute_guard missing at candidate {candidate}");
 	let manifest = src_dir.join("ci/execute_guard/Cargo.toml");
+	let toolchain = format!("+{}", crate::toolchain::at_revision(root, candidate)?);
 	let fetch_status = Command::new("cargo")
-		.args(["+1.98.1", "fetch", "--locked", "--manifest-path"])
+		.args([&toolchain, "fetch", "--locked", "--manifest-path"])
 		.arg(&manifest)
 		.status()?;
 	if !fetch_status.success() {
@@ -258,7 +259,7 @@ pub fn build_guard_from_revision(root: &Path, candidate: &str) -> Result<BuiltGu
 	}
 	let status = Command::new("cargo")
 		.args([
-			"+1.98.1",
+			&toolchain,
 			"build",
 			"--locked",
 			"--offline",
@@ -1068,7 +1069,19 @@ pub fn score_with_witness(
 	root: &Path,
 	guard: &Path,
 ) -> Result<Value> {
-	let mut scored = super::score(baseline, candidate, anchor, policy)?;
+	let scored = super::score(baseline, candidate, anchor, policy)?;
+	apply_witness(scored, baseline, candidate, policy, witness, root, guard)
+}
+
+pub(crate) fn apply_witness(
+	mut scored: Value,
+	baseline: &Value,
+	candidate: &Value,
+	policy: &Value,
+	witness: Option<&Value>,
+	root: &Path,
+	guard: &Path,
+) -> Result<Value> {
 	if super::setup::score_bound(root, baseline, candidate, policy, &mut scored)? {
 		return Ok(scored);
 	}
@@ -1135,7 +1148,40 @@ pub fn revalidate_receipt(
 		&std::fs::read(&anchor_path).with_context(|| format!("read {}", anchor_path.display()))?,
 	)?;
 
-	let mut rescored = super::score(baseline, candidate, Some(&anchor), policy)?;
+	let mut rescored = super::score_with_recipes(
+		baseline,
+		candidate,
+		Some(&anchor),
+		policy,
+		gate.get("build_recipes"),
+	)?;
+	use super::toolchain_shift::{RECEIPT_KEY, VERDICT};
+	ensure!(
+		rescored.get(RECEIPT_KEY) == gate.get(RECEIPT_KEY),
+		"toolchain transition acceptance differs"
+	);
+	if gate["strict_toolchain_transition"] == true {
+		ensure!(
+			rescored["status"] == gate["status"]
+				&& rescored.get("effective_verdict") == gate.get("effective_verdict")
+				&& rescored["per_record"] == gate["per_record"]
+				&& rescored["cumulative"] == gate["cumulative"],
+			"toolchain transition verdict or measured rows differ"
+		);
+		if rescored["effective_verdict"] == VERDICT {
+			return Ok(json!({
+				"status": "PASS",
+				"effective_verdict": VERDICT,
+				"baseline_publication": baseline["revision"],
+				"candidate": candidate["revision"],
+			}));
+		}
+		return Ok(json!({"status": rescored["status"]}));
+	}
+	ensure!(
+		rescored.get(RECEIPT_KEY).is_none(),
+		"toolchain shift acceptance requires the strict transition receipt"
+	);
 	let claimed =
 		gate.get("setup_policy").is_some() || gate["effective_verdict"] == super::setup::KIND;
 	let selected = if claimed || super::setup::eligible_base(baseline) {

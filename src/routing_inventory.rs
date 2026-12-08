@@ -1151,8 +1151,10 @@ pub(crate) fn session_parity_hosts(remove: bool) -> Result<Json> {
 						p.path,
 						"json::parse"
 							| "web::decode_component"
-							| "time::parse" | "time::format"
-							| "time::rfc3339" | "io::eprint"
+							| "time::parse"
+							| "time::format"
+							| "time::rfc3339"
+							| "io::eprint"
 					);
 				if safe {
 					rows.push(crate::session::parity::observe_host(p.path, &input, c)?);

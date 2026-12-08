@@ -445,8 +445,10 @@ fn validate_mode<'r, const VECTOR: bool>(
 			let progress_ok = iter_progress_ok(entry.next, next, entry_fuel, record.fuel);
 			if !(unchanged_handle
 				&& unchanged_payload
-				&& end_ok && reachable
-				&& done_ok && progress_ok)
+				&& end_ok
+				&& reachable
+				&& done_ok
+				&& progress_ok)
 			{
 				return Err(Refused::InvalidExit);
 			}

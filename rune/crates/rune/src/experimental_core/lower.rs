@@ -3650,7 +3650,8 @@ fn declaration_order<'a>(
 		if keys
 			.clone()
 			.filter(|key| *key == field.name.as_ref())
-			.count() != 1
+			.count()
+			!= 1
 			|| order.contains(&index)
 		{
 			return Err(refused());

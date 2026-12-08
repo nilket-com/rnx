@@ -36,7 +36,7 @@ pins still apply; a changed registration cannot pass as equivalent. There is
 no automatic copied-harness fallback.
 
 This runner requires Linux, bubblewrap (`bwrap`), GNU `timeout`, `sha256sum`,
-`readelf`, Git, Rust 1.98.1, and already available offline
+`readelf`, Git, the pinned Rust toolchain, and already available offline
 Cargo dependencies. The runner records the bubblewrap version and fails if it
 cannot create the required private namespace. Enrollment gives every child a
 private filesystem tree at the historical logical path using a bind mount.

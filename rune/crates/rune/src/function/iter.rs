@@ -344,7 +344,8 @@ impl State {
 		// functions to the public `Module` before installing it).
 		let auxiliary = matches!(name, Name::Next | Name::Any)
 			&& AUXILIARY.contains(&container)
-			&& plain && self.pending & marker::ITERATOR != 0
+			&& plain
+			&& self.pending & marker::ITERATOR != 0
 			&& trait_hash == Some(ITERATOR_TRAIT)
 			&& self.iterator_trait;
 		if provider.is_none() && !auxiliary && representable(container) {

@@ -17,7 +17,7 @@ Backlog: refresh the historical `cargo xtask` help strings to use the explicit
 invocation above.
 
 Use `--suite all` for every suite. `--check-manifests` checks the selected suites'
-pinned inputs without compiling Rune. The default Rust toolchain is `1.98.1`;
+pinned inputs without compiling Rune. The default Rust toolchain comes from the checkout’s `rust-toolchain.toml`;
 Miri uses the nightly pinned in its manifest. `--repo` selects the Git checkout
 whose source will be built. The runner includes `Cargo.lock` in its source
 identity. Builds use

@@ -121,6 +121,30 @@ class History(Fixture, unittest.TestCase):
 		with self.assertRaisesRegex(HistoryError, "another record"):
 			check()
 
+	def test_toolchain_impl_adopts_only_its_own_acceptance(self):
+		self.write("plans/adr/0424_fixture.md", "Status: Accepted\n")
+		base = self.commit("old history")
+		policy = replace(self.policy, sequence_base=base)
+
+		def check():
+			return segment(self.repo, base, self.git("rev-parse", "HEAD"), policy, require_sequence=True)
+
+		acceptance = "plans/impl/0425_toolchain_shift_acceptance.json"
+		self.plan("0425")
+		self.write(acceptance, "{}")
+		adopted = self.commit("impl: adr 0425 toolchain")
+		self.assertIn(acceptance, check()["commits"][-1]["documents"])
+		self.write("plans/impl/0425_other.json", "{}")
+		self.commit("impl: adr 0425 toolchain", "--amend")
+		with self.assertRaisesRegex(HistoryError, "another record"):
+			check()
+		self.git("reset", "--hard", adopted)
+		self.plan("0426")
+		self.write(acceptance, '{"changed":true}')
+		self.commit("impl: adr 0426 follow-up")
+		with self.assertRaisesRegex(HistoryError, "another record"):
+			check()
+
 	def test_unsigned(self):
 		self.plan("0209")
 		self.commit("impl: adr 0209 unsigned", "--no-gpg-sign")

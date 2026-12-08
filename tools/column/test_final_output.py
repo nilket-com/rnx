@@ -1,4 +1,5 @@
 """Exercise the Rust output-assignment boundary in isolated processes."""
+from child_result import stable_arg
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +13,7 @@ class RoutingAssignment(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as tmp:
 			p=Path(tmp);source=p/'probe.rs';binary=p/'probe'
 			source.write_text('#[path='+repr(str(root/'tests/support/final_output.rs')).replace("'",'"')+'] mod output;\nfn main(){println!("{:?}",output::assigned("RNX_FINAL_ROUTING_ROOT","cli"));}\n')
-			subprocess.run(['rustc','+1.98.1','--edition=2024',str(source),'-o',str(binary)],check=True,capture_output=True)
+			subprocess.run(['rustc',stable_arg(),'--edition=2024',str(source),'-o',str(binary)],check=True,capture_output=True)
 			env={k:v for k,v in os.environ.items() if k not in {'RNX_FINAL','RNX_FINAL_ROUTING_ROOT'}}
 			self.assertEqual(subprocess.run([binary],env=env,capture_output=True).returncode,0)
 			env['RNX_FINAL']='1'

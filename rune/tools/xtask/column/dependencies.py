@@ -7,6 +7,7 @@ import subprocess
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
+TOOLCHAIN = "+" + tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 BASELINE = pathlib.Path(__file__).with_name("dependencies.json")
 MATRIX = [(target, features, defaults) for target in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu") for features, defaults in (("execution", False), ("execution", True), ("native-code", True))]
 
@@ -39,7 +40,7 @@ def manifest():
 def capture():
 	rows = []
 	for target, features, defaults in MATRIX:
-		command = ["cargo", "+1.98.1", "metadata", "--locked", "--format-version", "1", "--manifest-path", str(ROOT / "crates/rune/Cargo.toml"), "--filter-platform", target, "--features", features]
+		command = ["cargo", TOOLCHAIN, "metadata", "--locked", "--format-version", "1", "--manifest-path", str(ROOT / "crates/rune/Cargo.toml"), "--filter-platform", target, "--features", features]
 		if not defaults:
 			command.append("--no-default-features")
 		data = json.loads(subprocess.check_output(command, cwd=ROOT, text=True))

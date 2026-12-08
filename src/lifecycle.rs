@@ -224,7 +224,7 @@ impl Lifecycle {
 			return Ok(Self::default());
 		}
 		let id = NEXT
-			.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+			.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
 			.map_err(|_| "operation context identity exhausted")?;
 		let state = Rc::new(State {
 			id,

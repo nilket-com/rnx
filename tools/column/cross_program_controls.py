@@ -1,4 +1,5 @@
 """ADR 0238 cross-program ownership and invocation controls with durable terminal receipts."""
+from child_result import stable_arg
 import argparse
 import json
 import os
@@ -23,13 +24,13 @@ def main():
 		env=dict(os.environ,CARGO_BUILD_JOBS='4',CARGO_INCREMENTAL='0')
 		with (out/'preflight.log').open('x') as log:
 			subprocess.run([sys.executable,'-B',str(ROOT/'ci/preflight.py')],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True)
-		base=['cargo','+1.98.1','test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib']
+		base=['cargo',stable_arg(),'test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib']
 		if a.scope in ('development','behavior'):
 			commands=[('domain',base+['experimental_core::domain::tests','--','--nocapture'])]
 			if a.scope=='behavior':
 				commands += [('token-and-executor',base+['experimental_core::execute','--','--nocapture']),
-					('eval-cli',['cargo','+1.98.1','test','--locked','--test','eval_sliced','--','--nocapture']),
-					('session-witness',['cargo','+1.98.1','test','--locked','-p','rnx','--lib','routing_inventory::retained_function_crosses_programs_with_session_wiring_pending','--','--nocapture'])]
+					('eval-cli',['cargo',stable_arg(),'test','--locked','--test','eval_sliced','--','--nocapture']),
+					('session-witness',['cargo',stable_arg(),'test','--locked','-p','rnx','--lib','routing_inventory::retained_function_crosses_programs_with_session_wiring_pending','--','--nocapture'])]
 		else:
 			from cross_program_miri import run
 			r.update(source=identity, head=child_result.head(ROOT), sharded_miri=run(out))

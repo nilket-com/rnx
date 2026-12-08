@@ -1083,42 +1083,42 @@ cite = "record 0117 stage F: impl<T: PolarsNumericType> PrimitiveChunkedBuilder<
 [[std_facts]]
 type = "alloc::vec::Vec<u8>"
 trait = "core::convert::AsRef<[u8]>"
-cite = "rustc 1.98.1 (48a229cea) library/alloc/src/vec/mod.rs:4342: impl<T, A: Allocator> AsRef<[T]> for Vec<T, A>"
+cite = "rustc 1.100.1 (20ddd0171) library/alloc/src/vec/mod.rs:4365: impl<T, A: Allocator> AsRef<[T]> for Vec<T, A>"
 
 [[std_facts]]
 type = "alloc::vec::Vec<u8>"
 trait = "core::marker::Send"
-cite = "rustc 1.98.1 (48a229cea) library/core/src/ptr/unique.rs:50: Vec<u8>'s buffer is a Unique<u8>; unsafe impl<T: Send> Send for Unique<T> (auto trait, asserted at compile time)"
+cite = "rustc 1.100.1 (20ddd0171) library/core/src/ptr/unique.rs:50: Vec<u8>'s buffer is a Unique<u8>; unsafe impl<T: Send + PointeeSized> Send for Unique<T> (auto trait, asserted at compile time)"
 
 [[std_facts]]
 type = "alloc::vec::Vec<u8>"
 trait = "core::marker::Sync"
-cite = "rustc 1.98.1 (48a229cea) library/core/src/ptr/unique.rs:57: unsafe impl<T: Sync> Sync for Unique<T> (auto trait, asserted at compile time)"
+cite = "rustc 1.100.1 (20ddd0171) library/core/src/ptr/unique.rs:57: unsafe impl<T: Sync + PointeeSized> Sync for Unique<T> (auto trait, asserted at compile time)"
 
 [[std_facts]]
 type = "core::io::cursor::Cursor<alloc::vec::Vec<u8>>"
 trait = "alloc::io::read::Read"
-cite = "rustc 1.98.1 (48a229cea) library/std/src/io/cursor.rs:48: impl<T> Read for Cursor<T> where T: AsRef<[u8]>"
+cite = "rustc 1.100.1 (20ddd0171) library/alloc/src/io/cursor.rs:12: impl<T> Read for Cursor<T> where T: AsRef<[u8]>"
 
 [[std_facts]]
 type = "core::io::cursor::Cursor<alloc::vec::Vec<u8>>"
 trait = "core::io::seek::Seek"
-cite = "rustc 1.98.1 (48a229cea) library/std/src/io/cursor.rs:13: impl<T> io::Seek for Cursor<T> where T: AsRef<[u8]>"
+cite = "rustc 1.100.1 (20ddd0171) library/std/src/io/cursor.rs:13: impl<T> io::Seek for Cursor<T> where T: AsRef<[u8]>"
 
 [[std_facts]]
 type = "core::io::cursor::Cursor<alloc::vec::Vec<u8>>"
 trait = "alloc::io::buf_read::BufRead"
-cite = "rustc 1.98.1 (48a229cea) library/std/src/io/cursor.rs:128: impl<T> BufRead for Cursor<T> where T: AsRef<[u8]>"
+cite = "rustc 1.100.1 (20ddd0171) library/alloc/src/io/cursor.rs:108: impl<T> BufRead for Cursor<T> where T: AsRef<[u8]>"
 
 [[std_facts]]
 type = "core::io::cursor::Cursor<alloc::vec::Vec<u8>>"
 trait = "core::marker::Send"
-cite = "rustc 1.98.1 (48a229cea): Cursor<T> { inner: T, pos: u64 } is Send when T is (auto trait, asserted at compile time)"
+cite = "rustc 1.100.1 (20ddd0171): library/core/src/io/cursor.rs:75: Cursor<T> { inner: T, pos: u64 } is Send when T is (auto trait, asserted at compile time)"
 
 [[std_facts]]
 type = "core::io::cursor::Cursor<alloc::vec::Vec<u8>>"
 trait = "core::marker::Sync"
-cite = "rustc 1.98.1 (48a229cea): Cursor<T> { inner: T, pos: u64 } is Sync when T is (auto trait, asserted at compile time)"
+cite = "rustc 1.100.1 (20ddd0171): library/core/src/io/cursor.rs:75: Cursor<T> { inner: T, pos: u64 } is Sync when T is (auto trait, asserted at compile time)"
 
 [[std_facts]]
 type = "support::Sink"

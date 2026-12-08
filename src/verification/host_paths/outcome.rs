@@ -110,9 +110,10 @@ impl Outcome {
 		match (stock, execution) {
 			(Cause::Budget, Cause::Budget)
 				if old == &VmError::budget_exhausted().to_string()
-					&& a.is_some() && *a == call_offset
-					&& b.is_none() && new
-					== &format!("{fuel} work units exceeded; --budget N raises it") =>
+					&& a.is_some()
+					&& *a == call_offset
+					&& b.is_none()
+					&& new == &format!("{fuel} work units exceeded; --budget N raises it") =>
 			{
 				Ok(Some("budget advice"))
 			}
@@ -120,12 +121,14 @@ impl Outcome {
 			// counts its environment as an extra argument on both sides.
 			(Cause::StockArity, Cause::CallableArity { given, expected: 1 })
 				if input == "Closure"
-					&& a.is_some() && a == b
+					&& a.is_some()
+					&& a == b
 					&& old
 						== &format!(
 							"Wrong number of arguments {}, expected 2",
 							u64::from(*given) + 1
-						) && new == &format!("Wrong number of arguments {given}, expected 1") =>
+						)
+					&& new == &format!("Wrong number of arguments {given}, expected 1") =>
 			{
 				Ok(Some("closure arity"))
 			}

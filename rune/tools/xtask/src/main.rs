@@ -58,6 +58,19 @@ struct Options {
 	check: bool,
 	cold: bool,
 }
+fn stable_channel(pin: &str) -> Result<String> {
+	let selector = regex::Regex::new(r#"^channel\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*(?:#.*)?$"#)?;
+	let section = pin
+		.lines()
+		.map(str::trim)
+		.skip_while(|line| *line != "[toolchain]");
+	section
+		.skip(1)
+		.take_while(|line| !line.starts_with('['))
+		.find_map(|line| selector.captures(line).map(|m| m[1].to_owned()))
+		.context("missing exact stable Rust channel in rust-toolchain.toml")
+}
+
 fn parse(args: &[String]) -> Result<Option<Options>> {
 	if args == ["--help"] || args == ["-h"] {
 		usage();
@@ -78,7 +91,7 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
 	let mut hosts = None;
 	let mut fixtures = None;
 	let mut out = None;
-	let mut toolchain = "1.98.1".to_owned();
+	let mut toolchain = None;
 	let default_parallelism = hosts::available_cpus()?;
 	let mut jobs = default_parallelism;
 	let mut test_threads = default_parallelism;
@@ -112,7 +125,7 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
 			"--hosts" => hosts = Some(PathBuf::from(value)),
 			"--fixtures-root" => fixtures = Some(PathBuf::from(value)),
 			"--out" => out = Some(PathBuf::from(value)),
-			"--toolchain" => toolchain = value.clone(),
+			"--toolchain" => toolchain = Some(value.clone()),
 			"--jobs" => jobs = value.parse()?,
 			"--test-threads" => test_threads = value.parse()?,
 			"--workers" => workers = value.parse()?,
@@ -121,6 +134,10 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
 		}
 		i += 1;
 	}
+	let toolchain = match toolchain {
+		Some(channel) => channel,
+		None => stable_channel(&std::fs::read_to_string(repo.join("rust-toolchain.toml"))?)?,
+	};
 	ensure!(
 		jobs > 0 && test_threads > 0 && workers > 0,
 		"worker counts must be positive"

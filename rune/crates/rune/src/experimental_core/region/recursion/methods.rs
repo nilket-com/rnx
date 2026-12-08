@@ -100,13 +100,15 @@ impl Methods {
 			&& self.functions.iter().all(|f| {
 				f.start < f.end
 					&& f.end <= s.ops.len()
-					&& f.slots > 0 && f.slots <= MAX_SLOTS
+					&& f.slots > 0
+					&& f.slots <= MAX_SLOTS
 					&& (f.slots <= s.slots || !self.root_source_pcs.is_empty())
 					&& f.parameters <= s.slots
 					&& f.parameters > 0
 					&& f.parameters <= 4
 					&& f.parameters <= f.slots
-			}) && self.fields.iter().all(|f| f.kind == 1 || f.kind == 2)
+			})
+			&& self.fields.iter().all(|f| f.kind == 1 || f.kind == 2)
 			&& self.vector_tag.is_none_or(|t| t == 1 || t == 2)
 	}
 }
@@ -124,7 +126,8 @@ fn names_equal(code: &Code, field: Field, function: u32, key: u32) -> Option<boo
 		code.function(field.function)?
 			.strings
 			.get(field.key as usize)?
-			.as_str() == code.function(function)?.strings.get(key as usize)?.as_str(),
+			.as_str()
+			== code.function(function)?.strings.get(key as usize)?.as_str(),
 	)
 }
 

@@ -11,6 +11,8 @@
 set -euo pipefail
 repo=$(realpath "$1")
 rev=$(git -C "$repo" rev-parse --verify "$2^{commit}")
+helper=$(cd "$(dirname -- "$0")/../../.." && pwd -P)/tools/rust-toolchain.sh
+channel=$(git -C "$repo" show "$rev:rust-toolchain.toml" | sh "$helper")
 out=$(realpath -m "$3")
 pub_rev=$(git -C "$repo" rev-parse --verify "${4:-11a26320}^{commit}")
 mkdir "$out"
@@ -99,7 +101,7 @@ chmod +x "$git_probe/app/engine/launcher/installed/build-export.sh" "$git_probe/
 ln -s "$git_probe/store" "$git_probe/app/alias"
 (cd "$git_probe/app" && CARGO_HOME=alias TMPDIR="$git_probe/tmp" CARGO_TARGET_DIR="$git_probe/target" \
 	sh engine/launcher/installed/build-export.sh \
-	cargo +1.98.1 build --release) > "$out/git-probe-build.log" 2>&1
+	cargo "+$channel" build --release) > "$out/git-probe-build.log" 2>&1
 probe_out=$("$git_probe/target/release/git-probe-app")
 printf 'alias: %s\n' "$probe_out" > "$out/git-probe-file.txt"
 case "$probe_out" in
@@ -111,7 +113,7 @@ rm -rf -- "$git_probe/target"
 mkdir -p "$git_probe/target"
 (cd "$git_probe/app" && CARGO_HOME=../store TMPDIR="$git_probe/tmp" CARGO_TARGET_DIR="$git_probe/target" \
 	sh engine/launcher/installed/build-export.sh \
-	cargo +1.98.1 build --release) > "$out/git-probe-dotdot-build.log" 2>&1
+	cargo "+$channel" build --release) > "$out/git-probe-dotdot-build.log" 2>&1
 probe_dotdot=$("$git_probe/target/release/git-probe-app")
 printf 'dotdot: %s\n' "$probe_dotdot" >> "$out/git-probe-file.txt"
 case "$probe_dotdot" in
@@ -134,7 +136,7 @@ build_once() {
 	fi
 	(cd "$src"; CARGO_HOME="$cargo_home" TMPDIR="$tmp" CARGO_TARGET_DIR="$target" \
 		sh engine/launcher/installed/build-export.sh \
-		cargo +1.98.1 build --locked --offline --release --bin rnx) > "$row/build.log" 2>&1
+		cargo "+$channel" build --locked --offline --release --bin rnx) > "$row/build.log" 2>&1
 	cp "$target/release/rnx" "$row/rnx"
 	printf 'pub fn main(args) { 42 }\n' > "$row/witness.rn"
 	XDG_CACHE_HOME="$row/cache" "$row/rnx" run --debug-engine "$row/witness.rn" > "$row/stdout" 2> "$row/stderr"

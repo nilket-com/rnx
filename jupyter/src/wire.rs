@@ -168,7 +168,8 @@ impl Codec {
 		let fixed = routing.iter().map(Vec::len).sum::<usize>()
 			+ parent.len()
 			+ DELIMITER.len()
-			+ 64 + (routing.len() + 6) * 9;
+			+ 64
+			+ (routing.len() + 6) * 9;
 		let mut available = (2 * M)
 			.checked_sub(fixed)
 			.ok_or("outgoing Jupyter envelope exceeds byte budget")?;

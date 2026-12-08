@@ -48,7 +48,8 @@ pub(super) fn decode(bytes: &[u8], id: &str, path: &Path) -> Result<Installation
 		|| !timestamp(&d.installed_utc)
 		|| d.source_commit.as_ref().is_some_and(|c| {
 			!matches!(c.len(), 40 | 64) || !c.bytes().all(|b| b.is_ascii_hexdigit())
-		}) || (d.source_commit.is_none() && !d.dirty_tracked)
+		})
+		|| (d.source_commit.is_none() && !d.dirty_tracked)
 	{
 		return Err(format!(
 			"invalid runtime installation document: {}",

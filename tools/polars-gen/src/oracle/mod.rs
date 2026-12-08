@@ -115,7 +115,8 @@ impl<'a> Oracle<'a> {
 				.split(' ')
 				.nth(1)
 				.map(|n| format!("{c}::{n}"))
-				.as_deref() == Some(case_path);
+				.as_deref()
+				== Some(case_path);
 			if !own && texts.iter().any(|t| t.contains(r.rune.as_str())) && !used.contains(&r.kind)
 			{
 				used.push(r.kind.clone());

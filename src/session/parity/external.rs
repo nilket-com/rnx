@@ -447,7 +447,8 @@ fn measured() {
 						| "Different result"
 						| "Domain-only failure"
 						| "Intentional difference"
-						| "Wording" | "Unreviewed wording"
+						| "Wording"
+						| "Unreviewed wording"
 				)
 			),
 			"{row}"

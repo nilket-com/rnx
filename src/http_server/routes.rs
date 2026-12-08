@@ -175,7 +175,8 @@ impl Routes {
 				if method.is_empty()
 					|| !method.bytes().all(|b| {
 						b.is_ascii_uppercase()
-							|| b.is_ascii_digit() || b"!#$%&'*+-.^_`|~".contains(&b)
+							|| b.is_ascii_digit()
+							|| b"!#$%&'*+-.^_`|~".contains(&b)
 					}) {
 					return Err("method wants an uppercase HTTP token".into());
 				}

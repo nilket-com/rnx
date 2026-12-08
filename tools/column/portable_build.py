@@ -1,4 +1,5 @@
 """Build the identical portable host probe in same-path fresh exports by hash."""
+from child_result import stable_arg
 import argparse
 import hashlib
 import json
@@ -20,7 +21,7 @@ def run(out, baseline, candidate, cargo):
 		locks = [subprocess.check_output(['git', 'show', rev + ':Cargo.lock'], cwd=ROOT)
 			for rev in (baseline, candidate)]
 		assert locks[0] == locks[1], 'dependency lock changed'
-		command = [str(cargo), '+1.98.1', 'build', '--locked', '--release', '--no-default-features', '--example', 'column_force']
+		command = [str(cargo), stable_arg(), 'build', '--locked', '--release', '--no-default-features', '--example', 'column_force']
 		for role, revision in (('baseline', baseline), ('candidate', candidate)):
 			revision = subprocess.check_output(['git', 'rev-parse', revision + '^{commit}'], cwd=ROOT, text=True).strip()
 			archive = out / (role + '.tar')

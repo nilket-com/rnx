@@ -173,7 +173,8 @@ fn negative_controls(ctx: &Context, binary: &Path, selector: &str) -> Result<Val
 				.filter(
 					|line| line.starts_with("test result: FAILED. 0 passed; 1 failed; 0 ignored;")
 				)
-				.count() == 1
+				.count()
+				== 1
 				&& out.contains(&format!("test {selector} ... FAILED")),
 			"negative control must select exactly one failed observer"
 		);

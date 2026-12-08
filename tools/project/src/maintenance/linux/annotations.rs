@@ -111,8 +111,10 @@ fn one(manifest: &Path, kind: &str, budget: &mut Budget) -> Result<Value> {
 				k.as_str(),
 				"format"
 					| "assembly_key"
-					| "lock_sha256" | "executable_sha256"
-					| "lock_blake3" | "executable_blake3"
+					| "lock_sha256"
+					| "executable_sha256"
+					| "lock_blake3"
+					| "executable_blake3"
 					| "stamp"
 			)
 		})
@@ -195,14 +197,15 @@ fn one(manifest: &Path, kind: &str, budget: &mut Budget) -> Result<Value> {
 				2
 			} else {
 				1
-			}) || i["generator"].as_u64()
-			!= Some(if lf == 4 {
-				3
-			} else if lf == 3 {
-				2
-			} else {
-				1
-			}) {
+			})
+			|| i["generator"].as_u64()
+				!= Some(if lf == 4 {
+					3
+				} else if lf == 3 {
+					2
+				} else {
+					1
+				}) {
 			return Err("unsupported assembly identity format or generator".into());
 		}
 		path(&i["context"], "cache_root")?;

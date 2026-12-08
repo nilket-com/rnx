@@ -905,7 +905,8 @@ impl World {
 			// container the value's shape differs, and stays as it was)
 			Some(Ty::Path { path, args })
 				if args.is_empty()
-					&& depth == 0 && bounds.iter().any(|b| last(&b.path) == "Into")
+					&& depth == 0
+					&& bounds.iter().any(|b| last(&b.path) == "Into")
 					&& crate::families::into_arguments::row(self, &path).is_some() =>
 			{
 				let r = crate::families::into_arguments::row(self, &path).unwrap();

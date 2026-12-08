@@ -454,7 +454,7 @@ pub(crate) fn emit_foreign(world: &World, out: &mut Emitted, c: &Callable) {
 	}
 	// record 0111: markers with no operation of their own, cited
 	if tname == "TrivialClone" {
-		out.adapted(c, "marker: core::clone::TrivialClone is an unstable optimization marker with no method; its Clone::clone must be equivalent to a copy and it is \"not part of any API guarantee\" (rustc 1.98.1 core/src/clone.rs:255-283), so Clone carries the operation", &format!("{} {tname}", rune_path(w)));
+		out.adapted(c, "marker: core::clone::TrivialClone is an unstable optimization marker with no method; its Clone::clone must be equivalent to a copy and it is \"this isn't part of any API guarantee\" (rustc 1.100.1 (20ddd0171) library/core/src/clone.rs:253-283), so Clone carries the operation", &format!("{} {tname}", rune_path(w)));
 		return;
 	}
 	if tname == "Drop" {

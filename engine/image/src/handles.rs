@@ -117,7 +117,7 @@ fn failed(e: impl std::fmt::Debug) -> Error {
 impl Registry {
 	fn reserve(&mut self, parent: Handle) -> Result<Handle> {
 		let generation = NEXT
-			.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+			.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
 			.map_err(failed)?;
 		let index = match self.0.iter().position(|s| s.object.is_none()) {
 			Some(index) => index,

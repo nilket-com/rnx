@@ -4,6 +4,8 @@
 # can be traced to a child instead of being attributed by timing alone.
 set -euo pipefail
 export LC_ALL=C
+root=$(cd "$(dirname -- "$0")/../../.." && pwd -P)
+channel=$(sh "$root/tools/rust-toolchain.sh" "$root/rust-toolchain.toml")
 evidence=$(realpath -m "${1:?supply a fresh evidence directory}")
 shift
 mkdir -- "$evidence"
@@ -13,7 +15,7 @@ snapshot() {
 snapshot >"$evidence/before"
 status=0
 strace -f -qq --seccomp-bpf -yy -s 512 -e trace=mkdir,mkdirat,rename,renameat,renameat2,rmdir,unlink,unlinkat,link,linkat,symlink,symlinkat,creat,openat \
-	-o "$evidence/files.trace" cargo +1.98.1 test --locked -p rnx-final "$@" || status=$?
+	-o "$evidence/files.trace" cargo "+$channel" test --locked -p rnx-final "$@" || status=$?
 snapshot >"$evidence/after"
 if ! cmp -s "$evidence/before" "$evidence/after"; then
 	for column in -23 -13; do

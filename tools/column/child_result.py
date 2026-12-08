@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import subprocess
 import time
+import tomllib
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,18 @@ PRODUCERS = frozenset(('tools/column/' + n + '.py') for n in (
 	'rune/tools/xtask/column/cli_capture.py', 'rune/tools/xtask/supplemental/run.py'}
 LEAVES = {'ci/preflight.py', 'ci/disk_space.py', 'ci/hygiene.py', 'ci/commit_subjects.py',
 	'rune/tools/xtask/column/records.py', 'rune/tools/xtask/column/dependencies.py'}
+
+
+def stable_channel(root=ROOT):
+	with (Path(root) / 'rust-toolchain.toml').open('rb') as pin:
+		channel = tomllib.load(pin)['toolchain']['channel']
+	if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', channel):
+		raise ValueError('expected an exact stable Rust channel')
+	return channel
+
+
+def stable_arg(root=ROOT):
+	return '+' + stable_channel(root)
 
 
 def source(root):

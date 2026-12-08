@@ -263,7 +263,8 @@ fn exercise(fail_stage: bool, fail_release: bool, names: Option<Vec<String>>) {
 		assert!(
 			std::fs::metadata(out.join("DIAGNOSTICS.json"))
 				.unwrap()
-				.len() <= 4 * 1024 * 1024
+				.len()
+				<= 4 * 1024 * 1024
 		);
 		evidence::abandon_diagnostics(&out).unwrap();
 		assert!(!out.join("DIAGNOSTICS.json").exists());

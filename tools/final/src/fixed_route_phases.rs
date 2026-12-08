@@ -112,7 +112,8 @@ pub(super) fn validate_inputs(row: &Value, meter: &Value) -> Result<()> {
 		ensure!(
 			thread["image"] == owner
 				&& integer(&thread["seed_entries"])? == seed
-				&& seed <= 1 && integer(&thread["clock_entries"])? == clock,
+				&& seed <= 1
+				&& integer(&thread["clock_entries"])? == clock,
 			"unpaired guest input"
 		);
 		seeds += seed;

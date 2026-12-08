@@ -417,15 +417,17 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 					let allowed = if base == buf {
 						// Exactly one whole, aligned 8-byte cell, with the opcode's permission.
 						offset >= 0
-							&& offset % 8 == 0 && size == 8
-							&& ty == types::I64 && usize::try_from(offset / 8).is_ok_and(|i| {
-							let p = map.cell(i);
-							if is_store {
-								p.store
-							} else {
-								p.load
-							}
-						})
+							&& offset % 8 == 0
+							&& size == 8
+							&& ty == types::I64
+							&& usize::try_from(offset / 8).is_ok_and(|i| {
+								let p = map.cell(i);
+								if is_store {
+									p.store
+								} else {
+									p.load
+								}
+							})
 					} else if base == rec {
 						// Exactly one whole field, with the opcode's permission.
 						RECORD.iter().any(|&(o, bytes, load, store)| {
@@ -433,23 +435,27 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						})
 					} else if triple {
 						!is_store
-							&& offset == 0 && ty == types::I64
+							&& offset == 0
+							&& ty == types::I64
 							&& [(2, 3), (4, 5), (6, 7)]
 								.into_iter()
 								.skip(usize::from(map.write_three))
 								.any(|(b, l)| snapshot_address(func, base, params[b], params[l], 3))
 					} else if map.bitmap {
 						!is_store
-							&& offset == 0 && ty == types::I8
+							&& offset == 0
+							&& ty == types::I8
 							&& bitmap_address(func, block, base, params[2], params[3])
 					} else if let Some(permission) = map.collection {
 						offset == 0
-							&& size == 8 && ty == types::I64
+							&& size == 8
+							&& ty == types::I64
 							&& (if is_store {
 								permission.store
 							} else {
 								permission.load
-							}) && (!map.pair.is_some() || !is_store)
+							})
+							&& (!map.pair.is_some() || !is_store)
 							&& (snapshot_address(
 								func,
 								base,
@@ -472,52 +478,61 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							|| map.pair
 								== Some(
 									crate::experimental_core::region::pair::Storage::StagedF64,
-								)) && is_store && offset == 0
-							&& ty == types::I64 && scaled_index_guard(
-							func,
-							base,
-							params[2],
-							params[3],
-							Opcode::Ishl,
-							3,
-						)
-						.is_some_and(|guard| dominated_bound(func, block, guard)));
+								))
+							&& is_store
+							&& offset == 0
+							&& ty == types::I64
+							&& scaled_index_guard(
+								func,
+								base,
+								params[2],
+								params[3],
+								Opcode::Ishl,
+								3,
+							)
+							.is_some_and(|guard| dominated_bound(func, block, guard)));
 					let allowed = allowed
 						|| (offset == 0
-							&& ty == types::I64 && map.writer_prefix_slots.is_some_and(
-							|(_, limit)| prefix.access(func, params, block, base, is_store, limit),
-						));
+							&& ty == types::I64
+							&& map.writer_prefix_slots.is_some_and(|(_, limit)| {
+								prefix.access(func, params, block, base, is_store, limit)
+							}));
 					let allowed = allowed
 						|| (offset == 0
-							&& ty == types::I64 && shared_limit.is_some_and(|limit| {
-							shared.access(func, params, block, base, is_store, limit)
-						}));
+							&& ty == types::I64
+							&& shared_limit.is_some_and(|limit| {
+								shared.access(func, params, block, base, is_store, limit)
+							}));
 					let allowed = allowed
 						|| (!is_store
-							&& offset == 0 && ty == types::I64
+							&& offset == 0
+							&& ty == types::I64
 							&& map
 								.dot_prefix_limit
 								.is_some_and(|limit| dot.access(func, params, block, base, limit)));
 					let allowed = allowed
 						|| (!counted_sum
-							&& !is_store && offset == 0
-							&& ty == types::I64 && map.sum_prefix_limit.is_some_and(|limit| {
-							counted_sum = sum_prefix::access(func, params, block, base, limit);
-							counted_sum
-						}));
+							&& !is_store
+							&& offset == 0
+							&& ty == types::I64
+							&& map.sum_prefix_limit.is_some_and(|limit| {
+								counted_sum = sum_prefix::access(func, params, block, base, limit);
+								counted_sum
+							}));
 					let allowed = allowed
 						|| (!counted_filtered
-							&& !is_store && offset == 0
-							&& ty == types::I64 && map.filtered_prefix_limit.is_some_and(
-							|limit| {
+							&& !is_store
+							&& offset == 0
+							&& ty == types::I64
+							&& map.filtered_prefix_limit.is_some_and(|limit| {
 								counted_filtered =
 									filtered_prefix::access(func, params, block, inst, base, limit);
 								counted_filtered
-							},
-						));
+							}));
 					let allowed = allowed
 						|| (!counted_byte
-							&& offset == 0 && opcode == Opcode::Uload8
+							&& offset == 0
+							&& opcode == Opcode::Uload8
 							&& map.count_prefix_bound.is_some_and(|offset| {
 								counted_byte =
 									count_prefix::access(func, block, inst, params, offset);

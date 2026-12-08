@@ -573,7 +573,8 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 		if let Some(at) = s.debug_lane_released {
 			ensure!(
 				s.name == "rune-suite"
-					&& time(at) && s.started.is_some_and(|t| t <= at)
+					&& time(at)
+					&& s.started.is_some_and(|t| t <= at)
 					&& s.ended.is_none_or(|t| at <= t),
 				"invalid debug lane release"
 			);
@@ -609,7 +610,8 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 			if let Some(at) = tp.lane_released {
 				ensure!(
 					tp.early_lane_release
-						&& time(at) && s.started.is_some_and(|t| t <= at)
+						&& time(at)
+						&& s.started.is_some_and(|t| t <= at)
 						&& s.ended.is_none_or(|t| at <= t),
 					"{}: invalid early lane release time",
 					s.name
@@ -646,7 +648,8 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 					time(run.queued)
 						&& time(run.acquired)
 						&& time(run.started)
-						&& time(run.ended) && run.queued <= run.acquired
+						&& time(run.ended)
+						&& run.queued <= run.acquired
 						&& run.acquired <= run.started
 						&& run.started <= run.ended,
 					"{}: invalid run interval ordering",
@@ -694,9 +697,13 @@ pub fn validate(schedule: &Schedule, selected: &[String]) -> Result<()> {
 					matches!(
 						fp.as_str(),
 						"init"
-							| "build" | "doc_list"
-							| "bind" | "discover" | "run"
-							| "doc_test" | "fallback"
+							| "build"
+							| "doc_list"
+							| "bind"
+							| "discover"
+							| "run"
+							| "doc_test"
+							| "fallback"
 							| "queued"
 					),
 					"{}: unknown failed_phase {fp}",

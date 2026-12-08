@@ -46,7 +46,8 @@ fn valid_missing_method_evidence(value: &Value) -> bool {
 		&& matches!(
 			value["origin"].as_str(),
 			Some("Script" | "Host" | "Unknown")
-		) && site.as_object().is_some_and(|o| o.len() == 3)
+		)
+		&& site.as_object().is_some_and(|o| o.len() == 3)
 		&& site["source"].as_u64().is_some()
 		&& matches!((site["start"].as_u64(), site["end"].as_u64()), (Some(start), Some(end)) if start <= end)
 		&& detail.as_object().is_some_and(|o| o.len() == 3)
@@ -66,12 +67,16 @@ fn same_reviewed_class(a: &Value, b: &Value) -> bool {
 			Some(
 				"TypeMismatch"
 					| "IndexOutOfBounds"
-					| "Overflow" | "DivisionByZero"
+					| "Overflow"
+					| "DivisionByZero"
 					| "IllegalFloatComparison"
-					| "ValueDepth" | "ArgumentCount"
-					| "Panic" | "AccessConflict"
+					| "ValueDepth"
+					| "ArgumentCount"
+					| "Panic"
+					| "AccessConflict"
 					| "IntegerCoercion"
-					| "InvalidCast" | "BudgetExhausted"
+					| "InvalidCast"
+					| "BudgetExhausted"
 					| "Allocation"
 			)
 		)
@@ -178,20 +183,21 @@ fn classify(
 				}
 				.into());
 			}
-			let reviewed =
-				s[0] == "error"
-					&& f[0] == "error"
-					&& s[1] == f[1] && valid_missing_method_evidence(a)
-					&& valid_missing_method_evidence(b)
-					&& a["class"] == b["class"]
-					&& (a["origin"] == "Unknown"
-						|| b["origin"] == "Unknown"
-						|| a["origin"] == b["origin"])
-					&& a["site"].is_object()
-					&& a["site"] == b["site"]
-					&& a["detail"]["kind"] == "missing-instance-function"
-					&& a["detail"] == b["detail"]
-					&& s[4] == f[4] && streams_equal;
+			let reviewed = s[0] == "error"
+				&& f[0] == "error"
+				&& s[1] == f[1]
+				&& valid_missing_method_evidence(a)
+				&& valid_missing_method_evidence(b)
+				&& a["class"] == b["class"]
+				&& (a["origin"] == "Unknown"
+					|| b["origin"] == "Unknown"
+					|| a["origin"] == b["origin"])
+				&& a["site"].is_object()
+				&& a["site"] == b["site"]
+				&& a["detail"]["kind"] == "missing-instance-function"
+				&& a["detail"] == b["detail"]
+				&& s[4] == f[4]
+				&& streams_equal;
 			if reviewed {
 				if s[3] == f[3] {
 					return Ok("equal-reviewed-error".into());
@@ -351,7 +357,8 @@ pub(super) fn invoke_child(
 		std::str::from_utf8(&stdout)?
 			.lines()
 			.filter(|line| line.trim() == "running 1 test")
-			.count() == 1,
+			.count()
+			== 1,
 		"L1 {label} did not run exactly one test"
 	);
 	let record = fs::read_to_string(output.join("result"))

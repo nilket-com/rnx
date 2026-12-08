@@ -731,7 +731,8 @@ impl Context {
 							== Hash::associated_function(
 								assoc.container,
 								self.numeric.name_hash(m),
-							)) && m.closes_for(assoc.container)
+							))
+						&& m.closes_for(assoc.container)
 					{
 						methods |= m.bit();
 					}
@@ -2071,12 +2072,13 @@ impl Context {
 			ModuleAssociatedKind::Constant(..) => (false, None),
 		};
 		#[cfg(feature = "execution")]
-		let callback_touch = crate::function::variant::Callback::associated(base).filter(|&callback| {
-			let (plain, trait_hash) = plain();
-			let named = matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_));
-			self.variant
-				.begin_callback(callback, named && plain && trait_hash.is_none())
-		});
+		let callback_touch =
+			crate::function::variant::Callback::associated(base).filter(|&callback| {
+				let (plain, trait_hash) = plain();
+				let named = matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_));
+				self.variant
+					.begin_callback(callback, named && plain && trait_hash.is_none())
+			});
 		#[cfg(feature = "execution")]
 		let variant_touch = match &assoc.name.kind {
 			meta::AssociatedKind::Instance(name) => {
@@ -2618,7 +2620,8 @@ mod formatter_epoch_tests {
 		let begin = source.find("pub fn with_config(").unwrap();
 		let end = source[begin..]
 			.find("pub fn with_default_modules(")
-			.unwrap() + begin;
+			.unwrap()
+			+ begin;
 		let actual: std::vec::Vec<_> = source[begin..end]
 			.lines()
 			.filter_map(|line| {

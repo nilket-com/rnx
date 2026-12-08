@@ -18,6 +18,16 @@ impl Checkout {
 		let root = root.canonicalize().unwrap();
 		std::fs::copy(SCRIPT, root.join("tools/final/final.sh")).unwrap();
 		std::fs::write(
+			root.join("tools/rust-toolchain.sh"),
+			include_bytes!("../../rust-toolchain.sh"),
+		)
+		.unwrap();
+		std::fs::write(
+			root.join("rust-toolchain.toml"),
+			include_bytes!("../../../rust-toolchain.toml"),
+		)
+		.unwrap();
+		std::fs::write(
 			root.join("Cargo.toml"),
 			"[workspace]\nmembers = [\"tools/final\"]\nresolver = \"3\"\n",
 		)
@@ -30,7 +40,11 @@ impl Checkout {
 		std::fs::write(root.join("tools/final/src/main.rs"), source).unwrap();
 		std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
 		let cargo = std::process::Command::new("cargo")
-			.args(["+1.98.1", "generate-lockfile", "--offline"])
+			.args([
+				rnx_final::toolchain::cargo_arg(),
+				"generate-lockfile",
+				"--offline",
+			])
 			.current_dir(&root)
 			.output()
 			.unwrap();
@@ -107,6 +121,24 @@ impl Drop for Checkout {
 }
 
 const ECHO: &str = "fn main() { let a: Vec<String> = std::env::args().skip(1).collect(); std::fs::write(std::env::current_dir().unwrap().join(\"handed\"), a.join(\"\\n\")).unwrap(); }\n";
+
+#[test]
+fn scratch_pins_reach_the_bootstrap_paired_builder_suite_commands_and_shell_controls() {
+	let output = std::process::Command::new("bash")
+		.args([
+			concat!(env!("CARGO_MANIFEST_DIR"), "/tests/toolchain-selection.sh"),
+			env!("CARGO_BIN_EXE_rnx-final"),
+			"-",
+		])
+		.output()
+		.unwrap();
+	assert!(
+		output.status.success(),
+		"{}\n{}",
+		String::from_utf8_lossy(&output.stdout),
+		String::from_utf8_lossy(&output.stderr)
+	);
+}
 
 #[test]
 fn the_entry_builds_and_hands_over_a_bound_record() {
@@ -269,7 +301,7 @@ fn the_entry_and_the_controller_share_their_constants() {
 /// A record for this test binary, which plays the controller.
 fn record(checkout: &Checkout, started: f64, built: f64) -> Value {
 	let toolchain = std::process::Command::new("rustc")
-		.args(["+1.98.1", "-vV"])
+		.args([rnx_final::toolchain::cargo_arg(), "-vV"])
 		.output()
 		.unwrap()
 		.stdout;

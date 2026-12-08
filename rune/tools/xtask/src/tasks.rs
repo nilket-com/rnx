@@ -70,7 +70,8 @@ pub fn catalog(ctx: &Context, suites: &[String]) -> Result<Vec<Task>> {
 			.iter()
 			.map(|task| &task.id)
 			.collect::<BTreeSet<_>>()
-			.len() == tasks.len(),
+			.len()
+			== tasks.len(),
 		"duplicate verification job"
 	);
 	tasks.sort_by(|a, b| {

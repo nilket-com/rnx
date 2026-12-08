@@ -95,6 +95,7 @@ git clone --local --quiet --no-checkout "$caller" "$run/source"
 git -C "$run/source" fetch -q "$caller" "$candidate"
 git -C "$run/source" -c advice.detachedHead=false checkout -q --detach "$candidate"
 cd "$run/source"
+channel=$(sh tools/rust-toolchain.sh rust-toolchain.toml)
 mkdir -p target/fixed-route-inputs
 pin=$(jq -er .installed_setup.outer_reference.host_inputs.loader_cache_sha256 tools/column/fixed_route_policy.json)
 [[ $pin =~ ^[0-9a-f]{64}$ ]]
@@ -117,7 +118,14 @@ restore_downloads "$downloads" "$run/download-plan"
 	export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD/.insteadOf"
 	export GIT_CONFIG_VALUE_0=https://github.com/nilket-com/rune
 	for manifest in "${manifests[@]}"; do
-		fetch_locked cargo +1.98.1 fetch --locked --manifest-path "$manifest"
+		fetch_channel=$channel
+		case "$manifest" in
+			"$run/scratch/fetch-sources/"*)
+				revision=${manifest#"$run/scratch/fetch-sources/"}
+				fetch_channel=$(sh tools/rust-toolchain.sh "$run/scratch/fetch-sources/${revision%%/*}/rust-toolchain.toml")
+				;;
+		esac
+		fetch_locked cargo "+$fetch_channel" fetch --locked --manifest-path "$manifest"
 		bash tools/final/clean/space.sh sample "$run" "$out"
 	done
 	export RNX_FINAL_POLARS_SCRATCH="$run/scratch/inventory"

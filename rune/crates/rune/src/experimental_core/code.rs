@@ -1444,9 +1444,11 @@ impl Builder {
 					Op::Call {
 						function: PACK_I64
 							..=ARRAY_SET
-								| CLONE_LOCAL_BYTES | BIND_LITERAL_BYTES
+								| CLONE_LOCAL_BYTES
+								| BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES
-								| MATCH_LITERAL_BYTES | LOCAL_BYTES_PUSH,
+								| MATCH_LITERAL_BYTES
+								| LOCAL_BYTES_PUSH,
 						..
 					}
 				) {
@@ -1839,9 +1841,11 @@ fn validate_tuple_updates(f: &Function) -> Result<()> {
 					return Err(invalid());
 				};
 				if out == value
-					|| out == rhs || value == rhs
+					|| out == rhs
+					|| value == rhs
 					|| result != out
-					|| lhs != out || target != value
+					|| lhs != out
+					|| target != value
 					|| f.strings.get(write_key as usize) != f.strings.get(key as usize)
 					|| new != out
 				{
@@ -1892,9 +1896,11 @@ fn validate_tuple_updates(f: &Function) -> Result<()> {
 					|| read_literal != write_literal
 					|| !matches!(read_literal, Value::I64(n) if n>=0)
 					|| result != out
-					|| lhs != out || rhs == out
+					|| lhs != out
+					|| rhs == out
 					|| target != value
-					|| new != out || write_slot != write_index
+					|| new != out
+					|| write_slot != write_index
 					|| write_index == value
 					|| write_index == out
 					|| write_index == rhs

@@ -301,9 +301,7 @@ const fn sorted<const N: usize>(mut rows: [(u64, u8); N]) -> [(u64, u8); N] {
 	while i < N {
 		let mut j = i;
 		while j > 0 && rows[j - 1].0 > rows[j].0 {
-			let t = rows[j - 1];
-			rows[j - 1] = rows[j];
-			rows[j] = t;
+			rows.swap(j - 1, j);
 			j -= 1;
 		}
 		i += 1;

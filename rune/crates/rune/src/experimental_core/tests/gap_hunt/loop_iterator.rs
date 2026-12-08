@@ -81,7 +81,8 @@ fn has_address(text: &str) -> bool {
 			&& text.as_bytes()[i + 2..]
 				.iter()
 				.take_while(|b| b.is_ascii_hexdigit())
-				.count() >= 9
+				.count()
+				>= 9
 	})
 }
 fn project(o: &Json) -> Json {

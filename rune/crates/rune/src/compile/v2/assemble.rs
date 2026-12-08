@@ -3937,11 +3937,11 @@ where
 					Some(hir::Stmt::Local(local_hir)) if !diverging => {
 						let addr = stmt_needs.into_addr()?;
 
-						let mut load = |cx: &mut Ctxt<'a, 'hir, '_>,
-						                needs: &mut dyn Needs<'a, 'hir>| {
-							needs.assign_addr(cx, addr.addr())?;
-							Ok(Asm::new(&local_hir.pat, ()))
-						};
+						let mut load =
+							|cx: &mut Ctxt<'a, 'hir, '_>, needs: &mut dyn Needs<'a, 'hir>| {
+								needs.assign_addr(cx, addr.addr())?;
+								Ok(Asm::new(&local_hir.pat, ()))
+							};
 
 						let asm = pattern_panic(cx, &local_hir.pat, |cx, false_label| {
 							pat_binding(cx, &local_hir.pat, false_label, &mut load)
@@ -4015,11 +4015,11 @@ where
 					hir::Condition::ExprLet(let_hir) => {
 						let addr = value.into_addr()?;
 
-						let mut load = |cx: &mut Ctxt<'a, 'hir, '_>,
-						                needs: &mut dyn Needs<'a, 'hir>| {
-							needs.assign_addr(cx, addr.addr())?;
-							Ok(Asm::new(&let_hir.pat, ()))
-						};
+						let mut load =
+							|cx: &mut Ctxt<'a, 'hir, '_>, needs: &mut dyn Needs<'a, 'hir>| {
+								needs.assign_addr(cx, addr.addr())?;
+								Ok(Asm::new(&let_hir.pat, ()))
+							};
 
 						let asm = pat_binding_with(
 							cx,
@@ -4126,11 +4126,11 @@ where
 						Some(Pattern::Irrefutable)
 					}
 					hir::Condition::ExprLet(let_hir) => {
-						let mut load = |cx: &mut Ctxt<'a, 'hir, '_>,
-						                needs: &mut dyn Needs<'a, 'hir>| {
-							needs.assign_addr(cx, addr.addr())?;
-							Ok(Asm::new(&let_hir.pat, ()))
-						};
+						let mut load =
+							|cx: &mut Ctxt<'a, 'hir, '_>, needs: &mut dyn Needs<'a, 'hir>| {
+								needs.assign_addr(cx, addr.addr())?;
+								Ok(Asm::new(&let_hir.pat, ()))
+							};
 
 						let asm = pat_binding_with(
 							cx,

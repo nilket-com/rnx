@@ -14,7 +14,8 @@ impl ProducerReceiver {
 		producer: impl FnOnce(
 			&T,
 			usize,
-		) -> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
+		)
+			-> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
 	) -> Result<crate::runtime::Value, crate::runtime::VmError> {
 		let borrowed = self.receiver.borrow_ref::<T>()?;
 		Self::wrap(self.remaining, |credit| producer(&borrowed, credit))
@@ -27,7 +28,8 @@ impl ProducerReceiver {
 			&R,
 			&A,
 			usize,
-		) -> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
+		)
+			-> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
 	) -> Result<crate::runtime::Value, crate::runtime::VmError> {
 		let receiver = self.receiver.borrow_ref::<R>()?;
 		let argument = argument.borrow_ref::<A>()?;
@@ -40,7 +42,8 @@ impl ProducerReceiver {
 		remaining: usize,
 		producer: impl FnOnce(
 			usize,
-		) -> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
+		)
+			-> Result<Result<U, std::string::String>, super::OpaqueProducerLimit>,
 	) -> Result<crate::runtime::Value, crate::runtime::VmError> {
 		use crate::runtime::{AnyObj, Value};
 		// The native result and its child coexist while the Store adopts them.

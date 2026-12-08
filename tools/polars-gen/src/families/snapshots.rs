@@ -75,7 +75,8 @@ impl ChunkSnapshot {
 				!= [(
 					"T".to_string(),
 					"polars_core::datatypes::PolarsDataType".to_string(),
-				)] || !c.impl_where.is_empty()
+				)]
+			|| !c.impl_where.is_empty()
 		{
 			return Err(format!(
 				"impl {} with {:?} / {:?} is not ChunkedArray<T: PolarsDataType>",
@@ -158,7 +159,8 @@ impl IndexedChunkSnapshot {
 				!= [(
 					"T".to_string(),
 					"polars_core::datatypes::PolarsDataType".to_string(),
-				)] || !c.impl_where.is_empty()
+				)]
+			|| !c.impl_where.is_empty()
 		{
 			return Err(format!(
 				"impl {} with {:?} / {:?} is not ChunkedArray<T: PolarsDataType>",

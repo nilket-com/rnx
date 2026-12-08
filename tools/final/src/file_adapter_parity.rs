@@ -84,7 +84,7 @@ pub(crate) fn recipes() -> Vec<Vec<String>> {
 	.map(|(i, args)| {
 		let mut command: Vec<_> = [
 			"cargo",
-			"+1.98.1",
+			crate::toolchain::cargo_arg(),
 			if i == 2 { "rustc" } else { "build" },
 			"--locked",
 			"--offline",

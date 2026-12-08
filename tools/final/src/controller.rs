@@ -382,7 +382,7 @@ fn executable_digest(name: &str, environment: &Environment) -> Option<String> {
 /// The toolchain and the controller that ran this final.
 fn tools_identity(settings: &Settings) -> Result<Value> {
 	let rustc = std::process::Command::new("rustc")
-		.args(["+1.98.1", "-vV"])
+		.args([crate::toolchain::cargo_arg(), "-vV"])
 		.output()?;
 	let executables: Map<String, Value> = ["cargo", "rustc", "git", "python3", "bwrap"]
 		.iter()
@@ -3096,7 +3096,12 @@ pub fn run(settings: &Settings) -> Result<Value> {
 				return Err(value_error(violation));
 			}
 			let build_targets = if settings.hooks.route_builds() {
-				Some(crate::build_targets::BuildTargets::prepare(&root, out)?)
+				let baseline = environment
+					.get("RNX_FINAL_BASELINE")
+					.context("missing build baseline")?;
+				Some(crate::build_targets::BuildTargets::prepare(
+					&root, out, baseline,
+				)?)
 			} else {
 				None
 			};

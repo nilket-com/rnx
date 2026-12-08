@@ -791,12 +791,13 @@ impl Builder<'_, '_> {
 								None => 0,
 							};
 							if hash != name_hash
-								|| c.args.len() != arity || !self
-								.context
-								.opaque
-								.methods
-								.get(&key)
-								.is_some_and(|t| t.hash == ty)
+								|| c.args.len() != arity
+								|| !self
+									.context
+									.opaque
+									.methods
+									.get(&key)
+									.is_some_and(|t| t.hash == ty)
 							{
 								return Err(fail(e.span, Refusal::OpaqueReceiver));
 							}

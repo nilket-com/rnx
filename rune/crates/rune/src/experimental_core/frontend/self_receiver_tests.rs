@@ -75,7 +75,8 @@ fn self_receiver_frozen_frontier() {
 					let closures: std::vec::Vec<_> = (0..program.code.functions() as u32)
 						.filter(|&id| {
 							id != run
-								&& id != main && id != capacity
+								&& id != main
+								&& id != capacity
 								&& program.functions[id as usize] != Hash::EMPTY
 								&& program.code.function(id).unwrap().parameters == 1
 						})

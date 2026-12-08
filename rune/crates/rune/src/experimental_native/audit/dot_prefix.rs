@@ -258,7 +258,8 @@ impl Reads {
 							Opcode::Load | Opcode::Store | Opcode::Uload8
 						)
 					})
-					.count() != 2
+					.count()
+					!= 2
 			{
 				return false;
 			}

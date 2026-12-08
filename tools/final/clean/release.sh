@@ -12,6 +12,7 @@ count=0
 clean_status=0
 if [[ -d $run/source ]]; then
 	cd "$run/source"
+	channel=$(sh "$(dirname -- "$0")/../../rust-toolchain.sh" rust-toolchain.toml) || clean_status=1
 	# Cargo creates tagged targets on first use. The bootstrap claims
 	# its own target before invoking Cargo and supplies the same signature.
 	while IFS= read -r -d '' stamp; do
@@ -19,7 +20,7 @@ if [[ -d $run/source ]]; then
 		[[ -d $target ]] || continue
 		[[ $(realpath -e -- "$target") == "$target" && $target == "$run/source/"* ]]
 		grep -Fxq 'Signature: 8a477f597d28d172789f06886806bc55' "$stamp" || continue
-		if CARGO_BUILD_BUILD_DIR="$target" timeout --kill-after=10s 900s cargo +1.98.1 clean \
+		if [[ -n $channel ]] && CARGO_BUILD_BUILD_DIR="$target" timeout --kill-after=10s 900s cargo "+$channel" clean \
 			--target-dir "$target" --offline --manifest-path "$run/source/Cargo.toml" >/dev/null; then
 			count=$((count+1))
 		else

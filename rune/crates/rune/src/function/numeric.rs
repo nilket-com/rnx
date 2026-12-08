@@ -64,9 +64,15 @@ impl Method {
 				matches!(
 					receiver.into_inner(),
 					I64 | U64
-						| F64 | STRING | BOOL
-						| CHAR | ORDERING | OBJECT
-						| FUNCTION | TYPE | SPLIT_STRING
+						| F64
+						| STRING
+						| BOOL
+						| CHAR
+						| ORDERING
+						| OBJECT
+						| FUNCTION
+						| TYPE
+						| SPLIT_STRING
 						| SPLIT_CHAR
 				)
 			}

@@ -576,7 +576,8 @@ fn artifact_text(request: &Value, executable: &Path, text: &str) -> Result<Value
 		records
 			.iter()
 			.filter(|r| r["reason"] == "build-finished")
-			.count() == 1,
+			.count()
+			== 1,
 		"multiple Cargo build completions",
 	)?;
 	let matches = records

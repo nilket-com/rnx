@@ -9,6 +9,18 @@
         "receiver": "Executor",
         "name": "invoke_args"
       },
+      "baseline": "5807543fd10abf3def7e50118103e9912e03943f",
+      "old_sha256": "f3def5fca252ddbd073a94cbb7d7aabfe4dd2ac61d1b8b04444083680b1f86c4",
+      "new_sha256": "94a97f97da9abbe5e8d9b3349b876fb4c3066eeb75d7286c5572407bfe5dc10b",
+      "adr": "plans/adr/0425_one_pin_names_the_toolchain.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_args"
+      },
       "baseline": "e8652cbf87aa775dc27aa39020713919c4f2a21d",
       "old_sha256": "b91104cbc2ca372aae2650cebea9467c58ef3125d3869e27d77d7e9ca1ce3b0c",
       "new_sha256": "f3def5fca252ddbd073a94cbb7d7aabfe4dd2ac61d1b8b04444083680b1f86c4",
@@ -462,6 +474,7 @@
     "plan": "c909088d0c6933595d42a36f07dd469b5c9d78a5",
     "path": "plans/adr/0241_history_identity_migration.md"
   },
+  "toolchain_shift_acceptance_sha256": "98efd69e4c917a232669b4de74805150c836ccdaa82a990e6c1687cc085e5507",
   "per_record_per_mille": 5,
   "cumulative_per_mille": 10,
   "kernels": [

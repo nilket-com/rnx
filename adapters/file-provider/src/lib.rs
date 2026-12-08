@@ -379,7 +379,7 @@ impl Owner {
 		let mut store = self.values.borrow_mut();
 		store.try_reserve(1).map_err(|_| Failure::Limit)?;
 		let token = NEXT
-			.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+			.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
 			.map_err(|_| Failure::Limit)?;
 		let result = abi::Created {
 			token,
@@ -437,7 +437,8 @@ unsafe extern "C" fn invoke(
 			&& matches!(
 				owner.operations.get((id - 1) as usize),
 				Some(Operation::Export)
-			) && let Some(path) = std::env::var_os("RNX_TEST_DENSE_CELLS")
+			)
+			&& let Some(path) = std::env::var_os("RNX_TEST_DENSE_CELLS")
 		{
 			use std::io::Write;
 			let mut file = std::fs::File::create(path).map_err(|_| Failure::Protocol)?;

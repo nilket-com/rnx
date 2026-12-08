@@ -111,7 +111,14 @@ impl Host for Recipe {
 		unreachable!()
 	}
 	fn output(&mut self, command: &[String], _: Option<&Path>) -> anyhow::Result<String> {
-		assert_eq!(&command[1..4], ["which", "--toolchain", "1.98.1"]);
+		assert_eq!(
+			&command[1..4],
+			[
+				"which",
+				"--toolchain",
+				rnx_final::toolchain::stable_toolchain()
+			]
+		);
 		// build_environment's absolute rustup gets fixed strings; the
 		// recipe's own rustup gets the real files it digests.
 		let dir = if command[0].starts_with('/') {
@@ -413,6 +420,7 @@ struct Gate {
 	calls: Rc<RefCell<Vec<Value>>>,
 	sources: u32,
 	policy: Value,
+	record: Option<Value>,
 }
 
 impl Gate {
@@ -431,7 +439,10 @@ fn cwd(p: Option<&Path>) -> Value {
 
 impl Host for Gate {
 	fn record(&mut self, _: &Path) -> anyhow::Result<Value> {
-		Ok(json!({"baseline": BASE, "candidate": CAND}))
+		Ok(self
+			.record
+			.clone()
+			.unwrap_or_else(|| json!({"baseline": BASE, "candidate": CAND})))
 	}
 	fn status(&mut self, root: &Path) -> anyhow::Result<Vec<u8>> {
 		self.note(
@@ -616,9 +627,23 @@ impl Host for Gate {
 		Ok(0)
 	}
 	fn output(&mut self, command: &[String], _: Option<&Path>) -> anyhow::Result<String> {
+		if self.record.is_some() {
+			assert_eq!(&command[1..3], ["which", "--toolchain"]);
+			let path = self
+				.tmp
+				.join("toolchain")
+				.join(&command[3])
+				.join(&command[4]);
+			assert!(path.is_file(), "{command:?}");
+			return Ok(format!("{}\n", path.display()));
+		}
 		assert_eq!(
 			&command[1..4],
-			["which", "--toolchain", "1.98.1"],
+			[
+				"which",
+				"--toolchain",
+				rnx_final::toolchain::stable_toolchain()
+			],
 			"{command:?}"
 		);
 		let dir = if command[0].starts_with('/') {
@@ -637,6 +662,7 @@ impl Host for Gate {
 			"python3" if self.scenario == "a relative interpreter" => {
 				Some(PathBuf::from("rel/bin/python3"))
 			}
+			"python3" if self.record.is_some() => Some(self.tmp.join("python3")),
 			"python3" => Some(PathBuf::from(PYTHON)),
 			_ => None,
 		}
@@ -652,6 +678,10 @@ fn legacy_policy() -> Value {
 	.unwrap();
 	policy["schema"] = json!(1);
 	policy.as_object_mut().unwrap().remove("source_transitions");
+	policy
+		.as_object_mut()
+		.unwrap()
+		.remove("toolchain_shift_acceptance_sha256");
 	policy.as_object_mut().unwrap().remove("native_setup");
 	policy.as_object_mut().unwrap().remove("installed_setup");
 	policy.as_object_mut().unwrap().remove("meter");
@@ -813,6 +843,7 @@ fn scenario_with(
 		calls: calls.clone(),
 		sources: 0,
 		policy,
+		record: None,
 	};
 	let mut e = env(&[
 		("PATH", "/planted/bin"),
@@ -950,6 +981,141 @@ fn the_gate_runs_as_the_published_python() {
 
 /// Explicit root first, then RNX_VALGRIND_ROOT, then PATH, a linked PATH
 /// binary resolved before its root is derived.
+#[test]
+fn fixed_route_records_the_three_revision_pins_before_missing_anchor_stops_it() -> anyhow::Result<()>
+{
+	let s = scratch();
+	let dir = &s.0;
+	let checkout = checkout(dir);
+	let git = |args: &[&str]| -> anyhow::Result<String> {
+		let output = rnx_final::child::git_command()
+			.current_dir(&checkout)
+			.args([
+				"-c",
+				"user.name=pin fixture",
+				"-c",
+				"user.email=test@example.invalid",
+			])
+			.args(args)
+			.output()?;
+		assert!(output.status.success(), "{args:?}: {:?}", output.stderr);
+		Ok(String::from_utf8(output.stdout)?.trim().into())
+	};
+	git(&["init", "-q"])?;
+	let commit = |minor| -> anyhow::Result<String> {
+		std::fs::write(
+			checkout.join("rust-toolchain.toml"),
+			format!("[toolchain]\nchannel = \"1.{minor}.0\"\n"),
+		)?;
+		git(&["add", "rust-toolchain.toml"])?;
+		git(&["commit", "-q", "--no-gpg-sign", "-m", "pin fixture"])?;
+		git(&["rev-parse", "HEAD"])
+	};
+	let anchor = commit(200)?;
+	let base = commit(201)?;
+	let base_changed = commit(202)?;
+	let candidate = commit(203)?;
+	let candidate_changed = commit(204)?;
+	for minor in 200..=204 {
+		let compiler = dir.join("toolchain").join(format!("1.{minor}.0"));
+		std::fs::create_dir_all(&compiler)?;
+		for name in ["cargo", "rustc"] {
+			std::fs::write(compiler.join(name), format!("{name} {minor}"))?;
+		}
+	}
+	let valgrind = dir.join("valgrind");
+	for file in [
+		"bin/valgrind",
+		"bin/vgdb",
+		"libexec/valgrind/callgrind-amd64-linux",
+	] {
+		let path = valgrind.join(file);
+		std::fs::create_dir_all(path.parent().unwrap())?;
+		std::fs::write(&path, file)?;
+		use std::os::unix::fs::PermissionsExt as _;
+		std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+	}
+	std::fs::write(dir.join("python3"), "fixture interpreter")?;
+	for rel in [
+		"tools/column/cli_symbols.py",
+		"tools/column/ir_pool.py",
+		"tools/column/old_path_gdb.py",
+		"rune/tools/xtask/measure/callgrind.py",
+	] {
+		let path = checkout.join(rel);
+		std::fs::create_dir_all(path.parent().unwrap())?;
+		std::fs::copy(root().join(rel), path)?;
+	}
+	let policy_path = rnx_final::fixed_route::POLICY;
+	let mut policy: Value = serde_json::from_reader(File::open(root().join(policy_path))?)?;
+	policy["anchor"] = json!(anchor);
+	atomic_json(&checkout.join(policy_path), &policy)?;
+
+	for (i, (base, candidate, expected, source_only)) in [
+		(&base, &candidate, [201, 203, 200], false),
+		(&base_changed, &candidate, [202, 203, 200], false),
+		(&base, &candidate_changed, [201, 204, 200], false),
+		(&base, &candidate_changed, [204, 204, 200], true),
+	]
+	.into_iter()
+	.enumerate()
+	{
+		let out = dir.join(format!("selection-{i}"));
+		let mut args = [
+			"--out",
+			out.to_str().unwrap(),
+			"--valgrind-root",
+			valgrind.to_str().unwrap(),
+		]
+		.map(String::from)
+		.to_vec();
+		if source_only {
+			args.push("--source-only".into());
+		}
+		let mut host = Gate {
+			tmp: dir.clone(),
+			root: checkout.clone(),
+			scenario: "missing published anchor".into(),
+			calls: Rc::new(RefCell::new(Vec::new())),
+			sources: 0,
+			policy: policy.clone(),
+			record: Some(json!({"record": "0425", "baseline": base, "candidate": candidate})),
+		};
+		assert_eq!(
+			frs::gate(&frs::parse(&args, dir)?, &checkout, &env(&[]), &mut host)?,
+			1
+		);
+		let result: Value = serde_json::from_reader(File::open(out.join("RESULT.json"))?)?;
+		assert!(
+			result["error"]
+				.as_str()
+				.unwrap()
+				.contains("approved anchor capture unavailable"),
+			"{result}"
+		);
+		let recipes = result["build_recipes"].as_array().unwrap();
+		assert_eq!(recipes.len(), 3);
+		for (recipe, minor) in recipes.iter().zip(expected) {
+			let channel = format!("1.{minor}.0");
+			assert_eq!(recipe["build"][1], format!("+{channel}"));
+			for name in ["rustc", "cargo"] {
+				assert_eq!(
+					recipe["toolchain"][name],
+					digest(&dir.join("toolchain").join(&channel).join(name))?
+				);
+			}
+		}
+		assert!(
+			!host
+				.calls
+				.borrow()
+				.iter()
+				.any(|call| call["kind"] == "child")
+		);
+	}
+	Ok(())
+}
+
 #[test]
 fn valgrind_resolves_explicit_then_environment_then_a_resolved_path() {
 	let s = scratch();

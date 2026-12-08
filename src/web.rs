@@ -205,7 +205,8 @@ pub(crate) fn header_name(key: &str) -> Result<HeaderName, String> {
 			| "keep-alive"
 			| "upgrade"
 			| "trailer"
-			| "te" | "proxy-connection"
+			| "te"
+			| "proxy-connection"
 	) {
 		return Err("response header reserved for the transport".into());
 	}

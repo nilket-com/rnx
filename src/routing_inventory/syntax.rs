@@ -403,7 +403,8 @@ impl<'ast> Visit<'ast> for Scan {
 						proc_macro2::TokenTree::Punct(dot),
 						proc_macro2::TokenTree::Ident(name),
 						proc_macro2::TokenTree::Group(args),
-					] = triple && dot.as_char() == '.'
+					] = triple
+						&& dot.as_char() == '.'
 						&& args.delimiter() == proc_macro2::Delimiter::Parenthesis
 					{
 						scan.site(format!("METHOD {name}"));

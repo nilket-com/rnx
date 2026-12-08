@@ -60,7 +60,7 @@ pub const BUILD_PREFIXES: [&str; 2] = ["CARGO_", "LC_"];
 pub const ALLOCATOR: &str = "glibc.malloc.arena_max=1:glibc.malloc.mmap_threshold=131072:glibc.malloc.trim_threshold=131072:glibc.malloc.top_pad=0:glibc.malloc.perturb=0";
 /// The anchor cache and the legacy anchors, under the checkout.
 pub const CACHE: &str = "target/fixed-route-anchor-cache-v2";
-pub const LEGACY: &str = "target/fixed-route-anchors";
+const LEGACY: &str = "target/fixed-route-anchors";
 /// What a stage child may take.
 const CHILD_LIMIT: Duration = Duration::from_secs(28800);
 
@@ -119,6 +119,14 @@ pub trait Host {
 /// unknown compiler override refused, the path, locales and Cargo
 /// settings stabilized, the target dropped.
 pub fn build_environment(env: &Environment, host: &mut dyn Host) -> Result<Environment> {
+	build_environment_for(env, host, crate::toolchain::stable_toolchain())
+}
+
+fn build_environment_for(
+	env: &Environment,
+	host: &mut dyn Host,
+	channel: &str,
+) -> Result<Environment> {
 	for key in env.keys() {
 		let overriding = ["RUST", "CC_", "CXX_", "CFLAGS_", "LDFLAGS_", "PKG_CONFIG_"]
 			.iter()
@@ -143,7 +151,7 @@ pub fn build_environment(env: &Environment, host: &mut dyn Host) -> Result<Envir
 				rustup.to_string_lossy().into_owned(),
 				"which".into(),
 				"--toolchain".into(),
-				"1.98.1".into(),
+				channel.into(),
 				"rustc".into(),
 			],
 			None,
@@ -196,6 +204,22 @@ pub fn recipe(
 	env: &Environment,
 	host: &mut dyn Host,
 ) -> Result<Value> {
+	recipe_for(
+		root,
+		policy,
+		env,
+		host,
+		crate::toolchain::stable_toolchain(),
+	)
+}
+
+fn recipe_for(
+	root: &Path,
+	policy: &Value,
+	env: &Environment,
+	host: &mut dyn Host,
+	channel: &str,
+) -> Result<Value> {
 	let cpuinfo = host.cpuinfo()?;
 	let first = cpuinfo.split("\n\n").next().unwrap_or_default();
 	let cpu: Vec<&str> = first
@@ -209,13 +233,13 @@ pub fn recipe(
 	let mut toolchain = Map::new();
 	for name in ["rustc", "cargo"] {
 		let path = host.output(
-			&["rustup", "which", "--toolchain", "1.98.1", name].map(String::from),
+			&["rustup", "which", "--toolchain", channel, name].map(String::from),
 			None,
 		)?;
 		toolchain.insert(name.into(), json!(digest(Path::new(path.trim()))?));
 	}
 	let run_environment = capture_environment();
-	let build = build_environment(env, host)?;
+	let build = build_environment_for(env, host, channel)?;
 	let mut subset = Map::new();
 	for k in [
 		"schema",
@@ -278,7 +302,7 @@ pub fn recipe(
 	let mut keys: Vec<&String> = build.keys().collect();
 	keys.sort();
 	Ok(json!({
-		"build": ["cargo", "+1.98.1", "build", "--locked", "--release", "--bin", "rnx"],
+		"build": ["cargo", format!("+{channel}"), "build", "--locked", "--release", "--bin", "rnx"],
 		"toolchain": toolchain,
 		"cpu": cpu,
 		"environment": crate::child::environment(&run_environment)?,
@@ -681,6 +705,7 @@ fn build(
 	env: &Environment,
 	host: &mut dyn Host,
 	inputs: Option<&Value>,
+	source_only: bool,
 ) -> Result<Value> {
 	let mut command = vec![
 		py.to_string(),
@@ -700,6 +725,9 @@ fn build(
 		atomic_json(&path, row)?;
 		command.extend(["--baseline-input".into(), text(&path)]);
 	}
+	if source_only {
+		command.push("--source-only".into());
+	}
 	checked_pair(stage(
 		out,
 		root,
@@ -709,6 +737,37 @@ fn build(
 		env,
 		host,
 	)?)
+}
+
+fn resolve_anchor(
+	found: Option<Value>,
+	reason: &str,
+	split: bool,
+	capture_legacy: impl FnOnce() -> Result<Value>,
+) -> Result<Value> {
+	match found {
+		Some(anchor) => Ok(anchor),
+		None if split => bail!(value_error(&format!(
+			"approved anchor capture unavailable: {reason}"
+		))),
+		None => capture_legacy(),
+	}
+}
+
+fn verify_build_recipe(row: &Value, revision: &str, recipe: &Value) -> Result<()> {
+	let command = row["command"].as_array().context("missing build command")?;
+	let expected = recipe["build"]
+		.as_array()
+		.context("missing recipe command")?;
+	anyhow::ensure!(
+		row.get("publication_commit")
+			.unwrap_or(&row["source_commit"])
+			== revision
+			&& row["compiler"] == recipe["toolchain"]
+			&& command.get(1..) == expected.get(1..),
+		"build source or compiler recipe differs for {revision}"
+	);
+	Ok(())
 }
 
 /// The capture receipts of a built pair, baseline then candidate; the
@@ -721,7 +780,7 @@ fn captures(
 	pair: &Value,
 	valgrind: &Path,
 	policy: &Value,
-	current: &Value,
+	recipes: [&Value; 2],
 	py: &str,
 	env: &Environment,
 	host: &mut dyn Host,
@@ -780,11 +839,11 @@ fn captures(
 		env,
 		host,
 	)?;
-	capture_receipts(
+	capture_receipts_for(
 		&vectors,
 		&builds,
 		policy,
-		current,
+		recipes,
 		&out.join("vectors"),
 		root,
 		valgrind,
@@ -801,6 +860,26 @@ pub fn capture_receipts(
 	root: &Path,
 	valgrind: &Path,
 ) -> Result<Vec<Value>> {
+	capture_receipts_for(
+		vectors,
+		builds,
+		policy,
+		[current; 2],
+		vectors_dir,
+		root,
+		valgrind,
+	)
+}
+
+fn capture_receipts_for(
+	vectors: &Value,
+	builds: &[Value],
+	policy: &Value,
+	recipes: [&Value; 2],
+	vectors_dir: &Path,
+	root: &Path,
+	valgrind: &Path,
+) -> Result<Vec<Value>> {
 	anyhow::ensure!(
 		vectors["status"] == "PASS" && builds.len() == 2,
 		"incomplete paired capture"
@@ -812,7 +891,7 @@ pub fn capture_receipts(
 	}
 	let policy_sha = identity(policy)?;
 	let mut result = Vec::new();
-	for (role, binary) in ["baseline", "candidate"].iter().zip(builds) {
+	for ((role, binary), current) in ["baseline", "candidate"].iter().zip(builds).zip(recipes) {
 		let mut selected: Vec<Value> = rows
 			.iter()
 			.filter(|r| r["role"] == *role)
@@ -963,6 +1042,7 @@ pub struct Options {
 	pub cargo: Option<String>,
 	pub valgrind_root: Option<PathBuf>,
 	pub anchor_only: bool,
+	pub source_only: bool,
 	pub import_anchor: Option<PathBuf>,
 }
 
@@ -973,6 +1053,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 		cargo: None,
 		valgrind_root: None,
 		anchor_only: false,
+		source_only: false,
 		import_anchor: None,
 	};
 	let mut out = None;
@@ -988,6 +1069,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 			"--cargo" => o.cargo = Some(value()?),
 			"--valgrind-root" => o.valgrind_root = Some(path(&value()?)),
 			"--import-anchor" => o.import_anchor = Some(path(&value()?)),
+			"--source-only" => {
+				o.source_only = true;
+				i += 1;
+				continue;
+			}
 			"--anchor-only" => {
 				o.anchor_only = true;
 				i += 1;
@@ -1096,17 +1182,30 @@ fn run_gate(
 		.as_str()
 		.unwrap_or_default()
 		.to_owned();
+	let transition = info["record"] == "0425";
+	anyhow::ensure!(
+		!o.source_only || (transition && !o.anchor_only && !env.contains_key("RNX_FINAL_RUN")),
+		"the source-only build override is for the standalone ADR 0425 record comparison"
+	);
+	let policy = read(&root.join(fr::POLICY))?;
+	let split = policy["schema"] == 2;
+	let (baseline_pin, candidate_pin) = if split {
+		crate::toolchain::comparison(root, &baseline, &candidate, o.source_only)?
+	} else {
+		let default = crate::toolchain::stable_toolchain().to_owned();
+		(default.clone(), default)
+	};
+	let candidate_arg = format!("+{candidate_pin}");
 	let source = host.source(root)?;
 	if !host.status(root)?.is_empty() {
 		bail!(value_error("clean candidate required"));
 	}
-	let policy = read(&root.join(fr::POLICY))?;
 	fr::validate_policy(&policy)?;
 	host.approval(root, &baseline, &candidate, &policy)?;
 	let manifest = "ci/execute_guard/Cargo.toml";
 	let mut guard_build = [
 		&cargo,
-		"+1.98.1",
+		&candidate_arg,
 		"build",
 		"--locked",
 		"--manifest-path",
@@ -1141,7 +1240,7 @@ fn run_gate(
 			&host.output(
 				&[
 					&cargo,
-					"+1.98.1",
+					&candidate_arg,
 					"metadata",
 					"--no-deps",
 					"--format-version=1",
@@ -1169,54 +1268,80 @@ fn run_gate(
 	if code != 0 {
 		bail!(crate::stage::called_process_error(&mirror, code));
 	}
-	let mut current = recipe(root, &policy, env, host)?;
-	// Valgrind's executable is an explicit recipe input, never merely a path.
-	current["valgrind"] = json!(digest(&valgrind.join("bin/valgrind"))?);
-	if policy["schema"] == 2 {
-		for (name, path) in [
-			("vgdb", valgrind.join("bin/vgdb")),
-			(
-				"callgrind",
-				valgrind.join("libexec/valgrind/callgrind-amd64-linux"),
-			),
-			("bwrap", PathBuf::from("/usr/bin/bwrap")),
-			("gdb", PathBuf::from("/usr/bin/gdb")),
-			("nm", PathBuf::from("/usr/bin/nm")),
-			("python", PathBuf::from(&py)),
-		] {
-			current["tooling"][name] = json!(digest(&path)?);
-		}
-		r.insert("policy".into(), policy.clone());
-	}
 	let anchor_started = Instant::now();
-	let attempt = out.join("anchor");
-	std::fs::create_dir(&attempt)?;
 	let anchor_revision = at(&policy, "anchor")?
 		.as_str()
-		.unwrap_or_default()
-		.to_owned();
+		.context("missing anchor revision")?;
+	let anchor_pin = if split {
+		crate::toolchain::at_revision(root, anchor_revision)?
+	} else {
+		candidate_pin.clone()
+	};
+	let mut recipe = |channel| -> Result<Value> {
+		let mut current = recipe_for(root, &policy, env, host, channel)?;
+		current["valgrind"] = json!(digest(&valgrind.join("bin/valgrind"))?);
+		if policy["schema"] == 2 {
+			for (name, path) in [
+				("vgdb", valgrind.join("bin/vgdb")),
+				(
+					"callgrind",
+					valgrind.join("libexec/valgrind/callgrind-amd64-linux"),
+				),
+				("bwrap", PathBuf::from("/usr/bin/bwrap")),
+				("gdb", PathBuf::from("/usr/bin/gdb")),
+				("nm", PathBuf::from("/usr/bin/nm")),
+				("python", PathBuf::from(&py)),
+			] {
+				current["tooling"][name] = json!(digest(&path)?);
+			}
+		}
+		Ok(current)
+	};
+	let current = recipe(&candidate_pin)?;
+	let base_recipe = recipe(&baseline_pin)?;
+	let anchor_recipe = recipe(&anchor_pin)?;
+	let recipes = json!([base_recipe, current, anchor_recipe]);
+	if policy["schema"] == 2 {
+		r.insert("policy".into(), policy.clone());
+	}
+	if split {
+		r.insert("build_recipes".into(), recipes.clone());
+		r.insert("source_only".into(), json!(o.source_only));
+		r.insert("strict_toolchain_transition".into(), json!(transition));
+	}
+	let attempt = out.join("anchor");
+	std::fs::create_dir(&attempt)?;
 	let shared = env.get("RNX_FINAL_GATE_AREA").map(Path::new);
-	let anchor_input = shared
-		.and_then(|area| {
-			crate::gate_inputs::load(area, root, &baseline, "anchor", &current, &policy).ok()
-		})
-		.filter(|row| row["source_commit"] == anchor_revision);
+	let approved = if split {
+		let area = shared.context("approved anchor capture unavailable: no publication area")?;
+		Some(
+			crate::gate_inputs::approved_anchor(area, root, &baseline, &anchor_recipe, &policy)
+				.context("approved anchor capture unavailable or incompatible")?,
+		)
+	} else {
+		None
+	};
+	let anchor_input = approved.as_ref().map(|(_, binary)| binary);
 	let anchor_pair = build(
 		&attempt,
 		root,
-		&anchor_revision,
-		&anchor_revision,
+		anchor_revision,
+		anchor_revision,
 		&cargo,
 		&py,
 		env,
 		host,
-		anchor_input.as_ref(),
+		anchor_input,
+		false,
 	)?;
 	let anchor_build_seconds = anchor_started.elapsed().as_secs_f64();
 	let anchor_binary = anchor_pair["builds"][0].clone();
+	if split {
+		verify_build_recipe(&anchor_binary, anchor_revision, &anchor_recipe)?;
+	}
 	let key = contextual_key(
 		anchor_binary["sha256"].as_str().unwrap_or_default(),
-		&current,
+		&anchor_recipe,
 		&capture_paths(
 			&anchor_binary,
 			&attempt.join("vectors"),
@@ -1227,86 +1352,93 @@ fn run_gate(
 		),
 	)?;
 	let mut cache = Cache::open(&root.join(CACHE))?;
-	let published =
-		shared.and_then(|area| crate::gate_inputs::prior_anchor(area, root, &baseline, &key).ok());
+	let published = if let Some((anchor, _)) = approved {
+		anyhow::ensure!(
+			anchor["capture_key"] == key,
+			"approved anchor capture key differs"
+		);
+		Some(anchor)
+	} else {
+		shared.and_then(|area| crate::gate_inputs::prior_anchor(area, root, &baseline, &key).ok())
+	};
 	let (found, reason) = match published {
 		Some(anchor) => (Some(anchor), "verified published anchor"),
 		None => cache.lookup(&key)?,
 	};
 	let mut state = if found.is_some() { "hit" } else { "miss" };
 	let mut legacy_outcome = json!({"status": "none"});
-	let anchor = match found {
-		Some(a) => a,
-		None => {
-			let legacy = root.join(LEGACY).join(&key).join("ANCHOR.json");
-			let imported = o
-				.import_anchor
-				.clone()
-				.or_else(|| legacy.is_file().then_some(legacy));
-			let mut provenance = json!({});
-			let mut anchor = None;
-			if let Some(imported) = imported {
-				match reuse_anchor(&imported, &anchor_binary, &current, &policy) {
-					Ok(a) => {
-						provenance = json!({"receipt_sha256": digest(&imported)?,
-							"manifest_sha256": a["reuse_proof"]["manifest_sha256"]});
-						state = "migrated";
-						legacy_outcome = json!({"status": "migrated"});
-						anchor = Some(a);
+	let anchor = resolve_anchor(found, reason, split, || {
+		let legacy = root.join(LEGACY).join(&key).join("ANCHOR.json");
+		let imported = o
+			.import_anchor
+			.clone()
+			.or_else(|| legacy.is_file().then_some(legacy));
+		let mut provenance = json!({});
+		let mut anchor = None;
+		if let Some(imported) = imported {
+			match reuse_anchor(&imported, &anchor_binary, &anchor_recipe, &policy) {
+				Ok(a) => {
+					provenance = json!({"receipt_sha256": digest(&imported)?,
+						"manifest_sha256": a["reuse_proof"]["manifest_sha256"]});
+					state = "migrated";
+					legacy_outcome = json!({"status": "migrated"});
+					anchor = Some(a);
+				}
+				Err(error) => {
+					let name = class(&error);
+					let short = name.rsplit('.').next().unwrap_or(&name).to_owned();
+					if !matches!(
+						short.as_str(),
+						"ValueError"
+							| "KeyError"
+							| "JSONDecodeError"
+							| "OSError"
+							| "FileNotFoundError"
+							| "FileExistsError"
+							| "PermissionError"
+					) {
+						return Err(error);
 					}
-					Err(error) => {
-						let name = class(&error);
-						let short = name.rsplit('.').next().unwrap_or(&name).to_owned();
-						if !matches!(
-							short.as_str(),
-							"ValueError"
-								| "KeyError" | "JSONDecodeError"
-								| "OSError" | "FileNotFoundError"
-								| "FileExistsError" | "PermissionError"
-						) {
-							return Err(error);
-						}
-						legacy_outcome = json!({"status": "failed", "error_class": short});
-					}
+					legacy_outcome = json!({"status": "failed", "error_class": short});
 				}
 			}
-			let anchor = match anchor {
-				Some(a) => a,
-				None => {
-					let a = captures(
-						&attempt,
-						root,
-						&anchor_pair,
-						&valgrind,
-						&policy,
-						&current,
-						&py,
-						env,
-						host,
-					)?
-					.remove(0);
-					provenance = json!({"capture_sha256": identity(&a)?});
-					a
-				}
-			};
-			cache.publish(
-				&anchor,
-				Path::new(anchor_binary["binary"].as_str().unwrap_or_default()),
-				&provenance,
-			)?
 		}
-	};
+		let anchor = match anchor {
+			Some(a) => a,
+			None => {
+				let a = captures(
+					&attempt,
+					root,
+					&anchor_pair,
+					&valgrind,
+					&policy,
+					[&anchor_recipe; 2],
+					&py,
+					env,
+					host,
+				)?
+				.remove(0);
+				provenance = json!({"capture_sha256": identity(&a)?});
+				a
+			}
+		};
+		cache.publish(
+			&anchor,
+			Path::new(anchor_binary["binary"].as_str().unwrap_or_default()),
+			&provenance,
+		)
+	})?;
 	// The cache owns the anchor bytes; the current-build proof is ephemeral.
 	if anchor["capture_paths"].get("measured") != anchor_binary.get("measured")
 		|| anchor["revision"] != anchor_revision
 		|| anchor["binary_sha256"] != anchor_binary["sha256"]
-		|| fr::measurement_recipe(&anchor["recipe"])? != fr::measurement_recipe(&current)?
+		|| fr::measurement_recipe(&anchor["recipe"])? != fr::measurement_recipe(&anchor_recipe)?
 	{
 		bail!(value_error("anchor cache recipe differs"));
 	}
 	let mut anchor = anchor;
 	anchor["reuse_proof"] = json!({"binary_sha256": anchor_binary["sha256"],
-		"current_build": anchor_binary, "current_recipe": current});
+		"current_build": anchor_binary, "current_recipe": anchor_recipe});
 	r.insert(
 		"anchor_cache".into(),
 		json!({"state": state, "lookup_reason": reason, "legacy_import": legacy_outcome, "key": key,
@@ -1317,12 +1449,12 @@ fn run_gate(
 	if o.anchor_only {
 		r.insert("status".into(), json!("PASS"));
 		r.insert("anchor".into(), json!(text(&evidence)));
-		r.insert("recipe".into(), current);
+		r.insert("recipe".into(), anchor_recipe);
 	} else {
 		let pair = out.join("record");
 		std::fs::create_dir(&pair)?;
 		let prior = shared.and_then(|area| {
-			crate::gate_inputs::load(area, root, &baseline, "candidate", &current, &policy).ok()
+			crate::gate_inputs::load(area, root, &baseline, "candidate", &base_recipe, &policy).ok()
 		});
 		let built = build(
 			&pair,
@@ -1334,12 +1466,22 @@ fn run_gate(
 			env,
 			host,
 			prior.as_ref(),
+			o.source_only,
 		)?;
-		if shared.is_some() {
+		if split {
+			verify_build_recipe(&built["builds"][0], &baseline, &base_recipe)?;
+			verify_build_recipe(&built["builds"][1], &candidate, &current)?;
+		}
+		if shared.is_some() && !o.source_only {
 			let dir = root.join("target/gate-inputs");
 			std::fs::create_dir(&dir)?;
 			atomic_json(&dir.join("capture.json"), &anchor)?;
-			crate::gate_inputs::save(&dir.join("anchor"), &anchor_binary, &current, &policy)?;
+			crate::gate_inputs::save(
+				&dir.join("anchor"),
+				&anchor_binary,
+				&anchor["recipe"],
+				&policy,
+			)?;
 			crate::gate_inputs::save(
 				&dir.join("candidate"),
 				&built["builds"][1],
@@ -1349,15 +1491,29 @@ fn run_gate(
 		}
 
 		let mut both = captures(
-			&pair, root, &built, &valgrind, &policy, &current, &py, env, host,
+			&pair,
+			root,
+			&built,
+			&valgrind,
+			&policy,
+			[&base_recipe, &current],
+			&py,
+			env,
+			host,
 		)?;
 		let changed = both.pop().context("no candidate capture")?;
 		let base = both.pop().context("no baseline capture")?;
 		let base = verified(base)?;
 		let changed = verified(changed)?;
-		let raw = fr::score(&base, &changed, Some(&anchor), &policy)?;
+		let raw = fr::score_with_recipes(
+			&base,
+			&changed,
+			Some(&anchor),
+			&policy,
+			split.then_some(&recipes),
+		)?;
 		let mut refusal = None;
-		let witness = if raw["status"] != "PASS" {
+		let witness = if !transition && raw["status"] != "PASS" {
 			let per_record = raw["per_record"].as_array();
 			let cumulative = raw["cumulative"].as_array();
 			if let (Some(per), Some(cum)) = (per_record, cumulative) {
@@ -1389,15 +1545,19 @@ fn run_gate(
 		} else {
 			None
 		};
-		let scored = fr::drift::score_with_witness(
-			&base,
-			&changed,
-			Some(&anchor),
-			&policy,
-			witness.as_ref(),
-			root,
-			&guard,
-		)?;
+		let scored = if transition {
+			raw
+		} else {
+			fr::drift::apply_witness(
+				raw,
+				&base,
+				&changed,
+				&policy,
+				witness.as_ref(),
+				root,
+				&guard,
+			)?
+		};
 		for (k, v) in scored.as_object().into_iter().flatten() {
 			r.insert(k.clone(), v.clone());
 		}
@@ -1583,4 +1743,33 @@ pub fn main(args: &[String], root: &Path, env: &Environment) -> Result<i32> {
 		let _ = std::fs::remove_dir_all(&groups);
 	}
 	result
+}
+
+#[cfg(test)]
+mod pin_controls {
+	use super::*;
+
+	#[test]
+	fn a_missing_or_incompatible_approved_anchor_stops_before_capture() {
+		for reason in ["absent", "key differs", "verification failed"] {
+			let error =
+				resolve_anchor(None, reason, true, || panic!("anchor recapture")).unwrap_err();
+			assert!(error.to_string().contains(reason));
+		}
+	}
+
+	#[test]
+	fn cached_baseline_bytes_cannot_be_retagged_as_a_different_compiler() {
+		let base = json!({
+			"source_commit":"tested",
+			"publication_commit":"published",
+			"command":["cargo",format!("+1.{}.0", 82),"build","--locked"],
+			"compiler":{"rustc":"base","cargo":"base"}
+		});
+		let mut recipe = json!({"build":base["command"],"toolchain":base["compiler"]});
+		verify_build_recipe(&base, "published", &recipe).unwrap();
+		recipe["build"][1] = json!(format!("+1.{}.0", 83));
+		recipe["toolchain"]["rustc"] = json!("candidate");
+		assert!(verify_build_recipe(&base, "published", &recipe).is_err());
+	}
 }

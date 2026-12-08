@@ -451,7 +451,7 @@ async fn connection(
 		let mut peers = ep.peers.lock().unwrap();
 		let mut generation = st
 			.next
-			.fetch_update(SeqCst, SeqCst, |v| v.checked_add(1))
+			.try_update(SeqCst, SeqCst, |v| v.checked_add(1))
 			.map_err(|_| err("generation exhausted"))?;
 		let id = if let Some(id) = id {
 			if peers.contains_key(&id) {
@@ -468,7 +468,7 @@ async fn connection(
 				st.stats.generated_collisions.fetch_add(1, SeqCst);
 				generation = st
 					.next
-					.fetch_update(SeqCst, SeqCst, |v| v.checked_add(1))
+					.try_update(SeqCst, SeqCst, |v| v.checked_add(1))
 					.map_err(|_| err("generation exhausted"))?;
 			}
 		};

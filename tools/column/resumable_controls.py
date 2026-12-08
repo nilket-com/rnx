@@ -1,4 +1,5 @@
 """Focused resumable invocation controls with durable terminal receipts."""
+from child_result import stable_arg
 import argparse
 import json
 import os
@@ -22,7 +23,7 @@ def main():
 		identity=child_result.source(ROOT)
 		env=dict(os.environ,CARGO_BUILD_JOBS='4',CARGO_INCREMENTAL='0')
 		if a.scope=='behavior':
-			commands=[('token-and-executor',['cargo','+1.98.1','test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib','experimental_core::execute','--','--nocapture']),('eval-cli',['cargo','+1.98.1','test','--locked','--test','eval_sliced','--','--nocapture'])]
+			commands=[('token-and-executor',['cargo',stable_arg(),'test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib','experimental_core::execute','--','--nocapture']),('eval-cli',['cargo',stable_arg(),'test','--locked','--test','eval_sliced','--','--nocapture'])]
 		else:
 			m=json.loads((ROOT/'rune/tools/xtask/manifests/miri.json').read_text())
 			env['MIRIFLAGS']='-Zmiri-strict-provenance'

@@ -788,10 +788,11 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 	}
 	let gate_dir = out.join("fixed-route");
 	let gate_path = gate_dir.join("RESULT.json");
-	let claims_bound = matches!(
-		result.effective_verdict.value().map(String::as_str),
-		Some(crate::fixed_route::drift::VERDICT_ACCEPTED_DRIFT | crate::fixed_route::setup::KIND)
-	) || result.fixed_route_sha256.value().is_some();
+	let claims_bound = result
+		.effective_verdict
+		.value()
+		.is_some_and(|v| crate::fixed_route::bound_verdict(&json!(v)).is_some())
+		|| result.fixed_route_sha256.value().is_some();
 	if claims_bound {
 		ensure!(
 			gate_path.is_file(),

@@ -571,7 +571,8 @@ impl Module {
 		G: Fn(
 				&str,
 				crate::host::OwnedTreeInput,
-			) -> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ 'static
 			+ Send
 			+ Sync,
@@ -643,14 +644,16 @@ impl Module {
 		G: Fn(
 				&str,
 				crate::host::OwnedTreeInput,
-			) -> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ 'static
 			+ Send
 			+ Sync,
 		H: Fn(
 				&str,
 				crate::host::OwnedTreeInput,
-			) -> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ 'static
 			+ Send
 			+ Sync,
@@ -700,7 +703,8 @@ impl Module {
 				&T,
 				crate::host::ColumnSelection,
 				usize,
-			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,
@@ -791,7 +795,8 @@ impl Module {
 		G: Fn(
 				&T,
 				usize,
-			) -> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,
@@ -821,7 +826,8 @@ impl Module {
 				&R,
 				&A,
 				usize,
-			) -> Result<Result<A, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<A, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,
@@ -846,7 +852,8 @@ impl Module {
 				&R,
 				&A,
 				usize,
-			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,
@@ -899,7 +906,8 @@ impl Module {
 				&R,
 				crate::host::NameSelection,
 				usize,
-			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,
@@ -1016,7 +1024,8 @@ impl Module {
 		G: Fn(
 				&T,
 				usize,
-			) -> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
+			)
+				-> Result<Result<U, std::string::String>, crate::host::OpaqueProducerLimit>
 			+ Send
 			+ Sync
 			+ 'static,

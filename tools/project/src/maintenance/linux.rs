@@ -421,9 +421,8 @@ pub(super) fn run(mut a: Args) -> Result<()> {
 					Some(v) if valid_id(v) => (v, false),
 					Some(v)
 						if location == "removing"
-							&& a.kind == "cache" && v
-							.strip_prefix("build-")
-							.is_some_and(valid_id) =>
+							&& a.kind == "cache"
+							&& v.strip_prefix("build-").is_some_and(valid_id) =>
 					{
 						(v.strip_prefix("build-").unwrap(), true)
 					}

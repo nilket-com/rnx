@@ -43,10 +43,11 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 		|| back.op
 			!= (NodeOp::Jump {
 				target: Target::Node(5),
-			}) || repeat.op
-		!= (NodeOp::Jump {
-			target: Target::Node(0),
-		}) {
+			})
+		|| repeat.op
+			!= (NodeOp::Jump {
+				target: Target::Node(0),
+			}) {
 		return None;
 	}
 
@@ -81,21 +82,25 @@ pub(super) fn analyze(region: &Region) -> Option<ReductionPrefix> {
 				op: Binary::Gt,
 				lhs: lane,
 				rhs: threshold,
-			}) || select.op
-		!= (NodeOp::Branch {
-			condition: one,
-			yes: Target::Node(11),
-			no: Target::Node(13),
-		}) || join.op
-		!= (NodeOp::Jump {
-			target: Target::Node(13),
-		}) || add.op
-		!= (NodeOp::Float {
-			out: sum,
-			op: FloatOp::Add,
-			lhs: sum,
-			rhs: lane,
-		}) || literal(clear, Scalar::Unit, 0)? != lane
+			})
+		|| select.op
+			!= (NodeOp::Branch {
+				condition: one,
+				yes: Target::Node(11),
+				no: Target::Node(13),
+			})
+		|| join.op
+			!= (NodeOp::Jump {
+				target: Target::Node(13),
+			})
+		|| add.op
+			!= (NodeOp::Float {
+				out: sum,
+				op: FloatOp::Add,
+				lhs: sum,
+				rhs: lane,
+			})
+		|| literal(clear, Scalar::Unit, 0)? != lane
 		|| !increments(step, index, one)
 	{
 		return None;

@@ -219,7 +219,8 @@ fn a_detached_grandchild_is_gone_when_its_stage_ends() {
 			.completion
 			.value()
 			.unwrap()
-			.killed >= 1
+			.killed
+			>= 1
 	);
 }
 

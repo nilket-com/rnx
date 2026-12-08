@@ -303,11 +303,29 @@ const CROSS_CALL: &str = r###"{self.sliced_call_value(code,store,function,frame.
 fn stmts(s: &[syn::Stmt]) -> String {
 	s.iter().map(tokens).collect::<Vec<_>>().join(" ")
 }
+// Rustfmt can add a trailing separator when it wraps the single
+// closure argument. Preserve every argument and closure-body token.
+struct MapErrSeparator;
+
+impl VisitMut for MapErrSeparator {
+	fn visit_expr_method_call_mut(&mut self, call: &mut syn::ExprMethodCall) {
+		if call.method == "map_err"
+			&& call.args.len() == 1
+			&& matches!(call.args.first(), Some(syn::Expr::Closure(_)))
+		{
+			call.args.pop_punct();
+		}
+		visit_mut::visit_expr_method_call_mut(self, call);
+	}
+}
+
 fn guard(fixed: &str, sliced: &str) -> Result<(), String> {
 	let a = syn::parse_file(fixed).map_err(|e| e.to_string())?;
 	let b = syn::parse_file(sliced).map_err(|e| e.to_string())?;
-	let complete = method(&a, "invoke_args")?;
-	let resume = method(&b, "resume_sliced")?;
+	let mut complete = method(&a, "invoke_args")?.clone();
+	let mut resume = method(&b, "resume_sliced")?.clone();
+	MapErrSeparator.visit_block_mut(&mut complete.block);
+	MapErrSeparator.visit_block_mut(&mut resume.block);
 	let mut ar = Regions::default();
 	ar.visit_block(&complete.block);
 	let mut br = Regions::default();

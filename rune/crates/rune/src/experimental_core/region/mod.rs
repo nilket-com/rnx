@@ -1855,7 +1855,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						// identifies a float use; the ordinary Vec can install only one type.
 						if (c.ty == Scalar::Bool && ty != Some(&Ty::I64))
 							|| (!PACKED
-								&& !c.iteration && c.ty == Scalar::I64
+								&& !c.iteration
+								&& c.ty == Scalar::I64
 								&& (ty == Some(&Ty::MIXED_FLOAT)
 									|| self.negated_element_hint(header, pc, c.slot)?))
 						{
@@ -3520,7 +3521,8 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 				== NodeOp::Enter {
 					site: k as u32,
 					slots: site.slots,
-				} && enter.charged.is_none(),
+				}
+				&& enter.charged.is_none(),
 		)?;
 		fail(site.slots as usize <= MAX_INLINE_SLOTS && site.parameters <= site.slots)?;
 
@@ -3530,7 +3532,8 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 				x.status == Status::Replay
 					&& x.replay == Some(reason)
 					&& x.pc == site.pc
-					&& !x.restore && !x.iter_done
+					&& !x.restore
+					&& !x.iter_done
 			})
 		};
 		fail(replay_ok(site.fuel_exit, ReplayReason::CalleeFuel))?;
@@ -3591,7 +3594,8 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 				NodeOp::Branch { condition, yes, no } => {
 					fail(
 						virt(condition, site.slots)
-							&& inside(yes) && inside(no)
+							&& inside(yes)
+							&& inside(no)
 							&& node.next.is_none(),
 					)?;
 				}

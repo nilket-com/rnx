@@ -97,25 +97,26 @@ impl OwnedTreeInput {
 }
 impl FromValue for OwnedTreeInput {
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
-		let repr =
-			if matches!(
-				value.as_inline(),
-				Some(
-					Inline::Unit
-						| Inline::Bool(_) | Inline::Signed(_)
-						| Inline::Unsigned(_)
-						| Inline::Float(_) | Inline::Char(_)
-						| Inline::Ordering(_)
-				)
-			) || value.type_hash() == String::HASH
-			{
-				// Keep the existing bridge snapshot, without making a second copy.
-				Repr::Leaf(value)
-			} else if value.type_hash() == Capsule::HASH {
-				Repr::Tree(value.into_any_obj()?.downcast::<Capsule>()?)
-			} else {
-				return Err(RuntimeError::panic("broken owned-tree input route"));
-			};
+		let repr = if matches!(
+			value.as_inline(),
+			Some(
+				Inline::Unit
+					| Inline::Bool(_)
+					| Inline::Signed(_)
+					| Inline::Unsigned(_)
+					| Inline::Float(_)
+					| Inline::Char(_)
+					| Inline::Ordering(_)
+			)
+		) || value.type_hash() == String::HASH
+		{
+			// Keep the existing bridge snapshot, without making a second copy.
+			Repr::Leaf(value)
+		} else if value.type_hash() == Capsule::HASH {
+			Repr::Tree(value.into_any_obj()?.downcast::<Capsule>()?)
+		} else {
+			return Err(RuntimeError::panic("broken owned-tree input route"));
+		};
 		Ok(Self { repr })
 	}
 }

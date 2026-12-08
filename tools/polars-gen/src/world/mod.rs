@@ -814,8 +814,8 @@ impl World {
 				last(path),
 				&self.ambiguous_prelude,
 			)
-			.is_none() && spell_facade(&s.found_paths, last(path), &self.ambiguous_prelude)
-				.is_none()
+			.is_none()
+				&& spell_facade(&s.found_paths, last(path), &self.ambiguous_prelude).is_none()
 			{
 				continue;
 			}
@@ -867,7 +867,8 @@ impl World {
 						continue;
 					};
 					if !matches!(b.kind.as_str(), "struct" | "enum" | "union")
-						|| b.lifetime || b.hidden
+						|| b.lifetime
+						|| b.hidden
 					{
 						continue;
 					}
@@ -911,7 +912,8 @@ impl World {
 			let collision = cands
 				.iter()
 				.filter(|c| !c.internal && !namespaced(&c.paths[0]))
-				.count() > 1;
+				.count()
+				> 1;
 			for cand in cands {
 				let rep = &cand.paths[0];
 				let s = &self.types[rep];
@@ -1109,7 +1111,8 @@ pub(crate) fn type_paths(text: &str) -> Vec<String> {
 			let start = i;
 			while i < b.len()
 				&& (b[i].is_ascii_alphanumeric()
-					|| b[i] == b'_' || (b[i] == b':' && i + 1 < b.len() && b[i + 1] == b':')
+					|| b[i] == b'_'
+					|| (b[i] == b':' && i + 1 < b.len() && b[i + 1] == b':')
 					|| (b[i] == b':' && i > 0 && b[i - 1] == b':'))
 			{
 				i += 1;

@@ -85,10 +85,11 @@ fn command(buffer: &str, cursor: usize, names: &Names) -> Option<Completion> {
 		return None;
 	}
 	let end = start
-		+ 1 + buffer[start + 1..]
-		.bytes()
-		.take_while(|b| b.is_ascii_alphabetic())
-		.count();
+		+ 1
+		+ buffer[start + 1..]
+			.bytes()
+			.take_while(|b| b.is_ascii_alphabetic())
+			.count();
 	if cursor < start || cursor > end {
 		return None;
 	}

@@ -63,10 +63,18 @@ fn scratch() -> Scratch {
 struct Trace {
 	calls: Vec<Value>,
 	fail_package: bool,
+	comparison_pin: Option<PathBuf>,
 }
 
-fn empty_tar(path: &Path) {
+fn comparison_tar(path: &Path, pin: &[u8]) {
 	let mut builder = tar::Builder::new(std::fs::File::create(path).unwrap());
+	let mut header = tar::Header::new_gnu();
+	header.set_size(pin.len() as u64);
+	header.set_mode(0o644);
+	header.set_cksum();
+	builder
+		.append_data(&mut header, "rust-toolchain.toml", pin)
+		.unwrap();
 	builder.finish().unwrap();
 }
 
@@ -95,7 +103,11 @@ impl Invoke for Trace {
 	fn archive(&mut self, root: &Path, commit: &str, archive: &Path) -> anyhow::Result<()> {
 		self.calls
 			.push(json!({"command": ["git", "archive", commit], "cwd": root, "subprocess": true}));
-		empty_tar(archive);
+		let pin = match &self.comparison_pin {
+			Some(path) => std::fs::read(path)?,
+			None => include_bytes!("../../../rust-toolchain.toml").to_vec(),
+		};
+		comparison_tar(archive, &pin);
 		Ok(())
 	}
 	fn clippy(
@@ -114,6 +126,32 @@ impl Invoke for Trace {
 		std::fs::write(stderr, "")?;
 		Ok(0)
 	}
+}
+
+#[test]
+fn comparison_stages_select_the_pin_of_each_export() -> anyhow::Result<()> {
+	let s = scratch();
+	let base = s.0.join("base-rust-toolchain.toml");
+	let candidate = s.0.join("rust-toolchain.toml");
+	for (i, (b, c)) in [(201, 203), (202, 203), (201, 204)].into_iter().enumerate() {
+		for (path, minor) in [(&base, b), (&candidate, c)] {
+			std::fs::write(path, format!("[toolchain]\nchannel = \"1.{minor}.0\"\n"))?;
+		}
+		let mut trace = Trace {
+			comparison_pin: Some(base.clone()),
+			..Trace::default()
+		};
+		let out = s.0.join(format!("compare-{i}"));
+		std::fs::create_dir(&out)?;
+		let result = stage::clippy(false, &out, &s.0, &Environment::new(), &mut trace)?;
+		assert_eq!(result["status"], "PASS");
+		assert_eq!(trace.calls.len(), 3);
+		for (call, minor) in trace.calls[1..].iter().zip([b, c]) {
+			assert_eq!(call["command"][1], format!("+1.{minor}.0"));
+			assert_eq!(call["command"][2], "clippy");
+		}
+	}
+	Ok(())
 }
 
 fn environment(valgrind: &Path) -> Environment {
@@ -543,7 +581,7 @@ fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
 		.unwrap();
 		let command = [
 			"cargo",
-			"+1.98.1",
+			rnx_final::toolchain::cargo_arg(),
 			"clippy",
 			"--offline",
 			"--lib",

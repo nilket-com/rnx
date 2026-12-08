@@ -1491,7 +1491,7 @@
       "src/path.rs": "c43463be50ac5f9292f72588d9db2508571c0cc8e3c4c3f2b93ba2661fe37051",
       "src/text.rs": "07d3fa43908ab4c1ee8c1022f469334aeb8f08db038b3a4a795c5c6d5105367c",
       "src/time.rs": "3569a5445989a7b8af4ac81c00cfb6390cf7b6936107ce0861faeaa35dc2ab30",
-      "src/web.rs": "72422344dfc24bbe8f581eafc1cdf8d18e54b15026dde2523d5cfa5daf32736b"
+      "src/web.rs": "e6cb2d761a4a524de6b024f95a1b7aabe2a7c549e191b7b9ca98e49ad77c122d"
     },
     "install_core": {
       "path": "src/lib.rs",
