@@ -45,6 +45,22 @@ pub(crate) fn uses_checkout_pin(command: &[String]) -> bool {
 	crate::scheduler::toolchain(command) == Some(stable_toolchain())
 }
 
+pub(crate) const NO_STD_LINT: &str = "lint-package-no-std";
+
+#[derive(serde::Deserialize)]
+pub(crate) struct NightlyLint {
+	pub writer: String,
+	pub runner: String,
+}
+
+/// Both compared roles use the same dated nightly, independent of the two
+/// checkouts' stable pins. Static preflight validates this routing file.
+pub(crate) fn nightly_lint(root: &Path) -> Result<NightlyLint> {
+	let path = root.join("tools/final/lint-package-no-std.json");
+	serde_json::from_slice(&std::fs::read(&path)?)
+		.with_context(|| format!("read {}", path.display()))
+}
+
 pub fn at(root: &Path) -> Result<String> {
 	let path = root.join("rust-toolchain.toml");
 	parse(&std::fs::read_to_string(&path)?).with_context(|| format!("read {}", path.display()))

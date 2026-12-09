@@ -884,6 +884,32 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 	Ok(steps)
 }
 
+/// Select the final's format and lint recipes directly from its catalogue.
+pub fn quality_stages(commands: &[Stage], root: &Path) -> Result<Vec<String>> {
+	let mut names = Vec::new();
+	for (name, command) in commands {
+		let quality = match command.first().map(String::as_str) {
+			Some("cargo") => matches!(crate::scheduler::cargo_verb(command), "fmt" | "clippy"),
+			Some(crate::stage::PROGRAM) => match command.get(2).map(String::as_str) {
+				Some("clippy") => true,
+				Some("suite") => {
+					let recipes = recipes(name, root)?;
+					!recipes.is_empty()
+						&& recipes.iter().all(|recipe| {
+							matches!(crate::scheduler::cargo_verb(recipe), "fmt" | "clippy")
+						})
+				}
+				_ => false,
+			},
+			_ => false,
+		};
+		if quality {
+			names.push(name.clone());
+		}
+	}
+	Ok(names)
+}
+
 pub fn graph_change(paths: &[String]) -> bool {
 	paths.iter().any(|p| {
 		matches!(

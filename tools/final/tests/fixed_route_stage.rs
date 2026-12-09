@@ -23,9 +23,31 @@ fn root() -> PathBuf {
 // the paired builder digest for its verified baseline input. ADR 0346
 // updates the loader accounting and capture hashes and their derived keys.
 fn witness(name: &str) -> Value {
+	fn current_build_tool(value: &mut Value, digest: &str) {
+		match value {
+			Value::Object(fields) => {
+				if let Some(builder) = fields.get_mut("tools/column/paired_build.py") {
+					*builder = json!(digest);
+				}
+				for child in fields.values_mut() {
+					current_build_tool(child, digest);
+				}
+			}
+			Value::Array(rows) => rows
+				.iter_mut()
+				.for_each(|row| current_build_tool(row, digest)),
+			_ => {}
+		}
+	}
 	let path = root().join("tools/final/tests/witness").join(name);
-	let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+	let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
 	assert_eq!(value["witness"], "7991e30de16863b07289a8423678e8831c7687f4");
+	// The builder is recorded, while only the measurement tooling determines
+	// capture keys. All other historical receipt fields stay frozen.
+	current_build_tool(
+		&mut value,
+		&digest(&root().join("tools/column/paired_build.py")).unwrap(),
+	);
 	value["expected"].clone()
 }
 

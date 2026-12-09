@@ -606,6 +606,10 @@ impl Fake {
 }
 
 fn run(fake: Arc<Fake>, tokens: usize) -> (Value, Dir) {
+	run_with_policy(fake, tokens, None)
+}
+
+fn run_with_policy(fake: Arc<Fake>, tokens: usize, keep_going: Option<bool>) -> (Value, Dir) {
 	let dir = Dir::new();
 	let names: Vec<String> = fake.plan.iter().map(|(n, _)| n.to_string()).collect();
 	let settings = Settings {
@@ -622,7 +626,11 @@ fn run(fake: Arc<Fake>, tokens: usize) -> (Value, Dir) {
 		hooks: fake,
 		tokens: Some(tokens),
 	};
-	(controller::run(&settings).unwrap(), dir)
+	let result = match keep_going {
+		Some(keep_going) => controller::run_development(&settings, keep_going),
+		None => controller::run(&settings),
+	};
+	(result.unwrap(), dir)
 }
 
 fn overlap(a: (Instant, Instant), b: (Instant, Instant)) -> bool {
@@ -739,6 +747,32 @@ fn a_failed_producer_never_runs_its_consumer() {
 	));
 	let (r, _dir) = run(fake.clone(), 4);
 	assert_eq!(r["failed_stage"], "polars-inventories");
+	assert!(fake.span("polars-suite").is_none());
+}
+
+#[test]
+fn development_can_keep_going_without_running_a_failed_producers_consumers() {
+	let fake = Arc::new(Fake::new(
+		vec![
+			("polars-inventories", vec!["lane"]),
+			("polars-suite", vec!["lane"]),
+			("second-failure", vec!["lane"]),
+			("independent", vec!["lane"]),
+		],
+		&[("polars-inventories", 0.01, 1), ("second-failure", 0.01, 2)],
+	));
+	let (result, _dir) = run_with_policy(fake.clone(), 1, Some(true));
+	assert_eq!(result["status"], "FAIL");
+	assert_eq!(result["failed_stage"], "polars-inventories");
+	assert_eq!(
+		result["checks"],
+		json!([
+			{"name":"polars-inventories", "exit":1},
+			{"name":"polars-suite", "exit":125, "blocked_by":["polars-inventories"]},
+			{"name":"second-failure", "exit":2},
+			{"name":"independent", "exit":0}
+		])
+	);
 	assert!(fake.span("polars-suite").is_none());
 }
 

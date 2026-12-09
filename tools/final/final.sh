@@ -1,7 +1,7 @@
 #!/bin/sh
 # Entry of rnx's final: start the clock, admit and build the controller from
 # the candidate with one job, then hand it a single-use record of all of it.
-# Usage: tools/final/final.sh --out DIR [--complete | --required | --stages A,B]
+# Usage: tools/final/final.sh --out DIR [--complete | --required | --quality-only | --stages A,B]
 set -eu
 
 # Seconds since boot (CLOCK_BOOTTIME), before anything else.
@@ -26,6 +26,7 @@ channel=$(sh "$root/tools/rust-toolchain.sh" "$root/rust-toolchain.toml") || fai
 # Read-only modes can inspect a finished receipt from the caller checkout.
 
 reader=false
+development=false
 need_value=false
 out=
 option=
@@ -37,7 +38,9 @@ for argument in "$@"; do
 	fi
 	option=$argument
 	case "$argument" in
-		--out|--bootstrap|--stages) need_value=true ;;
+		--out|--bootstrap) need_value=true ;;
+		--stages) development=true; need_value=true ;;
+		--quality-only) development=true ;;
 		--docs-successor) need_value=true ;;
 		--revalidate|--abandon-diagnostics) reader=true ;;
 
@@ -60,6 +63,41 @@ if $reader; then
 	unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR
 	CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo "+$channel" build --locked -p rnx-final --target-dir "$reader_dir/target"
 	"$reader_dir/target/debug/rnx-final" "$@"
+	exit $?
+fi
+if $development; then
+	[ -z "${RNX_FINAL_RUN:-}" ] || fail "development runs need their own checkout"
+	[ -n "$out" ] || fail "a development run needs --out"
+	out=$(realpath -m -- "$out")
+	case "$out" in
+		"$root"/*)
+			git check-ignore -q -- "$out" || fail "output inside the checkout must be ignored"
+			;;
+	esac
+	root_target=$root/target/final-development
+	mkdir -p -- "$root_target" "$(dirname -- "$out")"
+	[ "$(realpath -e -- "$root_target")" = "$root_target" ] || fail "noncanonical development target"
+	exec 9<"$root_target"
+	flock -n 9 || fail "another development run owns this target"
+	mkdir -- "$out" || fail "output already exists"
+	if ! python3 -B ci/preflight.py --static --development > "$out/STATIC.json"; then
+		printf 'FAIL %s\n' "$out/STATIC.json"
+		exit 1
+	fi
+	controller_target=$root_target/controller
+	if [ -e "$controller_target" ] || [ -L "$controller_target" ]; then
+		[ "$(realpath -e -- "$controller_target")" = "$controller_target" ] || fail "noncanonical development controller target"
+	fi
+	unset MAKEFLAGS CARGO_MAKEFLAGS MFLAGS CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER
+	if ! CARGO_BUILD_BUILD_DIR="$controller_target" CARGO_BUILD_JOBS=1 \
+		cargo "+$channel" build --locked --release -p rnx-final --target-dir "$controller_target" \
+		>"$root_target/controller.log" 2>&1; then
+		jq -n --arg log "$root_target/controller.log" '{status:"FAIL",phase:"bootstrap",log:$log,publication_eligible:false}' \
+			> "$out/RESULT.json"
+		printf 'FAIL %s\n' "$out/RESULT.json"
+		exit 1
+	fi
+	RNX_FINAL_DEV_STARTED=$started "$controller_target/release/rnx-final" "$@" 9<&-
 	exit $?
 fi
 run_member=

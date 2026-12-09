@@ -1131,6 +1131,7 @@ pub fn revalidate_receipt(
 	root: Option<&Path>,
 	guard: Option<&Path>,
 ) -> Result<Value> {
+	crate::fixed_route_stage::require_publication_receipt(gate)?;
 	let policy = gate.get("policy").context("gate receipt missing policy")?;
 	let baseline = gate
 		.get("baseline")

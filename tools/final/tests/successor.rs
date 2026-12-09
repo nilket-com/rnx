@@ -183,12 +183,15 @@ impl Hooks for Fake {
 	}
 	fn finalize(
 		&self,
-		_: &Value,
+		selected: &Value,
 		_: &Map<String, Value>,
 		_: &Path,
 		_: &Environment,
 	) -> Result<Value> {
-		Ok(common::finalization())
+		let mut result = common::finalization();
+		result["scope"] = selected["scope"].clone();
+		result["publication_eligible"] = selected["publication_eligible"].clone();
+		Ok(result)
 	}
 	fn resources(&self, _: &str, _: &[String], _: &Path, _: &Targets) -> Result<Resources> {
 		Ok(["fake".to_string()].into())
@@ -275,4 +278,33 @@ fn a_successor_runs_only_the_docs_selection_and_revalidates() {
 			.to_string()
 			.contains("prior final changed")
 	);
+}
+
+#[test]
+fn quality_receipts_cannot_supply_final_evidence_or_a_successor() {
+	let repo = Repo::new();
+	let fake = Arc::new(Fake(Mutex::new(vec![])));
+	let prior = repo.root.join("final-quality");
+	let result = controller::run_development(
+		&settings(&repo.root, &prior, "quality", fake.clone()),
+		false,
+	)
+	.unwrap();
+	assert_eq!(result["status"], "PASS", "{result}");
+	assert_eq!(result["publication_eligible"], false);
+	assert!(
+		rnx_final::evidence::revalidate(&prior)
+			.unwrap_err()
+			.to_string()
+			.contains("quality receipt cannot be used as final evidence")
+	);
+	repo.amend("plans/adr/0001_x.md", "three");
+	let out = repo.root.join("final-successor");
+	assert!(
+		controller::successor(&settings(&repo.root, &out, "docs", fake.clone()), &prior)
+			.unwrap_err()
+			.to_string()
+			.contains("quality receipt cannot be used as final evidence")
+	);
+	assert_eq!(*fake.0.lock().unwrap(), ["quality"]);
 }

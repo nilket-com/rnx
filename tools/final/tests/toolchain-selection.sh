@@ -17,7 +17,7 @@ unset RNX_FINAL_RUN RNX_FINAL_AREA RNX_VALIDATION_CONTEXT RNX_BOOTSTRAP_DISK_BYT
 copy() {
 	install -D -m 644 "$source_root/$1" "$repo/$1"
 }
-for path in tools/final/{final.sh,tests/suite-scratch.sh} tools/{rust-toolchain.sh,export-source.sh} \
+for path in tools/final/{final.sh,lint-package-no-std.json,tests/suite-scratch.sh} tools/{rust-toolchain.sh,export-source.sh} \
 	tools/column/{paired_build.py,owned_build.py,child_result.py} \
 	rune/tools/xtask/supplemental/receipts.py engine/launcher/installed/{build-export.sh,export-rustc.sh}; do
 	copy "$path"
@@ -25,7 +25,23 @@ done
 # The paired builder can reach its selection without disk admission depending
 # on the test machine's spare space. All Cargo commands below are fixtures.
 mkdir -p "$repo/ci"
+install -m 644 "$source_root/ci/preflight.py" "$repo/ci/live_preflight.py"
+copy ci/commit_subjects.py
 printf 'raise SystemExit(0)\n' >"$repo/ci/disk_space.py"
+cat >"$repo/ci/preflight.py" <<'PREFLIGHT'
+import json
+from pathlib import Path
+import sys
+from live_preflight import nightly_lint
+
+assert sys.argv[1:] in (["--static"], ["--static", "--development"])
+try:
+    nightly_lint(Path.cwd())
+except ValueError as error:
+    print(json.dumps({"status": "FAIL", "error": str(error)}))
+    raise SystemExit(1)
+print(json.dumps({"status": "PASS", "scope": "fixture"}))
+PREFLIGHT
 printf '[workspace]\n' >"$repo/Cargo.toml"
 touch "$repo/Cargo.lock"
 printf 'target/\n' >"$repo/.gitignore"
@@ -115,6 +131,7 @@ download_plan() { :; }
 restore_downloads() { :; }
 fetch_locked() {
 	[[ $1 == cargo ]] || return 73
+	jq -e '.status == "PASS" and .scope == "fixture"' "$RNX_FINAL_RECEIPTS/STATIC.json" >/dev/null
 	printf '%s %s\n' "$2" "$6" >>"$PIN_FIXTURE_TRACE"
 }
 DOWNLOADS
@@ -200,6 +217,24 @@ check_clean_scripts() {
 	diff -u <(printf '+%s %s\n' "$candidate_pin" Cargo.toml "$base_pin" \
 		"$run/scratch/fetch-sources/$base/Cargo.toml" "$anchor_pin" "$run/scratch/fetch-sources/$anchor/Cargo.toml") \
 		<(awk '($2 == "Cargo.toml" || $2 ~ /\/fetch-sources\/[^/]+\/Cargo.toml$/) && !seen[$0]++' "$trace")
+
+	if [[ $dir == "$scratch/original" ]]; then
+		local bad_area=$dir/nightly-area
+		(cd "$fetch_root"
+		 jq --arg pin "+$base_pin" '.runner = $pin' tools/final/lint-package-no-std.json >route.json
+		 mv route.json tools/final/lint-package-no-std.json
+		 git add tools/final/lint-package-no-std.json
+		 git -c commit.gpgsign=false commit -q --amend --no-edit
+		)
+		: >"$trace"
+		status=0
+		(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" \
+			PIN_FIXTURE_BASE="$base" PIN_FIXTURE_TRACE="$trace" PIN_FIXTURE_AREA="$bad_area" \
+			RNX_FINAL_RUNS_ROOT="$bad_area" bash tools/final/clean/entry.sh 0 --out "$dir/nightly-complete") || status=$?
+		[[ $status == 1 && ! -s $trace ]]
+		jq -e '.status == "FAIL" and (.error | contains("writer and runner use different toolchains"))' \
+			"$dir/nightly-complete/STATIC.json" >/dev/null
+	fi
 
 	: >"$trace"
 	local release_area=$dir/release-area release_run=$dir/release-area/run
@@ -312,6 +347,24 @@ run_xtask() {
 	jq -e '.status == "PASS"' "$scratch/xtask-$label/RESULT.json" >/dev/null
 }
 
+check_development_static() {
+	local route=tools/final/lint-package-no-std.json mode out status
+	jq --arg pin "+${versions[0]}" '.runner = $pin' "$route" >route.json
+	mv route.json "$route"
+	for mode in quality explicit; do
+		local -a scope=(--quality-only)
+		if [[ $mode == explicit ]]; then scope=(--stages lint-package-no-std); fi
+		out=$scratch/nightly-$mode
+		status=0
+		: >"$trace"
+		sh tools/final/final.sh "${scope[@]}" --out "$out" || status=$?
+		[[ $status == 1 && ! -s $trace ]]
+		jq -e '.status == "FAIL" and (.error | contains("writer and runner use different toolchains"))' \
+			"$out/STATIC.json" >/dev/null
+	done
+	git restore "$route"
+}
+
 printf 'MemAvailable: 104857600 kB\n' >"$scratch/meminfo"
 printf '0::/\n' >"$scratch/membership"
 mkdir -p "$scratch/cargo-home/registry/src"
@@ -332,6 +385,7 @@ for label in original changed-base changed-candidate; do
 		changed-base) base=$changed_base; base_pin=${versions[1]} ;;
 		changed-candidate) candidate_pin=${versions[3]}; pin "$candidate_pin"; git commit -qam changed-candidate ;;
 	esac
+	if [[ $final != - && $label == original ]]; then check_development_static; fi
 	if [[ $final != - ]]; then run_final "$label" "$base" "$base_pin" "$candidate_pin"; fi
 	if [[ $xtask != - ]]; then run_xtask "$label" "$candidate_pin"; fi
 done

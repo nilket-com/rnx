@@ -95,6 +95,10 @@ git clone --local --quiet --no-checkout "$caller" "$run/source"
 git -C "$run/source" fetch -q "$caller" "$candidate"
 git -C "$run/source" -c advice.detachedHead=false checkout -q --detach "$candidate"
 cd "$run/source"
+if ! python3 -B ci/preflight.py --static >"$out/STATIC.json"; then
+	printf 'FAIL %s\n' "$out/STATIC.json"
+	exit 1
+fi
 channel=$(sh tools/rust-toolchain.sh rust-toolchain.toml)
 mkdir -p target/fixed-route-inputs
 pin=$(jq -er .installed_setup.outer_reference.host_inputs.loader_cache_sha256 tools/column/fixed_route_policy.json)

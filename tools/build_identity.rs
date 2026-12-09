@@ -127,9 +127,17 @@ pub fn emit(root: &Path) -> bool {
 		watch_sources(root);
 		("unknown".to_owned(), "unknown".to_owned(), true)
 	};
-	println!(
-		"cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0 (monorepo {revision}; engine {tree}; dirty={dirty})"
-	);
+	let image = env::var_os("CARGO_FEATURE_ENGINE_IMAGE").is_some()
+		&& env::var_os("CARGO_FEATURE_STOCK_MANAGEMENT").is_none();
+	if image {
+		// The process image is a measured payload. The launcher's separate
+		// build still verifies the export and carries the version provenance.
+		println!("cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0");
+	} else {
+		println!(
+			"cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0 (monorepo {revision}; engine {tree}; dirty={dirty})"
+		);
+	}
 	exported
 }
 

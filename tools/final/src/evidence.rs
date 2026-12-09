@@ -574,7 +574,7 @@ pub fn compact(
 
 pub fn publication_eligible(scope: &str) -> Result<bool> {
 	ensure!(
-		["required", "complete", "explicit", "docs"].contains(&scope),
+		["required", "complete", "explicit", "quality", "docs"].contains(&scope),
 		"unknown final scope"
 	);
 	Ok(scope == "required" || scope == "complete")
@@ -619,6 +619,10 @@ pub fn check_schedule(
 pub fn revalidate(out: &Path) -> Result<Value> {
 	use crate::types::{self, Acceptance, FinalResult, Manifest, Release, Status};
 	let result: FinalResult = types::read(&out.join("RESULT.json"))?;
+	ensure!(
+		result.acceptance_scope != types::Scope::Quality,
+		"quality receipt cannot be used as final evidence"
+	);
 	for name in ["ACCEPTANCE", "MANIFEST", "RELEASE"] {
 		ensure!(
 			result.records.contains_key(name),

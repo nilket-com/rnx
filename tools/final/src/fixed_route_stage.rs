@@ -64,6 +64,9 @@ const LEGACY: &str = "target/fixed-route-anchors";
 /// What a stage child may take.
 const CHILD_LIMIT: Duration = Duration::from_secs(28800);
 
+#[path = "fixed_route_development.rs"]
+mod development;
+
 /// `ir_pool.capture_environment()`: the measured programs' environment.
 pub fn capture_environment() -> Environment {
 	[
@@ -393,6 +396,32 @@ fn read(path: &Path) -> Result<Value> {
 	Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
+pub(crate) fn require_publication_receipt(receipt: &Value) -> Result<()> {
+	anyhow::ensure!(
+		receipt
+			.get("publication_eligible")
+			.is_none_or(|eligible| eligible == true)
+			&& receipt["candidate"].get("inner_reuse").is_none()
+			&& receipt.get("candidate_build_shared").is_none(),
+		"development fixed-route receipt cannot be used as publication evidence"
+	);
+	Ok(())
+}
+
+pub(crate) fn gate_anchor_key(receipt: &Value) -> Result<&str> {
+	let key = receipt["anchor_cache"]["key"]
+		.as_str()
+		.context("missing gate anchor key")?;
+	let path = receipt["anchor"]
+		.as_str()
+		.context("missing gate anchor evidence")?;
+	anyhow::ensure!(
+		read(Path::new(path))?["capture_key"] == key,
+		"gate anchor evidence differs"
+	);
+	Ok(key)
+}
+
 fn at<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
 	value
 		.get(key)
@@ -706,6 +735,8 @@ fn build(
 	host: &mut dyn Host,
 	inputs: Option<&Value>,
 	source_only: bool,
+	candidate_build: Option<&Value>,
+	development_cache: Option<&Path>,
 ) -> Result<Value> {
 	let mut command = vec![
 		py.to_string(),
@@ -727,6 +758,14 @@ fn build(
 	}
 	if source_only {
 		command.push("--source-only".into());
+	}
+	if let Some(row) = candidate_build {
+		let path = out.join("verified-candidate.json");
+		atomic_json(&path, row)?;
+		command.extend(["--candidate-input".into(), text(&path)]);
+	}
+	if let Some(cache) = development_cache {
+		command.extend(["--development-cache".into(), text(cache)]);
 	}
 	checked_pair(stage(
 		out,
@@ -784,6 +823,7 @@ fn captures(
 	py: &str,
 	env: &Environment,
 	host: &mut dyn Host,
+	prior: Option<&development::Prior>,
 ) -> Result<Vec<Value>> {
 	let builds = at(pair, "builds")?.as_array().cloned().unwrap_or_default();
 	if builds[0]["source_commit"] != builds[1]["source_commit"] {
@@ -814,20 +854,37 @@ fn captures(
 			bail!(value_error("identity tool failed, not a measured mismatch"));
 		}
 	}
-	let mut command = vec![
-		py.to_string(),
-		"-B".into(),
-		"tools/column/fixed_route_vectors.py".into(),
-		"--capture-only".into(),
+	let mut command = vec![py.to_string(), "-B".into()];
+	if let Some(prior) = prior {
+		let input = out.join("verified-inner-capture.json");
+		atomic_json(&input, &prior.capture)?;
+		command.extend([
+			"tools/column/paired_build.py".into(),
+			"development-vectors".into(),
+			"--candidate-capture".into(),
+			text(&input),
+			"--driver-sha256".into(),
+			recipes[1]["tooling"]["tools/column/fixed_route_vectors.py"]
+				.as_str()
+				.context("missing checked vector driver")?
+				.into(),
+		]);
+	} else {
+		command.extend([
+			"tools/column/fixed_route_vectors.py".into(),
+			"--capture-only".into(),
+		]);
+	}
+	command.extend([
 		"--out".into(),
 		text(&out.join("vectors")),
 		"--build-receipt".into(),
 		text(&out.join("pair/RESULT.json")),
 		"--valgrind-root".into(),
 		text(valgrind),
-	];
+	]);
 	let split = policy["schema"] == 2;
-	if split {
+	if split && prior.is_none() {
 		command.push("--native-phases".into());
 	}
 	let vectors = stage(
@@ -839,7 +896,11 @@ fn captures(
 		env,
 		host,
 	)?;
-	capture_receipts_for(
+	anyhow::ensure!(
+		(vectors["development_only"] == true) == prior.is_some(),
+		"capture receipt has the wrong scope"
+	);
+	let mut receipts = capture_receipts_for(
 		&vectors,
 		&builds,
 		policy,
@@ -847,7 +908,11 @@ fn captures(
 		&out.join("vectors"),
 		root,
 		valgrind,
-	)
+	)?;
+	if let Some(prior) = prior {
+		receipts.push(development::rebind(prior, &builds[1], &vectors, policy)?);
+	}
+	Ok(receipts)
 }
 
 /// Bind the measured role matrices to their binary, recipe and on-disk evidence.
@@ -891,7 +956,12 @@ fn capture_receipts_for(
 	}
 	let policy_sha = identity(policy)?;
 	let mut result = Vec::new();
-	for ((role, binary), current) in ["baseline", "candidate"].iter().zip(builds).zip(recipes) {
+	let roles = if vectors["development_only"] == true {
+		&["baseline"][..]
+	} else {
+		&["baseline", "candidate"][..]
+	};
+	for ((role, binary), current) in roles.iter().zip(builds).zip(recipes) {
 		let mut selected: Vec<Value> = rows
 			.iter()
 			.filter(|r| r["role"] == *role)
@@ -1044,6 +1114,8 @@ pub struct Options {
 	pub anchor_only: bool,
 	pub source_only: bool,
 	pub import_anchor: Option<PathBuf>,
+	pub reuse_from: Option<PathBuf>,
+	pub development_cache: Option<PathBuf>,
 }
 
 pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
@@ -1055,6 +1127,8 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 		anchor_only: false,
 		source_only: false,
 		import_anchor: None,
+		reuse_from: None,
+		development_cache: None,
 	};
 	let mut out = None;
 	let path = |v: &str| {
@@ -1069,6 +1143,8 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 			"--cargo" => o.cargo = Some(value()?),
 			"--valgrind-root" => o.valgrind_root = Some(path(&value()?)),
 			"--import-anchor" => o.import_anchor = Some(path(&value()?)),
+			"--reuse-from" => o.reuse_from = Some(path(&value()?)),
+			"--development-cache" => o.development_cache = Some(path(&value()?)),
 			"--source-only" => {
 				o.source_only = true;
 				i += 1;
@@ -1113,6 +1189,9 @@ pub fn gate(o: &Options, root: &Path, env: &Environment, host: &mut dyn Host) ->
 	let out = crate::producer::assigned_root("RNX_FINAL_FIXED_ROOT", &retained, env)?;
 	let mut r = Map::new();
 	r.insert("status".into(), json!("FAIL"));
+	if o.reuse_from.is_some() || o.development_cache.is_some() {
+		r.insert("publication_eligible".into(), json!(false));
+	}
 	let outcome = run_gate(o, root, env, host, &retained, &out, &mut r);
 	if let Err(error) = outcome {
 		r.insert("status".into(), json!("FAIL"));
@@ -1183,12 +1262,22 @@ fn run_gate(
 		.unwrap_or_default()
 		.to_owned();
 	let transition = info["record"] == "0425";
+	let development = o.reuse_from.is_some() || o.development_cache.is_some();
+	let standalone = !env.contains_key("RNX_FINAL_RUN") && !env.contains_key(crate::child::CONTEXT);
 	anyhow::ensure!(
-		!o.source_only || (transition && !o.anchor_only && !env.contains_key("RNX_FINAL_RUN")),
-		"the source-only build override is for the standalone ADR 0425 record comparison"
+		!development || (standalone && !o.anchor_only),
+		"development gate reuse is limited to standalone candidate comparisons"
+	);
+	anyhow::ensure!(
+		!o.source_only || ((transition || development) && !o.anchor_only && standalone),
+		"the source-only build override requires a standalone toolchain comparison"
 	);
 	let policy = read(&root.join(fr::POLICY))?;
 	let split = policy["schema"] == 2;
+	anyhow::ensure!(
+		!development || split,
+		"development gate reuse requires split images"
+	);
 	let (baseline_pin, candidate_pin) = if split {
 		crate::toolchain::comparison(root, &baseline, &candidate, o.source_only)?
 	} else {
@@ -1333,6 +1422,8 @@ fn run_gate(
 		host,
 		anchor_input,
 		false,
+		None,
+		None,
 	)?;
 	let anchor_build_seconds = anchor_started.elapsed().as_secs_f64();
 	let anchor_binary = anchor_pair["builds"][0].clone();
@@ -1416,6 +1507,7 @@ fn run_gate(
 					&py,
 					env,
 					host,
+					None,
 				)?
 				.remove(0);
 				provenance = json!({"capture_sha256": identity(&a)?});
@@ -1456,6 +1548,22 @@ fn run_gate(
 		let prior = shared.and_then(|area| {
 			crate::gate_inputs::load(area, root, &baseline, "candidate", &base_recipe, &policy).ok()
 		});
+		let reusable = o.reuse_from.as_ref().and_then(|path| {
+			match development::load(path, &current, &policy, &key) {
+				Ok(prior) => Some(prior),
+				Err(error) => {
+					r.insert("development_reuse_miss".into(), json!(format!("{error:#}")));
+					None
+				}
+			}
+		});
+		let shared_build = reusable
+			.as_ref()
+			.and_then(|prior| prior.build.as_ref())
+			.filter(|build| {
+				build["source_commit"] == candidate
+					&& verify_build_recipe(build, &candidate, &current).is_ok()
+			});
 		let built = build(
 			&pair,
 			root,
@@ -1467,12 +1575,43 @@ fn run_gate(
 			host,
 			prior.as_ref(),
 			o.source_only,
+			shared_build,
+			o.development_cache.as_deref(),
 		)?;
 		if split {
 			verify_build_recipe(&built["builds"][0], &baseline, &base_recipe)?;
 			verify_build_recipe(&built["builds"][1], &candidate, &current)?;
 		}
-		if shared.is_some() && !o.source_only {
+		if development {
+			let build = &built["builds"][1];
+			let installed = build["installed_binary"]
+				.as_str()
+				.context("missing installed launcher")?;
+			let version = host.output(&[installed.to_owned(), "--version".into()], Some(root))?;
+			let rune = host.output(
+				&[
+					"git".into(),
+					"rev-parse".into(),
+					format!("{candidate}:rune"),
+				],
+				Some(root),
+			)?;
+			anyhow::ensure!(
+				version.lines().any(|line| line.starts_with("rune ")
+					&& line.contains(&format!(
+						"(monorepo {candidate}; engine {}; dirty=false)",
+						rune.trim()
+					))),
+				"installed launcher version does not bind the clean candidate"
+			);
+			r.insert("candidate_build".into(), build.clone());
+			r.insert("candidate_launcher_version".into(), json!(version));
+			r.insert(
+				"candidate_build_shared".into(),
+				json!(shared_build.is_some()),
+			);
+		}
+		if shared.is_some() && !o.source_only && !development {
 			let dir = root.join("target/gate-inputs");
 			std::fs::create_dir(&dir)?;
 			atomic_json(&dir.join("capture.json"), &anchor)?;
@@ -1490,6 +1629,17 @@ fn run_gate(
 			)?;
 		}
 
+		let reusable = reusable.filter(|prior| {
+			if development::matches_inner(prior, &built["builds"][1]) {
+				true
+			} else {
+				r.insert(
+					"development_reuse_miss".into(),
+					json!("candidate payload output digest differs"),
+				);
+				false
+			}
+		});
 		let mut both = captures(
 			&pair,
 			root,
@@ -1500,6 +1650,7 @@ fn run_gate(
 			&py,
 			env,
 			host,
+			reusable.as_ref(),
 		)?;
 		let changed = both.pop().context("no candidate capture")?;
 		let base = both.pop().context("no baseline capture")?;
@@ -1748,6 +1899,24 @@ pub fn main(args: &[String], root: &Path, env: &Environment) -> Result<i32> {
 #[cfg(test)]
 mod pin_controls {
 	use super::*;
+
+	#[test]
+	fn gate_anchor_key_binds_the_cache_key_to_the_retained_receipt() -> Result<()> {
+		let path = std::env::temp_dir().join(crate::receipt::invocation_id());
+		atomic_json(&path, &json!({"capture_key":"verified key"}))?;
+		let gate = json!({
+			"anchor": path,
+			"anchor_cache": {"key":"verified key"},
+		});
+		let actual = gate_anchor_key(&gate);
+		let mut stale = gate.clone();
+		stale["anchor_cache"]["key"] = json!("other key");
+		let rejected = gate_anchor_key(&stale);
+		std::fs::remove_file(&path)?;
+		assert_eq!(actual?, "verified key");
+		assert!(rejected.is_err());
+		Ok(())
+	}
 
 	#[test]
 	fn a_missing_or_incompatible_approved_anchor_stops_before_capture() {

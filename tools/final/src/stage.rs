@@ -318,7 +318,12 @@ pub fn suite(
 				lint.extend(POLARS_LINT_ARGS.iter().map(|s| s.to_string()));
 			}
 			let mut sets = Vec::new();
-			let stable = crate::toolchain::uses_checkout_pin(&lint);
+			let stable = if stage == crate::toolchain::NO_STD_LINT {
+				lint[1] = crate::toolchain::nightly_lint(root)?.runner;
+				false
+			} else {
+				crate::toolchain::uses_checkout_pin(&lint)
+			};
 			for (role, directory) in [("baseline", base.as_path()), ("candidate", root)] {
 				if stable {
 					lint[1] = format!("+{}", crate::toolchain::at(directory)?);
@@ -1695,10 +1700,12 @@ pub fn main(arguments: &[OsString], root: &Path) -> Result<i32> {
 			std::fs::create_dir_all(out.parent().context("--out has no parent")?)?;
 			std::fs::create_dir(&out)?;
 			let record = || -> Result<String> {
-				Ok(crate::selection::record(root, "HEAD")?["baseline"]
-					.as_str()
-					.context("record without baseline")?
-					.to_owned())
+				Ok(
+					crate::selection::record_for_scope(root, "HEAD", false)?["baseline"]
+						.as_str()
+						.context("record without baseline")?
+						.to_owned(),
+				)
 			};
 			let mut child_env = env.clone();
 			child_env.remove(crate::controller::DEBUG_RELEASE);

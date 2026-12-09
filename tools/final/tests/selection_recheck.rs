@@ -571,3 +571,57 @@ fn standalone_check_selection_still_refuses_forged_manifest() {
 	forged_baseline["record"]["baseline"] = json!(fixture.candidate);
 	assert!(selection::check_selection(&forged_baseline, fixture.root(), true, &env).is_err());
 }
+
+#[test]
+fn a_development_run_rejects_source_edited_after_launch() {
+	let fixture = Fixture::new();
+	let out = fixture.root().join("runs/development-edited");
+	let source = fixture.root().join("demos/polars/src/lib.rs");
+	std::fs::write(
+		&source,
+		"pub fn marker() -> u32 { 4 }
+",
+	)
+	.unwrap();
+	let hooks = Arc::new(ControlledHooks {
+		root: fixture.root().to_owned(),
+		out: out.clone(),
+		serial: true,
+		mutated: AtomicBool::new(false),
+		on_first_stage: Some(Box::new(move |_, _| {
+			std::fs::write(
+				&source,
+				"pub fn marker() -> u32 { 5 }
+",
+			)
+			.unwrap();
+		})),
+	});
+	let result = controller::run_development(
+		&Settings {
+			root: fixture.root().to_owned(),
+			out,
+			names: Some(vec!["format".into(), "lint-package-no-std".into()]),
+			scope: "explicit".into(),
+			fresh: false,
+			environment: fixture.env(),
+			guardian: PathBuf::from(env!("CARGO_BIN_EXE_rnx-final")),
+			started: Instant::now(),
+			bootstrap: None,
+			unit: None,
+			hooks,
+			tokens: Some(1),
+		},
+		false,
+	)
+	.unwrap();
+	assert_eq!(result["status"], "FAIL", "{result}");
+	assert_eq!(result["checks"].as_array().unwrap().len(), 1, "{result}");
+	assert!(
+		result["error"]
+			.as_str()
+			.unwrap_or_default()
+			.contains("selection, source, policy or required gates changed"),
+		"{result}"
+	);
+}

@@ -56,7 +56,7 @@ def fix_subject(subject):
 		and not any(c in subject for c in "()") and not LABELS.search(subject))
 
 
-def metadata(repo, commit):
+def metadata(repo, commit, allow_unsigned=False):
 	fields = git(repo, "show", "-s", "--format=%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce", commit).rstrip("\n").split("\0")
 	need(len(fields) == 6 and fields[0] == commit, "malformed metadata")
 	message = git(repo, "show", "-s", "--format=%B", commit)
@@ -78,7 +78,8 @@ def metadata(repo, commit):
 	need(match is not None and not any(c in subject for c in "()") and not LABELS.search(subject), "invalid subject")
 	kind, number, _ = match.groups()
 	need(int(number) >= 206, "record number predates adoption")
-	git(repo, "verify-commit", commit)
+	if not (allow_unsigned and kind == "impl" and git(repo, "show", "-s", "--format=%G?", commit).strip() == "N"):
+		git(repo, "verify-commit", commit)
 	return {"commit": commit, "parents": fields[1].split(), "subject": subject, "kind": kind, "number": number}
 
 
@@ -110,7 +111,7 @@ def import_proof(repo, row, policy):
 	need(not any(p == "rune" or p.startswith("rune/") for p in paths(repo, row["parents"][0])), "import overwrote existing prefix")
 
 
-def segment(repo, base, head, policy, engine=False, occupied=None, require_sequence=False):
+def segment(repo, base, head, policy, engine=False, occupied=None, require_sequence=False, development=False):
 	git(repo, "merge-base", "--is-ancestor", base, head)
 	need(base in git(repo, "rev-list", "--first-parent", head).splitlines(), "cutoff not on complete first-parent chain")
 	commits = git(repo, "rev-list", "--reverse", "--first-parent", base + ".." + head).splitlines()
@@ -123,7 +124,7 @@ def segment(repo, base, head, policy, engine=False, occupied=None, require_seque
 	plans, implementations, rows = {}, {}, []
 	imported = False
 	for commit in commits:
-		row = metadata(repo, commit)
+		row = metadata(repo, commit, allow_unsigned=development and commit == head)
 		need(row["parents"] and row["parents"][0] == previous, "cutoff not on complete first-parent chain")
 		if row["kind"] == "fix":
 			fix_need(sequenced and pending is None, commit, "placement", "fix must be between closed records")
@@ -210,7 +211,7 @@ def segment(repo, base, head, policy, engine=False, occupied=None, require_seque
 	return {"base": base, "head": head, "commits": rows, "plans": plans}
 
 
-def evaluate(repo, policy=Policy()):
+def evaluate(repo, policy=Policy(), development=False):
 	repo = Path(repo).resolve()
 	need(git(repo, "rev-parse", "--is-shallow-repository").strip() == "false", "complete history required")
 	need(not git(repo, "for-each-ref", "--format=%(refname)", "refs/replace").strip(), "replacement history forbidden")
@@ -224,16 +225,17 @@ def evaluate(repo, policy=Policy()):
 		git(repo, "cat-file", "-e", value + "^{commit}")
 	git(repo, "merge-base", "--is-ancestor", policy.import_commit, head)
 	engine = segment(repo, policy.engine_base, policy.engine_tip, policy, engine=True)
-	host = segment(repo, policy.host_base, head, policy, occupied=engine["plans"], require_sequence=True)
+	host = segment(repo, policy.host_base, head, policy, occupied=engine["plans"], require_sequence=True, development=development)
 	return {"status": "PASS", "head": head, "max_implementations": MAX_IMPLEMENTATIONS, "engine": engine, "host": host}
 
 
 def main():
 	p = argparse.ArgumentParser(description=__doc__)
 	p.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+	p.add_argument("--development", action="store_true", help="allow an unsigned implementation at HEAD")
 	args = p.parse_args()
 	try:
-		result = evaluate(args.repo)
+		result = evaluate(args.repo, development=args.development)
 	except (HistoryError, OSError, UnicodeError, subprocess.TimeoutExpired) as error:
 		result = {"status": "FAIL", "error": str(error)}
 		if isinstance(error, HistoryError) and error.commit:

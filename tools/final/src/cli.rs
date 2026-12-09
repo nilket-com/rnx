@@ -3,14 +3,19 @@ use anyhow::{Context as _, Result, bail};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: rnx-final --out DIR [--required | --complete | --stages A,B] [--revalidate] [--docs-successor PRIOR] [--abandon-diagnostics] [--bootstrap RECORD]";
+pub const USAGE: &str = "usage: rnx-final --out DIR [--required | --complete | --quality-only | --stages A,B] [--fail-fast | --keep-going] [--revalidate | --docs-successor PRIOR | --abandon-diagnostics]\nBefore hand-in, reproduce the failure directly, pass --quality-only and the affected --stages, then run the gate and corpus on the hand-in commit.";
+
+pub fn development(scope: &str) -> bool {
+	matches!(scope, "quality" | "explicit")
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
 	pub out: PathBuf,
-	/// required (the default), complete or explicit.
+	/// required (the default), complete, quality or explicit.
 	pub scope: String,
 	pub names: Option<Vec<String>>,
+	pub keep_going: bool,
 	pub revalidate: bool,
 	pub successor: Option<PathBuf>,
 	pub abandon: bool,
@@ -20,6 +25,7 @@ pub struct Options {
 pub fn parse(arguments: &[OsString]) -> Result<Options> {
 	let mut options = Options::default();
 	let mut scope = None;
+	let mut failure_mode = None;
 	let mut out = None;
 	let mut iter = arguments.iter();
 	while let Some(argument) = iter.next() {
@@ -30,11 +36,12 @@ pub fn parse(arguments: &[OsString]) -> Result<Options> {
 		};
 		match argument.to_str().unwrap_or_default() {
 			"--out" => out = Some(value()?),
-			"--required" | "--complete" | "--stages" if scope.is_some() => {
-				bail!("one of --required, --complete or --stages")
+			"--required" | "--complete" | "--quality-only" | "--stages" if scope.is_some() => {
+				bail!("choose one of --required, --complete, --quality-only or --stages")
 			}
 			"--required" => scope = Some("required"),
 			"--complete" => scope = Some("complete"),
+			"--quality-only" => scope = Some("quality"),
 			"--stages" => {
 				scope = Some("explicit");
 				options.names = Some(
@@ -45,6 +52,11 @@ pub fn parse(arguments: &[OsString]) -> Result<Options> {
 						.collect(),
 				);
 			}
+			"--fail-fast" | "--keep-going" if failure_mode.is_some() => {
+				bail!("choose one of --fail-fast or --keep-going")
+			}
+			"--fail-fast" => failure_mode = Some(false),
+			"--keep-going" => failure_mode = Some(true),
 			"--revalidate" => options.revalidate = true,
 			"--docs-successor" => options.successor = Some(value()?),
 			"--abandon-diagnostics" => options.abandon = true,
@@ -54,6 +66,19 @@ pub fn parse(arguments: &[OsString]) -> Result<Options> {
 	}
 	options.out = out.context(USAGE)?;
 	options.scope = scope.unwrap_or("required").into();
+	let dev = development(&options.scope);
+	if failure_mode.is_some() && !dev {
+		bail!("--fail-fast and --keep-going require --quality-only or --stages");
+	}
+	if dev
+		&& (options.revalidate
+			|| options.abandon
+			|| options.successor.is_some()
+			|| options.bootstrap.is_some())
+	{
+		bail!("a development selection cannot be combined with a receipt mode");
+	}
+	options.keep_going = failure_mode.unwrap_or(false);
 	Ok(options)
 }
 

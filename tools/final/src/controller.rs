@@ -657,7 +657,8 @@ fn stage_environment(
 	} else {
 		out.as_path()
 	};
-	let lint_parent = if settings.clean_run().is_some() {
+	let lint_parent = if settings.clean_run().is_some() || crate::cli::development(&settings.scope)
+	{
 		// The archived xtask queries its enclosing Git revision. Keep its
 		// original context below the verified checkout's ignored target.
 		root.join("target/routing-cli")
@@ -665,6 +666,10 @@ fn stage_environment(
 		out.clone()
 	};
 	let mut env = base.clone();
+	env.remove("RNX_FINAL_DEVELOPMENT");
+	if stage.1 == "commit-discipline" && crate::cli::development(&settings.scope) {
+		env.insert("RNX_FINAL_DEVELOPMENT".into(), "1".into());
+	}
 	if let Some(area) = env.remove("RNX_FINAL_AREA")
 		&& stage.1 == "fixed-route"
 	{
@@ -1095,8 +1100,8 @@ fn run_stages(
 	owner: &mut Owners,
 	base: &Environment,
 	collected: &mut Collected,
-	interrupted: &Arc<AtomicI32>,
-	events: (&Notifier, &mpsc::Receiver<Event>),
+	events: (&Notifier, &mpsc::Receiver<Event>, &AtomicI32),
+	failure_mode: FailureMode,
 ) -> Result<Option<StageFailed>> {
 	let Collected {
 		build_targets,
@@ -1259,7 +1264,7 @@ fn run_stages(
 	let (mut finished, mut succeeded) = (BTreeSet::new(), BTreeSet::new());
 	let mut done_rows: BTreeMap<usize, Value> = BTreeMap::new();
 	let mut failed: Option<StageFailed> = None;
-	let (sender, receiver) = events;
+	let (sender, receiver, interrupted) = events;
 	let mut environments: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
 	let names: Vec<String> = stages.iter().map(|(n, _)| n.clone()).collect();
 	let two_phase_specs: Vec<Option<crate::two_phase::TwoPhaseSpec>> = stages
@@ -1268,6 +1273,9 @@ fn run_stages(
 		.collect();
 	let order = scheduler::admission_order(&names);
 	let mut pending = order.clone();
+	let mut blocked = BTreeMap::new();
+	let stop_admission =
+		|failed: &Option<StageFailed>| failed.is_some() && failure_mode != FailureMode::Continue;
 	let mut held_lanes = plan.clone();
 	let suite_debug = names
 		.iter()
@@ -1352,9 +1360,9 @@ fn run_stages(
 		if !done["validation"].is_null() {
 			evidence_map.insert(name.clone(), done["validation"].clone());
 		}
-		if done["returncode"] != 0 && failed.is_none() {
+		if done["returncode"] != 0 && (failed.is_none() || failure_mode == FailureMode::Continue) {
 			let message = stage_failure(settings, name, &done, owner, &mut row);
-			*failed = Some(StageFailed {
+			failed.get_or_insert_with(|| StageFailed {
 				message,
 				row: row.clone(),
 			});
@@ -1598,6 +1606,40 @@ fn run_stages(
 	let (mut token_waiting, mut tokens_noted) = (false, false);
 	let outcome = (|| -> Result<()> {
 		loop {
+			if failure_mode == FailureMode::Continue && failed.is_some() {
+				// A blocked consumer is itself a failed prerequisite of later stages.
+				loop {
+					let before = pending.len();
+					pending.retain(|&index| {
+						let producers: Vec<_> = needs[index]
+							.iter()
+							.filter(|&&producer| {
+								finished.contains(&producer) && !succeeded.contains(&producer)
+							})
+							.map(|&producer| names[producer].clone())
+							.collect();
+						if producers.is_empty() {
+							return true;
+						}
+						finished.insert(index);
+						recorder.borrow_mut().wait(
+							index,
+							now(),
+							"producers",
+							producers.clone(),
+							json!({"reason": "producer failed"}),
+						);
+						blocked.insert(
+							index,
+							json!({"name": names[index], "exit": 125, "validation": null, "blocked_by": producers}),
+						);
+						false
+					});
+					if before == pending.len() {
+						break;
+					}
+				}
+			}
 			if pending.is_empty()
 				&& running.is_empty()
 				&& queued_runs.is_empty()
@@ -1614,7 +1656,7 @@ fn run_stages(
 			}
 			// A refused stage or queued run waits for tokens until a later pass admits it.
 			token_waiting = false;
-			if failed.is_none() {
+			if !stop_admission(&failed) {
 				// Drain already-arrived events before admitting new work.
 				let mut revisit = false;
 				while let Ok(event) = receiver.try_recv() {
@@ -1641,7 +1683,7 @@ fn run_stages(
 								prepared.state.trace.lane_released = Some(now());
 								revisit = true;
 							}
-							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+							if stop_admission(&failed) || interrupted.load(Ordering::SeqCst) != 0 {
 								let (done, trace) = crate::two_phase::cancel_queued_stage(
 									&prepared.state,
 									"cancelled before run phase",
@@ -1665,7 +1707,7 @@ fn run_stages(
 						}
 						Event::RunNeedsDoc(idx, prepared_doc) => {
 							finish_phase_tokens(owner, idx, &mut running, &mut failed);
-							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+							if stop_admission(&failed) || interrupted.load(Ordering::SeqCst) != 0 {
 								let (done, trace) = crate::two_phase::cancel_queued_stage(
 									&prepared_doc.state,
 									"cancelled before doc phase",
@@ -1698,7 +1740,7 @@ fn run_stages(
 						}
 					}
 				}
-				if failed.is_none() && interrupted.load(Ordering::SeqCst) == 0 {
+				if !stop_admission(&failed) && interrupted.load(Ordering::SeqCst) == 0 {
 					// Decision 2: The oldest eligible queued run has the first claim on
 					// width returned to the pool, ahead of new weight-1 builds; when the
 					// full declared width is not free, stop the admission pass, record
@@ -1874,7 +1916,7 @@ fn run_stages(
 											held_lanes[idx].clear();
 											prepared.state.trace.lane_released = Some(now());
 										}
-										if failed.is_some()
+										if stop_admission(&failed)
 											|| interrupted.load(Ordering::SeqCst) != 0
 										{
 											let (done, trace) =
@@ -1902,7 +1944,7 @@ fn run_stages(
 									}
 									Event::RunNeedsDoc(idx, prepared_doc) => {
 										finish_phase_tokens(owner, idx, &mut running, &mut failed);
-										if failed.is_some()
+										if stop_admission(&failed)
 											|| interrupted.load(Ordering::SeqCst) != 0
 										{
 											let (done, trace) =
@@ -1945,7 +1987,7 @@ fn run_stages(
 									}
 								}
 							}
-							if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+							if stop_admission(&failed) || interrupted.load(Ordering::SeqCst) != 0 {
 								break;
 							}
 							if queued_arrived {
@@ -2155,12 +2197,23 @@ fn run_stages(
 						}
 					}
 				}
-				if revisit && failed.is_none() {
+				if revisit && !stop_admission(&failed) {
 					continue;
 				}
 			}
+			if failure_mode == FailureMode::Cancel && failed.is_some() {
+				return Ok(());
+			}
+			if failure_mode == FailureMode::Continue
+				&& pending.iter().any(|&index| {
+					needs[index].iter().any(|producer| {
+						finished.contains(producer) && !succeeded.contains(producer)
+					})
+				}) {
+				continue;
+			}
 			if running.is_empty() {
-				if failed.is_some() {
+				if stop_admission(&failed) {
 					while let Some((idx, _, prepared)) = queued_runs.pop_front() {
 						let (done, trace) = crate::two_phase::cancel_queued_stage(
 							&prepared.state,
@@ -2292,7 +2345,7 @@ fn run_stages(
 						held_lanes[idx].clear();
 						prepared.state.trace.lane_released = Some(now());
 					}
-					if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+					if stop_admission(&failed) || interrupted.load(Ordering::SeqCst) != 0 {
 						let (done, trace) = crate::two_phase::cancel_queued_stage(
 							&prepared.state,
 							"cancelled before run phase",
@@ -2316,7 +2369,7 @@ fn run_stages(
 				}
 				Some(Event::RunNeedsDoc(idx, prepared_doc)) => {
 					finish_phase_tokens(owner, idx, &mut running, &mut failed);
-					if failed.is_some() || interrupted.load(Ordering::SeqCst) != 0 {
+					if stop_admission(&failed) || interrupted.load(Ordering::SeqCst) != 0 {
 						let (done, trace) = crate::two_phase::cancel_queued_stage(
 							&prepared_doc.state,
 							"cancelled before doc phase",
@@ -2344,8 +2397,8 @@ fn run_stages(
 			}
 		}
 	})();
-	if outcome.is_err() {
-		// A signal or controller error: stop every running stage, keep receipts,
+	if outcome.is_err() || (failure_mode == FailureMode::Cancel && failed.is_some()) {
+		// Stop every running stage, keep receipts,
 		// drop queued runs cleanly, and return every token.
 		for (_, stopper, _) in running.values() {
 			stopper.stop();
@@ -2449,6 +2502,7 @@ fn run_stages(
 			);
 		}
 	}
+	done_rows.extend(blocked);
 	rows.extend(done_rows.into_values());
 	atomic_json(&settings.out.join("ENVIRONMENTS.json"), &environments)?;
 	// The watcher stops and joins before the pool closes and its fifo goes.
@@ -2999,15 +3053,50 @@ impl Drop for DriverLock {
 	}
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FailureMode {
+	Wait,
+	Cancel,
+	Continue,
+}
+
 pub fn run(settings: &Settings) -> Result<Value> {
+	run_with_failure_mode(settings, FailureMode::Wait)
+}
+
+pub fn run_development(settings: &Settings, keep_going: bool) -> Result<Value> {
+	anyhow::ensure!(
+		crate::cli::development(&settings.scope),
+		"expected a development scope"
+	);
+	let mode = if keep_going {
+		FailureMode::Continue
+	} else {
+		FailureMode::Cancel
+	};
+	run_with_failure_mode(settings, mode)
+}
+
+fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Result<Value> {
 	let scope = settings.scope.as_str();
 	publication_eligible(scope)?;
+	let development = crate::cli::development(scope);
 	let root = std::fs::canonicalize(&settings.root)?;
 	let out = &settings.out;
 	// Inspect fresh targets before this invocation creates any directory.
 	let violation = fresh_violation(&root, settings.fresh, &settings.environment);
 	std::fs::create_dir_all(out.parent().context("output has no parent")?)?;
-	if settings.clean_run().is_some() && scope != "docs" {
+	let static_phase = settings.hooks.route_builds()
+		&& (development || (settings.clean_run().is_some() && scope != "docs"));
+	if static_phase {
+		let entries: BTreeSet<_> = std::fs::read_dir(out)?
+			.map(|e| e.map(|entry| entry.file_name()))
+			.collect::<std::io::Result<_>>()?;
+		anyhow::ensure!(
+			entries == BTreeSet::from(["STATIC.json".into()]),
+			"the run needs only its pre-bootstrap static receipt"
+		);
+	} else if settings.clean_run().is_some() && scope != "docs" {
 		let entries: BTreeSet<_> = std::fs::read_dir(out)?
 			.map(|e| e.map(|entry| entry.file_name()))
 			.collect::<std::io::Result<_>>()?;
@@ -3095,16 +3184,6 @@ pub fn run(settings: &Settings) -> Result<Value> {
 			if let Some(violation) = &violation {
 				return Err(value_error(violation));
 			}
-			let build_targets = if settings.hooks.route_builds() {
-				let baseline = environment
-					.get("RNX_FINAL_BASELINE")
-					.context("missing build baseline")?;
-				Some(crate::build_targets::BuildTargets::prepare(
-					&root, out, baseline,
-				)?)
-			} else {
-				None
-			};
 			settings.hooks.disk_check(&root, out, &environment)?;
 			let selected = settings.hooks.select(
 				&root,
@@ -3113,9 +3192,40 @@ pub fn run(settings: &Settings) -> Result<Value> {
 				scope,
 				&settings.environment,
 			)?;
+			if static_phase {
+				let record: Value =
+					serde_json::from_slice(&std::fs::read(out.join("STATIC.json"))?)?;
+				anyhow::ensure!(
+					record["status"] == "PASS"
+						&& record["candidate"] == selected["record"]["candidate"]
+						&& record["source"] == selected["source"],
+					"source changed after the pre-bootstrap static checks"
+				);
+			}
 			settings
 				.hooks
 				.check_selection(&selected, &root, &settings.environment)?;
+			let build_targets = if !settings.hooks.route_builds() {
+				None
+			} else if development {
+				let selection: types::Selection = types::conform(&selected, "selection")?;
+				let baseline = selected["record"]["baseline"]
+					.as_str()
+					.context("missing build baseline")?;
+				Some(crate::build_targets::BuildTargets::prepare_development(
+					&root,
+					out,
+					baseline,
+					selection.stages,
+				)?)
+			} else {
+				let baseline = environment
+					.get("RNX_FINAL_BASELINE")
+					.context("missing build baseline")?;
+				Some(crate::build_targets::BuildTargets::prepare(
+					&root, out, baseline,
+				)?)
+			};
 			types::write_as::<types::Selection>(&out.join("SELECTION.json"), &selected)?;
 			selection_value = Some(selected.clone());
 			tools = settings.hooks.tools_identity(&settings)?;
@@ -3132,8 +3242,8 @@ pub fn run(settings: &Settings) -> Result<Value> {
 				&mut owners,
 				&environment,
 				&mut collected,
-				&interrupted,
-				(&sender, &receiver),
+				(&sender, &receiver, &interrupted),
+				failure_mode,
 			);
 
 			// Rows and evidence count even when the stages ended in an error.
@@ -3208,6 +3318,7 @@ pub fn run(settings: &Settings) -> Result<Value> {
 		"RELEASE",
 		"ENVIRONMENTS",
 		"SCHEDULE",
+		"STATIC",
 	]
 	.iter()
 	.filter_map(|n| {
@@ -3218,7 +3329,13 @@ pub fn run(settings: &Settings) -> Result<Value> {
 	.collect();
 	let mut r = json!({
 		"status": if pass { "PASS" } else { "FAIL" }, "candidate": acceptance["candidate"], "seconds": settings.hooks.elapsed(settings.started),
-		"checks": rows.iter().map(|row| json!({"name": row["name"], "exit": row["exit"]})).collect::<Vec<_>>(),
+		"checks": rows.iter().map(|row| {
+			let mut check = json!({"name": row["name"], "exit": row["exit"]});
+			if let Some(producers) = row.get("blocked_by") {
+				check["blocked_by"] = producers.clone();
+			}
+			check
+		}).collect::<Vec<_>>(),
 		"error": acceptance.get("error").cloned().filter(|e| !e.is_null()).or(schedule_error).unwrap_or(Value::Null), "release_error": release.get("error").cloned().unwrap_or(Value::Null),
 		"manifest_error": acceptance.get("manifest_error").cloned().unwrap_or(Value::Null), "diagnostics_error": acceptance.get("diagnostics_error").cloned().unwrap_or(Value::Null),
 		"finalization": acceptance.get("finalization").cloned().unwrap_or(Value::Null), "remote_context": null,

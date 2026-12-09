@@ -191,6 +191,12 @@ fn declarations(
 						&& catalogue::bulk_roots(name).contains(&catalogue::Bulk::Baseline)
 					{
 						let mut published = cmd.clone();
+						if name == crate::toolchain::NO_STD_LINT {
+							let mut candidate = cmd;
+							candidate[1] = crate::toolchain::nightly_lint(root)?.writer;
+							declarations.extend([(candidate.clone(), true), (candidate, false)]);
+							continue;
+						}
 						if crate::toolchain::uses_checkout_pin(&published) {
 							published[1] =
 								format!("+{}", crate::toolchain::at_revision(root, baseline)?);
@@ -244,11 +250,41 @@ impl BuildTargets {
 	pub fn prepare(root: &Path, out: &Path, baseline: &str) -> Result<Self> {
 		let base = root.join("target/final-builds");
 		fs::create_dir(&base)?;
+		Self::prepare_routes(
+			root,
+			baseline,
+			&base,
+			root.join("target/build-recipes"),
+			catalogue::commands(out, root)?,
+		)
+	}
+
+	pub fn prepare_development(
+		root: &Path,
+		out: &Path,
+		baseline: &str,
+		stages: Vec<catalogue::Stage>,
+	) -> Result<Self> {
+		let base = root.join("target/final-development/builds");
+		fs::create_dir_all(&base)?;
+		ensure!(
+			base.canonicalize()? == base,
+			"noncanonical development target"
+		);
+		Self::prepare_routes(root, baseline, &base, out.join("build-recipes"), stages)
+	}
+
+	fn prepare_routes(
+		root: &Path,
+		baseline: &str,
+		base: &Path,
+		stage_dir: PathBuf,
+		stages: Vec<catalogue::Stage>,
+	) -> Result<Self> {
 		let mut routes = BTreeMap::new();
 		let targets = scheduler::Targets::new(root);
-		let stage_dir = root.join("target/build-recipes");
 		fs::create_dir(&stage_dir)?;
-		for (name, args) in catalogue::commands(out, root)? {
+		for (name, args) in stages {
 			let declarations = declarations(&name, &args, root, baseline)?;
 			let mut stage_routes = Routes::new();
 			for (cmd, published) in declarations {
@@ -262,7 +298,13 @@ impl BuildTargets {
 							.all(|part| matches!(part, std::path::Component::Normal(_))),
 					"invalid Cargo sharing group {group:?}"
 				);
-				let target = base.join(&group);
+				let target = if name == "fixed-route"
+					&& base.starts_with(root.join("target/final-development"))
+				{
+					stage_dir.join("fixed-route").join(&group)
+				} else {
+					base.join(&group)
+				};
 				fs::create_dir_all(target.parent().context("target group parent")?)?;
 				let recipe = format!("{name}-{key}");
 				stage_routes.insert(
@@ -574,7 +616,8 @@ mod tests {
 	#[test]
 	fn nightly_lint_keeps_its_declared_pin_for_both_roles() -> Result<()> {
 		let stage = "lint-package-no-std";
-		let root = Path::new(".");
+		let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+		let root = root.as_path();
 		let declared = catalogue::recipes(stage, root)?.remove(0);
 		let stage_command = ["rnx-final", "stage", "suite"].map(String::from);
 		assert_eq!(declared[1], "+nightly-2026-09-01");

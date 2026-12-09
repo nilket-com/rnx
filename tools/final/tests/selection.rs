@@ -1,10 +1,10 @@
 //! The selection receipt of every scope matches the Python controller's at
 //! ADR 0284's witness revision, except the controller's own policy
-//! identity and the working tree's source digest, which the retained Python
-//! stage protocol computes for this tree.
+//! identity and the working tree's source digest. Development selection
+//! uses the same recipes without adding the record's required stages.
 mod common;
 use common::witness::{WITNESS, expected};
-use rnx_final::selection;
+use rnx_final::{catalogue, selection};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -65,6 +65,16 @@ fn selections_match_the_witness() {
 		let names: Option<Vec<String>> = serde_json::from_value(case["names"].clone()).unwrap();
 		let mut want = case["expected"].clone();
 		want["source"] = json!(source);
+		if scope == "explicit" {
+			let commands = rnx_final::catalogue::commands(&out, &root).unwrap();
+			let requested = names.as_ref().unwrap().iter().cloned().collect();
+			let stages = selection::close_prerequisites(&commands, requested).unwrap();
+			want["record"]["required"] = json!([]);
+			want["stages"]
+				.as_array_mut()
+				.unwrap()
+				.retain(|row| stages.contains(row[0].as_str().unwrap()));
+		}
 		let mut actual = selection::select(
 			&root,
 			&out,
@@ -94,6 +104,81 @@ fn selections_match_the_witness() {
 			.iter()
 			.any(|s| s[0] == "polars-inventories")
 	);
+	let quality =
+		selection::select(&root, &out, None, WITNESS, Some("quality"), &environment).unwrap();
+	let complete = selection::select(
+		&root,
+		&out,
+		None,
+		"4fcb59f176ead616a42091268f9725e1e9f909e5",
+		Some("complete"),
+		&environment,
+	)
+	.unwrap();
+	let complete_names: Vec<_> = complete["stages"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|row| row[0].as_str().unwrap())
+		.collect();
+	let published: Vec<_> = include_str!("witness/selection-0425.txt").lines().collect();
+	assert_eq!(published.len(), 113);
+	assert_eq!(complete_names, published);
+
+	let commands = catalogue::commands(&out, &root).unwrap();
+	let formats_and_lints = commands
+		.iter()
+		.filter(|(name, command)| {
+			assert!(complete_names.contains(&name.as_str()));
+			if command.first().is_some_and(|program| program == "cargo") {
+				return command
+					.iter()
+					.take(3)
+					.any(|word| matches!(word.as_str(), "fmt" | "clippy"));
+			}
+			if command.get(2).is_some_and(|mode| mode == "clippy") {
+				return true;
+			}
+			command.get(2).is_some_and(|mode| mode == "suite")
+				&& catalogue::recipes(name, &root).unwrap().iter().any(|args| {
+					args.first().is_some_and(|program| program == "cargo")
+						&& args
+							.iter()
+							.take(3)
+							.any(|word| matches!(word.as_str(), "fmt" | "clippy"))
+				})
+		})
+		.map(|(name, _)| name.clone())
+		.collect();
+	let expected = selection::close_prerequisites(&commands, formats_and_lints).unwrap();
+	let stages: std::collections::BTreeSet<_> = quality["stages"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|row| row[0].as_str().unwrap().to_owned())
+		.collect();
+	assert_eq!(stages, expected);
+	assert_eq!(stages.len(), 52);
+	assert_eq!(quality["publication_eligible"], false);
+
+	let names = ["format".to_string(), "lint-package-no-std".to_string()];
+	let explicit = selection::select(
+		&root,
+		&out,
+		Some(&names),
+		WITNESS,
+		Some("explicit"),
+		&environment,
+	)
+	.unwrap();
+	let stages: Vec<_> = explicit["stages"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|row| row[0].as_str().unwrap())
+		.collect();
+	assert_eq!(stages, ["format", "lint-package-no-std"]);
+	assert_eq!(explicit["record"]["required"], json!([]));
 	let _ = std::fs::remove_dir_all(&tools);
 }
 

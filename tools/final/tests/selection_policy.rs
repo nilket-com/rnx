@@ -283,7 +283,7 @@ fn cross_is_added_and_omission_or_spoof_is_refused() {
 	let g = Gates::new();
 	g.write("src/a.rs", "changed");
 	g.commit("impl: adr 9999 controls");
-	let m = g.select(Some(&["format"]), "explicit").unwrap();
+	let m = g.select(None, "required").unwrap();
 	let names: BTreeSet<String> = stage_names(&m).into_iter().collect();
 	assert_eq!(
 		names,
@@ -343,11 +343,13 @@ fn cross_is_added_and_omission_or_spoof_is_refused() {
 #[test]
 fn development_is_not_final_and_source_changes_fail() {
 	let g = Gates::new();
+	g.write("src/a.rs", "dirty on plan");
 	let m = g.select(Some(&["format"]), "explicit").unwrap();
-	assert!(
-		g.check(&m).is_err(),
-		"a plan commit is not a final's candidate"
-	);
+	assert_eq!(stage_names(&m), ["format"]);
+	assert_eq!(m["publication_eligible"], false);
+	g.check(&m).unwrap();
+	let publication = g.select(None, "required").unwrap();
+	assert!(g.check(&publication).is_err());
 	g.write("tools/a.py", "a");
 	g.commit("impl: adr 9999 controls");
 	let m = g.select(Some(&["format"]), "explicit").unwrap();
@@ -694,4 +696,34 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 		}
 	}
 	let _ = std::fs::remove_file(&receipt);
+}
+
+#[test]
+fn development_fixed_route_receipts_are_refused_by_revalidation_and_finalization() {
+	let g = Gates::new();
+	let selected = g.select(Some(&["fixed-route"]), "explicit").unwrap();
+	let gate_path = g.runs().join("gate.json");
+	for gate in [
+		json!({"status":"PASS", "publication_eligible":false}),
+		json!({"status":"PASS", "candidate_build_shared":false}),
+		json!({"status":"PASS", "candidate":{"inner_reuse":{}}}),
+	] {
+		let refusal = "development fixed-route receipt cannot be used as publication evidence";
+		let err =
+			rnx_final::fixed_route::drift::revalidate_receipt(&gate, None, None, None).unwrap_err();
+		assert_eq!(err.to_string(), refusal);
+		rnx_final::receipt::atomic_json(&gate_path, &gate).unwrap();
+		let evidence = stage_names(&selected).into_iter().map(|name| {
+			let phase = selected["stages"].as_array().unwrap().iter().find(|row| row[0] == name).unwrap();
+			let command = &phase[1];
+			(name, json!({
+				"command":command, "context":{"command":command, "kind":"producer", "candidate":selected["record"]["candidate"]},
+				"producer":{"receipt":gate_path}
+			}))
+		}).collect();
+		let result = finalize_with(&selected, &evidence, &g.0, &g.env(), &|row, _| {
+			Ok(row.clone())
+		});
+		assert_eq!(result.unwrap_err().to_string(), refusal);
+	}
 }

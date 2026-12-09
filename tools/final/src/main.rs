@@ -1,5 +1,5 @@
 //! rnx's final controller: `cargo final`-style entry via tools/final/final.sh.
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use rnx_final::controller::{self, Settings};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ fn root() -> PathBuf {
 
 fn final_main(arguments: &[OsString]) -> Result<i32> {
 	let options = rnx_final::cli::parse(arguments)?;
+	let development = rnx_final::cli::development(&options.scope);
 	let (out, scope, names, revalidate, successor, abandon, bootstrap) = (
 		options.out.clone(),
 		options.scope.as_str(),
@@ -39,6 +40,20 @@ fn final_main(arguments: &[OsString]) -> Result<i32> {
 				let (record, started) = rnx_final::bootstrap::accept(path, &root)?;
 				(Some(record), started)
 			}
+			None if development => {
+				let started: f64 = std::env::var("RNX_FINAL_DEV_STARTED")
+					.context("start the development run with tools/final/final.sh")?
+					.parse()?;
+				let elapsed = std::time::Duration::try_from_secs_f64(
+					rnx_final::bootstrap::boottime() - started,
+				)?;
+				(
+					None,
+					std::time::Instant::now()
+						.checked_sub(elapsed)
+						.context("invalid start time")?,
+				)
+			}
 			None => (None, std::time::Instant::now()),
 		};
 		let complete = scope == "complete" && successor.is_none();
@@ -47,7 +62,7 @@ fn final_main(arguments: &[OsString]) -> Result<i32> {
 				"a complete final starts from tools/final/final.sh, which builds and hands over the controller"
 			);
 		}
-		if record.as_ref().and_then(|r| r.get("clean_run")).is_none() {
+		if !development && record.as_ref().and_then(|r| r.get("clean_run")).is_none() {
 			bail!("start the final using tools/final/final.sh with its own build directory");
 		}
 		let unit = if record.is_some() {
@@ -71,6 +86,7 @@ fn final_main(arguments: &[OsString]) -> Result<i32> {
 		};
 		let verdict = match &successor {
 			Some(prior) => controller::successor(&settings, prior),
+			None if development => controller::run_development(&settings, options.keep_going),
 			None => controller::run(&settings),
 		};
 		if verdict.is_err()
@@ -100,6 +116,7 @@ fn main() {
 			rnx_final::file_adapter_parity::worker(&root(), &arguments[1..])
 		}
 		Some("stage") => rnx_final::stage::main(&arguments[1..], &root()),
+		Some("corpus") => rnx_final::corpus::main(&arguments[1..]),
 		// Never resolved: a copied controller's build checkout may be gone.
 		Some("jobs") => rnx_final::jobs::main(
 			&arguments[1..],

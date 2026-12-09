@@ -170,6 +170,14 @@ pub(crate) fn fix_subject(subject: &str) -> bool {
 
 /// The candidate, its baseline and the stages its changed paths require.
 pub fn record(root: &Path, candidate: &str) -> Result<Value> {
+	record_for_scope(root, candidate, true)
+}
+
+pub(crate) fn record_for_scope(
+	root: &Path,
+	candidate: &str,
+	compute_required: bool,
+) -> Result<Value> {
 	use crate::types::{Candidate, Fix, FixPhase, Phase, Record};
 
 	let candidate = line(
@@ -237,13 +245,17 @@ pub fn record(root: &Path, candidate: &str) -> Result<Value> {
 		}) {
 		return Err(value_error("fix changes a protected plan path"));
 	}
-	let graphs = if catalogue::graph_change(&paths) {
-		Some(vec![graph(root, &baseline)?, graph(root, &candidate)?])
+	let required = if compute_required {
+		let graphs = if catalogue::graph_change(&paths) {
+			Some(vec![graph(root, &baseline)?, graph(root, &candidate)?])
+		} else {
+			None
+		};
+		let manifests = package_manifests(root, &[&baseline, &candidate])?;
+		catalogue::required(&paths, graphs.as_deref(), Some(&manifests))?
 	} else {
-		None
+		vec![]
 	};
-	let manifests = package_manifests(root, &[&baseline, &candidate])?;
-	let required = catalogue::required(&paths, graphs.as_deref(), Some(&manifests))?;
 	let info = match numbered {
 		Some((plan, record, phase)) => Candidate::Numbered(Record {
 			candidate,
@@ -411,7 +423,6 @@ pub fn select(
 ) -> Result<Value> {
 	let root = std::fs::canonicalize(root)?;
 	let out = lexical(out);
-	let info = record(&root, candidate)?;
 	let commands = catalogue::commands(&out, &root)?;
 	let scope = scope.unwrap_or(if names.is_none() {
 		"complete"
@@ -419,12 +430,15 @@ pub fn select(
 		"explicit"
 	});
 	publication_eligible(scope)?;
+	let dev = crate::cli::development(scope);
+	let info = record_for_scope(&root, candidate, !dev)?;
 	if scope != "explicit" && names.is_some() {
 		return Err(value_error("named list requires explicit scope"));
 	}
 	let names: Vec<String> = match scope {
 		"complete" => commands.iter().map(|(n, _)| n.clone()).collect(),
 		"required" => vec![],
+		"quality" => catalogue::quality_stages(&commands, &root)?,
 		"docs" => catalogue::READS_PLANS
 			.iter()
 			.map(|s| s.to_string())
@@ -441,7 +455,7 @@ pub fn select(
 	// A docs successor's diff touches only plans, so the record's required
 	// stages are already proved by the final it extends.
 	let mut wanted = unique;
-	if scope != "docs" {
+	if matches!(scope, "complete" | "required") {
 		wanted.extend(
 			info["required"]
 				.as_array()
@@ -451,7 +465,7 @@ pub fn select(
 				.map(str::to_owned),
 		);
 	}
-	if wanted.contains("rune-suite") {
+	if !dev && wanted.contains("rune-suite") {
 		wanted.insert("rune-contracts-exclusive".into());
 	}
 	let selected = close_prerequisites(&commands, wanted)?;
@@ -511,6 +525,7 @@ pub fn check_selection(
 		return Err(value_error("selection is not for checkout candidate"));
 	}
 	if final_
+		&& !crate::cli::development(scope)
 		&& (!selection.record.is_publishable()
 			|| !git(root, &["status", "--porcelain", "-z"])?.is_empty())
 	{
@@ -576,6 +591,7 @@ fn recheck_selection_inner(
 		return Err(value_error("selection is not for checkout candidate"));
 	}
 	if final_
+		&& !crate::cli::development(selection.scope.name())
 		&& (!selection.record.is_publishable()
 			|| !git(&canonical_root, &["status", "--porcelain", "-z"])?.is_empty())
 	{
@@ -819,6 +835,13 @@ fn finalize_inner(
 			return Err(value_error(&format!(
 				"stage requires producer receipt: {name}"
 			)));
+		}
+		if name == "fixed-route" {
+			let receipt = row["producer"]["receipt"]
+				.as_str()
+				.context("missing fixed-route receipt")?;
+			let gate: Value = serde_json::from_slice(&std::fs::read(receipt)?)?;
+			crate::fixed_route_stage::require_publication_receipt(&gate)?;
 		}
 		if name == "file-adapter-parity" {
 			let path = Path::new(

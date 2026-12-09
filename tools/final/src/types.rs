@@ -26,6 +26,7 @@ pub enum Scope {
 	Required,
 	Complete,
 	Explicit,
+	Quality,
 	Docs,
 }
 
@@ -35,6 +36,7 @@ impl Scope {
 			Scope::Required => "required",
 			Scope::Complete => "complete",
 			Scope::Explicit => "explicit",
+			Scope::Quality => "quality",
 			Scope::Docs => "docs",
 		}
 	}
@@ -237,6 +239,8 @@ pub struct CheckRow {
 	pub name: String,
 	pub exit: i32,
 	pub validation: Option<Validation>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub blocked_by: Option<Vec<String>>,
 	#[serde(default, skip_serializing_if = "Field::is_absent")]
 	pub declared_output: Field<DeclaredOutput>,
 	#[serde(default, skip_serializing_if = "Field::is_absent")]
@@ -411,6 +415,8 @@ pub struct Release {
 pub struct ResultCheck {
 	pub name: String,
 	pub exit: i32,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub blocked_by: Option<Vec<String>>,
 }
 
 /// RESULT.json: the final's verdict and its terminal records' digests.

@@ -615,3 +615,25 @@ fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
 		}
 	}
 }
+
+#[test]
+fn both_no_std_lint_roles_invoke_the_dated_nightly() -> anyhow::Result<()> {
+	let s = scratch();
+	let out = s.0.join("nightly");
+	std::fs::create_dir(&out)?;
+	let mut trace = Trace::default();
+	stage::suite(
+		"lint-package-no-std",
+		&out,
+		&root(),
+		&|| Ok(BASELINE.into()),
+		&Environment::new(),
+		&mut trace,
+	)?;
+	assert_eq!(trace.calls.len(), 3);
+	for call in &trace.calls[1..] {
+		assert_eq!(call["command"][1], "+nightly-2026-09-01");
+		assert_eq!(call["command"][2], "clippy");
+	}
+	Ok(())
+}
