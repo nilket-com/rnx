@@ -163,8 +163,10 @@ awk -v span="$span" 'BEGIN { split(span,b," ") }
 for body in 'candle::Mlp::load(args[0])?.dims()' 'polars::read_csv(args[0],[("id","bad")])?.width()'; do
 	script "$body"
 	old=0; new=0
-	"$stock" run "$tmp/main.rn" "$tmp/missing" >"$tmp/want" 2>"$tmp/stock-error" || old=$?
-	"$plain" checked "$tmp/main.rn" "$tmp/missing" >"$tmp/got" 2>"$tmp/err" || new=$?
+	# The diagnostics report the operand path. Give both runners the same
+	# logical name inside the private directory.
+	(cd "$tmp" && "$stock" run main.rn missing) >"$tmp/want" 2>"$tmp/stock-error" || old=$?
+	(cd "$tmp" && "$plain" checked main.rn missing) >"$tmp/got" 2>"$tmp/err" || new=$?
 	case $body in candle*) case_id=missing-model ;; *) case_id=bad-schema ;; esac
 	compare_host_error "$case_id" "$old" "$new" "$tmp"
 done

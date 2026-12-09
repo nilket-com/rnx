@@ -116,6 +116,9 @@ pub trait Host {
 	fn cpuinfo(&mut self) -> Result<String>;
 	/// Python's `shutil.which` over the environment's PATH.
 	fn which(&self, name: &str, env: &Environment) -> Option<PathBuf>;
+	fn check_runtime(&self, _policy: &Value) -> Result<()> {
+		Ok(())
+	}
 }
 
 /// `paired_build.build_environment`: the build's environment, every
@@ -887,6 +890,7 @@ fn captures(
 	if split && prior.is_none() {
 		command.push("--native-phases".into());
 	}
+	host.check_runtime(policy)?;
 	let vectors = stage(
 		out,
 		root,
@@ -895,7 +899,9 @@ fn captures(
 		&out.join("vectors/RESULT.json"),
 		env,
 		host,
-	)?;
+	);
+	host.check_runtime(policy)?;
+	let vectors = vectors?;
 	anyhow::ensure!(
 		(vectors["development_only"] == true) == prior.is_some(),
 		"capture receipt has the wrong scope"
@@ -1024,7 +1030,12 @@ fn capture_receipts_for(
 						config.get("meter") == Some(meter),
 						"guest measurement inputs differ"
 					);
-					row["valgrind_sha256"] = json!(digest(&dir.join("valgrind.log"))?);
+					let log = std::fs::read_to_string(dir.join("valgrind.log"))?;
+					use sha2::Digest as _;
+					row["valgrind_sha256"] =
+						json!(crate::pyjson::hex(&sha2::Sha256::digest(log.as_bytes())));
+					row["stable_content"] =
+						crate::capture_content::digests(&config, binary, &dir, &log)?;
 				}
 				row["config_sha256"] = json!(digest(&config_path)?);
 				row["launch_sha256"] = json!(digest(&dir.join("LAUNCH.json"))?);
@@ -1113,6 +1124,7 @@ pub struct Options {
 	pub valgrind_root: Option<PathBuf>,
 	pub anchor_only: bool,
 	pub qualify_strix_anchor: bool,
+	pub refresh_runtime_anchor: bool,
 	pub source_only: bool,
 	pub import_anchor: Option<PathBuf>,
 	pub reuse_from: Option<PathBuf>,
@@ -1127,6 +1139,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 		valgrind_root: None,
 		anchor_only: false,
 		qualify_strix_anchor: false,
+		refresh_runtime_anchor: false,
 		source_only: false,
 		import_anchor: None,
 		reuse_from: None,
@@ -1154,6 +1167,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 			}
 			"--qualify-strix-anchor" => {
 				o.qualify_strix_anchor = true;
+				i += 1;
+				continue;
+			}
+			"--refresh-runtime-anchor" => {
+				o.refresh_runtime_anchor = true;
 				i += 1;
 				continue;
 			}
@@ -1196,7 +1214,11 @@ pub fn gate(o: &Options, root: &Path, env: &Environment, host: &mut dyn Host) ->
 	let out = crate::producer::assigned_root("RNX_FINAL_FIXED_ROOT", &retained, env)?;
 	let mut r = Map::new();
 	r.insert("status".into(), json!("FAIL"));
-	if o.reuse_from.is_some() || o.development_cache.is_some() || o.qualify_strix_anchor {
+	if o.reuse_from.is_some()
+		|| o.development_cache.is_some()
+		|| o.qualify_strix_anchor
+		|| o.refresh_runtime_anchor
+	{
 		r.insert("publication_eligible".into(), json!(false));
 	}
 	let outcome = run_gate(o, root, env, host, &retained, &out, &mut r);
@@ -1272,6 +1294,17 @@ fn run_gate(
 	let development = o.reuse_from.is_some() || o.development_cache.is_some();
 	let standalone = !env.contains_key("RNX_FINAL_RUN") && !env.contains_key(crate::child::CONTEXT);
 	anyhow::ensure!(
+		!o.refresh_runtime_anchor
+			|| (standalone
+				&& !env.contains_key("RNX_FINAL")
+				&& !development
+				&& !o.anchor_only
+				&& !o.qualify_strix_anchor
+				&& !o.source_only
+				&& o.import_anchor.is_none()),
+		"runtime anchor recapture requires a standalone run"
+	);
+	anyhow::ensure!(
 		!development || (standalone && !o.anchor_only),
 		"development gate reuse is limited to standalone candidate comparisons"
 	);
@@ -1288,10 +1321,11 @@ fn run_gate(
 				&& crate::strix_anchor::on_strix()?),
 		"anchor qualification requires a standalone strix run"
 	);
-	if o.qualify_strix_anchor {
+	if o.qualify_strix_anchor || o.refresh_runtime_anchor {
 		crate::clean::begin_host(root, &out.join("host-start.json"))?;
 	}
 	let policy = read(&root.join(fr::POLICY))?;
+	host.check_runtime(&policy)?;
 	let split = policy["schema"] == 2;
 	anyhow::ensure!(
 		!development || split,
@@ -1408,6 +1442,113 @@ fn run_gate(
 	let current = recipe(&candidate_pin)?;
 	let base_recipe = recipe(&baseline_pin)?;
 	let anchor_recipe = recipe(&anchor_pin)?;
+	let shared = env.get("RNX_FINAL_GATE_AREA").map(Path::new);
+	if o.refresh_runtime_anchor {
+		anyhow::ensure!(split, "runtime anchor recapture needs a split gate");
+		let area = shared.context("runtime anchor recapture needs the publication area")?;
+		let on_strix = crate::strix_anchor::on_strix()?;
+		let name = if on_strix { "strix" } else { "nano" };
+		anyhow::ensure!(
+			retained == crate::strix_anchor::runtime_directory(area, &policy, name)?,
+			"runtime anchor recapture needs the host's runtime anchor directory"
+		);
+		let (publication, previous, input) =
+			crate::strix_anchor::runtime_reference(area, root, &policy)?;
+		let attempt = out.join("record");
+		std::fs::create_dir(&attempt)?;
+		let built = build(
+			&attempt,
+			root,
+			anchor_revision,
+			anchor_revision,
+			&cargo,
+			&py,
+			env,
+			host,
+			Some(&input),
+			false,
+			None,
+			None,
+		)?;
+		verify_build_recipe(&built["builds"][0], anchor_revision, &anchor_recipe)?;
+		let mut captures = captures(
+			&attempt,
+			root,
+			&built,
+			&valgrind,
+			&policy,
+			[&anchor_recipe; 2],
+			&py,
+			env,
+			host,
+			None,
+		)?;
+		let measured = verified(captures.remove(0))?;
+		if on_strix {
+			let approval = read(&root.join("tools/final/nano-anchor-approval.json"))?;
+			let (nano, packet) =
+				crate::strix_anchor::runtime_capture(area, &policy, "nano", &approval)?;
+			anyhow::ensure!(
+				packet["previous_capture_key"] == previous["capture_key"],
+				"nano source anchor differs"
+			);
+			let differences = crate::strix_anchor::differences(&nano, &measured, &policy)?;
+			r.insert("differences".into(), json!(differences));
+			anyhow::ensure!(
+				differences.is_empty(),
+				"refreshed runtime anchor counts or witnesses differ"
+			);
+			r.insert("nano_capture_key".into(), nano["capture_key"].clone());
+			r.insert("nano_capture_sha256".into(), json!(identity(&nano)?));
+		}
+		let mut cache = Cache::open(&retained.join("capture"))?;
+		let runner = Path::new(
+			built["builds"][0]["binary"]
+				.as_str()
+				.context("missing anchor runner")?,
+		);
+		let stored = cache.publish(
+			&measured,
+			runner,
+			&json!({"previous_capture_key":previous["capture_key"]}),
+		)?;
+		let capture = Path::new(
+			stored["binary"]
+				.as_str()
+				.context("missing retained anchor")?,
+		)
+		.parent()
+		.context("missing anchor bundle")?;
+		let key = stored["capture_key"]
+			.as_str()
+			.context("missing runtime anchor key")?;
+		Cache::verify(capture, key)?;
+		anyhow::ensure!(
+			host.source(root)? == source && host.head(root).as_deref() == Some(candidate.as_str()),
+			"source changed during runtime anchor recapture"
+		);
+		let host = crate::clean::finish_host(root, &json!({"directory":out}), retained)?;
+		anyhow::ensure!(host["status"] == "PASS", "kernel reported a hardware error");
+		r.extend([
+			("status".into(), json!("PASS")),
+			(
+				"host_sha256".into(),
+				json!(digest(&retained.join("HOST.json"))?),
+			),
+			("anchor_publication".into(), json!(publication)),
+			(
+				"previous_capture_key".into(),
+				previous["capture_key"].clone(),
+			),
+			("runtime_capture_path".into(), json!(capture)),
+			("runtime_capture_key".into(), json!(key)),
+			(
+				"runtime_capture_sha256".into(),
+				json!(digest(&capture.join("ANCHOR.json"))?),
+			),
+		]);
+		return Ok(());
+	}
 	let recipes = json!([base_recipe, current, anchor_recipe]);
 	if policy["schema"] == 2 {
 		r.insert("policy".into(), policy.clone());
@@ -1419,7 +1560,6 @@ fn run_gate(
 	}
 	let attempt = out.join("anchor");
 	std::fs::create_dir(&attempt)?;
-	let shared = env.get("RNX_FINAL_GATE_AREA").map(Path::new);
 	if o.qualify_strix_anchor {
 		anyhow::ensure!(split, "qualification needs a split anchor");
 		let area = shared.context("qualification needs the published anchor area")?;
@@ -1518,12 +1658,25 @@ fn run_gate(
 	}
 	let approved = if split {
 		let area = shared.context("approved anchor capture unavailable: no publication area")?;
-		let approved = if crate::strix_anchor::on_strix()? {
-			crate::strix_anchor::approved(area, root, &anchor_recipe, &policy)
-		} else {
-			crate::gate_inputs::approved_anchor(area, root, &baseline, &anchor_recipe, &policy)
-		};
-		Some(approved.context("approved anchor capture unavailable or incompatible")?)
+		let on_strix = crate::strix_anchor::on_strix()?;
+		let approved =
+			crate::strix_anchor::approved_runtime(area, root, &anchor_recipe, &policy, on_strix);
+		Some(
+			approved
+				.and_then(|refreshed| match refreshed {
+					Some(anchor) => Ok(anchor),
+					None if on_strix => {
+						crate::strix_anchor::approved(area, root, &anchor_recipe, &policy)
+					}
+					None => crate::gate_inputs::approved_nano_anchor(
+						area,
+						root,
+						&anchor_recipe,
+						&policy,
+					),
+				})
+				.context("approved anchor capture unavailable or incompatible")?,
+		)
 	} else {
 		None
 	};
@@ -1662,9 +1815,17 @@ fn run_gate(
 	} else {
 		let pair = out.join("record");
 		std::fs::create_dir(&pair)?;
-		let prior = shared.and_then(|area| {
-			crate::gate_inputs::load(area, root, &baseline, "candidate", &base_recipe, &policy).ok()
-		});
+		// ADR 0428 compares the complete finals of one candidate across hosts.
+		// Both must build the published baseline itself. Reusing a tested
+		// docs predecessor on just one host would change its launcher bytes.
+		let prior = if info["record"] == "0428" {
+			None
+		} else {
+			shared.and_then(|area| {
+				crate::gate_inputs::load(area, root, &baseline, "candidate", &base_recipe, &policy)
+					.ok()
+			})
+		};
 		let reusable = o.reuse_from.as_ref().and_then(|path| {
 			match development::load(path, &current, &policy, &key) {
 				Ok(prior) => Some(prior),
@@ -1889,6 +2050,15 @@ impl Live {
 }
 
 impl Host for Live {
+	fn check_runtime(&self, policy: &Value) -> Result<()> {
+		check_runtime(
+			policy,
+			self.env
+				.get("RNX_FINAL_RUNTIME_AT_START")
+				.is_some_and(|v| v == "1"),
+		)
+	}
+
 	fn record(&mut self, root: &Path) -> Result<Value> {
 		crate::selection::record(root, "HEAD")
 	}
@@ -1973,6 +2143,30 @@ impl Host for Live {
 	}
 }
 
+fn check_runtime(policy: &Value, verified_at_start: bool) -> Result<()> {
+	let Some(libraries) =
+		policy["installed_setup"]["outer_reference"]["host_inputs"].get("libraries")
+	else {
+		return Ok(());
+	};
+	for (path, expected) in libraries.as_object().context("invalid host runtime pins")? {
+		let expected = expected.as_str().context("invalid host runtime digest")?;
+		let actual = digest(Path::new(path));
+		if actual.as_deref().ok() != Some(expected) {
+			let reason = if verified_at_start {
+				"host runtime changed during the run"
+			} else {
+				"host runtime digest differs"
+			};
+			bail!(
+				"{reason}: {path} (expected {expected}, found {})",
+				actual.unwrap_or_else(|error| error.to_string())
+			);
+		}
+	}
+	Ok(())
+}
+
 /// `rnx-final stage fixed-route ...`: inside a final, the stage is first
 /// bound to its context, before any child starts.
 pub fn main(args: &[String], root: &Path, env: &Environment) -> Result<i32> {
@@ -2016,6 +2210,32 @@ pub fn main(args: &[String], root: &Path, env: &Environment) -> Result<i32> {
 #[cfg(test)]
 mod pin_controls {
 	use super::*;
+
+	#[test]
+	fn runtime_recheck_reports_drift_after_a_verified_start() -> Result<()> {
+		let path = std::env::temp_dir().join(crate::receipt::invocation_id());
+		std::fs::write(&path, "verified runtime")?;
+		let policy = json!({"installed_setup":{"outer_reference":{"host_inputs":{
+			"libraries":{(text(&path)):digest(&path)?}
+		}}}});
+		check_runtime(&policy, false)?;
+		std::fs::write(&path, "replacement runtime")?;
+		let start = check_runtime(&policy, false);
+		let late = check_runtime(&policy, true);
+		std::fs::remove_file(path)?;
+		assert!(
+			start
+				.unwrap_err()
+				.to_string()
+				.contains("host runtime digest differs")
+		);
+		assert!(
+			late.unwrap_err()
+				.to_string()
+				.contains("host runtime changed during the run")
+		);
+		Ok(())
+	}
 
 	#[test]
 	fn gate_anchor_key_binds_the_cache_key_to_the_retained_receipt() -> Result<()> {

@@ -140,6 +140,16 @@ fn main() {
 					if r["status"] == "PASS" { 0 } else { 1 }
 				})
 		}
+		Some("compare-hosts") if arguments.len() == 4 && arguments[1] == "--replay-0427" => {
+			rnx_final::compare::replay_hosts_0427(
+				Path::new(&arguments[2]),
+				Path::new(&arguments[3]),
+			)
+			.map(|r| {
+				println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+				1
+			})
+		}
 		Some("compare")
 			if arguments.len() == 3 || (arguments.len() == 5 && arguments[3] == "--witness") =>
 		{

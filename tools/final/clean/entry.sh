@@ -100,6 +100,11 @@ git clone --local --quiet --no-checkout "$caller" "$run/source"
 git -C "$run/source" fetch -q "$caller" "$candidate"
 git -C "$run/source" -c advice.detachedHead=false checkout -q --detach "$candidate"
 cd "$run/source"
+if ! final_verify_runtime tools/column/fixed_route_policy.json 2>"$out/HOST-RUNTIME-FAIL.log"; then
+	cat "$out/HOST-RUNTIME-FAIL.log" >&2
+	exit 1
+fi
+rm -- "$out/HOST-RUNTIME-FAIL.log"
 if ! python3 -B ci/preflight.py --static >"$out/STATIC.json"; then
 	printf 'FAIL %s\n' "$out/STATIC.json"
 	exit 1

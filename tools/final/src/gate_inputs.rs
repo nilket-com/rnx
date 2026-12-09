@@ -104,23 +104,49 @@ pub fn prior_anchor(area: &Path, root: &Path, commit: &str, key: &str) -> Result
 /// Verify the approved capture and the exact build that supplied its bytes.
 /// The recorded build environment and recipe stay attached to the retained
 /// image even if recreating that image in the caller's build area would differ.
-pub fn approved_anchor(
+pub fn approved_nano_anchor(
 	area: &Path,
 	root: &Path,
-	commit: &str,
 	expected: &Value,
 	policy: &Value,
 ) -> Result<(Value, Value)> {
-	let (anchor, build) = published_anchor(area, root, commit, policy)?;
+	let approval = read(&root.join("tools/final/nano-anchor-approval.json"))
+		.context("missing signed nano anchor approval")?;
+	let publication = approval["publication"]
+		.as_str()
+		.context("missing original nano publication")?;
+	let (anchor, build) = published_anchor(area, root, publication, policy)?;
+	verify_nano_anchor(&approval, &anchor, expected)?;
+	Ok((anchor, build))
+}
+
+fn verify_nano_anchor(approval: &Value, anchor: &Value, expected: &Value) -> Result<()> {
 	let recipe = &anchor["recipe"];
 	ensure!(
-		recipe["build"] == expected["build"]
+		approval["capture_key"].is_string()
+			&& approval["capture_key"] == anchor["capture_key"]
+			&& recipe["build"] == expected["build"]
 			&& recipe["toolchain"] == expected["toolchain"]
 			&& crate::fixed_route::measurement_recipe(recipe)?
 				== crate::fixed_route::measurement_recipe(expected)?,
 		"approved anchor source, compiler or measurement inputs differ"
 	);
-	Ok((anchor, build))
+	Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn nano_anchor_approval_does_not_follow_the_newest_publication() {
+	let approval = json!({"publication":"original nano publication","capture_key":"nano capture"});
+	let latest = json!({"publication":"new strix publication","capture_key":"strix capture"});
+	let recipe = json!({"cpu":"nano","environment":{},"run_environment":{},"valgrind":"pinned","fixtures":{},"policy":{},"tooling":{},"build":[],"toolchain":{}});
+	let nano = json!({"capture_key": approval["capture_key"], "recipe": recipe});
+	let mut strix = json!({"capture_key":latest["capture_key"], "recipe":recipe});
+	strix["recipe"]["cpu"] = json!("strix");
+	verify_nano_anchor(&approval, &nano, &recipe).unwrap();
+	assert!(verify_nano_anchor(&approval, &strix, &recipe).is_err());
+	strix["capture_key"] = approval["capture_key"].clone();
+	assert!(verify_nano_anchor(&approval, &strix, &recipe).is_err());
 }
 
 pub(crate) fn published_anchor(

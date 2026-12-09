@@ -12099,7 +12099,20 @@ impl Harness {
             Staged::SetupFailed(e) => Side::Broken(format!("second run setup failed: {e}")),
             Staged::Ran(side) => side,
         };
-        crate_oracle::classify(policy, &rune_setup, &rust_setup, &first, second.as_ref(), &oracle, &again)
+        // LazyFrame::unique leaves row order unspecified. Compare the same
+        // multiset on all observations and render it in a stable order.
+        let observed = |mut side: Side| {
+            if case.id == "polars_lazy__frame__lazyframe__unique"
+                && let Side::Value(crate_oracle::Repr::Frame { rows, .. }) = &mut side
+            {
+                rows.sort();
+            }
+            side
+        };
+        crate_oracle::classify(
+            policy, &rune_setup, &rust_setup, &observed(first),
+            second.map(observed).as_ref(), &observed(oracle), &observed(again),
+        )
     }
 }
 
@@ -12119,6 +12132,12 @@ fn generated_bindings_match_polars() {
     std::panic::set_hook(Box::new(|_| {}));
     for case in CASES {
         let (outcome, detail) = h.run(case);
+        if case.id == "polars_lazy__frame__lazyframe__unique" {
+            assert_eq!(outcome, Outcome::Match);
+            for _ in 0..8 {
+                assert_eq!(h.run(case), (outcome.clone(), detail.clone()));
+            }
+        }
         *tally.entry(outcome.name()).or_insert(0) += 1;
         if !outcome.approved() && !outcome.setup_failed() {
             bad.push(format!("{}: {}: {}", case.path, outcome.name(), detail.chars().take(300).collect::<String>()));

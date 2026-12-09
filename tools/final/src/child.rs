@@ -316,6 +316,13 @@ pub fn discovered(text: &str) -> Result<Vec<String>> {
 	Ok(names)
 }
 
+pub(crate) fn libtest_discovery(text: &str) -> Result<Vec<String>> {
+	if text.trim() == "0 tests, 0 benchmarks" {
+		return Ok(Vec::new());
+	}
+	discovered(text)
+}
+
 pub fn executed(text: &str) -> Result<u64> {
 	let counts: Vec<u64> = EXECUTED
 		.captures_iter(text)
@@ -325,6 +332,50 @@ pub fn executed(text: &str) -> Result<u64> {
 		return Err(value_error("empty executed suite"));
 	}
 	Ok(counts.iter().sum())
+}
+
+/// The terminal summary of one libtest binary. Earlier summaries can be
+/// emitted by subprocess tests and never enter the outer test inventory.
+pub(crate) fn libtest_passed(names: &[String], output: &str) -> Result<u64> {
+	static TOTALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+		regex::Regex::new(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored; 0 measured; \d+ filtered out;(?: finished in \d+(?:\.\d+)?s)?$").unwrap()
+	});
+	let summary = output
+		.lines()
+		.rev()
+		.find(|line| !line.is_empty())
+		.unwrap_or_default();
+	let totals = TOTALS
+		.captures(summary)
+		.context("missing or damaged outer libtest summary")?;
+	let passed: u64 = totals[1].parse()?;
+	let ignored: u64 = totals[2].parse()?;
+	anyhow::ensure!(
+		passed.checked_add(ignored) == Some(names.len() as u64),
+		"outer libtest summary differs from discovery"
+	);
+	Ok(passed)
+}
+
+#[cfg(test)]
+#[test]
+fn libtest_counts_only_intact_outer_summaries_per_binary() {
+	let names = ["parent".to_owned(), "ignored".to_owned()];
+	let child = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s";
+	let outer = "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.08s";
+	let damaged = "test result: oknested output. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s";
+	assert_eq!(
+		libtest_passed(&names, &format!("{child}\n{damaged}\n{outer}\n\n")).unwrap(),
+		1
+	);
+	assert!(libtest_passed(&names, &format!("{child}\n{damaged}\n")).is_err());
+	assert!(libtest_passed(&names, child).is_err());
+	assert_eq!(libtest_passed(&["other_binary".into()], child).unwrap(), 1);
+	assert!(
+		libtest_discovery("0 tests, 0 benchmarks\n")
+			.unwrap()
+			.is_empty()
+	);
 }
 
 fn read_json(path: &Path) -> Result<Value> {
@@ -482,11 +533,15 @@ fn run_guarded(
 	run: &Run,
 	command: &[String],
 	env: &Environment,
-	log: &Path,
+	logs: (&Path, Option<&Path>),
 	cpu_user: &mut Option<f64>,
 	cpu_system: &mut Option<f64>,
 ) -> Result<i32> {
-	let file = std::fs::OpenOptions::new().append(true).open(log)?;
+	let file = std::fs::OpenOptions::new().append(true).open(logs.0)?;
+	let stderr = match logs.1 {
+		Some(path) => std::fs::File::create_new(path)?,
+		None => file.try_clone()?,
+	};
 	let environment: Vec<(OsString, OsString)> =
 		env.iter().map(|(k, v)| (k.into(), v.into())).collect();
 	if run.stop.is_some_and(|s| s.state.lock().unwrap().0) {
@@ -505,8 +560,8 @@ fn run_guarded(
 		command,
 		run.cwd,
 		&environment,
-		file.try_clone()?,
 		file,
+		stderr,
 	)?;
 	let process = guarded.guardian().clone();
 	if let Some(stop) = run.stop
@@ -656,7 +711,10 @@ pub fn run(run: Run) -> Result<Done> {
 				&run,
 				&discovery,
 				&clean,
-				&discovery_log,
+				(
+					&discovery_log,
+					Some(&directory.join("discovery.stderr.log")),
+				),
 				&mut cpu_user_seconds,
 				&mut cpu_system_seconds,
 			)?;
@@ -672,7 +730,7 @@ pub fn run(run: Run) -> Result<Done> {
 			&run,
 			&resolved,
 			&clean,
-			run.log,
+			(run.log, None),
 			&mut cpu_user_seconds,
 			&mut cpu_system_seconds,
 		)?;
@@ -725,14 +783,14 @@ pub fn run(run: Run) -> Result<Done> {
 			json!(digest(&archive)?),
 		);
 	}
-	let discovery_log = directory.join("discovery.log");
-	if discovery_log.exists() {
-		artifacts.insert(
-			std::fs::canonicalize(&discovery_log)?
-				.to_string_lossy()
-				.into_owned(),
-			json!(digest(&discovery_log)?),
-		);
+	for name in ["discovery.log", "discovery.stderr.log"] {
+		let log = directory.join(name);
+		if log.exists() {
+			artifacts.insert(
+				std::fs::canonicalize(&log)?.to_string_lossy().into_owned(),
+				json!(digest(&log)?),
+			);
+		}
 	}
 	let mut cleanup = Vec::new();
 	let mut events: Vec<PathBuf> = std::fs::read_dir(directory)?
@@ -814,8 +872,10 @@ pub(crate) fn retain_failure(
 		}
 	};
 	let mut logs = vec![absolute(run.log)];
-	if directory.join("discovery.log").exists() {
-		logs.push(absolute(&directory.join("discovery.log")));
+	for name in ["discovery.log", "discovery.stderr.log"] {
+		if directory.join(name).exists() {
+			logs.push(absolute(&directory.join(name)));
+		}
 	}
 	let mut roots: Vec<PathBuf> = vec![absolute(directory)];
 	roots.extend(logs.iter().filter_map(|p| p.parent().map(Path::to_owned)));

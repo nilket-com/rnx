@@ -111,7 +111,7 @@ pub(crate) fn dispatch_proof(row: &Value, desc: &Value, proof: &Value) -> Result
 				&& d["allocator"]["library_sha256"] == *expected
 				&& d["allocator"]["site_visits"]
 					== serde_json::json!({
-						"0xb48a5": 1, "0xb48aa": 1, "0xb48cd": 1, "0xb48d2": 1, "0xb4ad5": 1, "0xb48f0": 0
+						"0xb49e5": 1, "0xb49ea": 1, "0xb4a0d": 1, "0xb4a12": 1, "0xb4c15": 1, "0xb4a30": 0
 					}),
 			"missing accepted allocator read"
 		);

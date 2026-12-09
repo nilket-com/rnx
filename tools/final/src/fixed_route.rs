@@ -101,6 +101,10 @@ fn key_set(value: &Value) -> Result<BTreeSet<String>> {
 }
 
 pub fn validate_policy(policy: &Value) -> Result<()> {
+	validate_policy_for(policy, false)
+}
+
+fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 	let kernels: BTreeSet<String> = match at(policy, "kernels")? {
 		Value::Array(a) => a.iter().map(|v| v.to_string()).collect(),
 		_ => BTreeSet::new(),
@@ -108,14 +112,19 @@ pub fn validate_policy(policy: &Value) -> Result<()> {
 	let expected: BTreeSet<String> = KERNELS.iter().map(|k| json!(k).to_string()).collect();
 	let version = at(policy, "schema")?;
 	let meter = policy.get("meter");
+	let historic_runtime = retained_receipt
+		&& meter.is_some()
+		&& identity(&policy["installed_setup"])?
+			== "30e82f86f7c8a3c9d4cc4333a610dba0281e00710f1d4e6bd3a949da35d2f4f4";
 	let reviewed = if let Some(meter) = meter {
 		*version == 2
 			&& identity(meter)?
 				== "86ad5c3482a81420684c6a0da6a577236583548511c915d893e242fb0fa68d08"
 			&& identity(&policy["native_setup"])?
 				== "b31375e03b1fa886b5d8534069a1f62496b42f523896e7e6e27573553d7e0bd2"
-			&& identity(&policy["installed_setup"])?
-				== "30e82f86f7c8a3c9d4cc4333a610dba0281e00710f1d4e6bd3a949da35d2f4f4"
+			&& (historic_runtime
+				|| identity(&policy["installed_setup"])?
+					== "0191ac80480c3bd570a7d83090c31bbf4ed08400f5ba70acd9f11355cbf96671")
 	} else {
 		(*version == 1 && policy.get("native_setup").is_none())
 			|| (*version == 2
@@ -140,13 +149,22 @@ pub fn validate_policy(policy: &Value) -> Result<()> {
 		);
 	}
 	if let Some(rule) = policy.get("relative_relocations") {
+		let calibration = identity(rule)?;
 		anyhow::ensure!(
 			meter.is_some()
-				&& matches!(
-					identity(rule)?.as_str(),
-					"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0"
-						| "8d55bf9c3619a65eb0713938e89ce6ede725591c32f74814ea946ae8b8e7f33b"
-				),
+				&& if historic_runtime {
+					matches!(
+						calibration.as_str(),
+						"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0"
+							| "8d55bf9c3619a65eb0713938e89ce6ede725591c32f74814ea946ae8b8e7f33b"
+					)
+				} else {
+					matches!(
+						calibration.as_str(),
+						"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0"
+							| "a19c316ac2984700d8edcd5a06145eb41ff88711f5ea2648f7a5dd7957df522d"
+					)
+				},
 			"unreviewed relocation calibration"
 		);
 	}
@@ -745,7 +763,9 @@ pub(crate) fn score_with_recipes(
 	policy: &Value,
 	recipes: Option<&Value>,
 ) -> Result<Value> {
-	validate_policy(policy)?;
+	// Rescoring also reads authenticated historical finals. A live gate
+	// checks the current policy and runtime before producing captures.
+	validate_policy_for(policy, true)?;
 	let Some(anchor) = anchor else {
 		bail!(value_error(
 			"anchor evidence required even on identity PASS"

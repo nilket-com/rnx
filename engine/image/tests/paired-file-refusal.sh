@@ -14,14 +14,15 @@ printf 'PAIRED\t%s\n' "${hash%% *}"
 entry=$pair/main.rn
 sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$entry"
 for mode in off on; do
-	"$legacy_file_oracle" run --native="$mode" "$entry" "$data" >"$pair/legacy.out" 2>"$pair/legacy.err"
+	(cd "$pair" && "$legacy_file_oracle" run --native="$mode" main.rn "$data") >"$pair/legacy.out" 2>"$pair/legacy.err"
 	test "$(grep -Fxc model-start "$pair/legacy.out")" = 1
 	code=0
 	RNX_FILE_ROUTE_FD=8 bash -c '
 		pair=$1 stock=$2
 		shift 2
+		cd "$pair" || exit
 		exec "$pair/helper" 10,11,-1,12 "$@" 9<"$pair/engine" 10<"$pair" 11<"$pair/helper" 12<"$stock"
-	' paired "$pair" "$stock" run --native="$mode" "$entry" "$data" \
+	' paired "$pair" "$stock" run --native="$mode" main.rn "$data" \
 		>"$pair/auto.out" 2>"$pair/auto.err" 8>"$pair/route" || code=$?
 	test "$code" = 1
 	test ! -s "$pair/auto.out"

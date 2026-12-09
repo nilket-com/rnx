@@ -1180,6 +1180,7 @@ pub struct PreparedRun {
 
 pub struct DirectRun {
 	pub bound: Vec<BoundTest>,
+	pub discovery: Vec<Vec<String>>,
 	pub snapshot: SnapshotGuard,
 	pub toolchain: ToolchainRuntimeInfo,
 	pub pkg_meta: BTreeMap<PathBuf, PackageMetadata>,
@@ -1539,7 +1540,7 @@ fn publish_suite_receipt(state: &StageState, passed: bool, error: Option<&str>) 
 		.context("suite stage missing suite_out")?;
 	fs::create_dir_all(out_dir)?;
 	let mut artifacts = Map::new();
-	for fname in ["0-discovery.log", "0-test.log"] {
+	for fname in ["0-discovery.log", "0-discovery.stderr.log", "0-test.log"] {
 		let p = out_dir.join(fname);
 		if p.is_file() {
 			File::open(&p)?.sync_all()?;
@@ -1702,14 +1703,14 @@ pub fn finalize_stage(
 		fs::canonicalize(&state.log)?.to_string_lossy().into_owned(),
 		json!(digest(&state.log)?),
 	);
-	let discovery_log = state.directory.join("discovery.log");
-	if discovery_log.exists() {
-		artifacts.insert(
-			fs::canonicalize(&discovery_log)?
-				.to_string_lossy()
-				.into_owned(),
-			json!(digest(&discovery_log)?),
-		);
+	for name in ["discovery.log", "discovery.stderr.log"] {
+		let path = state.directory.join(name);
+		if path.exists() {
+			artifacts.insert(
+				fs::canonicalize(&path)?.to_string_lossy().into_owned(),
+				json!(digest(&path)?),
+			);
+		}
 	}
 	row.insert(
 		"seconds".into(),
@@ -2085,18 +2086,22 @@ fn build_and_bind_inner(state: &mut StageState, stopper: &Stopper) -> BuildStep 
 		}
 	};
 	let list_args = state.parsed.list_args();
+	let disc_stderr = disc_path.with_extension("stderr.log");
+	let mut discovery = Vec::with_capacity(bound.len());
 	for bt in &bound {
-		let code = match (|| -> Result<i32> {
+		let (code, offset) = match (|| -> Result<(i32, u64)> {
 			rune_suite::verify_bound_artifact(bt)?;
-			{
-				let mut disc_file = OpenOptions::new().append(true).open(&disc_path)?;
-				writeln!(
-					disc_file,
-					"     Running {} ({})",
-					bt.original.target_name,
-					bt.bound_exe.display()
-				)?;
-			}
+			let offset = fs::metadata(&disc_path)?.len();
+			let mut err_handle = OpenOptions::new()
+				.append(true)
+				.create(true)
+				.open(&disc_stderr)?;
+			writeln!(
+				err_handle,
+				"     Running {} ({})",
+				bt.original.target_name,
+				bt.bound_exe.display()
+			)?;
 			let run_env = rune_suite::test_runtime_environment(
 				&build_env,
 				bt,
@@ -2111,8 +2116,7 @@ fn build_and_bind_inner(state: &mut StageState, stopper: &Stopper) -> BuildStep 
 			argv.push(bt.bound_exe.to_string_lossy().into_owned());
 			argv.extend(list_args.iter().cloned());
 			let out_handle = OpenOptions::new().append(true).open(&disc_path)?;
-			let err_handle = out_handle.try_clone()?;
-			run_guarded_child(
+			let code = run_guarded_child(
 				&state.guardian,
 				&state.groups,
 				&argv,
@@ -2124,7 +2128,8 @@ fn build_and_bind_inner(state: &mut StageState, stopper: &Stopper) -> BuildStep 
 				stopper,
 				&mut state.cpu_user,
 				&mut state.cpu_system,
-			)
+			)?;
+			Ok((code, offset))
 		})() {
 			Ok(c) => c,
 			Err(err) => {
@@ -2140,19 +2145,19 @@ fn build_and_bind_inner(state: &mut StageState, stopper: &Stopper) -> BuildStep 
 				phase: "discover",
 			};
 		}
-	}
-	match (|| -> Result<Vec<String>> {
-		let disc_text = fs::read_to_string(&disc_path)?;
-		discovered(&disc_text)
-	})() {
-		Ok(names) => state.discovered_names = names,
-		Err(err) => {
-			return BuildStep::FailedError {
-				phase: "discover",
-				err,
-			};
+		match rune_suite::read_from_offset(&disc_path, offset)
+			.and_then(|text| child::libtest_discovery(&text))
+		{
+			Ok(names) => discovery.push(names),
+			Err(err) => {
+				return BuildStep::FailedError {
+					phase: "discover",
+					err,
+				};
+			}
 		}
 	}
+	state.discovered_names = discovery.iter().flatten().cloned().collect();
 	let bind_ended = elapsed(state.final_started).max(bind_started);
 	state.trace.bind = Some(PhaseInterval {
 		started: bind_started,
@@ -2167,6 +2172,7 @@ fn build_and_bind_inner(state: &mut StageState, stopper: &Stopper) -> BuildStep 
 		release_lane_early,
 		RunMode::Direct(Box::new(DirectRun {
 			bound,
+			discovery,
 			snapshot,
 			toolchain,
 			pkg_meta,
@@ -2190,6 +2196,7 @@ pub fn execute_run_phase(
 		RunMode::Direct(direct) => {
 			let DirectRun {
 				bound,
+				discovery,
 				snapshot,
 				toolchain,
 				pkg_meta,
@@ -2211,8 +2218,8 @@ pub fn execute_run_phase(
 						.open(&test_log_path)?;
 				}
 				let run_args = state.parsed.run_args();
-				let mut first_nonzero: Option<i32> = None;
-				for bt in &bound {
+				let mut passed = 0;
+				for (bt, names) in bound.iter().zip(&discovery) {
 					rune_suite::verify_bound_artifact(bt)?;
 					{
 						let mut f = OpenOptions::new().append(true).open(&test_log_path)?;
@@ -2223,6 +2230,7 @@ pub fn execute_run_phase(
 							bt.bound_exe.display()
 						)?;
 					}
+					let offset = fs::metadata(&test_log_path)?.len();
 					let run_env = rune_suite::test_runtime_environment(
 						&run_base_env,
 						bt,
@@ -2252,15 +2260,15 @@ pub fn execute_run_phase(
 						&mut state.cpu_system,
 					)?;
 					if code != 0 {
-						first_nonzero = Some(code);
-						break;
+						return Ok(code);
 					}
+					passed += child::libtest_passed(
+						names,
+						&rune_suite::read_from_offset(&test_log_path, offset)?,
+					)?;
 				}
-				if let Some(code) = first_nonzero {
-					return Ok(code);
-				}
-				let text = String::from_utf8_lossy(&fs::read(&test_log_path)?).into_owned();
-				state.test_count = Some(executed(&text)?);
+				anyhow::ensure!(passed > 0, "empty executed suite");
+				state.test_count = Some(passed);
 				Ok(0)
 			})();
 			drop(snapshot);
@@ -2327,7 +2335,7 @@ pub fn execute_run_phase(
 						.create_new(true)
 						.write(true)
 						.open(&disc_log)?;
-					let err = f.try_clone()?;
+					let err = File::create_new(state.directory.join("discovery.stderr.log"))?;
 					let dcode = run_guarded_child(
 						&state.guardian,
 						&state.groups,

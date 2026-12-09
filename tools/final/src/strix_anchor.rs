@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const APPROVAL: &str = "tools/final/strix-anchor-approval.json";
+const NANO_APPROVAL: &str = "tools/final/nano-anchor-approval.json";
 
 fn read(path: &Path) -> Result<Value> {
 	serde_json::from_slice(&std::fs::read(path)?)
@@ -16,6 +17,138 @@ fn read(path: &Path) -> Result<Value> {
 
 pub(crate) fn on_strix() -> Result<bool> {
 	Ok(std::fs::read_to_string("/proc/sys/kernel/hostname")?.trim() == "strix")
+}
+
+pub(crate) fn runtime_directory(
+	area: &Path,
+	policy: &Value,
+	host: &str,
+) -> Result<std::path::PathBuf> {
+	ensure!(matches!(host, "nano" | "strix"), "unknown anchor host");
+	let inputs = &policy["installed_setup"]["outer_reference"]["host_inputs"];
+	ensure!(inputs.is_object(), "missing runtime inputs for anchor");
+	Ok(area
+		.join("runtime-anchors")
+		.join(crate::pyjson::identity(inputs)?)
+		.join(host))
+}
+
+pub(crate) fn runtime_reference(
+	area: &Path,
+	root: &Path,
+	policy: &Value,
+) -> Result<(String, Value, Value)> {
+	let approval = read(&root.join(NANO_APPROVAL))?;
+	let publication = approval["publication"]
+		.as_str()
+		.context("missing source publication")?;
+	let previous_key = approval["previous_capture_key"]
+		.as_str()
+		.context("missing previous capture key")?;
+	let output = crate::child::git_command()
+		.current_dir(root)
+		.args(["show", &format!("{publication}:{}", fixed_route::POLICY)])
+		.output()?;
+	ensure!(
+		output.status.success(),
+		"cannot read source publication's fixed-route policy"
+	);
+	let previous: Value = serde_json::from_slice(&output.stdout)?;
+	ensure!(
+		previous["anchor"] == policy["anchor"]
+			&& previous["installed_setup"]["outer_reference"]["host_inputs"]
+				!= policy["installed_setup"]["outer_reference"]["host_inputs"],
+		"runtime recapture needs the same source anchor and a different pinned runtime"
+	);
+	let (anchor, build) = crate::gate_inputs::published_anchor(area, root, publication, &previous)?;
+	ensure!(
+		anchor["capture_key"] == previous_key,
+		"published source anchor differs"
+	);
+	Ok((publication.into(), anchor, build))
+}
+
+pub(crate) fn runtime_capture(
+	area: &Path,
+	policy: &Value,
+	host: &str,
+	approval: &Value,
+) -> Result<(Value, Value)> {
+	let dir = runtime_directory(area, policy, host)?;
+	let receipt = dir.join("RESULT.json");
+	ensure!(
+		approval["runtime_receipt_sha256"] == digest(&receipt)?,
+		"{host} runtime anchor receipt differs from approval"
+	);
+	let packet = read(&receipt)?;
+	let host_file = dir.join("HOST.json");
+	let capture = Path::new(
+		packet["runtime_capture_path"]
+			.as_str()
+			.context("missing runtime capture")?,
+	);
+	let key = packet["runtime_capture_key"]
+		.as_str()
+		.context("missing runtime capture key")?;
+	ensure!(
+		packet["status"] == "PASS"
+			&& packet["publication_eligible"] == false
+			&& packet["anchor_publication"] == approval["publication"]
+			&& packet["runtime_capture_key"] == approval["capture_key"]
+			&& packet["host_sha256"] == digest(&host_file)?
+			&& read(&host_file)?["host"] == host
+			&& capture.parent() == Some(dir.join("capture").as_path())
+			&& capture.canonicalize()? == capture
+			&& packet["runtime_capture_sha256"] == digest(&capture.join("ANCHOR.json"))?,
+		"invalid {host} runtime anchor qualification"
+	);
+	Ok((Cache::verify(capture, key)?, packet))
+}
+
+pub(crate) fn approved_runtime(
+	area: &Path,
+	root: &Path,
+	expected: &Value,
+	policy: &Value,
+	on_strix: bool,
+) -> Result<Option<(Value, Value)>> {
+	let approval = read(&root.join(NANO_APPROVAL))?;
+	if approval.get("previous_capture_key").is_none() {
+		return Ok(None);
+	}
+	let (publication, previous, build) = runtime_reference(area, root, policy)?;
+	let (nano, nano_packet) = runtime_capture(area, policy, "nano", &approval)?;
+	ensure!(
+		nano_packet["previous_capture_key"] == previous["capture_key"],
+		"nano source anchor changed"
+	);
+	let capture = if on_strix {
+		let strix_approval = read(&root.join(APPROVAL))?;
+		let (strix, packet) = runtime_capture(area, policy, "strix", &strix_approval)?;
+		ensure!(
+			packet["anchor_publication"] == publication
+				&& packet["previous_capture_key"] == previous["capture_key"]
+				&& packet["nano_capture_key"] == nano["capture_key"]
+				&& packet["nano_capture_sha256"] == crate::pyjson::identity(&nano)?
+				&& differences(&nano, &strix, policy)?.is_empty(),
+			"strix runtime anchor differs from the refreshed nano reference"
+		);
+		strix
+	} else {
+		nano
+	};
+	let recipe = &capture["recipe"];
+	ensure!(
+		capture["revision"] == policy["anchor"]
+			&& capture["binary_sha256"] == build["sha256"]
+			&& capture["capture_paths"]["measured"] == build["measured"]
+			&& recipe["build"] == expected["build"]
+			&& recipe["toolchain"] == expected["toolchain"]
+			&& fixed_route::measurement_recipe(recipe)?
+				== fixed_route::measurement_recipe(expected)?,
+		"approved runtime anchor differs from the published build or host measurement recipe"
+	);
+	Ok(Some((capture, build)))
 }
 
 fn inputs_match(reference: &Value, measured: &Value) -> Result<()> {

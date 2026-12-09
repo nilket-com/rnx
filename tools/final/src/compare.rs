@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 
 use crate::compare_oracle as oracle;
 use crate::compare_route as route;
+use crate::host_contract;
 
 /// Run-specific places in a stage child's validation receipt.
 pub const CHILD_RUN_SPECIFIC: [&str; 12] = [
@@ -159,7 +160,7 @@ fn child_run_specific(stage: &str) -> Vec<&'static str> {
 
 /// The oracle report, verified against its declared digest, with each
 /// unordered row's output in its canonical form (`oracle`).
-fn oracle_report(f: &Final, row: &ChildResult) -> Result<Option<Value>> {
+fn oracle_report(f: &Final, row: &ChildResult, hosts: bool) -> Result<Option<Value>> {
 	let Some(output) = row.declared_output.value() else {
 		return Ok(None);
 	};
@@ -170,7 +171,16 @@ fn oracle_report(f: &Final, row: &ChildResult) -> Result<Option<Value>> {
 	);
 	let mut report: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
 	oracle::canonicalize(&mut report);
-	Ok(Some(f.normalize(&report)))
+	if hosts {
+		let pool = f.host_pool()?;
+		let cpus = pool["cpu_affinity"]
+			.as_array()
+			.context("missing validated CPU affinity")?;
+		host_contract::oracle(&mut report, cpus.len() as u64)?;
+		Ok(Some(report))
+	} else {
+		Ok(Some(f.normalize(&report)))
+	}
 }
 
 /// Run-specific places in the selection: this final's directory and the
@@ -263,6 +273,12 @@ impl Final {
 			.fold(text.to_owned(), |text, (from, to)| {
 				text.replace(from.as_str(), to)
 			})
+	}
+
+	fn host_pool(&self) -> Result<Value> {
+		let schedule: Value =
+			serde_json::from_slice(&std::fs::read(self.out.join("SCHEDULE.json"))?)?;
+		Ok(schedule["pool"].clone())
 	}
 
 	/// A receipt with this final's paths substituted in every string and key.
@@ -426,6 +442,87 @@ fn brief(value: &Value) -> String {
 fn comparable<T: serde::Serialize>(final_: &Final, value: &T, patterns: &[&str]) -> Result<Value> {
 	let mut value = final_.normalize(&serde_json::to_value(value)?);
 	exclude(&mut value, patterns);
+	Ok(value)
+}
+
+fn host_view<T: serde::Serialize>(
+	final_: &Final,
+	value: &T,
+	patterns: &[&str],
+	scope: Option<&str>,
+) -> Result<Value> {
+	let Some(scope) = scope else {
+		return comparable(final_, value, patterns);
+	};
+	let mut value = serde_json::to_value(value)?;
+	host_contract::require_fields(scope, &value)?;
+	host_contract::tokens(&mut value, scope, &final_.substitutions)?;
+	if scope == "fixed-route" {
+		host_contract::record_threads(&mut value)?;
+	}
+	if scope == "cross" {
+		let pool = final_.host_pool()?;
+		host_contract::cross_pool(
+			&value,
+			pool["effective_width"]
+				.as_u64()
+				.context("missing validated pool width")?,
+		)?;
+	}
+	for field in patterns {
+		match *field {
+			"artifacts.*" => host_contract::digest_inventory(&mut value, "artifacts")?,
+			"contracts.cases[].artifacts.*" => {
+				host_contract::digest_inventory(&mut value, "contracts.cases[].artifacts")?
+			}
+			"baseline.artifacts.*" => {
+				host_contract::digest_inventory(&mut value, "baseline.artifacts")?
+			}
+			"candidate.artifacts.*" => {
+				host_contract::digest_inventory(&mut value, "candidate.artifacts")?
+			}
+			"cleanup.retained.*" => {
+				host_contract::digest_inventory(&mut value, "cleanup.retained")?
+			}
+			"baseline.records[].phases.*.profile_sha256" => exclude(
+				&mut value,
+				&[
+					"baseline.records[].phases.setup.profile_sha256",
+					"baseline.records[].phases.execution.profile_sha256",
+				],
+			),
+			"candidate.records[].phases.*.profile_sha256" => exclude(
+				&mut value,
+				&[
+					"candidate.records[].phases.setup.profile_sha256",
+					"candidate.records[].phases.execution.profile_sha256",
+				],
+			),
+			"baseline.records[].phases.*.accounting" => exclude(
+				&mut value,
+				&[
+					"baseline.records[].phases.setup.accounting",
+					"baseline.records[].phases.execution.accounting",
+				],
+			),
+			"candidate.records[].phases.*.accounting" => exclude(
+				&mut value,
+				&[
+					"candidate.records[].phases.setup.accounting",
+					"candidate.records[].phases.execution.accounting",
+				],
+			),
+			"baseline.records[].boundary.thread" | "candidate.records[].boundary.thread" => {}
+			"remote_context" => exclude(&mut value, &["remote_context.host"]),
+			path => {
+				anyhow::ensure!(
+					!path.contains('*'),
+					"unlisted host comparison wildcard {path}"
+				);
+				exclude(&mut value, &[path]);
+			}
+		}
+	}
 	Ok(value)
 }
 
@@ -856,7 +953,14 @@ fn suite_ignored_parity(
 /// Each nested check of the Jupyter controls: its receipt must match its
 /// bound digest and read as a stage receipt, and the two finals' receipts
 /// are compared as stage receipts are.
-fn nested_checks(a: &Final, p: &Value, b: &Final, q: &Value, differences: &mut Vec<String>) {
+fn nested_checks(
+	a: &Final,
+	p: &Value,
+	b: &Final,
+	q: &Value,
+	hosts: bool,
+	differences: &mut Vec<String>,
+) {
 	let checks = |v: &Value| v["checks"].as_array().cloned().unwrap_or_default();
 	let (left, right) = (checks(p), checks(q));
 	if left.len() != right.len() {
@@ -882,8 +986,8 @@ fn nested_checks(a: &Final, p: &Value, b: &Final, q: &Value, differences: &mut V
 	for (i, (l, r)) in left.iter().zip(&right).enumerate() {
 		match (read(a, l), read(b, r)) {
 			(Ok((x, px)), Ok((y, py))) => match (
-				comparable(a, &x, &CHILD_RUN_SPECIFIC),
-				comparable(b, &y, &CHILD_RUN_SPECIFIC),
+				host_view(a, &x, &CHILD_RUN_SPECIFIC, hosts.then_some("child")),
+				host_view(b, &y, &CHILD_RUN_SPECIFIC, hosts.then_some("child")),
 			) {
 				(Ok(x), Ok(y)) => differ(
 					&format!("jupyter-kernel check {i}"),
@@ -1160,14 +1264,39 @@ fn checked_host_artifacts(f: &Final) -> Result<Value> {
 
 /// Every difference between two finals that the contract does not name.
 pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
-	compare_inner(a, b, witness, false)
+	compare_inner(a, b, witness, None)
 }
 
 pub fn compare_hosts(a: &Path, b: &Path) -> Result<Value> {
-	compare_inner(a, b, None, true)
+	compare_inner(a, b, None, Some(HostMode::Live))
 }
 
-fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Result<Value> {
+pub fn replay_hosts_0427(a: &Path, b: &Path) -> Result<Value> {
+	// This replay cannot stand in for a live comparison. Admit only the two
+	// finals recorded in the signed ADR 0427 Results.
+	anyhow::ensure!(
+		digest(&a.join("RESULT.json"))?
+			== "97a193ec8a3cdfe20d3abd294bdae586b09d960d27e036afde9d2dadf05e1b4b"
+			&& digest(&b.join("RESULT.json"))?
+				== "8419f73327777c3e7d135fe31a46171fe12e355d62f9896b9b753536b206e134",
+		"0427 replay requires the published nano and retained strix reference receipts"
+	);
+	compare_inner(a, b, None, Some(HostMode::Replay0427))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostMode {
+	Live,
+	Replay0427,
+}
+
+fn compare_inner(
+	a: &Path,
+	b: &Path,
+	witness: Option<&Path>,
+	mode: Option<HostMode>,
+) -> Result<Value> {
+	let hosts = mode.is_some();
 	let (a, b) = (Final::load(a)?, Final::load(b)?);
 	let witness = witness.map(Final::load).transpose()?;
 	let mut fixed_route = json!(null);
@@ -1208,10 +1337,25 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 	// contracts through the unified 50-case contract comparison.
 	let split_contracts =
 		has_stage(&a, "rune-suite") && has_stage(&b, "rune-suite") && (a_split != b_split);
-	let mut sel_a = comparable(&a, &a.selection, &SELECTION_RUN_SPECIFIC)?;
-	let mut sel_b = comparable(&b, &b.selection, &SELECTION_RUN_SPECIFIC)?;
-	let mut res_a = comparable(&a, &a.result, &RESULT_RUN_SPECIFIC)?;
-	let mut res_b = comparable(&b, &b.result, &RESULT_RUN_SPECIFIC)?;
+	let mut result_patterns = RESULT_RUN_SPECIFIC.to_vec();
+	if hosts {
+		// Final::load revalidates this binding. Compare its target below.
+		result_patterns.push("finalization.file_adapter_parity_sha256");
+	}
+	let mut sel_a = host_view(
+		&a,
+		&a.selection,
+		&SELECTION_RUN_SPECIFIC,
+		hosts.then_some("SELECTION"),
+	)?;
+	let mut sel_b = host_view(
+		&b,
+		&b.selection,
+		&SELECTION_RUN_SPECIFIC,
+		hosts.then_some("SELECTION"),
+	)?;
+	let mut res_a = host_view(&a, &a.result, &result_patterns, hosts.then_some("RESULT"))?;
+	let mut res_b = host_view(&b, &b.result, &result_patterns, hosts.then_some("RESULT"))?;
 	let mut env_a = json!(a.environments);
 	let mut env_b = json!(b.environments);
 	if split_contracts {
@@ -1290,8 +1434,14 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 		};
 		differ(
 			name,
-			&stage_view(comparable(&a, &x, &child_run_specific(name))?, &child(&a)),
-			&stage_view(comparable(&b, &y, &child_run_specific(name))?, &child(&b)),
+			&stage_view(
+				host_view(&a, &x, &child_run_specific(name), hosts.then_some("child"))?,
+				&child(&a),
+			),
+			&stage_view(
+				host_view(&b, &y, &child_run_specific(name), hosts.then_some("child"))?,
+				&child(&b),
+			),
 			&mut differences,
 		);
 		if let Some(spec) = crate::two_phase::spec_by_name(name)
@@ -1316,7 +1466,7 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 			}
 		}
 		if name == "polars-suite" {
-			match (oracle_report(&a, &x), oracle_report(&b, &y)) {
+			match (oracle_report(&a, &x, hosts), oracle_report(&b, &y, hosts)) {
 				(Ok(Some(p)), Ok(Some(q))) => {
 					differ("polars-suite oracle report", &p, &q, &mut differences)
 				}
@@ -1332,7 +1482,31 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 			(Ok(Some(p)), Ok(Some(q))) => {
 				let mut places = semantic_run_specific(name);
 				if hosts && name == "fixed-route" {
+					let replay = mode == Some(HostMode::Replay0427);
+					let missing = host_contract::capture_evidence(&p, replay)?;
+					let peer_missing = host_contract::capture_evidence(&q, replay)?;
+					anyhow::ensure!(
+						missing == peer_missing,
+						"0427 replay record identities differ"
+					);
+					differences.extend(missing);
 					places.extend(HOST_ROUTE_RUN_SPECIFIC.iter().copied());
+					places.extend([
+						"baseline.records[].config_sha256",
+						"baseline.records[].valgrind_sha256",
+						"candidate.records[].config_sha256",
+						"candidate.records[].valgrind_sha256",
+					]);
+				}
+				if hosts && name == "cross" {
+					places.extend([
+						"binding.environment.CARGO_BUILD_JOBS",
+						"binding.request.jobs",
+						"results.host_paths.elapsed_seconds",
+					]);
+				}
+				if hosts && name == "file-adapter-parity" {
+					places.push("peak_child_rss_bytes");
 				}
 				if split_contracts && name == "rune-suite" {
 					// In single-vs-split comparison, `contracts` is checked
@@ -1341,12 +1515,12 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 				}
 				differ(
 					&format!("{name} receipt"),
-					&comparable(&a, &p, &places)?,
-					&comparable(&b, &q, &places)?,
+					&host_view(&a, &p, &places, hosts.then_some(name))?,
+					&host_view(&b, &q, &places, hosts.then_some(name))?,
 					&mut differences,
 				);
 				if name == "jupyter-kernel" {
-					nested_checks(&a, &p, &b, &q, &mut differences);
+					nested_checks(&a, &p, &b, &q, hosts, &mut differences);
 				}
 				if name == "rune-suite" {
 					rune_suite_ignored_parity(&a, &p, &b, &q, &mut differences);
@@ -1433,8 +1607,12 @@ fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Res
 	}
 	let mut result = json!({"status": if differences.is_empty() { "PASS" } else { "FAIL" }, "differences": differences, "stages": names.len(), "run_specific": excluded, "fixed_route": fixed_route, "native_contracts": native_contracts});
 	if hosts {
-		result["contract"] = json!(1);
+		result["contract"] = json!(host_contract::VERSION);
 		result["run_specific"]["two-host fixed route"] = json!(HOST_ROUTE_RUN_SPECIFIC);
+		if mode == Some(HostMode::Replay0427) {
+			result["replay"] = json!("0427");
+			result["publication_eligible"] = json!(false);
+		}
 	} else {
 		result["variable_case"] =
 			json!({"case":route::VARIABLE_CASE, "bound":route::VARIATION_BOUND});

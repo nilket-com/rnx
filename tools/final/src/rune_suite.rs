@@ -2112,7 +2112,7 @@ pub(crate) fn preserve_build_diagnostics(
 	Ok(())
 }
 
-fn read_from_offset(path: &Path, offset: u64) -> Result<String> {
+pub(crate) fn read_from_offset(path: &Path, offset: u64) -> Result<String> {
 	let mut file = File::open(path).with_context(|| format!("read {}", path.display()))?;
 	file.seek(SeekFrom::Start(offset))?;
 	let mut buf = Vec::new();
@@ -2602,7 +2602,7 @@ fn run_rune_suite_inner(
 					.write(true)
 					.create_new(true)
 					.open(&disc_log)?;
-				let err = f.try_clone()?;
+				let err = File::create_new(out.join(format!("{idx}-discovery.stderr.log")))?;
 				let list_kind = if parsed.is_doc { "doc test" } else { "list" };
 				let outcome = runner.run_command(
 					list_kind,
@@ -2701,7 +2701,7 @@ fn run_rune_suite_inner(
 			{
 				stage::optimized_core_passed(&names, &output)?
 			} else {
-				executed(&output)?
+				crate::child::libtest_passed(&names, &output)?
 			};
 			Ok(json!({
 				"command": cmd,
@@ -3134,7 +3134,7 @@ fn run_bound_test_task(
 ) {
 	let res = (|| -> Result<Value> {
 		let mut all_discovered = Vec::new();
-		let mut combined_test_out = String::new();
+		let mut passed = 0;
 		let disc_path = ctx.out.join(format!("{idx}-discovery.log"));
 		let test_path = ctx.out.join(format!("{idx}-test.log"));
 		OpenOptions::new()
@@ -3160,7 +3160,10 @@ fn run_bound_test_task(
 				let lease = ctx.lease_pool.acquire(1)?;
 				verify_bound_artifact(b)?;
 				let f = OpenOptions::new().append(true).open(&disc_path)?;
-				let err_f = f.try_clone()?;
+				let err_f = OpenOptions::new()
+					.append(true)
+					.create(true)
+					.open(ctx.out.join(format!("{idx}-discovery.stderr.log")))?;
 				let outcome = ctx.runner.run_command(
 					"list",
 					&format!("cmd-{idx}-{}", b.original.target_name),
@@ -3189,7 +3192,7 @@ fn run_bound_test_task(
 				}
 			}
 			let list_text = read_from_offset(&disc_path, disc_offset)?;
-			all_discovered.extend(discovered(&list_text)?);
+			let discovered_names = discovered(&list_text)?;
 
 			// 2. Run tests on compiled executable (full libtest thread width lease
 			// queued on the stage's own slots), streaming directly into
@@ -3233,18 +3236,17 @@ fn run_bound_test_task(
 				}
 			}
 			let test_text = read_from_offset(&test_path, test_offset)?;
-			combined_test_out.push_str(&test_text);
+			passed += if parsed
+				.original
+				.last()
+				.is_some_and(|s| s == crate::catalogue::OPTIMIZED_CORE_FEATURES)
+			{
+				stage::optimized_core_passed(&discovered_names, &test_text)?
+			} else {
+				crate::child::libtest_passed(&discovered_names, &test_text)?
+			};
+			all_discovered.extend(discovered_names);
 		}
-
-		let passed = if parsed
-			.original
-			.last()
-			.is_some_and(|s| s == crate::catalogue::OPTIMIZED_CORE_FEATURES)
-		{
-			stage::optimized_core_passed(&all_discovered, &combined_test_out)?
-		} else {
-			executed(&combined_test_out)?
-		};
 
 		Ok(json!({
 			"command": parsed.original,

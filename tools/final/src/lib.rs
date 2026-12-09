@@ -4,6 +4,7 @@ mod strix_anchor;
 
 pub mod bootstrap;
 pub mod build_targets;
+mod capture_content;
 pub mod catalogue;
 pub mod checkpoint;
 pub mod child;
@@ -24,6 +25,7 @@ mod fixed_route_images;
 pub mod fixed_route_stage;
 mod gate_inputs;
 pub mod guardian;
+mod host_contract;
 pub mod jobs;
 mod legacy_file_oracle;
 pub mod outputs;

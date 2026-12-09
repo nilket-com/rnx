@@ -673,6 +673,10 @@ fn stage_environment(
 	};
 	let mut env = base.clone();
 	env.remove("RNX_FINAL_DEVELOPMENT");
+	env.remove("RNX_FINAL_RUNTIME_AT_START");
+	if settings.clean_run().is_some() && stage.1 == "fixed-route" {
+		env.insert("RNX_FINAL_RUNTIME_AT_START".into(), "1".into());
+	}
 	if stage.1 == "commit-discipline" && crate::cli::development(&settings.scope) {
 		env.insert("RNX_FINAL_DEVELOPMENT".into(), "1".into());
 	}

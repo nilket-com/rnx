@@ -3,8 +3,8 @@
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
-stock=$1 linked=$2 tmp=$3
-legacy_file_oracle=$4
+stock=$(realpath -- "$1") linked=$2 tmp=$3
+legacy_file_oracle=$(realpath -- "$4")
 file=$tmp/options.rn
 compare_file() {
     label=$1 arg=$2
@@ -64,11 +64,11 @@ for form in other flag receiver arity factory-arity; do
     esac
     printf 'pub fn main(args){println!("before");let o=polars::SortMultipleOptions::new();%sOk(())}\n' "$body" >"$file"
     old=0
-    "$legacy_file_oracle" run "$file" invalid >"$tmp/want" 2>"$tmp/legacy.err" || old=$?
+    (cd "$tmp" && "$legacy_file_oracle" run options.rn invalid) >"$tmp/want" 2>"$tmp/legacy.err" || old=$?
     case $form in other) test "$old" = 0 && grep -Fxq before "$tmp/want";; *) test "$old" = 1;; esac
     for mode in off on; do
         code=0
-        "$stock" run --native="$mode" --debug-engine "$file" invalid >"$tmp/got" 2>"$tmp/route" || code=$?
+        (cd "$tmp" && "$stock" run --native="$mode" --debug-engine options.rn invalid) >"$tmp/got" 2>"$tmp/route" || code=$?
         test "$code" = "$old"
         grep -q '^rnx: engine=legacy refusal=' "$tmp/route"
         sed '/^rnx: engine=legacy /d' "$tmp/route" >"$tmp/actual.err"

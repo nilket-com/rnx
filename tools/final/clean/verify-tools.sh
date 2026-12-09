@@ -6,6 +6,20 @@ final_tool_hash() {
 	[[ ${actual%% *} == "$expected" ]] || { echo "final tool digest differs: $path" >&2; return 1; }
 }
 
+final_verify_runtime() {
+	local policy=$1 rows line expected path actual
+	rows=$(jq -er '.installed_setup.outer_reference.host_inputs.libraries // {} |
+		to_entries | map([.value, .key] | @tsv) | join("\n")' "$policy") || return 1
+	while IFS=$'\t' read -r expected path; do
+		[[ -n $expected ]] || continue
+		actual=$(sha256sum -- "$path") || return 1
+		if [[ ${actual%% *} != "$expected" ]]; then
+			printf 'host runtime digest differs: %s (expected %s, found %s)\n' "$path" "$expected" "${actual%% *}" >&2
+			return 1
+		fi
+	done <<<"$rows"
+}
+
 final_seed_loader_cache() {
 	local expected=$1 seed=$2 fallback=$3 destination=$4
 	if [[ -e $seed || -L $seed ]]; then
@@ -148,9 +162,6 @@ final_verify_tools() {
 	}
 	for row in $(jq -rc '.valgrind|to_entries[]|[.value,.key]|join("|")' "$manifest"); do
 		final_tool_hash "${row%%|*}" "$RNX_VALGRIND_ROOT/${row#*|}" || return 1
-	done
-	for row in $(jq -rc '.installed_setup.outer_reference.host_inputs.libraries|to_entries[]|[.value,.key]|join("|")' tools/column/fixed_route_policy.json); do
-		final_tool_hash "${row%%|*}" "${row#*|}" || return 1
 	done
 	pin=$(jq -er .installed_setup.outer_reference.host_inputs.loader_cache_sha256 tools/column/fixed_route_policy.json) || return 1
 	final_tool_hash "$pin" "$seed" || return 1
