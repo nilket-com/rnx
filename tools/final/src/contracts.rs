@@ -796,6 +796,29 @@ pub fn run_case(
 				bail!(value_error("compared row total differs"));
 			}
 		}
+		if crate::native_shadow::is_part(name) {
+			anyhow::ensure!(
+				r.contains_key("rows_checked"),
+				"missing shadow comparison receipt"
+			);
+			r.insert(
+				"shadow_inputs".into(),
+				crate::native_shadow::observations(&text)?,
+			);
+		}
+		if name == "wrong_arity-fresh" {
+			let mut records = text
+				.lines()
+				.filter_map(|line| line.strip_prefix("RNX_WRONG_ARITY_MAXIMA "));
+			let record = records
+				.next()
+				.context("missing wrong-arity child timing receipt")?;
+			anyhow::ensure!(
+				records.next().is_none(),
+				"duplicate wrong-arity child timing receipt"
+			);
+			r.insert("child_maxima".into(), serde_json::from_str(record)?);
+		}
 		r.insert("status".into(), json!("PASS"));
 		Ok(())
 	})();
@@ -1164,7 +1187,8 @@ pub fn run_exclusive_from_handoff(
 		.get("cases")
 		.and_then(Value::as_array)
 		.ok_or_else(|| value_error("handoff CONTRACTS.json missing cases array"))?;
-	shared_catalogue_check(&manifest, shared_rows)?;
+	let checked = shared_catalogue_check(&manifest, shared_rows)?;
+	crate::selection::verify_shadow(&handoff_contracts, &checked)?;
 
 	let shared_by_name: std::collections::BTreeMap<&str, Value> = shared_rows
 		.iter()

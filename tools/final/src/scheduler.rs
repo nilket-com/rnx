@@ -16,11 +16,12 @@ use std::sync::Mutex;
 pub const GIB: u64 = 1024 * 1024 * 1024;
 /// Before anything else: the commit checks and the dependency fetches.
 pub const FIRST: &str = "first";
-/// Nothing else runs while it does: its screen or exclusive contract needs a quiet machine.
+/// A stage that needs a quiet machine conflicts with every other stage.
 pub const ALONE: &str = "alone";
-pub const ALONE_STAGES: [&str; 2] = ["rune-contracts-exclusive", "fixed-route"];
+pub const ALONE_STAGES: [&str; 1] = ["rune-contracts-exclusive"];
 /// Test threads where a command names none.
 pub const TEST_THREADS: usize = 4;
+pub(crate) const FIXED_ROUTE_WIDTH: usize = 4;
 /// A warm target directory grows by what a candidate rebuilds; a missing
 /// one grows to its full size.
 pub const WARM_GROWTH_BYTES: u64 = GIB;
@@ -354,6 +355,8 @@ pub fn weight(_name: &str, command: &[String], root: &Path) -> Result<usize> {
 			)
 		}
 		Some(CROSS) => Ok(TEST_THREADS),
+		// The paired builds and the vector workers use up to four slots.
+		Some(FIXED) => Ok(FIXED_ROUTE_WIDTH),
 		_ => Ok(1),
 	}
 }
@@ -498,8 +501,8 @@ pub fn frozen_admission_order_sha256() -> String {
 }
 
 /// Selection and receipts keep catalogue order. Admission uses the frozen
-/// ADR 0409 Decision 5 order (`Order C`) for every real catalogue selection
-/// (complete or scoped). Synthetic test selections containing non-catalogue
+/// ADR 0409 order with fixed-route moved after rune-suite.
+/// Synthetic test selections containing non-catalogue
 /// names keep input order with `rune-suite` moved first after any FIRST/ALONE
 /// prefix so synthetic unit controls remain deterministic.
 pub fn admission_order(names: &[String]) -> Vec<usize> {
@@ -510,7 +513,13 @@ pub fn admission_order(names: &[String]) -> Vec<usize> {
 		.collect();
 	let mut order: Vec<usize> = (0..names.len()).collect();
 	if names.iter().all(|name| rank.contains_key(name.as_str())) {
-		order.sort_by_key(|&i| (rank[names[i].as_str()], i));
+		order.sort_by_key(|&i| {
+			let name = names[i].as_str();
+			match name {
+				"fixed-route" => (rank["rune-suite"], 1),
+				_ => (rank[name], 0),
+			}
+		});
 		return order;
 	}
 	if let Some(i) = names.iter().position(|name| name == "rune-suite") {
@@ -659,6 +668,7 @@ pub fn stage_environment(
 	held: usize,
 ) -> Vec<(String, String)> {
 	if ALONE_STAGES.contains(&name)
+		|| script(command) == Some(FIXED)
 		|| is_unittest(command)
 		|| matches!(script(command), Some("tools/test_refresh_census.py"))
 	{
@@ -746,6 +756,27 @@ mod witness {
 	use serde_json::json;
 
 	#[test]
+	fn overlap_preserves_the_handoff_and_waits_for_quiet_when_required() {
+		let mut plan = vec![Resources::new(); 5];
+		plan[4].insert(ALONE.into());
+		let running = BTreeSet::from([0, 1]);
+		let finished = BTreeSet::new();
+		let succeeded = BTreeSet::new();
+		assert_eq!(gate(2, &plan, &finished, &running, &[], &succeeded), None);
+		assert_eq!(
+			gate(3, &plan, &finished, &running, &[1], &succeeded),
+			Some(Gate::Producers(vec![1]))
+		);
+		let finished = BTreeSet::from([1]);
+		let running = BTreeSet::from([0, 2]);
+		assert_eq!(gate(3, &plan, &finished, &running, &[1], &finished), None);
+		assert_eq!(
+			gate(4, &plan, &finished, &running, &[], &finished),
+			Some(Gate::Alone)
+		);
+	}
+
+	#[test]
 	fn every_stage_is_scheduled_as_the_witness_schedules_it() {
 		let root = Path::new(env!("CARGO_MANIFEST_DIR"))
 			.join("../..")
@@ -770,14 +801,25 @@ mod witness {
 		let flags = pool.flags();
 		for ((name, command), row) in stages.iter().zip(expected["rows"].as_array().unwrap()) {
 			assert_eq!(json!(name), row["name"]);
+			// ADR 0429 makes fixed-route shared and accounts for four workers.
+			let expected_resources = if name == "fixed-route" {
+				json!([])
+			} else {
+				row["resources"].clone()
+			};
+			let expected_weight = if name == "fixed-route" {
+				json!(4)
+			} else {
+				row["weight"].clone()
+			};
 			assert_eq!(
 				json!(resources(name, command, &root, &targets).unwrap()),
-				row["resources"],
+				expected_resources,
 				"{name} resources"
 			);
 			assert_eq!(
 				json!(weight(name, command, &root).unwrap()),
-				row["weight"],
+				expected_weight,
 				"{name} weight"
 			);
 			assert_eq!(json!(declared_bulk(name)), row["bulk"], "{name} bulk");
@@ -785,9 +827,7 @@ mod witness {
 				.into_iter()
 				.map(|(k, v)| (k, v.replace(&flags, "FLAGS")))
 				.collect();
-			let python: BTreeMap<String, String> =
-				serde_json::from_value(row["environment"].clone()).unwrap();
-			assert_eq!(environment, python, "{name} environment");
+			assert_eq!(json!(environment), row["environment"], "{name} environment");
 		}
 		assert_eq!(json!(producers(&stages)), expected["producers"]);
 		pool.close().unwrap();

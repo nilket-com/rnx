@@ -102,6 +102,7 @@ struct Flow {
 	gate_returned: bool,
 	gate_processed: bool,
 	gate_refusals: usize,
+	exclusive_waiter_refused: bool,
 	/// First disk-admission site, revisited before the gate takes its lease.
 	first_site: Option<PathBuf>,
 	competitor_reached_gate_wait: bool,
@@ -241,6 +242,10 @@ impl Hooks for Fake {
 		// its flag already cleared.
 		let armed = {
 			let mut flow = self.flow.lock().unwrap();
+			if self.exclusive.is_some() {
+				flow.exclusive_waiter_refused = true;
+				self.moved.notify_all();
+			}
 			if flow.gate_processed && !flow.written {
 				flow.gate_refusals += 1;
 				self.moved.notify_all();
@@ -388,8 +393,20 @@ impl Hooks for Fake {
 			std::io::Write::write_all(&mut fifo, &tokens).unwrap();
 		}
 		if self.exclusive == Some(call.name.as_str()) {
-			// The case takes every token its stage does not hold; bounded at
-			// 30 s, so a deadlock fails instead of hanging.
+			// Let the wide stage request its tokens before the holder tries
+			// to borrow. Share one hang guard between the refusal and the case.
+			let timeout = Duration::from_secs(30);
+			let deadline = Instant::now() + timeout;
+			{
+				let flow = self.flow.lock().unwrap();
+				let (flow, _) = self
+					.moved
+					.wait_timeout_while(flow, timeout, |flow| !flow.exclusive_waiter_refused)
+					.unwrap();
+				if !flow.exclusive_waiter_refused {
+					return Some(Err(anyhow::anyhow!("the wide stage was never refused")));
+				}
+			}
 			let environment = call.environment.clone();
 			let (sender, receiver) = std::sync::mpsc::channel();
 			std::thread::spawn(move || {
@@ -404,7 +421,8 @@ impl Hooks for Fake {
 				);
 				let _ = sender.send(done.is_ok());
 			});
-			if receiver.recv_timeout(Duration::from_secs(30)) != Ok(true) {
+			if receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) != Ok(true)
+			{
 				return Some(Err(anyhow::anyhow!(
 					"the exclusive case never got its tokens"
 				)));
@@ -986,7 +1004,8 @@ fn every_selected_stage_is_declared_and_resolved() {
 	);
 	assert!(plan["package-hegel"].contains(&target("rune/hegel_tests/target", "debug")));
 	assert!(plan["format"].is_empty());
-	assert_eq!(plan["fixed-route"], [ALONE.to_string()].into());
+	assert!(plan["fixed-route"].is_empty());
+	assert_eq!(plan["rune-contracts-exclusive"], [ALONE.to_string()].into());
 	assert_eq!(plan["fetch-Cargo.toml"], [FIRST.to_string()].into());
 	assert_eq!(
 		plan["clippy"],
@@ -1040,7 +1059,7 @@ fn every_selected_stage_is_declared_and_resolved() {
 			("package-hegel", 4),
 			("format", 1),
 			("column-host", 4),
-			("fixed-route", 1)
+			("fixed-route", 4)
 		]
 		.into()
 	);
@@ -1109,12 +1128,13 @@ fn a_waiting_wide_stage_never_starves_a_running_exclusive_case() {
 	fake.exclusive = Some("holder");
 	fake.weights = [("holder", 1), ("wide", 4)].into();
 	let fake = Arc::new(fake);
-	let started = Instant::now();
-	let (r, _dir) = run(fake.clone(), 4);
+	let (r, dir) = run(fake.clone(), 4);
 	assert_eq!(r["status"], "PASS", "{r}");
 	assert!(
-		started.elapsed() < Duration::from_secs(25),
-		"the exclusive case waited on tokens the wide stage held"
+		waits(&schedule(&dir), "wide")
+			.iter()
+			.any(|(gate, _)| gate == "tokens"),
+		"the wide stage never waited on tokens"
 	);
 	let (holder, wide) = (fake.span("holder").unwrap(), fake.span("wide").unwrap());
 	assert!(

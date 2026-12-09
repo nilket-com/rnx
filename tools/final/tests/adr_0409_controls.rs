@@ -1210,7 +1210,11 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 	let complete_order = scheduler::admission_order(&names);
 	let complete_ordered_names: Vec<&str> =
 		complete_order.iter().map(|&i| names[i].as_str()).collect();
-	assert_eq!(complete_ordered_names, scheduler::FROZEN_ADMISSION_ORDER);
+	let mut live = scheduler::FROZEN_ADMISSION_ORDER.to_vec();
+	live.retain(|name| *name != "fixed-route");
+	let rune = live.iter().position(|name| *name == "rune-suite").unwrap();
+	live.insert(rune + 1, "fixed-route");
+	assert_eq!(complete_ordered_names, live);
 
 	// Scoped selection: the 13 two-phase + 4 moved S-A stages.
 	let scoped_set: BTreeSet<&str> = two_phase::TWO_PHASE_STAGES

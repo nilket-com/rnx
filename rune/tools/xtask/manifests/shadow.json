@@ -1,0 +1,10 @@
+{"args": 7, "forms": 10, "parts": {
+  "shadow-0": ["abs", "checked_div", "contains", "filter_map", "is_empty", "map", "product", "saturating_add", "sqrt", "unwrap_or"],
+  "shadow-1": ["all", "checked_mul", "contains_key", "find", "is_err", "max", "push", "saturating_mul", "starts_with", "wrapping_abs"],
+  "shadow-2": ["any", "checked_pow", "count", "flat_map", "is_none", "min", "reduce", "saturating_pow", "sum", "wrapping_add"],
+  "shadow-3": ["ceil", "checked_rem", "ends_with", "floor", "is_ok", "next", "remove", "saturating_sub", "take", "wrapping_div"],
+  "shadow-4": ["chain", "checked_sub", "enumerate", "fold", "is_some", "partial_cmp", "replace", "signum", "to_i64", "wrapping_mul"],
+  "shadow-5": ["chars", "clone", "exp", "from_i64", "iter", "pow", "rev", "skip", "to_string", "wrapping_pow"],
+  "shadow-6": ["checked_abs", "cmp", "expect", "get", "len", "powf", "round", "sort_by", "trim", "wrapping_rem"],
+  "shadow-7": ["checked_add", "collect", "filter", "insert", "ln", "powi", "saturating_abs", "split", "unwrap", "wrapping_sub"]
+}}

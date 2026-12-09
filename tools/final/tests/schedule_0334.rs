@@ -150,7 +150,13 @@ enum Event {
 // recorded width and ordinary child loans are represented by the measured
 // work durations. Vary the available width to expose sensitivity to loans.
 fn predict(work: &Work, width: usize) -> (u64, Vec<u64>, Vec<u64>, Vec<String>) {
-	let order = scheduler::admission_order(&work.names);
+	// The frozen replay keeps its original admission order when the
+	// controller changes how contemporary stages overlap.
+	let order: Vec<_> = scheduler::FROZEN_ADMISSION_ORDER
+		.iter()
+		.filter_map(|name| work.names.iter().position(|stage| stage == name))
+		.collect();
+	assert_eq!(order.len(), work.names.len());
 	let mut lanes = work.lanes.clone();
 	let mut finished = BTreeSet::new();
 	let mut running = BTreeSet::new();

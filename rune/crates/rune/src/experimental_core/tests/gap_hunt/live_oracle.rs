@@ -17,6 +17,18 @@ pub(super) struct Run {
 	pub(super) observation: Json,
 	pub(super) stdout: Vec<u8>,
 	pub(super) stderr: Vec<u8>,
+	pub(super) timing: Option<ChildTiming>,
+}
+
+pub(super) struct ChildTiming {
+	pub(super) wall: f64,
+	pub(super) cpu: f64,
+}
+
+struct ChildLimits {
+	cpu: u64,
+	wall: Duration,
+	measure_cpu: bool,
 }
 
 /// Run the child test `selector` in a new `folder`, with a cleared environment
@@ -34,7 +46,18 @@ pub(super) fn run_child(
 	result_var: &str,
 	env: &[(&str, &OsStr)],
 ) -> Run {
-	run_child_with_limits(selector, label, folder, result_var, env, 15, WALL)
+	run_bounded_child(
+		selector,
+		label,
+		folder,
+		result_var,
+		env,
+		ChildLimits {
+			cpu: 15,
+			wall: WALL,
+			measure_cpu: false,
+		},
+	)
 }
 
 pub(super) fn run_child_with_limits(
@@ -46,9 +69,42 @@ pub(super) fn run_child_with_limits(
 	cpu_seconds: u64,
 	wall: Duration,
 ) -> Run {
+	run_bounded_child(
+		selector,
+		label,
+		folder,
+		result_var,
+		env,
+		ChildLimits {
+			cpu: cpu_seconds,
+			wall,
+			measure_cpu: true,
+		},
+	)
+}
+
+fn run_bounded_child(
+	selector: &str,
+	label: &str,
+	folder: &Path,
+	result_var: &str,
+	env: &[(&str, &OsStr)],
+	limits: ChildLimits,
+) -> Run {
+	let ChildLimits {
+		cpu: cpu_seconds,
+		wall,
+		measure_cpu,
+	} = limits;
 	fs::create_dir_all(folder).unwrap();
 	let result = folder.join("observation.json");
-	let mut command = Command::new("/usr/bin/prlimit");
+	let mut command = if measure_cpu {
+		let mut timed = Command::new("/usr/bin/time");
+		timed.args(["-f", "%U %S", "-o", "cpu.txt", "--", "/usr/bin/prlimit"]);
+		timed
+	} else {
+		Command::new("/usr/bin/prlimit")
+	};
 	command
 		.arg(format!("--cpu={cpu_seconds}"))
 		.args(["--as=2147483648", "--fsize=2097152", "--core=0", "--"])
@@ -98,13 +154,14 @@ pub(super) fn run_child_with_limits(
 	let _ = completed.send(());
 	timer.join().unwrap();
 	let stop = timed_out.load(Ordering::Relaxed) || exceeded.load(Ordering::Relaxed);
+	let elapsed = start.elapsed();
 	fs::write(folder.join("stdout"), &stdout).unwrap();
 	fs::write(folder.join("stderr"), &stderr).unwrap();
 	fs::write(
 		folder.join("receipt.txt"),
 		format!(
 			"case:{label}\nrc:{status}\nstop:{stop}\nelapsed:{:?}\ntimeout:{}\nstream_limit:{}\n",
-			start.elapsed(),
+			elapsed,
 			timed_out.load(Ordering::Relaxed),
 			exceeded.load(Ordering::Relaxed)
 		),
@@ -116,10 +173,23 @@ pub(super) fn run_child_with_limits(
 	);
 	assert!(fs::metadata(&result).unwrap().len() <= CAP as u64);
 	let observation = serde_json::from_slice(&fs::read(&result).unwrap()).unwrap();
+	let timing = measure_cpu.then(|| {
+		let text = fs::read_to_string(folder.join("cpu.txt")).unwrap();
+		let cpu: Vec<f64> = text
+			.split_whitespace()
+			.map(|field| field.parse().unwrap())
+			.collect();
+		assert_eq!(cpu.len(), 2);
+		ChildTiming {
+			wall: elapsed.as_secs_f64(),
+			cpu: cpu[0] + cpu[1],
+		}
+	});
 	Run {
 		observation,
 		stdout,
 		stderr,
+		timing,
 	}
 }
 

@@ -1,6 +1,8 @@
 //! Ports of the Python selection controls (test_gate_policy.py), against a
 //! throwaway record history.
 mod common;
+#[path = "common/native_cases.rs"]
+mod native_cases;
 use rnx_final::receipt::invocation_id;
 use rnx_final::selection::{self, close_prerequisites, finalize_with, select};
 use serde_json::{Map, Value, json};
@@ -652,15 +654,8 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 		"a stage follows the suite: {names:?}"
 	);
 	let manifest: Value = serde_json::from_str(&text).unwrap();
-	let cases: Vec<Value> = manifest["cases"]
-		.as_array()
-		.unwrap()
-		.iter()
-		.map(|c| {
-			json!({"name": c["name"], "specification": rnx_final::pyjson::identity(c).unwrap(), "status": "PASS", "exit": 0,
-				"selected": [c["selector"]], "passed": 1, "contract_rows": c.get("rows")})
-		})
-		.collect();
+	let cases = native_cases::passing_rows(manifest["cases"].as_array().unwrap());
+	let catalogue = selection::catalogue_check(&manifest, &cases).unwrap();
 	let receipt = std::env::temp_dir().join(format!("rnx-final-suite-{}.json", invocation_id()));
 	let evidence: Map<String, Value> = names.iter().map(|n| (n.clone(), json!({}))).collect();
 	for missing in [false, true] {
@@ -671,7 +666,7 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 		};
 		std::fs::write(
 			&receipt,
-			json!({"contracts": {"manifest_sha256": rnx_final::receipt::digest(&g.0.join(selection::NATIVE_MANIFEST)).unwrap(), "cases": shown}}).to_string(),
+			json!({"contracts": {"manifest_sha256": rnx_final::receipt::digest(&g.0.join(selection::NATIVE_MANIFEST)).unwrap(), "cases": shown, "catalogue": catalogue}}).to_string(),
 		)
 		.unwrap();
 		let rows: Mutex<Vec<Value>> = Mutex::new(

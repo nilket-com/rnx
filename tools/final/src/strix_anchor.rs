@@ -344,3 +344,43 @@ pub(crate) fn approved(
 	);
 	Ok((strix, build))
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn nano_refuses_a_strix_packet_installed_in_its_runtime_slot() {
+		let area = std::env::temp_dir().join(crate::receipt::invocation_id());
+		let policy =
+			json!({"installed_setup":{"outer_reference":{"host_inputs":{"runtime":"pinned"}}}});
+		let nano = runtime_directory(&area, &policy, "nano").unwrap();
+		let strix = runtime_directory(&area, &policy, "strix").unwrap();
+		for (host, dir) in [("nano", &nano), ("strix", &strix)] {
+			std::fs::create_dir_all(dir).unwrap();
+			let host_file = dir.join("HOST.json");
+			crate::receipt::atomic_json(&host_file, &json!({"host": host})).unwrap();
+			crate::receipt::atomic_json(
+				&dir.join("RESULT.json"),
+				&json!({
+					"status":"PASS",
+					"publication_eligible":false,
+					"runtime_capture_path":dir.join("capture/anchor"),
+					"runtime_capture_key":"anchor",
+					"host_sha256":digest(&host_file).unwrap(),
+				}),
+			)
+			.unwrap();
+		}
+		let receipt = nano.join("RESULT.json");
+		let approved = json!({"runtime_receipt_sha256":digest(&receipt).unwrap()});
+		std::fs::copy(strix.join("HOST.json"), nano.join("HOST.json")).unwrap();
+		std::fs::copy(strix.join("RESULT.json"), receipt).unwrap();
+		let rejected = runtime_capture(&area, &policy, "nano", &approved);
+		std::fs::remove_dir_all(area).unwrap();
+		assert_eq!(
+			rejected.unwrap_err().to_string(),
+			"nano runtime anchor receipt differs from approval"
+		);
+	}
+}

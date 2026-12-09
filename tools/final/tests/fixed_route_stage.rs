@@ -1092,7 +1092,11 @@ fn fixed_route_records_the_three_revision_pins_before_missing_anchor_stops_it() 
 		.map(String::from)
 		.to_vec();
 		if source_only {
-			args.push("--source-only".into());
+			args.extend([
+				"--source-only".into(),
+				"--development-cache".into(),
+				dir.join("development-cache").display().to_string(),
+			]);
 		}
 		let mut host = Gate {
 			tmp: dir.clone(),
@@ -1115,6 +1119,7 @@ fn fixed_route_records_the_three_revision_pins_before_missing_anchor_stops_it() 
 				.contains("approved anchor capture unavailable"),
 			"{result}"
 		);
+		assert_eq!(result["strict_toolchain_transition"], false);
 		let recipes = result["build_recipes"].as_array().unwrap();
 		assert_eq!(recipes.len(), 3);
 		for (recipe, minor) in recipes.iter().zip(expected) {
@@ -1362,4 +1367,34 @@ fn the_native_stack_observer_normalizes_only_proven_elf_bss_boundaries() {
 		String::from_utf8_lossy(&output.stdout),
 		String::from_utf8_lossy(&output.stderr)
 	);
+}
+
+#[test]
+fn live_dispatch_has_no_numbered_record_comparisons() {
+	let source = root().join("tools/final/src");
+	let record =
+		r#"(?:\[\s*"record"\s*\]|\b(?:record_number|record|adr)\b)(?:\s*\.[a-z_]+\([^;\n]*?\))*"#;
+	let literal = r#"(?:Some\(\s*)?"[0-9]{4}""#;
+	let comparison = regex::Regex::new(&format!(
+		r"{record}\s*(?:==|!=)\s*{literal}|{literal}\s*(?:==|!=)\s*(?:\w+\s*)?{record}"
+	))
+	.unwrap();
+	for old in [
+		r#"info["record"] == "0425""#,
+		r#"info["record"].as_str() != Some("0428")"#,
+		r#""0428" == info["record"]"#,
+	] {
+		assert!(comparison.is_match(old), "{old}");
+	}
+	for entry in std::fs::read_dir(source).unwrap() {
+		let path = entry.unwrap().path();
+		if path.extension().is_some_and(|ext| ext == "rs") {
+			let source = std::fs::read_to_string(&path).unwrap();
+			assert!(
+				!comparison.is_match(&source),
+				"{} compares the live record with a number",
+				path.display()
+			);
+		}
+	}
 }

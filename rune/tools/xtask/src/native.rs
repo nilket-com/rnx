@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 #[path = "native_layout.rs"]
 mod layout;
+#[path = "native_shadow.rs"]
+mod shadow;
 #[path = "native_witness.rs"]
 mod witness;
 
@@ -247,7 +249,10 @@ fn contracts(ctx: &Context, m: &Manifest) -> Result<Value> {
 			.map_err(|_| anyhow::anyhow!("contract bundle worker panicked"))?;
 		Ok((rows?, full?))
 	})?;
-	Ok(json!({"status":"PASS","cases":rows,"contract_bundle":full,"diagnostic_witnesses":witness}))
+	let shadow = shadow::aggregate(m.cases.iter().map(|c| c.name.as_str()), &rows)?;
+	Ok(
+		json!({"status":"PASS","cases":rows,"contract_bundle":full,"diagnostic_witnesses":witness,"shadow":shadow}),
+	)
 }
 
 fn contract_registry(ctx: &Context, m: &Manifest, binary: &Path) -> Result<Value> {
@@ -321,9 +326,11 @@ fn contract_case(ctx: &Context, binary: &Path, receipt: &Path, c: &Case) -> Resu
 			c.name
 		);
 	}
-	Ok(
-		json!({"name":c.name,"selector":c.selector,"passed":n,"contract_rows":c.rows,"seconds":r.seconds,"receipt":r.receipt}),
-	)
+	let mut row = json!({"name":c.name,"selector":c.selector,"passed":n,"contract_rows":c.rows,"seconds":r.seconds,"receipt":r.receipt});
+	if shadow::is_part(&c.name) {
+		row["shadow_inputs"] = shadow::observations(&text)?;
+	}
+	Ok(row)
 }
 
 fn contract_bundle(ctx: &Context, m: &Manifest, binary: &Path, receipt: &Path) -> Result<Value> {
@@ -675,7 +682,11 @@ mod tests {
 	#[test]
 	fn registry_is_nonempty_and_unique() {
 		let m = manifest().unwrap();
-		assert_eq!(m.cases.len(), 50);
+		assert_eq!(m.cases.len(), 57);
+		assert_eq!(
+			m.cases.iter().filter(|c| shadow::is_part(&c.name)).count(),
+			8
+		);
 		assert_eq!(
 			m.cases
 				.iter()

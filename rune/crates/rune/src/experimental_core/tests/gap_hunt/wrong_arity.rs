@@ -312,6 +312,8 @@ fn contract() {
 	let out = PathBuf::from(std::env::var_os("GAP_OUT").unwrap());
 	fs::create_dir(&out).unwrap();
 	let mut labels = std::collections::BTreeSet::new();
+	let mut maxima: std::collections::BTreeMap<(&str, u64), (f64, f64)> =
+		std::collections::BTreeMap::new();
 	let mut row_differences = super::ContractRows::default();
 	for (i, case) in cases.iter().enumerate() {
 		row_differences.check(
@@ -321,6 +323,13 @@ fn contract() {
 				let folder = out.join(format!("{i:03}"));
 				let stock = launch("stock", i, case, &folder.join("stock"));
 				let fresh = launch("fresh", i, case, &folder.join("fresh"));
+				let wall_limit = if heavy_case(case) { 90 } else { 20 };
+				for (engine, run) in [("stock", &stock), ("fresh", &fresh)] {
+					let timing = run.timing.as_ref().unwrap();
+					let (wall, cpu) = maxima.entry((engine, wall_limit)).or_default();
+					*wall = wall.max(timing.wall);
+					*cpu = cpu.max(timing.cpu);
+				}
 				diagnostic.observations(&stock.observation, &fresh.observation);
 				verify_case(i, case, &stock, &fresh);
 			},
@@ -328,6 +337,19 @@ fn contract() {
 	}
 	super::contract_completed("fresh", cases.len());
 	row_differences.finish();
+	let rows: Vec<Json> = maxima
+		.into_iter()
+		.map(|((engine, wall_limit), (wall, cpu))| {
+			json!({"engine":engine,"wall_limit_s":wall_limit,"cpu_limit_s":if wall_limit==90 {60} else {15},
+			"max_wall_s":wall,"max_cpu_s":cpu})
+		})
+		.collect();
+	println!("RNX_WRONG_ARITY_MAXIMA {}", json!(rows));
+}
+
+#[cfg(target_os = "linux")]
+fn heavy_case(case: &Json) -> bool {
+	case["label"] == "limits/functions-70000-pub-fns"
 }
 
 /// Run case `index` on `engine` in a bounded child and check its envelope.
@@ -335,7 +357,7 @@ fn contract() {
 fn launch(engine: &str, index: usize, case: &Json, folder: &Path) -> super::live_oracle::Run {
 	let index_text = index.to_string();
 	let trace = folder.join("logical.json");
-	let heavy = case["label"] == "limits/functions-70000-pub-fns";
+	let heavy = heavy_case(case);
 	let run = super::live_oracle::run_child_with_limits(
 		if engine == "stock" {
 			"experimental_core::tests::gap_hunt::wrong_arity::legacy_child"

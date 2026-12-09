@@ -544,8 +544,8 @@
       "weight": 1
     },
     {
-      "name": "shadow",
-      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract",
+      "name": "shadow-0",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_0",
       "rows": null,
       "ignored": true,
       "exact": true,
@@ -553,7 +553,91 @@
       "empty_stderr": false,
       "env": {},
       "timeout": 1800,
-      "weight": 361
+      "weight": 46
+    },
+    {
+      "name": "shadow-1",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_1",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-2",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_2",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-3",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_3",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-4",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_4",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-5",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_5",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-6",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_6",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
+    },
+    {
+      "name": "shadow-7",
+      "selector": "experimental_core::tests::gap_hunt::static_methods::shadow_contract_7",
+      "rows": null,
+      "ignored": true,
+      "exact": true,
+      "sandbox": false,
+      "empty_stderr": false,
+      "env": {},
+      "timeout": 1800,
+      "weight": 46
     },
     {
       "name": "range-range_index-contract",

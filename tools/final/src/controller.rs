@@ -674,8 +674,14 @@ fn stage_environment(
 	let mut env = base.clone();
 	env.remove("RNX_FINAL_DEVELOPMENT");
 	env.remove("RNX_FINAL_RUNTIME_AT_START");
-	if settings.clean_run().is_some() && stage.1 == "fixed-route" {
-		env.insert("RNX_FINAL_RUNTIME_AT_START".into(), "1".into());
+	if stage.1 == "fixed-route" {
+		env.insert(
+			"CARGO_BUILD_JOBS".into(),
+			scheduler::FIXED_ROUTE_WIDTH.to_string(),
+		);
+		if settings.clean_run().is_some() {
+			env.insert("RNX_FINAL_RUNTIME_AT_START".into(), "1".into());
+		}
 	}
 	if stage.1 == "commit-discipline" && crate::cli::development(&settings.scope) {
 		env.insert("RNX_FINAL_DEVELOPMENT".into(), "1".into());
@@ -795,7 +801,7 @@ fn stage_environment(
 			outputs::owned_report(out).to_string_lossy().into_owned(),
 		);
 	}
-	// The fixed-route screen keeps its pinned recipe outside the shared pool.
+	// Fixed-route has a reserved width and cannot borrow additional FIFO tokens.
 	if let Some((pool, held)) = pool {
 		env.extend(scheduler::stage_environment(name, command, pool, held));
 	}

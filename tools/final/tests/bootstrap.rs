@@ -165,12 +165,14 @@ fn the_entry_builds_and_hands_over_a_bound_record() {
 		record["artifact_sha256"],
 		json!(digest(&checkout.0.join("target/final-controller/release/rnx-final")).unwrap())
 	);
-	// One job; and the handoff says it was admitted from fixture memory,
-	// which the controller refuses (the_controller_checks_every_part...).
-	assert_eq!(
-		(record["jobs"].clone(), record["fixture"].clone()),
-		(json!(1), json!(true))
-	);
+	let cpus = std::process::Command::new("nproc").output().unwrap();
+	let cpus: u64 = String::from_utf8(cpus.stdout)
+		.unwrap()
+		.trim()
+		.parse()
+		.unwrap();
+	assert_eq!(record["jobs"], json!(cpus.min(4)));
+	assert_eq!(record["fixture"], json!(true));
 	assert!(record["started"].as_f64().unwrap() <= record["built"].as_f64().unwrap());
 }
 

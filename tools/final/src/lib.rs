@@ -28,6 +28,8 @@ pub mod guardian;
 mod host_contract;
 pub mod jobs;
 mod legacy_file_oracle;
+#[path = "../../../rune/tools/xtask/src/native_shadow.rs"]
+mod native_shadow;
 pub mod outputs;
 pub mod owned;
 pub mod producer;

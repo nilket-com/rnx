@@ -1469,8 +1469,8 @@ pub fn test_argv(bound: &BoundTest, runner: Option<&[String]>, args: &[String]) 
 /// contract workers never spend the same slots.
 /// - A runnable full-width test run (`width == own_capacity`) queues for the
 ///   stage's own slots. While any full-width run is queued, no new narrow work
-///   takes an own slot; running holders finish, and the queue head receives
-///   all own slots as a unit without holding any FIFO token while waiting.
+///   takes an own slot. The queue head takes the available own slots and
+///   borrows the remainder as a unit, holding nothing while waiting.
 /// - Narrow work (`width < own_capacity`) takes own slots when no full-width
 ///   run is queued, or takes whole FIFO tokens from the shared pool when free
 ///   without a partial reservation.
@@ -1603,9 +1603,9 @@ impl LeasePool {
 		Ok(())
 	}
 
-	/// Queue a runnable full-width test run for all `own_capacity` stage slots
-	/// as a unit. Holds zero FIFO tokens while waiting; cancellation removes
-	/// the waiter and wakes both full-width and narrow callers.
+	/// Queue for a whole full-width lease, supplementing the stage's available
+	/// slots from the shared pool. The stage must supply at least one slot.
+	/// A queued request holds no slots or FIFO tokens until admitted.
 	pub fn acquire_full_width_run(self: &Arc<Self>) -> Result<Lease> {
 		let mut st = self.state.lock().unwrap();
 		if st.cancelled {
@@ -1625,15 +1625,41 @@ impl LeasePool {
 					"rune-suite cancelled while waiting for own slots"
 				));
 			}
-			if st.full_width_queue.front() == Some(&id) && st.own_free == self.own_capacity {
+			if st.full_width_queue.front() == Some(&id) && st.own_free != 0 {
+				let own = st.own_free;
+				let deficit = self.own_capacity - own;
+				let permit = if deficit == 0 {
+					None
+				} else if let Some(client) = &self.client {
+					match client.try_acquire(deficit) {
+						Ok(Some(permit)) => Some(permit),
+						Ok(None) => {
+							// Sibling stages return FIFO tokens without notifying us.
+							st = self
+								.cv
+								.wait_timeout(st, Duration::from_millis(20))
+								.unwrap()
+								.0;
+							continue;
+						}
+						Err(error) => {
+							st.full_width_queue.pop_front();
+							self.cv.notify_all();
+							return Err(error);
+						}
+					}
+				} else {
+					st = self.cv.wait(st).unwrap();
+					continue;
+				};
 				st.full_width_queue.pop_front();
-				st.own_free = 0;
+				st.own_free -= own;
 				st.active_leases += 1;
 				self.cv.notify_all();
 				return Ok(Lease {
 					pool: Arc::clone(self),
-					own: self.own_capacity,
-					permit: None,
+					own,
+					permit,
 					released: false,
 				});
 			}
@@ -1642,8 +1668,8 @@ impl LeasePool {
 	}
 
 	/// Acquire a whole lease of `width` slots without holding a partial reservation.
-	/// A full-width request (`width == own_capacity`) queues on the stage's own
-	/// slots via [`Self::acquire_full_width_run`]. Narrower work takes own slots
+	/// A full-width request (`width == own_capacity`) queues via
+	/// [`Self::acquire_full_width_run`]. Narrower work takes own slots
 	/// when no full-width run is queued, or takes whole FIFO tokens when free.
 	pub fn acquire(self: &Arc<Self>, width: usize) -> Result<Lease> {
 		ensure!(width > 0, "lease width must be positive");
@@ -1728,6 +1754,39 @@ impl LeasePool {
 				}
 			}
 		}
+	}
+}
+
+#[cfg(test)]
+mod lease_controls {
+	use super::*;
+
+	#[test]
+	fn queued_full_width_runs_keep_fifo_order() {
+		let pool = LeasePool::new(None, 4);
+		let holder = pool.acquire(1).unwrap();
+		let (admit, admitted) = std::sync::mpsc::channel();
+		std::thread::scope(|scope| {
+			for id in 0..2 {
+				let worker_pool = Arc::clone(&pool);
+				let admit = admit.clone();
+				scope.spawn(move || {
+					let lease = worker_pool.acquire_full_width_run().unwrap();
+					admit.send(id).unwrap();
+					lease.release().unwrap();
+				});
+				let state = pool.state.lock().unwrap();
+				drop(
+					pool.cv
+						.wait_while(state, |state| state.full_width_queue.len() <= id)
+						.unwrap(),
+				);
+			}
+			holder.release().unwrap();
+			assert_eq!(admitted.recv().unwrap(), 0);
+			assert_eq!(admitted.recv().unwrap(), 1);
+		});
+		pool.check_clean().unwrap();
 	}
 }
 
@@ -3025,8 +3084,8 @@ fn run_rune_suite_inner(
 	}
 
 	// Seal the immutable shared-case contract handoff receipt (Decision 2).
-	// Any exclusive contract case(s) run in the dedicated `rune-contracts-exclusive`
-	// alone stage, which verifies this receipt without ever modifying it.
+	// The dedicated `rune-contracts-exclusive` stage verifies this receipt
+	// without modifying it, then runs its cases serially.
 	let contract_receipt = if let Some(ref setup) = contract_setup {
 		let (binary, receipt) = {
 			let (lock, _) = &*contract_ready;

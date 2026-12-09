@@ -3,6 +3,9 @@
 //! revision: the recipes and twins, each case's children, environment and
 //! row, the manifest and catalogue verdicts, the build, and the receipt;
 //! then the token, process-group and parser controls.
+#[path = "common/native_cases.rs"]
+mod native_cases;
+
 use anyhow::Result;
 use job_budget::fifo::Pool;
 use rnx_final::contracts::{self, Call, Process};
@@ -549,7 +552,23 @@ fn every_planted_case_runs_as_the_witness_ran_it() {
 fn the_manifest_and_catalogue_verdicts_match_the_witness() {
 	use rnx_final::selection::{NATIVE_MANIFEST, catalogue_check, native_manifest};
 	let want = fixture("native-catalogue", &[]);
-	let real = native_manifest(&root()).unwrap();
+	// The Python witness covered its own selector inventory. The live
+	// catalogue below has a separate control for the ADR 0429 shadow split.
+	let archived = scratch();
+	let manifest = archived.0.join(NATIVE_MANIFEST);
+	let source = rnx_final::child::git_command()
+		.current_dir(root())
+		.args(["show", &format!("{WITNESS_0289}:{NATIVE_MANIFEST}")])
+		.output()
+		.unwrap();
+	assert!(
+		source.status.success(),
+		"{}",
+		String::from_utf8_lossy(&source.stderr)
+	);
+	std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+	std::fs::write(&manifest, source.stdout).unwrap();
+	let real = native_manifest(&archived.0).unwrap();
 	type Edit = Box<dyn Fn(&mut Value)>;
 	let edits: Vec<(&str, Edit)> = vec![
 		("real", Box::new(|_| {})),
@@ -596,10 +615,7 @@ fn the_manifest_and_catalogue_verdicts_match_the_witness() {
 		assert_eq!(json!(got), want["manifests"][label], "{label}");
 	}
 	let cases = real["cases"].as_array().unwrap().clone();
-	let rows: Vec<Value> = cases
-		.iter()
-		.map(|c| json!({"name": c["name"], "specification": rnx_final::pyjson::identity(c).unwrap(), "status": "PASS", "exit": 0, "selected": [c["selector"]], "passed": 1, "contract_rows": c.get("rows")}))
-		.collect();
+	let rows = native_cases::passing_rows(&cases);
 	let verdict = |m: &Value, rs: &[Value]| -> Value {
 		catalogue_check(m, rs)
 			.unwrap_or_else(|e| json!(format!("ValueError: {}", rnx_final::child::message(&e))))
@@ -657,6 +673,44 @@ fn the_manifest_and_catalogue_verdicts_match_the_witness() {
 	for (label, got) in checked {
 		assert_eq!(got, want["verdicts"][label], "{label}");
 	}
+}
+
+#[test]
+fn the_live_catalogue_binds_every_shadow_part_to_one_aggregate() {
+	use rnx_final::selection::catalogue_check;
+	let root = root();
+	let manifest = rnx_final::selection::native_manifest(&root).unwrap();
+	let cases = manifest["cases"].as_array().unwrap();
+	assert_eq!(cases.len(), 57);
+	let mut rows = native_cases::passing_rows(cases);
+
+	let catalogue = catalogue_check(&manifest, &rows).unwrap();
+	assert_eq!(catalogue["shadow"]["name"], "shadow");
+	assert_eq!(catalogue["shadow"]["status"], "PASS");
+	assert_eq!(catalogue["shadow"]["parts"].as_array().unwrap().len(), 8);
+
+	let mut missing = rows.clone();
+	let row = missing
+		.iter_mut()
+		.find(|row| row["name"] == "shadow-0")
+		.unwrap();
+	row["shadow_inputs"].as_array_mut().unwrap().pop();
+	let error = catalogue_check(&manifest, &missing).unwrap_err();
+	assert!(
+		error
+			.to_string()
+			.contains("shadow inputs differ for shadow-0")
+	);
+
+	for row in &mut rows {
+		if let Some(inputs) = row["shadow_inputs"].as_array_mut() {
+			for input in inputs {
+				input[1] = json!(false);
+			}
+		}
+	}
+	let error = catalogue_check(&manifest, &rows).unwrap_err();
+	assert!(error.to_string().contains("shadow admitted 0 programs"));
 }
 
 /// The build's Cargo writes the planted executables; readelf prints the

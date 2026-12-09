@@ -1,6 +1,6 @@
 #!/bin/sh
 # Entry of rnx's final: start the clock, admit and build the controller from
-# the candidate with one job, then hand it a single-use record of all of it.
+# the candidate within the CPU and memory budget, then hand it a single-use record.
 # Usage: tools/final/final.sh --out DIR [--complete | --required | --quality-only | --stages A,B]
 set -eu
 
@@ -179,6 +179,12 @@ while [ -n "$group" ] && [ "$group" != "/" ]; do
 done
 [ "$usable" -ge $((RESERVE_BYTES + JOB_MEMORY_BYTES)) ] || fail "memory: $usable bytes usable, $((RESERVE_BYTES + JOB_MEMORY_BYTES)) needed for one build job"
 
+cpus=$(nproc) || fail "cannot read CPU availability"
+number "available CPUs" "$cpus"
+jobs=$(((usable - RESERVE_BYTES) / JOB_MEMORY_BYTES))
+[ "$jobs" -le "$cpus" ] || jobs=$cpus
+[ "$jobs" -le 4 ] || jobs=4
+[ "$jobs" -ge 1 ] || fail "no CPUs available for bootstrap"
 
 candidate=$(git rev-parse --verify HEAD) || fail "no candidate commit"
 status=$(git status --porcelain) || fail "git status failed"
@@ -191,7 +197,7 @@ toolchain_sha=$(printf '%s\n' "$toolchain" | sha256sum) || fail "cannot hash the
 toolchain_sha=${toolchain_sha%% *}
 digest "the toolchain digest" "$toolchain_sha"
 
-# One job, and no jobserver inherited from whatever started this entry.
+# The bootstrap has its own memory-bounded width and no inherited jobserver.
 unset MAKEFLAGS CARGO_MAKEFLAGS MFLAGS
 # Claim a new target atomically. A previous version may have used this
 # pathname without claiming it. Only the agreed migration may remove it.
@@ -217,7 +223,7 @@ owner_id "$target" | cmp -s - "$target/OWNER" || fail "bootstrap owner changed"
 exec 9<"$target"
 flock -nx 9 || fail "bootstrap target in use"
 exec 8<&-
-CARGO_INCREMENTAL=0 CARGO_BUILD_BUILD_DIR="$target" CARGO_BUILD_JOBS=1 cargo "+$channel" build --locked --release -p rnx-final --message-format=json-render-diagnostics --target-dir "$target" > "$target/bootstrap-build.jsonl" || fail "the controller did not build"
+CARGO_INCREMENTAL=0 CARGO_BUILD_BUILD_DIR="$target" CARGO_BUILD_JOBS="$jobs" cargo "+$channel" build --locked --release -p rnx-final --message-format=json-render-diagnostics --target-dir "$target" > "$target/bootstrap-build.jsonl" || fail "the controller did not build"
 artifact="$target/release/rnx-final"
 artifact_sha=$(sha256sum "$artifact") || fail "cannot hash the controller"
 artifact_sha=${artifact_sha%% *}
@@ -229,7 +235,7 @@ mkdir -p "$handoff"
 record="$handoff/$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n').json"
 cat > "$record.pending" <<EOF
 {"schema": 1, "started": $started, "built": $built, "candidate": "$candidate", "clean": true,
- "cargo_lock_sha256": "$lock_sha", "toolchain_sha256": "$toolchain_sha", "jobs": 1,
+ "cargo_lock_sha256": "$lock_sha", "toolchain_sha256": "$toolchain_sha", "jobs": $jobs,
  "recipe": ["cargo", "+$channel", "build", "--locked", "--release", "-p", "rnx-final", "--target-dir", "$target"],
  "artifact": "$artifact", "artifact_sha256": "$artifact_sha", "memory_usable_bytes": $usable, "disk_free_bytes": $free,
  "fixture": $fixture$run_member}

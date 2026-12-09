@@ -1085,8 +1085,17 @@
         "expression": "include_str!(\"../manifests/native.json\")",
         "path": "rune/tools/xtask/src/native.rs"
       },
-      "max_bytes": 16947,
-      "reason": "Native contract manifest and ADR 0351 case dispatch weights read by xtask, rune-suite and final-controls."
+      "max_bytes": 19092,
+      "reason": "Native contract manifest and dispatch weights, including the eight shadow parts from ADR 0429."
+    },
+    "rune/tools/xtask/manifests/shadow.json": {
+      "class": "source-configuration",
+      "consumer": {
+        "expression": "include_str!(\"../manifests/shadow.json\")",
+        "path": "rune/tools/xtask/src/native_shadow.rs"
+      },
+      "max_bytes": 1054,
+      "reason": "ADR 0429 shadow input partition shared by both native runners and checked by the Rune tests."
     },
     "servers/http-postgres/dependency-graph.json": {
       "class": "reviewed-retention",

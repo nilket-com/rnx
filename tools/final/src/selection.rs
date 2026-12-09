@@ -742,9 +742,20 @@ pub fn catalogue_check(m: &Value, rows: &[Value]) -> Result<Value> {
 		.filter(|c| crate::failure::truthy(&c["ignored"]))
 		.map(|c| c["selector"].to_string())
 		.collect();
-	Ok(
-		json!({"status": "PASS", "cases": rows.len(), "selectors": selectors.len(), "ignored_selectors": ignored.len()}),
-	)
+	let mut catalogue = json!({"status": "PASS", "cases": rows.len(), "selectors": selectors.len(), "ignored_selectors": ignored.len()});
+	if let Some(shadow) =
+		crate::native_shadow::aggregate(expected.keys().map(String::as_str), rows)?
+	{
+		catalogue["shadow"] = shadow;
+	}
+	Ok(catalogue)
+}
+
+pub(crate) fn verify_shadow(receipt: &Value, checked: &Value) -> Result<()> {
+	if receipt["catalogue"].get("shadow") != checked.get("shadow") {
+		return Err(value_error("logical shadow receipt differs"));
+	}
+	Ok(())
 }
 
 /// Every selected stage's evidence, checked once more against the selection.
@@ -871,7 +882,9 @@ fn finalize_inner(
 				.unwrap_or_default();
 			if names.contains("rune-contracts-exclusive") {
 				if is_shared_handoff {
-					crate::contracts::shared_catalogue_check(&native_manifest(root)?, cases)?;
+					let checked =
+						crate::contracts::shared_catalogue_check(&native_manifest(root)?, cases)?;
+					verify_shadow(contracts, &checked)?;
 				}
 			} else if is_shared_handoff {
 				return Err(value_error(
@@ -879,7 +892,8 @@ fn finalize_inner(
 				));
 			} else {
 				// Legacy 0406 single-stage receipt holds all 50 cases on rune-suite.
-				catalogue_check(&native_manifest(root)?, cases)?;
+				let checked = catalogue_check(&native_manifest(root)?, cases)?;
+				verify_shadow(contracts, &checked)?;
 			}
 		}
 		if name == "rune-contracts-exclusive" {
@@ -892,13 +906,14 @@ fn finalize_inner(
 			{
 				return Err(value_error("native contract manifest changed"));
 			}
-			catalogue_check(
+			let checked = catalogue_check(
 				&native_manifest(root)?,
 				contracts["cases"]
 					.as_array()
 					.map(Vec::as_slice)
 					.unwrap_or_default(),
 			)?;
+			verify_shadow(contracts, &checked)?;
 		}
 	}
 	let mut result = json!({

@@ -2401,12 +2401,12 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 	let outside_implicit = pool.take(1).unwrap().unwrap();
 	bump(&live_slots, &peak_slots, 1);
 
-	let holders_ready = Arc::new(Barrier::new(3));
-	let release_holders = Arc::new(Barrier::new(3));
+	let holders_ready = Arc::new(Barrier::new(held + 1));
+	let release_holders = Arc::new(Barrier::new(held + 1));
 
 	std::thread::scope(|s| {
-		// Two narrow holders each take 1 own slot (total 2 of 4 own slots).
-		for _ in 0..2 {
+		// Narrow contract holders take all four of the stage's own slots.
+		for _ in 0..held {
 			let lp = Arc::clone(&lease_pool);
 			let live = Arc::clone(&live_slots);
 			let peak = Arc::clone(&peak_slots);
@@ -2426,7 +2426,7 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 
 		holders_ready.wait();
 
-		// Full-width test run queues for all 4 own slots as a unit, holding 0 FIFO bytes.
+		// The full-width test run queues while no own slots are available.
 		let lp_full = Arc::clone(&lease_pool);
 		let live_full = Arc::clone(&live_slots);
 		let peak_full = Arc::clone(&peak_slots);
@@ -2437,11 +2437,6 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 			assert!(
 				holders_done.load(Ordering::SeqCst),
 				"full-width run must wait for existing own-slot holders"
-			);
-			assert_eq!(
-				lp_full.snapshot().0,
-				0,
-				"all 4 stage own slots must be owned by the full-width run"
 			);
 			bump(&live_full, &peak_full, held);
 			full_ok.store(true, Ordering::SeqCst);
@@ -2460,7 +2455,7 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 		let narrow_lease = lease_pool.acquire(1).unwrap();
 		assert_eq!(
 			lease_pool.snapshot().0,
-			2,
+			0,
 			"narrow work must not consume stage own slots while full-width run is queued"
 		);
 		bump(&live_slots, &peak_slots, 1);
@@ -2491,6 +2486,39 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 	lease_pool.check_clean().unwrap();
 	pool.give(stage_tokens).unwrap();
 	assert_physical_fifo_conserved(pool, capacity);
+}
+
+#[test]
+fn full_width_run_uses_shared_tokens_while_a_contract_holds_an_own_slot() {
+	let tmp = TempDir::new("rnx-0429-full-width");
+	let pool = Pool::create(&tmp.path().join("jobserver.fifo"), 8).unwrap();
+	let stage_tokens = pool.take(4).unwrap().unwrap();
+	let client = Client::from_environment(Some(&pool.flags()), Some("4"))
+		.unwrap()
+		.unwrap();
+	let leases = LeasePool::new(Some(client), 4);
+	let contract = leases.acquire(1).unwrap();
+	std::thread::scope(|scope| {
+		let (admitted, entered) = std::sync::mpsc::channel();
+		let (release, finished) = std::sync::mpsc::channel();
+		let run_leases = &leases;
+		let run = scope.spawn(move || {
+			let lease = run_leases.acquire_full_width_run().unwrap();
+			admitted.send(()).unwrap();
+			finished.recv().unwrap();
+			lease.release().unwrap();
+		});
+		let admission = entered.recv_timeout(Duration::from_secs(1));
+		let observed = (leases.snapshot(), pool.available().unwrap());
+		contract.release().unwrap();
+		release.send(()).unwrap();
+		run.join().unwrap();
+		assert!(admission.is_ok(), "full-width run waited for the contract");
+		assert_eq!(observed, ((0, 2), 3));
+	});
+	leases.check_clean().unwrap();
+	pool.give(stage_tokens).unwrap();
+	assert_physical_fifo_conserved(pool, 8);
 }
 
 #[test]
@@ -2745,108 +2773,50 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 }
 
 #[test]
-fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad_handoffs() {
-	// --- Part A: Scheduler alone-gate + producer-gate proof ---
+fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	let root = repo_root();
 	let out_probe = Path::new("/tmp/rnx-0407-sched-probe");
 	let all_stages = catalogue::commands(out_probe, &root).unwrap();
 	let targets = Targets::new(&root);
-	let ex_idx = all_stages
-		.iter()
-		.position(|(n, _)| n == "rune-contracts-exclusive")
-		.expect("rune-contracts-exclusive in catalogue");
-	let suite_idx = all_stages
-		.iter()
-		.position(|(n, _)| n == "rune-suite")
-		.expect("rune-suite in catalogue");
-	let fixed_idx = all_stages
-		.iter()
-		.position(|(n, _)| n == "fixed-route")
-		.expect("fixed-route in catalogue");
-	assert_eq!(
-		ex_idx + 1,
-		fixed_idx,
-		"rune-contracts-exclusive must sit immediately before fixed-route"
-	);
+	let index = |name: &str| all_stages.iter().position(|(n, _)| n == name).unwrap();
+	let ex_idx = index("rune-contracts-exclusive");
+	let suite_idx = index("rune-suite");
+	let fixed_idx = index("fixed-route");
 	let plan: Vec<Resources> = all_stages
 		.iter()
 		.map(|(n, c)| scheduler::resources(n, c, &root, &targets).unwrap())
 		.collect();
 	let prods = scheduler::producers(&all_stages);
-	assert_eq!(plan[ex_idx], [scheduler::ALONE.to_string()].into());
 	assert_eq!(prods[ex_idx], vec![suite_idx]);
-
-	// While any earlier stage is still running or unfinished, rune-contracts-exclusive cannot start.
-	let mut finished: BTreeSet<usize> = (0..ex_idx).collect();
-	let mut succeeded: BTreeSet<usize> = (0..ex_idx).collect();
-	let mut running = BTreeSet::new();
-	assert_eq!(
-		scheduler::gate(
+	assert_eq!(plan[ex_idx], [scheduler::ALONE.to_string()].into());
+	assert!(plan[fixed_idx].is_empty());
+	let (name, command) = &all_stages[fixed_idx];
+	assert_eq!(scheduler::weight(name, command, &root).unwrap(), 4);
+	let mut finished: BTreeSet<usize> = (0..all_stages.len())
+		.filter(|&i| i != ex_idx && i != fixed_idx)
+		.collect();
+	let running = BTreeSet::from([fixed_idx]);
+	let gate = |finished: &BTreeSet<usize>, running: &BTreeSet<usize>| {
+		scheduler::gate_after(
 			ex_idx,
+			(0..=fixed_idx).filter(|&i| i != ex_idx),
 			&plan,
-			&finished,
-			&running,
+			finished,
+			running,
 			&prods[ex_idx],
-			&succeeded
-		),
-		None,
-		"ready once every earlier stage has finished and rune-suite succeeded"
-	);
-	// If any earlier stage is still running, blocked by Alone gate.
-	running.insert(0);
+			finished,
+		)
+	};
+	assert_eq!(gate(&finished, &running), Some(scheduler::Gate::Alone));
+	let quiet = BTreeSet::new();
+	finished.insert(fixed_idx);
+	finished.remove(&suite_idx);
 	assert_eq!(
-		scheduler::gate(
-			ex_idx,
-			&plan,
-			&finished,
-			&running,
-			&prods[ex_idx],
-			&succeeded
-		),
-		Some(scheduler::Gate::Alone)
-	);
-	running.clear();
-	// If rune-suite did not succeed, blocked by Producers gate.
-	succeeded.remove(&suite_idx);
-	assert_eq!(
-		scheduler::gate(
-			ex_idx,
-			&plan,
-			&finished,
-			&running,
-			&prods[ex_idx],
-			&succeeded
-		),
+		gate(&finished, &quiet),
 		Some(scheduler::Gate::Producers(vec![suite_idx]))
 	);
-	succeeded.insert(suite_idx);
-	// If an unrelated earlier stage is unfinished, blocked by Lanes/Alone conflict.
-	let other_earlier = ex_idx - 1;
-	finished.remove(&other_earlier);
-	assert_eq!(
-		scheduler::gate(
-			ex_idx,
-			&plan,
-			&finished,
-			&running,
-			&prods[ex_idx],
-			&succeeded
-		),
-		Some(scheduler::Gate::Lanes(other_earlier))
-	);
-	finished.insert(other_earlier);
-	// fixed-route cannot start while rune-contracts-exclusive is unfinished.
-	assert_eq!(
-		scheduler::gate(
-			fixed_idx,
-			&plan,
-			&finished,
-			&running,
-			&prods[fixed_idx],
-			&succeeded
-		),
-		Some(scheduler::Gate::Lanes(ex_idx))
-	);
+	finished.insert(suite_idx);
+	assert_eq!(gate(&finished, &quiet), None);
 
 	// --- Part B: Real handoff execution + absent, altered & failing handoff refusal ---
 	let tmp = TempDir::new("rnx-0407-c2-handoff");
@@ -3083,7 +3053,7 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 
 	// 2. Absent, altered, failing, and post-acceptance-mutated bound producer receipt
 	//    handoffs each fail rune-contracts-exclusive in controller::run BEFORE running
-	//    the exclusive case, and fixed-route MUST NOT start after it!
+	//    the exclusive case.
 	#[derive(Clone, Copy, PartialEq, Eq)]
 	enum BadHandoff {
 		Absent,
@@ -3095,7 +3065,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 		ws: PathBuf,
 		source_suite: PathBuf,
 		mode: BadHandoff,
-		fixed_route_started: Arc<AtomicBool>,
 		exclusive_case_ran: Arc<AtomicBool>,
 	}
 	impl Hooks for BadHandoffHooks {
@@ -3143,16 +3112,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 							"--handoff",
 							out.join("rune-suite")
 						]
-					],
-					[
-						"fixed-route",
-						[
-							"rnx-final",
-							"stage",
-							"fixed-route",
-							"--out",
-							out.join("fixed-route")
-						]
 					]
 				]),
 			);
@@ -3173,11 +3132,7 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 			Ok(common::finalization_of(evidence))
 		}
 		fn resources(&self, name: &str, _: &[String], _: &Path, _: &Targets) -> Result<Resources> {
-			if matches!(name, "rune-contracts-exclusive" | "fixed-route") {
-				Ok([scheduler::ALONE.to_string()].into())
-			} else {
-				Ok([name.to_string()].into())
-			}
+			Ok([name.to_string()].into())
 		}
 		fn weight(&self, _: &str, _: &[String], _: &Path) -> Result<usize> {
 			Ok(1)
@@ -3188,9 +3143,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 		fn stage(&self, call: &StageCall) -> Option<Result<Done>> {
 			Some((|| {
 				let out = call.log.parent().unwrap();
-				if call.name == "fixed-route" {
-					self.fixed_route_started.store(true, Ordering::SeqCst);
-				}
 				if call.name == "rune-suite" {
 					let dst = out.join("rune-suite");
 					fs::create_dir_all(&dst)?;
@@ -3334,7 +3286,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 			BadHandoff::BoundReceiptAlteredAfterAcceptance,
 		),
 	] {
-		let fixed_started = Arc::new(AtomicBool::new(false));
 		let exclusive_ran = Arc::new(AtomicBool::new(false));
 		let out = tmp.path().join(format!("final-bad-{label}"));
 		let settings = Settings {
@@ -3352,7 +3303,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 				ws: ws.clone(),
 				source_suite: suite_out.clone(),
 				mode,
-				fixed_route_started: Arc::clone(&fixed_started),
 				exclusive_case_ran: Arc::clone(&exclusive_ran),
 			}),
 			tokens: Some(4),
@@ -3369,10 +3319,6 @@ fn control_2_exclusive_stage_waits_for_earlier_stages_runs_alone_and_refuses_bad
 		assert!(
 			!exclusive_ran.load(Ordering::SeqCst),
 			"{label} handoff must refuse BEFORE running the exclusive case"
-		);
-		assert!(
-			!fixed_started.load(Ordering::SeqCst),
-			"fixed-route must NOT start after {label} handoff failure"
 		);
 		if mode == BadHandoff::BoundReceiptAlteredAfterAcceptance {
 			let ex_doc: Value = serde_json::from_slice(
@@ -4766,13 +4712,16 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 	.unwrap();
 	let manifest_sha = digest(&repo.join(rnx_final::selection::NATIVE_MANIFEST)).unwrap();
 	let manifest_cases = manifest["cases"].as_array().unwrap();
+	assert_eq!(manifest_cases.len(), 57);
 	assert_eq!(
-		manifest_cases.len(),
-		50,
-		"expected 50 native manifest cases"
+		manifest_cases
+			.iter()
+			.filter(|case| case["name"].as_str().unwrap().starts_with("shadow-"))
+			.count(),
+		8
 	);
 
-	let all_50_rows: Vec<Value> = manifest_cases
+	let all_rows: Vec<Value> = manifest_cases
 		.iter()
 		.map(|c| {
 			json!({
@@ -4789,13 +4738,13 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 			})
 		})
 		.collect();
-	let shared_49_rows: Vec<Value> = manifest_cases
+	let shared_rows: Vec<Value> = manifest_cases
 		.iter()
-		.zip(&all_50_rows)
+		.zip(&all_rows)
 		.filter(|(spec, _)| spec.get("exclusive") != Some(&json!(true)))
 		.map(|(_, row)| row.clone())
 		.collect();
-	assert_eq!(shared_49_rows.len(), 49);
+	assert_eq!(shared_rows.len(), 56);
 
 	#[derive(Clone, Copy)]
 	enum Layout {
@@ -4809,8 +4758,8 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 	struct SplitCompareHooks {
 		layout: Layout,
 		manifest_sha: String,
-		all_50: Vec<Value>,
-		shared_49: Vec<Value>,
+		all_rows: Vec<Value>,
+		shared_rows: Vec<Value>,
 	}
 
 	impl Hooks for SplitCompareHooks {
@@ -4919,7 +4868,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 							"manifest_sha256": self.manifest_sha,
 							"source": "s",
 							"binary_sha256": "b".repeat(64),
-							"cases": self.all_50,
+							"cases": self.all_rows,
 							"seconds": 1.0,
 						}),
 						_ => json!({
@@ -4931,7 +4880,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 							"binary_sha256": "b".repeat(64),
 							"binary_receipt": suite_dir.join("BINARY.json"),
 							"binary_receipt_sha256": invocation_id(),
-							"cases": self.shared_49,
+							"cases": self.shared_rows,
 							"seconds": 0.9,
 						}),
 					};
@@ -4988,7 +4937,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 				if call.name == "rune-contracts-exclusive" {
 					let ex_dir = out.join("rune-contracts-exclusive");
 					fs::create_dir_all(&ex_dir)?;
-					let mut cases = self.all_50.clone();
+					let mut cases = self.all_rows.clone();
 					if matches!(self.layout, Layout::Split0407ChangedExclusive) {
 						let ex_row = cases
 							.iter_mut()
@@ -5070,8 +5019,8 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 			hooks: Arc::new(SplitCompareHooks {
 				layout,
 				manifest_sha: manifest_sha.clone(),
-				all_50: all_50_rows.clone(),
-				shared_49: shared_49_rows.clone(),
+				all_rows: all_rows.clone(),
+				shared_rows: shared_rows.clone(),
 			}),
 			tokens: Some(4),
 		})
@@ -5087,14 +5036,14 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 	let split_missing = run_layout("final-0407-missing", Layout::Split0407MissingCase);
 	let split_extra = run_layout("final-0407-extra", Layout::Split0407ExtraField);
 
-	// 1. Committed `compare::compare` passes for 0406 single vs 0407 split on all 50 ordered cases.
+	// 1. Committed `compare::compare` passes for 0406 single vs 0407 split on all 57 ordered cases.
 	let ok_cross = compare(&single, &split_a, None).unwrap();
 	assert_eq!(ok_cross["status"], "PASS", "{ok_cross}");
 	assert_eq!(ok_cross["native_contracts"]["status"], "PASS");
 	assert_eq!(ok_cross["native_contracts"]["first_layout"], "single");
 	assert_eq!(ok_cross["native_contracts"]["second_layout"], "split");
-	assert_eq!(ok_cross["native_contracts"]["first_cases"], 50);
-	assert_eq!(ok_cross["native_contracts"]["second_cases"], 50);
+	assert_eq!(ok_cross["native_contracts"]["first_cases"], 57);
+	assert_eq!(ok_cross["native_contracts"]["second_cases"], 57);
 	// Symmetric order (split vs single) also passes.
 	let ok_cross_rev = compare(&split_a, &single, None).unwrap();
 	assert_eq!(ok_cross_rev["status"], "PASS", "{ok_cross_rev}");

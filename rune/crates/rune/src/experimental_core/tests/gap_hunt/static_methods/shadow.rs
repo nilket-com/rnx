@@ -108,9 +108,7 @@ fn shadow(program: &str) -> Option<Json> {
 	)
 }
 
-#[test]
-#[ignore = "C18a live shadow differential (about 2 minutes in debug); run by the gates"]
-fn shadow_contract() {
+fn shadow_contract(part: &str) {
 	const ARGS: [(&str, &str); 7] = [
 		("", ""),
 		("a", "1"),
@@ -120,10 +118,26 @@ fn shadow_contract() {
 		("a,b", "1,|x|x"),
 		("a,b", "|x|x,|x,y|x"),
 	];
-	let mut admitted = 0;
+	let listing: Json = serde_json::from_str(include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../tools/xtask/manifests/shadow.json"
+	)))
+	.unwrap();
+	let parts = listing["parts"].as_object().unwrap();
+	let mut listed_names: Vec<_> = parts
+		.values()
+		.flat_map(|names| names.as_array().unwrap())
+		.map(|name| name.as_str().unwrap())
+		.collect();
+	listed_names.sort_unstable();
+	assert_eq!(listed_names, fast_path_names(), "shadow coverage differs");
+	assert_eq!(listing["args"], ARGS.len());
+
+	let mut outcomes = Vec::new();
 	let mut row_differences = super::ContractRows::default();
-	for name in fast_path_names() {
-		for (params, args) in ARGS {
+	for name in parts[part].as_array().unwrap() {
+		let name = name.as_str().unwrap();
+		for (arg_index, (params, args)) in ARGS.into_iter().enumerate() {
 			let params = if params.is_empty() {
 				String::from("self")
 			} else {
@@ -132,30 +146,57 @@ fn shadow_contract() {
 			let named = format!("struct H{{h}}impl H{{fn {name}({params}){{\"script\"}}}}");
 			let tuple = format!("struct H(h);impl H{{fn {name}({params}){{\"script\"}}}}");
 			let call = format!("{name}({args})");
-			for program in [
+			let programs = [
 				format!("{named}pub fn main(){{H{{h:1}}.{call}}}"),
 				format!("{tuple}pub fn main(){{let x=H(1);x.{call}}}"),
 				format!("{named}fn f(x){{x.{call}}}pub fn main(){{f(H{{h:1}})}}"),
 				format!("{named}fn f(x){{x.{call};7}}pub fn main(){{f(H{{h:1}})}}"),
 				format!("{named}fn f(x){{x.{call}}}pub fn main(){{f([3,1,2])}}"),
 				format!("{named}pub fn main(){{\"abc\".{call}}}"),
-				format!("{named}fn f(x){{let s=0;for i in 0..x.{call}{{s+=1;}}s}}pub fn main(){{f(H{{h:1}})}}"),
+				format!(
+					"{named}fn f(x){{let s=0;for i in 0..x.{call}{{s+=1;}}s}}pub fn main(){{f(H{{h:1}})}}"
+				),
 				format!("{named}pub fn main(){{H{{h:1}}.{call}.count()}}"),
 				format!("{named}pub fn main(){{H{{h:1}}.{call}.map(|v|v).collect::<Vec>()}}"),
 				format!("{named}pub fn main(){{H{{h:1}}.{call}.contains(3)}}"),
-			] {
-				let Some(execution) = shadow(&program) else {
-					continue;
-				};
-				admitted += 1;
-				row_differences.check(&program, |_diagnostic| {
-				assert_eq!(execution, legacy_shadow(&program), "{program}");
-				});
+			];
+			assert_eq!(listing["forms"], programs.len());
+			for (form_index, program) in programs.into_iter().enumerate() {
+				let id = format!("{name}/{arg_index}/{form_index}");
+				let execution = shadow(&program);
+				outcomes.push((id, execution.is_some()));
+				if let Some(execution) = execution {
+					row_differences.check(&program, |_diagnostic| {
+						assert_eq!(execution, legacy_shadow(&program), "{program}");
+					});
+				}
 			}
 		}
 	}
 	row_differences.finish();
-	eprintln!("C18a shadow programs admitted: {admitted}");
-	// The certain-receiver forms of every name are admitted at least.
-	assert!(admitted >= 2 * fast_path_names().len(), "{admitted}");
+	// Start on a new line after the test harness's selector.
+	println!("\nRNX_SHADOW_PART {}", json!(outcomes));
 }
+
+macro_rules! shadow_parts {
+	($($test:ident: $part:literal),+ $(,)?) => {
+		$(
+			#[test]
+			#[ignore = "C18a live shadow differential; run by the native gates"]
+			fn $test() {
+				shadow_contract($part);
+			}
+		)+
+	};
+}
+
+shadow_parts!(
+	shadow_contract_0: "shadow-0",
+	shadow_contract_1: "shadow-1",
+	shadow_contract_2: "shadow-2",
+	shadow_contract_3: "shadow-3",
+	shadow_contract_4: "shadow-4",
+	shadow_contract_5: "shadow-5",
+	shadow_contract_6: "shadow-6",
+	shadow_contract_7: "shadow-7",
+);

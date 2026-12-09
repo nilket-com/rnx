@@ -35,13 +35,15 @@ pub const CHILD_RUN_SPECIFIC: [&str; 12] = [
 
 /// Run-specific places in a producer's own semantic receipt: times, log
 /// digests and the binding to this run's validation context.
-pub const SEMANTIC_RUN_SPECIFIC: [&str; 6] = [
+pub const SEMANTIC_RUN_SPECIFIC: [&str; 8] = [
 	"validation_context",
 	"seconds",
 	"artifacts.*",
 	"contracts.seconds",
 	"contracts.cases[].seconds",
 	"contracts.cases[].artifacts.*",
+	"contracts.cases[].child_maxima[].max_wall_s",
+	"contracts.cases[].child_maxima[].max_cpu_s",
 ];
 
 /// Further run-specific places in the cross verifier's receipt only:
@@ -585,7 +587,15 @@ pub fn verified_rune_suite_ignored(suite_dir: &Path, receipt: &Value) -> Result<
 /// Extract a comparable, run-agnostic view of one native contract case row.
 fn comparable_contract_case(case: &Value) -> Value {
 	let mut copy = case.clone();
-	exclude(&mut copy, &["seconds", "artifacts.*"]);
+	exclude(
+		&mut copy,
+		&[
+			"seconds",
+			"artifacts.*",
+			"child_maxima[].max_wall_s",
+			"child_maxima[].max_cpu_s",
+		],
+	);
 	copy
 }
 

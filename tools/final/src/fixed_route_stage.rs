@@ -1290,7 +1290,6 @@ fn run_gate(
 		.as_str()
 		.unwrap_or_default()
 		.to_owned();
-	let transition = info["record"] == "0425";
 	let development = o.reuse_from.is_some() || o.development_cache.is_some();
 	let standalone = !env.contains_key("RNX_FINAL_RUN") && !env.contains_key(crate::child::CONTEXT);
 	anyhow::ensure!(
@@ -1309,7 +1308,7 @@ fn run_gate(
 		"development gate reuse is limited to standalone candidate comparisons"
 	);
 	anyhow::ensure!(
-		!o.source_only || ((transition || development) && !o.anchor_only && standalone),
+		!o.source_only || (development && !o.anchor_only && standalone),
 		"the source-only build override requires a standalone toolchain comparison"
 	);
 	anyhow::ensure!(
@@ -1556,7 +1555,7 @@ fn run_gate(
 	if split {
 		r.insert("build_recipes".into(), recipes.clone());
 		r.insert("source_only".into(), json!(o.source_only));
-		r.insert("strict_toolchain_transition".into(), json!(transition));
+		r.insert("strict_toolchain_transition".into(), json!(false));
 	}
 	let attempt = out.join("anchor");
 	std::fs::create_dir(&attempt)?;
@@ -1815,17 +1814,8 @@ fn run_gate(
 	} else {
 		let pair = out.join("record");
 		std::fs::create_dir(&pair)?;
-		// ADR 0428 compares the complete finals of one candidate across hosts.
-		// Both must build the published baseline itself. Reusing a tested
-		// docs predecessor on just one host would change its launcher bytes.
-		let prior = if info["record"] == "0428" {
-			None
-		} else {
-			shared.and_then(|area| {
-				crate::gate_inputs::load(area, root, &baseline, "candidate", &base_recipe, &policy)
-					.ok()
-			})
-		};
+		// Build the published commit on every host. A retained gate input
+		// can describe a docs predecessor whose launcher bytes differ.
 		let reusable = o.reuse_from.as_ref().and_then(|path| {
 			match development::load(path, &current, &policy, &key) {
 				Ok(prior) => Some(prior),
@@ -1851,7 +1841,7 @@ fn run_gate(
 			&py,
 			env,
 			host,
-			prior.as_ref(),
+			None,
 			o.source_only,
 			shared_build,
 			o.development_cache.as_deref(),
@@ -1942,7 +1932,7 @@ fn run_gate(
 			split.then_some(&recipes),
 		)?;
 		let mut refusal = None;
-		let witness = if !transition && raw["status"] != "PASS" {
+		let witness = if raw["status"] != "PASS" {
 			let per_record = raw["per_record"].as_array();
 			let cumulative = raw["cumulative"].as_array();
 			if let (Some(per), Some(cum)) = (per_record, cumulative) {
@@ -1974,19 +1964,15 @@ fn run_gate(
 		} else {
 			None
 		};
-		let scored = if transition {
-			raw
-		} else {
-			fr::drift::apply_witness(
-				raw,
-				&base,
-				&changed,
-				&policy,
-				witness.as_ref(),
-				root,
-				&guard,
-			)?
-		};
+		let scored = fr::drift::apply_witness(
+			raw,
+			&base,
+			&changed,
+			&policy,
+			witness.as_ref(),
+			root,
+			&guard,
+		)?;
 		for (k, v) in scored.as_object().into_iter().flatten() {
 			r.insert(k.clone(), v.clone());
 		}
