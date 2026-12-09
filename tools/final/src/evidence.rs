@@ -657,6 +657,38 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 			"cache sweep receipt mismatch"
 		);
 	}
+	if let Some(context) = result
+		.remote_context
+		.as_ref()
+		.filter(|value| value.get("host").is_some())
+	{
+		ensure!(result.records.contains_key("HOST"), "missing host evidence");
+		let host = read(&out.join("HOST.json"))?;
+		ensure!(
+			host["host"] == context["host"] && host["status"] == "PASS",
+			"invalid host evidence"
+		);
+		let schedule = read(&out.join("SCHEDULE.json"))?;
+		let (cpus, width) = match host["host"].as_str() {
+			Some("strix") => {
+				ensure!(
+					host["cpus"] == "0-7,10-31"
+						&& host["kernel_cursor"].is_string()
+						&& host["kernel_events"]["errors"] == json!([]),
+					"unqualified strix host"
+				);
+				((0..8).chain(10..32).collect::<Vec<_>>(), 30)
+			}
+			Some("nano") => (vec![], 14),
+			_ => bail!("unknown publication host"),
+		};
+		let pool = &schedule["pool"];
+		ensure!(
+			pool["effective_width"] == width
+				&& (cpus.is_empty() || pool["cpu_affinity"] == json!(cpus)),
+			"schedule host profile differs"
+		);
+	}
 	let a: Acceptance = types::read(&out.join("ACCEPTANCE.json"))?;
 	let m: Manifest = types::read(&out.join("MANIFEST.json"))?;
 	let manifest = serde_json::to_value(&m)?;
@@ -676,6 +708,15 @@ pub fn revalidate(out: &Path) -> Result<Value> {
 				&& (record.elapsed()? - result.seconds).abs() < 0.001,
 			"cleanup does not describe this run"
 		);
+		if result.records.contains_key("HOST") {
+			let selected = read(&out.join("SELECTION.json"))?;
+			ensure!(
+				m.selection_sha256 == Field::Value(pyjson::identity(&selected)?)
+					&& selected["record"]["baseline"] == record.baseline
+					&& selected["record"]["candidate"] == record.candidate,
+				"host final baseline or candidate differs from its selected record"
+			);
+		}
 	}
 
 	if manifest["tools"]["controller"]["bootstrap"]

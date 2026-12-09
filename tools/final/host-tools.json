@@ -1,0 +1,137 @@
+{
+  "jupyter": {
+    "packages": [
+      [
+        "attrs",
+        "26.1.0"
+      ],
+      [
+        "fastjsonschema",
+        "2.22.2"
+      ],
+      [
+        "jsonschema",
+        "4.26.0"
+      ],
+      [
+        "jsonschema-specifications",
+        "2025.9.1"
+      ],
+      [
+        "jupyter_client",
+        "8.10.0"
+      ],
+      [
+        "jupyter_core",
+        "5.9.1"
+      ],
+      [
+        "nbclient",
+        "0.11.0"
+      ],
+      [
+        "nbformat",
+        "5.11.1"
+      ],
+      [
+        "platformdirs",
+        "4.12.2"
+      ],
+      [
+        "python-dateutil",
+        "2.9.0.post0"
+      ],
+      [
+        "pyzmq",
+        "27.2.0"
+      ],
+      [
+        "referencing",
+        "0.37.0"
+      ],
+      [
+        "rpds-py",
+        "2026.6.3"
+      ],
+      [
+        "six",
+        "1.17.0"
+      ],
+      [
+        "tornado",
+        "6.5.10"
+      ],
+      [
+        "traitlets",
+        "5.16.1"
+      ],
+      [
+        "typing_extensions",
+        "4.16.0"
+      ]
+    ],
+    "python": "3.12.14",
+    "sha256": "edffa803e5c4d73a1357f7f2c6c9fd38e9693712b2c06793e6a5e5cc1090d03a"
+  },
+  "native": {
+    "/usr/bin/ar": "d24b7aa9d09d0a87ac23f504fccf7b869120bd946a17d296c91c89bc677a4459",
+    "/usr/bin/as": "68e6a187a55c82e55fc5e4a1fe15cfff32c2fbef73d4876d6e5e071c1df5ce13",
+    "/usr/bin/bwrap": "523da3e7399044be5163aee6f57a77a6bef7454376e28f0a0627920bae1b76b6",
+    "/usr/bin/c++": "e6718f7e0c7d057c3ff77b550c603da9bc4030e3ede3c053705acce1293dbe4d",
+    "/usr/bin/cc": "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88",
+    "/usr/bin/gdb": "e5272927fc1b40345748dfa4133ec2a50caeb5f209a44099dd2c48679911c59c",
+    "/usr/bin/ld": "54faa28157794020d1eca7766cfc2264953cb7015d99859434c9366e8c1df543",
+    "/usr/bin/nm": "b0b94b828a17530554bcb876993883c2f89b6319bb2e863ae7a3bb1c6834009d",
+    "/usr/bin/objcopy": "f9822587d78b68db3bcdfc6e5b0a640fce8491d48ff628d28d388f64eefe2a7c",
+    "/usr/bin/python3": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41",
+    "/usr/bin/readelf": "a13c29afdce2ec844558d8d18777fca6f1044f81b386bd5694d699c2a78f44cb",
+    "/usr/lib/x86_64-linux-gnu/Scrt1.o": "75c40260f996747732aeaac415985947403f7992916bc5d35465e1f9e6c93082",
+    "/usr/lib/x86_64-linux-gnu/crt1.o": "7b5004088b875754a5cd83f92fa7149c95f807c6d4663330828970c4c84e660e",
+    "/usr/lib/x86_64-linux-gnu/crti.o": "077ccb6c68db1794da3ee262c4a16a3c6f8e902845dd0829110ad4b7065e5aa3",
+    "/usr/lib/x86_64-linux-gnu/crtn.o": "a2266079f95b84ccc2162ebbf279bcd78858a748aa1882e0bdb912316c76a58f",
+    "/usr/lib/x86_64-linux-gnu/libcrypto.so.3": "d4e13113857c082b6b514a32e32e88eb160a4cfb654478f3fcb2078db8cc2622"
+  },
+  "rust": {
+    "1.100.1": {
+      "bin/cargo": "f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f",
+      "bin/cargo-clippy": "749d4f4dfb15558d52d7d6741b48e2af5c71cb53505ae060b72b27c148d02228",
+      "bin/cargo-fmt": "54547fe65b1a774daf14e57b877c0008a47618943d61c700b189b4dbca90663e",
+      "bin/clippy-driver": "36d53a4245f11f5d126d86e61348bf2caec72d251161025d66b28d272aec4c0d",
+      "bin/rustc": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df",
+      "bin/rustdoc": "0328c718cde614cfd697d164e09e4fd586aaecc9b34bf466dc5db6c9b8d57282",
+      "bin/rustfmt": "968fcc31a8b74d7305ef2414830a57a3741405631c8db99f40f9aadcfcf6b4b6",
+      "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "120244daa0405182e67b8057e49b553695f9f44f9aff09e885d82c305e32ff61"
+    },
+    "1.98.1": {
+      "bin/cargo": "da77c8b33849312255ccde3179198ada4c8deb370488d050286146b1d1b27e14",
+      "bin/cargo-clippy": "56478e37c2bc0a09b7442cb975bad0f00cd16a9c80463daca022756a12ef1b93",
+      "bin/cargo-fmt": "565dd9620e543887d4b955f6985a903a9ef30ef85b9efeac6c233ccf7aee9b6c",
+      "bin/clippy-driver": "ac4a71be2cb2df0f3947419e757a76dabb6110ce4196e1b0bde43296f702287b",
+      "bin/rustc": "859254978c0a0402c32f949f6de0d99aee73be8d15f45aac00ae1448aac51e74",
+      "bin/rustdoc": "3ff7fed6d1064d8d75d24ae8beff9fe1d68031d3d819966481d22c3c9002b709",
+      "bin/rustfmt": "99e625e0640b50d773a0f54b93a7e66a0e89afd5351a4de9a17abe7087c11ac4",
+      "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "8fdb035a0d8732dd47659e6e9a77ee75aacc1b7ab89ca822e97841176d58932b"
+    },
+    "nightly-2026-09-01": {
+      "bin/cargo": "296af0826e7fdcbcfe39c29bbd0724aa8a28e68f8f1da192179b7b3fbe050000",
+      "bin/cargo-clippy": "fd86c1c8f4d90416d3b5937b16eb5ed6e84c542209668200a0a35c9d27800a31",
+      "bin/clippy-driver": "85312a994919b5fc7373aecd2130a86ad7bc5f5002dc2dc898dd54b556f397bf",
+      "bin/rustc": "e46d1aebcde7843ddb8a6d5a3c719e237574e0458dd27fc6e72e0407fe139034",
+      "bin/rustdoc": "ed2cd60072b7ea77a1ddd83c2d9236eaabe1f0ed6af159fb18828fc2e67ec70f",
+      "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "af0c6b432eb7e224f24ed3eb335c7d944ea3d32cd29e9d1733a10dc41232f89a"
+    },
+    "nightly-2026-09-20": {
+      "bin/cargo": "fa30510c08366116a0fe435381f32c343d65dee0df441216df8428d29948ce19",
+      "bin/rustc": "7b3d195cfd89312fb155d7ac38555cf556b65751cabc8dbfe95be0a7641ae065",
+      "bin/rustdoc": "f7709dc247f7ddf2c4fcd85e40f01fd06a3e9fe3654713f8cd805f3ce37aa523",
+      "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "1cdd049960f8fb07aba44b9582d33c35e3e3913e14f754ba0ceade3cc2619bd8"
+    }
+  },
+  "valgrind": {
+    "bin/valgrind": "d6eb263bb594742d9b7e94f10fdd4de2c410a9d891414a8246f19a94971f1a3c",
+    "bin/vgdb": "3c118e6fbefcc1ac11b3efcd1dbbe630cbd4ee0867aad300452238bdb3c43d24",
+    "include/valgrind/callgrind.h": "5d9b221a9afa31283dd4574c5581d8c9513ffd2fa2573a3c1d0d7e799939c476",
+    "libexec/valgrind/callgrind-amd64-linux": "75600930a53ee2b6c5a58304f82a9758ee9713cd18756ad10202134b3174d9ea",
+    "libexec/valgrind/vgpreload_core-amd64-linux.so": "9e3027121551eabfca14b67f9587a7d7497666db50a93700eb73a86700755ad1"
+  }
+}

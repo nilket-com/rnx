@@ -6,6 +6,8 @@ started=$1
 shift
 caller=$(pwd -P)
 source "$caller/tools/final/clean/ownership.sh"
+source "$caller/tools/final/clean/host.sh"
+source "$caller/tools/final/clean/verify-tools.sh"
 args=()
 out=
 successor=false
@@ -21,6 +23,8 @@ while (($#)); do
 done
 [[ -n $out ]]
 check_build_environment
+GIT_CONFIG_GLOBAL=$(final_signers_config "${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}")
+export GIT_CONFIG_GLOBAL
 # The persistent siblings hold the lock, recovery record, and verified gate inputs.
 area=${RNX_FINAL_RUNS_ROOT:-$HOME/.rnx-finals}
 check_socket_room "$area"
@@ -68,6 +72,7 @@ trap abort EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 read_limits "$caller" "$baseline" "$successor" "$run/limits"
+final_host_start >"$run/host-start.json"
 mkdir "$run/home" "$run/tmp" "$run/tools" "$run/cargo" "$run/scratch"
 export RNX_FINAL_AREA="$area" RNX_FINAL_RUN="$run" RNX_FINAL_BASELINE="$baseline"
 export RNX_FINAL_CANDIDATE="$candidate" RNX_FINAL_STARTED="$started" RNX_FINAL_RECEIPTS="$out"
@@ -76,7 +81,7 @@ export RNX_FINAL_CANDIDATE="$candidate" RNX_FINAL_STARTED="$started" RNX_FINAL_R
 if [[ -z ${RNX_JUPYTER_PYTHON:-} && -f $caller/target/jupyter-client/bin/python ]]; then
 	export RNX_JUPYTER_PYTHON="$caller/target/jupyter-client/bin/python"
 fi
-export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}
+export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
 proxy=$(command -v rustup)
 install -m 755 -- "$proxy" "$run/tools/rustup"
 (cd "$run/tools"; sha256sum --status -c <<<'5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  rustup')
@@ -103,10 +108,15 @@ channel=$(sh tools/rust-toolchain.sh rust-toolchain.toml)
 mkdir -p target/fixed-route-inputs
 pin=$(jq -er .installed_setup.outer_reference.host_inputs.loader_cache_sha256 tools/column/fixed_route_policy.json)
 [[ $pin =~ ^[0-9a-f]{64}$ ]]
-seed="$caller/target/fixed-route-inputs/$pin"
-[[ -f $seed ]] || seed=/etc/ld.so.cache
-cp -- "$seed" "target/fixed-route-inputs/$pin"
-(cd target/fixed-route-inputs; sha256sum --status -c <<<"$pin  $pin")
+seed="$PWD/target/fixed-route-inputs/$pin"
+if ! seed_error=$(final_seed_loader_cache "$pin" "$caller/target/fixed-route-inputs/$pin" /etc/ld.so.cache "$seed" 2>&1); then
+	printf '%s\n' "$seed_error" | tee "$out/LOADER-CACHE-FAIL.log" >&2
+	exit 1
+fi
+final_verify_tools "$baseline" "$PWD" "$seed"
+jq --arg tools "$(sha256sum <tools/final/host-tools.json | cut -d' ' -f1)" \
+	'. + {tools_sha256:$tools}' "$run/host-start.json" >"$run/host-start.new"
+mv -- "$run/host-start.new" "$run/host-start.json"
 fetch_started=$(cut -d' ' -f1 /proc/uptime)
 source tools/final/clean/downloads.sh
 downloads=$area/downloads

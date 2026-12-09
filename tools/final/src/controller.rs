@@ -172,18 +172,24 @@ pub fn resolve_pool_observation(
 	observation: &job_budget::memory::Observation,
 	enforce_scored_14: bool,
 ) -> Result<crate::schedule::PoolObservation> {
+	resolve_pool_width(observation, enforce_scored_14.then_some(SCORED_POOL_WIDTH))
+}
+
+fn resolve_pool_width(
+	observation: &job_budget::memory::Observation,
+	required: Option<usize>,
+) -> Result<crate::schedule::PoolObservation> {
 	let derived = job_budget::memory::final_jobs(observation)?;
-	let effective = if enforce_scored_14 {
-		if derived < SCORED_POOL_WIDTH {
-			return Err(value_error(&format!(
-				"scored final requires {SCORED_POOL_WIDTH} tokens, derived {derived} (mem_available_bytes={}, ancestor_headroom_bytes={}, binding_cgroup={}, binding_limit={})",
-				observation.mem_available_bytes,
-				observation.ancestor_headroom_bytes,
-				observation.binding_cgroup,
-				observation.binding_limit,
-			)));
-		}
-		derived.min(SCORED_POOL_WIDTH)
+	let effective = if let Some(required) = required {
+		anyhow::ensure!(
+			derived >= required,
+			"scored final requires {required} tokens, derived {derived} (mem_available_bytes={}, ancestor_headroom_bytes={}, binding_cgroup={}, binding_limit={})",
+			observation.mem_available_bytes,
+			observation.ancestor_headroom_bytes,
+			observation.binding_cgroup,
+			observation.binding_limit,
+		);
+		required
 	} else {
 		derived
 	};
@@ -3127,6 +3133,10 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 	// Stages fingerprint .git: no git command may refresh the index meanwhile.
 	let mut environment = settings.environment.clone();
 	environment.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
+	let host_run = settings
+		.clean_run()
+		.filter(|_| scope == "complete" && settings.hooks.route_builds());
+	let host_start = host_run.map(crate::clean::host_start).transpose()?;
 	let observation = settings.hooks.memory_observation();
 	let events_before = job_budget::memory::memory_events();
 	let (tokens, pool_observation) = match settings.tokens {
@@ -3150,7 +3160,17 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 			(tokens, obs)
 		}
 		None => {
-			let obs = resolve_pool_observation(&observation?, scope == "complete")?;
+			let required = (scope == "complete").then(|| {
+				if host_start
+					.as_ref()
+					.is_some_and(|row| row["host"] == "strix")
+				{
+					30
+				} else {
+					SCORED_POOL_WIDTH
+				}
+			});
+			let obs = resolve_pool_width(&observation?, required)?;
 			(obs.effective_width, Some(obs))
 		}
 	};
@@ -3370,6 +3390,26 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 		r["publication_eligible"] = json!(false);
 		r["retirement_error"] = json!(format!("{error:#}"));
 	}
+	if let Some(run) = host_run {
+		match crate::clean::finish_host(&root, run, out) {
+			Ok(host) => {
+				r["records"]["HOST"] = json!(digest(&out.join("HOST.json"))?);
+				r["remote_context"] = json!({"host": host["host"]});
+				if host["status"] != "PASS" {
+					r["status"] = json!("FAIL");
+					r["complete_final"] = json!(false);
+					r["publication_eligible"] = json!(false);
+					r["error"] = json!("final host reported a kernel hardware error");
+				}
+			}
+			Err(error) => {
+				r["status"] = json!("FAIL");
+				r["complete_final"] = json!(false);
+				r["publication_eligible"] = json!(false);
+				r["error"] = json!(format!("final host verification: {error:#}"));
+			}
+		}
+	}
 	// The budget covers the whole run: stages, finalization and release.
 	if r["status"] == "PASS" && scope == "complete" && settings.clean_run().is_some() {
 		match crate::gate_inputs::retain(&root, out) {
@@ -3587,7 +3627,27 @@ pub fn revalidate_successor(out: &Path, root: Option<&Path>) -> Result<Value> {
 	if typed.status != types::Status::Pass {
 		return Err(value_error("docs successor did not pass"));
 	}
-	let prior = PathBuf::from(r["prior"].as_str().unwrap_or_default());
+	let original_prior = PathBuf::from(r["prior"].as_str().unwrap_or_default());
+	let original_plans = Path::new(r["plans_final"].as_str().unwrap_or_default());
+	let original_out = original_plans
+		.parent()
+		.context("invalid plans receipt path")?;
+	let relocated =
+		out != original_out && original_plans.file_name() == Some("plans-final".as_ref());
+	let plans_final = if relocated {
+		out.join("plans-final")
+	} else {
+		original_plans.to_path_buf()
+	};
+	let prior = if relocated && original_prior.parent() == original_out.parent() {
+		out.parent().context("no successor parent")?.join(
+			original_prior
+				.file_name()
+				.context("invalid prior final path")?,
+		)
+	} else {
+		original_prior
+	};
 	if Some(digest(&prior.join("RESULT.json"))?.as_str()) != r["prior_result_sha256"].as_str() {
 		return Err(value_error("prior final changed"));
 	}
@@ -3601,7 +3661,6 @@ pub fn revalidate_successor(out: &Path, root: Option<&Path>) -> Result<Value> {
 			"docs successor effective_verdict disagrees with prior final",
 		));
 	}
-	let plans_final = PathBuf::from(r["plans_final"].as_str().unwrap_or_default());
 	if Some(digest(&plans_final.join("RESULT.json"))?.as_str())
 		!= r["plans_final_result_sha256"].as_str()
 	{

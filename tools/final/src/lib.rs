@@ -1,5 +1,7 @@
 //! rnx's final: selection, concurrent stages under one budget, receipts,
 //! release and revalidation.
+mod strix_anchor;
+
 pub mod bootstrap;
 pub mod build_targets;
 pub mod catalogue;

@@ -111,24 +111,34 @@ pub fn approved_anchor(
 	expected: &Value,
 	policy: &Value,
 ) -> Result<(Value, Value)> {
+	let (anchor, build) = published_anchor(area, root, commit, policy)?;
+	let recipe = &anchor["recipe"];
+	ensure!(
+		recipe["build"] == expected["build"]
+			&& recipe["toolchain"] == expected["toolchain"]
+			&& crate::fixed_route::measurement_recipe(recipe)?
+				== crate::fixed_route::measurement_recipe(expected)?,
+		"approved anchor source, compiler or measurement inputs differ"
+	);
+	Ok((anchor, build))
+}
+
+pub(crate) fn published_anchor(
+	area: &Path,
+	root: &Path,
+	commit: &str,
+	policy: &Value,
+) -> Result<(Value, Value)> {
 	let path = published_anchor_path(area, root, commit)?;
 	let entry = read(&path.join("ANCHOR.json"))?;
 	let key = entry["capture_key"]
 		.as_str()
 		.context("missing approved anchor key")?;
 	let anchor = crate::fixed_route::Cache::verify(&path, key)?;
-	let recipe = &anchor["recipe"];
+	let build = load(area, root, commit, "anchor", &anchor["recipe"], policy)?;
 	ensure!(
 		anchor["revision"] == policy["anchor"]
-			&& recipe["build"] == expected["build"]
-			&& recipe["toolchain"] == expected["toolchain"]
-			&& crate::fixed_route::measurement_recipe(recipe)?
-				== crate::fixed_route::measurement_recipe(expected)?,
-		"approved anchor source, compiler or measurement inputs differ"
-	);
-	let build = load(area, root, commit, "anchor", recipe, policy)?;
-	ensure!(
-		build["source_commit"] == anchor["revision"]
+			&& build["source_commit"] == anchor["revision"]
 			&& build["sha256"] == anchor["binary_sha256"]
 			&& build["measured"] == anchor["capture_paths"]["measured"],
 		"approved anchor does not match its retained build"

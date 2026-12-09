@@ -133,6 +133,13 @@ fn main() {
 			rnx_final::suite_compare::suite_compare_main(&arguments[1..], &root())
 		}
 		Some("suite-metrics") => rnx_final::suite_compare::suite_metrics_main(&arguments[1..]),
+		Some("compare-hosts") if arguments.len() == 3 => {
+			rnx_final::compare::compare_hosts(Path::new(&arguments[1]), Path::new(&arguments[2]))
+				.map(|r| {
+					println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+					if r["status"] == "PASS" { 0 } else { 1 }
+				})
+		}
 		Some("compare")
 			if arguments.len() == 3 || (arguments.len() == 5 && arguments[3] == "--witness") =>
 		{

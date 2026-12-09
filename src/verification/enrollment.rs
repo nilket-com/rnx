@@ -1349,24 +1349,20 @@ mod controller {
 			fs::create_dir(&scratch).unwrap();
 			fs::create_dir(scratch.join("F")).unwrap();
 			fs::write(scratch.join("F/sentinel"), "private").unwrap();
-			let historical = PathBuf::from(std::env::var_os("HOME").unwrap())
-				.join(format!(".rnx-enrollment-missing-{}", std::process::id()));
-			assert!(!historical.exists());
-			let args = namespace_args(
-				&root,
-				&root,
-				Path::new("/usr/bin/test"),
-				&scratch,
-				&historical,
-			);
+			// The live enrollment runner creates its mount under private /run.
+			let missing =
+				Path::new("/run").join(format!("rnx-enrollment-missing-{}", std::process::id()));
+			assert!(!missing.exists());
+			let args = namespace_args(&root, &root, Path::new("/usr/bin/test"), &scratch, &missing);
 			let status = Command::new("/usr/bin/bwrap")
 				.args(args)
 				.args(["/usr/bin/test", "-f", "sentinel"])
 				.status()
 				.unwrap();
 			assert!(status.success());
-			assert!(!historical.exists());
+			assert!(!missing.exists());
 			// A preexisting host F is hidden rather than read, reset or deleted.
+			let historical = root.join("historical");
 			fs::create_dir(&historical).unwrap();
 			fs::create_dir(historical.join("F")).unwrap();
 			fs::write(historical.join("F/host-sentinel"), "untouched").unwrap();
@@ -1389,7 +1385,6 @@ mod controller {
 				fs::read(historical.join("F/host-sentinel")).unwrap(),
 				b"untouched"
 			);
-			fs::remove_dir_all(&historical).unwrap();
 			fs::remove_dir_all(root).unwrap();
 		}
 		pub(super) fn paths_cannot_escape_fixture_root() {

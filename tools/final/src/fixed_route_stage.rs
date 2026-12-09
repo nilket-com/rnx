@@ -1112,6 +1112,7 @@ pub struct Options {
 	pub cargo: Option<String>,
 	pub valgrind_root: Option<PathBuf>,
 	pub anchor_only: bool,
+	pub qualify_strix_anchor: bool,
 	pub source_only: bool,
 	pub import_anchor: Option<PathBuf>,
 	pub reuse_from: Option<PathBuf>,
@@ -1125,6 +1126,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 		cargo: None,
 		valgrind_root: None,
 		anchor_only: false,
+		qualify_strix_anchor: false,
 		source_only: false,
 		import_anchor: None,
 		reuse_from: None,
@@ -1147,6 +1149,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Options> {
 			"--development-cache" => o.development_cache = Some(path(&value()?)),
 			"--source-only" => {
 				o.source_only = true;
+				i += 1;
+				continue;
+			}
+			"--qualify-strix-anchor" => {
+				o.qualify_strix_anchor = true;
 				i += 1;
 				continue;
 			}
@@ -1189,7 +1196,7 @@ pub fn gate(o: &Options, root: &Path, env: &Environment, host: &mut dyn Host) ->
 	let out = crate::producer::assigned_root("RNX_FINAL_FIXED_ROOT", &retained, env)?;
 	let mut r = Map::new();
 	r.insert("status".into(), json!("FAIL"));
-	if o.reuse_from.is_some() || o.development_cache.is_some() {
+	if o.reuse_from.is_some() || o.development_cache.is_some() || o.qualify_strix_anchor {
 		r.insert("publication_eligible".into(), json!(false));
 	}
 	let outcome = run_gate(o, root, env, host, &retained, &out, &mut r);
@@ -1272,6 +1279,18 @@ fn run_gate(
 		!o.source_only || ((transition || development) && !o.anchor_only && standalone),
 		"the source-only build override requires a standalone toolchain comparison"
 	);
+	anyhow::ensure!(
+		!o.qualify_strix_anchor
+			|| (standalone
+				&& !development
+				&& !o.anchor_only
+				&& !o.source_only
+				&& crate::strix_anchor::on_strix()?),
+		"anchor qualification requires a standalone strix run"
+	);
+	if o.qualify_strix_anchor {
+		crate::clean::begin_host(root, &out.join("host-start.json"))?;
+	}
 	let policy = read(&root.join(fr::POLICY))?;
 	let split = policy["schema"] == 2;
 	anyhow::ensure!(
@@ -1286,7 +1305,7 @@ fn run_gate(
 	};
 	let candidate_arg = format!("+{candidate_pin}");
 	let source = host.source(root)?;
-	if !host.status(root)?.is_empty() {
+	if !o.qualify_strix_anchor && !host.status(root)?.is_empty() {
 		bail!(value_error("clean candidate required"));
 	}
 	fr::validate_policy(&policy)?;
@@ -1401,12 +1420,110 @@ fn run_gate(
 	let attempt = out.join("anchor");
 	std::fs::create_dir(&attempt)?;
 	let shared = env.get("RNX_FINAL_GATE_AREA").map(Path::new);
+	if o.qualify_strix_anchor {
+		anyhow::ensure!(split, "qualification needs a split anchor");
+		let area = shared.context("qualification needs the published anchor area")?;
+		anyhow::ensure!(
+			retained == area.join("strix-anchor-qualified"),
+			"qualification output must be in the owned final area"
+		);
+		let (nano, input) = crate::gate_inputs::published_anchor(area, root, &baseline, &policy)?;
+		let built = build(
+			&attempt,
+			root,
+			anchor_revision,
+			anchor_revision,
+			&cargo,
+			&py,
+			env,
+			host,
+			Some(&input),
+			false,
+			None,
+			None,
+		)?;
+		verify_build_recipe(&built["builds"][0], anchor_revision, &anchor_recipe)?;
+		let mut captured = captures(
+			&attempt,
+			root,
+			&built,
+			&valgrind,
+			&policy,
+			[&anchor_recipe; 2],
+			&py,
+			env,
+			host,
+			None,
+		)?;
+		let measured = verified(captured.remove(0))?;
+		let differences = crate::strix_anchor::differences(&nano, &measured, &policy)?;
+		r.insert("differences".into(), json!(differences));
+		anyhow::ensure!(
+			differences.is_empty(),
+			"strix anchor counts or witnesses differ"
+		);
+		let mut cache = Cache::open(&retained.join("capture"))?;
+		let path = Path::new(
+			built["builds"][0]["binary"]
+				.as_str()
+				.context("missing anchor build runner")?,
+		);
+		let stored = cache.publish(
+			&measured,
+			path,
+			&json!({"nano_capture_key":nano["capture_key"]}),
+		)?;
+		let dir = Path::new(
+			stored["binary"]
+				.as_str()
+				.context("missing retained anchor")?,
+		)
+		.parent()
+		.context("missing anchor bundle")?;
+		let retained_capture =
+			Cache::verify(dir, stored["capture_key"].as_str().context("capture key")?)?;
+		anyhow::ensure!(
+			host.source(root)? == source && host.head(root).as_deref() == Some(candidate.as_str()),
+			"source changed during anchor qualification"
+		);
+		let host = crate::clean::finish_host(root, &json!({"directory":out}), retained)?;
+		anyhow::ensure!(
+			host["status"] == "PASS",
+			"strix kernel reported a hardware error"
+		);
+		r.extend([
+			(
+				"host_sha256".into(),
+				json!(digest(&retained.join("HOST.json"))?),
+			),
+			("status".into(), json!("PASS")),
+			("anchor_publication".into(), json!(baseline)),
+			("nano_capture_key".into(), nano["capture_key"].clone()),
+			("nano_capture_sha256".into(), json!(identity(&nano)?)),
+			("qualified_capture_path".into(), json!(dir)),
+			(
+				"qualified_capture_key".into(),
+				stored["capture_key"].clone(),
+			),
+			(
+				"qualified_capture_sha256".into(),
+				json!(digest(&dir.join("ANCHOR.json"))?),
+			),
+			(
+				"anchor_artifacts".into(),
+				retained_capture["artifacts"].clone(),
+			),
+		]);
+		return Ok(());
+	}
 	let approved = if split {
 		let area = shared.context("approved anchor capture unavailable: no publication area")?;
-		Some(
+		let approved = if crate::strix_anchor::on_strix()? {
+			crate::strix_anchor::approved(area, root, &anchor_recipe, &policy)
+		} else {
 			crate::gate_inputs::approved_anchor(area, root, &baseline, &anchor_recipe, &policy)
-				.context("approved anchor capture unavailable or incompatible")?,
-		)
+		};
+		Some(approved.context("approved anchor capture unavailable or incompatible")?)
 	} else {
 		None
 	};

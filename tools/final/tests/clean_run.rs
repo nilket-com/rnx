@@ -28,6 +28,8 @@ fn shell(script: &str) {
 		.arg(&tmp.0)
 		.arg(clean)
 		.env("RNX_TEST_TOOLCHAIN", rnx_final::toolchain::cargo_arg())
+		.env_remove("RUSTUP_TOOLCHAIN")
+		.env_remove("LD_LIBRARY_PATH")
 		.env_remove("CARGO_TARGET_DIR")
 		.env_remove("CARGO_BUILD_BUILD_DIR")
 		.output()
@@ -89,6 +91,78 @@ fn passing_failed_and_interrupted_runs_release_targets_and_preserve_a_foreign_si
 			jq -e '.removed and .targets_cleaned==1 and .finished>=.started and (.peak_bytes|has("memory"))' "$out/CLEANUP.json"
 		done
 		[[ $(cat "$base/fail/diagnostic") == 'planted failure' ]]
+	"#,
+	);
+}
+
+#[test]
+fn loader_cache_admission_reports_an_invalid_seed_or_unusable_fallback() {
+	shell(
+		r#"
+		source "$2/verify-tools.sh"
+		cd "$1"
+		printf 'pinned cache\n' >fallback
+		pin=$(sha256sum <fallback | cut -d' ' -f1)
+		final_seed_loader_cache "$pin" "$PWD/seed" "$PWD/fallback" admitted
+		cmp fallback admitted
+		rm admitted
+		printf 'changed host cache\n' >fallback
+		if final_seed_loader_cache "$pin" "$PWD/seed" "$PWD/fallback" admitted 2>failure; then exit 1; fi
+		[[ ! -e admitted ]]
+		grep -F "missing loader-cache seed $PWD/seed; expected SHA-256 $pin" failure
+		grep -F "final tool digest differs: $PWD/fallback" failure
+		printf 'pinned cache\n' >seed
+		final_seed_loader_cache "$pin" "$PWD/seed" "$PWD/fallback" admitted
+		cmp seed admitted
+		rm admitted
+		cp seed fallback
+		printf 'changed seed\n' >seed
+		if final_seed_loader_cache "$pin" "$PWD/seed" "$PWD/fallback" admitted 2>failure; then exit 1; fi
+		[[ ! -e admitted ]]
+		grep -F "invalid loader-cache seed $PWD/seed; expected SHA-256 $pin" failure
+	"#,
+	);
+}
+
+#[test]
+fn jupyter_entry_points_require_live_interpreters_inside_the_provisioned_tree() {
+	shell(
+		r#"
+		source "$2/verify-tools.sh"
+		cd "$1"
+		venv=$1/venv
+		mkdir -p "$venv/bin" "$venv/runtime"
+		cp /usr/bin/true "$venv/runtime/python"
+		ln -s ../runtime/python "$venv/bin/python"
+		for name in jupyter jupyter-kernelspec jsonschema; do
+			printf '#!%s\n' "$venv/bin/python" >"$venv/bin/$name"
+			chmod +x "$venv/bin/$name"
+		done
+		final_verify_jupyter_entry_points "$venv/bin/python"
+		for interpreter in "$venv/bin/dangling-python" /usr/bin/true; do
+			printf '#!%s\n' "$interpreter" >"$venv/bin/jsonschema"
+			if final_verify_jupyter_entry_points "$venv/bin/python" 2>failure; then exit 1; fi
+			grep -F "Jupyter entry point $venv/bin/jsonschema has an invalid interpreter $interpreter" failure
+		done
+	"#,
+	);
+}
+
+#[test]
+fn clean_bootstrap_requires_a_git_config_and_live_allowed_signers_file() {
+	shell(
+		r#"
+		source "$2/verify-tools.sh"
+		cd "$1"
+		config=$1/gitconfig
+		signers=$1/allowed-signers
+		if final_signers_config "$config" 2>failure; then exit 1; fi
+		grep -F "GIT_CONFIG_GLOBAL must name a readable Git config: $config" failure
+		git config --file "$config" gpg.ssh.allowedSignersFile "$signers"
+		if final_signers_config "$config" 2>failure; then exit 1; fi
+		grep -F "$signers" failure
+		touch "$signers"
+		[[ $(final_signers_config "$config") == "$config" ]]
 	"#,
 	);
 }
@@ -292,6 +366,29 @@ fn entry_path_filter_removes_cargo_bin_and_links_before_usr_bin_and_fails_on_bro
 		if PATH="$fail_bin:$first:$cargo_bin:/usr/bin" filter_path "$tools" "$first:$cargo_bin:/usr/bin" >/dev/null 2>&1; then
 			exit 1
 		fi
+	"#,
+	);
+}
+
+#[test]
+fn host_rejects_build_overrides_and_reports_kernel_errors_after_the_cursor() {
+	shell(
+		r#"
+		source "$2/ownership.sh"
+		source "$2/host.sh"
+		check_build_environment
+		for setting in RUSTFLAGS CARGO_TARGET_FIXTURE_LINKER CC_X86_64_UNKNOWN_LINUX_GNU; do
+			export "$setting=changed"
+			if check_build_environment; then exit 1; fi
+			unset "$setting"
+		done
+		printf '%s\n' '{"__CURSOR":"start","MESSAGE":"historical Hardware Error"}' \
+			'{"__CURSOR":"next","MESSAGE":"ordinary kernel message"}' |
+			final_host_events start | jq -e '.scanned==1 and .errors==[]' >/dev/null
+		printf '%s\n' '{"__CURSOR":"start","MESSAGE":"ordinary message"}' \
+			'{"__CURSOR":"bad","MESSAGE":"mce: [Hardware Error]: Machine check"}' |
+			final_host_events start | jq -e '.errors[0].cursor=="bad"' >/dev/null
+		if printf '%s\n' '{"__CURSOR":"next","MESSAGE":"cursor lost"}' | final_host_events start; then exit 1; fi
 	"#,
 	);
 }

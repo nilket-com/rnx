@@ -17,7 +17,11 @@ def main():
         os.environ['RNX_CONFIG'] = ''
         from jupyter_client import KernelManager
         for option in ([], ['--engine=execution']):
-            subprocess.run([kernel, 'install', '--rnx', worker]+option, check=True, capture_output=True)
+            try:
+                subprocess.run([kernel, 'install', '--rnx', worker]+option, check=True, capture_output=True)
+            except subprocess.CalledProcessError as error:
+                sys.stderr.buffer.write(error.stderr)
+                raise
         specs = root/'data/kernels'
         old = json.loads((specs/'rnx/kernel.json').read_text())
         expected = dict(argv=[kernel,'--connection-file','{connection_file}','--rnx',worker], display_name='Rune (rnx)', language='rune', interrupt_mode='message')

@@ -163,7 +163,7 @@ fn oracle_report(f: &Final, row: &ChildResult) -> Result<Option<Value>> {
 	let Some(output) = row.declared_output.value() else {
 		return Ok(None);
 	};
-	let path = PathBuf::from(&output.archive);
+	let path = f.receipt_path(&output.archive);
 	anyhow::ensure!(
 		digest(&path)? == output.actual_sha256,
 		"polars-suite: oracle report differs from its declared digest"
@@ -279,6 +279,16 @@ impl Final {
 		}
 	}
 
+	/// The copy of a receipt usually lives at the published path. A
+	/// transported final may have an alternate location for that subtree.
+	fn receipt_path(&self, raw: &str) -> PathBuf {
+		let original = Path::new(raw);
+		match original.strip_prefix(&self.selection.out) {
+			Ok(relative) => self.out.join(relative),
+			Err(_) => original.to_owned(),
+		}
+	}
+
 	/// The stage's validation receipt, bound to its acceptance row.
 	fn stage(&self, name: &str) -> Result<ChildResult> {
 		let row = self
@@ -291,7 +301,7 @@ impl Final {
 			.validation
 			.as_ref()
 			.with_context(|| format!("{name}: no validation receipt"))?;
-		let path = PathBuf::from(&validation.path);
+		let path = self.receipt_path(&validation.path);
 		anyhow::ensure!(
 			digest(&path).with_context(|| format!("{name}: validation receipt missing"))?
 				== validation.sha256,
@@ -320,7 +330,7 @@ impl Final {
 			.producer
 			.value()
 			.with_context(|| format!("{name}: producer without a binding"))?;
-		let original = PathBuf::from(&binding.receipt);
+		let original = self.receipt_path(&binding.receipt);
 		let path = if original.is_file() {
 			original
 		} else {
@@ -857,21 +867,20 @@ fn nested_checks(a: &Final, p: &Value, b: &Final, q: &Value, differences: &mut V
 		));
 		return;
 	}
-	let read = |check: &Value| -> Result<(ChildResult, String)> {
-		let path = PathBuf::from(
-			check["validation"]["path"]
-				.as_str()
-				.context("no validation path")?,
-		);
+	let read = |final_: &Final, check: &Value| -> Result<(ChildResult, String)> {
+		let original = check["validation"]["path"]
+			.as_str()
+			.context("no validation path")?;
+		let path = final_.receipt_path(original);
 		anyhow::ensure!(
 			Value::String(digest(&path)?) == check["validation"]["sha256"],
 			"{} differs from its binding",
 			path.display()
 		);
-		Ok((types::read(&path)?, path.to_string_lossy().into_owned()))
+		Ok((types::read(&path)?, original.to_owned()))
 	};
 	for (i, (l, r)) in left.iter().zip(&right).enumerate() {
-		match (read(l), read(r)) {
+		match (read(a, l), read(b, r)) {
 			(Ok((x, px)), Ok((y, py))) => match (
 				comparable(a, &x, &CHILD_RUN_SPECIFIC),
 				comparable(b, &y, &CHILD_RUN_SPECIFIC),
@@ -1029,13 +1038,169 @@ fn route_parity(
 	json!({"rule": "exact against a path-matched witness", "path_lengths": [la, lb, lw], "witness": w.out})
 }
 
+/// ADR 0427 comparison contract v1. Host proof and schedule are validated
+/// per final before comparison. Only these additional receipt fields hold
+/// different CPU or raw capture-file identities on the two hosts.
+const HOST_ROUTE_RUN_SPECIFIC: &[&str] = &[
+	"baseline.recipe.cpu",
+	"candidate.recipe.cpu",
+	"build_recipes[].cpu",
+	"baseline.records[].dispatch.inner_sha256",
+	"candidate.records[].dispatch.inner_sha256",
+	"baseline.records[].dispatch.maps_sha256",
+	"candidate.records[].dispatch.maps_sha256",
+	"baseline.records[].dispatch.profile_sha256",
+	"candidate.records[].dispatch.profile_sha256",
+	"baseline.records[].dispatch.proof_sha256",
+	"candidate.records[].dispatch.proof_sha256",
+	"baseline.records[].dispatch.query_sha256",
+	"candidate.records[].dispatch.query_sha256",
+];
+
+fn host_dispatch(row: &Value) -> Result<Value> {
+	let Some(dispatch) = row.get("dispatch") else {
+		return Ok(Value::Null);
+	};
+	let known = [
+		"T",
+		"W",
+		"allocator",
+		"host_inputs",
+		"inner",
+		"inner_sha256",
+		"launch_sha256",
+		"maps",
+		"maps_sha256",
+		"profile",
+		"profile_sha256",
+		"proof",
+		"proof_sha256",
+		"query",
+		"query_sha256",
+		"stack_query",
+		"relative_relocations",
+	];
+	for key in dispatch.as_object().context("invalid dispatch")?.keys() {
+		anyhow::ensure!(
+			known.contains(&key.as_str()),
+			"unknown dispatch contract field {key}"
+		);
+	}
+	Ok(json!({
+		"T":dispatch["T"], "W":dispatch["W"], "stack_query":dispatch["stack_query"],
+		"relative_relocations":dispatch["relative_relocations"],
+	}))
+}
+
+fn host_screen(f: &Final, receipt: &Value) -> Result<route::Screen> {
+	let anchor = receipt["anchor"]
+		.as_str()
+		.context("missing anchor evidence")?;
+	let value = std::fs::read(f.receipt_path(anchor))?;
+	route::Screen::read_with_anchor(receipt, &serde_json::from_slice(&value)?)
+}
+
+fn host_route_parity(
+	a: &Final,
+	p: &Value,
+	b: &Final,
+	q: &Value,
+	differences: &mut Vec<String>,
+) -> Result<Value> {
+	let left = host_screen(a, p)?;
+	let right = host_screen(b, q)?;
+	differences.extend(left.counts_differ_with_bound(&right, 0));
+	for role in ["baseline", "candidate"] {
+		for field in ["per_record", "cumulative"] {
+			differ(field, &p[field], &q[field], differences);
+		}
+		for (old, new) in p[role]["records"]
+			.as_array()
+			.context("missing host gate rows")?
+			.iter()
+			.zip(
+				q[role]["records"]
+					.as_array()
+					.context("missing host gate rows")?,
+			) {
+			differ(
+				"dispatch counts",
+				&host_dispatch(old)?,
+				&host_dispatch(new)?,
+				differences,
+			);
+		}
+	}
+	Ok(json!({"rule":"exact counts and dispatch","path":a.selection.out}))
+}
+
+fn checked_host_artifacts(f: &Final) -> Result<Value> {
+	let path = f.out.join("GATEINPUTS.json");
+	let inputs: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+	anyhow::ensure!(
+		f.result.records.get("GATEINPUTS") == Some(&digest(&path)?),
+		"unbound gate inputs"
+	);
+	let dir = f.out.join("gate-inputs/candidate");
+	let build = dir.join("BUILD.json");
+	anyhow::ensure!(
+		inputs["candidate"] == digest(&build)?,
+		"unbound candidate payloads"
+	);
+	let build: Value = serde_json::from_slice(&std::fs::read(build)?)?;
+	let measured = &build["build"]["measured"];
+	for role in ["runner", "installed", "engine"] {
+		anyhow::ensure!(
+			measured[role]["sha256"] == digest(&dir.join(role))?,
+			"candidate {role} differs"
+		);
+	}
+	Ok(measured.clone())
+}
+
 /// Every difference between two finals that the contract does not name.
 pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
+	compare_inner(a, b, witness, false)
+}
+
+pub fn compare_hosts(a: &Path, b: &Path) -> Result<Value> {
+	compare_inner(a, b, None, true)
+}
+
+fn compare_inner(a: &Path, b: &Path, witness: Option<&Path>, hosts: bool) -> Result<Value> {
 	let (a, b) = (Final::load(a)?, Final::load(b)?);
 	let witness = witness.map(Final::load).transpose()?;
 	let mut fixed_route = json!(null);
 	let mut native_contracts = json!(null);
 	let mut differences = Vec::new();
+	if hosts {
+		anyhow::ensure!(
+			a.result.complete_final
+				&& b.result.complete_final
+				&& a.result.status == types::Status::Pass
+				&& b.result.status == types::Status::Pass
+				&& a.result.candidate == b.result.candidate
+				&& a.selection.out == b.selection.out
+				&& a.selection.root == b.selection.root
+				&& a.selection.stages.len() == 113
+				&& b.selection.stages.len() == 113
+				&& a.result
+					.remote_context
+					.as_ref()
+					.is_some_and(|host| host["host"] == "nano")
+				&& b.result
+					.remote_context
+					.as_ref()
+					.is_some_and(|host| host["host"] == "strix"),
+			"host comparison requires the same candidate and measured paths on qualified nano and strix finals"
+		);
+		differ(
+			"candidate measured images",
+			&checked_host_artifacts(&a)?,
+			&checked_host_artifacts(&b)?,
+			&mut differences,
+		);
+	}
 	let a_split = has_stage(&a, "rune-contracts-exclusive");
 	let b_split = has_stage(&b, "rune-contracts-exclusive");
 	// Cross-layout comparison (legacy single-stage 0406 vs split 0407): keep
@@ -1166,6 +1331,9 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 		match (a.semantic(name, &x), b.semantic(name, &y)) {
 			(Ok(Some(p)), Ok(Some(q))) => {
 				let mut places = semantic_run_specific(name);
+				if hosts && name == "fixed-route" {
+					places.extend(HOST_ROUTE_RUN_SPECIFIC.iter().copied());
+				}
 				if split_contracts && name == "rune-suite" {
 					// In single-vs-split comparison, `contracts` is checked
 					// across `rune-suite` + `rune-contracts-exclusive` below.
@@ -1190,7 +1358,11 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 				} else if name == "rune-contracts-exclusive" {
 					exclusive_receipts = (Some(p), Some(q));
 				} else if name == "fixed-route" {
-					fixed_route = route_parity(&a, &p, &b, &q, witness.as_ref(), &mut differences);
+					fixed_route = if hosts {
+						host_route_parity(&a, &p, &b, &q, &mut differences)?
+					} else {
+						route_parity(&a, &p, &b, &q, witness.as_ref(), &mut differences)
+					};
 				}
 			}
 			(Ok(None), Ok(None)) => {}
@@ -1259,14 +1431,31 @@ pub fn compare(a: &Path, b: &Path, witness: Option<&Path>) -> Result<Value> {
 	] {
 		excluded.insert(receipt.into(), json!(places));
 	}
-	Ok(
-		json!({"status": if differences.is_empty() { "PASS" } else { "FAIL" }, "differences": differences, "stages": names.len(), "run_specific": excluded, "fixed_route": fixed_route, "native_contracts": native_contracts, "variable_case": {"case": route::VARIABLE_CASE, "bound": route::VARIATION_BOUND}}),
-	)
+	let mut result = json!({"status": if differences.is_empty() { "PASS" } else { "FAIL" }, "differences": differences, "stages": names.len(), "run_specific": excluded, "fixed_route": fixed_route, "native_contracts": native_contracts});
+	if hosts {
+		result["contract"] = json!(1);
+		result["run_specific"]["two-host fixed route"] = json!(HOST_ROUTE_RUN_SPECIFIC);
+	} else {
+		result["variable_case"] =
+			json!({"case":route::VARIABLE_CASE, "bound":route::VARIATION_BOUND});
+	}
+	Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn an_unnamed_dispatch_field_is_rejected_even_if_values_match() {
+		let both = json!({"dispatch":{"T":12,"W":4,"unclassified":1}});
+		assert!(
+			host_dispatch(&both)
+				.unwrap_err()
+				.to_string()
+				.contains("unclassified")
+		);
+	}
 
 	#[test]
 	fn cleanup_records_keep_their_count_and_only_their_identifier_is_normalized() {

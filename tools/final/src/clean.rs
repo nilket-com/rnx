@@ -1,5 +1,5 @@
 //! Limits from the first complete final that included its build and cleanup.
-use crate::receipt::digest;
+use crate::receipt::{atomic_json, digest};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -91,6 +91,62 @@ pub fn check_successor(root: &Path, prior: &Path, changed: &[String], tested: &s
 		"limits differ from the calibration receipt"
 	);
 	Ok(())
+}
+
+fn run_directory(run: &serde_json::Value) -> Result<&Path> {
+	Ok(Path::new(
+		run["directory"].as_str().context("missing run directory")?,
+	))
+}
+
+pub(crate) fn begin_host(root: &Path, file: &Path) -> Result<()> {
+	let output = std::process::Command::new("/bin/bash")
+		.args(["-euc", "source \"$1\"; final_host_start", "host"])
+		.arg(root.join("tools/final/clean/host.sh"))
+		.output()?;
+	ensure!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr).trim()
+	);
+	atomic_json(
+		file,
+		&serde_json::from_slice::<serde_json::Value>(&output.stdout)?,
+	)?;
+	Ok(())
+}
+
+pub(crate) fn host_start(run: &serde_json::Value) -> Result<serde_json::Value> {
+	let record = run_directory(run)?.join("host-start.json");
+	let host: serde_json::Value = serde_json::from_reader(std::fs::File::open(record)?)?;
+	let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
+	ensure!(
+		host["host"] == name.trim()
+			&& matches!(name.trim(), "nano" | "strix")
+			&& (name.trim() != "strix" || host["cpus"] == "0-7,10-31"),
+		"publication host profile differs"
+	);
+	Ok(host)
+}
+
+pub(crate) fn finish_host(
+	root: &Path,
+	run: &serde_json::Value,
+	out: &Path,
+) -> Result<serde_json::Value> {
+	let output = std::process::Command::new("/bin/bash")
+		.args(["-euc", "source \"$1\"; final_host_finish \"$2\"", "host"])
+		.arg(root.join("tools/final/clean/host.sh"))
+		.arg(run_directory(run)?.join("host-start.json"))
+		.output()?;
+	ensure!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr).trim()
+	);
+	let host = serde_json::from_slice(&output.stdout)?;
+	atomic_json(&out.join("HOST.json"), &host)?;
+	Ok(host)
 }
 
 pub fn release(root: &Path, out: &Path, run: &serde_json::Value) -> Result<Cleanup> {

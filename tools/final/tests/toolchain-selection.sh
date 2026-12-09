@@ -12,6 +12,9 @@ bin=$scratch/bin
 trace=$bin/commands
 mkdir -p "$repo" "$bin"
 export PATH="$bin:/usr/bin:/bin" PYTHONDONTWRITEBYTECODE=1
+export GIT_CONFIG_GLOBAL="$scratch/gitconfig"
+touch "$scratch/allowed-signers"
+git config --file "$GIT_CONFIG_GLOBAL" gpg.ssh.allowedSignersFile "$scratch/allowed-signers"
 unset RUSTUP_TOOLCHAIN RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR
 unset RNX_FINAL_RUN RNX_FINAL_AREA RNX_VALIDATION_CONTEXT RNX_BOOTSTRAP_DISK_BYTES
 copy() {
@@ -112,7 +115,10 @@ chmod +x "$bin"/{cargo,rustc,rustup,test-case,strace}
 
 # Exercise the clean entry through its fetch commands. Its fixture admits a
 # disposable area without a service, tool installation or repository downloads.
-for name in entry release ownership downloads; do copy "tools/final/clean/$name.sh"; done
+for name in entry release ownership downloads verify-tools; do copy "tools/final/clean/$name.sh"; done
+printf 'final_host_start() { printf "{}\n"; }\n' >"$repo/tools/final/clean/host.sh"
+printf '\nfinal_verify_tools() { :; }\n' >>"$repo/tools/final/clean/verify-tools.sh"
+printf "{}\n" >"$repo/tools/final/host-tools.json"
 cat >>"$repo/tools/final/clean/ownership.sh" <<'OWNERSHIP'
 
 # This fixture stops at fetch dispatch and never opens the gate's sockets.
@@ -209,7 +215,7 @@ check_clean_scripts() {
 	candidate=$(git -C "$fetch_root" commit-tree "$(git -C "$fetch_root" write-tree)" -p "$plan" -m 'impl: adr 0425 pin fixture')
 	git -C "$fetch_root" checkout --quiet --detach "$candidate"
 	: >"$trace"
-	(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" \
+	(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" \
 		PIN_FIXTURE_BASE="$base" PIN_FIXTURE_TRACE="$trace" PIN_FIXTURE_AREA="$area" \
 		RNX_FINAL_RUNS_ROOT="$area" bash tools/final/clean/entry.sh 0 --out "$dir/fetch") || status=$?
 	[[ $status == 73 ]]
@@ -228,7 +234,7 @@ check_clean_scripts() {
 		)
 		: >"$trace"
 		status=0
-		(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" \
+		(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" \
 			PIN_FIXTURE_BASE="$base" PIN_FIXTURE_TRACE="$trace" PIN_FIXTURE_AREA="$bad_area" \
 			RNX_FINAL_RUNS_ROOT="$bad_area" bash tools/final/clean/entry.sh 0 --out "$dir/nightly-complete") || status=$?
 		[[ $status == 1 && ! -s $trace ]]

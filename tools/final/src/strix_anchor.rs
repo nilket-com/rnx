@@ -1,0 +1,213 @@
+//! The strix anchor is a fresh capture of the published anchor's exact
+//! payload. A signed implementation must approve its immutable receipt.
+use crate::fixed_route::{self, Cache};
+use crate::receipt::digest;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+const APPROVAL: &str = "tools/final/strix-anchor-approval.json";
+
+fn read(path: &Path) -> Result<Value> {
+	serde_json::from_slice(&std::fs::read(path)?)
+		.with_context(|| format!("read {}", path.display()))
+}
+
+pub(crate) fn on_strix() -> Result<bool> {
+	Ok(std::fs::read_to_string("/proc/sys/kernel/hostname")?.trim() == "strix")
+}
+
+fn inputs_match(reference: &Value, measured: &Value) -> Result<()> {
+	let mut before = fixed_route::measurement_recipe(reference)?;
+	let mut after = fixed_route::measurement_recipe(measured)?;
+	before
+		.as_object_mut()
+		.context("anchor recipe fields")?
+		.remove("cpu");
+	after
+		.as_object_mut()
+		.context("strix recipe fields")?
+		.remove("cpu");
+	ensure!(
+		before == after
+			&& reference["build"] == measured["build"]
+			&& reference["toolchain"] == measured["toolchain"],
+		"strix qualification differs from the frozen measurement recipe outside CPU identity"
+	);
+	Ok(())
+}
+
+type Case<'a> = (&'a str, &'a str, u64);
+
+fn cases(capture: &Value) -> Result<BTreeMap<Case<'_>, &Value>> {
+	let mut result = BTreeMap::new();
+	for row in capture["records"]
+		.as_array()
+		.context("missing anchor cases")?
+	{
+		let key = (
+			row["kind"].as_str().context("missing anchor case kind")?,
+			row["policy"].as_str().context("missing anchor case mode")?,
+			row["n"].as_u64().context("missing anchor case size")?,
+		);
+		ensure!(result.insert(key, row).is_none(), "duplicate anchor case");
+	}
+	ensure!(result.len() == 32, "expected the 32 frozen anchor cases");
+	Ok(result)
+}
+
+fn counters(accounting: &Value) -> Result<[u64; 4]> {
+	let mut counters = [0; 4];
+	for (name, count) in ["rnx_Ir", "other_Ir", "dynamic_Ir", "total_Ir"]
+		.into_iter()
+		.zip(&mut counters)
+	{
+		*count = accounting[name]
+			.as_u64()
+			.with_context(|| format!("missing count {name}"))?;
+	}
+	Ok(counters)
+}
+
+fn changed_functions(old: &Value, new: &Value) -> Vec<Value> {
+	let mut changes = Vec::new();
+	for field in ["rnx_functions", "other_functions", "dynamic_functions"] {
+		let keys: BTreeSet<_> = [old, new]
+			.into_iter()
+			.flat_map(|accounting| {
+				accounting[field]
+					.as_object()
+					.into_iter()
+					.flat_map(|map| map.keys())
+			})
+			.collect();
+		for name in keys {
+			if old[field][name] != new[field][name] {
+				changes.push(
+					json!({"kind":field,"name":name,"nano":old[field][name],"strix":new[field][name]}),
+				);
+			}
+		}
+	}
+	changes
+}
+
+pub(crate) fn differences(
+	reference: &Value,
+	measured: &Value,
+	policy: &Value,
+) -> Result<Vec<Value>> {
+	inputs_match(&reference["recipe"], &measured["recipe"])?;
+	ensure!(
+		reference["revision"] == measured["revision"]
+			&& reference["binary_sha256"] == measured["binary_sha256"]
+			&& reference["capture_paths"]["measured"] == measured["capture_paths"]["measured"]
+			&& reference["capture_paths"]["launch_sha256"]
+				== measured["capture_paths"]["launch_sha256"],
+		"strix anchor does not bind the same executable and launch"
+	);
+	fixed_route::validate_capture_matrix(&reference["records"], policy)?;
+	fixed_route::validate_capture_matrix(&measured["records"], policy)?;
+	let before = cases(reference)?;
+	let after = cases(measured)?;
+	ensure!(
+		before.keys().eq(after.keys()),
+		"the anchor case matrix differs"
+	);
+	let mut differences = Vec::new();
+	for (key, old) in before {
+		let new = after[&key];
+		let mut lanes = vec![("total", &old["accounting"], &new["accounting"])];
+		for name in ["setup", "execution"] {
+			let a = &old["phases"][name];
+			let b = &new["phases"][name];
+			ensure!(
+				a.is_null() == b.is_null(),
+				"missing anchor lane {key:?}/{name}"
+			);
+			if !a.is_null() {
+				lanes.push((name, &a["accounting"], &b["accounting"]));
+			}
+		}
+		for (lane, old, new) in lanes {
+			let left = counters(old)?;
+			let right = counters(new)?;
+			if left != right {
+				differences.push(json!({"case":key,"lane":lane,"nano":left,"strix":right,
+					"functions":changed_functions(old,new)}));
+			}
+		}
+		for field in [
+			"status",
+			"fixture_sha256",
+			"stdout_sha256",
+			"stderr_sha256",
+			"launch_sha256",
+		] {
+			if old[field] != new[field] {
+				differences
+					.push(json!({"case":key,"field":field,"nano":old[field],"strix":new[field]}));
+			}
+		}
+	}
+	Ok(differences)
+}
+
+pub(crate) fn approved(
+	area: &Path,
+	root: &Path,
+	expected: &Value,
+	policy: &Value,
+) -> Result<(Value, Value)> {
+	let approval = read(&root.join(APPROVAL)).context("missing signed strix anchor approval")?;
+	let publication = approval["publication"]
+		.as_str()
+		.context("missing original anchor publication")?;
+	let dir = area.join("strix-anchor-qualified");
+	let proposal = dir.join("RESULT.json");
+	ensure!(
+		approval["qualification_sha256"] == digest(&proposal)?,
+		"strix qualification receipt differs from approval"
+	);
+	let packet = read(&proposal)?;
+	ensure!(
+		packet["status"] == "PASS"
+			&& packet["publication_eligible"] == false
+			&& packet["host_sha256"] == digest(&dir.join("HOST.json"))?
+			&& packet["anchor_publication"] == publication
+			&& packet["differences"] == json!([]),
+		"invalid strix anchor qualification"
+	);
+	let cache = Path::new(
+		packet["qualified_capture_path"]
+			.as_str()
+			.context("missing qualified capture")?,
+	);
+	ensure!(
+		cache.starts_with(dir.join("capture"))
+			&& cache.canonicalize()? == cache
+			&& packet["qualified_capture_sha256"] == digest(&cache.join("ANCHOR.json"))?,
+		"qualified capture differs"
+	);
+	let key = packet["qualified_capture_key"]
+		.as_str()
+		.context("missing capture key")?;
+	let strix = Cache::verify(cache, key)?;
+	let (nano, build) = crate::gate_inputs::published_anchor(area, root, publication, policy)?;
+	ensure!(
+		packet["nano_capture_key"] == nano["capture_key"]
+			&& packet["nano_capture_sha256"] == crate::pyjson::identity(&nano)?
+			&& packet["anchor_artifacts"] == strix["artifacts"]
+			&& strix["recipe"]["build"] == expected["build"]
+			&& strix["recipe"]["toolchain"] == expected["toolchain"]
+			&& fixed_route::measurement_recipe(&strix["recipe"])?
+				== fixed_route::measurement_recipe(expected)?,
+		"approved strix anchor is incompatible with this host or the frozen reference"
+	);
+	ensure!(
+		differences(&nano, &strix, policy)?.is_empty(),
+		"qualified anchor accounting changed"
+	);
+	Ok((strix, build))
+}

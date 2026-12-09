@@ -267,6 +267,19 @@ fn a_successor_runs_only_the_docs_selection_and_revalidates() {
 		),
 		(json!(true), json!("complete"))
 	);
+	// Transport the two siblings together without rewriting either receipt.
+	let imported = repo.root.join("final-imported");
+	std::fs::create_dir(&imported).unwrap();
+	let moved_prior = imported.join(prior.file_name().unwrap());
+	let moved_out = imported.join(out.file_name().unwrap());
+	std::fs::rename(&prior, &moved_prior).unwrap();
+	std::fs::rename(&out, &moved_out).unwrap();
+	assert_eq!(
+		controller::revalidate_successor(&moved_out, Some(&repo.root)).unwrap()["status"],
+		"PASS"
+	);
+	let prior = moved_prior;
+	let out = moved_out;
 	// A changed prior final no longer revalidates its successor.
 	let mut prior_result: Value =
 		serde_json::from_slice(&std::fs::read(prior.join("RESULT.json")).unwrap()).unwrap();

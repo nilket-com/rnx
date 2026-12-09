@@ -79,8 +79,12 @@ impl Screen {
 			&std::fs::read(Path::new(anchor_path))
 				.with_context(|| format!("anchor evidence {anchor_path}"))?,
 		)?;
+		Self::read_with_anchor(receipt, &anchor)
+	}
+
+	pub(crate) fn read_with_anchor(receipt: &Value, anchor: &Value) -> Result<Self> {
 		let mut roles = BTreeMap::new();
-		roles.insert("anchor".to_owned(), records(&anchor, "anchor")?);
+		roles.insert("anchor".to_owned(), records(anchor, "anchor")?);
 		roles.insert(
 			"baseline".to_owned(),
 			records(&receipt["baseline"], "baseline")?,
@@ -97,7 +101,7 @@ impl Screen {
 			let scored = crate::fixed_route::score_with_recipes(
 				&receipt["baseline"],
 				&receipt["candidate"],
-				Some(&anchor),
+				Some(anchor),
 				policy,
 				receipt.get("build_recipes"),
 			)?;
@@ -114,7 +118,7 @@ impl Screen {
 				);
 			}
 			for (role, source) in [
-				("anchor", &anchor),
+				("anchor", anchor),
 				("baseline", &receipt["baseline"]),
 				("candidate", &receipt["candidate"]),
 			] {
@@ -249,6 +253,10 @@ impl Screen {
 	/// Every raw count that differs between two screens, beyond the named
 	/// case's bound. The derived rows were checked against these counts.
 	pub fn counts_differ(&self, other: &Self) -> Vec<String> {
+		self.counts_differ_with_bound(other, VARIATION_BOUND)
+	}
+
+	pub(crate) fn counts_differ_with_bound(&self, other: &Self, bound: u64) -> Vec<String> {
 		let mut out = Vec::new();
 		for role in other
 			.roles
@@ -272,7 +280,7 @@ impl Screen {
 				let variable = (case.0.as_str(), case.1.as_str(), case.2) == VARIABLE_CASE;
 				let near = |x: u64, y: u64| {
 					if variable {
-						x.abs_diff(y) <= VARIATION_BOUND
+						x.abs_diff(y) <= bound
 					} else {
 						x == y
 					}
@@ -352,6 +360,14 @@ mod tests {
 			!off.counts_differ(&screen("numeric_calls", "off", [1005, 5000]))
 				.is_empty()
 		);
+	}
+
+	#[test]
+	fn host_comparison_rejects_one_count_in_the_named_variable_case() {
+		let reference = screen("numeric_calls", "on", [1000, 5000]);
+		let other = screen("numeric_calls", "on", [1001, 5000]);
+		assert!(reference.counts_differ(&other).is_empty());
+		assert!(!reference.counts_differ_with_bound(&other, 0).is_empty());
 	}
 
 	#[test]
