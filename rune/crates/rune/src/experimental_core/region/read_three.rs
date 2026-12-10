@@ -11,15 +11,16 @@ pub(crate) struct ReadThree {
 #[cold]
 #[inline(never)]
 pub(super) fn prove(
-	f: &Function,
+	context: &FunctionContext<'_, '_>,
 	body: &[u32],
 	header: u32,
 	roots: [u32; 3],
 	third_pc: u32,
 ) -> Result<Result<Collection, RegionRefusal>, Error> {
+	let f = context.f;
 	let mut kinds = [Scalar::I64; 3];
 	for (slot, kind) in roots.into_iter().zip(&mut kinds) {
-		match packed_kind_hint(f, header, slot)? {
+		match packed_kind_hint(context, header, slot)? {
 			Some(k @ (Scalar::I64 | Scalar::F64)) => *kind = k,
 			_ => return Ok(Err(RegionRefusal::CollectionSlot { pc: third_pc })),
 		}

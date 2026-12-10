@@ -5,6 +5,17 @@ use super::*;
 use crate::experimental_core::error::{Detail, TypeName};
 use crate::packed_array::{Array, Element, Kind, SetError};
 
+const FILL_ELEMENTS: usize = 4096;
+
+fn element(value: Value) -> Option<Element> {
+	match value {
+		Value::I64(x) => Some(Element::I64(x)),
+		Value::F64(x) => Some(Element::F64(x)),
+		Value::Bool(x) => Some(Element::Bool(x)),
+		_ => None,
+	}
+}
+
 fn handle(v: Value) -> Result<Handle> {
 	match v {
 		Value::Heap(h) => Ok(h),
@@ -74,9 +85,13 @@ impl Store {
 				_ => error,
 			})?
 			.len();
-		let bytes = kind
-			.bytes(n)
-			.and_then(|b| b.checked_add(host_value::HostValue::array_overhead()))
+		let bytes = kind.bytes(n).ok_or_else(|| err(ErrorKind::Overflow))?;
+		self.reserve_array(kind, n, bytes)
+	}
+
+	fn reserve_array(&mut self, kind: Kind, n: usize, bytes: usize) -> Result<Value> {
+		let bytes = bytes
+			.checked_add(host_value::HostValue::array_overhead())
 			.ok_or_else(|| err(ErrorKind::Overflow))?;
 		self.host_room(bytes, 1)?;
 		let array = Array::reserve(kind, n).map_err(|_| err(ErrorKind::Allocation))?;
@@ -89,6 +104,35 @@ impl Store {
 			tag: Type::Host(nominal),
 			value: Box::try_new(host).map_err(crate::alloc::Error::from)?,
 		})
+	}
+
+	fn start_fill(&mut self, len: Value, fill: Value) -> Result<Value> {
+		let len = self.usize_argument(len, 0)?;
+		let Some(fill_element) = element(fill) else {
+			let found = self
+				.diagnostic_type(fill)
+				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+			return Err(err(ErrorKind::Type).with_detail(Detail::ExpectedArrayFill { found }));
+		};
+		let kind = fill_element.kind();
+		let bytes = kind
+			.fill_bytes(len)
+			.map_err(|_| err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow))?;
+		self.reserve_array(kind, len, bytes)
+	}
+
+	fn fill_chunk(&mut self, len: Value, fill: Value, dst: Value) -> Result<Value> {
+		let len = self.usize_argument(len, 0)?;
+		let fill = element(fill).ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		let Payload::Host { value, .. } = self.mutable(handle(dst)?)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let array = value.array_mut()?;
+		let end = len.min(array.len().saturating_add(FILL_ELEMENTS));
+		array
+			.fill_to(end, fill)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		Ok(Value::Bool(end == len))
 	}
 
 	/// The live destination remains shared during staging and native execution.
@@ -252,6 +296,8 @@ impl Store {
 			(PACK_I64, [src]) => self.start_pack(*src, Kind::I64),
 			(PACK_F64, [src]) => self.start_pack(*src, Kind::F64),
 			(PACK_BOOL, [src]) => self.start_pack(*src, Kind::Bool),
+			(FILLED_ARRAY, [len, fill]) => self.start_fill(*len, *fill),
+			(FILL_CHUNK, [len, fill, dst]) => self.fill_chunk(*len, *fill, *dst),
 			(ARRAY_LEN, [src]) => Ok(Value::U64(self.array_owner(*src)?.len() as u64)),
 			(ARRAY_INDEX, [src, index]) => {
 				let i = super::super::execute::index_value(*index).map_err(|error| {

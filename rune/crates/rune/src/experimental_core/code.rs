@@ -952,8 +952,11 @@ pub(super) const UNPACK_ARRAY: u32 = PACK_I64 + 3;
 pub(super) const ARRAY_LEN: u32 = PACK_I64 + 4;
 pub(super) const ARRAY_INDEX: u32 = PACK_I64 + 5;
 pub(super) const PACK_CHUNK: u32 = PACK_I64 + 6;
-pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 7;
-pub(super) const ARRAY_SET: u32 = PACK_I64 + 8;
+// The packed call dispatcher covers PACK_I64 through UNPACK_CHUNK.
+pub(super) const FILLED_ARRAY: u32 = PACK_I64 + 7;
+pub(super) const FILL_CHUNK: u32 = PACK_I64 + 8;
+pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 9;
+pub(super) const ARRAY_SET: u32 = PACK_I64 + 10;
 
 const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
@@ -1333,8 +1336,10 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 		.or_else(|| terminal_intrinsic(id))
 		.or(match id {
 			PACK_I64..=ARRAY_LEN => Some(CertifiedIntrinsic { id, arity: 1 }),
-			ARRAY_INDEX..=UNPACK_CHUNK => Some(CertifiedIntrinsic { id, arity: 2 }),
-			ARRAY_SET => Some(CertifiedIntrinsic { id, arity: 3 }),
+			ARRAY_INDEX | PACK_CHUNK | UNPACK_CHUNK | FILLED_ARRAY => {
+				Some(CertifiedIntrinsic { id, arity: 2 })
+			}
+			ARRAY_SET | FILL_CHUNK => Some(CertifiedIntrinsic { id, arity: 3 }),
 			_ => None,
 		})
 }

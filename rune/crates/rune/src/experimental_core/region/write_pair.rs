@@ -285,7 +285,7 @@ impl FunctionContext<'_, '_> {
 		if entry.next().is_some()
 			|| before + 1 != header
 			|| !matches!(op(before)?, Op::Literal {out, value: Value::I64(0)} if out == index)
-			|| packed_kind_hint(f, header, destination)? != Some(Scalar::F64)
+			|| packed_kind_hint(self, header, destination)? != Some(Scalar::F64)
 		{
 			return Ok(None);
 		}
@@ -302,7 +302,7 @@ impl FunctionContext<'_, '_> {
 			if slot == test
 				|| fixed.contains(&slot)
 				|| sources[..i].contains(&slot)
-				|| packed_kind_hint(f, header, slot)? != Some(Scalar::F64)
+				|| packed_kind_hint(self, header, slot)? != Some(Scalar::F64)
 			{
 				return Ok(None);
 			}

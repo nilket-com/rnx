@@ -93,6 +93,253 @@ fn arrays_roundtrip_without_sharing_mutable_inputs_or_outputs() {
 }
 
 #[test]
+fn filled_floats_keep_bits_and_charge_only_the_packed_owner() {
+	let len = FILL_ELEMENTS + 1;
+	let charge = len * 8 + host_value::HostValue::array_overhead();
+	for bits in [(-0.0f64).to_bits(), 0x7ff8_0000_0000_0042] {
+		let len_value = Value::U64(len as u64);
+		let scalar = Value::F64(f64::from_bits(bits));
+		let mut store = Store::new(Limits {
+			entries: 4,
+			bytes: charge - 1,
+		})
+		.unwrap();
+		let refused = rune_alloc::limit::with(0, || {
+			store
+				.array_operation(FILLED_ARRAY, &[len_value, scalar])
+				.unwrap_err()
+		})
+		.call();
+		assert_eq!(refused.kind, ErrorKind::StoreCapacity);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+
+		let mut store = Store::new(Limits {
+			entries: 4,
+			bytes: charge,
+		})
+		.unwrap();
+		let owner = store
+			.array_operation(FILLED_ARRAY, &[len_value, scalar])
+			.unwrap();
+		assert_eq!(store.payload_bytes(), charge);
+		assert_eq!(store.array_owner(owner).unwrap().len(), 0);
+		let args = [len_value, scalar, owner];
+		assert_eq!(
+			store.array_operation(FILL_CHUNK, &args).unwrap(),
+			Value::Bool(false)
+		);
+		assert_eq!(store.array_owner(owner).unwrap().len(), FILL_ELEMENTS);
+		assert_eq!(
+			store.array_operation(FILL_CHUNK, &args).unwrap(),
+			Value::Bool(true)
+		);
+		assert_eq!(store.payload_bytes(), charge);
+		store.release(owner).unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+
+		let mut store = Store::new(Limits::default()).unwrap();
+		let owner = store
+			.array_operation(FILLED_ARRAY, &[len_value, scalar])
+			.unwrap();
+		while store
+			.array_operation(FILL_CHUNK, &[len_value, scalar, owner])
+			.unwrap()
+			== Value::Bool(false)
+		{}
+		let copy = convert(&mut store, UNPACK_ARRAY, owner).unwrap();
+		for i in 0..len {
+			same(
+				store
+					.array_operation(ARRAY_INDEX, &[owner, Value::U64(i as u64)])
+					.unwrap(),
+				scalar,
+			);
+			same(store.get(copy, i).unwrap(), scalar);
+		}
+		store.release(copy).unwrap();
+		store.release(owner).unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+#[test]
+fn fuel_and_cancellation_release_an_incomplete_fill() {
+	let len = FILL_ELEMENTS * 3 + 1;
+	let p = program(&format!(
+		"pub fn main() {{ let a = std::num::Array::filled({len}, true); a.len() }}"
+	));
+	let f = p.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let ambient = store.list(Type::Vec, &[Value::Bool(false)]).unwrap();
+	let charge = store.payload_bytes();
+	let mut executor = Executor::new().unwrap();
+	let mut completed = None;
+	for fuel in 0..128 {
+		let (outcome, left) = {
+			let mut run = executor
+				.prepare(&p, &mut store, f, &[])
+				.unwrap()
+				.start_sliced(fuel)
+				.unwrap();
+			let outcome = loop {
+				match run.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => (),
+					result => break result,
+				}
+			};
+			(outcome, run.remaining_work())
+		};
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (1, charge));
+		match outcome {
+			SliceOutcome::Complete(root) => {
+				assert_eq!(store.import(&root).unwrap(), Value::U64(len as u64));
+				store.root_release(root).unwrap();
+				completed = Some(fuel);
+				break;
+			}
+			SliceOutcome::Failed(failure) => {
+				assert_eq!(failure.error.kind, ErrorKind::FuelExhausted);
+				assert_eq!(failure.remaining_work, Some(0));
+				assert_eq!(left, 0);
+				assert!(failure.cleanup_error.is_none());
+			}
+			_ => unreachable!(),
+		}
+	}
+	let fuel = completed.expect("fill must finish in the fuel sweep");
+	let mut run = executor
+		.prepare(&p, &mut store, f, &[])
+		.unwrap()
+		.start_sliced(fuel)
+		.unwrap();
+	let mut chunk_boundaries = 0;
+	while chunk_boundaries < 2 {
+		assert!(matches!(
+			run.resume(NonZeroUsize::MIN),
+			SliceOutcome::Limited
+		));
+		chunk_boundaries += usize::from(run.before_call(FILL_CHUNK));
+	}
+	let left = run.remaining_work();
+	let error = run.cancel();
+	assert_eq!(error.error.kind, ErrorKind::Cancelled);
+	assert_eq!(error.remaining_work, Some(left));
+	assert!(error.cleanup_error.is_none());
+	drop(run);
+	assert_eq!((store.live_entries(), store.payload_bytes()), (1, charge));
+	assert_eq!(store.get(ambient, 0).unwrap(), Value::Bool(false));
+	store.release(ambient).unwrap();
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+#[test]
+#[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
+fn filled_array_loops_preserve_existing_packed_admission() {
+	use crate::experimental_core::region::{cache, hook};
+
+	let run = |text: &str, arg: Option<Value>, native: bool| {
+		let p = program(text);
+		let entry = p.function(Hash::type_hash(["main"])).unwrap();
+		if native {
+			cache::clear_for_test();
+			cache::enable_for_test(true);
+		} else {
+			cache::enable_for_test(false);
+			hook::install(&p.code);
+		}
+		let mut store = Store::new(Limits::default()).unwrap();
+		let args = arg.map(|value| store.export(value));
+		let args: std::vec::Vec<_> = args.iter().collect();
+		let mut executor = Executor::new().unwrap();
+		executor.set_native_enabled(true);
+		let result = executor
+			.prepare(&p, &mut store, entry, &args)
+			.unwrap()
+			.invoke(10000)
+			.unwrap();
+		let value = store.import(&result).unwrap();
+		store.root_release(result).unwrap();
+		let entries = if native {
+			cache::regions_for_test(p.code.id())
+				.unwrap_or_default()
+				.iter()
+				.map(|row| row.entries)
+				.sum()
+		} else {
+			hook::uninstall().unwrap().entries as u64
+		};
+		(value, entries)
+	};
+
+	for (kind, init, work) in [
+		("i64", "2", "let s=0; while i<n {s+=x[i]; i+=1;} s"),
+		("i64", "2", "let s=0; while i<x.len() {s+=x[i]*y[i]; i+=1;} s"),
+		(
+			"bool",
+			"true",
+			"let s=0; while i<n {if x[i] {s+=1;} i+=1;} s",
+		),
+		("f64", "2.0", "let s=0.0; while i<n {s+=x[i]; i+=1;} s"),
+		("f64", "2.0", "let s=0.0; while i<n {s+=x[i]*y[i]; i+=1;} s"),
+		(
+			"f64",
+			"2.0",
+			"let s=0.0; while i<n {let v=x[i]; if v>1.0 {s+=v;} i+=1;} s",
+		),
+		("f64", "2.0", "while i<n {y[i]=y[i]+0.5*x[i]; i+=1;} y[n-1]"),
+		(
+			"f64",
+			"2.0",
+			"let acc=0.0; while i<n {acc+=x[i]; y[i]=acc; i+=1;} y[n-1]",
+		),
+		(
+			"f64",
+			"2.0",
+			"while i<n {z[i]=x[i]*y[i]+x[i]; i+=1;} z[n-1]",
+		),
+		(
+			"f64",
+			"2.0",
+			"let s=0.0; while i<n {if mask[i]<50 {let a=x[i]; let b=y[i]; s+=a*b+0.5*a-b;} i+=1;} s",
+		),
+	] {
+		let elements = [init; 64].join(",");
+		let pack = format!("std::num::Array::from_{kind}_vec([{elements}])");
+		let fill = format!("std::num::Array::filled(n, {init})");
+		let (setup, body) = work.split_once("while").unwrap();
+		let source = |construct: &str, mask: &str| {
+			format!("pub fn main() {{let n=64; let x={construct}; let y={construct}; let z={construct}; let mask={mask}; {setup} let i=0; while{body}}}")
+		};
+		let packed_mask = format!("std::num::Array::from_i64_vec([{}])", ["2"; 64].join(","));
+		let filled_mask = "std::num::Array::filled(n, 2)";
+		for native in [false, true] {
+			let (packed, packed_entries) = run(&source(&pack, &packed_mask), None, native);
+			if native {
+				assert!(packed_entries > 0, "packed {kind} {work}");
+			}
+			let (filled, filled_entries) = run(&source(&fill, filled_mask), None, native);
+			same(filled, packed);
+			assert_eq!(
+				filled_entries, packed_entries,
+				"filled {kind} {work}, native={native}"
+			);
+		}
+	}
+
+	let unknown = "pub fn main(value) { let n=64; let x=std::num::Array::filled(n,value); let i=0; let s=0.0; while i<n {s+=x[i]; i+=1;} s }";
+	let writer = "pub fn main() {let n=64; let x=std::num::Array::filled(n,0.0); let i=0; while i<n {x[i]=((i*37%64) as f64)*0.25-8.0; i+=1;} x[n-1]}";
+	for native in [false, true] {
+		assert_eq!(
+			run(unknown, Some(Value::F64(2.0)), native),
+			(Value::F64(128.0), 0)
+		);
+		assert_eq!(run(writer, None, native), (Value::F64(-1.25), 0));
+	}
+}
+
+#[test]
 fn packed_storage_charges() {
 	for (id, kind, elem) in [
 		(PACK_I64, "i64", Value::I64(0)),

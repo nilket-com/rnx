@@ -912,6 +912,9 @@ pub(crate) enum VmErrorKind {
 	ExpectedNumber {
 		actual: TypeInfo,
 	},
+	ExpectedArrayFill {
+		actual: TypeInfo,
+	},
 	ExpectedEmpty {
 		actual: TypeInfo,
 	},
@@ -1216,6 +1219,9 @@ impl fmt::Display for VmErrorKind {
 			VmErrorKind::ExpectedNumber { actual } => {
 				let actual = super::messages::DiagnosticType(actual);
 				super::messages::expected_number(f, actual)
+			}
+			VmErrorKind::ExpectedArrayFill { actual } => {
+				super::messages::expected_array_fill(f, super::messages::DiagnosticType(actual))
 			}
 			VmErrorKind::ExpectedEmpty { actual } => {
 				let actual = super::messages::DiagnosticType(actual);

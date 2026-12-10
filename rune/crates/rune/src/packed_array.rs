@@ -31,6 +31,16 @@ pub(crate) enum Element {
 	Bool(bool),
 }
 
+impl Element {
+	pub(crate) fn kind(self) -> Kind {
+		match self {
+			Self::I64(_) => Kind::I64,
+			Self::F64(_) => Kind::F64,
+			Self::Bool(_) => Kind::Bool,
+		}
+	}
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
 	I64,
@@ -39,12 +49,17 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-	#[cfg(feature = "execution")]
 	pub(crate) fn bytes(self, n: usize) -> Option<usize> {
 		match self {
 			Self::I64 | Self::F64 => n.checked_mul(8),
 			Self::Bool => Some(n.div_ceil(8)),
 		}
+	}
+
+	pub(crate) fn fill_bytes(self, n: usize) -> crate::alloc::Result<usize> {
+		self.bytes(n)
+			.filter(|&bytes| bytes <= isize::MAX as usize)
+			.ok_or(crate::alloc::Error::CapacityOverflow)
 	}
 }
 
@@ -128,6 +143,36 @@ impl Array {
 	}
 	pub(crate) fn len(&self) -> usize {
 		self.len
+	}
+
+	/// Extend a private, reserved array through `end` without reallocating.
+	pub(crate) fn fill_to(&mut self, end: usize, value: Element) -> Option<()> {
+		if end < self.len {
+			return None;
+		}
+		match (&mut self.values, value) {
+			(ColumnValues::I64(values), Element::I64(value)) if end <= values.capacity() => {
+				values.resize(end, value);
+			}
+			(ColumnValues::F64(values), Element::F64(value)) if end <= values.capacity() => {
+				values.resize(end, value);
+			}
+			(ColumnValues::Bool(bytes), Element::Bool(value))
+				if end.div_ceil(8) <= bytes.capacity() =>
+			{
+				let fill = if value { u8::MAX } else { 0 };
+				if !self.len.is_multiple_of(8) {
+					bytes[self.len / 8] |= fill << (self.len % 8);
+				}
+				bytes.resize(end.div_ceil(8), fill);
+				if !end.is_multiple_of(8) {
+					bytes[end / 8] &= (1 << (end % 8)) - 1;
+				}
+			}
+			_ => return None,
+		}
+		self.len = end;
+		Some(())
 	}
 
 	// Only called while filling previously reserved, unpublished storage.
@@ -239,6 +284,23 @@ impl Array {
 			ColumnValues::F64(v) => Element::F64(v[i]),
 			ColumnValues::Bool(v) => Element::Bool(v[i / 8] & (1 << (i % 8)) != 0),
 		})
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn filled_true_array_keeps_tail_padding_zero() {
+	for len in [0, 1, 7, 8, 9, 65_537] {
+		let mut array = Array::reserve(Kind::Bool, len).unwrap();
+		array.fill_to(len.min(7), Element::Bool(true)).unwrap();
+		array.fill_to(len, Element::Bool(true)).unwrap();
+		let ColumnValues::Bool(bytes) = array.values else {
+			unreachable!()
+		};
+		assert_eq!(bytes.len(), len.div_ceil(8));
+		for bit in 0..bytes.len() * 8 {
+			assert_eq!(bytes[bit / 8] & (1 << (bit % 8)) != 0, bit < len);
+		}
 	}
 }
 

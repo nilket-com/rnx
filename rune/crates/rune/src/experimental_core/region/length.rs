@@ -161,7 +161,7 @@ impl FunctionContext<'_, '_> {
 		if packed
 			&& other.is_some()
 			&& !matches!(
-				packed_kind_hint(f, pc, owner)?,
+				packed_kind_hint(self, pc, owner)?,
 				Some(Scalar::I64 | Scalar::F64)
 			) {
 			return Ok(None);

@@ -146,6 +146,13 @@ pub(crate) fn expected_number(f: &mut fmt::Formatter<'_>, actual: impl Display) 
 	write!(f, "Expected number type, but found `{actual}`")
 }
 
+pub(crate) fn expected_array_fill(f: &mut fmt::Formatter<'_>, actual: impl Display) -> fmt::Result {
+	write!(
+		f,
+		"Expected `std::i64`, `std::f64` or `std::bool` for the packed fill value, but found `{actual}`"
+	)
+}
+
 pub(crate) fn coerce(
 	f: &mut fmt::Formatter<'_>,
 	from: impl Display,

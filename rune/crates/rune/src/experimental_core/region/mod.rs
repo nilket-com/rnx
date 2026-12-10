@@ -1082,7 +1082,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			.get()
 			.filter(|b| b.storage == pair::Storage::Packed)
 		{
-			if let Some(ty) = packed_kind_hint(self.f, bound.pc, bound.owner)? {
+			if let Some(ty) = packed_kind_hint(self, bound.pc, bound.owner)? {
 				return self.analyze_header::<true>(header, Some(ty), &attempts, None);
 			}
 			return Ok(result);
@@ -1093,7 +1093,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			{
 				// Select a specialization from the constructor feeding this local.
 				// The two actual owner kinds are independently checked at entry.
-				if let Some(ty) = packed_kind_hint(self.f, pc, value)? {
+				if let Some(ty) = packed_kind_hint(self, pc, value)? {
 					return self.analyze_header::<true>(header, Some(ty), &attempts, None);
 				}
 			}
@@ -1553,7 +1553,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 									return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 								}
 								match read_three::prove(
-									f,
+									self,
 									&body,
 									header,
 									[first, second, value],
@@ -3010,15 +3010,40 @@ fn packed_read(f: &Function, op: Op) -> Result<Option<Op>, Error> {
 
 /// A hint only: dynamic store and kind guards authorize all loads. Private
 /// local bindings are copies from a constructor or another such binding.
-fn packed_kind_hint(f: &Function, pc: u32, mut slot: u32) -> Result<Option<Scalar>, Error> {
+fn packed_kind_hint(
+	context: &FunctionContext<'_, '_>,
+	pc: u32,
+	mut slot: u32,
+) -> Result<Option<Scalar>, Error> {
+	let f = context.f;
 	for i in (0..pc as usize).rev() {
 		match f.operation(i)? {
 			Op::Copy { out, value } if out == slot => slot = value,
-			Op::Call { out, function, .. } if out == slot => {
+			Op::Call {
+				out,
+				function,
+				args_start,
+				args_len,
+			} if out == slot => {
 				return Ok(match function {
 					super::code::PACK_BOOL => Some(Scalar::Bool),
 					super::code::PACK_I64 => Some(Scalar::I64),
 					super::code::PACK_F64 => Some(Scalar::F64),
+					super::code::FILLED_ARRAY => {
+						let &[_, fill] = call_args(f, args_start, args_len)? else {
+							return Err(invalid());
+						};
+						match context
+							.static_at(i as u32)
+							.and_then(|types| types.get(fill as usize))
+							.copied()
+						{
+							Some(Ty::I64) => Some(Scalar::I64),
+							Some(Ty::F64) => Some(Scalar::F64),
+							Some(Ty::BOOL) => Some(Scalar::Bool),
+							_ => None,
+						}
+					}
 					_ => None,
 				});
 			}

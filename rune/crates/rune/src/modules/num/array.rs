@@ -8,6 +8,7 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.function_meta(from_i64_vec)?;
 	module.function_meta(from_f64_vec)?;
 	module.function_meta(from_bool_vec)?;
+	module.function_meta(filled)?;
 	module.function_meta(len)?;
 	module.function_meta(index_get)?;
 	module.function_meta(index_set)?;
@@ -46,6 +47,28 @@ fn from_f64_vec(input: &Vec) -> Result<Array, VmError> {
 #[rune::function(free, path = Array::from_bool_vec)]
 fn from_bool_vec(input: &Vec) -> Result<Array, VmError> {
 	pack(input, Kind::Bool)
+}
+
+/// Allocate a packed array and initialize every element to the given scalar.
+#[rune::function(free, path = Array::filled)]
+fn filled(len: usize, value: Value) -> Result<Array, VmError> {
+	let element = match value.as_inline() {
+		Some(Inline::Signed(x)) => Element::I64(*x),
+		Some(Inline::Float(x)) => Element::F64(*x),
+		Some(Inline::Bool(x)) => Element::Bool(*x),
+		_ => {
+			return Err(VmError::new(VmErrorKind::ExpectedArrayFill {
+				actual: value.type_info(),
+			}))
+		}
+	};
+	let kind = element.kind();
+	kind.fill_bytes(len).map_err(VmError::new)?;
+	let mut array = Array::reserve(kind, len).map_err(VmError::panic)?;
+	array
+		.fill_to(len, element)
+		.expect("reserved array for fill");
+	Ok(array)
 }
 
 #[rune::function(instance)]
@@ -100,4 +123,26 @@ fn to_vec(array: &Array) -> Result<Vec, VmError> {
 		result.push(scalar(array.element(i).expect("valid array index")))?;
 	}
 	Ok(result)
+}
+
+#[cfg(test)]
+#[test]
+fn filled_floats_keep_their_bits_through_index_and_unpack() {
+	let context = crate::Context::with_default_modules().unwrap();
+	let source = r#"
+pub fn main(value) {
+	let a = std::num::Array::filled(9, value);
+	([a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8]], a.to_vec())
+}
+"#;
+	for bits in [(-0.0f64).to_bits(), 0x7ff8_0000_0000_0042] {
+		let (indexed, unpacked): (Vec, Vec) =
+			crate::tests::run(&context, source, (f64::from_bits(bits),), false).unwrap();
+		for buffer in [indexed, unpacked] {
+			assert_eq!(buffer.len(), 9);
+			for value in buffer.iter() {
+				assert!(matches!(value.as_inline(), Some(Inline::Float(x)) if x.to_bits() == bits));
+			}
+		}
+	}
 }

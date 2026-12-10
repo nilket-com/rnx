@@ -316,6 +316,9 @@ pub enum Detail {
 	ExpectedNumber {
 		found: TypeName,
 	},
+	ExpectedArrayFill {
+		found: TypeName,
+	},
 	IndexTarget {
 		target: TypeName,
 		index: TypeName,
@@ -1026,6 +1029,7 @@ impl fmt::Display for Message<'_> {
 				write!(f, "`{found}` cannot be formatted with `{{}}`")
 			}
 			ExpectedNumber { found } => messages::expected_number(f, found),
+			ExpectedArrayFill { found } => messages::expected_array_fill(f, found),
 			TupleLength { actual, expected } => write!(
 				f,
 				"Expected a tuple of length `{expected}`, but found one with length `{actual}`"

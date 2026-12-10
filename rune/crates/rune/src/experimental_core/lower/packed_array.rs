@@ -1,4 +1,6 @@
-use super::super::code::{PACK_BOOL, PACK_CHUNK, PACK_F64, PACK_I64, UNPACK_ARRAY, UNPACK_CHUNK};
+use super::super::code::{
+	FILLED_ARRAY, FILL_CHUNK, PACK_BOOL, PACK_CHUNK, PACK_F64, PACK_I64, UNPACK_ARRAY, UNPACK_CHUNK,
+};
 use super::*;
 
 pub(super) fn constructor(hash: Hash) -> Option<u32> {
@@ -9,6 +11,8 @@ pub(super) fn constructor(hash: Hash) -> Option<u32> {
 		| crate::hash_in!(crate, ::std::num::Array.from_f64_vec) => Some(PACK_F64),
 		crate::hash_in!(crate, ::std::num::Array::from_bool_vec)
 		| crate::hash_in!(crate, ::std::num::Array.from_bool_vec) => Some(PACK_BOOL),
+		crate::hash_in!(crate, ::std::num::Array::filled)
+		| crate::hash_in!(crate, ::std::num::Array.filled) => Some(FILLED_ARRAY),
 		_ => None,
 	}
 }
@@ -64,15 +68,19 @@ impl Lower<'_, '_> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		self.emit_array_call(function, &[source], out, span)?;
-		let done = self.slot()?;
-		let back = self.pc();
 		let chunk = if function == UNPACK_ARRAY {
 			UNPACK_CHUNK
 		} else {
 			PACK_CHUNK
 		};
-		self.emit_array_call(chunk, &[source, out], done, span)?;
+		self.emit_array_call(function, &[source], out, span)?;
+		self.complete_array(chunk, &[source, out], span)
+	}
+
+	fn complete_array(&mut self, chunk: u32, args: &[u32], span: Span) -> Result<()> {
+		let done = self.slot()?;
+		let back = self.pc();
+		self.emit_array_call(chunk, args, done, span)?;
 		self.emit(
 			Op::Branch {
 				condition: done,
@@ -82,6 +90,14 @@ impl Lower<'_, '_> {
 			span,
 		)?;
 		Ok(())
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn fill_array(&mut self, args: &[hir::ExprId], out: u32, span: Span) -> Result<()> {
+		let args = self.operands(args)?;
+		self.emit_array_call(FILLED_ARRAY, &args, out, span)?;
+		self.complete_array(FILL_CHUNK, &[args[0], args[1], out], span)
 	}
 
 	// Private array slots are deliberately absent from ordinary variable lookup.
@@ -109,16 +125,21 @@ impl Lower<'_, '_> {
 					let Some(function) = constructor(hash) else {
 						return Ok(None);
 					};
-					let [arg] = call.args else {
+					let arity = if function == FILLED_ARRAY { 2 } else { 1 };
+					if call.args.len() != arity {
 						return Err(self.refused(expr.span, Refusal::Arity));
-					};
+					}
 					if !self.context.has_default_modules() {
 						return Err(self.refused(expr.span, Refusal::Native));
 					}
 					let out = self.slot()?;
 					let mark = self.next;
-					let source = self.operand(*arg)?;
-					self.convert_array(function, source, out, expr.span)?;
+					if function == FILLED_ARRAY {
+						self.fill_array(call.args, out, expr.span)?;
+					} else {
+						let source = self.operand(call.args[0])?;
+						self.convert_array(function, source, out, expr.span)?;
+					}
 					self.pop_to(mark, expr.span)?;
 					return Ok(Some(out));
 				}

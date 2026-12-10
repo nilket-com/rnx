@@ -55,7 +55,7 @@ impl Executor {
 			.args
 			.get(start as usize..end as usize)
 			.ok_or_else(invalid)?;
-		let mut values = [Value::Unit; 2];
+		let mut values = [Value::Unit; 3];
 		let values = values.get_mut(..args.len()).ok_or_else(invalid)?;
 		for (value, &slot) in values.iter_mut().zip(args) {
 			*value = *self

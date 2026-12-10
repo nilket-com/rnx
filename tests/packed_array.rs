@@ -173,6 +173,81 @@ fn compare_write_routes(path: &Path, code: i32, stdout: &str) -> String {
 }
 
 #[test]
+fn filled_arrays_have_the_same_file_results_on_both_engines() {
+	let path = scratch::Scratch::temp_file("packed-fill", "main.rn");
+	for value in ["-9", "-0.0", "true"] {
+		for len in ["0", "1", "7", "8", "9", "65537", "[0, 0].len()"] {
+			fs::write(
+				&*path,
+				format!(
+					r#"
+pub fn main(_) {{
+	let a = std::num::Array::filled({len}, {value});
+	let copy = a.to_vec();
+	let i = 0;
+	let equal = 0;
+	while i < a.len() {{
+		if a[i] == {value} && copy[i] == {value} {{ equal += 1; }}
+		i += 1;
+	}}
+	println!("{{}} {{}} {{}}", a.len(), copy.len(), equal);
+}}
+"#
+				),
+			)
+			.unwrap();
+			let count = if len.starts_with('[') { "2" } else { len };
+			compare_write_routes(&path, 0, &format!("{count} {count} {count}\n"));
+		}
+	}
+}
+
+#[test]
+fn filled_array_diagnostics_match_and_precede_allocation() {
+	let path = scratch::Scratch::temp_file("packed-fill-errors", "main.rn");
+	for (len, value, diagnostic) in [
+		("-1", "0", "Failed to convert value `-1`"),
+		("1.5", "0", "Expected number type, but found `std::f64`"),
+		("1152921504606846976", "0.0", "Capacity overflow"),
+		("9223372036854775807", "0", "Capacity overflow"),
+		(
+			"0",
+			"[0]",
+			"Expected `std::i64`, `std::f64` or `std::bool` for the packed fill value, but found `std::vec::Vec`",
+		),
+		(
+			"1",
+			"[0].len()",
+			"Expected `std::i64`, `std::f64` or `std::bool` for the packed fill value, but found `std::u64`",
+		),
+		("-1", "[0].len()", "Failed to convert value `-1`"),
+	] {
+		fs::write(
+			&*path,
+			format!(
+				"pub fn main(_) {{let a = std::num::Array::filled({len}, {value}); a.len()}}\n"
+			),
+		)
+		.unwrap();
+		let error = compare_write_routes(&path, 1, "");
+		assert!(error.contains(diagnostic), "{len}, {value}: {error}");
+	}
+	fs::write(
+		&*path,
+		r#"pub fn main(_) {
+	let n = 2;
+	let a = std::num::Array::filled(n, { n = 3; 7 });
+	let alias = a;
+	alias[1] = 8;
+	println!("{} {} {} {}", n, a.len(), a[0], a[1]);
+}
+"#,
+	)
+	.unwrap();
+	compare_write_routes(&path, 0, "3 2 7 8\n");
+}
+
+#[test]
 fn plain_stores_are_shared_and_keep_normal_evaluation_order() {
 	let path = scratch::Scratch::temp_file("packed-write", "main.rn");
 	fs::write(

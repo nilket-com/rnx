@@ -277,7 +277,9 @@ impl VmError {
 			}
 			VmErrorKind::ExpectedType { .. } => Class(C::TypeMismatch),
 			VmErrorKind::ExpectedAny { .. } => Unclassified("ExpectedAny"),
-			VmErrorKind::ExpectedNumber { .. } => Class(C::TypeMismatch),
+			VmErrorKind::ExpectedNumber { .. } | VmErrorKind::ExpectedArrayFill { .. } => {
+				Class(C::TypeMismatch)
+			}
 			VmErrorKind::ExpectedEmpty { .. } => Unclassified("ExpectedEmpty"),
 			VmErrorKind::ExpectedTuple { .. } => Unclassified("ExpectedTuple"),
 			VmErrorKind::ExpectedStruct { .. } => Unclassified("ExpectedStruct"),
