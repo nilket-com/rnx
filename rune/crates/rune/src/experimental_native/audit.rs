@@ -36,7 +36,7 @@ pub(in crate::experimental_native) use sum_prefix::plants as sum_plants;
 pub(in crate::experimental_native) use writer_prefix::prefix_plants;
 
 use crate::experimental_core::region::abi::ExitRecord;
-use crate::experimental_core::region::{EntryClass, Region, MAX_REGION_CELLS};
+use crate::experimental_core::region::{EntryClass, Fill, Region, MAX_REGION_CELLS};
 use cranelift_codegen::ir::condcodes::FloatCC;
 use cranelift_codegen::ir::{self, types, InstructionData, Opcode};
 use cranelift_codegen::CompiledCode;
@@ -97,7 +97,7 @@ const NONE: Perm = Perm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
 	writer_prefix_slots: Option<(i32, i32)>,
-	zero_source: bool,
+	fill: Option<Fill>,
 	fused_prefix_limit: Option<i32>,
 	carried_prefix_limit: Option<i32>,
 	dot_prefix_limit: Option<i32>,
@@ -124,7 +124,7 @@ impl AccessMap {
 		};
 		Self {
 			writer_prefix_slots: None,
-			zero_source: false,
+			fill: None,
 			fused_prefix_limit: None,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
@@ -169,16 +169,16 @@ impl AccessMap {
 			};
 			cells = n + 2;
 		}
-		if region.native_cells() > cells && cells < MAX_REGION_CELLS {
+		while region.native_cells() > cells && cells < MAX_REGION_CELLS {
 			buf[cells] = Perm {
-				load: !region.writes_pair() && !region.writes_three(),
+				load: !region.writes_pair() && !region.writes_three() && region.fills().is_none(),
 				store: true,
 			};
 			cells += 1;
 		}
 		Self {
 			writer_prefix_slots: super::lower::writer_prefix_slots(region),
-			zero_source: region.fills().is_some(),
+			fill: region.fills(),
 			fused_prefix_limit: super::lower::fused_prefix_limit(region),
 			carried_prefix_limit: super::lower::carried_prefix_limit(region),
 			dot_prefix_limit: super::lower::dot_prefix_limit(region),
@@ -195,7 +195,7 @@ impl AccessMap {
 			}),
 			pair: region
 				.collection
-				.filter(|c| (c.second.is_some() || region.fills().is_some()) && c.third().is_none())
+				.filter(|c| c.second.is_some() && c.third().is_none())
 				.map(|c| {
 					use crate::experimental_core::region::pair::Storage;
 					if region.writes_pair() {
@@ -232,7 +232,7 @@ impl AccessMap {
 		}
 		Self {
 			writer_prefix_slots: None,
-			zero_source: false,
+			fill: None,
 			fused_prefix_limit: None,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
@@ -277,11 +277,21 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		.ok_or_else(|| Finding::Opcode("no entry block".into()))?;
 	let params = func.dfg.block_params(entry);
 	let triple = map.read_three || map.write_three;
+	let mut fill = if let Some(proof) = map.fill {
+		if func.signature != super::lower::fill_signature() {
+			return Err(Finding::Memory("fill signature".into()));
+		}
+		Some(fill::Audit::new(proof))
+	} else {
+		None
+	};
 	if triple && func.signature != super::lower::three_signature() {
 		return Err(Finding::Memory("three-operand signature".into()));
 	}
 	if params.len()
-		!= if triple {
+		!= if fill.is_some() {
+			2 + 2 * crate::experimental_core::region::MAX_FILL_DESTINATIONS
+		} else if triple {
 			8
 		} else if map.pair.is_some() {
 			6
@@ -301,7 +311,6 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	} else {
 		map.carried_prefix_limit
 	};
-	let mut fill_store = false;
 	let mut counted_byte = false;
 	let mut counted_sum = false;
 	let mut counted_filtered = false;
@@ -363,7 +372,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 				| Opcode::F64const
 					if func.dfg.value_type(func.dfg.first_result(inst)) == types::F64 => {}
 				Opcode::FcvtFromSint
-					if map.zero_source
+					if fill.is_some()
 						&& func.dfg.value_type(func.dfg.inst_args(inst)[0]) == types::I64
 						&& func.dfg.value_type(func.dfg.first_result(inst)) == types::F64 => {}
 				Opcode::Bitcast => {
@@ -443,19 +452,11 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						RECORD.iter().any(|&(o, bytes, load, store)| {
 							offset == o && size == bytes && if is_store { store } else { load }
 						})
-					} else if map.zero_source {
-						let access = indexed_clamp(func, base, params[2], Opcode::Ishl, 3);
-						let allowed = !fill_store
-							&& is_store
+					} else if let Some(fill) = fill.as_mut() {
+						is_store
 							&& offset == 0
 							&& ty == types::I64
-							&& access.is_some_and(|clamp| {
-								clamp.length == params[3]
-									&& dominated_bound(func, block, clamp.condition)
-									&& fill::row_induction(func, block, clamp.index)
-							});
-						fill_store |= allowed;
-						allowed
+							&& fill.store(func, params, block, inst, base)
 					} else if triple {
 						!is_store
 							&& offset == 0
@@ -496,7 +497,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 					} else {
 						false
 					};
-					if map.zero_source {
+					if fill.is_some() {
 						if !allowed {
 							return Err(Finding::Memory(format!(
 								"{}",
@@ -578,8 +579,8 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 			}
 		}
 	}
-	if map.zero_source && !fill_store {
-		return Err(Finding::Memory("missing fill store".into()));
+	if let Some(fill) = fill {
+		fill.verify(func, entry, rec)?;
 	}
 	if map.fused_prefix_limit.is_some() && !shared.complete(true) {
 		return Err(Finding::Memory("incomplete shared fused prefix".into()));

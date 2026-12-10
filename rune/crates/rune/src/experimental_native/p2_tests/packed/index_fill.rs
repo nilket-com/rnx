@@ -19,19 +19,41 @@ const TIMED: &str = r#"pub fn main(args) {
 
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
-fn packed_index_fill_empty_source_and_audit() {
-	run_child("packed::index_fill::child_empty_source_and_audit");
+fn packed_index_fill_sealed_fill_and_audit() {
+	run_child("packed::index_fill::child_sealed_fill_and_audit");
 }
 
 #[test]
 #[ignore = "native index fill worker"]
-fn child_empty_source_and_audit() {
+fn child_sealed_fill_and_audit() {
 	require_child();
-	let source = std::env::var_os("RNX_INDEX_FILL_SOURCE").map_or_else(
-		|| TIMED.to_owned(),
+	let paired = std::env::var_os("RNX_INDEX_FILL_SOURCE").map_or_else(
+		|| {
+			TIMED
+				.replace(
+					"let i = 0;",
+					"let y = std::num::Array::filled(n, 0.0); let i = 0;",
+				)
+				.replace(
+					"i += 1;",
+					"y[i] = ((i * 11 % 32) as f64) * 0.5 - 8.0; i += 1;",
+				)
+		},
 		|path| std::fs::read_to_string(path).unwrap(),
 	);
-	let p = program(&source);
+	audit_and_call(TIMED, 1);
+	audit_and_call(&paired, 2);
+	let four = paired
+		.replace(
+			"let i = 0;",
+			"let z = std::num::Array::filled(n, 0.0); let w = std::num::Array::filled(n, 0.0); let i = 0;",
+		)
+		.replace("i += 1;", "z[i] = i as f64 + 2.0; w[i] = i as f64 + 3.0; i += 1;");
+	audit_and_call(&four, 4);
+}
+
+fn audit_and_call(source: &str, count: usize) {
+	let p = program(source);
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
 	let function = p.code.function(main).unwrap();
 	let analyzed = analyze(&p.code, main).unwrap();
@@ -69,18 +91,21 @@ fn child_empty_source_and_audit() {
 		});
 		let ir = &ctx.func;
 		let entry = ir.layout.entry_block().unwrap();
-		let &[frame, record, dst, _, source, _] = ir.dfg.block_params(entry) else {
-			unreachable!();
-		};
-		let store = ir
-			.layout
-			.blocks()
-			.flat_map(|block| ir.layout.block_insts(block))
-			.find(|&inst| {
-				matches!(ir.dfg.insts[inst], InstructionData::Store {args, ..}
-				if ![frame, record].contains(&ir.dfg.resolve_aliases(args[1])))
+		let params = ir.dfg.block_params(entry);
+		let proof = region.fills().unwrap();
+		assert_eq!(proof.count, count);
+		let stores: Vec<_> = proof.stores[..count]
+			.iter()
+			.map(|&pc| {
+				ir.layout
+					.blocks()
+					.flat_map(|block| ir.layout.block_insts(block))
+					.find(|&inst| {
+						ir.dfg.insts[inst].opcode() == Opcode::Store && ir.srcloc(inst).bits() == pc
+					})
+					.unwrap()
 			})
-			.unwrap();
+			.collect();
 		let exit = ir
 			.layout
 			.blocks()
@@ -88,58 +113,130 @@ fn child_empty_source_and_audit() {
 			.find(|&inst| ir.dfg.insts[inst].opcode() == Opcode::Return)
 			.unwrap();
 		let first = ir.layout.first_inst(entry).unwrap();
-		for at in [first, store, exit] {
-			for packed in [dst, source] {
+		let reject = |plant, description| {
+			assert!(
+				matches!(audit::ir(&plant, &map), Err(audit::Finding::Memory(_))),
+				"accepted {description}, optimized={optimized}"
+			)
+		};
+		if let Some(&unused) = params.get(2 + 2 * count) {
+			for at in [first, stores[0], exit] {
 				let mut plant = ir.clone();
 				FuncCursor::new(&mut plant).at_inst(at).ins().load(
 					types::I64,
 					MemFlagsData::trusted(),
-					packed,
+					unused,
 					0,
 				);
-				assert!(matches!(
-					audit::ir(&plant, &map),
-					Err(audit::Finding::Memory(_))
-				));
+				reject(plant, "read through unused array argument");
 			}
 		}
-		let InstructionData::Store { args, .. } = ir.dfg.insts[store] else {
-			unreachable!()
-		};
-		let mut duplicate = ir.clone();
-		FuncCursor::new(&mut duplicate).at_inst(store).ins().store(
-			MemFlagsData::trusted(),
-			args[0],
-			args[1],
-			0,
-		);
-		assert!(matches!(
-			audit::ir(&duplicate, &map),
-			Err(audit::Finding::Memory(_))
-		));
-		let mut wrong_row = ir.clone();
-		// Displace the store by one cell while leaving the audited row guard unchanged.
-		let alias = wrong_row.dfg.resolve_aliases(args[1]);
-		let address = wrong_row.dfg.value_def(alias).inst().unwrap();
-		let operand = if wrong_row
-			.dfg
-			.resolve_aliases(wrong_row.dfg.inst_args(address)[0])
-			== dst
-		{
-			1
-		} else {
-			0
-		};
-		let offset = wrong_row.dfg.inst_args(address)[operand];
-		let next = FuncCursor::new(&mut wrong_row)
-			.at_inst(address)
-			.ins()
-			.iadd_imm_s(offset, 8);
-		wrong_row.dfg.inst_args_mut(address)[operand] = next;
-		assert!(matches!(
-			audit::ir(&wrong_row, &map),
-			Err(audit::Finding::Memory(_))
-		));
+		for (ordinal, &store) in stores.iter().enumerate() {
+			let dst = params[2 + ordinal * 2];
+			for at in [first, store, exit] {
+				let mut plant = ir.clone();
+				FuncCursor::new(&mut plant).at_inst(at).ins().load(
+					types::I64,
+					MemFlagsData::trusted(),
+					dst,
+					0,
+				);
+				reject(plant, "destination read");
+			}
+			let InstructionData::Store { args, .. } = ir.dfg.insts[store] else {
+				unreachable!()
+			};
+			let mut duplicate = ir.clone();
+			let mut cursor = FuncCursor::new(&mut duplicate);
+			cursor.set_srcloc(ir.srcloc(store));
+			cursor
+				.at_inst(store)
+				.ins()
+				.store(MemFlagsData::trusted(), args[0], args[1], 0);
+			reject(duplicate, "duplicate destination store");
+
+			let mut missing = ir.clone();
+			missing.layout.remove_inst(store);
+			reject(missing, "missing destination store");
+
+			let mut wrong_row = ir.clone();
+			let address = wrong_row
+				.dfg
+				.value_def(wrong_row.dfg.resolve_aliases(args[1]))
+				.inst()
+				.unwrap();
+			let operand = usize::from(
+				wrong_row
+					.dfg
+					.resolve_aliases(wrong_row.dfg.inst_args(address)[0])
+					== dst,
+			);
+			let offset = wrong_row.dfg.inst_args(address)[operand];
+			let next = FuncCursor::new(&mut wrong_row)
+				.at_inst(address)
+				.ins()
+				.iadd_imm_s(offset, 8);
+			wrong_row.dfg.inst_args_mut(address)[operand] = next;
+			reject(wrong_row, "off-row destination store");
+		}
+		for (ordinal, pair) in stores.windows(2).enumerate() {
+			let [first, second] = [pair[0], pair[1]];
+			let offset = 2 + 2 * ordinal;
+			let mut wrong_base = ir.clone();
+			let first_address = wrong_base.dfg.inst_args(first)[1];
+			wrong_base.dfg.inst_args_mut(second)[1] = first_address;
+			reject(wrong_base, "first destination at second store site");
+
+			let mut exchanged = ir.clone();
+			for block in ir.layout.blocks() {
+				for inst in ir.layout.block_insts(block) {
+					for arg in exchanged.dfg.inst_args_mut(inst) {
+						if let Some(index) =
+							params[offset..offset + 4].iter().position(|p| p == arg)
+						{
+							*arg = params[offset + (index ^ 2)];
+						}
+					}
+				}
+			}
+			reject(exchanged, "base and length pairs exchanged");
+
+			let mut swapped = ir.clone();
+			let after_second = swapped.layout.next_inst(second).unwrap();
+			swapped.layout.remove_inst(first);
+			swapped.layout.insert_inst(first, after_second);
+			reject(swapped, "stores swapped");
+
+			let mut skipped = ir.clone();
+			skipped.layout.remove_inst(first);
+			skipped.layout.insert_inst(first, second);
+			reject(
+				skipped,
+				"earlier store skipped on the second store's fuel exit",
+			);
+
+			for &site in pair {
+				let mut plant = ir.clone();
+				let other = if site == first {
+					params[offset + 2]
+				} else {
+					params[offset]
+				};
+				let after = plant.layout.next_inst(site).unwrap();
+				for at in [site, after] {
+					FuncCursor::new(&mut plant).at_inst(at).ins().load(
+						types::I64,
+						MemFlagsData::trusted(),
+						other,
+						0,
+					);
+				}
+				reject(
+					plant,
+					"read of another destination before and after a store",
+				);
+			}
+		}
 	}
 	let loaded = NativeRegion::load(&lower::compile(region, 0).unwrap()).unwrap();
 	assert!(loaded.live_destination());
@@ -149,18 +246,26 @@ fn child_empty_source_and_audit() {
 	let mut frame = vec![0; region.native_cells()];
 	frame[index] = 1_024;
 	frame[limit] = 1_026;
-	let mut destination = [99.0; 2];
+	let mut arrays = [[99.0; 2]; 4];
 	let mut record = crate::experimental_core::region::abi::ExitRecord::new(16);
 	assert!(loaded
-		.call_write_pair(&mut frame, &mut record, &mut destination, &[1.0, 2.0])
+		.call_write_pair(&mut frame, &mut record, &mut arrays[0], &[1.0, 2.0])
 		.is_none());
-	assert_eq!(destination, [99.0; 2]);
+	assert_eq!(arrays[0], [99.0; 2]);
+	let [a, b, c, d] = &mut arrays;
+	let mut destinations: [&mut [f64]; 4] = [a, b, c, d];
 	assert!(loaded
-		.call_write_pair(&mut frame, &mut record, &mut destination, &[])
+		.call_fill(&mut frame, &mut record, &mut destinations[..count])
 		.is_some());
-	assert_eq!(destination, [-8.0, 1.25]);
+	let expected = [
+		[-8.0, 1.25],
+		[-8.0, -2.5],
+		[1026.0, 1027.0],
+		[1027.0, 1028.0],
+	];
+	assert_eq!(arrays[..count], expected[..count]);
 	assert_eq!(frame[index], 1_026);
-	assert_eq!(frame[region.cells()], 2);
+	assert!(frame[region.cells()..].iter().all(|&rows| rows == 2));
 }
 
 #[test]
@@ -205,6 +310,38 @@ fn child_preserves_sourceful_boundary() {
 		.call_write_pair(&mut frame, &mut record, &mut destination, &[1.0])
 		.is_none());
 	assert_eq!(destination, [5.0; 2]);
+
+	let p = program(
+		r#"pub fn main(args) {
+		let n = 4;
+		let z = std::num::Array::filled(n, 0.0);
+		let x = std::num::Array::filled(n, 1.0);
+		let y = std::num::Array::filled(n, 2.0);
+		let i = 0;
+		while i < n {
+			z[i] = x[i] * y[i] + x[i];
+			i += 1;
+		}
+		z[0]
+	}"#,
+	);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let region = analyze(&p.code, main)
+		.unwrap()
+		.into_iter()
+		.find_map(|(_, r)| r.ok().filter(|r| r.writes_three()))
+		.unwrap();
+	let loaded = NativeRegion::load(&lower::compile(&region, 0).unwrap()).unwrap();
+	let mut frame = vec![0; region.native_cells()];
+	assert!(loaded
+		.call_write_pair(&mut frame, &mut record, &mut destination, &[])
+		.is_none());
+	for (x, y) in [(&[][..], &[1.0, 2.0][..]), (&[1.0, 2.0][..], &[][..])] {
+		assert!(loaded
+			.call_write_three(&mut frame, &mut record, &mut destination, x, y)
+			.is_none());
+	}
+	assert_eq!(destination, [5.0; 2]);
 }
 
 use crate::experimental_core::{
@@ -215,6 +352,8 @@ use crate::experimental_core::{
 
 const OLD: f64 = -0.0;
 const LIVE_WIDTH: usize = 1024;
+
+mod multi_fill;
 
 fn fill_source(len: usize, limit: usize, expression: &str, before: &str) -> String {
 	format!(
@@ -567,13 +706,6 @@ fn refusals() {
 	}
 	for source in [
 		fill_source(7, 7, "i as f64", "").replace("i += 1;", "x[i] = 2.0; i += 1;"),
-		fill_source(
-			7,
-			7,
-			"i as f64",
-			"let y = std::num::Array::filled(size, 1.0);",
-		)
-		.replace("i += 1;", "y[i] = 2.0; i += 1;"),
 		fill_source(7, 7, "i", "").replace("filled(size, -0.0)", "filled(size, 0)"),
 		fill_source(7, 7, "true", "").replace("filled(size, -0.0)", "filled(size, false)"),
 		fill_source(7, 7, "acc", "let acc = 0.0;").replace("i += 1;", "acc += 1.0; i += 1;"),
@@ -612,37 +744,63 @@ fn packed_index_fill_benchmark_routes() {
 #[ignore = "native index fill worker"]
 fn child_benchmark_routes() {
 	require_child();
-	for size in [1_000_000, 100_000_000] {
-		execution();
-		commit::take_tile_stats();
-		let source = TIMED
-			.replace("100_000_000", &size.to_string())
-			.replace(r#"println!("{}", x[n - 1]);"#, "x[n - 1]");
-		let p = program(&source);
-		let header = fill_header(&p).unwrap();
-		let main = p.function(Hash::type_hash(["main"])).unwrap();
-		let mut s = Store::new(Limits {
-			entries: 256,
-			bytes: 1 << 30,
-		})
-		.unwrap();
-		let arg = s.root_i64(0);
-		let result = Executor::new()
-			.unwrap()
-			.invoke_code(&p.code, &mut s, main, &[&arg], 4 * size + 1_000_000)
-			.unwrap();
-		assert_eq!(s.import(&result).unwrap(), Value::F64(-1.25));
-		let tiles = commit::take_tile_stats();
-		assert_eq!(tiles.calls, size.div_ceil(LIVE_WIDTH));
-		assert_eq!(tiles.staged_bytes, 0);
-		let ready = counters(&p.code)
-			.into_iter()
-			.find(|r| r.header == header)
-			.unwrap();
-		assert_eq!(ready.exits, [1, 0, 0, 0]);
-		s.root_release(result).unwrap();
-		s.root_release(arg).unwrap();
+	if let Some(path) = std::env::var_os("RNX_MULTI_FILL_BENCH") {
+		let path = std::path::Path::new(&path);
+		for (file, size, count, output) in [
+			("dot_100m.rn", 100_000_000, 2, "-68750000.0\n"),
+			("dot_1m.rn", 1_000_000, 2, "-687500.0\n"),
+			("build_100m.rn", 100_000_000, 1, "-1.25\n"),
+		] {
+			let source = std::fs::read_to_string(path.join(file)).unwrap();
+			benchmark_route(file, &source, size, count, output);
+		}
+		return;
 	}
+	for size in [1_000_000, 100_000_000] {
+		let source = TIMED.replace("100_000_000", &size.to_string());
+		benchmark_route("single fill", &source, size, 1, "-1.25\n");
+	}
+}
+
+fn benchmark_route(name: &str, source: &str, size: usize, count: usize, output: &str) {
+	execution();
+	commit::take_tile_stats();
+	let p = program(source);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let (header, admitted) = analyze(&p.code, main)
+		.unwrap()
+		.into_iter()
+		.find_map(|(pc, r)| r.ok()?.fills().map(|proof| (pc, proof.count)))
+		.unwrap();
+	assert_eq!(admitted, count);
+	let mut s = Store::new(Limits {
+		entries: 256,
+		bytes: 2 << 30,
+	})
+	.unwrap();
+	let arg = s.root_i64(0);
+	let mut executor = Executor::new().unwrap();
+	executor.test_output = Some(Vec::new());
+	let result = executor
+		.invoke(&p, &mut s, main, &[&arg], 1_099_511_627_775)
+		.unwrap();
+	assert_eq!(s.import(&result).unwrap(), Value::Unit);
+	assert_eq!(executor.test_output.as_deref(), Some(output.as_bytes()));
+	let tiles = commit::take_tile_stats();
+	assert_eq!(tiles.calls, size.div_ceil(LIVE_WIDTH));
+	assert_eq!(tiles.staged_bytes, 0);
+	assert_eq!(tiles.committed_bytes, count * size * size_of::<f64>());
+	let ready = counters(&p.code)
+		.into_iter()
+		.find(|r| r.header == header)
+		.unwrap();
+	assert_eq!(ready.exits, [1, 0, 0, 0]);
+	println!(
+		"{name}: native fill destinations={count} output={}",
+		output.trim_end()
+	);
+	s.root_release(result).unwrap();
+	s.root_release(arg).unwrap();
 }
 
 #[test]
@@ -681,17 +839,16 @@ fn packed_index_fill_simulator() {
 
 	commit::set_tile_width_for_test(Some(3));
 	let mut calls = Vec::new();
-	let exit = commit::enter_write_pair(
+	let exit = commit::enter_fill(
 		region,
 		&mut window,
 		&mut store,
 		false,
 		100,
 		commit::ROOM_FOR_TEST,
-		|r, frame, record, staged, source| {
-			assert!(source.is_empty());
-			calls.push((staged.len(), record.fuel));
-			simulate::simulate_write_pair(r, frame, record, staged, source)
+		|r, frame, record, destinations| {
+			calls.push((destinations[0].len(), record.fuel));
+			Some(simulate::simulate_fill(r, frame, record, destinations))
 		},
 	)
 	.unwrap()

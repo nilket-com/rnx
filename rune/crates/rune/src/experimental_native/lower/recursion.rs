@@ -104,7 +104,7 @@ fn compile_shared<const METHODS: bool>(
 		read_three: None,
 		write_three: false,
 		live_destination: false,
-		zero_source: false,
+		fill_count: 0,
 		pair: None,
 		collection: true,
 		bytes,

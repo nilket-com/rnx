@@ -12,9 +12,13 @@
 //! store, with no callback between them. The certified in-place carried writer is an
 //! exception. It gives native code the live tile, so a later failure is terminal.
 mod append;
+mod fill;
 mod read_three;
 mod staged_tiles;
 pub(crate) use append::enter as enter_append;
+pub(crate) use fill::enter as enter_fill;
+#[cfg(test)]
+pub(crate) use fill::refuse_fill_publication_for_test;
 pub(crate) use read_three::enter as enter_three;
 #[cfg(test)]
 pub(crate) use staged_tiles::{
@@ -927,11 +931,7 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 		return Ok(Err(Refused::Window));
 	};
 	let (proof, third_slot) = match collection.access {
-		super::CollectionAccess::Fill(proof) | super::CollectionAccess::WritePair(proof)
-			if N == 1 =>
-		{
-			(proof, None)
-		}
+		super::CollectionAccess::WritePair(proof) if N == 1 => (proof, None),
 		super::CollectionAccess::WriteThree { source, proof } if N == 2 => (proof, Some(source)),
 		_ => return Ok(Err(Refused::Window)),
 	};
@@ -959,40 +959,6 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 	let Ok(len) = usize::try_from(limit) else {
 		return Ok(Err(Refused::Store));
 	};
-	if region.fills().is_some() {
-		let writer = staged_tiles::Writer {
-			proof,
-			index,
-			len,
-			destination_slot: collection.slot,
-			destination,
-			source: None,
-			third: None,
-		};
-		return if LIVE && staged_tiles::uses_live(len) {
-			staged_tiles::enter::<N, true>(
-				region,
-				writer,
-				window,
-				store,
-				fuel as usize,
-				room,
-				capacity,
-				run,
-			)
-		} else {
-			staged_tiles::enter::<N, false>(
-				region,
-				writer,
-				window,
-				store,
-				fuel as usize,
-				room,
-				capacity,
-				run,
-			)
-		};
-	}
 	let Some(&source) = collection.second.and_then(|slot| window.get(slot as usize)) else {
 		return Ok(Err(Refused::Store));
 	};
@@ -1014,7 +980,7 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 				len,
 				destination_slot: collection.slot,
 				destination,
-				source: Some(source),
+				source,
 				third,
 			},
 			window,

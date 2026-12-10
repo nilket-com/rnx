@@ -545,7 +545,59 @@ impl Ready {
 		if self.state.get() != State::Live {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
-		let outcome = if self.region.reads_three().is_some() {
+		let outcome = if self.region.fills().is_some() {
+			#[cfg(test)]
+			{
+				capture_live_write_destination(&self.region, window, store, fuel);
+				if CAPTURE_FILL.with(|flag| flag.replace(false)) {
+					let fill = self.region.fills().unwrap();
+					let roots = fill.destinations[..fill.count]
+						.iter()
+						.map(|&slot| {
+							store
+								.root_retain(&store.export(window[slot as usize]))
+								.unwrap()
+						})
+						.collect();
+					FILL_DESTINATIONS.with(|capture| {
+						assert!(capture.borrow_mut().replace((roots, fuel)).is_none());
+					});
+				}
+			}
+			commit::enter_fill(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_region, buf, record, destinations| {
+					#[cfg(test)]
+					INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| match calls.get() {
+						0 => (),
+						1 => {
+							calls.set(0);
+							record.reserved = 1;
+						}
+						n => calls.set(n - 1),
+					});
+					let status = self.native.call_fill(buf, record, destinations)?;
+					#[cfg(test)]
+					let status = {
+						INJECT_LIVE_BAD_COUNT.with(|calls| match calls.get() {
+							0 => (),
+							1 => {
+								calls.set(0);
+								buf[_region.cells()] -= 1;
+							}
+							n => calls.set(n - 1),
+						});
+						injected_write_exit(status, record)
+					};
+					Some(status)
+				},
+			)
+		} else if self.region.reads_three().is_some() {
 			commit::enter_three(
 				&self.region,
 				window,
@@ -2199,6 +2251,25 @@ std::thread_local! {
 #[cfg(test)]
 pub(crate) fn capture_live_write_destination_for_test() {
 	CAPTURE_LIVE_DESTINATION.with(|flag| flag.set(true));
+}
+
+#[cfg(test)]
+type FillCapture = (StdVec<crate::experimental_core::value::Root>, usize);
+
+#[cfg(test)]
+std::thread_local! {
+	static CAPTURE_FILL: Cell<bool> = const { Cell::new(false) };
+	static FILL_DESTINATIONS: RefCell<Option<FillCapture>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn capture_fill_for_test() {
+	CAPTURE_FILL.with(|flag| flag.set(true));
+}
+
+#[cfg(test)]
+pub(crate) fn take_fill_for_test() -> FillCapture {
+	FILL_DESTINATIONS.with(|capture| capture.borrow_mut().take().unwrap())
 }
 
 #[cfg(test)]

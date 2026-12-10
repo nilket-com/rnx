@@ -36,7 +36,7 @@ pub(crate) fn compare<T: PartialOrd>(op: Binary, a: T, b: T) -> i64 {
 /// returns the status. A contract violation (which validated regions cannot produce)
 /// returns status 0, which the commit step rejects as an invalid exit.
 pub(crate) fn simulate(region: &Region, buf: &mut [i64], record: &mut ExitRecord) -> u32 {
-	run(region, buf, record, &mut None, &mut [], 0, None, None)
+	run(region, buf, record, &mut None, &mut [], 0, None, &mut [])
 }
 
 /// B1 test trace: the state at every `Enter` (the pre-Call checkpoint) and the number of
@@ -69,7 +69,7 @@ pub(crate) fn simulate_traced(
 	record: &mut ExitRecord,
 ) -> (u32, Trace) {
 	let mut trace = Some(Trace::default());
-	let status = run(region, buf, record, &mut trace, &mut [], 0, None, None);
+	let status = run(region, buf, record, &mut trace, &mut [], 0, None, &mut []);
 	(status, trace.unwrap_or_default())
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn simulate_collection(
 	snapshot: &mut [i64],
 	len: usize,
 ) -> u32 {
-	run(region, buf, record, &mut None, snapshot, len, None, None)
+	run(region, buf, record, &mut None, snapshot, len, None, &mut [])
 }
 
 #[cfg(test)]
@@ -103,7 +103,7 @@ pub(crate) fn simulate_pair(
 		&mut [],
 		0,
 		Some([views[0], views[1], views[0]]),
-		None,
+		&mut [],
 	)
 }
 
@@ -122,7 +122,7 @@ pub(crate) fn simulate_three(
 		&mut [],
 		0,
 		Some(views.map(super::pair::Operand::Packed)),
-		None,
+		&mut [],
 	)
 }
 
@@ -144,7 +144,7 @@ pub(crate) fn simulate_write_pair(
 		&mut [],
 		0,
 		operands,
-		Some(destination),
+		&mut [destination],
 	)
 }
 
@@ -167,7 +167,26 @@ pub(crate) fn simulate_write_three(
 		&mut [],
 		0,
 		Some(operands),
-		Some(destination),
+		&mut [destination],
+	)
+}
+
+#[cfg(test)]
+pub(crate) fn simulate_fill(
+	region: &Region,
+	buf: &mut [i64],
+	record: &mut ExitRecord,
+	destinations: &mut [&mut [f64]],
+) -> u32 {
+	run(
+		region,
+		buf,
+		record,
+		&mut None,
+		&mut [],
+		0,
+		None,
+		destinations,
 	)
 }
 
@@ -180,7 +199,7 @@ fn run(
 	snapshot: &mut [i64],
 	len: usize,
 	packed: Option<[super::pair::Operand<'_>; 3]>,
-	mut staged: Option<&mut [f64]>,
+	staged: &mut [&mut [f64]],
 ) -> u32 {
 	let n = region.slots.len();
 	let cells = region.native_cells();
@@ -318,25 +337,40 @@ fn run(
 				nd.next
 			}
 
+			NodeOp::Set { new, retry, .. } if region.fills().is_some() => {
+				let fill = region.fills().unwrap();
+				let Some(ordinal) = fill.ordinal(nd.pc) else {
+					return 0;
+				};
+				let row = buf[region.cells() + fill.count - 1];
+				let Some(slot) = staged
+					.get_mut(ordinal)
+					.and_then(|tile| tile.get_mut(row as usize))
+				else {
+					let Some(f) = exit_fuel(retry, fuel, before, checkpoint) else {
+						return 0;
+					};
+					return finish(record, buf, retry, f, written, tags);
+				};
+				*slot = f64::from_bits(get!(new) as u64);
+				buf[region.cells() + ordinal] = row + 1;
+				nd.next
+			}
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
 				let operand = match nd.op {
 					NodeOp::Get { operand, .. } => usize::from(operand),
 					_ => 0,
 				};
-				let staged_primary = operand == 0 && staged.is_some();
+				let staged_primary = operand == 0 && !staged.is_empty();
 				let view = packed
 					.filter(|_| !staged_primary)
 					.and_then(|views| views.get(operand).copied());
 				let len = if staged_primary {
-					staged.as_ref().map_or(0, |s| s.len())
+					staged[0].len()
 				} else {
 					view.map_or(len, |v| v.len())
 				};
-				let index = if region.fills().is_some() {
-					buf[region.cells()]
-				} else {
-					get!(index)
-				};
+				let index = get!(index);
 				if index < 0
 					|| index as u64
 						>= (if region.collection.is_some_and(|c| {
@@ -358,10 +392,7 @@ fn run(
 					NodeOp::Get { out, ty, .. } => {
 						let index = index as usize;
 						let value = if staged_primary {
-							staged
-								.as_ref()
-								.and_then(|s| s.get(index))
-								.map(|v| v.to_bits() as i64)
+							staged[0].get(index).map(|v| v.to_bits() as i64)
 						} else {
 							match view {
 								Some(v) => v.bits(index),
@@ -374,7 +405,7 @@ fn run(
 						write!(out, value, ty);
 					}
 					NodeOp::Set { new, .. } => {
-						if let Some(staged) = staged.as_deref_mut() {
+						if let Some(staged) = staged.first_mut() {
 							let Some(slot) = staged.get_mut(index as usize) else {
 								return 0;
 							};

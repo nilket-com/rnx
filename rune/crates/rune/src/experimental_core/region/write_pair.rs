@@ -4,6 +4,7 @@ use super::*;
 
 mod carried;
 mod fill;
+pub(crate) use fill::{Fill, MAX_FILL_DESTINATIONS};
 
 /// The admitted loop increments one fixed index and stores one element per iteration.
 /// Only the header and store are charged, plus the next instruction in the test fixture.
@@ -325,36 +326,6 @@ impl WritePair {
 		u64::try_from(iterations)
 			.ok()?
 			.checked_mul(2 + u64::from(self.after_store_charge))
-	}
-
-	/// A fill may retry an integer fault in the straight-line RHS before its store.
-	pub(super) fn fill_retry(
-		self,
-		region: &Region,
-		limit: usize,
-		row: i64,
-		count: i64,
-		offered: u64,
-		record: &abi::ExitRecord,
-	) -> Option<usize> {
-		let row = usize::try_from(row).ok()?;
-		let count = usize::try_from(count).ok()?;
-		let spent = offered.checked_sub(record.fuel)?;
-		let exit = region.exits.get(record.exit as usize)?;
-		if row >= limit
-			|| count != row
-			|| spent != self.charges(row)?.checked_add(1)?
-			|| exit.status != Status::Retry
-			|| exit.pc != record.pc
-			|| exit.restore
-			|| !(region.header + 2..self.store).contains(&exit.pc)
-		{
-			return None;
-		}
-		// Admission gives only uncharged integer RHS faults a Retry in this
-		// interval. The production cache retains the sealed exits after
-		// releasing the analysis nodes.
-		Some(count)
 	}
 
 	/// Validate native progress independently against the exact number of bytecode charges.

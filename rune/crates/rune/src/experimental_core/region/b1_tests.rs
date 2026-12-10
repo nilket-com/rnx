@@ -736,6 +736,7 @@ fn assert_calls_kernel_region(region: &Region, name: &str) {
 	// The calls kernel's exit table.
 	let maybe_header = 0b001 | 0b010 | 0b100;
 	let e = |status, pc, definite, maybe, replay, iter_done| super::Exit {
+		fill_prefix: 0,
 		length: None,
 		status,
 		pc,

@@ -1,6 +1,48 @@
 use super::*;
 use crate::experimental_core::value::Type;
 
+pub(crate) const MAX_FILL_DESTINATIONS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fill {
+	pub(crate) index: u32,
+	pub(crate) limit: u32,
+	pub(crate) count: usize,
+	pub(crate) stores: [u32; MAX_FILL_DESTINATIONS],
+	pub(crate) destinations: [u32; MAX_FILL_DESTINATIONS],
+}
+
+impl Fill {
+	pub(in super::super) fn collection(self) -> Collection {
+		Collection {
+			slot: self.destinations[0],
+			storage: pair::Storage::Packed,
+			second: None,
+			ty: Scalar::F64,
+			writes: true,
+			iteration: false,
+			access: CollectionAccess::Fill,
+			scratch_bytes: cache::MAX_TRANSIENT_ANALYSIS_BYTES,
+		}
+	}
+
+	pub(crate) fn ordinal(self, pc: u32) -> Option<usize> {
+		self.stores[..self.count].binary_search(&pc).ok()
+	}
+
+	pub(crate) fn preceding(self, pc: u32, status: Status) -> usize {
+		if status == Status::Continue {
+			0
+		} else {
+			self.stores[..self.count].partition_point(|&store| store < pc)
+		}
+	}
+
+	pub(in super::super) fn charges(self, rows: usize) -> Option<u64> {
+		u64::try_from(rows).ok()?.checked_mul(self.count as u64 + 1)
+	}
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Definition {
 	Entry,
@@ -26,13 +68,45 @@ impl FunctionContext<'_, '_> {
 		header: u32,
 		store: u32,
 		destination: u32,
-	) -> Result<Option<WritePair>, Stop> {
-		let Some((proof, back, test)) = self.write_header(body, header, store, destination, [])?
+	) -> Result<Option<Fill>, Stop> {
+		let Some((header_proof, back, test)) =
+			self.write_header(body, header, store, destination, [])?
 		else {
 			return Ok(None);
 		};
 		let f = self.f;
-		let fixed = [destination, proof.index, proof.limit, test];
+		if !f.instructions()[header as usize].is_charged()
+			|| f.instructions()[header as usize + 1].is_charged()
+		{
+			return Ok(None);
+		}
+		let mut proof = Fill {
+			index: header_proof.index,
+			limit: header_proof.limit,
+			count: 0,
+			stores: [0; MAX_FILL_DESTINATIONS],
+			destinations: [0; MAX_FILL_DESTINATIONS],
+		};
+		for pc in header + 2..back {
+			if let Some((Op::Set { value, .. }, _)) = packed_store(f, f.operation(pc as usize)?)? {
+				if proof.count == MAX_FILL_DESTINATIONS
+					|| proof.destinations[..proof.count].contains(&value)
+					|| [proof.index, proof.limit, test].contains(&value)
+					|| packed_kind_hint(self, header, value)? != Some(Scalar::F64)
+				{
+					return Ok(None);
+				}
+				proof.stores[proof.count] = pc;
+				proof.destinations[proof.count] = value;
+				proof.count += 1;
+			}
+		}
+		let destinations = &proof.destinations[..proof.count];
+		let fixed =
+			|slot| [proof.index, proof.limit, test].contains(&slot) || destinations.contains(&slot);
+		let Some(&last_store) = proof.stores[..proof.count].last() else {
+			return Ok(None);
+		};
 		let Some(entry) = self.static_at(header) else {
 			return Ok(None);
 		};
@@ -45,21 +119,23 @@ impl FunctionContext<'_, '_> {
 		}
 		let mut advanced = false;
 		for pc in header + 2..=back {
-			if f.instructions()[pc as usize].is_charged() != (pc == store) {
+			let ordinal = proof.ordinal(pc);
+			if f.instructions()[pc as usize].is_charged() != ordinal.is_some() {
 				return Ok(None);
 			}
 			if pc == back {
 				break;
 			}
 			let op = f.operation(pc as usize)?;
-			if pc == store {
+			if let Some(ordinal) = ordinal {
 				let Some((Op::Set { value, index, new }, out)) = packed_store(f, op)? else {
 					return Ok(None);
 				};
-				if value != destination
+				if value != destinations[ordinal]
 					|| index != proof.index
-					|| fixed.contains(&out)
-					|| [destination, test].contains(&new)
+					|| fixed(out)
+					|| destinations.contains(&new)
+					|| new == test
 					|| slots[out as usize].definition != Definition::Unit
 				{
 					return Ok(None);
@@ -87,7 +163,7 @@ impl FunctionContext<'_, '_> {
 				Op::Literal {
 					out,
 					value: Value::I64(_) | Value::F64(_),
-				} if pc < store => (out, Definition::Value),
+				} if pc < last_store => (out, Definition::Value),
 				Op::Binary {
 					out,
 					op: Binary::Add,
@@ -99,7 +175,7 @@ impl FunctionContext<'_, '_> {
 					op: Binary::Add,
 					lhs,
 					rhs,
-				} if pc > store
+				} if pc > last_store
 					&& out == proof.index
 					&& lhs == proof.index
 					&& slots[rhs as usize].definition == Definition::One
@@ -109,7 +185,7 @@ impl FunctionContext<'_, '_> {
 					continue;
 				}
 				Op::Binary { out, op, .. } | Op::AssignBinary { out, op, .. }
-					if pc < store && ARITH.contains(&op) =>
+					if pc < last_store && ARITH.contains(&op) =>
 				{
 					(out, Definition::Value)
 				}
@@ -124,13 +200,13 @@ impl FunctionContext<'_, '_> {
 					..
 				}
 				| Op::Copy { out, .. }
-					if pc < store =>
+					if pc < last_store =>
 				{
 					(out, Definition::Value)
 				}
 				_ => return Ok(None),
 			};
-			if fixed.contains(&out) {
+			if fixed(out) {
 				return Ok(None);
 			}
 			for input in reads(op, Scalar::I64)
@@ -139,7 +215,7 @@ impl FunctionContext<'_, '_> {
 				.map(|(slot, _)| slot)
 				.chain(copy_source(op))
 			{
-				if input == destination || input == test {
+				if destinations.contains(&input) || input == test {
 					return Ok(None);
 				}
 				let slot = &mut slots[input as usize];

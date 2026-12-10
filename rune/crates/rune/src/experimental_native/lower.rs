@@ -209,6 +209,14 @@ pub(crate) fn three_signature() -> Signature {
 	sig
 }
 
+pub(crate) fn fill_signature() -> Signature {
+	let mut sig = signature();
+	sig.params.extend(
+		[AbiParam::new(types::I64); 2 * crate::experimental_core::region::MAX_FILL_DESTINATIONS],
+	);
+	sig
+}
+
 /// Builds the region's IR. `Shape` if the region exceeds the ABI's slot, cell or node
 /// bound (checked before anything is lowered).
 pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Function, NativeRefusal> {
@@ -224,10 +232,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 	}
 	let mut func = ir::Function::with_name_signature(
 		UserFuncName::user(0, region.header),
-		if region.reads_three().is_some() || region.writes_three() {
+		if region.fills().is_some() {
+			fill_signature()
+		} else if region.reads_three().is_some() || region.writes_three() {
 			three_signature()
-		} else if region.fills().is_some() || region.collection.is_some_and(|c| c.second.is_some())
-		{
+		} else if region.collection.is_some_and(|c| c.second.is_some()) {
 			packed_signature()
 		} else if region.collection.is_some() {
 			collection_signature()
@@ -361,6 +370,14 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		b.def_var(count, zero);
 		count
 	});
+	let fill = region.fills();
+	let fill_progress: Vec<_> = (0..fill.map_or(0, |f| f.count))
+		.map(|_| {
+			let count = b.declare_var(types::I64);
+			b.def_var(count, zero);
+			count
+		})
+		.collect();
 	b.def_var(written, zero);
 	b.def_var(bools, zero);
 	if unit_tracked != 0 {
@@ -695,6 +712,27 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				b.def_var(logical, next);
 			}
 
+			NodeOp::Set { new, retry, .. } if fill.is_some() => {
+				let ordinal = fill
+					.and_then(|f| f.ordinal(node.pc))
+					.ok_or(NativeRefusal::Shape)?;
+				let params = b.block_params(entry);
+				let (base, len) = (params[2 + 2 * ordinal], params[3 + 2 * ordinal]);
+				let row = b.use_var(*fill_progress.last().ok_or(NativeRefusal::Shape)?);
+				let valid = b.ins().icmp(IntCC::UnsignedLessThan, row, len);
+				let safe = b.ins().select_spectre_guard(valid, row, zero);
+				let access = b.create_block();
+				b.ins().brif(valid, access, &[], exits[retry as usize], &[]);
+				b.switch_to_block(access);
+				let offset = b.ins().ishl_imm_s(safe, 3);
+				let address = b.ins().iadd(base, offset);
+				let value = collection_value(&mut b, new)?;
+				b.set_srcloc(ir::SourceLoc::new(node.pc));
+				b.ins().store(mem, value, address, 0);
+				b.set_srcloc(ir::SourceLoc::default());
+				let next = b.ins().iadd_imm_s(row, 1);
+				b.def_var(fill_progress[ordinal], next);
+			}
 			NodeOp::Get { index, retry, .. } | NodeOp::Set { index, retry, .. } => {
 				let (snapshot, physical) = match node.op {
 					NodeOp::Get { operand: 2, .. } => third_operand,
@@ -708,14 +746,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				} else {
 					physical
 				};
-				let index = if region.fills().is_some() {
-					if !matches!(node.op, NodeOp::Set { .. }) {
-						return Err(NativeRefusal::Shape);
-					}
-					b.use_var(progress.ok_or(NativeRefusal::Shape)?)
-				} else {
-					b.use_var(var(index)?)
-				};
+				let index = b.use_var(var(index)?);
 				// len is bounded by the allocated slice and isize::MAX / 8 at the
 				// boundary. This single unsigned check also rejects negative I64.
 				let valid = b.ins().icmp(IntCC::UnsignedLessThan, index, len);
@@ -1110,6 +1141,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			let value = b.use_var(count);
 			b.ins().store(mem, value, buf, slot_offset(region.cells()));
 		}
+		for (ordinal, &count) in fill_progress.iter().enumerate() {
+			let value = b.use_var(count);
+			b.ins()
+				.store(mem, value, buf, slot_offset(region.cells() + ordinal));
+		}
 
 		// B1: `next` on every exit; `end` never.
 		if let Some((next, _)) = iter {
@@ -1383,7 +1419,7 @@ pub(crate) struct Compiled {
 	collection: bool,
 	pub(super) write_three: bool,
 	pub(super) live_destination: bool,
-	pub(super) zero_source: bool,
+	pub(super) fill_count: usize,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
@@ -1447,11 +1483,11 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
 		live_destination,
-		zero_source: region.fills().is_some(),
+		fill_count: region.fills().map_or(0, |f| f.count),
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
 			.collection
-			.filter(|c| (c.second.is_some() || region.fills().is_some()) && c.third().is_none())
+			.filter(|c| c.second.is_some() && c.third().is_none())
 			.map(|c| {
 				use crate::experimental_core::region::pair::Storage;
 				(

@@ -291,6 +291,8 @@ pub(crate) struct Exit {
 	pub(crate) status: Status,
 	/// The interpreter pc to resume at.
 	pub(crate) pc: u32,
+	/// Stores already executed in the stopped row of a packed fill.
+	pub(crate) fill_prefix: u8,
 	/// Local slots written on every path to this exit.
 	pub(crate) definite: u64,
 	/// Local slots written on some but not all paths (the dynamic mask decides).
@@ -485,7 +487,7 @@ pub(crate) enum CollectionAccess {
 	ReadThree(read_three::ReadThree),
 	Append(Append),
 	WritePair(write_pair::WritePair),
-	Fill(write_pair::WritePair),
+	Fill,
 	WriteThree {
 		source: u32,
 		proof: write_pair::WritePair,
@@ -550,6 +552,9 @@ impl Collection {
 pub(crate) struct Region {
 	/// N2: one stable rooted handle, excluded from the scalar slot buffer.
 	pub(crate) collection: Option<Collection>,
+	/// The packed fill's ordered destinations and stores. Keep the proof
+	/// outside the collection descriptor shared by the other loop shapes.
+	fill: Option<Fill>,
 	/// Slots whose dynamic bool bit the region maintains (the union of exits' `dynamic`).
 	pub(crate) tracked: u64,
 	pub(crate) function: u32,
@@ -574,13 +579,15 @@ pub(crate) struct Region {
 
 impl Region {
 	pub(crate) fn native_cells(&self) -> usize {
+		if let Some(fill) = self.fills() {
+			return self.cells() + fill.count;
+		}
 		self.cells()
 			+ usize::from(self.collection.is_some_and(|c| {
 				matches!(
 					c.access,
 					CollectionAccess::Append(_)
 						| CollectionAccess::WritePair(_)
-						| CollectionAccess::Fill(_)
 						| CollectionAccess::WriteThree { .. }
 				)
 			}))
@@ -591,19 +598,12 @@ impl Region {
 	}
 
 	pub(crate) fn writes_pair(&self) -> bool {
-		self.collection.is_some_and(|c| {
-			matches!(
-				c.access,
-				CollectionAccess::WritePair(_) | CollectionAccess::Fill(_)
-			)
-		})
+		self.collection
+			.is_some_and(|c| matches!(c.access, CollectionAccess::WritePair(_)))
 	}
 
-	pub(crate) fn fills(&self) -> Option<write_pair::WritePair> {
-		match self.collection?.access {
-			CollectionAccess::Fill(proof) => Some(proof),
-			_ => None,
-		}
+	pub(crate) fn fills(&self) -> Option<Fill> {
+		self.fill
 	}
 
 	pub(crate) fn writes_three(&self) -> bool {
@@ -616,6 +616,8 @@ impl Region {
 		self.slots.len() + if self.iter.is_some() { 2 } else { 0 }
 	}
 }
+
+pub(crate) use write_pair::{Fill, MAX_FILL_DESTINATIONS};
 
 /// B1: the header IterNext's iterator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1571,6 +1573,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			None
 		};
 		let mut store_pc = None;
+		let mut fill = None;
 		if PACKED {
 			'packed: {
 				let mut roots = [None; 2];
@@ -1610,7 +1613,19 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 								..
 							}
 						) {
-						if store_pc.replace(pc).is_some() {
+						if let Some(first) = store_pc.replace(pc) {
+							if roots == [None, None] && bound.is_none() && f.is_file_main() {
+								let Some((Op::Set { value, .. }, _)) =
+									write_pair::packed_store(f, f.operation(first as usize)?)?
+								else {
+									return Err(invalid().into());
+								};
+								if let Some(proof) = self.prove_fill(&body, header, first, value)? {
+									collection = Some(proof.collection());
+									fill = Some(proof);
+									break 'packed;
+								}
+							}
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 						}
 					} else if matches!(
@@ -1638,16 +1653,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						let Some(proof) = self.prove_fill(&body, header, pc, value)? else {
 							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
 						};
-						collection = Some(Collection {
-							slot: value,
-							storage: pair::Storage::Packed,
-							second: None,
-							ty: Scalar::F64,
-							writes: true,
-							iteration: false,
-							access: CollectionAccess::Fill(proof),
-							scratch_bytes: cache::MAX_TRANSIENT_ANALYSIS_BYTES,
-						});
+						collection = Some(proof.collection());
+						fill = Some(proof);
 						break 'packed;
 					}
 					if let [Some(a), Some(b)] = roots {
@@ -1773,7 +1780,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				}
 			}
 			if PACKED {
-				if store_pc == Some(pc) {
+				if store_pc == Some(pc) || fill.is_some_and(|f| f.ordinal(pc).is_some()) {
 					return write_pair::packed_store(f, op)?
 						.map(|(op, _)| op)
 						.ok_or_else(invalid);
@@ -1920,7 +1927,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				Op::Cast {
 					tag: super::value::Type::F64,
 					..
-				} if collection.is_some_and(|c| matches!(c.access, CollectionAccess::Fill(_))) => {}
+				} if PACKED && fill.is_some() => {}
 				Op::Len { .. } if bound.is_some_and(|b| pc == b.pc) => {}
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
 					if collection.is_some_and(|c| !c.iteration) => {}
@@ -1989,7 +1996,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			for slot in args.iter().copied().chain(fixed.into_iter().flatten()) {
 				// Exactly the header's iterator OPERAND is skipped (once); an `out` naming
 				// the same slot stays touched and is refused below.
-				if collection.is_some_and(|c| c.owns(slot)) {
+				if collection.is_some_and(|c| c.owns(slot))
+					|| (PACKED && fill.is_some_and(|f| f.destinations[..f.count].contains(&slot)))
+				{
 					continue;
 				}
 				if skip == Some(slot) {
@@ -2027,7 +2036,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		}
 		slots.sort_unstable();
 		let n = slots.len();
-		if append.is_some() && n + usize::from(iter.is_some()) * 2 + 1 > MAX_REGION_CELLS {
+		if (append.is_some() && n + usize::from(iter.is_some()) * 2 + 1 > MAX_REGION_CELLS)
+			|| (PACKED && fill.is_some_and(|f| n + f.count > MAX_REGION_CELLS))
+		{
 			return Ok(Err(RegionRefusal::Slots));
 		}
 		let local = |slot: u32| slots.binary_search(&slot).map_err(|_| invalid());
@@ -2425,6 +2436,11 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 				length,
 				status,
 				pc,
+				fill_prefix: if PACKED {
+					fill.map_or(0, |f| f.preceding(pc, status) as u8)
+				} else {
+					0
+				},
 				definite,
 				maybe,
 				bools,
@@ -2495,7 +2511,8 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					// A divisor is constant only when written by an in-region literal on
 					// every path; entry values never are.
 					let divisor = const_divisor(op, state[r]);
-					if collection.is_some_and(|c| matches!(c.access, CollectionAccess::Fill(_)))
+					if PACKED
+						&& fill.is_some()
 						&& matches!(op, Binary::Div | Binary::Rem)
 						&& divisor.is_none()
 					{
@@ -3003,6 +3020,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		let (sites, sites_bytes) = placed.into_parts();
 		let region = Region {
 			collection,
+			fill,
 			tracked,
 			function,
 			header,

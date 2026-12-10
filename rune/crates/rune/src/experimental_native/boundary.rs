@@ -71,6 +71,7 @@ use std::prelude::rust_2021::*;
 use super::lower::{self, Compiled};
 use super::NativeRefusal;
 use crate::experimental_core::region::abi::ExitRecord;
+use crate::experimental_core::region::MAX_FILL_DESTINATIONS;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 
@@ -91,7 +92,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 pub(crate) struct NativeRegion {
 	write_three: bool,
 	live_destination: bool,
-	zero_source: bool,
+	fill_count: usize,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
 	pair: Option<(
@@ -114,7 +115,9 @@ impl NativeRegion {
 		let isa = lower::shared_isa()?;
 		let mut module = JITModule::new(JITBuilder::with_isa(isa, default_libcall_names()));
 		let result = (|| {
-			let signature = if compiled.read_three.is_some() || compiled.write_three {
+			let signature = if compiled.fill_count != 0 {
+				lower::fill_signature()
+			} else if compiled.read_three.is_some() || compiled.write_three {
 				lower::three_signature()
 			} else if compiled.pair.is_some() {
 				lower::packed_signature()
@@ -154,7 +157,7 @@ impl NativeRegion {
 				read_three: compiled.read_three,
 				write_three: compiled.write_three,
 				live_destination: compiled.live_destination,
-				zero_source: compiled.zero_source,
+				fill_count: compiled.fill_count,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
@@ -216,6 +219,7 @@ impl NativeRegion {
 	) -> Option<u32> {
 		if self.read_three.is_some()
 			|| self.write_three
+			|| self.fill_count != 0
 			|| self.pair.is_some()
 			|| self.collection_entry.is_null()
 			|| buf.len() != self.cells
@@ -359,7 +363,7 @@ impl NativeRegion {
 		})
 	}
 
-	/// Exclusive destination and shared packed source, or the audited empty source pair. The sealed mode
+	/// Exclusive destination and shared packed source. The sealed mode
 	/// distinguishes this entry from the six-argument read pair.
 	pub(crate) fn call_write_pair(
 		&self,
@@ -377,16 +381,12 @@ impl NativeRegion {
 			|| buf.len() != self.cells
 			|| record.reserved != 0
 			|| destination.is_empty()
-			|| (if self.zero_source {
-				!source.is_empty()
-			} else {
-				source.len() < destination.len()
-			}) {
+			|| source.len() < destination.len()
+		{
 			return None;
 		}
 		// SAFETY: load sealed the write capability. Both IR audits restrict the
-		// array accesses to checked, clamped eight-byte cells. The fill audit
-		// excludes all reads through the empty source and destination. The live route
+		// array accesses to checked, clamped eight-byte cells. The live route
 		// additionally requires the sealed row proof before use. Typed disjoint borrows cover the
 		// complete synchronous call. No owner or Store pointer is passed.
 		Some(unsafe {
@@ -398,6 +398,64 @@ impl NativeRegion {
 				destination.len() as u64,
 				source.as_ptr(),
 				source.len() as u64,
+			)
+		})
+	}
+
+	pub(crate) fn call_fill(
+		&self,
+		buf: &mut [i64],
+		record: &mut ExitRecord,
+		destinations: &mut [&mut [f64]],
+	) -> Option<u32> {
+		type FillEntry = unsafe extern "C" fn(
+			*mut i64,
+			*mut ExitRecord,
+			*mut f64,
+			u64,
+			*mut f64,
+			u64,
+			*mut f64,
+			u64,
+			*mut f64,
+			u64,
+		) -> u32;
+		if self.fill_count == 0
+			|| self.fill_count != destinations.len()
+			|| self.collection_entry.is_null()
+			|| self.module.is_none()
+			|| buf.len() != self.cells
+			|| record.reserved != 0
+		{
+			return None;
+		}
+		let rows = destinations.first()?.len();
+		if rows == 0 || destinations.iter().any(|slice| slice.len() != rows) {
+			return None;
+		}
+		let mut bases = [core::ptr::null_mut(); MAX_FILL_DESTINATIONS];
+		for (base, slice) in bases.iter_mut().zip(destinations) {
+			*base = slice.as_mut_ptr();
+		}
+		let [a, b, c, d] = bases;
+		let extent = |base: *mut f64| if base.is_null() { 0 } else { rows as u64 };
+		// SAFETY: the sealed fill signature is the same for each destination
+		// count. Both audits admit only bounded writes through the used pairs.
+		// The input slices are nonempty, initialized, and exclusively borrowed
+		// for the whole synchronous call. The unused parameters are inaccessible.
+		Some(unsafe {
+			let entry = core::mem::transmute::<*const u8, FillEntry>(self.collection_entry);
+			entry(
+				buf.as_mut_ptr(),
+				record,
+				a,
+				extent(a),
+				b,
+				extent(b),
+				c,
+				extent(c),
+				d,
+				extent(d),
 			)
 		})
 	}
