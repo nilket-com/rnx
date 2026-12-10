@@ -413,6 +413,10 @@ pub(crate) enum NodeOp {
 		src: u32,
 		ty: Scalar,
 	},
+	CastI64ToF64 {
+		out: u32,
+		src: u32,
+	},
 	/// Add, Sub, Mul, Div, Rem on I64. `retry` is the exit taken when the op would fault;
 	/// `None` only for Div/Rem by an in-region constant outside {0, -1}, kept in `divisor`.
 	Arith {
@@ -481,6 +485,7 @@ pub(crate) enum CollectionAccess {
 	ReadThree(read_three::ReadThree),
 	Append(Append),
 	WritePair(write_pair::WritePair),
+	Fill(write_pair::WritePair),
 	WriteThree {
 		source: u32,
 		proof: write_pair::WritePair,
@@ -575,6 +580,7 @@ impl Region {
 					c.access,
 					CollectionAccess::Append(_)
 						| CollectionAccess::WritePair(_)
+						| CollectionAccess::Fill(_)
 						| CollectionAccess::WriteThree { .. }
 				)
 			}))
@@ -585,8 +591,19 @@ impl Region {
 	}
 
 	pub(crate) fn writes_pair(&self) -> bool {
-		self.collection
-			.is_some_and(|c| matches!(c.access, CollectionAccess::WritePair(_)))
+		self.collection.is_some_and(|c| {
+			matches!(
+				c.access,
+				CollectionAccess::WritePair(_) | CollectionAccess::Fill(_)
+			)
+		})
+	}
+
+	pub(crate) fn fills(&self) -> Option<write_pair::WritePair> {
+		match self.collection?.access {
+			CollectionAccess::Fill(proof) => Some(proof),
+			_ => None,
+		}
 	}
 
 	pub(crate) fn writes_three(&self) -> bool {
@@ -785,6 +802,7 @@ fn reads(op: Op, numeric: Scalar) -> [Option<(u32, Scalar)>; 2] {
 			value,
 			..
 		} => [Some((value, numeric)), None],
+		Op::Cast { value, .. } => [Some((value, Scalar::I64)), None],
 		Op::Branch { condition, .. } => [Some((condition, Scalar::Bool)), None],
 		Op::Get { index, .. } | Op::Set { index, .. } => [Some((index, Scalar::I64)), None],
 		_ => [None, None],
@@ -802,7 +820,8 @@ fn write(op: Op) -> Option<u32> {
 			out,
 			..
 		}
-		| Op::Copy { out, .. } => Some(out),
+		| Op::Copy { out, .. }
+		| Op::Cast { out, .. } => Some(out),
 		Op::Release { value } => Some(value),
 		_ => None,
 	}
@@ -1099,6 +1118,22 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 		}
 
+		if let Err(RegionRefusal::Op { pc } | RegionRefusal::Inline { pc, .. }) = result {
+			let op = self.f.operation(pc as usize)?;
+			if self.f.is_file_main()
+				&& (matches!(
+					op,
+					Op::Cast {
+						tag: super::value::Type::F64,
+						..
+					}
+				) || write_pair::packed_store(self.f, op)?.is_some())
+			{
+				attempts.transfers.set(0);
+				return self.analyze_header::<true>(header, Some(Scalar::F64), &attempts, None);
+			}
+		}
+
 		let collection = match result {
 			Err(RegionRefusal::Op { pc }) => match self.f.operation(pc as usize)? {
 				Op::Get { value, .. } | Op::Set { value, .. } | Op::Push { value, .. } => {
@@ -1353,6 +1388,7 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					Op::IterNext { out, .. } => Some((out, vector == Some(Scalar::F64))),
 					Op::Copy { out, value } => Some((out, before & bit(value)? != 0)),
 					Op::Literal { out, value } => Some((out, matches!(value, Value::F64(_)))),
+					Op::Cast { out, tag, .. } => Some((out, tag == super::value::Type::F64)),
 					Op::Unary {
 						out,
 						op: Unary::Neg,
@@ -1597,6 +1633,23 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					else {
 						return Err(invalid().into());
 					};
+
+					if roots == [None, None] && bound.is_none() && self.f.is_file_main() {
+						let Some(proof) = self.prove_fill(&body, header, pc, value)? else {
+							return Ok(Err(RegionRefusal::CollectionSlot { pc }));
+						};
+						collection = Some(Collection {
+							slot: value,
+							storage: pair::Storage::Packed,
+							second: None,
+							ty: Scalar::F64,
+							writes: true,
+							iteration: false,
+							access: CollectionAccess::Fill(proof),
+							scratch_bytes: cache::MAX_TRANSIENT_ANALYSIS_BYTES,
+						});
+						break 'packed;
+					}
 					if let [Some(a), Some(b)] = roots {
 						if a != value && b != value && bound.is_none() {
 							let Some(writer) =
@@ -1864,6 +1917,10 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 						}
 					}
 				}
+				Op::Cast {
+					tag: super::value::Type::F64,
+					..
+				} if collection.is_some_and(|c| matches!(c.access, CollectionAccess::Fill(_))) => {}
 				Op::Len { .. } if bound.is_some_and(|b| pc == b.pc) => {}
 				Op::Get { .. } | Op::Set { .. } | Op::Push { .. }
 					if collection.is_some_and(|c| !c.iteration) => {}
@@ -2438,6 +2495,12 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 					// A divisor is constant only when written by an in-region literal on
 					// every path; entry values never are.
 					let divisor = const_divisor(op, state[r]);
+					if collection.is_some_and(|c| matches!(c.access, CollectionAccess::Fill(_)))
+						&& matches!(op, Binary::Div | Binary::Rem)
+						&& divisor.is_none()
+					{
+						return Ok(Err(RegionRefusal::Op { pc }));
+					}
 					let retry = if divisor.is_some() {
 						None
 					} else {
@@ -2529,6 +2592,13 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 			}
 			let fall = pc as usize + 1;
 			let (op, next) = match ops[i] {
+				Op::Cast { out, value, .. } => (
+					NodeOp::CastI64ToF64 {
+						out: local(out)? as u32,
+						src: local(value)? as u32,
+					},
+					Some(target!(fall)),
+				),
 				Op::Len { out, .. } => (
 					NodeOp::Length {
 						out: local(out)? as u32,
@@ -3427,6 +3497,7 @@ fn transfer_at(
 ) -> Result<(), Error> {
 	let (out, ty) = match op {
 		Op::Len { out, .. } => (out, Scalar::I64),
+		Op::Cast { out, .. } => (out, Scalar::F64),
 		Op::IterNext { out, .. } => (out, ret.unwrap_or(Scalar::I64)),
 		Op::Call { out, .. }
 		| Op::Get { out, .. }
@@ -3513,7 +3584,9 @@ fn check_parts(nodes: &[Node], exits: &[Exit], sites: &[Site], n: usize) -> Resu
 			| NodeOp::Literal { out, .. }
 			| NodeOp::IterNext { out, .. }
 			| NodeOp::VectorNext { out, .. } => &[out][..],
-			NodeOp::Neg { out, src, .. } | NodeOp::Copy { out, src, .. } => &[out, src][..],
+			NodeOp::Neg { out, src, .. }
+			| NodeOp::Copy { out, src, .. }
+			| NodeOp::CastI64ToF64 { out, src } => &[out, src][..],
 			NodeOp::Float { out, lhs, rhs, .. }
 			| NodeOp::Arith { out, lhs, rhs, .. }
 			| NodeOp::Compare { out, lhs, rhs, .. } => &[out, lhs, rhs][..],

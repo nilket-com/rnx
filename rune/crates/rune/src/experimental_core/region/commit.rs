@@ -926,11 +926,12 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 	let Some(collection) = region.collection else {
 		return Ok(Err(Refused::Window));
 	};
-	let Some(source_slot) = collection.second else {
-		return Ok(Err(Refused::Window));
-	};
 	let (proof, third_slot) = match collection.access {
-		super::CollectionAccess::WritePair(proof) if N == 1 => (proof, None),
+		super::CollectionAccess::Fill(proof) | super::CollectionAccess::WritePair(proof)
+			if N == 1 =>
+		{
+			(proof, None)
+		}
 		super::CollectionAccess::WriteThree { source, proof } if N == 2 => (proof, Some(source)),
 		_ => return Ok(Err(Refused::Window)),
 	};
@@ -941,11 +942,10 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 	let Ok(index) = region.slots.binary_search(&proof.index) else {
 		return Ok(Err(Refused::Window));
 	};
-	let (Some(&index_value), Some(&Value::I64(limit)), Some(&destination), Some(&source)) = (
+	let (Some(&index_value), Some(&Value::I64(limit)), Some(&destination)) = (
 		window.get(proof.index as usize),
 		window.get(proof.limit as usize),
 		window.get(collection.slot as usize),
-		window.get(source_slot as usize),
 	) else {
 		return Ok(Err(Refused::Store));
 	};
@@ -956,7 +956,46 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 	if index_value != Value::I64(0) || iter.is_some() || limit <= 0 {
 		return Ok(Err(Refused::Store));
 	}
-	let len = limit as usize;
+	let Ok(len) = usize::try_from(limit) else {
+		return Ok(Err(Refused::Store));
+	};
+	if region.fills().is_some() {
+		let writer = staged_tiles::Writer {
+			proof,
+			index,
+			len,
+			destination_slot: collection.slot,
+			destination,
+			source: None,
+			third: None,
+		};
+		return if LIVE && staged_tiles::uses_live(len) {
+			staged_tiles::enter::<N, true>(
+				region,
+				writer,
+				window,
+				store,
+				fuel as usize,
+				room,
+				capacity,
+				run,
+			)
+		} else {
+			staged_tiles::enter::<N, false>(
+				region,
+				writer,
+				window,
+				store,
+				fuel as usize,
+				room,
+				capacity,
+				run,
+			)
+		};
+	}
+	let Some(&source) = collection.second.and_then(|slot| window.get(slot as usize)) else {
+		return Ok(Err(Refused::Store));
+	};
 	if staged_tiles::applies(len) {
 		let third = match third_slot {
 			Some(slot) => {
@@ -975,7 +1014,7 @@ fn enter_staged_write<const N: usize, const LIVE: bool>(
 				len,
 				destination_slot: collection.slot,
 				destination,
-				source,
+				source: Some(source),
 				third,
 			},
 			window,

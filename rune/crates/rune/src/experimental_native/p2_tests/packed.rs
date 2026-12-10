@@ -1,5 +1,6 @@
 //! Exercise the private file lowering and the production two-borrow entry.
 mod condition_length;
+mod index_fill;
 mod integer_negation;
 mod negation;
 

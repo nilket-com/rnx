@@ -106,6 +106,7 @@ fn disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::Copy { out: o, .. } => o == out,
 		NodeOp::Neg { out: o, .. }
 		| NodeOp::Float { out: o, .. }
+		| NodeOp::CastI64ToF64 { out: o, .. }
 		| NodeOp::Arith { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,

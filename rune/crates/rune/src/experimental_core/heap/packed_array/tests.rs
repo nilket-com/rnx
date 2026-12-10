@@ -335,7 +335,7 @@ fn filled_array_loops_preserve_existing_packed_admission() {
 			run(unknown, Some(Value::F64(2.0)), native),
 			(Value::F64(128.0), 0)
 		);
-		assert_eq!(run(writer, None, native), (Value::F64(-1.25), 0));
+		assert_eq!(run(writer, None, native), (Value::F64(-1.25), 1));
 	}
 }
 

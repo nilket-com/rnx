@@ -226,7 +226,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		UserFuncName::user(0, region.header),
 		if region.reads_three().is_some() || region.writes_three() {
 			three_signature()
-		} else if region.collection.is_some_and(|c| c.second.is_some()) {
+		} else if region.fills().is_some() || region.collection.is_some_and(|c| c.second.is_some())
+		{
 			packed_signature()
 		} else if region.collection.is_some() {
 			collection_signature()
@@ -289,7 +290,8 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 			NodeOp::Neg {
 				out, retry: None, ..
 			}
-			| NodeOp::Float { out, .. } => float_writes |= 1 << out,
+			| NodeOp::Float { out, .. }
+			| NodeOp::CastI64ToF64 { out, .. } => float_writes |= 1 << out,
 			_ => {}
 		}
 	}
@@ -706,7 +708,14 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 				} else {
 					physical
 				};
-				let index = b.use_var(var(index)?);
+				let index = if region.fills().is_some() {
+					if !matches!(node.op, NodeOp::Set { .. }) {
+						return Err(NativeRefusal::Shape);
+					}
+					b.use_var(progress.ok_or(NativeRefusal::Shape)?)
+				} else {
+					b.use_var(var(index)?)
+				};
 				// len is bounded by the allocated slice and isize::MAX / 8 at the
 				// boundary. This single unsigned check also rejects negative I64.
 				let valid = b.ins().icmp(IntCC::UnsignedLessThan, index, len);
@@ -770,6 +779,11 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 					b.ins().iconst(types::I64, value)
 				};
 				define(&mut b, out, v, ty)?;
+			}
+			NodeOp::CastI64ToF64 { out, src } => {
+				let i = b.use_var(var(src)?);
+				let f = b.ins().fcvt_from_sint(types::F64, i);
+				define(&mut b, out, f, Scalar::F64)?;
 			}
 			NodeOp::Copy { out, src, ty } => {
 				let source = if ty == Scalar::F64 {
@@ -1183,7 +1197,8 @@ fn r1_disqualifies(op: &NodeOp, out: u32) -> bool {
 		NodeOp::Copy { out: o, .. } => o == out,
 		NodeOp::Arith { out: o, .. }
 		| NodeOp::Neg { out: o, .. }
-		| NodeOp::Float { out: o, .. } => o == out,
+		| NodeOp::Float { out: o, .. }
+		| NodeOp::CastI64ToF64 { out: o, .. } => o == out,
 		NodeOp::Compare { out: o, .. } => o == out,
 		NodeOp::Branch { condition, .. } => condition == out,
 		NodeOp::Jump { .. } => false,
@@ -1275,7 +1290,7 @@ fn fuel_link(op: &NodeOp) -> bool {
 		#[cfg(test)]
 		NodeOp::ForceReplay { .. } => false,
 		NodeOp::Literal { .. } => false,
-		NodeOp::Copy { .. } => false,
+		NodeOp::Copy { .. } | NodeOp::CastI64ToF64 { .. } => false,
 		NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
@@ -1300,7 +1315,7 @@ fn fuel_disqualifies(op: &NodeOp, header: bool) -> bool {
 		NodeOp::Arg { .. } => false,
 		NodeOp::Ret { .. } => false,
 		NodeOp::Literal { .. } => false,
-		NodeOp::Copy { .. } => false,
+		NodeOp::Copy { .. } | NodeOp::CastI64ToF64 { .. } => false,
 		NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,
@@ -1329,7 +1344,7 @@ fn node_refs(region: &Region, j: u32) -> usize {
 			NodeOp::Arg { .. } => 0,
 			NodeOp::Ret { .. } => 0,
 			NodeOp::Length { .. } | NodeOp::Literal { .. } => 0,
-			NodeOp::Copy { .. } => 0,
+			NodeOp::Copy { .. } | NodeOp::CastI64ToF64 { .. } => 0,
 			NodeOp::Arith { .. } | NodeOp::Neg { .. } | NodeOp::Float { .. } => 0,
 			NodeOp::Compare { .. } => 0,
 		};
@@ -1368,6 +1383,7 @@ pub(crate) struct Compiled {
 	collection: bool,
 	pub(super) write_three: bool,
 	pub(super) live_destination: bool,
+	pub(super) zero_source: bool,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
 	bytes: Vec<u8>,
@@ -1431,10 +1447,11 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
 		live_destination,
+		zero_source: region.fills().is_some(),
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
 			.collection
-			.filter(|c| c.second.is_some() && c.third().is_none())
+			.filter(|c| (c.second.is_some() || region.fills().is_some()) && c.third().is_none())
 			.map(|c| {
 				use crate::experimental_core::region::pair::Storage;
 				(
@@ -1510,8 +1527,9 @@ fn lower_with(
 	let mut live_destination = false;
 	if ir_gate {
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
-		live_destination =
-			super::audit::write_only_carried(&func, &map) || super::audit::live_axpy(&func, &map);
+		live_destination = region.fills().is_some()
+			|| super::audit::write_only_carried(&func, &map)
+			|| super::audit::live_axpy(&func, &map);
 	}
 
 	#[cfg(test)]
@@ -1538,7 +1556,8 @@ fn lower_with(
 	if ir_gate {
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
 		live_destination = live_destination
-			&& (super::audit::write_only_carried(&ctx.func, &map)
+			&& (region.fills().is_some()
+				|| super::audit::write_only_carried(&ctx.func, &map)
 				|| super::audit::live_axpy(&ctx.func, &map));
 	}
 

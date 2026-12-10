@@ -117,7 +117,7 @@ fn refs_to(region: &Region, j: u32) -> usize {
 			NodeOp::Arg { .. } => 0,
 			NodeOp::Ret { .. } => 0,
 			NodeOp::Literal { .. } => 0,
-			NodeOp::Copy { .. } => 0,
+			NodeOp::Copy { .. } | NodeOp::CastI64ToF64 { .. } => 0,
 			NodeOp::Neg { .. } | NodeOp::Float { .. } | NodeOp::Arith { .. } => 0,
 			NodeOp::Compare { .. } => 0,
 		};
@@ -139,7 +139,7 @@ fn rules_out(op: &NodeOp, is_header: bool) -> bool {
 		NodeOp::Arg { .. } => false,
 		NodeOp::Ret { .. } => false,
 		NodeOp::Literal { .. } => false,
-		NodeOp::Copy { .. } => false,
+		NodeOp::Copy { .. } | NodeOp::CastI64ToF64 { .. } => false,
 		NodeOp::Neg { .. } | NodeOp::Float { .. } | NodeOp::Arith { .. } => false,
 		NodeOp::Compare { .. } => false,
 		NodeOp::Branch { .. } => false,

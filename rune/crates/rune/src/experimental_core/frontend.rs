@@ -890,7 +890,7 @@ impl Collector {
 				super::lower::AwaitPolicy::Refuse
 			},
 		);
-		let function = match result {
+		let mut function = match result {
 			Ok(function) => function,
 			Err(mut error) => {
 				// A frame that outgrows its slots is refused at its function.
@@ -917,6 +917,12 @@ impl Collector {
 			self.transaction
 				.generators
 				.try_push((id, hash, function_at))?;
+		}
+		if matches!(self.file_entry, Some(FileEntry::Sync))
+			&& matches!(body_kind, BodyKind::Function | BodyKind::PublicFileMain)
+			&& hash == Hash::type_hash(["main"])
+		{
+			function.mark_file_main()?;
 		}
 		self.entries[id as usize].1 = Some(function);
 		if matches!(body_kind, BodyKind::FileAsync { root_main: true }) {

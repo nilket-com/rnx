@@ -12,7 +12,7 @@ pub(super) struct Writer {
 	pub(super) len: usize,
 	pub(super) destination_slot: u32,
 	pub(super) destination: Value,
-	pub(super) source: Value,
+	pub(super) source: Option<Value>,
 	pub(super) third: Option<Value>,
 }
 
@@ -21,16 +21,20 @@ impl Writer {
 	/// if the offered fuel cannot reach the end of the first tile.
 	fn views<'s, const N: usize>(&self, store: &'s Store) -> Option<(&'s [f64], [&'s [f64]; N])> {
 		let mut inputs = [&[][..]; N];
-		let original = if let Some(third) = self.third {
-			let (original, both) =
-				store.stage_packed_f64_three(self.destination, self.source, third, self.len)?;
-			inputs.copy_from_slice(&both);
-			original
+		let original = if let Some(source) = self.source {
+			if let Some(third) = self.third {
+				let (original, both) =
+					store.stage_packed_f64_three(self.destination, source, third, self.len)?;
+				inputs.copy_from_slice(&both);
+				original
+			} else {
+				let (original, input) =
+					store.stage_packed_f64(self.destination, source, self.len)?;
+				inputs[0] = input;
+				original
+			}
 		} else {
-			let (original, input) =
-				store.stage_packed_f64(self.destination, self.source, self.len)?;
-			inputs[0] = input;
-			original
+			store.stage_fill_packed_f64(self.destination, self.len)?
 		};
 		Some((original, inputs))
 	}
@@ -43,6 +47,10 @@ pub(super) fn applies(len: usize) -> bool {
 	if TEST_WIDTH.with(|width| width.get().is_some_and(|width| len > width)) {
 		return true;
 	}
+	uses_live(len)
+}
+
+pub(super) fn uses_live(len: usize) -> bool {
 	len >= 65_536
 }
 
@@ -93,7 +101,11 @@ pub(super) fn enter<const N: usize, const LIVE: bool>(
 	capacity: usize,
 	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
-	let width = TILE_WIDTH;
+	let width = if applies(writer.len) {
+		TILE_WIDTH
+	} else {
+		writer.len
+	};
 	#[cfg(test)]
 	let width = TEST_WIDTH.with(|current| current.get().unwrap_or(width));
 	let width = width.min(writer.len);
@@ -176,7 +188,7 @@ fn run_tiles<const N: usize, const LIVE: bool>(
 			region, writer, limit, window, store, fuel, room, lo, hi, staged, &mut run,
 		)?;
 		match result {
-			Ok(exited) if hi < writer.len && exited.fuel > 0 => {
+			Ok(exited) if hi < writer.len && exited.status == Status::Fuel && exited.fuel > 0 => {
 				lo = hi;
 				fuel = exited.fuel;
 				#[cfg(test)]
@@ -231,9 +243,15 @@ fn tile<const N: usize, const LIVE: bool>(
 	let Some(out) = storage.get_mut(..region.native_cells()) else {
 		return Ok(Err(Refused::Window));
 	};
-	// Each call uses a fresh unboxed frame and starts its store counter at zero.
-	out[writer.index] = 0;
-	out[limit] = (hi - lo) as i64;
+	// Fill retains the logical induction variable and limit in the scalar frame.
+	// The store counter starts at zero for every call.
+	let fill = writer.source.is_none();
+	if fill {
+		out[writer.index] = lo as i64;
+	} else {
+		out[writer.index] = 0;
+		out[limit] = (hi - lo) as i64;
+	}
 	let offered = if hi == writer.len {
 		real_fuel
 	} else {
@@ -245,13 +263,22 @@ fn tile<const N: usize, const LIVE: bool>(
 
 	let mut record = ExitRecord::new(offered);
 	let returned = if LIVE {
-		let Some((destination, source)) =
-			store.in_place_packed_f64(writer.destination, writer.source, writer.len)
-		else {
-			return Ok(Err(Refused::Store));
-		};
 		let mut inputs = [&[][..]; N];
-		inputs[0] = &source[lo..hi];
+		let destination = if let Some(source) = writer.source {
+			let Some((destination, source)) =
+				store.in_place_packed_f64(writer.destination, source, writer.len)
+			else {
+				return Ok(Err(Refused::Store));
+			};
+			inputs[0] = &source[lo..hi];
+			destination
+		} else {
+			let Some(destination) = store.in_place_fill_packed_f64(writer.destination, writer.len)
+			else {
+				return Ok(Err(Refused::Store));
+			};
+			destination
+		};
 		let Some(status) = run(region, out, &mut record, &mut destination[lo..hi], inputs) else {
 			return Ok(Err(Refused::Store));
 		};
@@ -276,14 +303,16 @@ fn tile<const N: usize, const LIVE: bool>(
 			stats.staged_bytes += core::mem::size_of_val(staged);
 			stats.last_rows = staged.len();
 		});
-		run(
+		let Some(status) = run(
 			region,
 			out,
 			&mut record,
 			staged,
-			inputs.map(|input| &input[lo..hi]),
-		)
-		.unwrap_or(0)
+			inputs.map(|input| if fill { input } else { &input[lo..hi] }),
+		) else {
+			return Ok(Err(Refused::Store));
+		};
+		status
 	};
 
 	let invalid = || {
@@ -293,11 +322,20 @@ fn tile<const N: usize, const LIVE: bool>(
 			Ok(Err(Refused::InvalidExit))
 		}
 	};
-	let j = out[writer.index];
-	let Some(count) = writer
-		.proof
-		.prefix(region.header, hi - lo, j, out[cells], offered, &record)
-	else {
+	let Some(j) = out[writer.index].checked_sub(if fill { lo as i64 } else { 0 }) else {
+		return invalid();
+	};
+	let fault = fill && record.status == Status::Retry as u32;
+	let count = if fault {
+		writer
+			.proof
+			.fill_retry(region, hi - lo, j, out[cells], offered, &record)
+	} else {
+		writer
+			.proof
+			.prefix(region.header, hi - lo, j, out[cells], offered, &record)
+	};
+	let Some(count) = count else {
 		return invalid();
 	};
 	let Some(exit) = region.exits.get(record.exit as usize) else {
@@ -305,14 +343,17 @@ fn tile<const N: usize, const LIVE: bool>(
 	};
 	let expected = exit.definite | if j == 0 { 0 } else { exit.maybe };
 	if record.written != expected
-		|| (offered < real_fuel
+		|| (!fault
+			&& offered < real_fuel
 			&& (exit.status != Status::Fuel || exit.pc != region.header || count != hi - lo))
 	{
 		return invalid();
 	}
 	// The written mask has been checked at the local index. Only the
 	// induction cell ever needs rebasing before applying the plan.
-	out[writer.index] = lo as i64 + j;
+	if !fill {
+		out[writer.index] = lo as i64 + j;
+	}
 	let mut plan = match validate(
 		region,
 		window,

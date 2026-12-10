@@ -91,6 +91,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 pub(crate) struct NativeRegion {
 	write_three: bool,
 	live_destination: bool,
+	zero_source: bool,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
 	pair: Option<(
@@ -153,6 +154,7 @@ impl NativeRegion {
 				read_three: compiled.read_three,
 				write_three: compiled.write_three,
 				live_destination: compiled.live_destination,
+				zero_source: compiled.zero_source,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
 					entry
@@ -357,7 +359,7 @@ impl NativeRegion {
 		})
 	}
 
-	/// Exclusive destination and shared packed source. The sealed mode
+	/// Exclusive destination and shared packed source, or the audited empty source pair. The sealed mode
 	/// distinguishes this entry from the six-argument read pair.
 	pub(crate) fn call_write_pair(
 		&self,
@@ -375,12 +377,16 @@ impl NativeRegion {
 			|| buf.len() != self.cells
 			|| record.reserved != 0
 			|| destination.is_empty()
-			|| source.len() < destination.len()
-		{
+			|| (if self.zero_source {
+				!source.is_empty()
+			} else {
+				source.len() < destination.len()
+			}) {
 			return None;
 		}
 		// SAFETY: load sealed the write capability. Both IR audits restrict the
-		// array accesses to checked, clamped eight-byte cells. The live route
+		// array accesses to checked, clamped eight-byte cells. The fill audit
+		// excludes all reads through the empty source and destination. The live route
 		// additionally requires the sealed row proof before use. Typed disjoint borrows cover the
 		// complete synchronous call. No owner or Store pointer is passed.
 		Some(unsafe {

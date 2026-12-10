@@ -332,7 +332,11 @@ fn run(
 				} else {
 					view.map_or(len, |v| v.len())
 				};
-				let index = get!(index);
+				let index = if region.fills().is_some() {
+					buf[region.cells()]
+				} else {
+					get!(index)
+				};
 				if index < 0
 					|| index as u64
 						>= (if region.collection.is_some_and(|c| {
@@ -389,6 +393,11 @@ fn run(
 			}
 			NodeOp::Literal { out, value, ty } => {
 				write!(out, value, ty);
+				nd.next
+			}
+			NodeOp::CastI64ToF64 { out, src } => {
+				let bits = (get!(src) as f64).to_bits();
+				write!(out, bits as i64, Scalar::F64);
 				nd.next
 			}
 			NodeOp::Copy { out, src, ty } => {

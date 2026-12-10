@@ -135,6 +135,30 @@ impl Store {
 		Ok(Value::Bool(end == len))
 	}
 
+	#[cfg(feature = "native-code")]
+	pub(crate) fn stage_fill_packed_f64(&self, owner: Value, len: usize) -> Option<&[f64]> {
+		use crate::packed_array::NumericSlice;
+		if len == 0 || self.entry(handle(owner).ok()?).ok()?.readers != 0 {
+			return None;
+		}
+		let NumericSlice::F64(values) = self.numeric_array(owner)? else {
+			return None;
+		};
+		values.get(..len)
+	}
+
+	#[cfg(feature = "native-code")]
+	pub(crate) fn in_place_fill_packed_f64(
+		&mut self,
+		owner: Value,
+		len: usize,
+	) -> Option<&mut [f64]> {
+		let Payload::Host { value, .. } = self.mutable(handle(owner).ok()?).ok()? else {
+			return None;
+		};
+		value.array_mut().ok()?.f64_slice_mut()?.get_mut(..len)
+	}
+
 	/// The live destination remains shared during staging and native execution.
 	#[cfg(feature = "native-code")]
 	pub(crate) fn stage_packed_f64(

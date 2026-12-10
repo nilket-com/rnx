@@ -218,6 +218,8 @@ pub enum Op {
 }
 
 const CHARGED: u32 = 1 << 31;
+const FILE_MAIN: u32 = 1 << 30;
+const INSTRUCTION_FLAGS: u32 = CHARGED | FILE_MAIN;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -282,6 +284,17 @@ impl Function {
 	pub(crate) fn is_transparent_sort(&self) -> bool {
 		self.locations.first() == Some(&TRANSPARENT_SORT_LOCATION)
 	}
+	/// Only the synchronous file entry receives this marker.
+	pub(super) fn mark_file_main(&mut self) -> Result<()> {
+		self.code.first_mut().ok_or_else(invalid)?.opcode |= FILE_MAIN;
+		Ok(())
+	}
+
+	#[cfg(feature = "native-code")]
+	pub(super) fn is_file_main(&self) -> bool {
+		self.code.first().is_some_and(|i| i.opcode & FILE_MAIN != 0)
+	}
+
 	pub fn new(slots: u32, parameters: u32) -> Result<Self> {
 		if slots == 0 || slots > 65_536 || parameters > slots {
 			return Err(invalid());
@@ -371,7 +384,7 @@ impl Function {
 	pub fn patch(&mut self, pc: u32, op: Op) -> Result<()> {
 		let old = *self.code.get(pc as usize).ok_or_else(invalid)?;
 		let mut instruction = self.encode(op)?;
-		instruction.opcode |= old.opcode & CHARGED;
+		instruction.opcode |= old.opcode & INSTRUCTION_FLAGS;
 		self.code[pc as usize] = instruction;
 		Ok(())
 	}
@@ -597,7 +610,7 @@ impl Function {
 		let tag = |n: u32| self.types.get(n as usize).copied().ok_or_else(invalid);
 		let range = |n: u32| self.ranges.get(n as usize).copied().ok_or_else(invalid);
 		let (a, b, c) = (i.a, i.b, i.c);
-		Ok(match i.opcode & !CHARGED {
+		Ok(match i.opcode & !INSTRUCTION_FLAGS {
 			34 => {
 				let (args_start, args_len) = range(b)?;
 				Template {
