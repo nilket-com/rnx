@@ -1,4 +1,4 @@
-//! Additional proof required to pass a live destination to the ADR 0410 entry.
+//! Additional proof required to pass a live destination to the AXPY or fused writer entry.
 use super::writer_prefix::{def, field, integer, minimum};
 use super::*;
 use cranelift_codegen::{
@@ -24,14 +24,21 @@ pub(in crate::experimental_native) fn live(func: &ir::Function, map: &AccessMap)
 }
 
 fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
-	let (index_offset, limit_offset) = map.writer_prefix_slots?;
+	let (index_offset, limit_offset) = map.writer_prefix_slots.or(map.fused_prefix_slots)?;
+	let fused = map.fused_prefix_slots.is_some();
 	let entry = f.layout.entry_block()?;
 	let params = f.dfg.block_params(entry);
-	let &[frame, record, dest, dest_len, source, source_len] = params else {
+	let &[frame, record, dest, dest_len, first_src, first_len, ref third @ ..] = params else {
 		return None;
+	};
+	let (first, second, leaves) = match third {
+		[] if !fused => ((dest, dest_len), (first_src, first_len), 15),
+		&[y, y_len] if fused => ((first_src, first_len), (y, y_len), 31),
+		_ => return None,
 	};
 	let mut prefix = Row::default();
 	let mut scalar = Row::default();
+	let mut repeat = None;
 	for block in f.layout.blocks() {
 		for inst in f.layout.block_insts(block) {
 			let (address, offset, store, ty) = match f.dfg.insts[inst] {
@@ -53,27 +60,37 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 			if i32::from(offset) != 0 || ty != types::I64 {
 				return None;
 			}
-			let (clamp, is_source) =
-				if let Some(clamp) = indexed_clamp(f, address, dest, Opcode::Ishl, 3) {
-					(clamp, false)
-				} else if !store {
-					(indexed_clamp(f, address, source, Opcode::Ishl, 3)?, true)
-				} else {
-					return None;
-				};
-			let row = if clamp.length == if is_source { source_len } else { dest_len } {
+			let (clamp, length, is_first) = if store {
+				(
+					indexed_clamp(f, address, dest, Opcode::Ishl, 3)?,
+					dest_len,
+					false,
+				)
+			} else if let Some(c) = indexed_clamp(f, address, first.0, Opcode::Ishl, 3) {
+				(c, first.1, true)
+			} else {
+				(
+					indexed_clamp(f, address, second.0, Opcode::Ishl, 3)?,
+					second.1,
+					false,
+				)
+			};
+			let scalar_row = clamp.length == length;
+			let row = if scalar_row {
 				&mut scalar
-			} else if minimum(f, clamp.length, params, 3, limit_offset) == Some(15) {
+			} else if minimum(f, clamp.length, params, 3, limit_offset) == Some(leaves) {
 				&mut prefix
 			} else {
 				return None;
 			};
 			let access = if store {
 				&mut row.store
-			} else if is_source {
-				&mut row.source
-			} else {
+			} else if fused && scalar_row && is_first && row.old.is_some() {
+				&mut repeat
+			} else if is_first {
 				&mut row.old
+			} else {
+				&mut row.source
 			};
 			if access.replace(Access { block, inst, clamp }).is_some() {
 				return None;
@@ -200,8 +217,22 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 		x.block,
 		&[(Guard::Value(x.clamp.condition), true)],
 	)?;
+	let before_charge = if fused {
+		let repeated = repeat?;
+		if repeated.clamp.index != index {
+			return None;
+		}
+		trace.to(
+			x.block,
+			repeated.block,
+			&[(Guard::Value(repeated.clamp.condition), true)],
+		)?;
+		repeated.block
+	} else {
+		x.block
+	};
 	trace.to(
-		x.block,
+		before_charge,
 		store.block,
 		&[
 			(Guard::OneChargeLeft(fuel), false),

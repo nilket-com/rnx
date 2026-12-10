@@ -63,6 +63,7 @@ pub(crate) struct TileStats {
 	pub(crate) calls: usize,
 	pub(crate) boundaries: usize,
 	pub(crate) staged_bytes: usize,
+	pub(crate) copied_out_bytes: usize,
 	pub(crate) committed_bytes: usize,
 	pub(crate) peak_bytes: usize,
 	pub(crate) last_rows: usize,
@@ -252,14 +253,22 @@ fn tile<const N: usize, const LIVE: bool>(
 
 	let mut record = ExitRecord::new(offered);
 	let returned = if LIVE {
-		let mut inputs = [&[][..]; N];
-		let Some((destination, source)) =
-			store.in_place_packed_f64(writer.destination, writer.source, writer.len)
+		let mut owners = [writer.source; N];
+		if let Some(third) = writer.third {
+			owners[1] = third;
+		}
+		let Some((destination, sources)) =
+			store.in_place_packed_f64(writer.destination, owners, writer.len)
 		else {
 			return Ok(Err(Refused::Store));
 		};
-		inputs[0] = &source[lo..hi];
-		let Some(status) = run(region, out, &mut record, &mut destination[lo..hi], inputs) else {
+		let Some(status) = run(
+			region,
+			out,
+			&mut record,
+			&mut destination[lo..hi],
+			sources.map(|s| &s[lo..hi]),
+		) else {
 			return Ok(Err(Refused::Store));
 		};
 		#[cfg(test)]
@@ -336,13 +345,19 @@ fn tile<const N: usize, const LIVE: bool>(
 		Err(_) => return invalid(),
 	};
 	plan.exited.fuel = (real_fuel - (offered - record.fuel)) as usize;
-	if window.get(writer.destination_slot as usize) != Some(&writer.destination)
-		|| (!LIVE
-			&& store
-				.commit_packed_f64_range(writer.destination, lo, &staged[..count])
-				.is_none())
-	{
+	if window.get(writer.destination_slot as usize) != Some(&writer.destination) {
 		return invalid();
+	}
+	if !LIVE {
+		let prefix = &staged[..count];
+		if store
+			.commit_packed_f64_range(writer.destination, lo, prefix)
+			.is_none()
+		{
+			return invalid();
+		}
+		#[cfg(test)]
+		STATS.with(|stats| stats.borrow_mut().copied_out_bytes += core::mem::size_of_val(prefix));
 	}
 	#[cfg(test)]
 	STATS.with(|stats| {

@@ -98,8 +98,18 @@ pub(in crate::experimental_native) fn filtered_prefix_limit(region: &Region) -> 
 	filtered_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
 }
 
+pub(super) fn fused_prefix_slots(region: &Region) -> Option<(i32, i32)> {
+	fused_prefix::analyze(region).map(|prefix| {
+		(
+			slot_offset(prefix.index as usize),
+			slot_offset(prefix.limit as usize),
+		)
+	})
+}
+
+#[cfg(test)]
 pub(in crate::experimental_native) fn fused_prefix_limit(region: &Region) -> Option<i32> {
-	fused_prefix::analyze(region).map(|prefix| slot_offset(prefix.limit as usize))
+	fused_prefix_slots(region).map(|(_, limit)| limit)
 }
 
 #[cfg(test)]
@@ -1565,7 +1575,7 @@ fn lower_with(
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
 		live_destination = region.fills().is_some()
 			|| super::audit::write_only_carried(&func, &map)
-			|| super::audit::live_axpy(&func, &map);
+			|| super::audit::live_writer(&func, &map);
 	}
 
 	#[cfg(test)]
@@ -1594,7 +1604,7 @@ fn lower_with(
 		live_destination = live_destination
 			&& (region.fills().is_some()
 				|| super::audit::write_only_carried(&ctx.func, &map)
-				|| super::audit::live_axpy(&ctx.func, &map));
+				|| super::audit::live_writer(&ctx.func, &map));
 	}
 
 	#[cfg(test)]

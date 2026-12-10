@@ -339,7 +339,7 @@ pub(in crate::experimental_native) fn fused_plants(region: &Region) {
 	let entry = initial.layout.entry_block().unwrap();
 	let params: [Value; 8] = initial.dfg.block_params(entry).try_into().unwrap();
 	let [_, _, _, dlen, _, xlen, y, ylen] = params;
-	let limit = map.fused_prefix_limit.unwrap();
+	let (_, limit) = map.fused_prefix_slots.unwrap();
 	let (y_load, (clamp, _)) = initial
 		.layout
 		.blocks()

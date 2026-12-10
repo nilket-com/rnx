@@ -20,7 +20,7 @@ mod filtered_prefix;
 mod sum_prefix;
 mod writer_prefix;
 
-pub(in crate::experimental_native) use axpy::live as live_axpy;
+pub(in crate::experimental_native) use axpy::live as live_writer;
 
 #[cfg(test)]
 pub(in crate::experimental_native) use writer_prefix::{carried_plants, fused_plants};
@@ -98,7 +98,7 @@ const NONE: Perm = Perm {
 pub(crate) struct AccessMap {
 	writer_prefix_slots: Option<(i32, i32)>,
 	fill: Option<Fill>,
-	fused_prefix_limit: Option<i32>,
+	fused_prefix_slots: Option<(i32, i32)>,
 	carried_prefix_limit: Option<i32>,
 	dot_prefix_limit: Option<i32>,
 	sum_prefix_limit: Option<i32>,
@@ -125,7 +125,7 @@ impl AccessMap {
 		Self {
 			writer_prefix_slots: None,
 			fill: None,
-			fused_prefix_limit: None,
+			fused_prefix_slots: None,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
@@ -179,7 +179,7 @@ impl AccessMap {
 		Self {
 			writer_prefix_slots: super::lower::writer_prefix_slots(region),
 			fill: region.fills(),
-			fused_prefix_limit: super::lower::fused_prefix_limit(region),
+			fused_prefix_slots: super::lower::fused_prefix_slots(region),
 			carried_prefix_limit: super::lower::carried_prefix_limit(region),
 			dot_prefix_limit: super::lower::dot_prefix_limit(region),
 			sum_prefix_limit: super::lower::sum_prefix_limit(region),
@@ -233,7 +233,7 @@ impl AccessMap {
 		Self {
 			writer_prefix_slots: None,
 			fill: None,
-			fused_prefix_limit: None,
+			fused_prefix_slots: None,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
@@ -307,7 +307,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	let mut shared = writer_prefix::SharedOffset::default();
 	let mut dot = dot_prefix::Reads::default();
 	let shared_limit = if map.write_three {
-		map.fused_prefix_limit
+		map.fused_prefix_slots.map(|(_, limit)| limit)
 	} else {
 		map.carried_prefix_limit
 	};
@@ -582,7 +582,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	if let Some(fill) = fill {
 		fill.verify(func, entry, rec)?;
 	}
-	if map.fused_prefix_limit.is_some() && !shared.complete(true) {
+	if map.fused_prefix_slots.is_some() && !shared.complete(true) {
 		return Err(Finding::Memory("incomplete shared fused prefix".into()));
 	}
 	if map.carried_prefix_limit.is_some() && !shared.complete(false) {

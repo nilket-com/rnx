@@ -19,6 +19,7 @@ const ROWS: usize = 5;
 const DESTINATION: [f64; 6] = [41.0, -0.0, 43.0, 44.0, 45.0, 99.0];
 const FIRST: [f64; 6] = [2.0, -0.0, f64::NAN, f64::INFINITY, 1.0, 97.0];
 const AXPY: &str = "z[j] = z[j] + 0.5 * x[j];";
+const FUSED: &str = "z[j] = x[j] * y[j] + x[j];";
 const CARRIED: &str = "acc += x[j]; z[j] = acc;";
 const ORDERED: [f64; 6] = [
 	9_007_199_254_740_992.0,
@@ -109,7 +110,8 @@ fn child_packed_write_tiles() {
 			let loaded = NativeRegion::load(&compiled).unwrap();
 			assert_eq!(
 				loaded.live_destination(),
-				stride == 2 && (body == CARRIED || body.starts_with("z[j] = z[j]"))
+				stride == 2
+					&& (body == CARRIED || body == FUSED || body.starts_with("z[j] = z[j]"))
 			);
 			let f = code.function(function).unwrap();
 			fuel_sweep(f, region, &loaded, stride, ROWS, &FIRST);
@@ -142,6 +144,9 @@ fn child_packed_write_tiles() {
 		}
 		guards(code.function(main).unwrap(), r, &loaded);
 		checkpoint_resume(code, main, r.header, loaded.live_destination());
+		if body == FUSED {
+			fused_canceled_destination(code, main, r);
+		}
 		short_source(body);
 	}
 }
@@ -230,7 +235,17 @@ impl Fixture {
 			alter(frame, record, dest);
 			status
 		};
-		let run = if region.writes_three() {
+		let run = if region.writes_three() && !sim && loaded.live_destination() {
+			commit::enter_live_write_three(
+				region,
+				&mut self.window,
+				&mut self.store,
+				false,
+				fuel,
+				ROOM_FOR_TEST,
+				|r, frame, record, dest, [x, y]| Some(call(r, frame, record, dest, x, Some(y))),
+			)
+		} else if region.writes_three() {
 			commit::enter_write_three(
 				region,
 				&mut self.window,
@@ -485,6 +500,7 @@ fn checkpoint_resume(code: &Code, main: u32, header: u32, live: bool) {
 	}
 
 	execution();
+	commit::take_tile_stats();
 	commit::cancel_after_tile_for_test();
 	let canceled = native(code, main, &args, BIG_FUEL);
 	let spent = BIG_FUEL - canceled.fuel_left.unwrap();
@@ -495,6 +511,60 @@ fn checkpoint_resume(code: &Code, main: u32, header: u32, live: bool) {
 	);
 	assert_eq!(commit::take_tile_stats().committed_bytes, TILE * 8);
 	commit::set_tile_width_for_test(None);
+}
+
+/// Compare the retained destination at the first cancellation checkpoint.
+fn fused_canceled_destination(code: &Code, main: u32, region: &Region) {
+	execution();
+	commit::set_tile_width_for_test(Some(TILE));
+	let mut storage = store();
+	let mut executor = Executor::new().unwrap();
+	let limit = storage.root_i64(ROWS as i64);
+	cache::capture_live_write_destination_for_test();
+	commit::take_tile_stats();
+	commit::cancel_after_tile_for_test();
+	let canceled = executor
+		.invoke_code(code, &mut storage, main, &[&limit], BIG_FUEL)
+		.unwrap_err();
+	let stats = commit::take_tile_stats();
+	commit::set_tile_width_for_test(None);
+	assert_eq!(canceled.error.kind, ErrorKind::Cancelled);
+	assert!(executor.is_idle() && canceled.cleanup_error.is_none());
+	assert_eq!(
+		(stats.calls, stats.committed_bytes),
+		(1, TILE * size_of::<f64>())
+	);
+	let (alias, _) = cache::take_live_write_destination_for_test();
+	let actual = scalars(&storage, storage.import(&alias).unwrap());
+
+	// The checked fixture preserves the lowered loop and its source locations,
+	// and takes its arrays from the harness so they survive frame cleanup.
+	let checked = super::write_three::checked_body(code.function(main).unwrap(), region);
+	let prologue_charges = checked.function(0).unwrap().instructions()[..region.header as usize]
+		.iter()
+		.filter(|inst| inst.is_charged())
+		.count();
+	let mut oracle = store();
+	let first = [2.0, -0.0, 5.0, 8.0, 1.0, 97.0];
+	let [z, x, y] = super::write_three::arrays(&mut oracle, [&DESTINATION, &first, &SECOND])
+		.map(|value| oracle.export(value));
+	let retained = oracle.root_retain(&z).unwrap();
+	let n = oracle.root_i64(ROWS as i64);
+	let mut interpreter = Executor::new().unwrap();
+	interpreter.set_native_enabled(false);
+	cancel_at_charge_for_test(Some(prologue_charges + 2 * TILE));
+	let expected = interpreter
+		.invoke_code(&checked, &mut oracle, 0, &[&z, &x, &y, &n], BIG_FUEL)
+		.unwrap_err();
+	assert_eq!(expected.error, canceled.error);
+	assert!(interpreter.is_idle() && expected.cleanup_error.is_none());
+	let values = scalars(&oracle, oracle.import(&retained).unwrap());
+	let mut after_first_tile = DESTINATION;
+	after_first_tile[..TILE].copy_from_slice(&[10.0, 0.0]);
+	assert_bits(values, &after_first_tile);
+	assert_bits(actual, values);
+	oracle.root_release(retained).unwrap();
+	storage.root_release(alias).unwrap();
 }
 
 fn short_source(body: &str) {
@@ -550,7 +620,7 @@ fn child_packed_write_tile_threshold() {
 		let r = writer(&regions);
 		assert_eq!(lower::writer_prefix_limit(r).is_some(), name == "axpy");
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
-		let live = matches!(name, "axpy" | "cumsum");
+		let live = matches!(name, "axpy" | "cumsum" | "fused");
 		assert_eq!(loaded.live_destination(), live);
 		let old: Vec<_> = (0..x.len())
 			.map(|i| {
@@ -611,6 +681,7 @@ fn child_packed_write_tile_threshold() {
 						calls: rows.div_ceil(WIDTH),
 						boundaries: rows.div_ceil(WIDTH) - 1,
 						staged_bytes: if live { 0 } else { rows * 8 },
+						copied_out_bytes: if live { 0 } else { rows * 8 },
 						committed_bytes: rows * 8,
 						peak_bytes: if live { 0 } else { WIDTH * 8 },
 						last_rows: (rows - 1) % WIDTH + 1,
@@ -621,7 +692,7 @@ fn child_packed_write_tile_threshold() {
 			std::println!("TILE-THRESHOLD {name} {rows} whole={whole:?} {stats:?}");
 		}
 
-		if name == "axpy" {
+		if matches!(name, "axpy" | "fused") {
 			let code = add_test_charge(function, store_pc(r));
 			let regions = analyze(&code, 0).unwrap();
 			let uncertified = writer(&regions);
@@ -634,6 +705,7 @@ fn child_packed_write_tile_threshold() {
 				THRESHOLD,
 				[&old, &x, &y],
 			);
+			commit::take_tile_stats();
 			let exit = f
 				.run(uncertified, &staged, BIG_FUEL, false, |_, _, _| {})
 				.unwrap();
@@ -644,10 +716,10 @@ fn child_packed_write_tile_threshold() {
 			check_output(scalars(&f.store, f.destination), THRESHOLD);
 			let stats = commit::take_tile_stats();
 			assert_eq!(
-				(stats.peak_bytes, stats.staged_bytes),
-				(WIDTH * 8, THRESHOLD * 8)
+				(stats.peak_bytes, stats.staged_bytes, stats.copied_out_bytes),
+				(WIDTH * 8, THRESHOLD * 8, THRESHOLD * 8)
 			);
-			std::println!("TILE-THRESHOLD axpy-uncertified {THRESHOLD} {stats:?}");
+			std::println!("TILE-THRESHOLD {name}-uncertified {THRESHOLD} {stats:?}");
 		}
 
 		// The first seam and the single-element tail both preserve the charged prefix.
@@ -662,6 +734,7 @@ fn child_packed_write_tile_threshold() {
 		] {
 			let mut f = fixture(THRESHOLD + 1);
 			let alias = f.store.root_retain(&f.store.export(f.destination)).unwrap();
+			commit::take_tile_stats();
 			let exit = f.run(r, &loaded, fuel, false, |_, _, _| {}).unwrap();
 			assert_eq!((exit.status, exit.fuel), (Status::Fuel, 0));
 			check_output(scalars(&f.store, f.store.import(&alias).unwrap()), fuel / 2);
@@ -803,7 +876,7 @@ fn packed_live_write_failure() {
 #[ignore = "native in-place writer failure worker"]
 fn child_packed_live_write_failure() {
 	require_child();
-	for body in [CARRIED, AXPY] {
+	for body in [CARRIED, AXPY, FUSED] {
 		live_write_failure(body);
 	}
 }
@@ -818,7 +891,7 @@ fn live_write_failure(body: &str) {
 	let n = ROWS as i64;
 
 	for call in [1, 2] {
-		for bad_count in [false, true] {
+		for corruption in 0..if body == FUSED { 3 } else { 2 } {
 			execution();
 			let mut store = store();
 			let mut executor = Executor::new().unwrap();
@@ -827,10 +900,10 @@ fn live_write_failure(body: &str) {
 			commit::set_tile_width_for_test(Some(TILE));
 			commit::take_tile_stats();
 			cache::capture_live_write_destination_for_test();
-			if bad_count {
-				cache::inject_live_bad_count_for_test(call);
-			} else {
-				cache::inject_write_exit_at_call_for_test(call);
+			match corruption {
+				0 => cache::inject_write_exit_at_call_for_test(call),
+				1 => cache::inject_live_bad_count_for_test(call),
+				_ => cache::inject_fused_bad_status_for_test(call),
 			}
 			let failure = executor
 				.invoke_code(&p.code, &mut store, main, &[&limit], BIG_FUEL)
@@ -861,9 +934,15 @@ fn live_write_failure(body: &str) {
 			let actual = scalars(&store, store.import(&alias).unwrap());
 			let mut expected = DESTINATION;
 			let mut acc = 1.0;
-			for (value, input) in expected[..hi].iter_mut().zip([2.0, 3.0, 5.0, 8.0]) {
+			for (row, (value, input)) in expected[..hi]
+				.iter_mut()
+				.zip([2.0, 3.0, 5.0, 8.0])
+				.enumerate()
+			{
 				if body == AXPY {
 					*value += 0.5 * input;
+				} else if body == FUSED {
+					*value = input * SECOND[row] + input;
 				} else {
 					acc += input;
 					*value = acc;

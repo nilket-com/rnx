@@ -905,6 +905,19 @@ pub(crate) fn enter_write_three(
 }
 
 #[inline(never)]
+pub(crate) fn enter_live_write_three(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; 2]) -> Option<u32>,
+) -> Result<core::result::Result<Exited, Refused>> {
+	enter_staged_write::<2, true>(region, window, store, cancel_pending, fuel, room, run)
+}
+
+#[inline(never)]
 fn enter_staged_write<const N: usize, const LIVE: bool>(
 	region: &Region,
 	window: &mut [Value],

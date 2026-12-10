@@ -213,31 +213,24 @@ impl Store {
 		Some((original, [first, second]))
 	}
 
-	/// Borrows a live destination exclusively and a disjoint source for one
-	/// synchronous native call. The caller owns the failure policy after a store.
+	/// Borrows a destination exclusively and all read-only sources for one
+	/// synchronous native call. Sources may refer to the same owner.
 	#[cfg(feature = "native-code")]
-	pub(crate) fn in_place_packed_f64(
+	pub(crate) fn in_place_packed_f64<const N: usize>(
 		&mut self,
 		destination: Value,
-		source: Value,
+		sources: [Value; N],
 		len: usize,
-	) -> Option<(&mut [f64], &[f64])> {
+	) -> Option<(&mut [f64], [&[f64]; N])> {
 		use crate::packed_array::NumericSlice;
 		let destination = handle(destination).ok()?;
-		let source = handle(source).ok()?;
 		let dst_slot = destination.slot as usize;
-		let src_slot = source.slot as usize;
 		if self.closed || len == 0 || dst_slot >= self.slots.len() {
 			return None;
 		}
 		let (left, rest) = self.slots.split_at_mut(dst_slot);
 		let (dst, right) = rest.split_first_mut()?;
-		let src = if src_slot < dst_slot {
-			left.get(src_slot)?
-		} else {
-			right.get(src_slot.checked_sub(dst_slot + 1)?)?
-		};
-		if dst.generation != destination.generation || src.generation != source.generation {
+		if dst.generation != destination.generation {
 			return None;
 		}
 		let entry = dst.entry.as_mut()?;
@@ -247,14 +240,28 @@ impl Store {
 		let Payload::Host { value: dst, .. } = entry.payload.as_mut()? else {
 			return None;
 		};
-		let Payload::Host { value: src, .. } = src.entry.as_ref()?.payload.as_ref()? else {
-			return None;
-		};
-		let NumericSlice::F64(src) = src.array().ok()?.numeric_slice()? else {
-			return None;
-		};
-		let dst = dst.array_mut().ok()?.f64_slice_mut()?;
-		Some((dst.get_mut(..len)?, src.get(..len)?))
+		let mut inputs = [&[][..]; N];
+		for (view, value) in inputs.iter_mut().zip(sources) {
+			let source = handle(value).ok()?;
+			let slot = source.slot as usize;
+			let src = if slot < dst_slot {
+				left.get(slot)?
+			} else {
+				right.get(slot.checked_sub(dst_slot + 1)?)?
+			};
+			if src.generation != source.generation {
+				return None;
+			}
+			let Payload::Host { value, .. } = src.entry.as_ref()?.payload.as_ref()? else {
+				return None;
+			};
+			let NumericSlice::F64(source) = value.array().ok()?.numeric_slice()? else {
+				return None;
+			};
+			*view = source.get(..len)?;
+		}
+		let dst = dst.array_mut().ok()?.f64_slice_mut()?.get_mut(..len)?;
+		Some((dst, inputs))
 	}
 
 	#[cfg(feature = "native-code")]

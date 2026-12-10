@@ -832,16 +832,29 @@ fn packed_in_place_views_have_disjoint_live_owners() {
 	let right = store.packed_array_for_test(Kind::F64, &[Value::F64(2.0), Value::F64(3.0)]);
 	let alias = store.root_retain(&store.export(left)).unwrap();
 
-	assert!(store.in_place_packed_f64(left, left, 1).is_none());
-	assert!(store.in_place_packed_f64(left, right, 3).is_none());
+	assert!(store.in_place_packed_f64(left, [left], 1).is_none());
+	assert!(store.in_place_packed_f64(left, [right], 3).is_none());
 	store.set_readers_for_test(left, 1);
-	assert!(store.in_place_packed_f64(left, right, 1).is_none());
+	assert!(store.in_place_packed_f64(left, [right], 1).is_none());
 	store.set_readers_for_test(left, 0);
 
-	let (dst, src) = store.in_place_packed_f64(left, right, 1).unwrap();
+	let (dst, [src]) = store.in_place_packed_f64(left, [right], 1).unwrap();
 	dst[0] = src[0];
-	let (dst, src) = store.in_place_packed_f64(right, left, 2).unwrap();
+	let (dst, [src]) = store.in_place_packed_f64(right, [left], 2).unwrap();
 	dst[1] = src[1];
+
+	// Borrow sources on opposite sides of the destination, then share one source.
+	let third = store.packed_array_for_test(Kind::F64, &[Value::F64(7.0), Value::F64(8.0)]);
+	let (dst, [a, b]) = store.in_place_packed_f64(right, [left, third], 2).unwrap();
+	dst[0] = a[0] + b[0];
+	assert_eq!(dst[0], 9.0);
+	let (dst, [a, b]) = store.in_place_packed_f64(right, [left, left], 2).unwrap();
+	dst[0] = a[1] + b[1];
+	assert!(store
+		.in_place_packed_f64(right, [right, third], 1)
+		.is_none());
+	assert!(store.in_place_packed_f64(right, [left, right], 1).is_none());
+	store.release(third).unwrap();
 
 	let left_alias = store.import(&alias).unwrap();
 	for (owner, values) in [(left_alias, [2.0, 1.0]), (right, [2.0, 1.0])] {

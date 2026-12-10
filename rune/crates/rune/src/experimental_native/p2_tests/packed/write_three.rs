@@ -518,7 +518,10 @@ pub fn main(n) {
 	plants(&ctx.func, &map);
 }
 
-fn arrays(store: &mut crate::experimental_core::heap::Store, inputs: [&[f64]; 3]) -> [Value; 3] {
+pub(super) fn arrays(
+	store: &mut crate::experimental_core::heap::Store,
+	inputs: [&[f64]; 3],
+) -> [Value; 3] {
 	inputs.map(|row| {
 		store.packed_array_for_test(
 			Kind::F64,
@@ -640,7 +643,7 @@ fn direct_exits(f: &Function, r: &Region) {
 		}
 	}
 	malformed(f, r);
-	guard_controls(f, r);
+	guard_controls(f, r, false);
 }
 
 fn malformed(f: &Function, region: &Region) {
@@ -731,7 +734,48 @@ fn malformed(f: &Function, region: &Region) {
 	}
 }
 
-fn guard_controls(f: &Function, region: &Region) {
+#[test]
+fn fused_live_store_guards() {
+	let p = program(FUSED);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = find_writer(&regions);
+	#[cfg(not(miri))]
+	assert!(lower::compile(region, 0).unwrap().live_destination);
+	let function = p.code.function(main).unwrap();
+	commit::set_tile_width_for_test(Some(1));
+	guard_controls(function, region, true);
+
+	let mut storage = store();
+	let [z, x, _] = arrays(&mut storage, [&[41.0, 42.0, -0.0], &[2.0, 3.0], &[]]);
+	let alias = storage.root_retain(&storage.export(z)).unwrap();
+	let mut window = window_for(function, region, [z, x, x], 2);
+	let exit = commit::enter_live_write_three(
+		region,
+		&mut window,
+		&mut storage,
+		false,
+		20,
+		ROOM_FOR_TEST,
+		|r, frame, record, dst, sources| {
+			Some(simulate::simulate_write_three(
+				r, frame, record, dst, sources,
+			))
+		},
+	)
+	.unwrap()
+	.unwrap();
+	assert_eq!((exit.status, exit.fuel), (Status::Continue, 15));
+	assert_bits(
+		scalars(&storage, storage.import(&alias).unwrap()),
+		&[6.0, 12.0, -0.0],
+	);
+	assert_bits(scalars(&storage, x), &[2.0, 3.0]);
+	storage.root_release(alias).unwrap();
+	commit::set_tile_width_for_test(None);
+}
+
+fn guard_controls(f: &Function, region: &Region, live: bool) {
 	let data = [1.0, 2.0, 3.0];
 	for which in 0..16 {
 		let mut store = store();
@@ -767,23 +811,36 @@ fn guard_controls(f: &Function, region: &Region) {
 				(2, false)
 			}
 			15 => {
-				store.limit_native_room_for_test(15);
-				assert_eq!(store.native_snapshot_room(), 15);
+				let room = if live { 7 } else { 15 };
+				store.limit_native_room_for_test(room);
+				assert_eq!(store.native_snapshot_room(), room);
 				(2, false)
 			}
 			_ => unreachable!(),
 		};
 		let mut window = window_for(f, region, operands, limit);
 		let before = window.clone();
-		let result = commit::enter_write_three(
-			region,
-			&mut window,
-			&mut store,
-			cancel,
-			20,
-			ROOM_FOR_TEST,
-			|_, _, _, _, _| std::panic!("guard {which} invoked native code"),
-		)
+		let result = if live {
+			commit::enter_live_write_three(
+				region,
+				&mut window,
+				&mut store,
+				cancel,
+				20,
+				ROOM_FOR_TEST,
+				|_, _, _, _, _| std::panic!("guard {which} invoked native code"),
+			)
+		} else {
+			commit::enter_write_three(
+				region,
+				&mut window,
+				&mut store,
+				cancel,
+				20,
+				ROOM_FOR_TEST,
+				|_, _, _, _, _| std::panic!("guard {which} invoked native code"),
+			)
+		}
 		.unwrap();
 		assert_eq!(
 			result,
@@ -803,7 +860,7 @@ fn guard_controls(f: &Function, region: &Region) {
 
 /// Execute the checked body with externally held owners to observe the
 /// committed prefix after failure. Use its actual intrinsic PCs and spans.
-fn checked_body(f: &Function, region: &Region) -> Code {
+pub(super) fn checked_body(f: &Function, region: &Region) -> Code {
 	use crate::experimental_core::code::Builder;
 	let collection = region.collection.unwrap();
 	let CollectionAccess::WriteThree { source, proof } = collection.access else {
@@ -927,4 +984,85 @@ fn short_operands() {
 		assert_bits(scalars(&storage, storage.import(&x).unwrap()), slices[1]);
 		assert_bits(scalars(&storage, storage.import(&y).unwrap()), slices[2]);
 	}
+}
+
+#[test]
+fn fused_live_write_proof() {
+	use cranelift_codegen::{control::ControlPlane, Context};
+	let source = std::env::var_os("RNX_FUSED_SOURCE").map_or_else(
+		|| FUSED.to_owned(),
+		|path| std::fs::read_to_string(path).unwrap(),
+	);
+	let p = program(&source);
+	let main = p.function(Hash::type_hash(["main"])).unwrap();
+	let regions = analyze(&p.code, main).unwrap();
+	let region = find_writer(&regions);
+	let map = audit::AccessMap::of(region);
+	let isa = lower::shared_isa().unwrap();
+	let mut ctx = Context::for_function(lower::build(region, &isa).unwrap());
+	for form in ["original", "optimized"] {
+		if form == "optimized" {
+			ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
+		}
+		let f = &ctx.func;
+		assert!(audit::ir(f, &map).is_ok());
+		assert!(audit::live_writer(f, &map), "{form} fused writer");
+		let params = f.dfg.block_params(f.layout.entry_block().unwrap());
+		let dst = params[2];
+		let stores: Vec<_> = f
+			.layout
+			.blocks()
+			.flat_map(|b| f.layout.block_insts(b))
+			.filter_map(|inst| match f.dfg.insts[inst] {
+				InstructionData::Store { args, .. }
+					if !params[..2].contains(&f.dfg.resolve_aliases(args[1])) =>
+				{
+					Some((inst, args))
+				}
+				_ => None,
+			})
+			.collect();
+		let &[(prefix, _), (scalar, [_, address])] = stores.as_slice() else {
+			std::panic!("expected two stores")
+		};
+		let exit = f
+			.layout
+			.blocks()
+			.filter_map(|b| f.layout.last_inst(b))
+			.find(|&i| f.dfg.insts[i].opcode() == Opcode::Return)
+			.unwrap();
+		let reject = |plant: ir::Function, label| {
+			assert!(!audit::live_writer(&plant, &map), "{form} accepted {label}");
+			std::println!("PASS {form} rejects {label}");
+		};
+		for (site, label) in [
+			(prefix, "prefix destination load"),
+			(scalar, "scalar destination load"),
+			(exit, "exit destination load"),
+		] {
+			let mut plant = f.clone();
+			FuncCursor::new(&mut plant).at_inst(site).ins().load(
+				types::I64,
+				MemFlagsData::trusted(),
+				dst,
+				0,
+			);
+			reject(plant, label);
+		}
+		let mut off = f.clone();
+		let next = FuncCursor::new(&mut off)
+			.at_inst(scalar)
+			.ins()
+			.iadd_imm_s(address, 8);
+		off.dfg.inst_args_mut(scalar)[1] = next;
+		reject(off, "off-induction store");
+		let mut early = f.clone();
+		let mut cursor = FuncCursor::new(&mut early).at_inst(prefix);
+		let zero = cursor.ins().iconst(types::I64, 0);
+		cursor.ins().store(MemFlagsData::trusted(), zero, dst, 0);
+		early.layout.remove_inst(scalar);
+		reject(early, "fallback store moved into prefix");
+	}
+	let native = NativeRegion::load(&lower::compile(region, 0).unwrap()).unwrap();
+	assert!(native.live_destination());
 }

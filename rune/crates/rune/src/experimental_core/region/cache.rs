@@ -573,27 +573,10 @@ impl Ready {
 				room,
 				|_region, buf, record, destinations| {
 					#[cfg(test)]
-					INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| match calls.get() {
-						0 => (),
-						1 => {
-							calls.set(0);
-							record.reserved = 1;
-						}
-						n => calls.set(n - 1),
-					});
+					inject_live_boundary(record);
 					let status = self.native.call_fill(buf, record, destinations)?;
 					#[cfg(test)]
-					let status = {
-						INJECT_LIVE_BAD_COUNT.with(|calls| match calls.get() {
-							0 => (),
-							1 => {
-								calls.set(0);
-								buf[_region.cells()] -= 1;
-							}
-							n => calls.set(n - 1),
-						});
-						injected_write_exit(status, record)
-					};
+					let status = injected_live_exit(status, record, &mut buf[_region.cells()]);
 					Some(status)
 				},
 			)
@@ -606,6 +589,27 @@ impl Ready {
 				fuel,
 				room,
 				|_, buf, record, inputs| self.native.call_three(buf, record, inputs).unwrap_or(0),
+			)
+		} else if self.region.writes_three() && self.native.live_destination() {
+			#[cfg(test)]
+			capture_live_write_destination(&self.region, window, store, fuel);
+			commit::enter_live_write_three(
+				&self.region,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+				|_region, buf, record, destination, [x, y]| {
+					#[cfg(test)]
+					inject_live_boundary(record);
+					let status = self
+						.native
+						.call_write_three(buf, record, destination, x, y)?;
+					#[cfg(test)]
+					let status = injected_live_exit(status, record, &mut buf[_region.cells()]);
+					Some(status)
+				},
 			)
 		} else if self.region.writes_three() {
 			commit::enter_write_three(
@@ -637,29 +641,12 @@ impl Ready {
 				room,
 				|_region, buf, record, destination, source| {
 					#[cfg(test)]
-					INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| match calls.get() {
-						0 => (),
-						1 => {
-							calls.set(0);
-							record.reserved = 1;
-						}
-						n => calls.set(n - 1),
-					});
+					inject_live_boundary(record);
 					let status = self
 						.native
 						.call_write_pair(buf, record, destination, source)?;
 					#[cfg(test)]
-					let status = {
-						INJECT_LIVE_BAD_COUNT.with(|calls| match calls.get() {
-							0 => (),
-							1 => {
-								calls.set(0);
-								buf[_region.cells()] -= 1;
-							}
-							n => calls.set(n - 1),
-						});
-						injected_write_exit(status, record)
-					};
+					let status = injected_live_exit(status, record, &mut buf[_region.cells()]);
 					Some(status)
 				},
 			)
@@ -2242,6 +2229,7 @@ pub(crate) fn inject_write_exit_at_call_for_test(call: usize) {
 #[cfg(test)]
 std::thread_local! {
 	static INJECT_LIVE_BOUNDARY_REFUSAL: Cell<usize> = const { Cell::new(0) };
+	static INJECT_FUSED_BAD_STATUS: Cell<usize> = const { Cell::new(0) };
 	static INJECT_LIVE_BAD_COUNT: Cell<usize> = const { Cell::new(0) };
 	static CAPTURE_LIVE_DESTINATION: Cell<bool> = const { Cell::new(false) };
 	static LIVE_DESTINATION: RefCell<Option<(crate::experimental_core::value::Root, usize)>> =
@@ -2281,6 +2269,47 @@ pub(crate) fn take_live_write_destination_for_test(
 #[cfg(test)]
 pub(crate) fn inject_live_boundary_refusal_for_test(call: usize) {
 	INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| calls.set(call));
+}
+
+#[cfg(test)]
+fn inject_live_boundary(record: &mut super::abi::ExitRecord) {
+	INJECT_LIVE_BOUNDARY_REFUSAL.with(|calls| match calls.get() {
+		0 => (),
+		1 => {
+			calls.set(0);
+			record.reserved = 1;
+		}
+		n => calls.set(n - 1),
+	});
+}
+
+#[cfg(test)]
+fn injected_live_exit(status: u32, record: &mut super::abi::ExitRecord, count: &mut i64) -> u32 {
+	INJECT_LIVE_BAD_COUNT.with(|slot| {
+		let remaining = slot.get();
+		slot.set(remaining.saturating_sub(1));
+		if remaining == 1 {
+			*count -= 1;
+		}
+	});
+	if consume_fused_bad_status() {
+		return 0;
+	}
+	injected_write_exit(status, record)
+}
+
+#[cfg(test)]
+pub(crate) fn inject_fused_bad_status_for_test(call: usize) {
+	INJECT_FUSED_BAD_STATUS.with(|slot| slot.set(call));
+}
+
+#[cfg(test)]
+fn consume_fused_bad_status() -> bool {
+	INJECT_FUSED_BAD_STATUS.with(|slot| {
+		let remaining = slot.get();
+		slot.set(remaining.saturating_sub(1));
+		remaining == 1
+	})
 }
 
 #[cfg(test)]
