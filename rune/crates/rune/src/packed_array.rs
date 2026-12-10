@@ -127,6 +127,8 @@ impl Array {
 		fn buffer<T>(n: usize) -> Result<Vec<T>, crate::rust_alloc::collections::TryReserveError> {
 			let mut v = Vec::new();
 			v.try_reserve_exact(n)?;
+			#[cfg(feature = "execution")]
+			crate::experimental_column_primitives::advise_huge_capacity(&mut v);
 			Ok(v)
 		}
 		let values = match kind {
@@ -329,5 +331,67 @@ fn boolean_writes_keep_neighbor_and_padding_bits() {
 				}
 			}
 		}
+	}
+}
+
+#[cfg(all(test, feature = "execution"))]
+#[test]
+fn numeric_array_reservation_preserves_capacity_and_contents() {
+	// Miri exercises the same reserve/fill transitions with small buffers.
+	let boundary = if cfg!(miri) { 16 } else { 4 * 1024 * 1024 / 8 };
+	for len in [boundary - 1, boundary, boundary + 1] {
+		for value in [Element::F64(-1.25), Element::I64(-37)] {
+			let mut array = Array::reserve(value.kind(), len).unwrap();
+			let capacity = array.capacity_bytes();
+			assert!(capacity >= len * 8);
+			assert_eq!(array.len(), 0);
+			assert!(array.element(0).is_none());
+			array.fill_to(len, value).unwrap();
+			assert_eq!(array.capacity_bytes(), capacity);
+			assert_eq!(array.len(), len);
+			assert!(array.element(len).is_none());
+			match (&array.values, value) {
+				(ColumnValues::F64(values), Element::F64(x)) => {
+					assert_eq!(values.len(), len);
+					assert!(values.iter().all(|&v| v == x));
+				}
+				(ColumnValues::I64(values), Element::I64(x)) => {
+					assert_eq!(values.len(), len);
+					assert!(values.iter().all(|&v| v == x));
+				}
+				_ => unreachable!(),
+			}
+		}
+	}
+}
+
+#[cfg(all(test, feature = "execution"))]
+#[test]
+fn bool_array_reservation_uses_byte_boundaries_and_preserves_padding() {
+	let bytes = if cfg!(miri) { 4 } else { 4 * 1024 * 1024 };
+	for (len, requested) in [
+		(8 * (bytes - 1), bytes - 1),
+		(8 * (bytes - 1) + 1, bytes),
+		(8 * bytes - 1, bytes),
+		(8 * bytes, bytes),
+		(8 * bytes + 1, bytes + 1),
+	] {
+		let mut array = Array::reserve(Kind::Bool, len).unwrap();
+		let capacity = array.capacity_bytes();
+		assert!(capacity >= requested);
+		assert_eq!(array.len(), 0);
+		assert!(array.element(0).is_none());
+		array.fill_to(len, Element::Bool(true)).unwrap();
+		assert_eq!(array.len(), len);
+		assert_eq!(array.capacity_bytes(), capacity);
+		assert!(matches!(array.element(len - 1), Some(Element::Bool(true))));
+		assert!(array.element(len).is_none());
+		let ColumnValues::Bool(values) = &array.values else {
+			unreachable!()
+		};
+		assert_eq!(values.len(), requested);
+		let (last, full_bytes) = values.split_last().unwrap();
+		assert!(full_bytes.iter().all(|&v| v == u8::MAX));
+		assert_eq!(*last, u8::MAX >> ((8 - len % 8) % 8));
 	}
 }

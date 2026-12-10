@@ -77,20 +77,65 @@ fn owned_page_interior(address: usize, bytes: usize, page: usize) -> Option<(usi
 ))]
 #[cold]
 fn advise_large_capacity(pointer: *mut u8, bytes: usize) {
+	#[cfg(all(
+		target_env = "gnu",
+		target_arch = "x86_64",
+		target_pointer_width = "64"
+	))]
+	use core::ffi::c_long;
+	use core::ffi::{c_int, c_void};
+
 	unsafe extern "C" {
-		fn getpagesize() -> core::ffi::c_int;
-		fn madvise(
-			address: *mut core::ffi::c_void,
-			length: usize,
-			advice: core::ffi::c_int,
-		) -> core::ffi::c_int;
+		#[cfg(all(
+			target_env = "gnu",
+			target_arch = "x86_64",
+			target_pointer_width = "64"
+		))]
+		fn sysconf(name: c_int) -> c_long;
+		#[cfg(all(
+			target_env = "gnu",
+			target_arch = "x86_64",
+			target_pointer_width = "64"
+		))]
+		fn syscall(number: c_long, ...) -> c_long;
+		#[cfg(not(all(
+			target_env = "gnu",
+			target_arch = "x86_64",
+			target_pointer_width = "64"
+		)))]
+		fn getpagesize() -> c_int;
+		#[cfg(not(all(
+			target_env = "gnu",
+			target_arch = "x86_64",
+			target_pointer_width = "64"
+		)))]
+		fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
 	}
 	// Linux asm-generic/mman-common.h; only verified architectures enter here.
 	const MADV_HUGEPAGE: core::ffi::c_int = 14;
 	static PAGE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 	let page = *PAGE.get_or_init(|| {
-		// SAFETY: getpagesize has no arguments or memory preconditions.
-		let n = unsafe { getpagesize() };
+		// SAFETY: Neither page-size query touches caller memory.
+		let n = unsafe {
+			#[cfg(all(
+				target_env = "gnu",
+				target_arch = "x86_64",
+				target_pointer_width = "64"
+			))]
+			{
+				// glibc bits/confname.h on x86_64 LP64.
+				const SC_PAGESIZE: c_int = 30;
+				sysconf(SC_PAGESIZE)
+			}
+			#[cfg(not(all(
+				target_env = "gnu",
+				target_arch = "x86_64",
+				target_pointer_width = "64"
+			)))]
+			{
+				getpagesize()
+			}
+		};
 		if n > 0 && (n as usize).is_power_of_two() {
 			n as usize
 		} else {
@@ -103,7 +148,24 @@ fn advise_large_capacity(pointer: *mut u8, bytes: usize) {
 		// MADV_HUGEPAGE (Linux value 14) changes policy only: it does not read,
 		// initialize, discard, or expose values. No pointer escapes the syscall.
 		unsafe {
-			let _ = madvise(pointer.add(offset).cast(), length, MADV_HUGEPAGE);
+			let address = pointer.add(offset).cast::<c_void>();
+			#[cfg(all(
+				target_env = "gnu",
+				target_arch = "x86_64",
+				target_pointer_width = "64"
+			))]
+			{
+				// Linux asm/unistd_64.h. On LP64 the variadic arguments occupy
+				// one machine word each: address, byte length, and advice.
+				const SYS_MADVISE: c_long = 28;
+				let _ = syscall(SYS_MADVISE, address, length, c_long::from(MADV_HUGEPAGE));
+			}
+			#[cfg(not(all(
+				target_env = "gnu",
+				target_arch = "x86_64",
+				target_pointer_width = "64"
+			)))]
+			let _ = madvise(address, length, MADV_HUGEPAGE);
 		}
 	}
 }
