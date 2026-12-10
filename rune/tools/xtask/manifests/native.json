@@ -5,17 +5,17 @@
     {
       "name": "execution-serde",
       "features": "fmt,workspace,execution,capture-io,disable-io,sha2,serde",
-      "passed": 1524
+      "passed": 2055
     },
     {
       "name": "legacy",
       "features": "fmt,workspace",
-      "passed": 621
+      "passed": 636
     },
     {
       "name": "native",
       "features": "fmt,workspace,native-code,capture-io,disable-io,sha2",
-      "passed": 1777
+      "passed": 2352
     },
     {
       "name": "warning-doc",
@@ -26,7 +26,7 @@
     {
       "name": "embedding-inventory-doc",
       "features": "fmt,workspace,execution,capture-io,disable-io,sha2,doc,languageserver",
-      "passed": 3,
+      "passed": 4,
       "selector": "compile::context::r1b_inventory"
     }
   ],
