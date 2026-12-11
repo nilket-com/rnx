@@ -667,6 +667,18 @@ fn limit_plants(f: &ir::Function, map: &AccessMap, index: Value) {
 	} else {
 		// The optimizer removed this invariant argument. Restore the equivalent
 		// header parameter to test both false-argument cases on optimized IR too.
+		// A reread in the scalar block cannot be an incoming argument.
+		// Use the original frame load, which dominates the entry and handoff.
+		let entry = f.layout.entry_block().unwrap();
+		let frame = f.dfg.block_params(entry)[0];
+		let offset = map.pair_writer_limit().unwrap();
+		let limit = f
+			.layout
+			.block_insts(entry)
+			.flat_map(|inst| f.dfg.inst_results(inst))
+			.copied()
+			.find(|&value| field(f, value, frame, offset))
+			.unwrap();
 		let position = f.dfg.block_params(header).len();
 		let param = param_form.dfg.append_block_param(header, types::I64);
 		for pred in cfg.pred_iter(header) {

@@ -545,12 +545,12 @@ pub fn main(n) {
 	}
 	plants(&wr, &map);
 	let mut ctx = cranelift_codegen::Context::for_function(wr);
-	ctx.set_disasm(true);
-	ctx.compile(
+	ctx.optimize(
 		&*isa,
 		&mut cranelift_codegen::control::ControlPlane::default(),
 	)
 	.unwrap();
+	lower::pair_hoist::apply(&mut ctx.func, lower::fused_prefix_limit(region).unwrap()).unwrap();
 	assert_eq!(ctx.func.display().to_string(), code.listing().optimized);
 	plants(&ctx.func, &map);
 }
@@ -1046,6 +1046,8 @@ fn fused_live_write_proof() {
 			std::fs::write(out.join(file), contents).unwrap();
 		}
 	}
+	audit::listing_plants(&listing.vcode, None);
+	audit::listing_fixture(&listing.vcode, 26);
 	assert!(audit::vector_writer_machine(&bytes, &listing.vcode, None));
 	assert!(!audit::vector_writer_machine(
 		&bytes,
@@ -1059,6 +1061,8 @@ fn fused_live_write_proof() {
 	for form in ["original", "optimized"] {
 		if form == "optimized" {
 			ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
+			lower::pair_hoist::apply(&mut ctx.func, lower::fused_prefix_limit(region).unwrap())
+				.unwrap();
 		}
 		let map = if form == "optimized" {
 			map.optimized()

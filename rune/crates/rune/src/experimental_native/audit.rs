@@ -19,6 +19,8 @@ mod fill;
 mod filtered_prefix;
 mod sum_prefix;
 mod vector_writer;
+#[cfg(test)]
+pub(in crate::experimental_native) use vector_writer::{listing_fixture, listing_plants};
 mod writer_prefix;
 
 pub(in crate::experimental_native) use axpy::live as live_writer;
@@ -117,6 +119,12 @@ pub(crate) struct AccessMap {
 }
 
 impl AccessMap {
+	pub(super) fn pair_writer_limit(&self) -> Option<i32> {
+		self.writer_prefix_slots
+			.or(self.fused_prefix_slots)
+			.map(|(_, limit)| limit)
+	}
+
 	pub(super) fn optimized(self) -> Self {
 		Self {
 			optimized: true,

@@ -381,94 +381,41 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 	})
 }
 
-/// The pinned backend materializes an all-positive-zero splat with XORPD.
-/// Scalar handoffs can have their own zero idioms in other blocks.
-fn zero_coefficient(listing: &str) -> bool {
-	let lines: Vec<_> = listing.lines().map(str::trim).collect();
-	let mut pair_blocks = lines
-		.split(|line| line.ends_with(':'))
-		.filter(|block| block.iter().any(|line| line.starts_with("mulpd ")));
-	let Some(body) = pair_blocks.next() else {
-		return false;
-	};
-	if pair_blocks.next().is_some() {
-		return false;
-	}
-	let mut zeros = body
-		.iter()
-		.enumerate()
-		.filter_map(|(i, line)| Some((i, line.strip_prefix("xorpd ")?.split_once(", ")?)));
-	let Some((at, (lhs, reg))) = zeros.next() else {
-		return false;
-	};
-	let xmm = |name: &str| {
-		name.strip_prefix("%xmm")
-			.and_then(|i| i.parse::<u8>().ok())
-			.is_some_and(|i| i < 16)
-	};
-	if zeros.next().is_some() || lhs != reg || !xmm(reg) {
-		return false;
-	}
-	let mut multiplies = body
-		.iter()
-		.enumerate()
-		.filter_map(|(i, line)| Some((i, line.strip_prefix("mulpd ")?.split_once(", ")?)));
-	let Some((mul, (source, dest))) = multiplies.next() else {
-		return false;
-	};
-	if multiplies.next().is_some() || mul <= at || dest != reg || source == reg || !xmm(source) {
-		return false;
-	}
-	body[at + 1..mul].iter().all(|line| {
-		!line.starts_with('j')
-			&& !line
-				.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '%'))
-				.any(|word| word == reg)
-	})
-}
+mod pair_listing;
+#[cfg(test)]
+pub(in crate::experimental_native) use pair_listing::{
+	fixture as listing_fixture, plants as listing_plants,
+};
 
-/// A wide RIP-relative read in these writers can materialize only the
-/// coefficient splat. Match the pinned x86 MOVUPD load and its actual local
-/// displacement, so a matching byte sequence elsewhere in the pool is insufficient.
 pub(in crate::experimental_native) fn machine(
 	code: &[u8],
 	listing: &str,
-	literal: Option<u64>,
+	coefficient: Option<super::super::lower::VectorCoefficient>,
 ) -> bool {
-	let lines = listing.lines().map(str::trim);
-	let mut reads = lines
-		.clone()
-		.enumerate()
-		.filter(|(_, line)| line.contains("(%rip)"));
-	if literal == Some(0) {
-		return reads.next().is_none() && zero_coefficient(listing);
+	if pair_listing::check(listing, coefficient).is_none() {
+		return false;
 	}
-	let Some((line_index, read)) = reads.next() else {
-		return literal.is_none();
+	let mut reads = listing
+		.lines()
+		.map(str::trim)
+		.filter(|line| line.contains("(%rip)"));
+	let Some(bits) = coefficient
+		.and_then(|c| c.literal)
+		.filter(|&bits| bits != 0)
+	else {
+		return reads.next().is_none();
 	};
-	let Some(bits) = literal else { return false };
-	let Some(register) = read.strip_prefix("movupd (%rip), ") else {
-		return false;
-	};
-	if reads.next().is_some() || !register.starts_with("%xmm") {
-		return false;
-	}
-	// The literal's first use must be the multiply in this same block.
-	let first_use = lines
-		.skip(line_index + 1)
-		.take_while(|line| !line.ends_with(':'))
-		.find(|line| {
-			line.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '%'))
-				.any(|word| word == register)
-		});
-	if !first_use.is_some_and(|line| {
-		line.starts_with("mulpd ")
-			&& line
-				.split_once(", ")
-				.is_some_and(|(_, dst)| dst == register)
-	}) {
+	if !reads
+		.next()
+		.is_some_and(|line| line.starts_with("movupd (%rip), %xmm"))
+		|| reads.next().is_some()
+	{
 		return false;
 	}
+	pool_matches(code, bits)
+}
+
+fn pool_matches(code: &[u8], bits: u64) -> bool {
 	let expected = bits.to_le_bytes();
 	let mut matched = 0;
 	for (start, &byte) in code.iter().enumerate() {
@@ -513,6 +460,8 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 	for form in ["original", "optimized"] {
 		if form == "optimized" {
 			ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
+			let (_, limit) = map.writer_prefix_slots.or(map.fused_prefix_slots).unwrap();
+			super::super::lower::pair_hoist::apply(&mut ctx.func, limit).unwrap();
 		}
 		let map = if form == "optimized" {
 			map.optimized()
@@ -787,31 +736,13 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 #[test]
 fn axpy_literal_pool_lanes() {
 	let coefficient = 0.5f64.to_bits();
-	let listing = "movupd (%rip), %xmm1\nmulpd %xmm0, %xmm1";
 	let mut code = vec![0x66, 0x0f, 0x10, 0x0d, 0, 0, 0, 0];
 	code.extend_from_slice(&coefficient.to_le_bytes());
 	code.extend_from_slice(&coefficient.to_le_bytes());
-	assert!(machine(&code, listing, Some(coefficient)));
+	assert!(pool_matches(&code, coefficient));
 	for len in 0..code.len() {
-		assert!(!machine(&code[..len], listing, Some(coefficient)));
+		assert!(!pool_matches(&code[..len], coefficient));
 	}
 	code[16] ^= 1;
-	assert!(!machine(&code, listing, Some(coefficient)));
-	assert!(!machine(&code, listing, None));
-	let zero = "block1:\nxorpd %xmm1, %xmm1\nmovdqu (%rax), %xmm2\nmulpd %xmm2, %xmm1";
-	assert!(machine(&[], zero, Some(0)));
-	assert!(!machine(&[], zero, Some((-0.0f64).to_bits())));
-	assert!(!machine(&code, listing, Some(0)));
-	for changed in [
-		zero.replace("xorpd %xmm1, %xmm1", ""),
-		zero.replace("xorpd %xmm1", "xorpd %xmm2"),
-		zero.replace("mulpd %xmm2", "mulpd %xmm1"),
-		zero.replace("mulpd %xmm2, %xmm1", "mulpd %xmm1, %xmm2"),
-		zero.replace("(%rax)", "(%rip)"),
-		zero.replace("movdqu", "block2:\nmovdqu"),
-		zero.replace("movdqu", "movupd (%rax), %xmm1\nmovdqu"),
-		zero.replace("movdqu", "xorpd %xmm1, %xmm1\nmovdqu"),
-	] {
-		assert!(!machine(&[], &changed, Some(0)), "{changed}");
-	}
+	assert!(!pool_matches(&code, coefficient));
 }

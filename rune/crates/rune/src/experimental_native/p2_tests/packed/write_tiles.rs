@@ -1022,6 +1022,7 @@ fn child_packed_live_axpy_proof() {
 	assert!(audit::ir(&ctx.func, &map).is_ok());
 	audit::axpy_live_plants(&ctx.func, &map);
 	ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
+	lower::pair_hoist::apply(&mut ctx.func, lower::writer_prefix_limit(region).unwrap()).unwrap();
 	let map = map.optimized();
 	assert!(audit::ir(&ctx.func, &map).is_ok());
 	audit::axpy_live_plants(&ctx.func, &map);

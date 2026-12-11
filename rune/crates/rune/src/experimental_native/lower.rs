@@ -74,6 +74,7 @@ mod count_prefix;
 mod dot_prefix;
 mod filtered_prefix;
 mod fused_prefix;
+pub(super) mod pair_hoist;
 pub(crate) mod recursion;
 mod sum_prefix;
 mod writer_prefix;
@@ -1603,21 +1604,37 @@ fn lower_with(
 
 	let mut ctx = Context::for_function(func);
 	ctx.set_disasm(true);
-	ctx.compile(&**isa, &mut ControlPlane::default())
-		.map_err(|e| NativeRefusal::Codegen(format!("{:?}", e.inner)))?;
-	let mut code = ctx
-		.take_compiled_code()
-		.ok_or_else(|| NativeRefusal::Codegen("no compiled code".into()))?;
+	let pair_limit = map.pair_writer_limit();
+	let mut code = if let Some(limit) = pair_limit {
+		let mut control = ControlPlane::default();
+		ctx.optimize(&**isa, &mut control)
+			.map_err(|e| NativeRefusal::Codegen(format!("{e:?}")))?;
+		pair_hoist::apply(&mut ctx.func, limit)
+			.ok_or_else(|| NativeRefusal::Codegen("missing pair loop".into()))?;
+		cranelift_codegen::verify_function(&ctx.func, &**isa)
+			.map_err(|e| NativeRefusal::Verifier(e.to_string()))?;
+		isa.compile_function(
+			&ctx.func,
+			&ctx.domtree,
+			&mut Default::default(),
+			true,
+			&mut control,
+		)
+		.map_err(|e| NativeRefusal::Codegen(format!("{e:?}")))?
+		.apply_params(&ctx.func.params)
+	} else {
+		ctx.compile(&**isa, &mut ControlPlane::default())
+			.map_err(|e| NativeRefusal::Codegen(format!("{:?}", e.inner)))?;
+		ctx.take_compiled_code()
+			.ok_or_else(|| NativeRefusal::Codegen("no compiled code".into()))?
+	};
 	let bytes = code.code_buffer().to_vec();
 	let vcode = code.vcode.take().unwrap_or_default();
 	let alignment = u64::from(code.buffer.alignment);
 	let report = super::audit::machine(&code, &vcode).map_err(NativeRefusal::Audit)?;
-	if (map.vector_coefficient.is_some() || fused_prefix_slots(region).is_some())
-		&& !super::audit::vector_writer_machine(
-			&bytes,
-			&vcode,
-			map.vector_coefficient.and_then(|c| c.literal),
-		) {
+	if pair_limit.is_some()
+		&& !super::audit::vector_writer_machine(&bytes, &vcode, map.vector_coefficient)
+	{
 		return Err(NativeRefusal::Audit(super::audit::Finding::Memory(
 			"writer constant pool".into(),
 		)));
