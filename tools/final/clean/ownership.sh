@@ -94,6 +94,47 @@ published_head() {
 }
 
 
+writeback_root() {
+	printf '%s\n' /tmp
+}
+
+writeback_claim() {
+	local area=$1 root=$2 name=$3 path
+	[[ $root == "$(writeback_root)" && $name =~ ^rnxwriteback[0-9a-f]{32}$ ]]
+	path=$root/$name
+	[[ ! -e $path && ! -L $path ]]
+	# Record intent before mkdir. Until the inode is journaled only an empty
+	# directory may be removed. No payload is created during this interval.
+	jq --arg path "$path" '.writeback={path:$path}' "$area/attempt.json" >"$area/attempt.json.new"
+	mv -T "$area/attempt.json.new" "$area/attempt.json"
+	mkdir -m 700 -- "$path"
+	jq --arg inode "$(stat -c '%d:%i' "$path")" '.writeback.identity=$inode' "$area/attempt.json" >"$area/attempt.json.new"
+	mv -T "$area/attempt.json.new" "$area/attempt.json"
+	stat -c '%d:%i' -- "$path" >"$path/OWNER"
+	export RNX_FINAL_WRITEBACK="$path"
+}
+
+release_writeback() {
+	local area=$1 path identity unit slice
+	path=$(jq -r '.writeback.path // empty' "$area/attempt.json") || return 1
+	[[ -n $path ]] || return 0
+	[[ ${path%/*} == "$(writeback_root)" && ${path##*/} =~ ^rnxwriteback[0-9a-f]{32}$ ]] || return 1
+	unit=$(jq -er .unit "$area/attempt.json") || return 1
+	slice=${unit%/*}
+	[[ ${slice##*/} == "${path##*/}.slice" ]] || return 1
+	[[ -e $path || -L $path ]] || return 0
+	[[ ! -L $path && $(stat -c '%u:%a' "$path") == "$(id -u):700" ]] || return 1
+	identity=$(jq -r '.writeback.identity // empty' "$area/attempt.json") || return 1
+	if [[ -n $identity ]]; then
+		[[ $(stat -c '%d:%i' "$path") == "$identity" ]] || return 1
+	fi
+	if [[ -z $identity || ! -e $path/OWNER ]]; then
+		rmdir -- "$path"
+	else
+		release_owned "$path"
+	fi
+}
+
 recover_run() {
 	local area=$1 run=$1/run attempt=$1/attempt.json unit boot group
 	if [[ ! -e $attempt ]]; then
@@ -112,6 +153,7 @@ recover_run() {
 			echo 'prior run still active' >&2; return 1
 		}
 	fi
+	release_writeback "$area" || return 1
 	if [[ ! -e $run && ! -L $run ]]; then
 		local staged
 		staged=$(jq -er .staged "$attempt")

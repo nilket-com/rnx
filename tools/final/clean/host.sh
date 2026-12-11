@@ -9,6 +9,9 @@ final_host_identity() {
 	model=$(awk -F ': *' '/^model name/{print $2; exit}' /proc/cpuinfo)
 	microcode=$(awk -F ': *' '/^microcode/{print $2; exit}' /proc/cpuinfo)
 	unit=$(sed -n 's/^0:://p' /proc/self/cgroup)
+	if [[ $unit == /*.service/controller && ${1:-} == "${unit%/controller}" ]]; then
+		unit=${unit%/controller}
+	fi
 	[[ $unit == /*.service ]]
 	cpus=$(awk '/^Cpus_allowed_list:/{print $2}' /proc/self/status)
 	if [[ $host == strix ]]; then
@@ -48,7 +51,7 @@ final_host_start() {
 
 final_host_finish() {
 	local start=$1 identity boot cursor events=null
-	identity=$(final_host_identity) || return 1
+	identity=$(final_host_identity "$(jq -er .unit "$start")") || return 1
 	boot=$(tr -d '-' </proc/sys/kernel/random/boot_id)
 	jq -e --arg boot "$boot" --argjson identity "$identity" '
 		.boot==$boot and (del(.boot,.kernel_cursor,.tools_sha256)==$identity)

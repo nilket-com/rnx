@@ -305,7 +305,22 @@ pub struct Finalization {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct WritebackAdmission {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub backing_sha256: Option<String>,
+	pub available_before_mount: u64,
+	pub threshold_bytes: u64,
+	pub private_cap_bytes: u64,
+	pub pre_mount_pool: usize,
+	pub inside_cap_pool: usize,
+	pub host_ancestor_pool: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Acceptance {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub writeback_admission: Option<WritebackAdmission>,
 	pub status: Status,
 	pub candidate: Option<String>,
 	pub acceptance_scope: Scope,
@@ -333,6 +348,8 @@ pub struct Acceptance {
 	/// requires (finals before ADR 0288 have none).
 	#[serde(default, skip_serializing_if = "Field::is_absent")]
 	pub schedule_sha256: Field<String>,
+	#[serde(default, skip_serializing_if = "Field::is_absent")]
+	pub storage_required: Field<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

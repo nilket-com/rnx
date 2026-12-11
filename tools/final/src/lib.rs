@@ -48,6 +48,8 @@ pub mod two_phase;
 pub mod types;
 
 mod space;
+mod storage;
+mod storage_counters;
 #[cfg(test)]
 #[path = "../tests/common/witness.rs"]
 mod witness;

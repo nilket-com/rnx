@@ -11,8 +11,13 @@ source "$caller/tools/final/clean/verify-tools.sh"
 args=()
 out=
 successor=false
+writeback_slice=
 while (($#)); do
 	case "$1" in
+		--writeback-slice)
+			shift
+			[[ -z $writeback_slice && ${1:-} =~ ^rnxwriteback[0-9a-f]{32}\.slice$ ]] || exit 2
+			writeback_slice=$1 ;;
 		--out) shift; out=$(realpath -m -- "${1:?output directory required}") ;;
 		--complete|--required) args+=("$1") ;;
 		--docs-successor) successor=true; args+=("$1"); shift; args+=("$(realpath -e -- "${1:?missing previous final}")") ;;
@@ -22,6 +27,11 @@ while (($#)); do
 	shift
 done
 [[ -n $out ]]
+if [[ -n $writeback_slice && ( ${#args[@]} != 1 || ${args[0]:-} != --complete ) ]]; then
+	echo 'writeback admission requires an explicit complete final' >&2
+	exit 2
+fi
+unset RNX_FINAL_WRITEBACK
 check_build_environment
 GIT_CONFIG_GLOBAL=$(final_signers_config "${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}")
 export GIT_CONFIG_GLOBAL
@@ -61,7 +71,7 @@ abort() {
 	local code=$?
 	trap - EXIT INT TERM
 	cd /
-	if [[ $(jq -er .identity "$area/attempt.json") == "$(stat -c '%d:%i' "$run")" ]] && verify_directory "$run" && release_owned "$run"; then
+	if [[ $(jq -er .identity "$area/attempt.json") == "$(stat -c '%d:%i' "$run")" ]] && verify_directory "$run" && release_writeback "$area" && release_owned "$run"; then
 		rm -- "$area/attempt.json"
 		jq -nc --arg candidate "$candidate" --argjson started "$started" --argjson ended "$(cut -d' ' -f1 /proc/uptime)" \
 			'{status:"FAIL",phase:"bootstrap",candidate:$candidate,removed:true,started:$started,finished:$ended}' >"$out/BOOTSTRAP-FAIL.json"
@@ -71,6 +81,10 @@ abort() {
 trap abort EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+if [[ -n $writeback_slice ]]; then
+	source "$caller/tools/final/clean/writeback.sh"
+	writeback_start "$writeback_slice"
+fi
 read_limits "$caller" "$baseline" "$successor" "$run/limits"
 final_host_start >"$run/host-start.json"
 mkdir "$run/home" "$run/tmp" "$run/tools" "$run/cargo" "$run/scratch"

@@ -85,4 +85,10 @@ def run(out):
 if __name__ == '__main__':
 	p = argparse.ArgumentParser(description=__doc__)
 	p.add_argument('--out', type=Path, required=True)
-	raise SystemExit(run(p.parse_args().out.absolute()))
+	p.add_argument('--expected-slice')
+	args = p.parse_args()
+	if args.expected_slice:
+		group = Path(Path('/proc/self/cgroup').read_text().strip().split('0::')[-1])
+		if group.parent.name != args.expected_slice:
+			raise ValueError(f'fixture {group} is outside {args.expected_slice}')
+	raise SystemExit(run(args.out.absolute()))

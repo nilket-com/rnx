@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 use std::fs::File;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const CAP: usize = 256 * 1024;
 
@@ -57,21 +57,26 @@ fn lock(path: &Path, create_new: bool) -> Result<File> {
 			.create(true)
 			.open(path)?
 	};
-	// SAFETY: flock on a descriptor this function owns.
-	if unsafe {
-		libc::flock(
-			std::os::fd::AsRawFd::as_raw_fd(&file),
-			libc::LOCK_EX | libc::LOCK_NB,
-		)
-	} != 0
-	{
-		let error = std::io::Error::last_os_error();
-		if error.raw_os_error() == Some(libc::EWOULDBLOCK) {
-			bail!("live final owner: {}", path.display());
+	acquire_owner_lock(file, path)
+}
+
+// A fork inherits the open file description until exec or exit. Even after
+// the owner closes its descriptor, this can briefly keep its flock alive.
+fn acquire_owner_lock(file: File, path: &Path) -> Result<File> {
+	let deadline = Instant::now() + Duration::from_secs(2);
+	loop {
+		match file.try_lock() {
+			Ok(()) => return Ok(file),
+			Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+			Err(std::fs::TryLockError::WouldBlock) => {
+				let remaining = deadline.saturating_duration_since(Instant::now());
+				if remaining.is_zero() {
+					bail!("live final owner: {}", path.display());
+				}
+				std::thread::sleep(remaining.min(Duration::from_millis(10)));
+			}
 		}
-		return Err(error.into());
 	}
-	Ok(file)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -415,18 +420,12 @@ pub fn recover(
 				.read(true)
 				.write(true)
 				.open(&lock_path)?;
-			// SAFETY: flock on a descriptor this function owns.
-			if unsafe {
-				libc::flock(
-					std::os::fd::AsRawFd::as_raw_fd(&file),
-					libc::LOCK_EX | libc::LOCK_NB,
-				)
-			} != 0
-			{
-				bail!("live final owner: {}", ledger.display());
-			}
-			file
+			acquire_owner_lock(file, &ledger)?
 		};
+		// A live owner can finish retirement while recovery waits on its fd.
+		if !ledger.try_exists()? && !lock_path.try_exists()? {
+			continue;
+		}
 		let row = read_ledger(&ledger)?;
 		if row.status == "retiring" {
 			retire(&ledger)?;
@@ -594,6 +593,42 @@ pub fn check_schedule(
 	result: &crate::types::FinalResult,
 	acceptance: &crate::types::Acceptance,
 ) -> Result<()> {
+	if let Some(hash) = acceptance
+		.writeback_admission
+		.as_ref()
+		.and_then(|a| a.backing_sha256.as_ref())
+	{
+		ensure!(
+			digest(&out.join("WRITEBACK-ADMISSION.json"))? == *hash,
+			"writeback admission proof changed"
+		);
+	}
+	if acceptance.storage_required.value() == Some(&true) {
+		let hash = result
+			.records
+			.get("STORAGE")
+			.context("missing required storage receipt")?;
+		ensure!(
+			digest(&out.join("STORAGE.json"))? == *hash,
+			"storage receipt changed"
+		);
+		let record = read(&out.join("STORAGE.json"))?;
+		for (name, hash) in record["wait_receipts"]
+			.as_object()
+			.context("missing wait receipt index")?
+		{
+			ensure!(
+				Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
+					&& name.starts_with("STORAGE-")
+					&& name.ends_with(".jsonl"),
+				"invalid wait receipt"
+			);
+			ensure!(
+				hash.as_str() == Some(digest(&out.join(name))?.as_str()),
+				"wait receipt changed: {name}"
+			);
+		}
+	}
 	let declared = acceptance.schedule_sha256.value();
 	let bound = result.records.get("SCHEDULE");
 	ensure!(

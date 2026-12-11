@@ -697,6 +697,16 @@ pub fn run_case(
 		if let Some(groups) = env.get("RNX_FINAL_GROUPS").filter(|g| !g.is_empty()) {
 			case_env.insert("RNX_FINAL_GROUPS".into(), groups.clone());
 		}
+		let storage = env
+			.get("RNX_FINAL_STORAGE_SAMPLE")
+			.filter(|_| selector.starts_with("experimental_core::tests::gap_hunt::"));
+		if let Some(path) = storage {
+			case_env.insert("RNX_FINAL_STORAGE_SAMPLE".into(), path.clone());
+			case_env.insert(
+				"RNX_FINAL_WAIT_DIR".into(),
+				d.to_string_lossy().into_owned(),
+			);
+		}
 		let mut command = args;
 		command.extend(["--nocapture".into(), "--test-threads=1".into()]);
 		let mut cwd = d.clone();
@@ -741,14 +751,35 @@ pub fn run_case(
 			stdout: d.join("stdout.log"),
 			stderr: Some(d.join("stderr.log")),
 		};
-		let code = if env.contains_key("RNX_FINAL")
+		let execution = if env.contains_key("RNX_FINAL")
 			&& !truthy(&c["sandbox"])
 			&& selector.starts_with("experimental_core::tests::gap_hunt::")
 		{
 			run_gap_case(p, call)
 		} else {
 			p.run(&call)
-		}?;
+		};
+		if let Some(path) = storage {
+			let dest = Path::new(path)
+				.parent()
+				.context("storage sample has no parent")?;
+			for entry in std::fs::read_dir(&d)? {
+				let file = entry?;
+				if let Some(name) = file.file_name().to_str()
+					&& name.starts_with("STORAGE-bounded-")
+					&& name.ends_with(".jsonl")
+				{
+					std::fs::copy(
+						file.path(),
+						dest.join(format!(
+							"STORAGE-contract-{}-{name}",
+							c["name"].as_str().context("missing case name")?
+						)),
+					)?;
+				}
+			}
+		}
+		let code = execution?;
 		r.insert("exit".into(), json!(code));
 		let text = String::from_utf8_lossy(&std::fs::read(d.join("stdout.log"))?).into_owned();
 		let counts: Vec<(u64, u64)> = RESULT

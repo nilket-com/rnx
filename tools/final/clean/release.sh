@@ -38,6 +38,7 @@ if [[ -f $run/fetch.json ]]; then
 	mv -- "$out/FETCH.json.pending" "$out/FETCH.json"
 fi
 cd /
+release_writeback "$area"
 release_owned "$run"
 rm -- "$area/attempt.json"
 ended=$(cut -d' ' -f1 /proc/uptime)

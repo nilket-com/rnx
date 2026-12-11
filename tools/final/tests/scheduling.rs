@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 struct Dir(PathBuf);
 impl Dir {
 	fn new() -> Self {
-		let path = std::env::temp_dir().join(format!("rnx-final-scheduling-{}", invocation_id()));
+		let parent = std::env::var_os("RNX_FINAL_WRITEBACK")
+			.map(PathBuf::from)
+			.unwrap_or_else(std::env::temp_dir);
+		let path = parent.join(format!("rnx-final-scheduling-{}", invocation_id()));
 		std::fs::create_dir(&path).unwrap();
 		Self(path.canonicalize().unwrap())
 	}
@@ -124,6 +127,7 @@ struct Flow {
 	/// The watcher's decision on the handoff's write.
 	handoff_decision: Option<bool>,
 	timeouts: Vec<String>,
+	observations: Vec<(String, u64)>,
 }
 
 /// An inotify watch for reads of `path`, as a raw descriptor.
@@ -479,6 +483,29 @@ impl Fake {
 	}
 }
 
+fn unix_ms() -> u64 {
+	std::time::SystemTime::now()
+		.duration_since(std::time::UNIX_EPOCH)
+		.unwrap()
+		.as_millis() as u64
+}
+
+#[test]
+fn readiness_timeout_records_the_unobserved_predicate() {
+	let fake = Fake::new(vec![], &[]);
+	fake.until_for(
+		"forced missing notification",
+		Duration::from_millis(1),
+		|_| false,
+	);
+	let flow = fake.flow.lock().unwrap();
+	let row: Value = serde_json::from_str(&flow.timeouts[0]).unwrap();
+	assert_eq!(row["awaited"], "forced missing notification");
+	assert!(row["deadline_fired_ms"].as_u64().unwrap() >= row["start_ms"].as_u64().unwrap());
+	assert!(row["predicate_observed_ms"].is_null());
+	assert!(row["latest_storage"] == "unavailable" || row["latest_storage"]["age_ms"].is_number());
+}
+
 /// Raw writes to the fifo, one per chunk, as Cargo's jobs return tokens.
 fn write_tokens(fifo: &Path, chunks: &[usize]) {
 	let mut f = std::fs::OpenOptions::new().write(true).open(fifo).unwrap();
@@ -491,13 +518,59 @@ impl Fake {
 	/// Wait, bounded, until `done` holds of the flow; a wait that runs out
 	/// is recorded, and fails the control.
 	fn until(&self, what: &str, done: impl Fn(&mut Flow) -> bool) {
+		self.until_for(what, Duration::from_secs(20), done);
+	}
+
+	fn until_for(&self, what: &str, limit: Duration, done: impl Fn(&mut Flow) -> bool) {
+		let began = unix_ms();
 		let flow = self.flow.lock().unwrap();
 		let (mut flow, wait) = self
 			.moved
-			.wait_timeout_while(flow, Duration::from_secs(20), |f| !done(f))
+			.wait_timeout_while(flow, limit, |f| !done(f))
 			.unwrap();
-		if wait.timed_out() {
-			flow.timeouts.push(what.to_owned());
+		let observed = unix_ms();
+		let timed_out = wait.timed_out();
+		if !timed_out {
+			flow.observations.push((what.to_owned(), observed));
+		}
+		let preceding = timed_out.then(|| flow.observations.clone());
+		drop(flow);
+		if timed_out || std::env::var_os("RNX_FINAL_STORAGE_SAMPLE").is_some() {
+			let fired = observed;
+			let sample = std::env::var_os("RNX_FINAL_STORAGE_SAMPLE")
+				.and_then(|p| std::fs::read(p).ok())
+				.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+			let storage = sample
+				.and_then(|s| {
+					Some(
+						json!({"age_ms":i128::from(fired)-i128::from(s["unix_ms"].as_u64()?),"sample":s}),
+					)
+				})
+				.unwrap_or_else(|| json!("unavailable"));
+			let entry=json!({"awaited":what,"start_ms":began,"deadline_fired_ms":timed_out.then_some(fired),"wait_return_ms":fired,"predicate_observed_ms":(!timed_out).then_some(observed),"kill_ms":null,"exit_ms":null,"drain_ms":null,"latest_storage":storage,"preceding_events":preceding}).to_string();
+			if let Some(sample) = std::env::var_os("RNX_FINAL_STORAGE_SAMPLE") {
+				use std::io::Write;
+				// The controller retains these tmpfs logs after stage workers drain.
+				let runtime = Path::new(&sample).parent().unwrap();
+				let parent = if std::env::var_os("RNX_FINAL_WRITEBACK").is_some() {
+					runtime.to_owned()
+				} else {
+					std::env::var_os("RNX_FINAL_WAIT_DIR")
+						.map_or_else(|| runtime.to_owned(), PathBuf::from)
+				};
+				let path = parent.join(format!("STORAGE-scheduling-{}.jsonl", std::process::id()));
+				let line = format!("{entry}\n");
+				std::fs::OpenOptions::new()
+					.create(true)
+					.append(true)
+					.open(path)
+					.unwrap()
+					.write_all(line.as_bytes())
+					.unwrap();
+			}
+			if timed_out {
+				self.flow.lock().unwrap().timeouts.push(entry);
+			}
 		}
 	}
 

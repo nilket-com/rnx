@@ -1,0 +1,7 @@
+{
+	"non_target_bytes": 52015177728,
+	"sampled_slice_shmem_limit_bytes": 47244640256,
+	"reservation_bytes": 99259817984,
+	"host_reserve_bytes": 25769803776,
+	"threshold_bytes": 125029621760
+}

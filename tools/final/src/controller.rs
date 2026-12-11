@@ -9,6 +9,7 @@ use crate::outputs;
 use crate::receipt::{atomic_json, digest};
 use crate::scheduler::{self, ALONE, Resources, Targets};
 use crate::selection;
+use crate::storage::WRITEBACK_BUDGET;
 use crate::types;
 use anyhow::{Context as _, Result, bail};
 use job_budget::fifo::{Pool, Tokens};
@@ -209,6 +210,128 @@ fn resolve_pool_width(
 		binding_limit,
 		memory_events_high_delta: None,
 	})
+}
+
+fn writeback_pool(
+	admitted: &job_budget::memory::Observation,
+	current: &job_budget::memory::Observation,
+	parent: &Path,
+) -> Result<(crate::schedule::PoolObservation, Value)> {
+	let cap = WRITEBACK_BUDGET.reservation_bytes;
+	let threshold = WRITEBACK_BUDGET.threshold_bytes;
+	let cpus: Vec<_> = (0..8).chain(10..32).collect();
+	anyhow::ensure!(
+		admitted.cpu_ids == cpus && current.cpu_ids == cpus,
+		"writeback CPU affinity changed"
+	);
+	anyhow::ensure!(
+		admitted
+			.groups
+			.iter()
+			.map(|g| &g.group)
+			.eq(current.groups.iter().map(|g| &g.group)),
+		"writeback admission cgroup hierarchy changed"
+	);
+	let available = admitted
+		.groups
+		.iter()
+		.flat_map(|g| g.limits.values().flatten())
+		.map(|limit| limit.raw_headroom_bytes)
+		.fold(admitted.mem_available_bytes, u64::min);
+	anyhow::ensure!(
+		available >= threshold && job_budget::memory::final_jobs(admitted)? == 30,
+		"invalid pre-mount writeback admission"
+	);
+	let mut outer = current.clone();
+	outer.ancestor_headroom_bytes = outer.mem_available_bytes;
+	outer.binding_cgroup = "host".into();
+	outer.binding_limit = "MemAvailable".into();
+	let mut found = false;
+	for group in &current.groups {
+		for (name, limit) in &group.limits {
+			let Some(limit) = limit else { continue };
+			if Path::new(&group.group) == parent && name == "memory.max" {
+				anyhow::ensure!(limit.limit_bytes == cap, "private writeback cap changed");
+				found = true;
+				continue;
+			}
+			if limit.usable_bytes < outer.ancestor_headroom_bytes {
+				outer.ancestor_headroom_bytes = limit.usable_bytes;
+				outer.binding_cgroup = group.group.clone();
+				outer.binding_limit = name.clone();
+			}
+		}
+	}
+	anyhow::ensure!(found, "missing private writeback cap");
+	let width = resolve_pool_width(&outer, Some(30))?;
+	let inside = job_budget::memory::final_jobs(current)?;
+	Ok((
+		width,
+		json!({"available_before_mount":available,"threshold_bytes":threshold,"pre_mount_pool":30,"private_cap_bytes":cap,"inside_cap_pool":inside,"host_ancestor_pool":job_budget::memory::final_jobs(&outer)?}),
+	))
+}
+
+#[cfg(test)]
+mod writeback_tests {
+	use super::*;
+	use job_budget::memory::{Group, Limit, Observation};
+	#[test]
+	fn only_qualified_writeback_uses_the_pre_mount_pool() -> Result<()> {
+		let budget = &*WRITEBACK_BUDGET;
+		assert_eq!(budget.non_target_bytes, 39_130_275_840 + (12_u64 << 30));
+		assert_eq!(
+			budget.reservation_bytes,
+			budget.non_target_bytes + budget.sampled_slice_shmem_limit_bytes
+		);
+		assert_eq!(
+			budget.threshold_bytes,
+			budget.reservation_bytes + budget.host_reserve_bytes
+		);
+		let parent = Path::new("/rnxwriteback01234567890123456789012345678901.slice");
+		let mut outside = Observation {
+			cpu_ids: (0..8).chain(10..32).collect(),
+			mem_available_bytes: budget.threshold_bytes,
+			ancestor_headroom_bytes: budget.threshold_bytes,
+			binding_limit: "MemAvailable".into(),
+			binding_cgroup: "host".into(),
+			groups: vec![],
+		};
+		let mut inside = outside.clone();
+		inside.ancestor_headroom_bytes = budget.reservation_bytes;
+		inside.groups.push(Group {
+			group: parent.display().to_string(),
+			fields: BTreeMap::new(),
+			current_bytes: 0,
+			cache_credit_bytes: 0,
+			limits: BTreeMap::from([(
+				"memory.max".into(),
+				Some(Limit {
+					limit_bytes: budget.reservation_bytes,
+					raw_headroom_bytes: budget.reservation_bytes,
+					usable_bytes: budget.reservation_bytes,
+				}),
+			)]),
+		});
+		outside.groups.push(Group {
+			limits: BTreeMap::new(),
+			..inside.groups[0].clone()
+		});
+		assert_eq!(resolve_pool_width(&inside, None)?.derived_width, 26);
+		assert_eq!(resolve_pool_observation(&inside, true)?.effective_width, 14);
+		let (pool, receipt) = writeback_pool(&outside, &inside, parent)?;
+		assert_eq!(pool.effective_width, 30);
+		assert_eq!(receipt["inside_cap_pool"], 26);
+		let mut low = outside.clone();
+		low.mem_available_bytes -= 1;
+		assert!(writeback_pool(&low, &inside, parent).is_err());
+		assert!(writeback_pool(&outside, &inside, Path::new("/wrong.slice")).is_err());
+		inside.groups.push(Group {
+			group: "/outer".into(),
+			..inside.groups[0].clone()
+		});
+		assert!(writeback_pool(&outside, &inside, parent).is_err());
+		Ok(())
+	}
 }
 
 /// The real calls.
@@ -672,6 +795,12 @@ fn stage_environment(
 		out.clone()
 	};
 	let mut env = base.clone();
+	if base.contains_key("RNX_FINAL_STORAGE_SAMPLE") {
+		env.insert("RNX_FINAL_STORAGE_STAGE".into(), stage.1.to_owned());
+		if let Some(slice) = crate::storage::fixture_slice(stage.1) {
+			env.insert("RNX_FINAL_FIXTURE_SLICE".into(), slice);
+		}
+	}
 	env.remove("RNX_FINAL_DEVELOPMENT");
 	env.remove("RNX_FINAL_RUNTIME_AT_START");
 	if stage.1 == "fixed-route" {
@@ -2540,7 +2669,7 @@ fn run_stages(
 			});
 	}
 	if let Some(mut obs) = pool_observation.clone() {
-		let events_after = job_budget::memory::memory_events();
+		let events_after = crate::storage::memory_events();
 		obs.memory_events_high_delta = events_before
 			.as_ref()
 			.and_then(|b| b.get("high"))
@@ -3149,6 +3278,7 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 	let host_start = host_run.map(crate::clean::host_start).transpose()?;
 	let observation = settings.hooks.memory_observation();
 	let events_before = job_budget::memory::memory_events();
+	let mut writeback_admission = None;
 	let (tokens, pool_observation) = match settings.tokens {
 		Some(tokens) => {
 			let obs = observation.ok().map(|o| {
@@ -3180,7 +3310,40 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 					SCORED_POOL_WIDTH
 				}
 			});
-			let obs = resolve_pool_width(&observation?, required)?;
+			let current = observation?;
+			let obs = if required == Some(30) && host_run.is_some() {
+				let backing = std::env::var("RNX_FINAL_WRITEBACK")
+					.context("missing admitted writeback backing")?;
+				let runtime = PathBuf::from(
+					std::env::var_os("RUNTIME_DIRECTORY")
+						.context("missing writeback runtime directory")?,
+				);
+				let proof: Value = serde_json::from_slice(&std::fs::read(
+					runtime.join("WRITEBACK-ADMISSION.json"),
+				)?)?;
+				anyhow::ensure!(
+					proof["path"].as_str() == Some(backing.as_str())
+						&& proof["linger"] == "yes"
+						&& proof["available_bytes"].as_u64().is_some_and(
+							|free| free >= WRITEBACK_BUDGET.sampled_slice_shmem_limit_bytes
+						),
+					"writeback backing admission changed"
+				);
+				let admitted: job_budget::memory::Observation =
+					serde_json::from_slice(&std::fs::read(runtime.join("admission.json"))?)?;
+				let unit = settings.unit.as_deref().context("missing writeback unit")?;
+				let parent = Path::new(unit)
+					.parent()
+					.context("missing writeback parent")?;
+				let (width, mut receipt) = writeback_pool(&admitted, &current, parent)?;
+				let path = out.join("WRITEBACK-ADMISSION.json");
+				atomic_json(&path, &proof)?;
+				receipt["backing_sha256"] = json!(digest(&path)?);
+				writeback_admission = Some(receipt);
+				width
+			} else {
+				resolve_pool_width(&current, required)?
+			};
 			(obs.effective_width, Some(obs))
 		}
 	};
@@ -3198,6 +3361,7 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 	let (mut selection_value, mut owner, mut failed_row) = (None, None, None);
 	// Set once the stages begin: from then on the final owes a schedule.
 	let mut scheduled = false;
+	let mut storage = None;
 
 	let (mut evidence_map, mut tools, mut rows, mut disk) =
 		(Map::new(), json!({}), Vec::new(), Map::new());
@@ -3265,6 +3429,37 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 				events_before: events_before.clone(),
 				..Default::default()
 			};
+			if host_run.is_some() {
+				let session = storage.insert(crate::storage::Session::start(
+					&root,
+					out,
+					settings
+						.unit
+						.as_deref()
+						.context("instrumented final requires a unit")?,
+				)?);
+				for row in selected["stages"].as_array().context("missing stages")? {
+					session.stage(row[0].as_str().context("missing stage name")?)?;
+				}
+				environment.insert(
+					"RNX_FINAL_STORAGE_SAMPLE".into(),
+					session.latest.display().to_string(),
+				);
+				environment.insert("RNX_FINAL_WAIT_DIR".into(), out.display().to_string());
+			}
+			if settings
+				.unit
+				.as_deref()
+				.and_then(|u| Path::new(u).file_name())
+				.and_then(|name| name.to_str())
+				.is_some_and(|s| s.starts_with("rnx-entry-rehearsal-"))
+			{
+				anyhow::ensure!(
+					writeback_admission.is_some() && storage.is_some(),
+					"entry rehearsal lacks Strix admission or storage"
+				);
+				bail!("entry rehearsal reached stage dispatch");
+			}
 			scheduled = true;
 			let failure = run_stages(
 				&settings,
@@ -3320,12 +3515,18 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 		}
 	}
 	// Throttling at the control group's high limit is evidence about a failed deadline.
-	acceptance["memory"] = json!({"tokens": tokens.to_string(), "events_before": events_before, "events_after": job_budget::memory::memory_events()});
+	acceptance["memory"] = json!({"tokens": tokens.to_string(), "events_before": events_before, "events_after": crate::storage::memory_events()});
+	if let Some(admission) = writeback_admission {
+		acceptance["writeback_admission"] = admission;
+	}
 	if let Some(row) = &failed_row {
 		acceptance["failed_stage"] = row["name"].clone();
 		if let Some(f) = row.get("failure") {
 			acceptance["failure"] = f.clone();
 		}
+	}
+	if storage.is_some() {
+		acceptance["storage_required"] = json!(true);
 	}
 	let release = terminal(
 		&settings,
@@ -3454,6 +3655,26 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 			}
 		}
 		limit = run["limits"]["seconds"].as_u64().map(|n| n as f64);
+	}
+	if let Some(session) = storage {
+		match session
+			.finish()
+			.and_then(|()| digest(&out.join("STORAGE.json")))
+		{
+			Ok(hash) => r["records"]["STORAGE"] = json!(hash),
+			Err(error) => {
+				r["status"] = json!("FAIL");
+				r["complete_final"] = json!(false);
+				r["publication_eligible"] = json!(false);
+				r["error"] = json!(format!(
+					"{}storage: {error:#}",
+					r["error"]
+						.as_str()
+						.map(|s| format!("{s}; "))
+						.unwrap_or_default()
+				));
+			}
+		}
 	}
 	r["seconds"] = json!(seconds);
 	if scope == "complete"

@@ -25,14 +25,14 @@ pub const CASE_MEMORY_BYTES: u64 = 2 * GIB;
 /// deadline-bounded tests fail, so a fifth of its memory stays free (ADR 0407).
 pub const FINAL_RESERVE_SHARE: f64 = 0.20;
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, serde::Deserialize, Serialize, PartialEq)]
 pub struct Limit {
 	pub limit_bytes: u64,
 	pub raw_headroom_bytes: u64,
 	pub usable_bytes: u64,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, serde::Deserialize, Serialize, PartialEq)]
 pub struct Group {
 	pub group: String,
 	pub current_bytes: u64,
@@ -41,7 +41,7 @@ pub struct Group {
 	pub limits: BTreeMap<String, Option<Limit>>,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, serde::Deserialize, Serialize, PartialEq)]
 pub struct Observation {
 	pub cpu_ids: Vec<usize>,
 	pub mem_available_bytes: u64,
@@ -293,7 +293,12 @@ pub fn memory_events() -> Option<BTreeMap<String, u64>> {
 	let name = membership
 		.lines()
 		.find_map(|line| line.strip_prefix("0::"))?;
-	let text = std::fs::read_to_string(format!("/sys/fs/cgroup{name}/memory.events")).ok()?;
+	memory_events_at(&Path::new("/sys/fs/cgroup").join(name.trim_start_matches('/')))
+}
+
+/// Hierarchical counters for a delegated final and its child stage groups.
+pub fn memory_events_at(group: &Path) -> Option<BTreeMap<String, u64>> {
+	let text = std::fs::read_to_string(group.join("memory.events")).ok()?;
 	text.lines()
 		.map(|row| {
 			let mut parts = row.split_whitespace();

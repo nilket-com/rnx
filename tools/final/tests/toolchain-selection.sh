@@ -131,6 +131,21 @@ claim_run() {
 	jq -nc --arg identity "$(stat -c '%d:%i' "$1/run")" '{identity:$identity}' >"$1/attempt.json"
 }
 OWNERSHIP
+# Exercise outer admission and then run the nested complete fixture with the
+# outer environment still present. Only the launcher passes the slice argument.
+cat >"$repo/tools/final/clean/writeback.sh" <<'WRITEBACK'
+writeback_start() {
+	[[ $1 == rnxwriteback00000000000000000000000000000000.slice && -z ${PIN_NESTED_ENTRY:-} ]]
+	[[ ${args[*]} == --complete ]]
+	local nested_status=0
+	(PIN_NESTED_ENTRY=1 RNX_FINAL_WRITEBACK=/tmp/outer-targets RUNTIME_DIRECTORY=/run/outer \
+		PIN_FIXTURE_AREA="$area-nested" RNX_FINAL_RUNS_ROOT="$area-nested" PIN_FIXTURE_TRACE="$out/nested.trace" \
+		bash tools/final/clean/entry.sh 0 --out "$out/nested" "${args[@]}") || nested_status=$?
+	[[ $nested_status == 73 && -s $out/nested.trace ]]
+	jq -e '.scope=="fixture" and .status=="PASS"' "$out/nested/STATIC.json" >/dev/null
+	printf 'admitted once\n' >"$out/outer-admission"
+}
+WRITEBACK
 cat >>"$repo/tools/final/clean/downloads.sh" <<'DOWNLOADS'
 
 download_plan() { :; }
@@ -215,10 +230,15 @@ check_clean_scripts() {
 	candidate=$(git -C "$fetch_root" commit-tree "$(git -C "$fetch_root" write-tree)" -p "$plan" -m 'impl: adr 0425 pin fixture')
 	git -C "$fetch_root" checkout --quiet --detach "$candidate"
 	: >"$trace"
+	local outer=()
+	if [[ $dir == "$scratch/original" ]]; then
+		outer=(--complete --writeback-slice rnxwriteback00000000000000000000000000000000.slice)
+	fi
 	(cd "$fetch_root"; env -i PATH="$PATH" HOME="$HOME" GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" \
 		PIN_FIXTURE_BASE="$base" PIN_FIXTURE_TRACE="$trace" PIN_FIXTURE_AREA="$area" \
-		RNX_FINAL_RUNS_ROOT="$area" bash tools/final/clean/entry.sh 0 --out "$dir/fetch") || status=$?
+		RNX_FINAL_RUNS_ROOT="$area" bash tools/final/clean/entry.sh 0 --out "$dir/fetch" "${outer[@]}") || status=$?
 	[[ $status == 73 ]]
+	if ((${#outer[@]})); then [[ -s $dir/fetch/outer-admission ]]; fi
 	run=$area/run
 	diff -u <(printf '+%s %s\n' "$candidate_pin" Cargo.toml "$base_pin" \
 		"$run/scratch/fetch-sources/$base/Cargo.toml" "$anchor_pin" "$run/scratch/fetch-sources/$anchor/Cargo.toml") \

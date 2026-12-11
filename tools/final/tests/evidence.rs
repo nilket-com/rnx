@@ -549,3 +549,75 @@ fn interrupted_stage_scratch_is_recovered_and_a_foreign_candidate_survives() {
 	assert!(!owned.exists());
 	assert_eq!(std::fs::read(foreign.join("sentinel")).unwrap(), b"keep");
 }
+
+#[test]
+fn recovery_waits_for_an_inherited_owner_lock_and_refuses_a_persistent_one() {
+	use std::io::{BufRead, BufReader};
+	use std::process::{Command, Stdio};
+	use std::time::{Duration, Instant};
+
+	// Fork in a separate process so the child inherits only this fixture's
+	// lock. The parent reports readiness after closing its own descriptor.
+	let script = r#"
+import fcntl, os, select, sys
+lock = open(sys.argv[1], 'r+')
+fcntl.flock(lock, fcntl.LOCK_EX)
+child = os.fork()
+if child == 0:
+	select.select([sys.stdin], [], [], 15)
+	os.execl('/bin/true', 'true')
+lock.close()
+print('inherited', flush=True)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
+"#;
+	let _turn = forks();
+	for retiring in [false, true] {
+		for persistent in [false, true] {
+			let (f, mut owner) = Fixture::new();
+			let payload = owner.assign(&f.root, "bulk", None).unwrap();
+			if retiring {
+				owner.release().unwrap();
+				let mut row = ledger(&owner);
+				row["status"] = json!("retiring");
+				atomic_json(&owner.path, &row).unwrap();
+			}
+			let path = owner.path.clone();
+			let before = std::fs::read(&path).unwrap();
+			owner.close();
+			let mut holder = Command::new("python3")
+				.args(["-c", script])
+				.arg(path.with_extension("lock"))
+				.stdin(Stdio::piped())
+				.stdout(Stdio::piped())
+				.spawn()
+				.unwrap();
+			let mut ready = String::new();
+			BufReader::new(holder.stdout.take().unwrap())
+				.read_line(&mut ready)
+				.unwrap();
+			assert_eq!(ready.trim(), "inherited");
+			let release = holder.stdin.take().unwrap();
+			if persistent {
+				let start = Instant::now();
+				let err = recover(&f.registry, no_drain).unwrap_err();
+				assert!(err.to_string().contains("live final owner"), "{err}");
+				assert!(start.elapsed() >= Duration::from_secs(2));
+				assert_eq!(std::fs::read(&path).unwrap(), before);
+				assert_eq!(payload.exists(), !retiring);
+				drop(release);
+				assert!(holder.wait().unwrap().success());
+				recover(&f.registry, no_drain).unwrap();
+			} else {
+				let delayed = std::thread::spawn(move || {
+					std::thread::sleep(Duration::from_millis(100));
+					drop(release);
+				});
+				let result = recover(&f.registry, no_drain);
+				delayed.join().unwrap();
+				assert!(holder.wait().unwrap().success());
+				result.unwrap();
+			}
+			assert!(!path.exists() && !payload.exists());
+		}
+	}
+}

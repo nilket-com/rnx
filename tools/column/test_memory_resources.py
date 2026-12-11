@@ -138,6 +138,23 @@ class Accounting(unittest.TestCase):
 			'--unit=rnx-memory-control-'+uuid.uuid4().hex,
 			'--property=MemoryMax=6G','--property=MemoryHigh=5G','--property=MemorySwapMax=0',
 			'--property=RuntimeMaxSec=180',sys.executable,'-B',str(Path(__file__).with_name('memory_live.py').resolve()),'--out',str(out)]
+		# A measured fixture needs its own limits and a persistent accounting
+		# parent. The foreground scope also preserves process-tree accounting.
+		membership = Path('/proc/self/cgroup').read_text().strip().split('0::')[-1]
+		parts = Path(membership).parts
+		parent = next((name for name in parts if name.startswith('rnxwriteback') and name.endswith('.slice')), None)
+		stage_slice = os.environ.get('RNX_FINAL_FIXTURE_SLICE')
+		if parent:
+			stage = next(name.removeprefix('stage-') for name in parts if name.startswith('stage-'))
+			expected = parent[:-6] + '-rnxfixture' + stage.encode().hex() + '.slice'
+			if stage_slice and stage_slice != expected:
+				raise ValueError('fixture slice differs from owning final stage')
+			stage_slice = expected
+		if stage_slice:
+			subprocess.run(['systemctl','--user','start',stage_slice],check=True,timeout=30)
+			command[command.index('--wait')]='--scope'
+			command.insert(3,'--slice='+stage_slice)
+			command.extend(['--expected-slice',stage_slice])
 		done = subprocess.run(command,capture_output=True,text=True,timeout=240)
 		self.assertEqual(done.returncode,0,done.stderr + ((out/'RESULT.json').read_text() if (out/'RESULT.json').exists() else ''))
 		row = json.loads((out/'RESULT.json').read_text()); self.assertEqual(row['status'],'PASS')

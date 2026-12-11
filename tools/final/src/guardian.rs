@@ -35,6 +35,8 @@ pub struct Process {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Completion {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub process_io: Option<[u64; 2]>,
 	/// The stage's exit status, or 128 + its signal.
 	pub status: i32,
 	/// Descendants killed after the stage itself ended.
@@ -371,6 +373,7 @@ pub struct Outcome {
 
 /// One guarded stage, from the controller's side.
 pub struct Guarded {
+	membership: Option<crate::storage::Membership>,
 	pub record: PathBuf,
 	/// How long a stopped guardian has to finish draining.
 	pub drain_deadline: Duration,
@@ -475,6 +478,9 @@ impl Guarded {
 			128 + std::os::unix::process::ExitStatusExt::signal(&status).unwrap_or(0)
 		});
 		let record = read_record(&self.record)?;
+		if let Some(membership) = &self.membership {
+			membership.retire(record.completion.value().and_then(|c| c.process_io))?;
+		}
 		let has_completion = record.completion.value().is_some();
 		let (cpu_user_seconds, cpu_system_seconds) = match &record.completion {
 			Field::Value(c) => (c.cpu_user_seconds, c.cpu_system_seconds),
@@ -513,8 +519,12 @@ pub fn spawn(
 	let (release_read, release_write) = pipe()?;
 	let read_fd = release_read.as_raw_fd();
 	let mut launcher = std::process::Command::new(guardian_exe);
+	let membership = crate::storage::Membership::lookup(environment);
+	launcher.arg("guardian");
+	if membership.as_ref().is_some_and(|m| m.process_accounting()) {
+		launcher.arg("--account-io");
+	}
 	launcher
-		.arg("guardian")
 		.arg("--release-fd")
 		.arg(read_fd.to_string())
 		.arg("--parent")
@@ -543,7 +553,7 @@ pub fn spawn(
 			Ok(())
 		});
 	}
-	let child = launcher.spawn().context("start stage guardian")?;
+	let mut child = launcher.spawn().context("start stage guardian")?;
 	drop(release_read);
 	let pid = child.id() as i32;
 	let fd = pidfd(pid)?;
@@ -556,7 +566,15 @@ pub fn spawn(
 		stage: Field::Null,
 		completion: Field::Null,
 	};
+	if let Some(m) = &membership
+		&& let Err(e) = m.attach(child.id())
+	{
+		drop(release_write);
+		let _ = child.wait();
+		return Err(e);
+	}
 	let mut guarded = Guarded {
+		membership,
 		record: record.clone(),
 		drain_deadline: GRACE + DRAIN_MARGIN,
 		child,
@@ -578,9 +596,11 @@ pub fn spawn(
 pub fn main(arguments: &[OsString]) -> Result<i32> {
 	let mut iter = arguments.iter();
 	let (mut release_fd, mut parent, mut record) = (None, None, None);
+	let mut account_io = false;
 	let mut command = Vec::new();
 	while let Some(argument) = iter.next() {
 		match argument.to_str() {
+			Some("--account-io") => account_io = true,
 			Some("--release-fd") => {
 				release_fd = iter.next().and_then(|v| v.to_str()?.parse::<RawFd>().ok())
 			}
@@ -642,10 +662,15 @@ pub fn main(arguments: &[OsString]) -> Result<i32> {
 	if !released {
 		return Ok(UNRELEASED);
 	}
-	run(&record, &command, &blocked)
+	run(&record, &command, &blocked, account_io)
 }
 
-fn run(record_path: &Path, command: &[OsString], blocked: &libc::sigset_t) -> Result<i32> {
+fn run(
+	record_path: &Path,
+	command: &[OsString],
+	blocked: &libc::sigset_t,
+	account_io: bool,
+) -> Result<i32> {
 	let mut record = read_record(record_path)?;
 	let program = CString::new(command[0].as_bytes())?;
 	let argv: Vec<CString> = command
@@ -753,6 +778,7 @@ fn run(record_path: &Path, command: &[OsString], blocked: &libc::sigset_t) -> Re
 	let (cpu_user_seconds, cpu_system_seconds) = children_cpu_seconds()?;
 	let status = status.unwrap_or(128 + libc::SIGKILL);
 	record.completion = Field::Value(Completion {
+		process_io: account_io.then(crate::storage::own_io).transpose()?,
 		status,
 		killed,
 		cpu_user_seconds: Some(cpu_user_seconds),
@@ -863,7 +889,8 @@ pub fn own_unit() -> Result<String> {
 		.find_map(|l| l.strip_prefix("0::"))
 		.context("no unified control group")?
 		.to_owned();
-	let leaf = path.rsplit('/').next().unwrap_or_default();
+	let unit = crate::storage::service_for_controller(&path).unwrap_or_else(|| path.clone());
+	let leaf = unit.rsplit('/').next().unwrap_or_default();
 	ensure!(
 		leaf.ends_with(".service") && !leaf.starts_with("user@"),
 		"a complete final runs in its own systemd unit; this process is in {path}"
@@ -874,7 +901,7 @@ pub fn own_unit() -> Result<String> {
 		procs.split_whitespace().all(|p| p == me),
 		"the final's systemd unit {path} holds other processes"
 	);
-	Ok(path)
+	Ok(unit)
 }
 
 /// Whether a unit's control group has ended: it says it holds no process,

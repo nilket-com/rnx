@@ -25,8 +25,28 @@ pub struct Route {
 }
 type Routes = BTreeMap<String, Route>;
 
-// The matched adapter and upstream edits in ADR 0323 justified keeping
-// Cargo's declared incremental settings in these two test configurations.
+fn memory_group(group: &Path) -> bool {
+	matches!(
+		group.to_str(),
+		Some(
+			"adapters/candle/target/debug"
+				| "target/release"
+				| "adapters/polars/target/debug"
+				| "target/debug"
+				| "rune/hegel_tests/target/debug"
+				| "adapters/file-provider/target/debug"
+				| "adapters/polars/target/release"
+				| "demos/candle/target/release"
+				| "demos/candle/target/debug"
+				| "baseline/demos/candle/target/debug"
+				| "demos/polars/target/debug"
+				| "baseline/demos/polars/target/debug"
+				| "target/engine-dev"
+		)
+	)
+}
+
+// Warm development runs retain the two incremental configurations of ADR 0323.
 fn keep_incremental(stage: &str) -> bool {
 	matches!(stage, "adapter-polars" | "suite-adapter-candle")
 }
@@ -256,6 +276,7 @@ impl BuildTargets {
 			&base,
 			root.join("target/build-recipes"),
 			catalogue::commands(out, root)?,
+			false,
 		)
 	}
 
@@ -271,7 +292,14 @@ impl BuildTargets {
 			base.canonicalize()? == base,
 			"noncanonical development target"
 		);
-		Self::prepare_routes(root, baseline, &base, out.join("build-recipes"), stages)
+		Self::prepare_routes(
+			root,
+			baseline,
+			&base,
+			out.join("build-recipes"),
+			stages,
+			true,
+		)
 	}
 
 	fn prepare_routes(
@@ -280,7 +308,14 @@ impl BuildTargets {
 		base: &Path,
 		stage_dir: PathBuf,
 		stages: Vec<catalogue::Stage>,
+		development: bool,
 	) -> Result<Self> {
+		let memory = (!development
+			&& std::env::var_os("RNX_FINAL_RUN")
+				.map(PathBuf::from)
+				.is_some_and(|run| run.join("source") == root))
+		.then(|| std::env::var_os("RNX_FINAL_WRITEBACK").map(PathBuf::from))
+		.flatten();
 		let mut routes = BTreeMap::new();
 		let targets = scheduler::Targets::new(root);
 		fs::create_dir(&stage_dir)?;
@@ -289,7 +324,7 @@ impl BuildTargets {
 			let mut stage_routes = Routes::new();
 			for (cmd, published) in declarations {
 				let key = recipe_key(&cmd, published)?;
-				let disable_incremental = !keep_incremental(&name);
+				let disable_incremental = !development || !keep_incremental(&name);
 				let group = sharing_group(root, &targets, &name, &cmd, published)?;
 				ensure!(
 					group.is_relative()
@@ -302,6 +337,8 @@ impl BuildTargets {
 					&& base.starts_with(root.join("target/final-development"))
 				{
 					stage_dir.join("fixed-route").join(&group)
+				} else if let Some(mount) = memory.as_ref().filter(|_| memory_group(&group)) {
+					mount.join("builds").join(&group)
 				} else {
 					base.join(&group)
 				};
