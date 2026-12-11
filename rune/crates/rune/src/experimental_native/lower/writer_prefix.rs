@@ -248,15 +248,49 @@ impl WriterPrefix {
 		let head = b.create_block();
 		let body = b.create_block();
 		let finish = b.create_block();
+		let pairs = b.create_block();
+		let pair_body = b.create_block();
+		let tail = b.create_block();
 		let index = b.append_block_param(head, types::I64);
-		let previous = b.append_block_param(head, types::F64);
-		b.ins().brif(
-			eligible,
-			head,
-			&[zero.into(), zero_float.into()],
-			scalar,
-			&[],
-		);
+
+		let pair_index = b.append_block_param(pairs, types::I64);
+		let wide = types::F64X2;
+		let memory = MemFlagsData::new().with_notrap();
+		// A singleton slice cannot supply two fallback lanes. Give a
+		// mispredicted pair a private, initialized two-cell scratch view.
+		let slot = b.create_sized_stack_slot(ir::StackSlotData::new(
+			ir::StackSlotKind::ExplicitSlot,
+			16,
+			3,
+		));
+		let scratch = b.ins().stack_addr(types::I64, slot, 0);
+		b.ins().stack_store(types::I64, zero, slot, 0);
+		b.ins().stack_store(types::I64, zero, slot, 8);
+		let room_for_pair = b
+			.ins()
+			.icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, end, 2);
+		let pair_dst = b.ins().select_spectre_guard(room_for_pair, dst, scratch);
+		let pair_src = b.ins().select_spectre_guard(room_for_pair, src, scratch);
+		let coefficient_pair = b.ins().splat(wide, coefficient);
+		b.ins().brif(eligible, pairs, &[zero.into()], scalar, &[]);
+		b.switch_to_block(pairs);
+		let upper = b.ins().iadd_imm_s(pair_index, 1);
+		let within_pair = b.ins().icmp(IntCC::UnsignedLessThan, upper, end);
+		let safe_pair = b.ins().select_spectre_guard(within_pair, pair_index, zero);
+		b.ins().brif(within_pair, pair_body, &[], tail, &[]);
+		b.switch_to_block(pair_body);
+		let pair_offset = b.ins().ishl_imm_s(safe_pair, 3);
+		let address_dst = b.ins().iadd(pair_dst, pair_offset);
+		let address_src = b.ins().iadd(pair_src, pair_offset);
+		let lanes_dst = b.ins().load(wide, memory, address_dst, 0);
+		let lanes_src = b.ins().load(wide, memory, address_src, 0);
+		let products = b.ins().fmul(coefficient_pair, lanes_src);
+		let sums = b.ins().fadd(lanes_dst, products);
+		b.ins().store(memory, sums, address_dst, 0);
+		let next_pair = b.ins().iadd_imm_s(pair_index, 2);
+		b.ins().jump(pairs, &[next_pair.into()]);
+		b.switch_to_block(tail);
+		b.ins().jump(head, &[pair_index.into()]);
 		b.switch_to_block(head);
 		let within = b.ins().icmp(IntCC::UnsignedLessThan, index, end);
 		let safe = b.ins().select_spectre_guard(within, index, zero);
@@ -275,8 +309,22 @@ impl WriterPrefix {
 		let bits = b.ins().bitcast(types::I64, plain, sum);
 		b.ins().store(mem, bits, daddr, 0);
 		let next = b.ins().iadd_imm_s(index, 1);
-		b.ins().jump(head, &[next.into(), product.into()]);
+		b.ins().jump(head, &[next.into()]);
 		b.switch_to_block(finish);
+		// Every admitted prefix completes at least one row. Its source is
+		// read-only and disjoint from the destination throughout the call.
+		let previous = if self.product.is_some() {
+			let last = b.ins().iadd_imm_s(index, -1);
+			let valid = b.ins().icmp(IntCC::UnsignedLessThan, last, slen);
+			let safe_last = b.ins().select_spectre_guard(valid, last, zero);
+			let bytes = b.ins().ishl_imm_s(safe_last, 3);
+			let address = b.ins().iadd(src, bytes);
+			let bits = b.ins().load(types::I64, mem, address, 0);
+			let value = b.ins().bitcast(types::F64, plain, bits);
+			b.ins().fmul(coefficient, value)
+		} else {
+			zero_float
+		};
 		PrefixState {
 			count: index,
 			product: previous,

@@ -146,6 +146,7 @@ impl Prefix {
 		address: Value,
 		store: bool,
 		limit: i32,
+		pair: Option<&super::vector_writer::Proof>,
 	) -> bool {
 		let Ok(params) = <&[Value; 6]>::try_from(params) else {
 			return false;
@@ -165,8 +166,10 @@ impl Prefix {
 			|| self.clamp.is_some_and(|seen| seen != clamp)
 			|| minimum(f, clamp.length, params, 3, limit) != Some(15)
 			|| !dominated_bound(f, block, clamp.condition)
-			|| !induction(f, block, clamp)
-		{
+			|| !pair.map_or_else(
+				|| induction(f, block, clamp),
+				|p| p.tail_body == block && clamp.index == p.index && clamp.length == p.end,
+			) {
 			return false;
 		}
 		self.clamp = Some(clamp);

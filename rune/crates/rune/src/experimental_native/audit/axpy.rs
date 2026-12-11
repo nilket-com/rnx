@@ -36,11 +36,27 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 		&[y, y_len] if fused => ((first_src, first_len), (y, y_len), 31),
 		_ => return None,
 	};
+	let wide = if fused {
+		None
+	} else {
+		Some(super::vector_writer::prove(f, map)?)
+	};
 	let mut prefix = Row::default();
 	let mut scalar = Row::default();
 	let mut repeat = None;
 	for block in f.layout.blocks() {
 		for inst in f.layout.block_insts(block) {
+			if wide.as_ref().is_some_and(|p| p.allowed.contains(&inst)) {
+				continue;
+			}
+			if f.dfg
+				.inst_args(inst)
+				.iter()
+				.chain(f.dfg.inst_results(inst))
+				.any(|&v| f.dfg.value_type(v).is_vector())
+			{
+				return None;
+			}
 			let (address, offset, store, ty) = match f.dfg.insts[inst] {
 				InstructionData::Load { arg, offset, .. } => (
 					arg,
@@ -119,8 +135,10 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 			.skip_while(|&i| i != old.inst)
 			.any(|i| i == store.inst)
 		|| !taken_bound(f, &cfg, fast, clamp.condition)
-		|| !super::writer_prefix::induction(f, fast, clamp)
-	{
+		|| match &wide {
+			Some(p) => p.index != clamp.index || p.end != clamp.length || p.tail_body != fast,
+			None => !super::writer_prefix::induction(f, fast, clamp),
+		} {
 		return None;
 	}
 	let fast_test = f.layout.last_inst(head)?;
@@ -147,7 +165,12 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 	let pool = &f.dfg.value_lists;
 	let header = handoff.block(pool);
 	if body.block(pool) != fast
-		|| blocks[0].block(pool) != head
+		|| match &wide {
+			Some(p) => {
+				blocks[0].block(pool) != p.pair_head || p.tail_head != head || finish != p.finish
+			}
+			None => blocks[0].block(pool) != head,
+		}
 		|| blocks[1].block(pool) != header
 		|| !single_pred(&cfg, finish, fast_test)
 	{

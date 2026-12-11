@@ -10,6 +10,7 @@ use std::{ffi::OsStr, os::unix::process::CommandExt};
 
 /// Byte limit for each captured stream and for the observation file.
 pub(super) const CAP: usize = 2 << 20;
+const STDERR_EXCERPT: usize = 1024;
 const WALL: Duration = Duration::from_secs(20);
 
 /// One completed child: its observation envelope and captured streams.
@@ -153,7 +154,9 @@ fn run_bounded_child(
 	let stderr = stderr.join().unwrap();
 	let _ = completed.send(());
 	timer.join().unwrap();
-	let stop = timed_out.load(Ordering::Relaxed) || exceeded.load(Ordering::Relaxed);
+	let timeout = timed_out.load(Ordering::Relaxed);
+	let stream_limit = exceeded.load(Ordering::Relaxed);
+	let stop = timeout || stream_limit;
 	let elapsed = start.elapsed();
 	fs::write(folder.join("stdout"), &stdout).unwrap();
 	fs::write(folder.join("stderr"), &stderr).unwrap();
@@ -161,16 +164,21 @@ fn run_bounded_child(
 		folder.join("receipt.txt"),
 		format!(
 			"case:{label}\nrc:{status}\nstop:{stop}\nelapsed:{:?}\ntimeout:{}\nstream_limit:{}\n",
-			elapsed,
-			timed_out.load(Ordering::Relaxed),
-			exceeded.load(Ordering::Relaxed)
+			elapsed, timeout, stream_limit
 		),
 	)
 	.unwrap();
-	assert!(
-		!stop && status.success() && !exceeded.load(Ordering::Relaxed),
-		"bounded child {selector}: {label}"
-	);
+	if stop || !status.success() {
+		let case = env
+			.iter()
+			.filter(|(key, _)| key.ends_with("_ENGINE") || key.ends_with("_CASE"))
+			.collect::<std::vec::Vec<_>>();
+		let excerpt = String::from_utf8_lossy(&stderr[..stderr.len().min(STDERR_EXCERPT)]);
+		panic!(
+			"bounded child {selector}: {label}, case={case:?}, status={status}, elapsed={elapsed:?}, timeout={timeout}, stream_limit={stream_limit}, stderr={excerpt:?} ({} bytes captured)",
+			stderr.len(),
+		);
+	}
 	assert!(fs::metadata(&result).unwrap().len() <= CAP as u64);
 	let observation = serde_json::from_slice(&fs::read(&result).unwrap()).unwrap();
 	let timing = measure_cpu.then(|| {
@@ -227,6 +235,7 @@ fn blocking_wait_child() {
 			receiver.recv().unwrap();
 		}
 		"stream" => {
+			std::eprintln!("bounded stderr witness");
 			use std::io::Write as _;
 			let _ = std::io::stdout().write_all(&std::vec![b'x'; CAP + 4096]);
 		}
@@ -271,12 +280,34 @@ fn blocking_wait_controls() {
 					mode,
 					&folder,
 					"V4_ORACLE_RESULT",
-					&[("V4_ORACLE_MODE", mode.as_ref())],
+					&[
+						("V4_ORACLE_MODE", mode.as_ref()),
+						("V4_ORACLE_ENGINE", "control".as_ref()),
+						("V4_ORACLE_CASE", "1".as_ref()),
+					],
 					5,
 					wall,
 				)
 			});
-			assert!(failed.is_err(), "{mode}: required stop missing");
+			let Err(failure) = failed else {
+				panic!("{mode}: required stop missing")
+			};
+			let message = failure.downcast_ref::<std::string::String>().unwrap();
+			assert!(message.contains(&format!("bounded child {selector}: {mode}")));
+			for field in [
+				"V4_ORACLE_ENGINE",
+				"V4_ORACLE_CASE",
+				"status=",
+				"elapsed=",
+				"timeout=",
+				"stream_limit=",
+				"stderr=",
+			] {
+				assert!(message.contains(field), "{message}");
+			}
+			if mode == "stream" {
+				assert!(message.contains("bounded stderr witness"), "{message}");
+			}
 			let receipt = fs::read_to_string(folder.join("receipt.txt")).unwrap();
 			assert!(receipt.contains("stop:true\n"));
 			assert!(receipt.contains(if mode == "timeout" {

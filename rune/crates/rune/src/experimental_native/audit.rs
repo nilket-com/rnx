@@ -18,6 +18,7 @@ mod dot_prefix;
 mod fill;
 mod filtered_prefix;
 mod sum_prefix;
+mod vector_writer;
 mod writer_prefix;
 
 pub(in crate::experimental_native) use axpy::live as live_writer;
@@ -96,9 +97,11 @@ const NONE: Perm = Perm {
 /// written has both (the union). `next` is load and store; `end` is load only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AccessMap {
+	pub(super) vector_coefficient: Option<super::lower::VectorCoefficient>,
 	writer_prefix_slots: Option<(i32, i32)>,
 	fill: Option<Fill>,
 	fused_prefix_slots: Option<(i32, i32)>,
+	optimized: bool,
 	carried_prefix_limit: Option<i32>,
 	dot_prefix_limit: Option<i32>,
 	sum_prefix_limit: Option<i32>,
@@ -114,6 +117,13 @@ pub(crate) struct AccessMap {
 }
 
 impl AccessMap {
+	pub(super) fn optimized(self) -> Self {
+		Self {
+			optimized: true,
+			..self
+		}
+	}
+
 	/// N5 uses one read-only control cell and the same narrowly audited, physically
 	/// clamped private-cell accesses. No engine memory is reachable.
 	pub(crate) fn recursion() -> Self {
@@ -124,8 +134,10 @@ impl AccessMap {
 		};
 		Self {
 			writer_prefix_slots: None,
+			vector_coefficient: None,
 			fill: None,
 			fused_prefix_slots: None,
+			optimized: false,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
@@ -176,10 +188,14 @@ impl AccessMap {
 			};
 			cells += 1;
 		}
+		let writer_prefix_slots = super::lower::writer_prefix_slots(region);
 		Self {
-			writer_prefix_slots: super::lower::writer_prefix_slots(region),
+			writer_prefix_slots,
+			vector_coefficient: writer_prefix_slots
+				.and_then(|_| super::lower::vector_coefficient(region)),
 			fill: region.fills(),
 			fused_prefix_slots: super::lower::fused_prefix_slots(region),
+			optimized: false,
 			carried_prefix_limit: super::lower::carried_prefix_limit(region),
 			dot_prefix_limit: super::lower::dot_prefix_limit(region),
 			sum_prefix_limit: super::lower::sum_prefix_limit(region),
@@ -232,8 +248,10 @@ impl AccessMap {
 		}
 		Self {
 			writer_prefix_slots: None,
+			vector_coefficient: None,
 			fill: None,
 			fused_prefix_slots: None,
+			optimized: false,
 			carried_prefix_limit: None,
 			dot_prefix_limit: None,
 			sum_prefix_limit: None,
@@ -303,6 +321,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		return Err(Finding::Memory("signature".into()));
 	}
 	let (buf, rec) = (params[0], params[1]);
+	let pair = if map.writer_prefix_slots.is_some() {
+		Some(
+			vector_writer::prove(func, map)
+				.ok_or_else(|| Finding::Memory("writer pair proof".into()))?,
+		)
+	} else {
+		None
+	};
 	let mut prefix = writer_prefix::Prefix::default();
 	let mut shared = writer_prefix::SharedOffset::default();
 	let mut dot = dot_prefix::Reads::default();
@@ -327,6 +353,18 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	};
 	for block in func.layout.blocks() {
 		for inst in func.layout.block_insts(block) {
+			if pair.as_ref().is_some_and(|p| p.allowed.contains(&inst)) {
+				continue;
+			}
+			if func
+				.dfg
+				.inst_args(inst)
+				.iter()
+				.chain(func.dfg.inst_results(inst))
+				.any(|&v| func.dfg.value_type(v).is_vector())
+			{
+				return Err(Finding::Opcode(func.dfg.display_inst(inst).to_string()));
+			}
 			let data = &func.dfg.insts[inst];
 			let opcode = data.opcode();
 			match opcode {
@@ -528,7 +566,15 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						|| (offset == 0
 							&& ty == types::I64
 							&& map.writer_prefix_slots.is_some_and(|(_, limit)| {
-								prefix.access(func, params, block, base, is_store, limit)
+								prefix.access(
+									func,
+									params,
+									block,
+									base,
+									is_store,
+									limit,
+									pair.as_ref(),
+								)
 							}));
 					let allowed = allowed
 						|| (offset == 0
@@ -891,3 +937,8 @@ pub(crate) fn machine(code: &CompiledCode, vcode: &str) -> Result<Report, Findin
 		stack: counts.stack,
 	})
 }
+
+#[cfg(test)]
+pub(in crate::experimental_native) use vector_writer::plants as vector_writer_plants;
+
+pub(super) use vector_writer::machine as vector_writer_machine;

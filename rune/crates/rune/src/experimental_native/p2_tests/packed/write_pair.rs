@@ -1,3 +1,5 @@
+mod vector_controls;
+
 use super::*;
 
 const SOURCE: &str = r#"
@@ -78,6 +80,7 @@ fn child_packed_write_pair() {
 	refusal_sources();
 	guard_controls(p.code.function(main).unwrap(), write);
 	fuel_and_exit_controls();
+	vector_controls::check();
 }
 
 const CARRIED_SOURCE: &str = r#"
@@ -569,7 +572,7 @@ fn observed_checked(
 	source: &[f64],
 	limit: i64,
 ) -> (Vec<f64>, Option<u32>, usize) {
-	let mut store = super::super::store();
+	let mut store = Store::new(Default::default()).unwrap();
 	let [y, x] = arrays(&mut store, destination, source);
 	let (y, x) = (store.export(y), store.export(x));
 	let alias = store.root_retain(&y).unwrap();
@@ -989,9 +992,9 @@ fn audit_controls(region: &Region) {
 	audit::ir(&ir, &map).unwrap();
 	let entry = ir.layout.entry_block().unwrap();
 	let params = ir.dfg.block_params(entry);
-	let (frame, record, primary, primary_len, secondary, secondary_len) = (
-		params[0], params[1], params[2], params[3], params[4], params[5],
-	);
+	let [_, _, primary, primary_len, secondary, secondary_len] = *params else {
+		unreachable!()
+	};
 	let (store, value, address) = ir
 		.layout
 		.blocks()
@@ -1000,7 +1003,13 @@ fn audit_controls(region: &Region) {
 				let InstructionData::Store { args, .. } = ir.dfg.insts[inst] else {
 					return None;
 				};
-				(![frame, record].contains(&args[1])).then_some((inst, args[0], args[1]))
+				// Select a scalar destination store. The pair loop also
+				// initializes its private stack slot and has a wide store.
+				let address = ir.dfg.value_def(args[1]).inst()?;
+				(ir.dfg.value_type(args[0]) == types::I64
+					&& ir.dfg.insts[address].opcode() == Opcode::Iadd
+					&& ir.dfg.inst_args(address).contains(&primary))
+				.then_some((inst, args[0], args[1]))
 			})
 		})
 		.unwrap();
@@ -1091,4 +1100,84 @@ fn audit_controls(region: &Region) {
 		.call_collection(&mut buf, &mut rec, &mut [0], 1)
 		.is_none());
 	assert_eq!(native.call(&mut buf, &mut rec), Some(0));
+}
+
+fn axpy_regions(mut inspect: impl FnMut(&str, &Region)) {
+	let named = SOURCE
+		.replace("let pass = 0;", "let a = 0.5; let pass = 0;")
+		.replace("0.5 *", "a *");
+	let zero = SOURCE.replace("0.5 *", "0.0 *");
+	let negative_zero = SOURCE.replace("0.5 *", "(-0.0) *");
+	for (name, text) in [
+		("literal", SOURCE),
+		("entry", named.as_str()),
+		("zero", zero.as_str()),
+		("negative-zero", negative_zero.as_str()),
+	] {
+		let p = program(text);
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let modified = (name == "entry")
+			.then(|| invariant_coefficient_fixture(p.code.function(main).unwrap()));
+		let (code, main) = modified.as_ref().map_or((&p.code, main), |c| (c, 0));
+		let regions = analyze(code, main).unwrap();
+		let region = regions
+			.iter()
+			.filter_map(|(_, r)| r.as_ref().ok())
+			.find(|r| lower::writer_prefix_slots(r).is_some())
+			.unwrap();
+		inspect(name, region);
+	}
+}
+
+#[test]
+fn adr0435_axpy_listings() {
+	let out = std::env::var_os("RNX_0435_LISTINGS").map(std::path::PathBuf::from);
+	axpy_regions(|name, region| {
+		let listing = lower::diagnose_machine_only(region).unwrap();
+		if let Some(out) = &out {
+			for (ext, text) in [
+				("clif", listing.clif),
+				("opt.clif", listing.optimized),
+				("vcode", listing.vcode),
+			] {
+				std::fs::write(out.join(format!("{name}.{ext}")), text).unwrap();
+			}
+		}
+	});
+}
+
+#[test]
+fn adr0435_axpy_plants() {
+	axpy_regions(|name, region| {
+		crate::experimental_native::audit::vector_writer_plants(region, name);
+		let (bytes, _, listing) = lower::diagnose_isa(region, false).unwrap();
+		let literal = lower::vector_coefficient(region).unwrap().literal;
+		let audit_listing = |text: &str| audit::vector_writer_machine(&bytes, text, literal);
+		assert!(audit_listing(&listing.vcode));
+		let load = "movupd (%rip), %xmm1";
+		assert!(
+			!audit_listing(&format!("{}\n{load}", listing.vcode)),
+			"extra pool load"
+		);
+		if literal == Some(0) {
+			assert!(!audit_listing(&listing.vcode.replace("xorpd ", "orpd ")));
+			assert!(!audit_listing(&listing.vcode.replace("mulpd ", "addpd ")));
+		} else if literal.is_some() {
+			let line = listing
+				.vcode
+				.lines()
+				.find(|line| line.contains("(%rip)"))
+				.unwrap();
+			assert!(
+				!audit_listing(&listing.vcode.replace(line, "")),
+				"missing pool load"
+			);
+			assert!(
+				!audit_listing(&listing.vcode.replace("mulpd ", "addpd ")),
+				"wrong pool use"
+			);
+		}
+		let compiled = lower::compile(region, 0).unwrap();
+		assert!(NativeRegion::load(&compiled).unwrap().live_destination());
+	});
 }

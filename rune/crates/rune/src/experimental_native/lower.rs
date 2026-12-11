@@ -117,6 +117,26 @@ pub(in crate::experimental_native) fn writer_prefix_limit(region: &Region) -> Op
 	writer_prefix_slots(region).map(|(_, limit)| limit)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct VectorCoefficient {
+	pub(super) literal: Option<u64>,
+	pub(super) offset: i32,
+	pub(super) product: bool,
+}
+
+pub(super) fn vector_coefficient(region: &Region) -> Option<VectorCoefficient> {
+	let writer = writer_prefix::analyze(region)?;
+	let (slot, literal) = match writer.coefficient {
+		writer_prefix::Coefficient::Literal { slot, bits } => (slot, Some(bits as u64)),
+		writer_prefix::Coefficient::Entry(slot) => (slot, None),
+	};
+	Some(VectorCoefficient {
+		literal,
+		offset: slot_offset(slot as usize),
+		product: writer.product.is_some(),
+	})
+}
+
 pub(super) fn writer_prefix_slots(region: &Region) -> Option<(i32, i32)> {
 	writer_prefix::analyze(region).map(|prefix| {
 		(
@@ -1592,6 +1612,14 @@ fn lower_with(
 	let vcode = code.vcode.take().unwrap_or_default();
 	let alignment = u64::from(code.buffer.alignment);
 	let report = super::audit::machine(&code, &vcode).map_err(NativeRefusal::Audit)?;
+	if map
+		.vector_coefficient
+		.is_some_and(|c| !super::audit::vector_writer_machine(&bytes, &vcode, c.literal))
+	{
+		return Err(NativeRefusal::Audit(super::audit::Finding::Memory(
+			"writer constant pool".into(),
+		)));
+	}
 	drop(code);
 
 	#[cfg(not(test))]
@@ -1600,6 +1628,7 @@ fn lower_with(
 	// The optimized IR is audited too: the mid-end must not have introduced anything the
 	// contract forbids.
 	if ir_gate {
+		let map = map.optimized();
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
 		live_destination = live_destination
 			&& (region.fills().is_some()

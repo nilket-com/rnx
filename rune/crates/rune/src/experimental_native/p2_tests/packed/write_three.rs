@@ -1004,6 +1004,11 @@ fn fused_live_write_proof() {
 		if form == "optimized" {
 			ctx.optimize(&*isa, &mut ControlPlane::default()).unwrap();
 		}
+		let map = if form == "optimized" {
+			map.optimized()
+		} else {
+			map
+		};
 		let f = &ctx.func;
 		assert!(audit::ir(f, &map).is_ok());
 		assert!(audit::live_writer(f, &map), "{form} fused writer");
@@ -1025,6 +1030,20 @@ fn fused_live_write_proof() {
 		let &[(prefix, _), (scalar, [_, address])] = stores.as_slice() else {
 			std::panic!("expected two stores")
 		};
+		let mut wide = f.clone();
+		let prefix_address = f.dfg.inst_args(prefix)[1];
+		FuncCursor::new(&mut wide).at_inst(prefix).ins().load(
+			types::F64X2,
+			MemFlagsData::new().with_notrap(),
+			prefix_address,
+			0,
+		);
+		assert!(audit::ir(&wide, &map).is_err(), "{form} fused wide load");
+		assert!(
+			!audit::live_writer(&wide, &map),
+			"{form} live fused wide load"
+		);
+		std::println!("PASS {form} fused wide load rejected by both audits");
 		let exit = f
 			.layout
 			.blocks()
