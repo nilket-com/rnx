@@ -18,6 +18,9 @@ use rnx::rune::{self, runtime::Vec as RuneVec};
 #[cfg(feature = "generated")]
 pub mod column;
 mod dense;
+#[cfg(all(feature = "generated", feature = "test-support"))]
+#[doc(hidden)]
+pub use dense::checked::check_dense_peak;
 mod engine;
 mod files;
 #[cfg(feature = "generated")]

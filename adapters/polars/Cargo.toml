@@ -14,7 +14,7 @@ default = ["generated"]
 # alone, at its former launch cost; see plans/0073_polars_generator_evidence.md.
 generated = ["dep:serde", "dep:serde_json"]
 image-provider = ["generated"]
-test-support = ["dep:tokio"]
+test-support = ["dep:tokio", "rnx/allocation-peak"]
 
 # Record 0068: the presentation matrix drives a wrapper-shaped binary as a
 # notebook worker. Neither exists in an ordinary build.

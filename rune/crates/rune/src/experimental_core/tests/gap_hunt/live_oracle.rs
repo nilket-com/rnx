@@ -135,16 +135,31 @@ fn run_bounded_child(
 	let stderr = std::thread::spawn(move || drain(pipe, flag, group));
 	let start = Instant::now();
 
-	let timed_out = Arc::new(AtomicBool::new(false));
-	let deadline_flag = timed_out.clone();
 	let (completed, exit) = std::sync::mpsc::channel();
 	let timer = std::thread::spawn(move || {
 		if matches!(
 			exit.recv_timeout(wall),
 			Err(std::sync::mpsc::RecvTimeoutError::Timeout)
 		) {
-			deadline_flag.store(true, Ordering::Relaxed);
+			let mut snapshot = process_snapshot(group);
+			// With CPU measurement the group leader is GNU time. Sample its
+			// actual test child too, before killing either process.
+			if measure_cpu {
+				if let Ok(children) =
+					fs::read_to_string(format!("/proc/{group}/task/{group}/children"))
+				{
+					for pid in children
+						.split_whitespace()
+						.filter_map(|s| s.parse::<u32>().ok())
+					{
+						snapshot.push_str(&format!("; child {}", process_snapshot(pid)));
+					}
+				}
+			}
 			kill_group(group);
+			Some(snapshot)
+		} else {
+			None
 		}
 	});
 	// Exit and stream EOF drive completion; the one-shot deadline also covers
@@ -153,8 +168,11 @@ fn run_bounded_child(
 	let stdout = stdout.join().unwrap();
 	let stderr = stderr.join().unwrap();
 	let _ = completed.send(());
-	timer.join().unwrap();
-	let timeout = timed_out.load(Ordering::Relaxed);
+	let snapshot = timer.join().unwrap();
+	let timeout = snapshot.is_some();
+	let deadline = snapshot
+		.map(|s| format!("deadline_proc: {s}\n"))
+		.unwrap_or_default();
 	let stream_limit = exceeded.load(Ordering::Relaxed);
 	let stop = timeout || stream_limit;
 	let elapsed = start.elapsed();
@@ -163,7 +181,7 @@ fn run_bounded_child(
 	fs::write(
 		folder.join("receipt.txt"),
 		format!(
-			"case:{label}\nrc:{status}\nstop:{stop}\nelapsed:{:?}\ntimeout:{}\nstream_limit:{}\n",
+			"case:{label}\nrc:{status}\nstop:{stop}\nelapsed:{:?}\ntimeout:{}\nstream_limit:{}\n{deadline}",
 			elapsed, timeout, stream_limit
 		),
 	)
@@ -175,7 +193,7 @@ fn run_bounded_child(
 			.collect::<std::vec::Vec<_>>();
 		let excerpt = String::from_utf8_lossy(&stderr[..stderr.len().min(STDERR_EXCERPT)]);
 		panic!(
-			"bounded child {selector}: {label}, case={case:?}, status={status}, elapsed={elapsed:?}, timeout={timeout}, stream_limit={stream_limit}, stderr={excerpt:?} ({} bytes captured)",
+			"bounded child {selector}: {label}, case={case:?}, status={status}, elapsed={elapsed:?}, timeout={timeout}, stream_limit={stream_limit}, {deadline}stderr={excerpt:?} ({} bytes captured)",
 			stderr.len(),
 		);
 	}
@@ -199,6 +217,27 @@ fn run_bounded_child(
 		stderr,
 		timing,
 	}
+}
+
+/// Linux stat fields 14 and 15 are user and system CPU time in clock ticks.
+/// The parenthesized comm may contain spaces and closing parentheses.
+fn process_snapshot(pid: u32) -> String {
+	let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+	let mut fields = stat
+		.rsplit_once(')')
+		.map(|(_, tail)| tail)
+		.unwrap_or("")
+		.split_whitespace();
+	let state = fields.next().unwrap_or("unavailable");
+	let utime = fields.nth(10).unwrap_or("unavailable");
+	let stime = fields.next().unwrap_or("unavailable");
+	let wchan = fs::read_to_string(format!("/proc/{pid}/wchan")).unwrap_or_default();
+	let wchan = if wchan.trim().is_empty() {
+		"unavailable"
+	} else {
+		wchan.trim()
+	};
+	format!("pid={pid} state={state} utime_ticks={utime} stime_ticks={stime} wchan={wchan}")
 }
 
 fn kill_group(group: u32) {
@@ -315,6 +354,29 @@ fn blocking_wait_controls() {
 			} else {
 				"timeout:false\nstream_limit:true\n"
 			}));
+			if mode == "timeout" {
+				let snapshot = receipt
+					.lines()
+					.find_map(|line| line.strip_prefix("deadline_proc: "))
+					.unwrap();
+				assert!(message.contains(snapshot), "{message}");
+				// GNU time can itself be delayed before it forks the worker.
+				// Check the group leader and every child present at expiry.
+				for process in snapshot.split("; child ") {
+					for field in ["pid=", "state=", "utime_ticks=", "stime_ticks=", "wchan="] {
+						let value = process
+							.split_whitespace()
+							.find_map(|word| word.strip_prefix(field))
+							.unwrap();
+						assert!(!value.is_empty() && value != "unavailable", "{process}");
+						if field.ends_with("_ticks=") {
+							value.parse::<u64>().unwrap();
+						}
+					}
+				}
+			} else {
+				assert!(!receipt.contains("deadline_proc:"));
+			}
 			for stream in ["stdout", "stderr"] {
 				assert!(fs::metadata(folder.join(stream)).unwrap().len() <= CAP as u64);
 			}

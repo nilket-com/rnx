@@ -36,17 +36,13 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 		&[y, y_len] if fused => ((first_src, first_len), (y, y_len), 31),
 		_ => return None,
 	};
-	let wide = if fused {
-		None
-	} else {
-		Some(super::vector_writer::prove(f, map)?)
-	};
+	let wide = super::vector_writer::prove(f, map)?;
 	let mut prefix = Row::default();
 	let mut scalar = Row::default();
 	let mut repeat = None;
 	for block in f.layout.blocks() {
 		for inst in f.layout.block_insts(block) {
-			if wide.as_ref().is_some_and(|p| p.allowed.contains(&inst)) {
+			if wide.allowed.contains(&inst) {
 				continue;
 			}
 			if f.dfg
@@ -135,10 +131,10 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 			.skip_while(|&i| i != old.inst)
 			.any(|i| i == store.inst)
 		|| !taken_bound(f, &cfg, fast, clamp.condition)
-		|| match &wide {
-			Some(p) => p.index != clamp.index || p.end != clamp.length || p.tail_body != fast,
-			None => !super::writer_prefix::induction(f, fast, clamp),
-		} {
+		|| wide.index != clamp.index
+		|| wide.end != clamp.length
+		|| wide.tail_body != fast
+	{
 		return None;
 	}
 	let fast_test = f.layout.last_inst(head)?;
@@ -165,12 +161,9 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 	let pool = &f.dfg.value_lists;
 	let header = handoff.block(pool);
 	if body.block(pool) != fast
-		|| match &wide {
-			Some(p) => {
-				blocks[0].block(pool) != p.pair_head || p.tail_head != head || finish != p.finish
-			}
-			None => blocks[0].block(pool) != head,
-		}
+		|| blocks[0].block(pool) != wide.pair_head
+		|| wide.tail_head != head
+		|| finish != wide.finish
 		|| blocks[1].block(pool) != header
 		|| !single_pred(&cfg, finish, fast_test)
 	{
@@ -187,14 +180,15 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 	let &[fuel, index, ..] = f.dfg.block_params(header) else {
 		return None;
 	};
-	let [initial_fuel, initial_index] = arguments(f, blocks[1])?;
-	let [left, next_row] = arguments(f, handoff)?;
-	let f0 = initial_fuel;
-	if !field(f, f0, record, ExitRecord::FUEL)
-		|| !field(f, initial_index, frame, index_offset)
-		|| next_row != clamp.index
-		|| !spent_prefix(f, left, f0, next_row)
-		|| [old.clamp.index, x.clamp.index, store.clamp.index] != [index; 3]
+	if !valid_handoff(
+		f,
+		blocks[1],
+		handoff,
+		clamp.index,
+		frame,
+		record,
+		index_offset,
+	) || [old.clamp.index, x.clamp.index, store.clamp.index] != [index; 3]
 	{
 		return None;
 	}
@@ -280,6 +274,28 @@ fn prove(f: &ir::Function, map: &AccessMap) -> Option<()> {
 	}
 	trace.to(store.block, back.block, &[(Guard::Value(*overflow), false)])?;
 	Some(())
+}
+
+// The pair/tail count is the scalar header's induction and its two-charge debit.
+pub(super) fn valid_handoff(
+	f: &ir::Function,
+	initial: ir::BlockCall,
+	handoff: ir::BlockCall,
+	count: Value,
+	frame: Value,
+	record: Value,
+	index_offset: i32,
+) -> bool {
+	let Some([initial_fuel, initial_index]) = arguments(f, initial) else {
+		return false;
+	};
+	let Some([left, next_row]) = arguments(f, handoff) else {
+		return false;
+	};
+	field(f, initial_fuel, record, ExitRecord::FUEL)
+		&& field(f, initial_index, frame, index_offset)
+		&& next_row == count
+		&& spent_prefix(f, left, initial_fuel, count)
 }
 
 fn arguments(f: &ir::Function, call: ir::BlockCall) -> Option<[Value; 2]> {

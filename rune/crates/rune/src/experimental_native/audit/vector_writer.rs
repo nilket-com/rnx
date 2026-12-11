@@ -155,9 +155,17 @@ fn reconstructed_product(
 }
 
 pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
-	let (index_offset, limit) = map.writer_prefix_slots?;
+	let (slots, fused) = match (map.writer_prefix_slots, map.fused_prefix_slots) {
+		(Some(slots), None) => (slots, false),
+		(None, Some(slots)) => (slots, true),
+		_ => return None,
+	};
+	let (index_offset, limit) = slots;
 	let entry = f.layout.entry_block()?;
 	let params = f.dfg.block_params(entry);
+	if params.len() != if fused { 8 } else { 6 } {
+		return None;
+	}
 	let pool = &f.dfg.value_lists;
 	let (eligible, start) = branch(f, entry)?;
 	let head = start[0].block(pool);
@@ -186,7 +194,7 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 	let cfg = ControlFlowGraph::with_function(f);
 	if integer(f, arg(f, start[0])?) != Some(0)
 		|| !plus(f, upper, row, 1)
-		|| minimum(f, end, params, 3, limit) != Some(15)
+		|| minimum(f, end, params, 3, limit) != Some(if fused { 31 } else { 15 })
 		|| !taken_bound(f, &cfg, body, guard)
 		|| cfg.pred_iter(head).count() != 2
 		|| back.block(pool) != head
@@ -213,6 +221,18 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 		|| cfg.pred_iter(finish).count() != 1
 		|| jump(f, finish)?.block(pool) != start[1].block(pool)
 	{
+		return None;
+	}
+	if fused
+		&& !axpy::valid_handoff(
+			f,
+			start[1],
+			jump(f, finish)?,
+			index,
+			params[0],
+			params[1],
+			index_offset,
+		) {
 		return None;
 	}
 	let mut allowed = Vec::new();
@@ -295,51 +315,59 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 	let input = |base| loads.iter().find(|(b, _)| *b == base).map(|(_, v)| *v);
 	let sum = vector_store?;
 	let [left, right] = op(f, sum, Opcode::Fadd)?;
-	let product = right;
+	let (product, addend) = if fused { (left, right) } else { (right, left) };
 	let [a, b] = op(f, product, Opcode::Fmul)?;
-	if b != input(params[4])? || left != input(params[2])? {
-		return None;
-	}
-	let inst = def(f, a)?;
-	if map.vector_coefficient?.product {
-		allowed.push(reconstructed_product(
-			f,
-			finish,
-			index,
-			params,
-			map.vector_coefficient?,
-		)?);
-	}
-	let coefficient = map.vector_coefficient?;
-	let pooled = map.optimized && coefficient.literal.is_some();
-	if f.dfg.constants.len() != usize::from(pooled) {
-		return None;
-	}
-	if pooled {
-		let InstructionData::UnaryConst {
-			opcode: Opcode::Vconst,
-			constant_handle,
-			..
-		} = f.dfg.insts[inst]
-		else {
-			return None;
-		};
-		let bits = coefficient.literal?.to_le_bytes();
-		let (_, data) = f
-			.dfg
-			.constants
-			.iter()
-			.find(|(handle, _)| **handle == constant_handle)?;
-		if data.as_slice() != [bits, bits].concat() {
+	if fused {
+		let x = input(params[4])?;
+		let y = input(params[6])?;
+		if [a, b, addend] != [x, y, x] || f.dfg.constants.len() != 0 {
 			return None;
 		}
 	} else {
-		let [scalar] = op(f, a, Opcode::Splat)?;
-		if !coefficient_matches(f, scalar, params[0], coefficient) {
+		if b != input(params[4])? || addend != input(params[2])? {
 			return None;
 		}
+		let inst = def(f, a)?;
+		if map.vector_coefficient?.product {
+			allowed.push(reconstructed_product(
+				f,
+				finish,
+				index,
+				params,
+				map.vector_coefficient?,
+			)?);
+		}
+		let coefficient = map.vector_coefficient?;
+		let pooled = map.optimized && coefficient.literal.is_some();
+		if f.dfg.constants.len() != usize::from(pooled) {
+			return None;
+		}
+		if pooled {
+			let InstructionData::UnaryConst {
+				opcode: Opcode::Vconst,
+				constant_handle,
+				..
+			} = f.dfg.insts[inst]
+			else {
+				return None;
+			};
+			let bits = coefficient.literal?.to_le_bytes();
+			let (_, data) = f
+				.dfg
+				.constants
+				.iter()
+				.find(|(handle, _)| **handle == constant_handle)?;
+			if data.as_slice() != [bits, bits].concat() {
+				return None;
+			}
+		} else {
+			let [scalar] = op(f, a, Opcode::Splat)?;
+			if !coefficient_matches(f, scalar, params[0], coefficient) {
+				return None;
+			}
+		}
+		allowed.push(inst);
 	}
-	allowed.push(inst);
 	allowed.push(def(f, product)?);
 	allowed.push(def(f, sum)?);
 	Some(Proof {
@@ -493,18 +521,14 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 		};
 		let f = &ctx.func;
 		ir(f, &map).unwrap_or_else(|e| std::panic!("{case}/{form} positive control: {e:?}"));
-		if map.writer_prefix_slots.is_some() {
-			assert!(axpy::live(f, &map), "{case}/{form} positive live AXPY");
-		}
+		assert!(axpy::live(f, &map), "{case}/{form} positive live writer");
 		let p = prove(f, &map).unwrap();
 		let reject = |plant: Function, label: &str| {
 			assert!(ir(&plant, &map).is_err(), "{case}/{form} accepted {label}");
-			if map.writer_prefix_slots.is_some() {
-				assert!(
-					!axpy::live(&plant, &map),
-					"{case}/{form} live accepted {label}"
-				);
-			}
+			assert!(
+				!axpy::live(&plant, &map),
+				"{case}/{form} live accepted {label}"
+			);
 			std::println!("PASS {case}/{form} {label}");
 		};
 		let entry = f.layout.entry_block().unwrap();
@@ -515,7 +539,7 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 		let mut extra = f.clone();
 		extra.dfg.constants.insert(vec![0xaa; 16].into());
 		reject(extra, "extra vector pool entry");
-		if map.optimized && map.vector_coefficient.unwrap().literal.is_some() {
+		if map.optimized && map.vector_coefficient.is_some_and(|c| c.literal.is_some()) {
 			let (&handle, data) = f.dfg.constants.iter().next().unwrap();
 			let mut absent = f.clone();
 			absent.dfg.constants.clear();
@@ -557,6 +581,8 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 		outside.fused_prefix_slots = None;
 		assert!(ir(f, &outside).is_err());
 		let mut substitution = None;
+		let fused_prefix = map.fused_prefix_slots.is_some();
+		let mut pair_loads = Vec::new();
 		let first = f.layout.first_inst(entry).unwrap();
 		let mut outside_body = f.clone();
 		FuncCursor::new(&mut outside_body)
@@ -595,8 +621,21 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 					let mut short = f.clone();
 					let sel = def(f, pointer).unwrap();
 					short.dfg.inst_args_mut(sel)[2] = f.dfg.inst_args(sel)[1];
-					reject(short, "short-view bypass absent");
+					let role = if f.dfg.inst_args(sel)[1] == params[4] {
+						"x"
+					} else if fused_prefix {
+						"y"
+					} else {
+						"destination"
+					};
+					reject(short, &format!("{role} short-view bypass absent"));
+					pair_loads.push((inst, pointer, offset));
 					substitution = Some(f.dfg.first_result(inst));
+				}
+				_ if fused_prefix && f.dfg.insts[inst].opcode() == Opcode::Fmul => {
+					let mut swapped = f.clone();
+					swapped.dfg.inst_args_mut(inst).swap(0, 1);
+					reject(swapped, "swapped multiply operands");
 				}
 				_ if f.dfg.insts[inst].opcode() == Opcode::Fadd => {
 					let mut swapped = f.clone();
@@ -606,11 +645,16 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 						unreachable!()
 					};
 					let mut fused = f.clone();
-					let value = FuncCursor::new(&mut fused).at_inst(inst).ins().fma(
-						*a,
-						*b,
-						substitution.unwrap(),
-					);
+					let [lhs, rhs, addend] = if fused_prefix {
+						let [x, y] = op(f, *a, Opcode::Fmul).unwrap();
+						[x, y, *b]
+					} else {
+						[*a, *b, substitution.unwrap()]
+					};
+					let value = FuncCursor::new(&mut fused)
+						.at_inst(inst)
+						.ins()
+						.fma(lhs, rhs, addend);
 					let store = f
 						.layout
 						.block_insts(body)
@@ -620,6 +664,89 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 					reject(fused, "FMA");
 				}
 				_ => {}
+			}
+		}
+		if fused_prefix {
+			let [(x, x_base, offset), (y, _, _)] = pair_loads.as_slice() else {
+				unreachable!()
+			};
+			let x = *x;
+			let y = *y;
+			let add = f
+				.layout
+				.block_insts(body)
+				.find(|&i| f.dfg.insts[i].opcode() == Opcode::Fadd)
+				.unwrap();
+			let store = f
+				.layout
+				.block_insts(body)
+				.find(|&i| f.dfg.insts[i].opcode() == Opcode::Store)
+				.unwrap();
+			let dest = f.dfg.inst_args(store)[1];
+
+			let mut y_add = f.clone();
+			y_add.dfg.inst_args_mut(add)[1] = f.dfg.first_result(y);
+			reject(y_add, "add uses y instead of x");
+
+			let mut crossed = f.clone();
+			let mut cursor = FuncCursor::new(&mut crossed).at_inst(x);
+			let next = cursor.ins().iadd_imm_s(row, 1);
+			let zero = cursor.ins().iconst(types::I64, 0);
+			let next = cursor.ins().select_spectre_guard(guard, next, zero);
+			let shifted = cursor.ins().ishl_imm_s(next, 3);
+			let address = cursor.ins().iadd(*x_base, shifted);
+			crossed.dfg.inst_args_mut(x)[0] = address;
+			reject(crossed, "x load at a different index");
+
+			let mut source_store = f.clone();
+			source_store.dfg.inst_args_mut(store)[1] = f.dfg.inst_args(x)[0];
+			reject(source_store, "wide store to a source");
+
+			let mut dest_load = f.clone();
+			FuncCursor::new(&mut dest_load).at_inst(store).ins().load(
+				types::F64X2,
+				ir::MemFlagsData::new().with_notrap(),
+				dest,
+				0,
+			);
+			reject(dest_load, "load from z in the pair body");
+
+			let dst_base = op::<2>(f, dest, Opcode::Iadd)
+				.unwrap()
+				.into_iter()
+				.find(|v| v != offset)
+				.unwrap();
+			let dst_select = def(f, dst_base).unwrap();
+			let mut raw_dst = f.clone();
+			raw_dst.dfg.inst_args_mut(dst_select)[2] = params[2];
+			reject(raw_dst, "z short-view bypass absent");
+
+			let bridge = edges[1].block(&f.dfg.value_lists);
+			for (block, index, label) in [
+				(bridge, 0, "wrong pair-to-tail index"),
+				(p.finish, 1, "wrong completed-row handoff"),
+				(p.finish, 0, "wrong fuel handoff"),
+			] {
+				let mut wrong = f.clone();
+				let jump = f.layout.last_inst(block).unwrap();
+				let zero = FuncCursor::new(&mut wrong)
+					.at_inst(jump)
+					.ins()
+					.iconst(types::I64, 0);
+				let mut arg = 0;
+				let dfg = &mut wrong.dfg;
+				let InstructionData::Jump { destination, .. } = &mut dfg.insts[jump] else {
+					unreachable!()
+				};
+				destination.update_args(&mut dfg.value_lists, |value| {
+					arg += 1;
+					if arg - 1 == index {
+						zero.into()
+					} else {
+						value
+					}
+				});
+				reject(wrong, label);
 			}
 		}
 		if let Some(coeff) = map.vector_coefficient.filter(|c| c.product) {

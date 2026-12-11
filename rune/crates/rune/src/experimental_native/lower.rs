@@ -1612,10 +1612,12 @@ fn lower_with(
 	let vcode = code.vcode.take().unwrap_or_default();
 	let alignment = u64::from(code.buffer.alignment);
 	let report = super::audit::machine(&code, &vcode).map_err(NativeRefusal::Audit)?;
-	if map
-		.vector_coefficient
-		.is_some_and(|c| !super::audit::vector_writer_machine(&bytes, &vcode, c.literal))
-	{
+	if (map.vector_coefficient.is_some() || fused_prefix_slots(region).is_some())
+		&& !super::audit::vector_writer_machine(
+			&bytes,
+			&vcode,
+			map.vector_coefficient.and_then(|c| c.literal),
+		) {
 		return Err(NativeRefusal::Audit(super::audit::Finding::Memory(
 			"writer constant pool".into(),
 		)));

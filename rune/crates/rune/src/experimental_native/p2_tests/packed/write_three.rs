@@ -11,6 +11,8 @@ use cranelift_codegen::{
 	ir::{self, condcodes::IntCC, types, InstBuilder, InstructionData, MemFlagsData, Opcode},
 };
 
+mod vector_controls;
+
 const FUSED: &str = r#"
 pub fn main(n) {
 	let z = std::num::Array::from_f64_vec([9.0, 8.0, 7.0, 6.0, 5.0, 4.0]);
@@ -119,7 +121,8 @@ fn child_packed_write_three() {
 	let code = lower::compile(region, 0).unwrap();
 	assert!(code.listing().optimized.contains("fmul"));
 	assert!(code.listing().optimized.contains("fadd"));
-	audit_controls(region);
+	audit_controls(f, region);
+	vector_controls::check(f, region);
 	direct_exits(f, region);
 	short_operands();
 	for refused in [
@@ -288,10 +291,11 @@ fn find_writer(regions: &[(u32, Result<Region, RegionRefusal>)]) -> &Region {
 		.unwrap()
 }
 
-fn refuses(f: &ir::Function, map: &audit::AccessMap) {
+fn refuses(plant: &str, f: &ir::Function, map: &audit::AccessMap) {
+	let result = audit::ir(f, map);
 	assert!(
-		matches!(audit::ir(f, map), Err(audit::Finding::Memory(_))),
-		"{}",
+		matches!(result, Err(audit::Finding::Memory(_))),
+		"{plant} returned {result:?}\n{}",
 		f.display()
 	);
 }
@@ -372,7 +376,7 @@ fn plants(f: &ir::Function, map: &audit::AccessMap) {
 							cursor.goto_inst(inst);
 							let addr = clamped_address(&mut cursor, base, other_len, index);
 							cursor.func.dfg.inst_args_mut(inst)[0] = addr;
-							refuses(&mutant, map);
+							refuses("crossed load length", &mutant, map);
 							refused += 1;
 						}
 						for plant in 0..3 {
@@ -397,7 +401,15 @@ fn plants(f: &ir::Function, map: &audit::AccessMap) {
 									cursor.ins().store(MemFlagsData::trusted(), len, arg, 0);
 								}
 							}
-							refuses(&mutant, map);
+							refuses(
+								[
+									"unclamped scalar load",
+									"offset scalar load",
+									"source write",
+								][plant],
+								&mutant,
+								map,
+							);
 							refused += 1;
 						}
 					}
@@ -415,7 +427,7 @@ fn plants(f: &ir::Function, map: &audit::AccessMap) {
 						cursor.goto_inst(inst);
 						let addr = clamped_address(&mut cursor, base, bound, index);
 						cursor.func.dfg.inst_args_mut(inst)[1] = addr;
-						refuses(&mutant, map);
+						refuses("replacement store clamp", &mutant, map);
 						refused += 1;
 					}
 					let mut mutant = f.clone();
@@ -424,7 +436,7 @@ fn plants(f: &ir::Function, map: &audit::AccessMap) {
 					cursor
 						.ins()
 						.load(types::I64, MemFlagsData::trusted(), args[1], 0);
-					refuses(&mutant, map);
+					refuses("destination read", &mutant, map);
 					refused += 1;
 				}
 				_ => {}
@@ -433,12 +445,12 @@ fn plants(f: &ir::Function, map: &audit::AccessMap) {
 	}
 	let mut arity = f.clone();
 	arity.signature.params.pop();
-	refuses(&arity, map);
+	refuses("short signature", &arity, map);
 	assert!(counts[0] == 1 && counts[1] > 0 && counts[2] > 0);
 	assert_eq!(refused, 4 + 5 * (counts[1] + counts[2]));
 }
 
-fn audit_controls(region: &Region) {
+fn audit_controls(function: &Function, region: &Region) {
 	let isa = lower::shared_isa().unwrap();
 	let map = audit::AccessMap::of(region);
 	let wr = lower::build(region, &isa).unwrap();
@@ -496,8 +508,33 @@ pub fn main(n) {
 			.iter()
 			.find_map(|(_, r)| r.as_ref().ok().filter(|r| is_old_region(r)))
 			.unwrap();
-		refuses(&wr, &audit::AccessMap::of(old));
-		refuses(&lower::build(old, &isa).unwrap(), &map);
+		let old_map = audit::AccessMap::of(old);
+		if old.reads_three().is_some() {
+			// Both entries take eight arguments. The read-only map rejects the
+			// private short-view scratch address before reaching a wide access.
+			let result = audit::ir(&wr, &old_map);
+			assert!(
+				matches!(&result, Err(audit::Finding::Opcode(op)) if op == "stack_addr"),
+				"fused IR with three-reader map returned {result:?}\n{}",
+				wr.display()
+			);
+			// A writer with an additional charge retains the scalar fallback
+			// and has no short-view scratch. Exercise the memory rule directly.
+			let scalar = add_test_charge(function, store_pc(region));
+			let regions = analyze(&scalar, 0).unwrap();
+			let writer = find_writer(&regions);
+			assert!(lower::fused_prefix_limit(writer).is_none());
+			let scalar_ir = lower::build(writer, &isa).unwrap();
+			assert!(audit::ir(&scalar_ir, &audit::AccessMap::of(writer)).is_ok());
+			refuses("scalar writer with three-reader map", &scalar_ir, &old_map);
+		} else {
+			refuses("fused IR with pair-writer map", &wr, &old_map);
+		}
+		refuses(
+			"foreign IR with fused access map",
+			&lower::build(old, &isa).unwrap(),
+			&map,
+		);
 		let old = lower::compile(old, 0).unwrap();
 		let load = NativeRegion::load(&old).unwrap();
 		assert!(load
@@ -998,6 +1035,25 @@ fn fused_live_write_proof() {
 	let regions = analyze(&p.code, main).unwrap();
 	let region = find_writer(&regions);
 	let map = audit::AccessMap::of(region);
+	let (bytes, _, listing) = lower::diagnose_isa(region, false).unwrap();
+	if let Some(out) = std::env::var_os("RNX_0436_LISTINGS") {
+		let out = std::path::PathBuf::from(out);
+		for (file, contents) in [
+			("fused.clif", &listing.clif),
+			("fused.opt.clif", &listing.optimized),
+			("fused.vcode", &listing.vcode),
+		] {
+			std::fs::write(out.join(file), contents).unwrap();
+		}
+	}
+	assert!(audit::vector_writer_machine(&bytes, &listing.vcode, None));
+	assert!(!audit::vector_writer_machine(
+		&bytes,
+		&format!("{}\nmovupd (%rip), %xmm1", listing.vcode),
+		None,
+	));
+	std::println!("PASS fused RIP-relative load rejected at the machine listing");
+	audit::vector_writer_plants(region, "fused");
 	let isa = lower::shared_isa().unwrap();
 	let mut ctx = Context::for_function(lower::build(region, &isa).unwrap());
 	for form in ["original", "optimized"] {
@@ -1014,22 +1070,39 @@ fn fused_live_write_proof() {
 		assert!(audit::live_writer(f, &map), "{form} fused writer");
 		let params = f.dfg.block_params(f.layout.entry_block().unwrap());
 		let dst = params[2];
-		let stores: Vec<_> = f
+		let dst_len = params[3];
+		let mut pair = None;
+		let mut tail = None;
+		let mut fallback = None;
+		for inst in f
 			.layout
 			.blocks()
-			.flat_map(|b| f.layout.block_insts(b))
-			.filter_map(|inst| match f.dfg.insts[inst] {
-				InstructionData::Store { args, .. }
-					if !params[..2].contains(&f.dfg.resolve_aliases(args[1])) =>
-				{
-					Some((inst, args))
-				}
-				_ => None,
-			})
-			.collect();
-		let &[(prefix, _), (scalar, [_, address])] = stores.as_slice() else {
-			std::panic!("expected two stores")
-		};
+			.flat_map(|block| f.layout.block_insts(block))
+		{
+			let InstructionData::Store {
+				args: [value, addr],
+				..
+			} = f.dfg.insts[inst]
+			else {
+				continue;
+			};
+			if f.dfg.value_type(value).is_vector() {
+				assert!(pair.replace(inst).is_none());
+			} else if address_index(f, addr, dst, dst_len).is_some() {
+				assert!(fallback.replace((inst, addr)).is_none());
+			} else if f
+				.dfg
+				.value_def(f.dfg.resolve_aliases(addr))
+				.inst()
+				.is_some_and(|i| {
+					f.dfg.insts[i].opcode() == Opcode::Iadd && f.dfg.inst_args(i).contains(&dst)
+				}) {
+				assert!(tail.replace(inst).is_none());
+			}
+		}
+		let prefix = pair.unwrap();
+		let tail = tail.unwrap();
+		let (scalar, address) = fallback.unwrap();
 		let mut wide = f.clone();
 		let prefix_address = f.dfg.inst_args(prefix)[1];
 		FuncCursor::new(&mut wide).at_inst(prefix).ins().load(
@@ -1055,7 +1128,8 @@ fn fused_live_write_proof() {
 			std::println!("PASS {form} rejects {label}");
 		};
 		for (site, label) in [
-			(prefix, "prefix destination load"),
+			(prefix, "pair destination load"),
+			(tail, "tail destination load"),
 			(scalar, "scalar destination load"),
 			(exit, "exit destination load"),
 		] {

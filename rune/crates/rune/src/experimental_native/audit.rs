@@ -321,7 +321,7 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		return Err(Finding::Memory("signature".into()));
 	}
 	let (buf, rec) = (params[0], params[1]);
-	let pair = if map.writer_prefix_slots.is_some() {
+	let pair = if map.writer_prefix_slots.or(map.fused_prefix_slots).is_some() {
 		Some(
 			vector_writer::prove(func, map)
 				.ok_or_else(|| Finding::Memory("writer pair proof".into()))?,
@@ -332,11 +332,12 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 	let mut prefix = writer_prefix::Prefix::default();
 	let mut shared = writer_prefix::SharedOffset::default();
 	let mut dot = dot_prefix::Reads::default();
-	let shared_limit = if map.write_three {
-		map.fused_prefix_slots.map(|(_, limit)| limit)
-	} else {
-		map.carried_prefix_limit
-	};
+	// Each vector proof certifies the complete role-ordered pair. This
+	// scalar part separately certifies the one-row tail (or carried prefix).
+	let shared_limit = map
+		.fused_prefix_slots
+		.map(|(_, limit)| limit)
+		.or(map.carried_prefix_limit);
 	let mut counted_byte = false;
 	let mut counted_sum = false;
 	let mut counted_filtered = false;
@@ -580,7 +581,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 						|| (offset == 0
 							&& ty == types::I64
 							&& shared_limit.is_some_and(|limit| {
-								shared.access(func, params, block, base, is_store, limit)
+								shared.access(
+									func,
+									params,
+									block,
+									base,
+									is_store,
+									(limit, pair.as_ref()),
+								)
 							}));
 					let allowed = allowed
 						|| (!is_store

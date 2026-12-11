@@ -238,8 +238,49 @@ pub(super) fn emit(
 	let head = b.create_block();
 	let body = b.create_block();
 	let finish = b.create_block();
+	let pairs = b.create_block();
+	let pair_body = b.create_block();
+	let tail = b.create_block();
 	let index = b.append_block_param(head, types::I64);
-	b.ins().brif(eligible, head, &[zero.into()], scalar, &[]);
+	let pair_index = b.append_block_param(pairs, types::I64);
+	let wide = types::F64X2;
+	let memory = MemFlagsData::new().with_notrap();
+	// A singleton slice cannot supply two fallback lanes. Give a
+	// mispredicted pair a private, initialized two-cell scratch view.
+	let slot = b.create_sized_stack_slot(ir::StackSlotData::new(
+		ir::StackSlotKind::ExplicitSlot,
+		16,
+		3,
+	));
+	let scratch = b.ins().stack_addr(types::I64, slot, 0);
+	b.ins().stack_store(types::I64, zero, slot, 0);
+	b.ins().stack_store(types::I64, zero, slot, 8);
+	let room_for_pair = b
+		.ins()
+		.icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, end, 2);
+	let pair_dst = b.ins().select_spectre_guard(room_for_pair, dst, scratch);
+	let pair_x = b.ins().select_spectre_guard(room_for_pair, x, scratch);
+	let pair_y = b.ins().select_spectre_guard(room_for_pair, y, scratch);
+	b.ins().brif(eligible, pairs, &[zero.into()], scalar, &[]);
+	b.switch_to_block(pairs);
+	let upper = b.ins().iadd_imm_s(pair_index, 1);
+	let within_pair = b.ins().icmp(IntCC::UnsignedLessThan, upper, end);
+	let safe_pair = b.ins().select_spectre_guard(within_pair, pair_index, zero);
+	b.ins().brif(within_pair, pair_body, &[], tail, &[]);
+	b.switch_to_block(pair_body);
+	let pair_offset = b.ins().ishl_imm_s(safe_pair, 3);
+	let address_dst = b.ins().iadd(pair_dst, pair_offset);
+	let address_x = b.ins().iadd(pair_x, pair_offset);
+	let address_y = b.ins().iadd(pair_y, pair_offset);
+	let lanes_x = b.ins().load(wide, memory, address_x, 0);
+	let lanes_y = b.ins().load(wide, memory, address_y, 0);
+	let products = b.ins().fmul(lanes_x, lanes_y);
+	let sums = b.ins().fadd(products, lanes_x);
+	b.ins().store(memory, sums, address_dst, 0);
+	let next_pair = b.ins().iadd_imm_s(pair_index, 2);
+	b.ins().jump(pairs, &[next_pair.into()]);
+	b.switch_to_block(tail);
+	b.ins().jump(head, &[pair_index.into()]);
 	b.switch_to_block(head);
 	let within = b.ins().icmp(IntCC::UnsignedLessThan, index, end);
 	let safe = b.ins().select_spectre_guard(within, index, zero);

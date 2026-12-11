@@ -315,6 +315,31 @@ pub(crate) fn convert(
 	Ok(Dense::new(data, rows, width, names))
 }
 
+/// Run on the main thread of the presentation fixture, outside libtest.
+#[cfg(feature = "test-support")]
+pub fn check_dense_peak() {
+	use p::NamedFrom;
+	const ROWS: usize = 1 << 18;
+	let s = p::Series::new("x".into(), vec![5i32; ROWS]);
+	let df = DataFrame(p::DataFrame::new(ROWS, vec![s.into()]).unwrap());
+	let bound = metadata(1).unwrap() + ROWS * 8;
+	for credit in [bound - 1, bound] {
+		let select = ColumnSelection(Ok((vec!["x".into()], FloatDtype::F64)));
+		rnx::allocation::reset_peak();
+		let baseline = rnx::allocation::peak();
+		let result = convert(&df, select, credit);
+		let grown = rnx::allocation::peak().saturating_sub(baseline);
+		eprintln!("checked conversion: credit={credit}, allocation peak={grown}, bound={bound}");
+		if credit == bound {
+			assert!(result.unwrap().is_ok());
+			assert!((ROWS * 8..=bound).contains(&grown), "{grown}");
+		} else {
+			assert!(result.is_err());
+			assert!(grown <= metadata(1).unwrap(), "{grown}");
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -361,44 +386,7 @@ mod tests {
 			assert!(s.lazy_as_materialized_series().is_none());
 		}
 	}
-	#[test]
-	fn isolated_conversion_peak_and_refusal() {
-		const CHILD: &str = "RNX_TEST_ISOLATED_DENSE_PEAK";
-		if std::env::var_os(CHILD).is_none() {
-			let status = std::process::Command::new(std::env::current_exe().unwrap())
-				.args([
-					"--exact",
-					"dense::checked::tests::isolated_conversion_peak_and_refusal",
-					"--nocapture",
-				])
-				.env(CHILD, "1")
-				.status()
-				.unwrap();
-			assert!(status.success());
-			return;
-		}
-		const ROWS: usize = 1 << 18;
-		let s = p::Series::new("x".into(), vec![5i32; ROWS]);
-		let df = DataFrame(p::DataFrame::new(ROWS, vec![s.into()]).unwrap());
-		let bound = metadata(1).unwrap() + ROWS * 8;
-		for credit in [bound - 1, bound] {
-			let select = ColumnSelection(Ok((vec!["x".into()], FloatDtype::F64)));
-			rnx::allocation::reset_peak();
-			let baseline = rnx::allocation::peak();
-			let result = convert(&df, select, credit);
-			let grown = rnx::allocation::peak().saturating_sub(baseline);
-			eprintln!(
-				"checked conversion: credit={credit}, allocation peak={grown}, bound={bound}"
-			);
-			if credit == bound {
-				assert!(result.unwrap().is_ok());
-				assert!((ROWS * 8..=bound).contains(&grown), "{grown}");
-			} else {
-				assert!(result.is_err());
-				assert!(grown <= metadata(1).unwrap(), "{grown}");
-			}
-		}
-	}
+
 	#[test]
 	fn bounded_buffer_reads_scalar_and_chunked_columns_without_changing_source() {
 		let rows = 1 << 15;

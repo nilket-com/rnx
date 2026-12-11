@@ -100,3 +100,38 @@ fn refusals_come_before_the_buffer() {
 	assert!(out.unwrap_err().contains("100000 columns, at most 4096"));
 	assert!(grew < SMALL, "long-list refusal allocated {grew}");
 }
+
+#[cfg(all(feature = "generated", feature = "test-support"))]
+fn dense_peak_child(extra: &[&str]) -> Result<(), String> {
+	let output = std::process::Command::new(env!("CARGO_BIN_EXE_rnx-polars-fixture"))
+		.arg("--dense-peak")
+		.args(extra)
+		.output()
+		.map_err(|error| format!("could not run dense peak child: {error}"))?;
+	let stdout = String::from_utf8_lossy(&output.stdout);
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	if !output.status.success()
+		|| !stdout
+			.lines()
+			.any(|line| line == "dense peak checks passed")
+	{
+		return Err(format!(
+			"dense peak child {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+			output.status
+		));
+	}
+	eprint!("{stderr}");
+	Ok(())
+}
+
+#[cfg(all(feature = "generated", feature = "test-support"))]
+#[test]
+fn isolated_conversion_peak_and_refusal() {
+	dense_peak_child(&[]).unwrap();
+	let error = dense_peak_child(&["invalid"]).unwrap_err();
+	assert!(
+		error.contains("dense peak child exit status:")
+			&& error.contains("unexpected argument to --dense-peak"),
+		"{error}"
+	);
+}

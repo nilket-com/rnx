@@ -291,7 +291,7 @@ impl SharedOffset {
 		block: Block,
 		address: Value,
 		store: bool,
-		limit: i32,
+		(limit, pair): (i32, Option<&super::vector_writer::Proof>),
 	) -> bool {
 		let &[_, _, dst, _, x, _, ref third @ ..] = params else {
 			return false;
@@ -316,8 +316,10 @@ impl SharedOffset {
 			|| self.address.is_some_and(|seen| seen != proof)
 			|| minimum(f, clamp.length, params, 3, limit) != Some(leaves)
 			|| !dominated_bound(f, block, clamp.condition)
-			|| !induction(f, block, clamp)
-		{
+			|| !pair.map_or_else(
+				|| induction(f, block, clamp),
+				|p| p.tail_body == block && p.index == clamp.index && p.end == clamp.length,
+			) {
 			return false;
 		}
 		self.address = Some(proof);
@@ -343,20 +345,19 @@ pub(in crate::experimental_native) fn fused_plants(region: &Region) {
 	let params: [Value; 8] = initial.dfg.block_params(entry).try_into().unwrap();
 	let [_, _, _, dlen, _, xlen, y, ylen] = params;
 	let (_, limit) = map.fused_prefix_slots.unwrap();
+	let pair = super::vector_writer::prove(&initial, &map).unwrap();
 	let (y_load, (clamp, _)) = initial
 		.layout
-		.blocks()
-		.find_map(|block| {
-			initial.layout.block_insts(block).find_map(|inst| {
-				let InstructionData::Load { arg, .. } = initial.dfg.insts[inst] else {
-					return None;
-				};
-				let proof = SharedOffset::address(&initial, arg, y)?;
-				(minimum(&initial, proof.0.length, &params, 3, limit) == Some(31))
-					.then_some((inst, proof))
-			})
+		.block_insts(pair.tail_body)
+		.find_map(|inst| {
+			let InstructionData::Load { arg, .. } = initial.dfg.insts[inst] else {
+				return None;
+			};
+			let proof = SharedOffset::address(&initial, arg, y)?;
+			(minimum(&initial, proof.0.length, &params, 3, limit) == Some(31))
+				.then_some((inst, proof))
 		})
-		.expect("prefix y load");
+		.expect("tail y load");
 
 	let end = def(&initial, clamp.length).unwrap();
 	let physical = def(&initial, initial.dfg.inst_args(end)[0]).unwrap();
