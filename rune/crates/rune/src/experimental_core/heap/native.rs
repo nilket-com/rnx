@@ -45,7 +45,18 @@ mod native_float;
 mod native_tagged;
 pub(crate) use native_tagged::TaggedView;
 
+#[cfg(test)]
+std::thread_local! {
+	// Limit snapshot admission without starving result conversion after the loop.
+	static SNAPSHOT_CAP: core::cell::Cell<Option<usize>> = const { core::cell::Cell::new(None) };
+}
+
 impl Store {
+	#[cfg(test)]
+	pub(crate) fn cap_snapshot_room_for_test(cap: Option<usize>) {
+		SNAPSHOT_CAP.set(cap);
+	}
+
 	pub(crate) fn vector_iterator_for_native(&self, value: Value) -> Option<VectorState> {
 		let Value::Heap(handle) = value else {
 			return None;
@@ -162,7 +173,10 @@ impl Store {
 	/// Available configured heap room also bounds temporary native copies. The native
 	/// transient Budget charges the actual scratch capacity independently of heap bytes.
 	pub(crate) fn native_snapshot_room(&self) -> usize {
-		self.limits.bytes.saturating_sub(self.bytes)
+		let room = self.limits.bytes.saturating_sub(self.bytes);
+		#[cfg(test)]
+		let room = room.min(SNAPSHOT_CAP.get().unwrap_or(usize::MAX));
+		room
 	}
 
 	fn scalar_collection(&self, value: Value, ty: Scalar) -> Option<&[Value]> {

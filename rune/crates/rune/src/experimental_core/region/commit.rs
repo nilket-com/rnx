@@ -22,7 +22,8 @@ pub(crate) use fill::refuse_fill_publication_for_test;
 pub(crate) use read_three::enter as enter_three;
 #[cfg(test)]
 pub(crate) use staged_tiles::{
-	cancel_after_tile_for_test, set_tile_width_for_test, take_tile_stats, TileStats,
+	cancel_after_tile_for_test, cancel_at_seam_for_test, set_tile_width_for_test, take_tile_stats,
+	TileStats,
 };
 
 use super::abi::ExitRecord;

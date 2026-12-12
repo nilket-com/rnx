@@ -174,10 +174,10 @@ pub(super) fn check(function: &Function, region: &Region) {
 							assert_eq!(stats.staged_bytes, 0);
 						}
 					}
-					if rows == 65537 && width.is_none() && live && fuel == 2 * rows + 1 {
+					if rows == 65537 && live && fuel == 2 * rows + 1 {
 						assert_eq!(
 							(calls, pair_count, tail_count, stats.last_rows),
-							(65, 32768, 1, 1)
+							(if width.is_some() { 65 } else { 5 }, 32768, 1, 1)
 						);
 					}
 					let (status, pc, remaining) = if fuel > 2 * rows {

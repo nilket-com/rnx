@@ -37,9 +37,24 @@ impl Writer {
 }
 
 const TILE_WIDTH: usize = 1024;
+const LIVE_WIDTH: usize = 16_384;
 
 pub(super) fn tile_width(len: usize) -> usize {
-	let width = if applies(len) { TILE_WIDTH } else { len };
+	width_for(len, TILE_WIDTH)
+}
+
+fn writer_width<const LIVE: bool>(len: usize, capacity: usize) -> usize {
+	// Live calls allocate no scratch, but retain the original admission floor.
+	// Use the narrow tile when the larger offer would refuse an existing call.
+	if LIVE && uses_live(len) && capacity / size_of::<f64>() >= LIVE_WIDTH {
+		width_for(len, LIVE_WIDTH)
+	} else {
+		tile_width(len)
+	}
+}
+
+fn width_for(len: usize, default: usize) -> usize {
+	let width = if applies(len) { default } else { len };
 	#[cfg(test)]
 	let width = TEST_WIDTH.with(|current| current.get().unwrap_or(width));
 	width.min(len)
@@ -73,6 +88,7 @@ pub(crate) struct TileStats {
 #[cfg(test)]
 std::thread_local! {
 	static TEST_WIDTH: core::cell::Cell<Option<usize>> = const { core::cell::Cell::new(None) };
+	static CANCEL_SEAM: core::cell::Cell<Option<usize>> = const { core::cell::Cell::new(None) };
 	pub(super) static CANCEL_AFTER_TILE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 	pub(super) static STATS: core::cell::RefCell<TileStats> = core::cell::RefCell::default();
 }
@@ -86,6 +102,11 @@ pub(crate) fn set_tile_width_for_test(width: Option<usize>) {
 #[cfg(test)]
 pub(crate) fn cancel_after_tile_for_test() {
 	CANCEL_AFTER_TILE.with(|flag| flag.set(true));
+}
+
+#[cfg(test)]
+pub(crate) fn cancel_at_seam_for_test(seam: Option<usize>) {
+	CANCEL_SEAM.set(seam);
 }
 
 #[cfg(test)]
@@ -105,7 +126,7 @@ pub(super) fn enter<const N: usize, const LIVE: bool>(
 	capacity: usize,
 	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [f64], [&[f64]; N]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
-	let width = tile_width(writer.len);
+	let width = writer_width::<LIVE>(writer.len, capacity);
 	let Ok(limit) = region.slots.binary_search(&writer.proof.limit) else {
 		return Ok(Err(Refused::Window));
 	};
@@ -191,7 +212,9 @@ fn run_tiles<const N: usize, const LIVE: bool>(
 				#[cfg(test)]
 				{
 					STATS.with(|stats| stats.borrow_mut().boundaries += 1);
-					if CANCEL_AFTER_TILE.with(|flag| flag.replace(false)) {
+					if CANCEL_AFTER_TILE.with(|flag| flag.replace(false))
+						|| CANCEL_SEAM.get() == Some(lo / width)
+					{
 						crate::experimental_core::execute::cancel_at_charge_for_test(Some(0));
 						return Ok(Ok(checkpoint(region, fuel, false)));
 					}
@@ -393,4 +416,12 @@ fn stages_large_intervals_only() {
 	assert!(!applies(65_535));
 	assert!(applies(65_536));
 	assert!(applies((8 << 20) / size_of::<f64>() + 1));
+	assert_eq!(writer_width::<true>(65_535, 131_072), 65_535);
+	assert_eq!(writer_width::<true>(65_536, 131_071), 1024);
+	assert_eq!(writer_width::<true>(65_536, 131_072), 16_384);
+	assert_eq!(writer_width::<false>(65_536, 131_072), 1024);
+	assert_eq!(tile_width(65_536), 1024);
+	set_tile_width_for_test(Some(1024));
+	assert_eq!(writer_width::<true>(65_536, 131_072), 1024);
+	set_tile_width_for_test(None);
 }

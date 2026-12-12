@@ -19,6 +19,7 @@ impl Case<'_> {
 		rows: usize,
 		fuel: usize,
 		live: bool,
+		seam: Option<usize>,
 		initial: [&[f64]; 2],
 		expected: &[f64],
 	) -> commit::Exited {
@@ -100,8 +101,12 @@ impl Case<'_> {
 			assert_eq!(stats.calls, calls);
 			assert_eq!(stats.staged_bytes == 0, live);
 			if live && rows == 65_536 && fuel == 2 * rows + 1 {
-				assert_eq!(calls, 64);
-				assert_eq!(stats.last_rows, 1024);
+				let expected = if seam.is_some() {
+					(64, 63, 1024)
+				} else {
+					(4, 3, 16384)
+				};
+				assert_eq!((calls, stats.boundaries, stats.last_rows), expected);
 				std::println!("AXPY-ROUTE {:?}: {calls} live tiles, {completed} rows, {} staged and {} copied bytes",
 					lower::vector_coefficient(r).unwrap(), stats.staged_bytes, stats.copied_out_bytes);
 			}
@@ -221,7 +226,7 @@ pub(super) fn check() {
 				for seam in [None, Some(width)] {
 					commit::set_tile_width_for_test(seam);
 					for live in [false, true] {
-						let exit = case.run(rows, fuel, live, [&initial, &inputs], &dest);
+						let exit = case.run(rows, fuel, live, seam, [&initial, &inputs], &dest);
 						assert_eq!(exit.fuel, remaining);
 						assert_eq!(exit.status == Status::Fuel, pc.is_some());
 						if let Some(pc) = pc {

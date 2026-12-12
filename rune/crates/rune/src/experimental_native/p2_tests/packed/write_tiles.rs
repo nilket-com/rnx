@@ -1,3 +1,4 @@
+mod wide;
 use super::write_pair::{
 	add_test_charge, assert_bits, invariant_coefficient_fixture, scalars, store_pc,
 };
@@ -605,7 +606,7 @@ fn packed_write_tile_threshold() {
 fn child_packed_write_tile_threshold() {
 	require_child();
 	const THRESHOLD: usize = 65_536;
-	const WIDTH: usize = 1_024;
+	const SMALL: usize = 1_024;
 	let x = vec![2.0; THRESHOLD + 2];
 	let y = vec![4.0; x.len()];
 	for (name, body) in [
@@ -622,6 +623,7 @@ fn child_packed_write_tile_threshold() {
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
 		let live = matches!(name, "axpy" | "cumsum" | "fused");
 		assert_eq!(loaded.live_destination(), live);
+		let width = if live { 16_384 } else { SMALL };
 		let old: Vec<_> = (0..x.len())
 			.map(|i| {
 				if name == "axpy" {
@@ -678,13 +680,13 @@ fn child_packed_write_tile_threshold() {
 				assert_eq!(
 					stats,
 					TileStats {
-						calls: rows.div_ceil(WIDTH),
-						boundaries: rows.div_ceil(WIDTH) - 1,
+						calls: rows.div_ceil(width),
+						boundaries: rows.div_ceil(width) - 1,
 						staged_bytes: if live { 0 } else { rows * 8 },
 						copied_out_bytes: if live { 0 } else { rows * 8 },
 						committed_bytes: rows * 8,
-						peak_bytes: if live { 0 } else { WIDTH * 8 },
-						last_rows: (rows - 1) % WIDTH + 1,
+						peak_bytes: if live { 0 } else { SMALL * 8 },
+						last_rows: (rows - 1) % width + 1,
 						bytes_after_release: 0,
 					}
 				);
@@ -715,18 +717,22 @@ fn child_packed_write_tile_threshold() {
 			);
 			check_output(scalars(&f.store, f.destination), THRESHOLD);
 			let stats = commit::take_tile_stats();
+			assert_eq!((stats.calls, stats.boundaries), (64, 63));
 			assert_eq!(
 				(stats.peak_bytes, stats.staged_bytes, stats.copied_out_bytes),
-				(WIDTH * 8, THRESHOLD * 8, THRESHOLD * 8)
+				(SMALL * 8, THRESHOLD * 8, THRESHOLD * 8)
 			);
 			std::println!("TILE-THRESHOLD {name}-uncertified {THRESHOLD} {stats:?}");
 		}
 
 		// The first seam and the single-element tail both preserve the charged prefix.
 		for fuel in [
-			2 * WIDTH - 1,
-			2 * WIDTH,
-			2 * WIDTH + 1,
+			2 * SMALL - 1,
+			2 * SMALL,
+			2 * SMALL + 1,
+			2 * width - 1,
+			2 * width,
+			2 * width + 1,
 			2 * THRESHOLD - 1,
 			2 * THRESHOLD,
 			2 * THRESHOLD + 1,
@@ -747,9 +753,9 @@ fn child_packed_write_tile_threshold() {
 		cancel_at_charge_for_test(None);
 		assert_eq!(
 			(exit.status, exit.fuel),
-			(Status::Replay, BIG_FUEL - 2 * WIDTH)
+			(Status::Replay, BIG_FUEL - 2 * width)
 		);
-		check_output(scalars(&f.store, f.destination), WIDTH);
+		check_output(scalars(&f.store, f.destination), width);
 
 		let mut reader = fixture(THRESHOLD);
 		reader.store.set_readers_for_test(reader.destination, 1);
@@ -759,9 +765,9 @@ fn child_packed_write_tile_threshold() {
 		);
 
 		for (rows, room, permits) in [
-			(THRESHOLD - 1, WIDTH * 8, false),
-			(THRESHOLD, WIDTH * 8 - 1, false),
-			(THRESHOLD, WIDTH * 8, true),
+			(THRESHOLD - 1, SMALL * 8, false),
+			(THRESHOLD, SMALL * 8 - 1, false),
+			(THRESHOLD, SMALL * 8, true),
 		] {
 			let mut f = fixture(rows);
 			f.store.limit_native_room_for_test(room);
