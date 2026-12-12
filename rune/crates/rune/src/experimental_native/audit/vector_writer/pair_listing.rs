@@ -160,7 +160,8 @@ pub(super) fn check(listing: &str, coefficient: Option<VectorCoefficient>) -> Op
 	let [header] = <[usize; 1]>::try_from(edges(inner)).ok()?;
 	let test = blocks.get(&header)?;
 	let succ = edges(test);
-	if succ.len() != 2 || succ[0] != body || !loop_ops(test) || !loop_ops(inner) {
+	if succ.len() != 2 || succ[1] != body || succ[0] == body || !loop_ops(test) || !loop_ops(inner)
+	{
 		return None;
 	}
 	let preds = |n| {
@@ -259,7 +260,7 @@ pub(in crate::experimental_native) fn fixture(listing: &str, ceiling: usize) {
 		.find(|lines| lines.iter().any(|l| l.starts_with("mulpd ")))
 		.unwrap();
 	let head = blocks.get(&edges(body)[0]).unwrap();
-	// These fixtures branch directly to the body on a successful pair and
+	// These fixtures fall through to the body on a successful pair and
 	// jump back to the header. Uninit directives do not emit an instruction.
 	let count = |body: &[&str]| {
 		head.iter()
@@ -268,6 +269,19 @@ pub(in crate::experimental_native) fn fixture(listing: &str, ceiling: usize) {
 			.count()
 	};
 	let shorter = |body: &[&str]| count(body) < ceiling;
+	if ceiling == 20 {
+		let no_reload = |lines: &[&str]| {
+			head.iter().chain(lines).all(|line| {
+				!line
+					.split_once(',')
+					.is_some_and(|(src, _)| src.contains("(%rsp)") || src.contains("(%rbp)"))
+			})
+		};
+		assert!(no_reload(body));
+		let mut reloaded = body.clone();
+		reloaded.insert(0, "movq 8(%rsp), %r10");
+		assert!(!no_reload(&reloaded));
+	}
 	assert!(shorter(body), "fixture must improve on {ceiling}");
 	let mut padded = body.clone();
 	padded.resize(body.len() + ceiling - count(body), "nop");

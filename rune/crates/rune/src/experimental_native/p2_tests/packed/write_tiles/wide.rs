@@ -1,4 +1,5 @@
 //! Compare both forced live widths before and after changing the default.
+mod pairs;
 use super::*;
 const N: usize = 65_536;
 const WIDE: usize = 16_384;
@@ -40,6 +41,9 @@ fn child_wide_controls() {
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
 		assert!(loaded.live_destination());
 		let function = p.code.function(main).unwrap();
+		if body != CARRIED {
+			pairs::matrix(name, &p, function, r, &loaded);
+		}
 		let checked = invoke_writer(&p, None, BIG_FUEL, Event::Normal);
 		routes(name, function, r, &loaded, None);
 		for width in [SMALL, WIDE] {
@@ -63,6 +67,7 @@ fn child_wide_controls() {
 
 #[derive(Clone, Copy)]
 enum Selection {
+	Unforced,
 	Forced(usize),
 	Automatic(usize),
 }
@@ -70,6 +75,7 @@ enum Selection {
 impl Selection {
 	fn expected(self) -> usize {
 		match self {
+			Self::Unforced => WIDE,
 			Self::Forced(w) | Self::Automatic(w) => w,
 		}
 	}
@@ -77,12 +83,13 @@ impl Selection {
 	fn label(self) -> &'static str {
 		match self {
 			Self::Forced(_) => "FREEZE",
-			Self::Automatic(_) => "DEFAULT",
+			Self::Automatic(_) | Self::Unforced => "DEFAULT",
 		}
 	}
 
 	fn configure(self) {
 		let (forced, cap) = match self {
+			Self::Unforced => (None, None),
 			Self::Forced(w) => (Some(w), None),
 			Self::Automatic(w) => (None, Some(if w == SMALL { 65_536 } else { 131_072 })),
 		};
@@ -111,6 +118,16 @@ fn invoke_writer(
 	fuel: usize,
 	event: Event,
 ) -> Seen {
+	invoke_rows(p, mode, fuel, event, N)
+}
+
+fn invoke_rows(
+	p: &frontend::Program,
+	mode: Option<Selection>,
+	fuel: usize,
+	event: Event,
+	rows: usize,
+) -> Seen {
 	execution();
 	cache::enable_for_test(mode.is_some());
 	if let Some(mode) = mode {
@@ -128,7 +145,7 @@ fn invoke_writer(
 		cancel_at_charge_for_test(Some(charge));
 	}
 	let mut s = storage();
-	let n = s.root_i64(N as i64);
+	let n = s.root_i64(rows as i64);
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
 	let mut executor = Executor::new().unwrap();
 	let result = executor.invoke_code(&p.code, &mut s, main, &[&n], fuel);

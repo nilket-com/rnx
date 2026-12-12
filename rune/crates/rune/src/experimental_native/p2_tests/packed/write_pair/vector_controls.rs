@@ -42,7 +42,7 @@ impl Case<'_> {
 		               src: &[f64]| {
 			calls += 1;
 			assert_eq!(frame[self.index], 0);
-			// The audited pair branch is j + 1 < end and advances by two.
+			// The audited pair branch is j < (end & -2) and advances by two.
 			// Bind its actual entry operands on every call to the loaded code.
 			let end = (frame[self.limit] as usize)
 				.min(dest.len())

@@ -1047,7 +1047,7 @@ fn fused_live_write_proof() {
 		}
 	}
 	audit::listing_plants(&listing.vcode, None);
-	audit::listing_fixture(&listing.vcode, 26);
+	audit::listing_fixture(&listing.vcode, 20);
 	assert!(audit::vector_writer_machine(&bytes, &listing.vcode, None));
 	assert!(!audit::vector_writer_machine(
 		&bytes,

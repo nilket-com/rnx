@@ -13,11 +13,20 @@ pub(in crate::experimental_native) fn apply(f: &mut ir::Function, limit_offset: 
 	})?;
 	// Move only total, pure instructions whose operands already dominate
 	// the entry terminator. Leave the per-row guard and address in place.
-	let instructions: Vec<_> = f.layout.block_insts(body).collect();
+	let head = match f.dfg.insts[f.layout.last_inst(body)?] {
+		ir::InstructionData::Jump { destination, .. } => destination.block(&f.dfg.value_lists),
+		_ => return None,
+	};
+	let instructions: Vec<_> = f
+		.layout
+		.block_insts(head)
+		.chain(f.layout.block_insts(body))
+		.collect();
 	for inst in instructions {
 		if !matches!(
 			f.dfg.insts[inst].opcode(),
 			Opcode::Iconst
+				| Opcode::Band
 				| Opcode::Vconst
 				| Opcode::Icmp
 				| Opcode::SelectSpectreGuard

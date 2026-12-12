@@ -1153,7 +1153,14 @@ fn adr0435_axpy_plants() {
 		let (bytes, _, listing) = lower::diagnose_isa(region, false).unwrap();
 		let literal = lower::vector_coefficient(region).unwrap().literal;
 		audit::listing_plants(&listing.vcode, lower::vector_coefficient(region));
-		audit::listing_fixture(&listing.vcode, if name == "entry" { 25 } else { 21 });
+		audit::listing_fixture(
+			&listing.vcode,
+			match name {
+				"entry" => 19,
+				"zero" => 15,
+				_ => 16,
+			},
+		);
 		let audit_listing = |text: &str| {
 			audit::vector_writer_machine(&bytes, text, lower::vector_coefficient(region))
 		};

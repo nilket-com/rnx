@@ -100,6 +100,21 @@ fn key_set(value: &Value) -> Result<BTreeSet<String>> {
 	Ok(iterate(value)?.iter().map(Value::to_string).collect())
 }
 
+#[test]
+fn previous_libgcc_setup_is_for_retained_receipts_only() {
+	let mut policy: Value =
+		serde_json::from_str(include_str!("../../column/fixed_route_policy.json")).unwrap();
+	validate_policy(&policy).unwrap();
+	let libraries = "/installed_setup/outer_reference/host_inputs/libraries";
+	let libgcc = "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1";
+	policy.pointer_mut(libraries).unwrap()[libgcc] =
+		json!("9d339ecb409578d6a5d587e6c537a8f9589b8a13fefba30d167433a4b5758bee");
+	assert!(validate_policy(&policy).is_err());
+	validate_policy_for(&policy, true).unwrap();
+	policy.pointer_mut(libraries).unwrap()[libgcc] = json!("unreviewed");
+	assert!(validate_policy_for(&policy, true).is_err());
+}
+
 pub fn validate_policy(policy: &Value) -> Result<()> {
 	validate_policy_for(policy, false)
 }
@@ -112,10 +127,10 @@ fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 	let expected: BTreeSet<String> = KERNELS.iter().map(|k| json!(k).to_string()).collect();
 	let version = at(policy, "schema")?;
 	let meter = policy.get("meter");
+	let setup = identity(&policy["installed_setup"])?;
 	let historic_runtime = retained_receipt
 		&& meter.is_some()
-		&& identity(&policy["installed_setup"])?
-			== "30e82f86f7c8a3c9d4cc4333a610dba0281e00710f1d4e6bd3a949da35d2f4f4";
+		&& setup == "30e82f86f7c8a3c9d4cc4333a610dba0281e00710f1d4e6bd3a949da35d2f4f4";
 	let reviewed = if let Some(meter) = meter {
 		*version == 2
 			&& identity(meter)?
@@ -123,8 +138,9 @@ fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 			&& identity(&policy["native_setup"])?
 				== "b31375e03b1fa886b5d8534069a1f62496b42f523896e7e6e27573553d7e0bd2"
 			&& (historic_runtime
-				|| identity(&policy["installed_setup"])?
-					== "0191ac80480c3bd570a7d83090c31bbf4ed08400f5ba70acd9f11355cbf96671")
+				|| (retained_receipt
+					&& setup == "0191ac80480c3bd570a7d83090c31bbf4ed08400f5ba70acd9f11355cbf96671")
+				|| setup == "01cdc7083ecad6f275aa7da3b857785885c4999054f62c6c07a8d8e09330bcd4")
 	} else {
 		(*version == 1 && policy.get("native_setup").is_none())
 			|| (*version == 2

@@ -22,6 +22,18 @@ fn branch(f: &Function, block: Block) -> Option<(Value, [BlockCall; 2])> {
 	}
 }
 
+// Only the second edge of the exact exit test may reach wide memory.
+fn fall_through(f: &Function, cfg: &ControlFlowGraph, body: Block, guard: Value) -> bool {
+	let mut preds = cfg.pred_iter(body);
+	let Some(pred) = preds.next() else {
+		return false;
+	};
+	let pool = &f.dfg.value_lists;
+	preds.next().is_none()
+		&& matches!(f.dfg.insts[pred.inst],InstructionData::Brif{arg,blocks,..}
+		if f.dfg.resolve_aliases(arg)==guard && blocks[1].block(pool)==body && blocks[0].block(pool)!=body)
+}
+
 fn jump(f: &Function, block: Block) -> Option<BlockCall> {
 	match f.dfg.insts[f.layout.last_inst(block)?] {
 		InstructionData::Jump { destination, .. } => Some(destination),
@@ -84,7 +96,7 @@ fn vector_address(
 	let [condition, base, scratch] = op(f, pointer, Opcode::SelectSpectreGuard)?;
 	let [bound, two] = relation(f, condition, IntCC::UnsignedGreaterThanOrEqual)?;
 	let [index, shift] = op(f, offset, Opcode::Ishl)?;
-	let [cmp, selected, zero] = op(f, index, Opcode::SelectSpectreGuard)?;
+	let [cmp, zero, selected] = op(f, index, Opcode::SelectSpectreGuard)?;
 	(bound == end
 		&& integer(f, two) == Some(2)
 		&& stack_offset(f, scratch) == Some(0)
@@ -173,7 +185,24 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 		return None;
 	};
 	let (guard, edges) = branch(f, head)?;
-	let [upper, end] = relation(f, guard, IntCC::UnsignedLessThan)?;
+	// The only induction values are zero and successive even rows.
+	// An admitted row has row + 2 <= rounded <= end, so it cannot
+	// wrap. The original end still bounds the scalar remainder.
+	let [rounded, at] = relation(f, guard, IntCC::UnsignedLessThanOrEqual)?;
+	let [a, b] = op(f, rounded, Opcode::Band)?;
+	let (end, mask) = if integer(f, a) == Some(-2) {
+		(b, a)
+	} else {
+		(a, b)
+	};
+	if at != row
+		|| integer(f, mask) != Some(-2)
+		|| [row, rounded, end, mask]
+			.into_iter()
+			.any(|v| f.dfg.value_type(v) != types::I64)
+	{
+		return None;
+	}
 	let [initial, nonempty] = op(f, eligible, Opcode::Band)?;
 	let [zero_index, positive] = op(f, initial, Opcode::Band)?;
 	let [index_value, zero] = relation(f, zero_index, IntCC::Equal)?;
@@ -188,14 +217,13 @@ pub(super) fn prove(f: &Function, map: &AccessMap) -> Option<Proof> {
 	{
 		return None;
 	}
-	let body = edges[0].block(pool);
-	let bridge = edges[1].block(pool);
+	let body = edges[1].block(pool);
+	let bridge = edges[0].block(pool);
 	let back = jump(f, body)?;
 	let cfg = ControlFlowGraph::with_function(f);
 	if integer(f, arg(f, start[0])?) != Some(0)
-		|| !plus(f, upper, row, 1)
 		|| minimum(f, end, params, 3, limit) != Some(if fused { 31 } else { 15 })
-		|| !taken_bound(f, &cfg, body, guard)
+		|| !fall_through(f, &cfg, body, guard)
 		|| cfg.pred_iter(head).count() != 2
 		|| back.block(pool) != head
 		|| !plus(f, arg(f, back)?, row, 2)
@@ -484,7 +512,84 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 		let params = f.dfg.block_params(entry);
 		let row = f.dfg.block_params(p.pair_head)[0];
 		let (guard, edges) = branch(f, p.pair_head).unwrap();
-		let body = edges[0].block(&f.dfg.value_lists);
+		let body = edges[1].block(&f.dfg.value_lists);
+		let seed = f.layout.last_inst(entry).unwrap();
+		let mut bad_seed = f.clone();
+		let one = FuncCursor::new(&mut bad_seed)
+			.at_inst(seed)
+			.ins()
+			.iconst(types::I64, 1);
+		let dfg = &mut bad_seed.dfg;
+		let InstructionData::Brif { blocks, .. } = &mut dfg.insts[seed] else {
+			unreachable!()
+		};
+		blocks[0].update_args(&mut dfg.value_lists, |_| one.into());
+		reject(bad_seed, "nonzero pair seed");
+
+		let mut bad_stride = f.clone();
+		let step = def(f, arg(f, jump(f, body).unwrap()).unwrap()).unwrap();
+		let stride = FuncCursor::new(&mut bad_stride)
+			.at_inst(step)
+			.ins()
+			.iconst(types::I64, 1);
+		let pos = f
+			.dfg
+			.inst_args(step)
+			.iter()
+			.position(|&x| x != row)
+			.unwrap();
+		bad_stride.dfg.inst_args_mut(step)[pos] = stride;
+		reject(bad_stride, "wrong pair stride");
+
+		let mut bypass = f.clone();
+		let extra = bypass.dfg.make_block();
+		bypass.layout.append_block(extra);
+		FuncCursor::new(&mut bypass)
+			.at_bottom(extra)
+			.ins()
+			.jump(body, &[]);
+		reject(bypass, "guard bypass predecessor");
+
+		let mut shortened = f.clone();
+		let tail_cmp = def(f, branch(f, p.tail_head).unwrap().0).unwrap();
+		let mut cursor = FuncCursor::new(&mut shortened).at_inst(tail_cmp);
+		let mask = cursor.ins().iconst(types::I64, -2);
+		let even = cursor.ins().band(p.end, mask);
+		shortened.dfg.inst_args_mut(tail_cmp)[1] = even;
+		reject(shortened, "even scalar tail bound");
+
+		let clamp = f
+			.layout
+			.blocks()
+			.flat_map(|b| f.layout.block_insts(b))
+			.find(|&i| {
+				f.dfg.insts[i].opcode() == Opcode::SelectSpectreGuard
+					&& f.dfg.inst_args(i)[0] == guard
+			})
+			.unwrap();
+		let mut mismatch = f.clone();
+		let different = FuncCursor::new(&mut mismatch).at_inst(clamp).ins().icmp(
+			IntCC::UnsignedLessThan,
+			row,
+			p.end,
+		);
+		mismatch.dfg.inst_args_mut(clamp)[0] = different;
+		reject(mismatch, "mismatched pair guard");
+		let mut swapped = f.clone();
+		swapped.dfg.inst_args_mut(clamp).swap(1, 2);
+		reject(swapped, "swapped index select");
+		let mut nonzero = f.clone();
+		let one = FuncCursor::new(&mut nonzero)
+			.at_inst(clamp)
+			.ins()
+			.iconst(types::I64, 1);
+		nonzero.dfg.inst_args_mut(clamp)[1] = one;
+		reject(nonzero, "nonzero exit index");
+		let mut early = f.clone();
+		early.layout.remove_inst(clamp);
+		early.layout.insert_inst(clamp, seed);
+		assert!(cranelift_codegen::verify_function(&early, &*isa).is_err());
+		std::println!("PASS {case}/{form} non-dominating hoist");
 		let mut extra = f.clone();
 		extra.dfg.constants.insert(vec![0xaa; 16].into());
 		reject(extra, "extra vector pool entry");
@@ -502,15 +607,35 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 		}
 		let cmp = def(f, guard).unwrap();
 		let mut weak = f.clone();
-		weak.dfg.inst_args_mut(cmp)[0] = row;
+		weak.dfg.inst_args_mut(cmp)[0] = p.end;
 		reject(weak, "weak upper bound");
+		let rounded = f.dfg.inst_args(cmp)[0];
+		let mask_inst = def(f, rounded).unwrap();
+		let mask_slot = f
+			.dfg
+			.inst_args(mask_inst)
+			.iter()
+			.position(|&v| integer(f, v) == Some(-2))
+			.unwrap();
+		for (ty, bits, label) in [
+			(types::I64, -4, "wrong pair mask"),
+			(types::I32, -2, "narrow pair mask"),
+		] {
+			let mut bad = f.clone();
+			let replacement = FuncCursor::new(&mut bad)
+				.at_inst(mask_inst)
+				.ins()
+				.iconst(ty, bits);
+			bad.dfg.inst_args_mut(mask_inst)[mask_slot] = replacement;
+			reject(bad, label);
+		}
 		let mut wrong = f.clone();
 		if let InstructionData::Brif { blocks, .. } =
 			&mut wrong.dfg.insts[f.layout.last_inst(p.pair_head).unwrap()]
 		{
 			blocks.swap(0, 1);
 		}
-		reject(wrong, "wide access on false edge");
+		reject(wrong, "wide access on exit edge");
 		let mut leaves = vec![p.end];
 		while let Some(v) = leaves.pop() {
 			if let Some([a, b]) = op(f, v, Opcode::Umin) {
@@ -641,7 +766,7 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 			let mut cursor = FuncCursor::new(&mut crossed).at_inst(x);
 			let next = cursor.ins().iadd_imm_s(row, 1);
 			let zero = cursor.ins().iconst(types::I64, 0);
-			let next = cursor.ins().select_spectre_guard(guard, next, zero);
+			let next = cursor.ins().select_spectre_guard(guard, zero, next);
 			let shifted = cursor.ins().ishl_imm_s(next, 3);
 			let address = cursor.ins().iadd(*x_base, shifted);
 			crossed.dfg.inst_args_mut(x)[0] = address;
@@ -670,7 +795,7 @@ pub(in crate::experimental_native) fn plants(region: &Region, case: &str) {
 			raw_dst.dfg.inst_args_mut(dst_select)[2] = params[2];
 			reject(raw_dst, "z short-view bypass absent");
 
-			let bridge = edges[1].block(&f.dfg.value_lists);
+			let bridge = edges[0].block(&f.dfg.value_lists);
 			for (block, index, label) in [
 				(bridge, 0, "wrong pair-to-tail index"),
 				(p.finish, 1, "wrong completed-row handoff"),

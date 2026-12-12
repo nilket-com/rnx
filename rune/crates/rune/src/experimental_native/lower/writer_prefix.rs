@@ -274,10 +274,12 @@ impl WriterPrefix {
 		let coefficient_pair = b.ins().splat(wide, coefficient);
 		b.ins().brif(eligible, pairs, &[zero.into()], scalar, &[]);
 		b.switch_to_block(pairs);
-		let upper = b.ins().iadd_imm_s(pair_index, 1);
-		let within_pair = b.ins().icmp(IntCC::UnsignedLessThan, upper, end);
-		let safe_pair = b.ins().select_spectre_guard(within_pair, pair_index, zero);
-		b.ins().brif(within_pair, pair_body, &[], tail, &[]);
+		let even_end = b.ins().band_imm_s(end, -2);
+		let done_pair = b
+			.ins()
+			.icmp(IntCC::UnsignedLessThanOrEqual, even_end, pair_index);
+		let safe_pair = b.ins().select_spectre_guard(done_pair, zero, pair_index);
+		b.ins().brif(done_pair, tail, &[], pair_body, &[]);
 		b.switch_to_block(pair_body);
 		let pair_offset = b.ins().ishl_imm_s(safe_pair, 3);
 		let address_dst = b.ins().iadd(pair_dst, pair_offset);
