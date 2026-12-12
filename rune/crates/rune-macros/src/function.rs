@@ -448,8 +448,8 @@ impl Function {
                     statics: rune::__priv::FunctionMetaStatics {
                         name: #name_string,
                         deprecated: #deprecated,
-                        docs: &#docs[..],
-                        arguments: &#arguments[..],
+                        docs: rune::__rune_registration_strings!(#docs),
+                        arguments: rune::__rune_registration_strings!(#arguments),
                     },
                 })
             }

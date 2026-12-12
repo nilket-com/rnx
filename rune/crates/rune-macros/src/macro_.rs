@@ -185,7 +185,7 @@ impl Macro {
 				Ok(rune::__priv::MacroMetaData {
 					kind: rune::__priv::MacroMetaKind::#macro_kind(#meta_name, #real_fn_path)?,
 					name: #name_string,
-					docs: &#docs[..],
+					docs: rune::__rune_registration_strings!(#docs),
 				})
 			}
 		});

@@ -89,3 +89,70 @@ impl Default for Docs {
 		Self::EMPTY
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use crate as rune;
+	use crate::module::TypeSpecification;
+	use crate::{Any, Module};
+
+	/// First line.
+	///
+	#[doc = concat!(" Second", " line.")]
+	#[rune::function]
+	fn echo(input: i64) -> i64 {
+		input
+	}
+
+	/// Struct docs.
+	#[derive(Any)]
+	#[rune(item = ::example)]
+	struct Example;
+
+	/// Enum docs.
+	#[derive(Any)]
+	#[rune(item = ::example)]
+	enum Kind {
+		/// Variant docs.
+		#[rune(constructor)]
+		One,
+	}
+
+	#[test]
+	fn registration_strings_follow_rune_doc() -> rune::support::Result<()> {
+		let meta = echo()?.statics;
+		let mut module = Module::with_crate("example")?;
+		module.function_meta(echo)?;
+		module.ty::<Example>()?;
+		module.ty::<Kind>()?;
+		let Some(TypeSpecification::Enum(en)) = &module.types[1].spec else {
+			panic!("missing enum");
+		};
+		assert_eq!(en.variants[0].name, "One");
+		#[cfg(feature = "doc")]
+		{
+			assert_eq!(meta.docs, [" First line.", "", " Second line."]);
+			assert_eq!(meta.arguments, ["input"]);
+			let docs = &module.items[0].common.docs;
+			assert!(docs
+				.docs
+				.iter()
+				.map(|s| s.as_str())
+				.eq(meta.docs.iter().copied()));
+			assert_eq!(docs.args()[0].as_str(), "input");
+			assert_eq!(
+				module.types[0].common.docs.docs[0].as_str(),
+				" Struct docs."
+			);
+			assert_eq!(module.types[1].common.docs.docs[0].as_str(), " Enum docs.");
+			assert_eq!(en.variants[0].docs.docs[0].as_str(), " Variant docs.");
+		}
+		#[cfg(not(feature = "doc"))]
+		{
+			assert!(meta.docs.is_empty());
+			assert!(meta.arguments.is_empty());
+			assert_eq!(core::mem::size_of::<super::Docs>(), 0);
+		}
+		Ok(())
+	}
+}

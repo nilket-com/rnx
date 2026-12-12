@@ -84,7 +84,7 @@ impl Module {
 			fn #name() -> Result<rune::__priv::ModuleMetaData, rune::alloc::Error> {
 				Ok(rune::__priv::ModuleMetaData {
 					item: unsafe { rune::__priv::Item::from_bytes(&#item_bytes) },
-					docs: &#docs[..],
+					docs: rune::__rune_registration_strings!(#docs),
 				})
 			}
 		});

@@ -405,6 +405,7 @@ fn expand_struct_install_with(
 	tokens: &Tokens,
 	attr: &TypeAttr,
 ) -> Result<(), ()> {
+	let registration_strings = &tokens.registration_strings;
 	let mut field_attrs = Vec::new();
 
 	for (n, field) in st.fields.iter().enumerate() {
@@ -515,7 +516,7 @@ fn expand_struct_install_with(
 
 	installers.push(quote! {
 		module.type_meta::<Self>()?
-			.static_docs(&#docs)?
+			.static_docs(#registration_strings!(#docs))?
 			#make_constructor
 			#make_fields;
 	});
@@ -536,6 +537,7 @@ fn expand_enum_install_with(
 	let Tokens {
 		any_t,
 		hash,
+		registration_strings,
 		protocol,
 		result,
 		to_value,
@@ -673,7 +675,7 @@ fn expand_enum_install_with(
 
 		variant_metas.push(quote! {
 			enum_.variant_mut(#variant_index)?
-				.static_docs(&#variant_docs)?
+				.static_docs(#registration_strings!(#variant_docs))?
 				#make_fields
 				#make_constructor;
 		});
@@ -729,7 +731,7 @@ fn expand_enum_install_with(
 	}
 
 	let enum_meta = quote! {
-		let mut enum_ = module.type_meta::<Self>()?.make_enum(&[#(#variant_names,)*])?.static_docs(&#docs)?;
+		let mut enum_ = module.type_meta::<Self>()?.make_enum(&[#(#variant_names,)*])?.static_docs(#registration_strings!(#docs))?;
 		#(#variant_metas)*
 	};
 

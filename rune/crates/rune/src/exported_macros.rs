@@ -88,6 +88,27 @@ macro_rules! __vm_write {
     };
 }
 
+// Select in Rune, since the invoking crate can have an unrelated doc feature.
+// Without Rune docs the hidden registration fields intentionally expose empty
+// slices. Discard the expression before it can create any static string tables.
+#[cfg(not(feature = "doc"))]
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __rune_registration_strings {
+	($values:expr) => {
+		&[]
+	};
+}
+
+#[cfg(feature = "doc")]
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __rune_registration_strings {
+	($values:expr) => {
+		&$values
+	};
+}
+
 /// Convenience macro for extracting a documentation string from documentation
 /// comments.
 ///
