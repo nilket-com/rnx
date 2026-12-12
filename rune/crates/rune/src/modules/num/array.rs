@@ -10,6 +10,8 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.function_meta(from_bool_vec)?;
 	module.function_meta(filled)?;
 	module.function_meta(len)?;
+	module.function_meta(sum)?;
+	module.function_meta(dot)?;
 	module.function_meta(index_get)?;
 	module.function_meta(index_set)?;
 	module.function_meta(to_vec)?;
@@ -123,6 +125,55 @@ fn to_vec(array: &Array) -> Result<Vec, VmError> {
 		result.push(scalar(array.element(i).expect("valid array index")))?;
 	}
 	Ok(result)
+}
+
+/// Sum the elements of an `f64` array. Other array kinds raise an error.
+///
+/// Arithmetic rounds to binary64 after every operation, to nearest with
+/// ties to even and gradual underflow. Each consecutive chunk of up to 4096
+/// terms starts eight accumulators at `-0.0`. Term `j` within the chunk adds
+/// to accumulator `j % 8` in input order. The chunk returns
+/// `((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7))`.
+/// A single chunk gives the result. For multiple chunks, split off the
+/// largest power of two strictly below the chunk count, reduce both parts
+/// recursively and add their results, left first. Empty input gives `+0.0`.
+/// NaN results are equivalent regardless of payload.
+///
+/// Cancellation can change more than the last bit. For example, summing
+/// `[1e16, 1.0, -1e16, 1.0]` gives `0.0` here and `1.0` in a left-to-right loop.
+/// Write a loop when you need source order.
+#[rune::function(instance)]
+fn sum(array: &Array) -> Result<f64, VmError> {
+	let x = array.reduction_input(false).map_err(VmError::panic)?;
+	Ok(crate::packed_array::reduce::reduce(x, None, &mut x.len()).expect("full budget"))
+}
+
+/// Multiply corresponding elements and sum the separately rounded products.
+/// Multiplication and addition never fuse. Both arrays must contain `f64`
+/// values and have equal lengths. An array can be paired with itself.
+///
+/// Arithmetic rounds to binary64 after every operation, to nearest with
+/// ties to even and gradual underflow. Each consecutive chunk of up to 4096
+/// terms starts eight accumulators at `-0.0`. Term `j` within the chunk adds
+/// to accumulator `j % 8` in input order. The chunk returns
+/// `((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7))`.
+/// A single chunk gives the result. For multiple chunks, split off the
+/// largest power of two strictly below the chunk count, reduce both parts
+/// recursively and add their results, left first. Empty input gives `+0.0`.
+/// NaN results are equivalent regardless of payload.
+///
+/// Cancellation can change more than the last bit. For example, the dot product
+/// of `[1e16, 1.0, -1e16, 1.0]` and four `1.0` values gives `0.0` here and
+/// `1.0` in a left-to-right loop.
+/// Write a loop when you need source order.
+#[rune::function(instance)]
+fn dot(array: &Array, other: Value) -> Result<f64, VmError> {
+	let x = array.reduction_input(true).map_err(VmError::panic)?;
+	let other = other
+		.borrow_ref::<Array>()
+		.map_err(|_| VmError::panic(crate::packed_array::reduce::DOT_ARGUMENT))?;
+	let y = other.dot_input(x.len()).map_err(VmError::panic)?;
+	Ok(crate::packed_array::reduce::reduce(x, Some(y), &mut x.len()).expect("full budget"))
 }
 
 #[cfg(test)]

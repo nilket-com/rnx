@@ -871,3 +871,7 @@ fn packed_in_place_views_have_disjoint_live_owners() {
 	store.release(left).unwrap();
 	store.release(right).unwrap();
 }
+
+#[cfg(feature = "native-code")]
+#[path = "reductions.rs"]
+mod reductions;

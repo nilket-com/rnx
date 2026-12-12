@@ -1092,12 +1092,15 @@ impl Executor {
 		id: u32,
 		args_start: u32,
 		args_len: u32,
+		fuel: &mut usize,
 	) -> Result<()> {
 		if code.host(id).is_some() {
 			return self.host_call(code, store, function, base, out, id, args_start, args_len);
 		}
-		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id) {
-			return self.array_call(store, function, base, out, id, args_start, args_len);
+		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id)
+			|| matches!(id, super::code::ARRAY_SUM | super::code::ARRAY_DOT)
+		{
+			return self.array_call(store, function, base, out, id, args_start, args_len, fuel);
 		}
 		if id == super::code::ARRAY_SET {
 			return self.array_set_call(store, function, base, out, args_start, args_len);
@@ -2108,7 +2111,7 @@ impl Executor {
 								}
 								None => self.intrinsic(
 									code, store, function, frame.base, out, callee, args_start,
-									args_len,
+									args_len, &mut fuel,
 								)?,
 							}
 						}

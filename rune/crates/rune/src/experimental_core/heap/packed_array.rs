@@ -429,3 +429,36 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+impl Store {
+	pub(crate) fn reduce_array(&self, id: u32, args: &[Value], fuel: &mut usize) -> Result<Value> {
+		let (receiver, rhs) = match (id, args) {
+			(ARRAY_SUM, [x]) => (*x, None),
+			(ARRAY_DOT, [x, y]) => (*x, Some(*y)),
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		};
+		let failure = |reason| err(ErrorKind::Panic).with_detail(Detail::Reduction(reason));
+		let x = self
+			.array_owner(receiver)?
+			.reduction_input(rhs.is_some())
+			.map_err(failure)?;
+		let y = match rhs {
+			Some(other) => Some(
+				self.array_owner(other)
+					.map_err(|e| {
+						if e.kind == ErrorKind::Type {
+							failure(crate::packed_array::reduce::DOT_ARGUMENT)
+						} else {
+							e
+						}
+					})?
+					.dot_input(x.len())
+					.map_err(failure)?,
+			),
+			None => None,
+		};
+		crate::packed_array::reduce::reduce(x, y, fuel)
+			.map(Value::F64)
+			.ok_or_else(|| err(ErrorKind::FuelExhausted))
+	}
+}

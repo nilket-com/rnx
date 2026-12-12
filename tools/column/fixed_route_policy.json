@@ -7,6 +7,30 @@
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
+        "name": "intrinsic"
+      },
+      "baseline": "bb4767b2c79e4f7ce6424eff79b67e7fd97d814d",
+      "old_sha256": "47ab3dbf20769d9c1ff7698f1a628747dfd70bb6b0a60e3cd15b4aa0e0777e96",
+      "new_sha256": "6855a08a8c80a6486eebc4996366180469497051c6439a985e1c5cbf2f6a10fa",
+      "adr": "plans/adr/0440_array_sum_and_dot_add_in_a_fixed_chunked_order.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "bb4767b2c79e4f7ce6424eff79b67e7fd97d814d",
+      "old_sha256": "94a97f97da9abbe5e8d9b3349b876fb4c3066eeb75d7286c5572407bfe5dc10b",
+      "new_sha256": "e2062e87f4ce08a1eebd16966b27e5ccf13369abf6dbeadd4db2fb5db5af207e",
+      "adr": "plans/adr/0440_array_sum_and_dot_add_in_a_fixed_chunked_order.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
         "name": "invoke_args"
       },
       "baseline": "5807543fd10abf3def7e50118103e9912e03943f",

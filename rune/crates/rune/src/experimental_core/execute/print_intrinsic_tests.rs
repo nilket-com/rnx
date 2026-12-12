@@ -137,7 +137,7 @@ fn direct_cold_helper_rejects_malformed_operands_before_output() {
 		(0, u32::MAX, 0, 1),
 	] {
 		assert_eq!(
-			e.intrinsic(c, &mut s, f, base, out, PRINT_RAW, start, len)
+			e.intrinsic(c, &mut s, f, base, out, PRINT_RAW, start, len, &mut 0)
 				.unwrap_err()
 				.kind,
 			ErrorKind::InvalidCode
@@ -148,7 +148,7 @@ fn direct_cold_helper_rejects_malformed_operands_before_output() {
 	let mut malformed = Function::new(2, 1).unwrap();
 	malformed.arguments(&[99]).unwrap();
 	assert_eq!(
-		e.intrinsic(c, &mut s, &malformed, 0, 1, PRINT_RAW, 0, 1)
+		e.intrinsic(c, &mut s, &malformed, 0, 1, PRINT_RAW, 0, 1, &mut 0)
 			.unwrap_err()
 			.kind,
 		ErrorKind::InvalidCode
@@ -172,7 +172,7 @@ fn old_output_is_released_after_the_write_with_no_success_allocation() {
 	captured.clear();
 	e.test_output = Some(captured);
 	rune_alloc::limit::with(0, || {
-		e.intrinsic(c, &mut s, f, 0, 1, PRINT_RAW, 0, 1)
+		e.intrinsic(c, &mut s, f, 0, 1, PRINT_RAW, 0, 1, &mut 0)
 			.map_err(|e| e.kind)
 	})
 	.call()
@@ -198,7 +198,9 @@ fn output_is_not_retried_when_unit_put_drains_a_bad_pending_release() {
 	e.slots.try_push(Value::Unit).unwrap();
 	e.test_output = Some(std::vec::Vec::new());
 	s.push_work_for_test(stale);
-	assert!(e.intrinsic(c, &mut s, f, 0, 1, PRINT_RAW, 0, 1).is_err());
+	assert!(e
+		.intrinsic(c, &mut s, f, 0, 1, PRINT_RAW, 0, 1, &mut 0)
+		.is_err());
 	assert_eq!(e.test_output.as_deref(), Some(&b"once"[..]));
 	assert_eq!(e.slots[1], Value::Unit);
 	assert_eq!(s.queued_work_for_test(), 0);

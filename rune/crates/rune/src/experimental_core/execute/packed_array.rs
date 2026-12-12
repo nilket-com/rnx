@@ -48,6 +48,7 @@ impl Executor {
 		id: u32,
 		start: u32,
 		count: u32,
+		fuel: &mut usize,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let end = start.checked_add(count).ok_or_else(invalid)?;
@@ -67,7 +68,12 @@ impl Executor {
 			.checked_add(out as usize)
 			.filter(|i| *i < self.slots.len())
 			.ok_or_else(invalid)?;
-		let result = store.array_operation(id, values)?;
+		let result = match id {
+			super::super::code::ARRAY_SUM | super::super::code::ARRAY_DOT => {
+				store.reduce_array(id, values, fuel)?
+			}
+			_ => store.array_operation(id, values)?,
+		};
 		self.put(store, dest, result)
 	}
 }

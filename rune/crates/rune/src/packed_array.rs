@@ -395,3 +395,7 @@ fn bool_array_reservation_uses_byte_boundaries_and_preserves_padding() {
 		assert_eq!(*last, u8::MAX >> ((8 - len % 8) % 8));
 	}
 }
+
+pub(crate) mod reduce;
+#[cfg(all(test, feature = "execution"))]
+pub(crate) mod reduction_reference;

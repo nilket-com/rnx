@@ -51,7 +51,7 @@ fn numeric_intrinsic_invalid_metadata_is_fail_closed_without_mutation() {
 	] {
 		let before = store.state_for_test();
 		assert_eq!(
-			e.intrinsic(c, &mut store, f, base, out, id, start, len)
+			e.intrinsic(c, &mut store, f, base, out, id, start, len, &mut 0)
 				.unwrap_err()
 				.kind,
 			ErrorKind::InvalidCode
@@ -62,9 +62,19 @@ fn numeric_intrinsic_invalid_metadata_is_fail_closed_without_mutation() {
 	let mut malformed = super::super::code::Function::new(2, 1).unwrap();
 	malformed.arguments(&[99]).unwrap();
 	assert_eq!(
-		e.intrinsic(c, &mut store, &malformed, 0, 1, Call::I64Abs.id(), 0, 1)
-			.unwrap_err()
-			.kind,
+		e.intrinsic(
+			c,
+			&mut store,
+			&malformed,
+			0,
+			1,
+			Call::I64Abs.id(),
+			0,
+			1,
+			&mut 0
+		)
+		.unwrap_err()
+		.kind,
 		ErrorKind::InvalidCode
 	);
 	e.slots.clear();

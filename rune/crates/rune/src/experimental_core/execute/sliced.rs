@@ -242,7 +242,7 @@ impl Executor {
 			}
 		}
 		let Some(binding) = code.host(id) else {
-			return self.intrinsic(code, store, function, base, out, id, start, count);
+			return self.intrinsic(code, store, function, base, out, id, start, count, fuel);
 		};
 		use crate::runtime::budget;
 		let granted = *fuel;
@@ -254,7 +254,7 @@ impl Executor {
 					self.sliced_shared_producer(store, binding, function, base, out, start, count)
 				}
 			} else {
-				self.intrinsic(code, store, function, base, out, id, start, count)
+				self.intrinsic(code, store, function, base, out, id, start, count, fuel)
 			};
 			(result, budget::remaining())
 		})

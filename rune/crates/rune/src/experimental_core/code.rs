@@ -970,6 +970,8 @@ pub(super) const FILLED_ARRAY: u32 = PACK_I64 + 7;
 pub(super) const FILL_CHUNK: u32 = PACK_I64 + 8;
 pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 9;
 pub(super) const ARRAY_SET: u32 = PACK_I64 + 10;
+pub(super) const ARRAY_SUM: u32 = PACK_I64 + 11;
+pub(super) const ARRAY_DOT: u32 = PACK_I64 + 12;
 
 const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
@@ -1348,8 +1350,8 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 		})
 		.or_else(|| terminal_intrinsic(id))
 		.or(match id {
-			PACK_I64..=ARRAY_LEN => Some(CertifiedIntrinsic { id, arity: 1 }),
-			ARRAY_INDEX | PACK_CHUNK | UNPACK_CHUNK | FILLED_ARRAY => {
+			PACK_I64..=ARRAY_LEN | ARRAY_SUM => Some(CertifiedIntrinsic { id, arity: 1 }),
+			ARRAY_INDEX | PACK_CHUNK | UNPACK_CHUNK | FILLED_ARRAY | ARRAY_DOT => {
 				Some(CertifiedIntrinsic { id, arity: 2 })
 			}
 			ARRAY_SET | FILL_CHUNK => Some(CertifiedIntrinsic { id, arity: 3 }),
@@ -1461,7 +1463,7 @@ impl Builder {
 					function.operation(pc)?,
 					Op::Call {
 						function: PACK_I64
-							..=ARRAY_SET
+							..=ARRAY_DOT
 								| CLONE_LOCAL_BYTES
 								| BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES

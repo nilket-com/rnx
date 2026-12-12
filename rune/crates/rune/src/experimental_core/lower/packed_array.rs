@@ -26,7 +26,7 @@ impl Lower<'_, '_> {
 		span: Span,
 	) -> Result<()> {
 		let (args_start, args_len) = self.function.arguments(args)?;
-		self.emit(
+		let pc = self.emit(
 			Op::Call {
 				out,
 				function,
@@ -35,6 +35,12 @@ impl Lower<'_, '_> {
 			},
 			span,
 		)?;
+		if matches!(
+			function,
+			super::super::code::ARRAY_SUM | super::super::code::ARRAY_DOT
+		) {
+			self.function.charge_instruction(pc)?;
+		}
 		Ok(())
 	}
 

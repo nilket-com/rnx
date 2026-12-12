@@ -194,7 +194,7 @@ impl VisitMut for HostAdapter {
 					return;
 				}
 				*e = syn::parse_str(
-					"self.intrinsic(code, store, function, frame.base, out, callee, args_start, args_len,)",
+					"self.intrinsic(code, store, function, frame.base, out, callee, args_start, args_len, &mut fuel,)",
 				)
 				.unwrap();
 				return;

@@ -414,6 +414,8 @@ pub enum Detail {
 	/// Stock Vec constructor layout exceeds the allocator addressable limit.
 	CapacityOverflow,
 	GeneratorComplete,
+	/// A packed reduction rejected the receiver or argument.
+	Reduction(&'static str),
 	/// A packed vector has an element of the wrong primitive type.
 	ArrayElement {
 		index: usize,
@@ -814,6 +816,7 @@ impl fmt::Display for Message<'_> {
 				},
 				messages::Operand(&operand),
 			),
+			Reduction(reason) => write!(f, "Panicked: {reason}"),
 			ArrayElement { index } => write!(f, "Panicked: wrong array element at index {index}"),
 			GeneratorComplete => {
 				fmt::Display::fmt(&crate::runtime::VmErrorKind::GeneratorComplete, f)

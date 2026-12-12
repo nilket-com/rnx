@@ -3035,6 +3035,20 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		if hash == name_hash
+			&& ((hash == Hash::ident("sum") && call.args.is_empty())
+				|| (hash == Hash::ident("dot") && call.args.len() == 1))
+		{
+			if let Some(array) = self.array_operand(target)? {
+				if let [other] = call.args {
+					let Some(rhs) = self.array_operand(*other)? else {
+						return Err(self.refused(span, Refusal::Native));
+					};
+					return self.emit_array_call(super::code::ARRAY_DOT, &[array, rhs], out, span);
+				}
+				return self.emit_array_call(super::code::ARRAY_SUM, &[array], out, span);
+			}
+		}
+		if hash == name_hash
 			&& call.args.is_empty()
 			&& (hash == Hash::ident("len") || hash == Hash::ident("to_vec"))
 		{

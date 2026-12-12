@@ -114,7 +114,7 @@ fn bool_put_releases_old_output_without_allocation_including_argument_alias() {
 				e.slots.try_push(old).unwrap();
 				e.test_output = Some(std::vec::Vec::new());
 				rune_alloc::limit::with(0, || {
-					e.intrinsic(c, &mut s, f, 0, out, VARIANT_SUCCESS, 0, 1)
+					e.intrinsic(c, &mut s, f, 0, out, VARIANT_SUCCESS, 0, 1, &mut 0)
 						.map_err(|e| e.kind)
 				})
 				.call()
@@ -144,7 +144,7 @@ fn bool_is_published_even_when_existing_put_drains_a_bad_pending_release() {
 	e.slots.try_push(Value::Unit).unwrap();
 	s.push_work_for_test(stale);
 	assert_eq!(
-		e.intrinsic(c, &mut s, f, 0, 1, VARIANT_SUCCESS, 0, 1)
+		e.intrinsic(c, &mut s, f, 0, 1, VARIANT_SUCCESS, 0, 1, &mut 0)
 			.unwrap_err()
 			.kind,
 		ErrorKind::InvalidHandle
@@ -206,7 +206,7 @@ fn cold_helper_rejects_bad_inputs_before_store_read_or_publication() {
 	] {
 		let before = s.state_for_test();
 		assert_eq!(
-			e.intrinsic(c, &mut s, f, base, out, id, start, len)
+			e.intrinsic(c, &mut s, f, base, out, id, start, len, &mut 0)
 				.unwrap_err()
 				.kind,
 			ErrorKind::InvalidCode
@@ -217,14 +217,14 @@ fn cold_helper_rejects_bad_inputs_before_store_read_or_publication() {
 	let mut malformed = Function::new(2, 1).unwrap();
 	malformed.arguments(&[99]).unwrap();
 	assert_eq!(
-		e.intrinsic(c, &mut s, &malformed, 0, 1, VARIANT_SUCCESS, 0, 1)
+		e.intrinsic(c, &mut s, &malformed, 0, 1, VARIANT_SUCCESS, 0, 1, &mut 0)
 			.unwrap_err()
 			.kind,
 		ErrorKind::InvalidCode
 	);
 	let before = s.state_for_test();
 	assert_eq!(
-		e.intrinsic(c, &mut s, f, 0, 1, VARIANT_SUCCESS, 0, 1)
+		e.intrinsic(c, &mut s, f, 0, 1, VARIANT_SUCCESS, 0, 1, &mut 0)
 			.unwrap_err()
 			.kind,
 		ErrorKind::AccessConflict

@@ -439,3 +439,47 @@ pub fn main(_) {{
 		}
 	}
 }
+
+#[test]
+fn reduction_diagnostics_preserve_effects_and_the_receiver_check() {
+	let path = scratch::Scratch::temp_file("packed-reduction", "main.rn");
+	for (receiver, call, reason, fallback) in [
+		("1", "sum()", "Array.sum requires an f64 receiver", false),
+		("true", "dot(1)", "Array.dot requires an f64 receiver", true),
+		(
+			"1.0",
+			"dot(1)",
+			"Array.dot requires an Array argument",
+			true,
+		),
+		(
+			"1.0",
+			"dot(std::num::Array::filled(3,true))",
+			"Array.dot requires an f64 argument",
+			false,
+		),
+		(
+			"1.0",
+			"dot(std::num::Array::filled(3,1.0))",
+			"Array.dot requires equal lengths",
+			false,
+		),
+	] {
+		fs::write(&*path,format!(r#"pub fn main(_){{let x=std::num::Array::filled(4,{receiver});println!("before");x.{call};println!("after");}}"#)).unwrap();
+		for mode in [None, Some("--native=off"), Some("--native=on")] {
+			let result = run(&path, mode);
+			assert_eq!(result.status.code(), Some(1), "{result:?}");
+			assert_eq!(result.stdout, b"before\n");
+			let diagnostic = String::from_utf8(result.stderr).unwrap();
+			assert!(diagnostic.contains(reason), "{diagnostic}");
+			if mode.is_some() {
+				let route = if fallback {
+					"rnx: engine=legacy refusal="
+				} else {
+					"rnx: engine=execution "
+				};
+				assert!(diagnostic.starts_with(route), "{diagnostic}");
+			}
+		}
+	}
+}

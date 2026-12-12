@@ -240,6 +240,7 @@ fn unknown_intrinsic_has_no_operand_or_owner_side_effects() {
 				id,
 				u32::MAX,
 				u32::MAX,
+				&mut 0,
 			)
 			.map_err(|e| e.kind)
 		})
