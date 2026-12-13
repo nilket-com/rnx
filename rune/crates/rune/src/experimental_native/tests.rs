@@ -626,8 +626,12 @@ fn packed_bitmap_load_permission() {
 	c.second = Some(c.slot);
 	c.writes = false;
 	let bitmap = audit::AccessMap::of(&region);
-	region.collection.as_mut().unwrap().ty = Scalar::I64;
-	let numeric = audit::AccessMap::of(&region);
+	let mut other = regions(crate::experimental_core::region::n2_tests::INTEGER)
+		.pop()
+		.unwrap();
+	other.collection = region.collection;
+	other.collection.as_mut().unwrap().ty = Scalar::I64;
+	let numeric = audit::AccessMap::of(&other);
 	for fault in [
 		"none",
 		"no branch",

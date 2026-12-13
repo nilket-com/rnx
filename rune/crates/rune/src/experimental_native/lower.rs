@@ -76,6 +76,7 @@ mod filtered_prefix;
 mod fused_prefix;
 pub(super) mod pair_hoist;
 pub(crate) mod recursion;
+pub(super) mod selection;
 mod sum_prefix;
 mod writer_prefix;
 
@@ -622,6 +623,7 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		}
 		Ok(())
 	};
+	let selected = selection::analyze(region);
 	let count_prefix = count_prefix::admits(region);
 	let reduction = dot_prefix::analyze(region)
 		.or_else(|| sum_prefix::analyze(region))
@@ -1075,6 +1077,26 @@ pub(crate) fn build(region: &Region, isa: &OwnedTargetIsa) -> Result<ir::Functio
 		}
 		if let Some(next) = node.next {
 			let scalar = block(next);
+			if let Some(proof) = selected.filter(|_| i == 3 && !fast_copy) {
+				selection::emit(
+					&mut b,
+					region,
+					proof,
+					[
+						collection.unwrap(),
+						second_operand.unwrap(),
+						third_operand.unwrap(),
+					],
+					selection::State {
+						vars: &vars,
+						floats: &float_vars,
+						masks: [written, bools, units],
+						fuel,
+					},
+					scalar,
+					mem,
+				);
+			}
 			if let Some(proof) = reduction
 				.as_ref()
 				.filter(|proof| i == proof.preheader && !fast_copy)
@@ -1605,12 +1627,16 @@ fn lower_with(
 	let mut ctx = Context::for_function(func);
 	ctx.set_disasm(true);
 	let pair_limit = map.pair_writer_limit();
-	let mut code = if let Some(limit) = pair_limit {
+	let mut code = if pair_limit.is_some() || map.has_selection() {
 		let mut control = ControlPlane::default();
 		ctx.optimize(&**isa, &mut control)
 			.map_err(|e| NativeRefusal::Codegen(format!("{e:?}")))?;
-		pair_hoist::apply(&mut ctx.func, limit)
-			.ok_or_else(|| NativeRefusal::Codegen("missing pair loop".into()))?;
+		if let Some(limit) = pair_limit {
+			pair_hoist::apply(&mut ctx.func, limit)
+		} else {
+			selection::place(&mut ctx.func)
+		}
+		.ok_or_else(|| NativeRefusal::Codegen("missing prefix loop".into()))?;
 		cranelift_codegen::verify_function(&ctx.func, &**isa)
 			.map_err(|e| NativeRefusal::Verifier(e.to_string()))?;
 		isa.compile_function(
@@ -1632,6 +1658,11 @@ fn lower_with(
 	let vcode = code.vcode.take().unwrap_or_default();
 	let alignment = u64::from(code.buffer.alignment);
 	let report = super::audit::machine(&code, &vcode).map_err(NativeRefusal::Audit)?;
+	if map.has_selection() && !super::audit::selection::machine(&vcode) {
+		return Err(NativeRefusal::Audit(super::audit::Finding::Opcode(
+			"selection branch".into(),
+		)));
+	}
 	if pair_limit.is_some()
 		&& !super::audit::vector_writer_machine(&bytes, &vcode, map.vector_coefficient)
 	{

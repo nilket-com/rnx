@@ -5,6 +5,7 @@ mod integer_negation;
 mod negation;
 
 mod read_three;
+mod selection;
 use super::*;
 use crate::experimental_core::region::{analyze, NodeOp};
 use crate::{Context, Diagnostics, Source, Sources};

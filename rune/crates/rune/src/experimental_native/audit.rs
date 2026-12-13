@@ -17,6 +17,7 @@ pub(in crate::experimental_native) use axpy::plants as axpy_live_plants;
 mod dot_prefix;
 mod fill;
 mod filtered_prefix;
+pub(super) mod selection;
 mod sum_prefix;
 mod vector_writer;
 #[cfg(test)]
@@ -98,7 +99,11 @@ const NONE: Perm = Perm {
 /// have written it (the exit blocks store only those); a guarded live-in that is also
 /// written has both (the union). `next` is load and store; `end` is load only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AccessMap {
+pub(crate) struct AccessMap<'a> {
+	selection: Option<(
+		super::lower::selection::Proof,
+		&'a [crate::experimental_core::region::Node],
+	)>,
 	pub(super) vector_coefficient: Option<super::lower::VectorCoefficient>,
 	writer_prefix_slots: Option<(i32, i32)>,
 	fill: Option<Fill>,
@@ -118,7 +123,11 @@ pub(crate) struct AccessMap {
 	cells: usize,
 }
 
-impl AccessMap {
+impl<'a> AccessMap<'a> {
+	pub(super) fn has_selection(&self) -> bool {
+		self.selection.is_some()
+	}
+
 	pub(super) fn pair_writer_limit(&self) -> Option<i32> {
 		self.writer_prefix_slots
 			.or(self.fused_prefix_slots)
@@ -151,6 +160,7 @@ impl AccessMap {
 			sum_prefix_limit: None,
 			filtered_prefix_limit: None,
 			count_prefix_bound: None,
+			selection: None,
 			read_three: false,
 			write_three: false,
 			bitmap: false,
@@ -164,7 +174,7 @@ impl AccessMap {
 		}
 	}
 
-	pub(crate) fn of(region: &Region) -> Self {
+	pub(crate) fn of(region: &'a Region) -> Self {
 		let n = region.slots.len().min(MAX_REGION_CELLS);
 		let stored = region
 			.exits
@@ -211,6 +221,8 @@ impl AccessMap {
 			count_prefix_bound: super::lower::count_prefix_bound(region),
 			buf,
 			cells,
+			selection: super::lower::selection::analyze(region)
+				.map(|p| (p, &region.nodes[10..p.end])),
 			read_three: region.reads_three().is_some(),
 			write_three: region.writes_three(),
 			bitmap: region.collection.is_some_and(|c| {
@@ -265,6 +277,7 @@ impl AccessMap {
 			sum_prefix_limit: None,
 			filtered_prefix_limit: None,
 			count_prefix_bound: None,
+			selection: None,
 			read_three: false,
 			write_three: false,
 			buf,
@@ -329,6 +342,14 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 		return Err(Finding::Memory("signature".into()));
 	}
 	let (buf, rec) = (params[0], params[1]);
+	let selection = if let Some((proof, body)) = &map.selection {
+		Some(
+			selection::prove(func, params, *proof, body)
+				.ok_or_else(|| Finding::Memory("selected row proof".into()))?,
+		)
+	} else {
+		None
+	};
 	let pair = if map.writer_prefix_slots.or(map.fused_prefix_slots).is_some() {
 		Some(
 			vector_writer::prove(func, map)
@@ -504,6 +525,8 @@ pub(crate) fn ir(func: &ir::Function, map: &AccessMap) -> Result<(), Finding> {
 							&& offset == 0
 							&& ty == types::I64
 							&& fill.store(func, params, block, inst, base)
+					} else if selection.as_ref().is_some_and(|s| s.contains(&inst)) {
+						!is_store && offset == 0 && size == 8
 					} else if triple {
 						!is_store
 							&& offset == 0
