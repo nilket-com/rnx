@@ -431,7 +431,13 @@ impl Store {
 mod tests;
 
 impl Store {
-	pub(crate) fn reduce_array(&self, id: u32, args: &[Value], fuel: &mut usize) -> Result<Value> {
+	pub(crate) fn reduce_array(
+		&self,
+		id: u32,
+		args: &[Value],
+		fuel: &mut usize,
+		eligible: bool,
+	) -> Result<Value> {
 		let (receiver, rhs) = match (id, args) {
 			(ARRAY_SUM, [x]) => (*x, None),
 			(ARRAY_DOT, [x, y]) => (*x, Some(*y)),
@@ -457,7 +463,8 @@ impl Store {
 			),
 			None => None,
 		};
-		crate::packed_array::reduce::reduce(x, y, fuel)
+		crate::packed_array::reduce::dispatch(x, y, fuel, eligible)
+			.map_err(failure)?
 			.map(Value::F64)
 			.ok_or_else(|| err(ErrorKind::FuelExhausted))
 	}

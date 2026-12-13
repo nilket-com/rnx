@@ -5,6 +5,12 @@ src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 image=$(realpath -- "$1")
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
+# Compare the installed images' private affinity query with libc, including
+# short buffers, unused bytes and errno. Keep libc visible to the control.
+cc -std=c11 -Wall -Wextra -Werror -O2 -Dsched_getaffinity=image_affinity \
+	-c "$src/src/affinity.c" -o "$out/affinity.o"
+cc -std=c11 -Wall -Wextra -Werror -O2 "$src/tests/affinity.c" "$out/affinity.o" -o "$out/affinity"
+"$out/affinity"
 "$src/build-launchers.sh" "$image" "$out"
 printf '%s\n' 'pub fn main(args){host::apply(40)}' > "$out/main.rn"
 printf '%s\n' 'pub fn main(args){host::apply(40); b"bytes"}' > "$out/refused.rn"

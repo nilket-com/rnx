@@ -20,7 +20,8 @@ process_compiler() {
 process_compiler --edition=2024 --crate-name rnx_installed_process --target "$TARGET" \
 	-O -C relocation-model=pic --emit=obj engine/launcher/installed/process.rs -o "$work/process.o"
 objcopy --redefine-sym main=rnx_installed_start "$work/process.o" "$work/start.o"
-ar crs "$work/libinstalled_start.a" "$work/start.o"
+cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c engine/image/src/affinity.c -o "$work/affinity.o"
+ar crs "$work/libinstalled_start.a" "$work/start.o" "$work/affinity.o"
 # The native object is opaque to rustc's ThinLTO. Keep its Rust references
 # visible using the symbol names from this build of rustc. These declarations
 # take addresses only. The compiler-generated object makes the actual calls.

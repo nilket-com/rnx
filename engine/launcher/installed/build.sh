@@ -8,6 +8,7 @@ work=$(mktemp -d "$out/.stock-file-XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 if [ -n "${RNX_EXPORT_SOURCE-}" ]; then export RNX_EXPORT_NESTED="$work"; fi
 sh engine/launcher/installed/image.sh "$work" "$1"
+mv "$work/affinity.o" "$out/affinity.o"
 image=$work/target/$TARGET/release/examples/libengine_image.so
 helper=$work/stock-file
 sh engine/launcher/installed/link.sh "$image" "$helper"

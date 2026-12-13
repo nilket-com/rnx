@@ -70,7 +70,10 @@ impl Executor {
 			.ok_or_else(invalid)?;
 		let result = match id {
 			super::super::code::ARRAY_SUM | super::super::code::ARRAY_DOT => {
-				store.reduce_array(id, values, fuel)?
+				let eligible = !self.canceled;
+				#[cfg(test)]
+				let eligible = eligible && !CANCEL_AT_CHARGE.with(|c| c.get().is_some());
+				store.reduce_array(id, values, fuel, eligible)?
 			}
 			_ => store.array_operation(id, values)?,
 		};

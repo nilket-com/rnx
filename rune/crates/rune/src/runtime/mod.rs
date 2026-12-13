@@ -45,6 +45,9 @@ pub(crate) use self::awaited::Awaited;
 
 pub mod budget;
 
+#[cfg(feature = "std")]
+pub use crate::packed_array::reduce::parallel::with_array_parallelism;
+
 mod bytes;
 pub use self::bytes::{bytes_slice_index_get, Bytes};
 

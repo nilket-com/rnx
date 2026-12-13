@@ -142,10 +142,13 @@ fn to_vec(array: &Array) -> Result<Vec, VmError> {
 /// Cancellation can change more than the last bit. For example, summing
 /// `[1e16, 1.0, -1e16, 1.0]` gives `0.0` here and `1.0` in a left-to-right loop.
 /// Write a loop when you need source order.
+/// Large arrays may use several threads with the same arithmetic order.
 #[rune::function(instance)]
 fn sum(array: &Array) -> Result<f64, VmError> {
 	let x = array.reduction_input(false).map_err(VmError::panic)?;
-	Ok(crate::packed_array::reduce::reduce(x, None, &mut x.len()).expect("full budget"))
+	crate::packed_array::reduce::dispatch(x, None, &mut x.len(), true)
+		.map_err(VmError::panic)
+		.map(|result| result.expect("full budget"))
 }
 
 /// Multiply corresponding elements and sum the separately rounded products.
@@ -166,6 +169,7 @@ fn sum(array: &Array) -> Result<f64, VmError> {
 /// of `[1e16, 1.0, -1e16, 1.0]` and four `1.0` values gives `0.0` here and
 /// `1.0` in a left-to-right loop.
 /// Write a loop when you need source order.
+/// Large arrays may use several threads with the same arithmetic order.
 #[rune::function(instance)]
 fn dot(array: &Array, other: Value) -> Result<f64, VmError> {
 	let x = array.reduction_input(true).map_err(VmError::panic)?;
@@ -173,7 +177,9 @@ fn dot(array: &Array, other: Value) -> Result<f64, VmError> {
 		.borrow_ref::<Array>()
 		.map_err(|_| VmError::panic(crate::packed_array::reduce::DOT_ARGUMENT))?;
 	let y = other.dot_input(x.len()).map_err(VmError::panic)?;
-	Ok(crate::packed_array::reduce::reduce(x, Some(y), &mut x.len()).expect("full budget"))
+	crate::packed_array::reduce::dispatch(x, Some(y), &mut x.len(), true)
+		.map_err(VmError::panic)
+		.map(|result| result.expect("full budget"))
 }
 
 #[cfg(test)]

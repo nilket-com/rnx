@@ -504,3 +504,6 @@ fn reduction_source_0440() {
 		}
 	}
 }
+
+#[path = "parallel.rs"]
+mod parallel;

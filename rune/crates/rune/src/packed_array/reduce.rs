@@ -86,3 +86,24 @@ pub(crate) fn reduce(x: &[f64], y: Option<&[f64]>, fuel: &mut usize) -> Option<f
 	}
 	Some(right.unwrap_or(0.0))
 }
+
+#[cfg(feature = "std")]
+pub(crate) mod parallel;
+
+pub(crate) fn dispatch(
+	x: &[f64],
+	y: Option<&[f64]>,
+	fuel: &mut usize,
+	eligible: bool,
+) -> Result<Option<f64>, &'static str> {
+	#[cfg(feature = "std")]
+	if eligible && *fuel >= x.len() && parallel::large(x.len()) {
+		if let Some(value) = parallel::attempt(x, y)? {
+			*fuel -= x.len();
+			return Ok(Some(value));
+		}
+	}
+	#[cfg(not(feature = "std"))]
+	let _ = eligible;
+	Ok(reduce(x, y, fuel))
+}

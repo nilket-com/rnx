@@ -317,6 +317,11 @@ fn main() {
 			.status()
 			.expect("start the stock file bundle build");
 		assert!(status.success(), "stock file bundle build failed: {status}");
+		let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+		println!(
+			"cargo:rustc-link-arg-bin=rnx={}",
+			out.join("affinity.o").display()
+		);
 	}
 	let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
 	// The scan reruns when identity::emit's watched sources change.
