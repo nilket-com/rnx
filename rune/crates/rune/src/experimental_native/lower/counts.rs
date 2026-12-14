@@ -6,6 +6,8 @@ use Scalar::{Unit, I64};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Proof {
+	pub predicate: Predicate,
+	pub one: usize,
 	pub limit: usize,
 	pub index: usize,
 	pub count: usize,
@@ -24,8 +26,24 @@ pub(crate) enum Bound {
 	Slot(usize),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Other {
+	Array(u8),
+	Literal(i64),
+	Slot(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Predicate {
+	pub float: bool,
+	pub op: Binary,
+	pub reversed: bool,
+	pub other: Other,
+}
+
 struct Cursor<'a> {
 	r: &'a Region,
+	one: Option<usize>,
 	i: usize,
 	always: u64,
 	conditional: u64,
@@ -103,6 +121,7 @@ impl Cursor<'_> {
 			if self.r.entry.get(one as usize) != Some(&EntryClass::Scalar) {
 				return None;
 			}
+			self.one = Some(one as usize);
 			self.conditional |= 1 << one | 1 << out;
 		} else {
 			self.temp(one)?;
@@ -130,6 +149,7 @@ pub(super) fn prove(r: &Region) -> Option<Proof> {
 	}
 	let mut p = Cursor {
 		r,
+		one: None,
 		i: 0,
 		always: 0,
 		conditional: 0,
@@ -241,13 +261,13 @@ pub(super) fn prove(r: &Region) -> Option<Proof> {
 		loaded[seen] = Some((out, operand));
 		seen += 1;
 	}
-	let literal = if let Literal { out, ty, .. } = p.peek()? {
+	let literal = if let Literal { out, ty, value } = p.peek()? {
 		if ty != c.ty {
 			return None;
 		}
 		p.next(false)?;
 		p.temp(out)?;
-		Some(out)
+		Some((out, value))
 	} else {
 		None
 	};
@@ -256,7 +276,7 @@ pub(super) fn prove(r: &Region) -> Option<Proof> {
 		out,
 		lhs,
 		rhs,
-		op: Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge,
+		op: op @ (Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge),
 	} = p.next(false)?
 	else {
 		return None;
@@ -274,15 +294,16 @@ pub(super) fn prove(r: &Region) -> Option<Proof> {
 		return None;
 	};
 	let mut invariant = None;
-	match (loaded[1], literal) {
-		(Some((b, _)), None) if b == other => {}
-		(None, Some(b)) if b == other => {}
+	let source = match (loaded[1], literal) {
+		(Some((b, operand)), None) if b == other => Other::Array(operand),
+		(None, Some((b, bits))) if b == other => Other::Literal(bits),
 		(None, None) => {
 			p.guard(other, c.ty)?;
 			invariant = Some(other);
+			Other::Slot(other as usize)
 		}
 		_ => return None,
-	}
+	};
 	while let Literal {
 		out: s,
 		value: 0,
@@ -368,14 +389,27 @@ pub(super) fn prove(r: &Region) -> Option<Proof> {
 	{
 		return None;
 	}
+	// Only the increment and its literal can survive solely from a hit.
+	let one = p.one?;
+	let conditional = p.conditional & !p.always;
+	if conditional != (1u64 << count) | ((1u64 << one) & !p.always) {
+		return None;
+	}
 	Some(Proof {
+		predicate: Predicate {
+			float,
+			op,
+			reversed: rhs == a,
+			other: source,
+		},
+		one,
 		limit: n as usize,
 		index: j as usize,
 		count: count as usize,
 		outer,
 		exit,
 		always: p.always,
-		conditional: p.conditional & !p.always,
+		conditional,
 		final_index,
 	})
 }

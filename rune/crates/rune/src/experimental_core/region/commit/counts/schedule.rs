@@ -16,7 +16,7 @@ struct State {
 pub(super) fn run(
 	n: usize,
 	width: usize,
-	lease: &mut parallel::Lease<'_>,
+	mut lease: Option<&mut parallel::Lease<'_>>,
 	count: usize,
 	job: impl Fn(usize, usize) -> Option<Output> + Sync,
 ) -> Result<(Output, Option<Output>, i64), Range> {
@@ -34,7 +34,7 @@ pub(super) fn run(
 				<= 8192
 		);
 	}
-	let helpers = lease.helpers();
+	let helpers = lease.as_deref().map_or(0, parallel::Lease::helpers);
 	let jobs = n.div_ceil(width);
 	let queue = Mutex::new(helpers + 1..jobs);
 	let execute = |s: &mut State, i: usize| {
@@ -78,7 +78,7 @@ pub(super) fn run(
 				let k = i + 1;
 				#[cfg(test)]
 				if parallel::testing::settings().fail(k) {
-					lease.failed();
+					lease.as_mut().expect("reserved helper").failed();
 					execute(main, k);
 					continue;
 				}
@@ -86,7 +86,7 @@ pub(super) fn run(
 				match thread::Builder::new().spawn_scoped(scope, move || work(state, k)) {
 					Ok(handle) => *h = Some(handle),
 					Err(_) => {
-						lease.failed();
+						lease.as_mut().expect("reserved helper").failed();
 						execute(main, k)
 					}
 				}

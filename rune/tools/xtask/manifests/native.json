@@ -15,7 +15,7 @@
     {
       "name": "native",
       "features": "fmt,workspace,native-code,capture-io,disable-io,sha2",
-      "passed": 2380
+      "passed": 2381
     },
     {
       "name": "warning-doc",

@@ -26,6 +26,7 @@ std::thread_local! {
 ///
 /// Limit the total participants in these counts, writers and Array sum or dot on this thread
 /// during the synchronous call to `f`. One requests sequential execution.
+/// This limits threads. Native counts may still use SIMD on one CPU.
 /// Nested limits take the minimum. The limit does not follow new threads
 /// or a future returned by the closure. Unwinding restores the prior limit.
 pub fn with_array_parallelism<T>(limit: NonZeroUsize, f: impl FnOnce() -> T) -> T {

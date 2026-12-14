@@ -1,7 +1,7 @@
 //! Parallel read-only scans. Nothing becomes visible before the checked join.
 use super::*;
 use crate::experimental_native::{
-	boundary::NativeRegion,
+	boundary::{count_kernel::Kernel, NativeRegion},
 	lower::counts::{Bound, Proof},
 };
 use crate::packed_array::{reduce::parallel, NumericSlice};
@@ -14,6 +14,8 @@ struct Output {
 }
 #[cfg(test)]
 std::thread_local! {
+pub(crate) static USED:core::cell::Cell<bool>=const{core::cell::Cell::new(false)};
+	pub(crate) static PORTABLE:core::cell::Cell<bool>=const{core::cell::Cell::new(false)};
 	pub(crate) static WIDTH:core::cell::Cell<usize>=const{core::cell::Cell::new(0)};
 	pub(crate) static BAD:core::cell::Cell<(usize,usize,usize)>=const{core::cell::Cell::new((usize::MAX,usize::MAX,0))};
 	pub(crate) static OFFER:core::cell::Cell<usize>=const{core::cell::Cell::new(0)};
@@ -127,24 +129,62 @@ pub(crate) fn attempt(
 	};
 	#[cfg(test)]
 	let (bad, also, mode) = BAD.get();
-	let mut lease = parallel::acquire(n.div_ceil(width))?;
+	let portable = false;
+	#[cfg(test)]
+	let portable = portable || PORTABLE.get();
+	let kernel = Kernel::select(proof.predicate, &buf, portable);
+	#[cfg(test)]
+	USED.set(kernel.is_some());
+	let mut lease = parallel::acquire(n.div_ceil(width));
+	if lease.is_none() && kernel.is_none() {
+		return None;
+	}
 	#[cfg(test)]
 	let original = window.to_vec();
 	#[cfg(test)]
 	OFFER.set(fuel as usize);
-	let outcome = schedule::run(n, width, &mut lease, proof.count, |lo, hi| {
+	let outcome = schedule::run(n, width, lease.as_mut(), proof.count, |lo, hi| {
 		let len = hi - lo;
-		let mut local = buf;
-		local[proof.limit] = len as i64;
-		local[proof.count] = 0;
-		// Private budgets repeat the headers. Debit the whole call only once below.
-		let cost = scan.cost - (n - len) as u64 * scan.passes as u64;
-		let mut rec = ExitRecord::new(cost);
 		let [a, b] = inputs;
+		let mut local = buf;
+		local[proof.count] = 0;
+		// The probe executes the final logical row for state only. Its count
+		// never enters the sum. The portable path executes the entire range.
+		let (from, passes, cost, partial) = if let Some(k) = kernel {
+			let x = slice(a, lo, hi)?;
+			let y = slice(b, lo, hi)?;
+			let mut total = 0i64;
+			let mut first = None;
+			for _ in 0..scan.passes {
+				#[cfg(test)]
+				assert!(!(mode == 1 && bad == lo / width), "kernel range panic");
+				let hits = k.count(core::hint::black_box([x, y]))?;
+				if !(0..=len as i64).contains(&hits) || *first.get_or_insert(hits) != hits {
+					return None;
+				}
+				total = total.checked_add(hits)?;
+			}
+			let cost = if let Some((i, _)) = proof.outer {
+				local[i] = scan.end - 1;
+				4
+			} else {
+				2
+			};
+			(hi - 1, 1, cost, Some(total))
+		} else {
+			(
+				lo,
+				scan.passes,
+				scan.cost - (n - len) as u64 * scan.passes as u64,
+				None,
+			)
+		};
+		local[proof.limit] = (hi - from) as i64;
+		let mut rec = ExitRecord::new(cost);
 		let returned = code.call(
 			&mut local[..cells],
 			&mut rec,
-			[slice(a, lo, hi)?, slice(b, lo, hi)?],
+			[slice(a, from, hi)?, slice(b, from, hi)?],
 		)?;
 		#[cfg(test)]
 		{
@@ -154,34 +194,58 @@ pub(crate) fn attempt(
 				rec.reserved = 1
 			}
 		}
-		let partial = local[proof.count];
-		let expected = proof.always | if partial > 0 { proof.conditional } else { 0 };
-		let fixed = expected & tracked & !exit.dynamic;
-		if returned != Status::Continue as u32
-			|| rec.status != returned
-			|| rec.exit != proof.exit
-			|| rec.pc != exit.pc
-			|| rec.reserved != 0
-			|| rec.fuel != 0
-			|| !(0..=scan.passes * len as i64).contains(&partial)
-			|| partial % scan.passes != 0
-			|| rec.written != expected
-			|| expected & exit.definite != exit.definite
-			|| expected & !(exit.definite | exit.maybe) != 0
-			|| rec.units & rec.bools != 0
-			|| (rec.units | rec.bools) & !(tracked & expected) != 0
-			|| rec.units & fixed != exit.units & fixed
-			|| rec.bools & fixed != exit.bools & fixed
-			|| !canonical_payloads(
-				&local[..cells],
-				rec.bools | (expected & exit.bools),
-				rec.units | (expected & exit.units),
-				expected,
-			)
-			|| local[proof.index] != proof.final_index.unwrap_or(len as i64)
-			|| proof.outer.is_some_and(|(i, _)| local[i] != scan.end)
-		{
+		let valid = |local: &Frame, rec: &ExitRecord, len: usize, passes: i64| {
+			let partial = local[proof.count];
+			let expected = proof.always | if partial > 0 { proof.conditional } else { 0 };
+			let fixed = expected & tracked & !exit.dynamic;
+			!(returned != Status::Continue as u32
+				|| rec.status != returned
+				|| rec.exit != proof.exit
+				|| rec.pc != exit.pc
+				|| rec.reserved != 0
+				|| rec.fuel != 0
+				|| !(0..=passes * len as i64).contains(&partial)
+				|| partial % passes != 0
+				|| rec.written != expected
+				|| expected & exit.definite != exit.definite
+				|| expected & !(exit.definite | exit.maybe) != 0
+				|| rec.units & rec.bools != 0
+				|| (rec.units | rec.bools) & !(tracked & expected) != 0
+				|| rec.units & fixed != exit.units & fixed
+				|| rec.bools & fixed != exit.bools & fixed
+				|| !canonical_payloads(
+					&local[..cells],
+					rec.bools | (expected & exit.bools),
+					rec.units | (expected & exit.units),
+					expected,
+				)
+				|| local[proof.index] != proof.final_index.unwrap_or(len as i64)
+				|| proof.outer.is_some_and(|(i, _)| local[i] != scan.end))
+		};
+		if !valid(&local, &rec, hi - from, passes) {
 			return None;
+		}
+		if let Some(total) = partial {
+			let hit = local[proof.count];
+			if total < hit * scan.passes || total > (len as i64 - 1 + hit) * scan.passes {
+				return None;
+			}
+			local[proof.limit] = len as i64;
+			local[proof.index] = proof.final_index.unwrap_or(len as i64);
+			local[proof.count] = total;
+			// The sealed conditional-only slots are both integers. Preserve
+			// any unconditional reuse of the literal on the final row.
+			if total > 0 {
+				if proof.conditional & (1 << proof.one) != 0 {
+					local[proof.one] = 1;
+				}
+				rec.written |= proof.conditional;
+				rec.units &= !proof.conditional;
+				rec.bools &= !proof.conditional;
+			}
+			if !valid(&local, &rec, len, scan.passes) {
+				return None;
+			}
 		}
 		Some(Output {
 			buf: local,

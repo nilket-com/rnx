@@ -820,3 +820,5 @@ impl CountCode<'_> {
 		Some(unsafe { (self.entry)(frame.as_mut_ptr(), record, x, n, y, n) })
 	}
 }
+
+pub(crate) mod count_kernel;

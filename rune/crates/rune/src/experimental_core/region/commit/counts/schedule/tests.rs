@@ -16,6 +16,9 @@ fn output(n: i64) -> Output {
 #[test]
 fn count_0446_join() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
+	let (_, hit, total) = run(9, 4, None, 0, |lo, _| Some(output(i64::from(lo == 0)))).unwrap();
+	assert_eq!(total, 1);
+	assert_eq!(hit.unwrap().buf[0], 1);
 	for failures in [0, 2] {
 		testing::using(
 			Settings {
@@ -26,7 +29,7 @@ fn count_0446_join() {
 			},
 			|| {
 				let mut lease = acquire(4).unwrap();
-				let (mut end, hit, total) = run(13, 4, &mut lease, 0, |lo, hi| {
+				let (mut end, hit, total) = run(13, 4, Some(&mut lease), 0, |lo, hi| {
 					let mut frame = output(if lo == 0 { (hi - lo) as i64 } else { 0 });
 					if lo == 0 {
 						frame.record.written = 7;
@@ -49,7 +52,8 @@ fn count_0446_join() {
 					(7, 2, 4, 1)
 				);
 				assert_eq!(testing::active(), if failures == 0 { 2 } else { 1 });
-				let (end, hit, total) = run(13, 4, &mut lease, 0, |_, _| Some(output(0))).unwrap();
+				let (end, hit, total) =
+					run(13, 4, Some(&mut lease), 0, |_, _| Some(output(0))).unwrap();
 				assert!(hit.is_none() && total == 0 && end.record.written == 0);
 			},
 		);
@@ -70,7 +74,7 @@ fn count_0446_budget() {
 	};
 	let counter = || {
 		if let Some(mut lease) = acquire(12) {
-			let (_, _, total) = super::run(34, 3, &mut lease, 0, |lo, hi| {
+			let (_, _, total) = super::run(34, 3, Some(&mut lease), 0, |lo, hi| {
 				Some(output((hi - lo) as i64))
 			})
 			.unwrap();
@@ -167,7 +171,7 @@ fn count_0446_order() {
 		|| {
 			let mut lease = acquire(2).unwrap();
 			let barrier = std::sync::Barrier::new(2);
-			let (end, hit, total) = super::run(5, 3, &mut lease, 0, |lo, _| {
+			let (end, hit, total) = super::run(5, 3, Some(&mut lease), 0, |lo, _| {
 				barrier.wait();
 				Some(output(if lo == 0 { 1 } else { 2 }))
 			})

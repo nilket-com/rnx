@@ -7,6 +7,20 @@ def fixture(base=4096, op='vpaddq'):
 
 
 class ShapeTests(unittest.TestCase):
+	def test_counts_isolate_dispatch_and_pin_leaves(self):
+		from simd_shape import LEAVES, DISPATCH, COUNT_NAMES, count_check
+		base = {name: [('vpcmpgtq' if name.startswith('i_') else 'vcmpltpd', ''), ('vpsubq', '')] for name in LEAVES}
+		base.update({name: [('ret', '')] for name in DISPATCH})
+		count_check(base)
+		for name in DISPATCH:
+			with self.assertRaises(ValueError):
+				count_check({**base, name: [('vzeroupper', '')]})
+		for name in LEAVES:
+			changed = {**base, name: [base[name][0], ('vpaddq', '')]}
+			self.assertFalse(compare(base, changed, COUNT_NAMES)[name]['equal'])
+			with self.assertRaises(ValueError):
+				count_check({**base, name: [('ret', '')]})
+
 	def test_relocation_preserves_shape(self):
 		self.assertTrue(all(r['equal'] for r in compare(shapes(fixture()), shapes(fixture(8192))).values()))
 
