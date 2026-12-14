@@ -21,10 +21,10 @@ std::thread_local! {
 /// use up to seven helper threads per library copy. The caller participates
 /// and joins the helpers before returning. The arithmetic order is fixed.
 ///
-/// Native live AXPY and fused writers of at least 1,000,000 rows share
+/// Native comparison counts and live AXPY and fused writers of at least 1,000,000 rows share
 /// the same seven helper slots with reductions.
 ///
-/// Limit the total participants in these writers and Array sum or dot on this thread
+/// Limit the total participants in these counts, writers and Array sum or dot on this thread
 /// during the synchronous call to `f`. One requests sequential execution.
 /// Nested limits take the minimum. The limit does not follow new threads
 /// or a future returned by the closure. Unwinding restores the prior limit.

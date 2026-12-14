@@ -420,6 +420,11 @@ pub enum Detail {
 	ArrayElement {
 		index: usize,
 	},
+	NativeCountExit {
+		slot: u32,
+		lo: usize,
+		hi: usize,
+	},
 	/// A native carried tile may already have modified these live rows.
 	NativePackedWriteExit {
 		slot: u32,
@@ -821,6 +826,10 @@ impl fmt::Display for Message<'_> {
 			GeneratorComplete => {
 				fmt::Display::fmt(&crate::runtime::VmErrorKind::GeneratorComplete, f)
 			}
+			NativeCountExit { slot, lo, hi } => write!(
+				f,
+				"native count contract violation at slot {slot}, rows [{lo}, {hi})"
+			),
 			NativePackedWriteExit { slot, lo, hi, .. } => write!(
 				f,
 				"native packed write contract violation at destination slot {slot}, tile [{lo}, {hi})"

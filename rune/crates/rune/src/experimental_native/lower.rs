@@ -71,6 +71,7 @@
 //! the back edge; memory is touched only at entry and exits.
 mod carried_prefix;
 mod count_prefix;
+pub(crate) mod counts;
 mod dot_prefix;
 mod filtered_prefix;
 mod fused_prefix;
@@ -1473,6 +1474,7 @@ pub(crate) struct Compiled {
 	pub(super) write_three: bool,
 	pub(super) live_destination: bool,
 	pub(super) independent: bool,
+	pub(super) count: Option<counts::Proof>,
 	pub(super) fill_count: usize,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
@@ -1535,6 +1537,7 @@ pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled,
 	let (bytes, alignment, listing, (live_destination, independent)) =
 		lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
+		count: counts::prove(region),
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
 		live_destination,

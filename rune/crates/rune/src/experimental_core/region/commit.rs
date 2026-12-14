@@ -12,6 +12,8 @@
 //! store, with no callback between them. The certified in-place carried writer is an
 //! exception. It gives native code the live tile, so a later failure is terminal.
 mod append;
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+pub(crate) mod counts;
 mod fill;
 mod read_three;
 mod staged_tiles;

@@ -686,15 +686,29 @@ impl Ready {
 				},
 			)
 		} else if self.region.collection.is_some_and(|c| c.second.is_some()) {
-			commit::enter_pair(
+			if let Some(outcome) = commit::counts::attempt(
 				&self.region,
+				&self.native,
 				window,
 				store,
 				cancel_pending,
 				fuel,
 				room,
-				|_, buf, record, inputs| self.native.call_pair(buf, record, inputs).unwrap_or(0),
-			)
+			) {
+				outcome.map(Ok)
+			} else {
+				commit::enter_pair(
+					&self.region,
+					window,
+					store,
+					cancel_pending,
+					fuel,
+					room,
+					|_, buf, record, inputs| {
+						self.native.call_pair(buf, record, inputs).unwrap_or(0)
+					},
+				)
+			}
 		} else {
 			commit::enter_collection(
 				&self.region,
@@ -758,6 +772,7 @@ impl Ready {
 				if matches!(
 					error.detail,
 					crate::experimental_core::error::Detail::NativePackedWriteExit { .. }
+						| crate::experimental_core::error::Detail::NativeCountExit { .. }
 				) {
 					self.state.set(State::Poisoned);
 					INVALID_EXITS.with(|c| c.set(c.get() + 1));

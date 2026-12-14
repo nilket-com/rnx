@@ -5,7 +5,7 @@
 //! Ownership and lifetime:
 //!
 //! - A [`NativeRegion`] owns its `JITModule` (and with it the executable memory) for its
-//!   whole life. Only a lifetime-bound writer capability can share its audited code.
+//!   whole life. Only a lifetime-bound writer or count capability can share its audited code.
 //! - The only way to obtain one is [`NativeRegion::load`] from a
 //!   [`Compiled`](super::lower::Compiled), a sealed capability that only `lower::compile`
 //!   constructs, after every gate passed: its fields are private, so safe code elsewhere in
@@ -91,6 +91,7 @@ pub(crate) struct NativeRegion {
 	write_three: bool,
 	live_destination: bool,
 	independent: bool,
+	count: Option<lower::counts::Proof>,
 	fill_count: usize,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
@@ -157,6 +158,7 @@ impl NativeRegion {
 				write_three: compiled.write_three,
 				live_destination: compiled.live_destination,
 				independent: compiled.independent,
+				count: compiled.count,
 				fill_count: compiled.fill_count,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
@@ -762,5 +764,59 @@ impl WriterCode<'_> {
 				_ => None,
 			}
 		}
+	}
+}
+
+pub(crate) struct CountCode<'a> {
+	entry: PairEntry,
+	cells: usize,
+	kind: crate::experimental_core::region::Scalar,
+	owner: core::marker::PhantomData<&'a ()>,
+}
+impl NativeRegion {
+	pub(crate) fn count_code(&self, cells: usize) -> Option<(lower::counts::Proof, CountCode<'_>)> {
+		use crate::experimental_core::region::{pair::Storage, Scalar};
+		let proof = self.count?;
+		let (Storage::Packed, kind @ (Scalar::I64 | Scalar::F64)) = self.pair? else {
+			return None;
+		};
+		if self.module.is_none() || self.collection_entry.is_null() || self.cells != cells {
+			return None;
+		}
+		// SAFETY: the loaded owner selected the audited pair signature.
+		let entry = unsafe { core::mem::transmute::<*const u8, PairEntry>(self.collection_entry) };
+		Some((
+			proof,
+			CountCode {
+				entry,
+				cells,
+				kind,
+				owner: core::marker::PhantomData,
+			},
+		))
+	}
+}
+impl CountCode<'_> {
+	pub(crate) fn call(
+		&self,
+		frame: &mut [i64],
+		record: &mut ExitRecord,
+		inputs: [crate::packed_array::NumericSlice<'_>; 2],
+	) -> Option<u32> {
+		use crate::experimental_core::region::pair::{Operand, Storage};
+		let [a, b] = inputs.map(Operand::Packed);
+		let n = a.len() as u64;
+		if n == 0
+			|| b.len() != a.len()
+			|| frame.len() != self.cells
+			|| *record != ExitRecord::new(record.fuel)
+		{
+			return None;
+		}
+		let x = a.address(Storage::Packed, self.kind)?;
+		let y = b.address(Storage::Packed, self.kind)?;
+		// SAFETY: the owner's borrow spans every call. Both IR audits limit
+		// reads to the checked shared slices. Frame and record are private.
+		Some(unsafe { (self.entry)(frame.as_mut_ptr(), record, x, n, y, n) })
 	}
 }
