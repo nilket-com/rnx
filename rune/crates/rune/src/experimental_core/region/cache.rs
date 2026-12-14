@@ -545,7 +545,24 @@ impl Ready {
 		if self.state.get() != State::Live {
 			return self.enter_append_if_live(window, store, cancel_pending, fuel, room);
 		}
-		let outcome = if self.region.fills().is_some() {
+		let parallel = if self.native.live_destination()
+			&& (self.region.writes_pair() || self.region.writes_three())
+		{
+			commit::writers::attempt(
+				&self.region,
+				&self.native,
+				window,
+				store,
+				cancel_pending,
+				fuel,
+				room,
+			)
+		} else {
+			None
+		};
+		let outcome = if let Some(result) = parallel {
+			result.map(Ok)
+		} else if self.region.fills().is_some() {
 			#[cfg(test)]
 			{
 				capture_live_write_destination(&self.region, window, store, fuel);
@@ -2437,4 +2454,15 @@ pub(crate) fn checkout_for_test(code: &Code) -> Option<Guard> {
 		Checkout::Native(guard) => Some(guard),
 		Checkout::Interpret { .. } => None,
 	}
+}
+
+#[cfg(test)]
+pub(super) fn armed_writer() -> bool {
+	INJECT_LIVE_BOUNDARY_REFUSAL.get() != 0
+		|| INJECT_FUSED_BAD_STATUS.get() != 0
+		|| INJECT_LIVE_BAD_COUNT.get() != 0
+		|| CAPTURE_LIVE_DESTINATION.get()
+		|| CAPTURE_FILL.get()
+		|| INJECT_WRITE_EXIT.get() != 0
+		|| INJECT_INVALID_EXIT.get() != 0
 }

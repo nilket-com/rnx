@@ -1,3 +1,4 @@
+mod multicore;
 mod wide;
 use super::write_pair::{
 	add_test_charge, assert_bits, invariant_coefficient_fixture, scalars, store_pc,

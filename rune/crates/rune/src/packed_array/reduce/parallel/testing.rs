@@ -14,10 +14,10 @@ impl Settings {
 	fn bit(mask: u8, i: usize) -> bool {
 		mask & (1 << i) != 0
 	}
-	pub(super) fn fail(self, i: usize) -> bool {
+	pub(crate) fn fail(self, i: usize) -> bool {
 		Self::bit(self.failures, i)
 	}
-	pub(super) fn enter(self, i: usize) {
+	pub(crate) fn enter(self, i: usize) {
 		if i == 0 {
 			if let Some(b) = self.pause {
 				b.wait();
@@ -32,7 +32,7 @@ std::thread_local! {
 	static COUNTS:Cell<[usize;8]>=const{Cell::new([0;8])};
 	static CHECKS:Cell<usize>=const{Cell::new(0)};
 }
-pub(super) fn settings() -> Settings {
+pub(crate) fn settings() -> Settings {
 	SETTINGS.get()
 }
 pub(super) fn discover() -> (usize, &'static AtomicUsize) {
@@ -44,7 +44,7 @@ pub(super) fn discover() -> (usize, &'static AtomicUsize) {
 		s.free.unwrap_or(&FREE),
 	)
 }
-pub(super) fn record(counts: [usize; 8]) {
+pub(crate) fn record(counts: [usize; 8]) {
 	COUNTS.set(counts)
 }
 pub(crate) fn reset() {

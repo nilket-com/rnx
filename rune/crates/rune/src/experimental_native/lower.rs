@@ -1472,6 +1472,7 @@ pub(crate) struct Compiled {
 	collection: bool,
 	pub(super) write_three: bool,
 	pub(super) live_destination: bool,
+	pub(super) independent: bool,
 	pub(super) fill_count: usize,
 	pub(super) read_three: Option<[Scalar; 3]>,
 	pub(super) pair: Option<(crate::experimental_core::region::pair::Storage, Scalar)>,
@@ -1531,11 +1532,13 @@ enum Gates {
 /// (the cache bound).
 pub(crate) fn compile(region: &Region, program_bytes: usize) -> Result<Compiled, NativeRefusal> {
 	#[cfg_attr(not(test), allow(unused_variables))]
-	let (bytes, alignment, listing, live_destination) = lower(region, program_bytes, Gates::All)?;
+	let (bytes, alignment, listing, (live_destination, independent)) =
+		lower(region, program_bytes, Gates::All)?;
 	Ok(Compiled {
 		collection: region.collection.is_some(),
 		write_three: region.writes_three(),
 		live_destination,
+		independent,
 		fill_count: region.fills().map_or(0, |f| f.count),
 		read_three: region.reads_three().map(|read| read.kinds),
 		pair: region
@@ -1591,7 +1594,7 @@ fn lower(
 	region: &Region,
 	program_bytes: usize,
 	gates: Gates,
-) -> Result<(Vec<u8>, u64, Diagnostics, bool), NativeRefusal> {
+) -> Result<(Vec<u8>, u64, Diagnostics, (bool, bool)), NativeRefusal> {
 	lower_with(region, program_bytes, gates, &shared_isa()?)
 }
 
@@ -1606,7 +1609,7 @@ fn lower_with(
 	program_bytes: usize,
 	gates: Gates,
 	isa: &OwnedTargetIsa,
-) -> Result<(Vec<u8>, u64, Diagnostics, bool), NativeRefusal> {
+) -> Result<(Vec<u8>, u64, Diagnostics, (bool, bool)), NativeRefusal> {
 	let ir_gate = gates == Gates::All;
 	let func = build(region, isa)?;
 	cranelift_codegen::verify_function(&func, &**isa)
@@ -1614,11 +1617,13 @@ fn lower_with(
 
 	let map = super::audit::AccessMap::of(region);
 	let mut live_destination = false;
+	let mut independent = false;
 	if ir_gate {
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
+		independent = super::audit::live_writer(&func, &map);
 		live_destination = region.fills().is_some()
 			|| super::audit::write_only_carried(&func, &map)
-			|| super::audit::live_writer(&func, &map);
+			|| independent;
 	}
 
 	#[cfg(test)]
@@ -1680,10 +1685,11 @@ fn lower_with(
 	if ir_gate {
 		let map = map.optimized();
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
+		independent = independent && super::audit::live_writer(&ctx.func, &map);
 		live_destination = live_destination
 			&& (region.fills().is_some()
 				|| super::audit::write_only_carried(&ctx.func, &map)
-				|| super::audit::live_writer(&ctx.func, &map));
+				|| independent);
 	}
 
 	#[cfg(test)]
@@ -1708,5 +1714,10 @@ fn lower_with(
 	#[cfg(not(test))]
 	let diagnostics = ();
 
-	Ok((bytes, alignment, diagnostics, live_destination))
+	Ok((
+		bytes,
+		alignment,
+		diagnostics,
+		(live_destination, independent),
+	))
 }

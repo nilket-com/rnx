@@ -43,7 +43,7 @@ pub(super) fn tile_width(len: usize) -> usize {
 	width_for(len, TILE_WIDTH)
 }
 
-fn writer_width<const LIVE: bool>(len: usize, capacity: usize) -> usize {
+pub(super) fn writer_width<const LIVE: bool>(len: usize, capacity: usize) -> usize {
 	// Live calls allocate no scratch, but retain the original admission floor.
 	// Use the narrow tile when the larger offer would refuse an existing call.
 	if LIVE && uses_live(len) && capacity / size_of::<f64>() >= LIVE_WIDTH {
@@ -424,4 +424,14 @@ fn stages_large_intervals_only() {
 	set_tile_width_for_test(Some(1024));
 	assert_eq!(writer_width::<true>(65_536, 131_072), 1024);
 	set_tile_width_for_test(None);
+}
+
+#[cfg(all(
+	test,
+	feature = "native-code",
+	target_arch = "x86_64",
+	target_os = "linux"
+))]
+pub(super) fn armed() -> bool {
+	TEST_WIDTH.get().is_some() || CANCEL_SEAM.get().is_some() || CANCEL_AFTER_TILE.get()
 }

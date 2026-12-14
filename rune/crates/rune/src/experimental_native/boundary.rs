@@ -5,8 +5,7 @@
 //! Ownership and lifetime:
 //!
 //! - A [`NativeRegion`] owns its `JITModule` (and with it the executable memory) for its
-//!   whole life. The entry pointer is private and never exposed; no IR, module or pointer
-//!   leaves this type.
+//!   whole life. Only a lifetime-bound writer capability can share its audited code.
 //! - The only way to obtain one is [`NativeRegion::load`] from a
 //!   [`Compiled`](super::lower::Compiled), a sealed capability that only `lower::compile`
 //!   constructs, after every gate passed: its fields are private, so safe code elsewhere in
@@ -17,8 +16,7 @@
 //!   and cannot outlive the region, so no call can run after (or during) the free.
 //! - The raw entry pointer makes the type `!Send` and `!Sync`: a region is used only on the
 //!   thread that loaded it. Cranelift's `JITModule` is itself `!Sync` (it holds a
-//!   `RefCell`). Sharing compiled regions across threads (a `Program` is `Send`) is an open
-//!   design question, not solved here.
+//!   `RefCell`). The capability borrows the owner and never dereferences its module.
 //!
 //! Safety argument of the call (all must hold; each is established by safe code):
 //!
@@ -92,6 +90,7 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 pub(crate) struct NativeRegion {
 	write_three: bool,
 	live_destination: bool,
+	independent: bool,
 	fill_count: usize,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
@@ -157,6 +156,7 @@ impl NativeRegion {
 				read_three: compiled.read_three,
 				write_three: compiled.write_three,
 				live_destination: compiled.live_destination,
+				independent: compiled.independent,
 				fill_count: compiled.fill_count,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
@@ -464,8 +464,8 @@ impl NativeRegion {
 impl Drop for NativeRegion {
 	fn drop(&mut self) {
 		if let Some(module) = self.module.take() {
-			// SAFETY: `&mut self` proves no `call` is running or can start, and the entry
-			// pointer is private to this value, which is being dropped.
+			// SAFETY: `&mut self` proves no `call` is running or can start, and all borrowed
+			// writer capabilities have expired before this exclusive drop.
 			unsafe { module.free_memory() };
 		}
 	}
@@ -659,5 +659,108 @@ impl NativeRecursion {
 			)
 		};
 		Some(status)
+	}
+}
+
+type AxpyFn =
+	unsafe extern "C" fn(*mut i64, *mut ExitRecord, *mut f64, u64, *const f64, u64) -> u32;
+type FusedFn = unsafe extern "C" fn(
+	*mut i64,
+	*mut ExitRecord,
+	*mut f64,
+	u64,
+	*const f64,
+	u64,
+	*const f64,
+	u64,
+) -> u32;
+enum WriterFn {
+	Axpy(AxpyFn),
+	Fused(FusedFn),
+}
+
+/// The owner cannot release executable memory until all scoped users return.
+pub(crate) struct WriterCode<'a> {
+	entry: WriterFn,
+	cells: usize,
+	owner: core::marker::PhantomData<&'a ()>,
+}
+impl NativeRegion {
+	pub(crate) fn writer_code(&self, three: bool, cells: usize) -> Option<WriterCode<'_>> {
+		use crate::experimental_core::region::{pair::Storage, Scalar};
+		if !self.independent
+			|| !self.live_destination
+			|| self.module.is_none()
+			|| self.collection_entry.is_null()
+			|| cells != self.cells
+			|| three != self.write_three
+		{
+			return None;
+		}
+		// SAFETY: both audits proved the independent prefix. The sealed
+		// operand kind selects the same ABI as the serial writer boundary.
+		let entry = unsafe {
+			if three {
+				WriterFn::Fused(core::mem::transmute::<*const u8, FusedFn>(
+					self.collection_entry,
+				))
+			} else if self.pair == Some((Storage::StagedF64, Scalar::F64)) {
+				WriterFn::Axpy(core::mem::transmute::<*const u8, AxpyFn>(
+					self.collection_entry,
+				))
+			} else {
+				return None;
+			}
+		};
+		Some(WriterCode {
+			entry,
+			cells,
+			owner: core::marker::PhantomData,
+		})
+	}
+}
+impl WriterCode<'_> {
+	pub(crate) fn call(
+		&self,
+		frame: &mut [i64],
+		record: &mut ExitRecord,
+		dst: &mut [f64],
+		x: &[f64],
+		y: Option<&[f64]>,
+	) -> Option<u32> {
+		let n = dst.len();
+		if frame.len() != self.cells || record.reserved != 0 || n == 0 || x.len() != n {
+			return None;
+		}
+		let len = n as u64;
+		// SAFETY: The typed entry borrows the immutable RX allocation. Both IR
+		// audits restrict writes to this private frame, record and exclusive
+		// tile, reads to those and shared sources. No module access, external
+		// calls or pointer escapes. Stack spills are local, constants immutable.
+		// Linux pthread_create(3) inherits the creator's FP environment including
+		// MXCSR. Workers use the same baseline ISA and leave FP controls alone.
+		unsafe {
+			match (&self.entry, y) {
+				(WriterFn::Axpy(f), None) => Some(f(
+					frame.as_mut_ptr(),
+					record,
+					dst.as_mut_ptr(),
+					len,
+					x.as_ptr(),
+					len,
+				)),
+				(WriterFn::Fused(f), Some(y)) if y.len() == n => Some(f(
+					frame.as_mut_ptr(),
+					record,
+					dst.as_mut_ptr(),
+					len,
+					x.as_ptr(),
+					len,
+					y.as_ptr(),
+					len,
+				)),
+				_ => None,
+			}
+		}
 	}
 }

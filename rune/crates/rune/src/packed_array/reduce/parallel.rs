@@ -21,7 +21,10 @@ std::thread_local! {
 /// use up to seven helper threads per library copy. The caller participates
 /// and joins the helpers before returning. The arithmetic order is fixed.
 ///
-/// Limit the total participants in each Array sum or dot on this thread
+/// Native live AXPY and fused writers of at least 1,000,000 rows share
+/// the same seven helper slots with reductions.
+///
+/// Limit the total participants in these writers and Array sum or dot on this thread
 /// during the synchronous call to `f`. One requests sequential execution.
 /// Nested limits take the minimum. The limit does not follow new threads
 /// or a future returned by the closure. Unwinding restores the prior limit.
@@ -45,7 +48,7 @@ pub(super) fn large(n: usize) -> bool {
 	n >= THRESHOLD
 }
 
-struct Lease<'a> {
+pub(crate) struct Lease<'a> {
 	free: &'a AtomicUsize,
 	count: usize,
 }
@@ -64,7 +67,7 @@ impl<'a> Lease<'a> {
 		}
 	}
 
-	fn failed(&mut self) {
+	pub(crate) fn failed(&mut self) {
 		self.count -= 1;
 		self.free.fetch_add(1, Relaxed);
 	}
@@ -229,24 +232,9 @@ fn schedule(
 #[inline(never)]
 pub(super) fn attempt(x: &[f64], y: Option<&[f64]>) -> Result<Option<f64>, &'static str> {
 	let (group, units) = layout(x.len().div_ceil(CHUNK));
-	let cap = LIMIT.get().min(units);
-	if cap <= 1 {
+	let Some(mut lease) = acquire(units) else {
 		return Ok(None);
-	}
-	#[cfg(test)]
-	let (available, free) = testing::discover();
-	#[cfg(not(test))]
-	let (available, free) = (
-		thread::available_parallelism().map_or(1, NonZeroUsize::get),
-		&FREE,
-	);
-	if available <= 1 {
-		return Ok(None);
-	}
-	let mut lease = Lease::take(free, cap.min(available) - 1);
-	if lease.count == 0 {
-		return Ok(None);
-	}
+	};
 	#[cfg(test)]
 	if testing::settings().refuse {
 		return Ok(None);
@@ -270,3 +258,31 @@ pub(super) fn attempt(x: &[f64], y: Option<&[f64]>) -> Result<Option<f64>, &'sta
 
 #[cfg(test)]
 pub(crate) mod testing;
+
+pub(crate) fn acquire(units: usize) -> Option<Lease<'static>> {
+	let cap = LIMIT.get().min(units);
+	if cap <= 1 {
+		return None;
+	}
+	#[cfg(test)]
+	let (available, free) = testing::discover();
+	#[cfg(not(test))]
+	let (available, free) = (
+		thread::available_parallelism().map_or(1, NonZeroUsize::get),
+		&FREE,
+	);
+	if available <= 1 {
+		return None;
+	}
+	let lease = Lease::take(free, cap.min(available) - 1);
+	if lease.count == 0 {
+		return None;
+	}
+	Some(lease)
+}
+impl Lease<'_> {
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	pub(crate) fn helpers(&self) -> usize {
+		self.count
+	}
+}
