@@ -13,6 +13,7 @@ pub(crate) fn refuse_fill_publication_for_test(owner: Value) {
 
 /// Each fill call gets a disjoint interval from every destination. The scalar
 /// induction variable is global and the reported prefixes are tile-local.
+#[cfg(test)]
 #[inline(never)]
 pub(crate) fn enter(
 	region: &Region,
@@ -21,6 +22,34 @@ pub(crate) fn enter(
 	cancel_pending: bool,
 	fuel: usize,
 	room: Room,
+	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [&mut [f64]]) -> Option<u32>,
+) -> Result<core::result::Result<Exited, Refused>> {
+	enter_with(
+		region,
+		window,
+		store,
+		cancel_pending,
+		fuel,
+		room,
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		None,
+		run,
+	)
+}
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+pub(crate) mod modular;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn enter_with(
+	region: &Region,
+	window: &mut [Value],
+	store: &mut Store,
+	cancel_pending: bool,
+	fuel: usize,
+	room: Room,
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	native: Option<&crate::experimental_native::boundary::NativeRegion>,
 	run: impl FnMut(&Region, &mut [i64], &mut ExitRecord, &mut [&mut [f64]]) -> Option<u32>,
 ) -> Result<core::result::Result<Exited, Refused>> {
 	let Some(fill) = region.fills() else {
@@ -54,6 +83,10 @@ pub(crate) fn enter(
 		return Ok(Err(Refused::Window));
 	};
 	let writer = Writer {
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		native,
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		frame: &frame,
 		region,
 		fill,
 		index,
@@ -69,6 +102,10 @@ pub(crate) fn enter(
 }
 
 struct Writer<'a> {
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	native: Option<&'a crate::experimental_native::boundary::NativeRegion>,
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	frame: &'a [i64; MAX_REGION_CELLS],
 	region: &'a Region,
 	fill: Fill,
 	index: usize,
@@ -109,6 +146,16 @@ impl Writer<'_> {
 		};
 		if scratch_cells > capacity / size_of::<f64>() {
 			return Ok(Err(Refused::Store));
+		}
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		if let Some(path) = self
+			.native
+			.and_then(|native| modular::admit(self, native, fuel))
+		{
+			if !live && budget::BVec::<f64>::with_capacity(&budget, scratch_cells).is_err() {
+				return Ok(Err(Refused::Store));
+			}
+			return path.run(self, window, store, owners, fuel).map(Ok);
 		}
 		let mut scratch = budget::BVec::new(&budget);
 		if !live && scratch.resize(scratch_cells, 0.0).is_err() {

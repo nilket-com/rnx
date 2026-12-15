@@ -153,8 +153,8 @@ fn writer_0445_budget() {
 fn writer_0445_order() {
 	let mut state = Outcome::<usize>::default();
 	let mut dst = [0.; 3];
-	execute(&mut state, (1, &mut dst), 3, &|_, _| Err(()));
-	execute(&mut state, (8, &mut dst), 3, &|_, _| {
+	execute(&mut state, (1, &mut dst), 3, 27, &|_, _| Err(()));
+	execute(&mut state, (8, &mut dst), 3, 27, &|_, _| {
 		std::panic!("later tile")
 	});
 	assert_eq!(state.bad, Some((3, 6)));

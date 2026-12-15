@@ -6,7 +6,7 @@ use std::{
 };
 
 pub(super) type Range = (usize, usize);
-type Job<'a, D> = (usize, &'a mut [D]);
+type Job<J> = (usize, J);
 
 struct Outcome<T> {
 	count: usize,
@@ -25,14 +25,15 @@ impl<T> Default for Outcome<T> {
 	}
 }
 
-fn execute<T, D>(
+fn execute<T, J>(
 	state: &mut Outcome<T>,
-	(ordinal, dst): Job<'_, D>,
+	(ordinal, dst): Job<J>,
 	width: usize,
-	run: &impl Fn(usize, &mut [D]) -> Result<Option<T>, ()>,
+	n: usize,
+	run: &impl Fn(usize, J) -> Result<Option<T>, ()>,
 ) {
 	let lo = ordinal * width;
-	let range = (lo, lo + dst.len());
+	let range = (lo, n.min(lo + width));
 	match catch_unwind(AssertUnwindSafe(|| run(lo, dst))) {
 		Ok(Ok(last)) => {
 			state.count += 1;
@@ -53,30 +54,55 @@ pub(crate) fn schedule<T: Send, D: Send>(
 	lease: &mut Lease<'_>,
 	run: impl Fn(usize, &mut [D]) -> Result<Option<T>, ()> + Sync,
 ) -> Result<T, Range> {
+	jobs(dst.len(), width, Some(lease), dst.chunks_mut(width), run)
+}
+
+pub(crate) fn jobs<T: Send, J: Send>(
+	n: usize,
+	width: usize,
+	lease: Option<&mut Lease<'_>>,
+	chunks: impl Iterator<Item = J> + Send,
+	run: impl Fn(usize, J) -> Result<Option<T>, ()> + Sync,
+) -> Result<T, Range> {
 	const {
 		assert!(
 			core::mem::size_of::<Outcome<T>>()
-				+ core::mem::size_of::<Job<'_, D>>()
+				+ core::mem::size_of::<Job<J>>()
 				+ core::mem::size_of::<thread::ScopedJoinHandle<'_, ()>>()
 				+ core::mem::size_of::<super::Last>()
 				<= 4096
 		);
 	}
-	let n = dst.len();
+	let mut chunks = chunks.enumerate();
+	let Some(lease) = lease else {
+		let mut state = Outcome::default();
+		for job in chunks {
+			execute(&mut state, job, width, n, &run);
+		}
+		#[cfg(test)]
+		crate::packed_array::reduce::parallel::testing::record([state.count, 0, 0, 0, 0, 0, 0, 0]);
+		if let Some(bad) = state.bad {
+			return Err(bad);
+		}
+		if state.count != n.div_ceil(width) || state.duplicate {
+			return Err((0, n));
+		}
+		return state.last.ok_or((0, n));
+	};
 	let helpers = lease.helpers();
-	let mut chunks = dst.chunks_mut(width).enumerate();
+
 	let caller = chunks.next().unwrap();
 	// Reserve one disjoint tile per helper before sharing the tail.
 	// A failed spawn leaves its reservation in the caller's array.
-	let mut first: [Option<Job<'_, D>>; 7] =
+	let mut first: [Option<Job<J>>; 7] =
 		core::array::from_fn(|i| if i < helpers { chunks.next() } else { None });
 	let queue = Mutex::new(chunks);
-	let work = |state: &mut Outcome<T>, first: Job<'_, D>| {
-		execute(state, first, width, &run);
+	let work = |state: &mut Outcome<T>, first: Job<J>| {
+		execute(state, first, width, n, &run);
 		loop {
 			let next = queue.lock().unwrap().next();
 			let Some(job) = next else { break };
-			execute(state, job, width, &run);
+			execute(state, job, width, n, &run);
 		}
 	};
 	let mut results: [Outcome<T>; 8] = core::array::from_fn(|_| Outcome::default());
@@ -130,7 +156,7 @@ pub(crate) fn schedule<T: Send, D: Send>(
 		return Err((0, n));
 	}
 	for job in first.into_iter().flatten() {
-		execute(main, job, width, &run)
+		execute(main, job, width, n, &run)
 	}
 	#[cfg(test)]
 	crate::packed_array::reduce::parallel::testing::record(results.each_ref().map(|r| r.count));

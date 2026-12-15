@@ -86,12 +86,21 @@ extern "C" fn refuse_collection_as_scalar(_: *mut i64, _: *mut ExitRecord) -> u3
 	0
 }
 
+enum Special {
+	None,
+	Count(lower::counts::Proof),
+	Fill(fill_kernel::Proof),
+}
+const _: () = assert!(
+	core::mem::size_of::<Special>() <= core::mem::size_of::<Option<lower::counts::Proof>>()
+);
+
 /// One loaded region: owned executable memory plus its private entry point.
 pub(crate) struct NativeRegion {
 	write_three: bool,
 	live_destination: bool,
 	independent: bool,
-	count: Option<lower::counts::Proof>,
+	special: Special,
 	fill_count: usize,
 	read_three: Option<[crate::experimental_core::region::Scalar; 3]>,
 	collection_entry: *const u8,
@@ -158,7 +167,7 @@ impl NativeRegion {
 				write_three: compiled.write_three,
 				live_destination: compiled.live_destination,
 				independent: compiled.independent,
-				count: compiled.count,
+				special: compiled.count.map_or(Special::None, Special::Count),
 				fill_count: compiled.fill_count,
 				pair: compiled.pair,
 				collection_entry: if compiled.collection() {
@@ -774,9 +783,25 @@ pub(crate) struct CountCode<'a> {
 	owner: core::marker::PhantomData<&'a ()>,
 }
 impl NativeRegion {
+	pub(crate) fn install_fill(&mut self, proof: Option<fill_kernel::Proof>) {
+		if let Some(p) = proof {
+			if self.fill_count != 0 && matches!(self.special, Special::None) {
+				self.special = Special::Fill(p);
+			}
+		}
+	}
+	pub(crate) fn modular(&self) -> Option<fill_kernel::Proof> {
+		if let Special::Fill(p) = self.special {
+			Some(p)
+		} else {
+			None
+		}
+	}
 	pub(crate) fn count_code(&self, cells: usize) -> Option<(lower::counts::Proof, CountCode<'_>)> {
 		use crate::experimental_core::region::{pair::Storage, Scalar};
-		let proof = self.count?;
+		let Special::Count(proof) = self.special else {
+			return None;
+		};
 		let (Storage::Packed, kind @ (Scalar::I64 | Scalar::F64)) = self.pair? else {
 			return None;
 		};
@@ -822,6 +847,7 @@ impl CountCode<'_> {
 }
 
 pub(crate) mod count_kernel;
+pub(crate) mod fill_kernel;
 
 type IterEntry = unsafe extern "C" fn(*const f64, *const f64, u64, *const f64, *mut f64) -> u64;
 pub(crate) struct NativeIter {

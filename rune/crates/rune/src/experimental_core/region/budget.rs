@@ -334,7 +334,7 @@ impl<T: AnalysisPod> Drop for BVec<'_, T> {
 std::thread_local! {
 	/// Extra elements the next exact growth requests beyond its charge: simulates a
 	/// violated exact-capacity invariant (tests only).
-	static INJECT_EXTRA_CAPACITY: Cell<usize> = const { Cell::new(0) };
+	pub(super) static INJECT_EXTRA_CAPACITY: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Makes the next exact growth on this thread allocate `extra` more elements than it

@@ -69,6 +69,8 @@ def binary_shapes(binary, names=NAMES, prefix=PREFIX):
 			if parts[3] in entries:
 				raise ValueError('ambiguous protected symbol: ' + parts[3])
 			entries[parts[3]] = (int(parts[0], 16), int(parts[1], 16))
+	if prefix == FILL_PREFIX:
+		fill_extents(entries)
 	chunks = []
 	for name in names:
 		address, size = entries[prefix + name]
@@ -100,9 +102,82 @@ def count_check(parsed):
 			raise ValueError('missing vector comparison or accumulation: ' + name)
 
 
+FILL_PREFIX = 'rune::experimental_native::boundary::fill_kernel::'
+BASELINE = ('select', 'dispatch', 'portable_one', 'portable_pair')
+PACKED = ('avx2_one', 'avx2_pair')
+FILL_NAMES = BASELINE + PACKED
+
+
+def fill_extents(entries):
+	spans = []
+	for name in FILL_NAMES:
+		start, size = entries[FILL_PREFIX + name]
+		if size <= 0 or any(lo < start + size and start < hi for lo, hi in spans):
+			raise ValueError('empty or overlapping fill symbol: ' + name)
+		spans.append((start, start + size))
+
+
+def reaches_branch(rows, start, end):
+	# A jump to a shared return at a lower address is not a loop.
+	seen = set()
+	work = [start]
+	while work:
+		i = work.pop()
+		if i == end:
+			return True
+		if i in seen or not 0 <= i < len(rows):
+			continue
+		seen.add(i)
+		op, arg = rows[i]
+		if op.startswith('j') and arg.startswith('local:'):
+			work.append(int(arg[6:]))
+		if not op.startswith(('ret', 'jmp', 'ud2')):
+			work.append(i + 1)
+	return False
+
+
+def fill_check(parsed):
+	loops = {}
+	for name in FILL_NAMES:
+		rows = parsed[name]
+		if not rows or any(re.match(r'v?fn?m(add|sub)', op) for op, _ in rows):
+			raise ValueError('empty or fused: ' + name)
+		if name in BASELINE:
+			if any(op.startswith('v') for op, _ in rows):
+				raise ValueError('AVX in baseline: ' + name)
+			continue
+		# Count distinct loops, never the unrolled stores of a single stream.
+		required = 2 if name == 'avx2_pair' else 1
+		loops[name] = []
+		for end, (op, arg) in enumerate(rows):
+			if not op.startswith('j') or not arg.startswith('local:'):
+				continue
+			start = int(arg[6:])
+			if start >= end or not reaches_branch(rows, start, end):
+				continue
+			body = rows[start:end]
+			if not any(op == 'vcvtdq2pd' or '%ymm' in args for op, args in body):
+				continue
+			if loops[name] and start <= loops[name][-1][1]:
+				raise ValueError('overlapping packed loops in ' + name)
+			for opcode in ('vpand', 'vpaddd', 'vcvtdq2pd', 'vmulpd', 'vsubpd'):
+				if not any(op == opcode and (op in ('vpand', 'vpaddd') or '%ymm' in args)
+						for op, args in body):
+					raise ValueError('missing ' + opcode + ' in ' + name)
+			if not any(op in ('vmovupd', 'vmovups') and re.match(r'%ymm\d+,.*\(', args)
+					for op, args in body):
+				raise ValueError('missing packed store in ' + name)
+			loops[name].append([start, end])
+		if len(loops[name]) != required:
+			raise ValueError(f'expected {required} packed loops in {name}')
+	return loops
+
+
 def main():
 	p = argparse.ArgumentParser(description=__doc__)
-	p.add_argument('--counts', action='store_true', help='compare ADR 0447 prototype and candidate')
+	group = p.add_mutually_exclusive_group()
+	group.add_argument('--fills', action='store_true', help='compare ADR 0449 prototype and candidate')
+	group.add_argument('--counts', action='store_true', help='compare ADR 0447 prototype and candidate')
 	p.add_argument('--baseline', required=True, type=Path)
 	p.add_argument('--candidate', required=True, type=Path)
 	p.add_argument('--out', required=True, type=Path)
@@ -113,13 +188,16 @@ def main():
 		for role in ['baseline', 'candidate']:
 			binary = getattr(a, role)
 			r['binaries'][role] = {'path': str(binary), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
-			if a.counts:
+			if a.fills:
+				parsed.append(binary_shapes(binary, FILL_NAMES, FILL_PREFIX))
+				r.setdefault('loops', {})[role] = fill_check(parsed[-1])
+			elif a.counts:
 				parsed.append(binary_shapes(binary, COUNT_NAMES, COUNT_PREFIX))
 				count_check(parsed[-1])
 			else:
 				parsed.append(binary_shapes(binary))
 		r['shapes'] = dict(zip(['baseline', 'candidate'], parsed))
-		r['comparison'] = compare(*parsed, names=COUNT_NAMES if a.counts else NAMES)
+		r['comparison'] = compare(*parsed, names=FILL_NAMES if a.fills else COUNT_NAMES if a.counts else NAMES)
 		if all(row['equal'] for row in r['comparison'].values()):
 			r['status'] = 'PASS'
 	except Exception as error:

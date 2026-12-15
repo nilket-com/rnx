@@ -21,12 +21,13 @@ std::thread_local! {
 /// use up to seven helper threads per library copy. The caller participates
 /// and joins the helpers before returning. The arithmetic order is fixed.
 ///
-/// Native ArrayIter sum and collect, comparison counts and live AXPY and fused writers of at least 1,000,000 rows share
-/// the same seven helper slots with reductions.
+/// Native ArrayIter sum and collect, comparison counts, live AXPY and fused
+/// writers, and modular fills of at least 1,000,000 rows share the same seven
+/// helper slots with reductions.
 ///
 /// Limit the total participants in these terminals, counts, writers and Array sum or dot on this thread
 /// during the synchronous call to `f`. One requests sequential execution.
-/// This limits threads. Native counts may still use SIMD on one CPU.
+/// This limits threads. Native counts and modular fills may use SIMD on one CPU.
 /// Nested limits take the minimum. The limit does not follow new threads
 /// or a future returned by the closure. Unwinding restores the prior limit.
 pub fn with_array_parallelism<T>(limit: NonZeroUsize, f: impl FnOnce() -> T) -> T {

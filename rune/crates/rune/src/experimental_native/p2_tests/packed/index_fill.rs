@@ -483,6 +483,18 @@ fn child_index_fill_controls() {
 	assert!(failures.is_empty(), "failed controls: {failures:?}");
 }
 
+fn legacy_fill<T>(run: impl FnOnce() -> T) -> T {
+	use commit::fill::modular::SERIAL;
+	struct Reset(bool);
+	impl Drop for Reset {
+		fn drop(&mut self) {
+			SERIAL.set(self.0);
+		}
+	}
+	let _reset = Reset(SERIAL.replace(true));
+	run()
+}
+
 fn whole_output() {
 	let expressions = [
 		"((i * 37 % 64) as f64) * 0.25 - 8.0",
@@ -504,7 +516,14 @@ fn whole_output() {
 			));
 			assert!(fill_header(&p).is_some(), "{len} {expression}");
 			let checked = fill_run(&p, BIG_FUEL, false, false, || {});
-			let native = fill_run(&p, BIG_FUEL, true, false, || {});
+			let native = legacy_fill(|| fill_run(&p, BIG_FUEL, true, false, || {}));
+			commit::fill::modular::LAST.set(None);
+			let observed = fill_run(&p, BIG_FUEL, true, false, || {});
+			assert_eq!(observed.outcome, checked.outcome);
+			assert_eq!(
+				commit::fill::modular::LAST.take().map(|v| (v.0, v.1)),
+				(len > 0 && expression == expressions[0]).then_some((len, 1))
+			);
 			assert!(checked.outcome.is_ok(), "{len} {expression}");
 			assert_eq!(native.outcome, checked.outcome, "{len} {expression}");
 			if len == 0 {
@@ -763,7 +782,12 @@ fn child_benchmark_routes() {
 }
 
 fn benchmark_route(name: &str, source: &str, size: usize, count: usize, output: &str) {
+	legacy_fill(|| benchmark_pass(source, size, count, output, name, true));
+	benchmark_pass(source, size, count, output, name, false);
+}
+fn benchmark_pass(source: &str, size: usize, count: usize, output: &str, name: &str, legacy: bool) {
 	execution();
+	commit::fill::modular::LAST.set(None);
 	commit::take_tile_stats();
 	let p = program(source);
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
@@ -787,9 +811,16 @@ fn benchmark_route(name: &str, source: &str, size: usize, count: usize, output: 
 	assert_eq!(s.import(&result).unwrap(), Value::Unit);
 	assert_eq!(executor.test_output.as_deref(), Some(output.as_bytes()));
 	let tiles = commit::take_tile_stats();
-	assert_eq!(tiles.calls, size.div_ceil(LIVE_WIDTH));
-	assert_eq!(tiles.staged_bytes, 0);
-	assert_eq!(tiles.committed_bytes, count * size * size_of::<f64>());
+	if legacy {
+		assert_eq!(tiles.calls, size.div_ceil(LIVE_WIDTH));
+		assert_eq!(tiles.staged_bytes, 0);
+		assert_eq!(tiles.committed_bytes, count * size * size_of::<f64>());
+	} else {
+		assert_eq!(
+			commit::fill::modular::LAST.take().map(|v| (v.0, v.1)),
+			Some((size, count))
+		);
+	}
 	let ready = counters(&p.code)
 		.into_iter()
 		.find(|r| r.header == header)

@@ -599,13 +599,14 @@ impl Ready {
 					});
 				}
 			}
-			commit::enter_fill(
+			commit::fill::enter_with(
 				&self.region,
 				window,
 				store,
 				cancel_pending,
 				fuel,
 				room,
+				Some(&self.native),
 				|_region, buf, record, destinations| {
 					#[cfg(test)]
 					inject_live_boundary(record);
@@ -1531,12 +1532,19 @@ impl Build<'_> {
 	/// for are freed: on success after the nodes are dropped (the retained slots, entry
 	/// classes and exits are charged to metadata instead), on every other return after the
 	/// region (a local, so it drops before the `held` parameter).
-	fn load(&mut self, held: Held<'_>, region: Region) {
+	fn load(
+		&mut self,
+		held: Held<'_>,
+		region: Region,
+		f: &crate::experimental_core::code::Function,
+	) {
 		if self.ready.try_reserve_exact(1).is_err() {
 			self.summary.metadata += 1;
 			return;
 		}
-		if let Some(ready) = self.load_ready(held, region) {
+		let proof = crate::experimental_native::boundary::fill_kernel::prove(&region, f);
+		if let Some(mut ready) = self.load_ready(held, region) {
+			ready.native.install_fill(proof);
 			self.ready.push(ready);
 		}
 	}
@@ -2121,7 +2129,7 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> 
 				&& region.iter.is_some()
 				&& !context.proven_range(&region);
 			let index = b.ready.len();
-			b.load(held, region);
+			b.load(held, region, f);
 			if vector && b.ready.len() > index {
 				b.vector_variants(&context, header, &budget, index);
 			}

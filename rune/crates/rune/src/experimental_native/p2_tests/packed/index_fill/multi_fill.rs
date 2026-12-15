@@ -202,7 +202,7 @@ fn assert_output(lengths: &[usize], limit: usize, body: &str, forced: Option<usi
 	let fill = analyzed_fill(&p).fills().unwrap();
 	assert_eq!(fill.count, lengths.len());
 	let checked = run(&p, BIG_FUEL, false, false).outcome.unwrap();
-	let native = run(&p, BIG_FUEL, true, false);
+	let native = legacy_fill(|| run(&p, BIG_FUEL, true, false));
 	assert_eq!(native.outcome.unwrap(), checked);
 	let live = limit >= 65_536;
 	let width = forced.unwrap_or(if live { LIVE_WIDTH } else { limit.max(1) });
@@ -223,6 +223,13 @@ fn assert_output(lengths: &[usize], limit: usize, body: &str, forced: Option<usi
 	);
 	assert_eq!(native.tiles.bytes_after_release, 0);
 	commit::set_tile_width_for_test(None);
+	commit::fill::modular::LAST.set(None);
+	let result = run(&p, BIG_FUEL, true, false);
+	assert_eq!(result.outcome.unwrap(), checked);
+	assert_eq!(
+		commit::fill::modular::LAST.take().map(|v| (v.0, v.1)),
+		(body.starts_with("d0[i] = ((i * 37") && limit != 0).then_some((limit, lengths.len()))
+	);
 }
 
 fn old(ordinal: usize) -> u64 {
@@ -534,3 +541,4 @@ fn staged_publication(
 		}
 	}
 }
+mod modular;

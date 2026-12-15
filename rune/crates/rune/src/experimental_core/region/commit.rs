@@ -9,17 +9,18 @@
 //! then M2, exactly the validated written slots. Steps 1 to 4 leave every slot, the store
 //! and the fuel untouched, so any refusal there is an exact interpreter fallback. Steps 4
 //! and 5 are adjacent in [`enter`], under its exclusive borrows of the window and the
-//! store, with no callback between them. The certified in-place carried writer is an
-//! exception. It gives native code the live tile, so a later failure is terminal.
+//! store, with no callback between them. Live writers and admitted modular fills
+//! write directly into exclusive slices. A later failure on those paths is terminal.
 mod append;
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 pub(crate) mod counts;
-mod fill;
+pub(crate) mod fill;
 mod read_three;
 pub(crate) mod staged_tiles;
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 pub(crate) mod writers;
 pub(crate) use append::enter as enter_append;
+#[cfg(test)]
 pub(crate) use fill::enter as enter_fill;
 #[cfg(test)]
 pub(crate) use fill::refuse_fill_publication_for_test;
