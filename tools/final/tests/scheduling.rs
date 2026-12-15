@@ -36,7 +36,6 @@ struct Fake {
 	behavior: BTreeMap<&'static str, (f64, i32)>,
 	spans: Mutex<BTreeMap<String, (Instant, Instant)>>,
 	weight: usize,
-	check_delay: Duration,
 	/// Free bytes each admission sees, in turn; the last one repeats.
 	free: Mutex<Vec<u64>>,
 	environments: Mutex<Vec<(Option<String>, Option<String>)>>,
@@ -50,8 +49,8 @@ struct Fake {
 	drop_schedule: bool,
 	/// A stage that borrows tokens and returns them mid-stage (ADR 0290).
 	returns: Option<Returns>,
-	flow: Mutex<Flow>,
-	moved: std::sync::Condvar,
+	flow: Arc<Mutex<Flow>>,
+	moved: Arc<std::sync::Condvar>,
 	/// The controller has taken the failing returner's end.
 	processed: Arc<(Mutex<bool>, std::sync::Condvar)>,
 }
@@ -110,8 +109,43 @@ enum QueuePhase {
 	DRefused,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailurePhase {
+	// A failure while a sibling is still running.
+	WaitingForOther,
+	OtherRefused,
+	Blocked,
+	Returning,
+	Processed,
+	// A failure queued during the admission of b.
+	InitialSelection,
+	AdmittingBroken,
+	AdmittingB,
+	WaitingForDone,
+	DoneQueued,
+}
+
+// spawn_stage sends Done after the stage hook returns. A thread-local guard
+// drops after that send, while the controller is still checking b. Signaling
+// from inside the stage hook would race with the send.
+struct OnWorkerExit {
+	flow: Arc<Mutex<Flow>>,
+	moved: Arc<std::sync::Condvar>,
+}
+
+impl Drop for OnWorkerExit {
+	fn drop(&mut self) {
+		let mut flow = self.flow.lock().unwrap_or_else(|e| e.into_inner());
+		if flow.failure == Some(FailurePhase::WaitingForDone) {
+			flow.failure = Some(FailurePhase::DoneQueued);
+			self.moved.notify_all();
+		}
+	}
+}
+
 #[derive(Default)]
 struct Flow {
+	failure: Option<FailurePhase>,
 	queue: Option<QueuePhase>,
 	fifo: Option<PathBuf>,
 	borrowed: bool,
@@ -181,7 +215,6 @@ impl Fake {
 			behavior: behavior.iter().map(|(n, s, c)| (*n, (*s, *c))).collect(),
 			spans: Mutex::new(BTreeMap::new()),
 			weight: 1,
-			check_delay: Duration::ZERO,
 			free: Mutex::new(vec![]),
 			environments: Mutex::new(vec![]),
 			borrow: None,
@@ -189,8 +222,8 @@ impl Fake {
 			weights: BTreeMap::new(),
 			drop_schedule: false,
 			returns: None,
-			flow: Mutex::new(Flow::default()),
-			moved: std::sync::Condvar::new(),
+			flow: Arc::default(),
+			moved: Arc::default(),
 			processed: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
 		}
 	}
@@ -227,10 +260,29 @@ impl Hooks for Fake {
 		Ok(common::selection("explicit", json!("c"), json!(stages)))
 	}
 	fn check_selection(&self, _: &Value, _: &Path, _: &Environment) -> Result<()> {
-		std::thread::sleep(self.check_delay);
-		// Called after the controller takes a stage's end: the gate's end
-		// has now been processed, so the next block follows its pass.
+		use FailurePhase::*;
 		let mut flow = self.flow.lock().unwrap();
+		match flow.failure {
+			// First the initial check, then one recheck per admission. Hold
+			// broken until b has passed its event drain and claimed a token.
+			Some(InitialSelection) => flow.failure = Some(AdmittingBroken),
+			Some(AdmittingBroken) => flow.failure = Some(AdmittingB),
+			Some(AdmittingB) => {
+				flow.failure = Some(WaitingForDone);
+				self.moved.notify_all();
+				drop(flow);
+				self.until("broken queued Done during b admission", |f| {
+					f.failure == Some(DoneQueued)
+				});
+				return Ok(());
+			}
+			// Both tokens were held and slow is waiting, so this recheck
+			// can only follow the controller's completion of broken.
+			Some(Returning) => flow.failure = Some(Processed),
+			_ => {}
+		}
+		// A check after the gate returns means the controller processed
+		// its end, so the next block follows its pass.
 		if flow.queue == Some(QueuePhase::AReturned) {
 			flow.queue = Some(QueuePhase::AProcessed);
 		}
@@ -262,6 +314,9 @@ impl Hooks for Fake {
 		// its flag already cleared.
 		let armed = {
 			let mut flow = self.flow.lock().unwrap();
+			if flow.failure == Some(FailurePhase::WaitingForOther) {
+				flow.failure = Some(FailurePhase::OtherRefused);
+			}
 			match flow.queue {
 				Some(QueuePhase::WaitingForC) => flow.queue = Some(QueuePhase::CRefused),
 				Some(QueuePhase::AProcessed) => {
@@ -306,6 +361,9 @@ impl Hooks for Fake {
 	}
 	fn before_block(&self) {
 		let mut flow = self.flow.lock().unwrap();
+		if flow.failure == Some(FailurePhase::OtherRefused) {
+			flow.failure = Some(FailurePhase::Blocked);
+		}
 		if flow.queue == Some(QueuePhase::CRefused) {
 			flow.queue = Some(QueuePhase::Blocked);
 		}
@@ -459,7 +517,13 @@ impl Hooks for Fake {
 				)));
 			}
 		}
-		if self.flow.lock().unwrap().queue.is_some() {
+		let (failure, queue) = {
+			let flow = self.flow.lock().unwrap();
+			(flow.failure, flow.queue)
+		};
+		if let Some(phase) = failure {
+			self.failure_stage(&call.name, phase);
+		} else if queue.is_some() {
 			match call.name.as_str() {
 				"a" => {
 					self.until("controller blocked after refusing c", |f| {
@@ -499,6 +563,46 @@ impl Hooks for Fake {
 }
 
 impl Fake {
+	fn failure_stage(&self, name: &str, phase: FailurePhase) {
+		use FailurePhase::*;
+		match (name, phase) {
+			("slow", _) => {
+				self.flow.lock().unwrap().started.insert(name.into());
+				self.moved.notify_all();
+				self.until("controller processed broken before slow finished", |f| {
+					f.failure == Some(Processed)
+				});
+			}
+			("broken", WaitingForOther | OtherRefused | Blocked) => {
+				self.until(
+					"slow started and controller blocked after refusing other",
+					|f| f.started.contains("slow") && f.failure == Some(Blocked),
+				);
+				self.flow.lock().unwrap().failure = Some(Returning);
+			}
+			("broken", AdmittingB | WaitingForDone) => {
+				self.until("controller reached b admission", |f| {
+					f.failure == Some(WaitingForDone)
+				});
+				thread_local! {
+					static EXIT: std::cell::Cell<Option<OnWorkerExit>> = const { std::cell::Cell::new(None) };
+				}
+				EXIT.set(Some(OnWorkerExit {
+					flow: self.flow.clone(),
+					moved: self.moved.clone(),
+				}));
+			}
+			_ => {}
+		}
+	}
+
+	fn assert_failure_phase(&self, expected: FailurePhase) {
+		let flow = self.flow.lock().unwrap();
+		assert!(flow.timeouts.is_empty(), "{:?}", flow.timeouts);
+		assert_eq!(flow.failure, Some(expected));
+		assert_eq!(flow.observations.len(), 2, "{:?}", flow.observations);
+	}
+
 	/// At the forced point `at`, once, after the chunks were written: write
 	/// the handoff's tokens and wait for the watcher to decide on them.
 	fn handoff(&self, at: Handoff, armed: bool) {
@@ -829,14 +933,23 @@ fn a_failure_stops_admission_and_running_stages_keep_receipts() {
 			("after", vec!["x"]),
 			("other", vec!["z"]),
 		],
-		&[("slow", 1.0, 0), ("broken", 0.1, 1), ("other", 0.1, 0)],
+		&[("broken", 0.0, 1)],
 	));
-	let (r, _dir) = run(fake.clone(), 2);
+	fake.flow.lock().unwrap().failure = Some(FailurePhase::WaitingForOther);
+	let (r, dir) = run(fake.clone(), 2);
+	assert_eq!(r["failed_stage"], "broken", "{r}");
+	fake.assert_failure_phase(FailurePhase::Processed);
+	let s = schedule(&dir);
 	assert_eq!(
-		(r["status"].clone(), r["failed_stage"].clone()),
-		(json!("FAIL"), json!("broken"))
+		waits(&s, "after"),
+		vec![("lanes".into(), vec!["broken".into()])]
 	);
-	assert!(fake.span("after").is_none() && fake.span("other").is_none());
+	assert_eq!(waits(&s, "other"), vec![("tokens".into(), vec![])]);
+	assert_eq!(r["status"], "FAIL", "{r}");
+	for name in ["after", "other"] {
+		assert!(fake.span(name).is_none(), "{name} ran: {r}");
+		assert_eq!(trace(&s, name)["state"], "not started", "{name}");
+	}
 	let exits: BTreeMap<String, i64> = r["checks"]
 		.as_array()
 		.unwrap()
@@ -856,7 +969,7 @@ fn a_failure_stops_admission_and_running_stages_keep_receipts() {
 
 #[test]
 fn a_declared_producer_finishes_before_its_consumer() {
-	// The catalogue's own producer pair.
+	// The catalog's own producer pair.
 	let fake = Arc::new(Fake::new(
 		vec![
 			("polars-inventories", vec!["x"]),
@@ -911,16 +1024,21 @@ fn development_can_keep_going_without_running_a_failed_producers_consumers() {
 
 #[test]
 fn a_failure_that_already_returned_stops_the_next_admission() {
-	let mut fake = Fake::new(
+	let fake = Arc::new(Fake::new(
 		vec![("broken", vec!["x"]), ("b", vec!["y"]), ("c", vec!["z"])],
-		&[("broken", 0.0, 1), ("b", 0.1, 0), ("c", 0.1, 0)],
+		&[("broken", 0.0, 1)],
+	));
+	fake.flow.lock().unwrap().failure = Some(FailurePhase::InitialSelection);
+	let (r, dir) = run(fake.clone(), 8);
+	assert_eq!(r["failed_stage"], "broken", "{r}");
+	fake.assert_failure_phase(FailurePhase::DoneQueued);
+	assert_eq!(
+		r["checks"],
+		json!([{"name":"broken","exit":1},{"name":"b","exit":0}])
 	);
-	// Each admission rechecks the selection, slowly.
-	fake.check_delay = Duration::from_millis(500);
-	let fake = Arc::new(fake);
-	let (r, _dir) = run(fake.clone(), 8);
-	assert_eq!(r["failed_stage"], "broken");
+	assert!(fake.span("b").is_some());
 	assert!(fake.span("c").is_none());
+	assert_eq!(trace(&schedule(&dir), "c")["state"], "not started");
 }
 
 #[test]
@@ -1309,7 +1427,7 @@ fn lanes_tokens_and_a_queued_stage_are_recorded_once() {
 		&[],
 	);
 	fake.weights = [("a", 2)].into();
-	fake.flow.get_mut().unwrap().queue = Some(QueuePhase::WaitingForC);
+	fake.flow.lock().unwrap().queue = Some(QueuePhase::WaitingForC);
 	let fake = Arc::new(fake);
 	let (r, dir) = run(fake.clone(), 2);
 	let flow = fake.flow.lock().unwrap();
