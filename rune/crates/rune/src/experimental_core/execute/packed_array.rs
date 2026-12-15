@@ -49,6 +49,8 @@ impl Executor {
 		start: u32,
 		count: u32,
 		fuel: &mut usize,
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		native: Option<crate::experimental_native::boundary::IterCode<'_>>,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let end = start.checked_add(count).ok_or_else(invalid)?;
@@ -56,7 +58,7 @@ impl Executor {
 			.args
 			.get(start as usize..end as usize)
 			.ok_or_else(invalid)?;
-		let mut values = [Value::Unit; 3];
+		let mut values = [Value::Unit; 10];
 		let values = values.get_mut(..args.len()).ok_or_else(invalid)?;
 		for (value, &slot) in values.iter_mut().zip(args) {
 			*value = *self
@@ -68,7 +70,34 @@ impl Executor {
 			.checked_add(out as usize)
 			.filter(|i| *i < self.slots.len())
 			.ok_or_else(invalid)?;
+		use super::super::code::{ITER_FIRST, ITER_KIND, ITER_LAST, ITER_ZIP};
 		let result = match id {
+			ITER_KIND | ITER_ZIP => {
+				store.iter_guard(values)?;
+				Value::Unit
+			}
+			ITER_FIRST..=ITER_LAST => {
+				let site = function
+					.iter_sites
+					.iter()
+					.find(|s| s.start == start)
+					.ok_or_else(invalid)?;
+				let eligible = !self.canceled;
+				#[cfg(test)]
+				let eligible = eligible && !CANCEL_AT_CHARGE.with(|c| c.get().is_some());
+				store.iter_run(
+					site,
+					values,
+					fuel,
+					eligible,
+					#[cfg(all(
+						feature = "native-code",
+						target_arch = "x86_64",
+						target_os = "linux"
+					))]
+					native,
+				)?
+			}
 			super::super::code::ARRAY_SUM | super::super::code::ARRAY_DOT => {
 				let eligible = !self.canceled;
 				#[cfg(test)]

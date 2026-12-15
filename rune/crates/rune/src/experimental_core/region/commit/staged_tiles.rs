@@ -43,7 +43,7 @@ pub(super) fn tile_width(len: usize) -> usize {
 	width_for(len, TILE_WIDTH)
 }
 
-pub(super) fn writer_width<const LIVE: bool>(len: usize, capacity: usize) -> usize {
+pub(crate) fn writer_width<const LIVE: bool>(len: usize, capacity: usize) -> usize {
 	// Live calls allocate no scratch, but retain the original admission floor.
 	// Use the narrow tile when the larger offer would refuse an existing call.
 	if LIVE && uses_live(len) && capacity / size_of::<f64>() >= LIVE_WIDTH {

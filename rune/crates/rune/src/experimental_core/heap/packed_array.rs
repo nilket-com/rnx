@@ -41,7 +41,7 @@ impl Store {
 			_ => Err(err(ErrorKind::Type)),
 		}
 	}
-	fn array_owner(&self, v: Value) -> Result<&Array> {
+	pub(crate) fn array_owner(&self, v: Value) -> Result<&Array> {
 		match self.payload(handle(v)?)? {
 			Payload::Host { value, .. } => value.array(),
 			_ => Err(err(ErrorKind::Type)),
@@ -95,6 +95,9 @@ impl Store {
 			.ok_or_else(|| err(ErrorKind::Overflow))?;
 		self.host_room(bytes, 1)?;
 		let array = Array::reserve(kind, n).map_err(|_| err(ErrorKind::Allocation))?;
+		self.publish_array(array)
+	}
+	pub(crate) fn publish_array(&mut self, array: Array) -> Result<Value> {
 		let host = host_value::HostValue::from_array(array)?;
 		let nominal = super::super::nominal::intern(
 			crate::hash_in!(crate, ::std::num::Array).into_inner(),
@@ -468,4 +471,323 @@ impl Store {
 			.map(Value::F64)
 			.ok_or_else(|| err(ErrorKind::FuelExhausted))
 	}
+}
+
+use crate::experimental_core::array_iter::{Node, Site};
+use crate::modules::num::array::iterator::{ARGUMENT, LENGTH, RECEIVER, RESULT};
+use crate::packed_array::reduce;
+
+fn failure(reason: &'static str) -> Error {
+	err(ErrorKind::Panic).with_detail(Detail::Reduction(reason))
+}
+impl Store {
+	pub(crate) fn iter_guard(&self, values: &[Value]) -> Result<()> {
+		let x = self
+			.array_owner(values[0])?
+			.reduction_input(false)
+			.map_err(|_| failure(RECEIVER))?;
+		if let [_, right] = values {
+			let y = self
+				.array_owner(*right)?
+				.reduction_input(false)
+				.map_err(|_| failure(ARGUMENT))?;
+			if x.len() != y.len() {
+				return Err(failure(LENGTH));
+			}
+		}
+		Ok(())
+	}
+	pub(crate) fn iter_run(
+		&mut self,
+		site: &Site,
+		args: &[Value],
+		fuel: &mut usize,
+		_eligible: bool,
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		native: Option<crate::experimental_native::boundary::IterCode<'_>>,
+	) -> Result<Value> {
+		let inputs = 1 + usize::from(site.zip);
+		if args.len() != inputs + site.captures {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		self.iter_guard(&args[..inputs])?;
+		let x = self
+			.array_owner(args[0])?
+			.reduction_input(false)
+			.map_err(failure)?;
+		let y = if site.zip {
+			self.array_owner(args[1])?
+				.reduction_input(false)
+				.map_err(failure)?
+		} else {
+			x
+		};
+		let mut output =
+			if site.collect {
+				let room = |bytes: usize| {
+					self.host_room(
+						bytes
+							.checked_add(host_value::HostValue::array_overhead())
+							.ok_or_else(|| err(ErrorKind::Overflow))?,
+						1,
+					)
+				};
+				room(Kind::F64.fill_bytes(x.len()).map_err(|_| {
+					err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow)
+				})?)?;
+				if *fuel < x.len().min(reduce::CHUNK) {
+					return Err(err(ErrorKind::FuelExhausted));
+				}
+				#[cfg(test)]
+				if FAIL_ITER_ALLOC.replace(false) {
+					return Err(err(ErrorKind::Allocation));
+				}
+				let array =
+					Array::reserve(Kind::F64, x.len()).map_err(|_| err(ErrorKind::Allocation))?;
+				room(array.capacity_bytes())?;
+				Some(array)
+			} else {
+				None
+			};
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		if let Some(kernel) = native
+			.filter(|_| !x.is_empty() && args[inputs..].iter().all(|v| matches!(v, Value::F64(_))))
+		{
+			let mut c = [0.0; 8];
+			for (dst, v) in c.iter_mut().zip(&args[inputs..]) {
+				if let Value::F64(n) = *v {
+					*dst = n
+				}
+			}
+			let parallel = _eligible && *fuel >= x.len();
+			if let Some(mut array) = output {
+				let cap = self
+					.native_snapshot_room()
+					.saturating_sub(
+						array.capacity_bytes() + host_value::HostValue::array_overhead(),
+					)
+					.min(8 << 20);
+				native_collect(&mut array, kernel, x, y, &c, parallel, cap, fuel)?;
+				return self.publish_array(array);
+			}
+			return native_sum(kernel, x, y, &c, parallel, fuel).map(Value::F64);
+		}
+		if args[inputs..].iter().any(|v| !matches!(v, Value::F64(_))) {
+			let n = x.len();
+			let reservation = output
+				.as_ref()
+				.map(|a| a.capacity_bytes() + host_value::HostValue::array_overhead());
+			let mut tree = reduce::Tree::new();
+			let mut scratch = [Value::Unit; 74];
+			for start in (0..n).step_by(reduce::CHUNK) {
+				let count = (n - start).min(reduce::CHUNK);
+				debit_chunk(fuel, count)?;
+				let mut lanes = [-0.0; 8];
+				for j in 0..count {
+					let read = |v| {
+						Ok::<_, Error>(
+							self.array_owner(v)?
+								.reduction_input(false)
+								.map_err(failure)?[start + j],
+						)
+					};
+					let a = read(args[0])?;
+					let b = if site.zip { read(args[1])? } else { a };
+					let v = site.row(
+						a,
+						b,
+						&args[inputs..],
+						&mut scratch,
+						Some((self, reservation)),
+					)?;
+					if let Some(dst) = &mut output {
+						dst.append(Some(Element::F64(v)))
+							.map_err(|_| err(ErrorKind::InvalidCode))?;
+					} else {
+						lanes[j % 8] += v
+					}
+				}
+				if !site.collect {
+					tree.push(reduce::finish(lanes))
+				}
+			}
+			return match output {
+				Some(a) => self.publish_array(a),
+				None => Ok(Value::F64(tree.result())),
+			};
+		}
+		let mut tree = reduce::Tree::new();
+		let mut scratch = [Value::Unit; 74];
+		for (xs, ys) in x.chunks(reduce::CHUNK).zip(y.chunks(reduce::CHUNK)) {
+			debit_chunk(fuel, xs.len())?;
+			let mut lanes = [-0.0; 8];
+			for (j, (&a, &b)) in xs.iter().zip(ys).enumerate() {
+				let v = site.row(a, b, &args[inputs..], &mut scratch, None)?;
+				if let Some(dst) = &mut output {
+					dst.append(Some(Element::F64(v)))
+						.map_err(|_| err(ErrorKind::InvalidCode))?;
+				} else {
+					lanes[j % 8] += v;
+				}
+			}
+			if !site.collect {
+				tree.push(reduce::finish(lanes))
+			}
+		}
+		match output {
+			Some(array) => self.publish_array(array),
+			None => Ok(Value::F64(tree.result())),
+		}
+	}
+}
+
+impl Site {
+	fn row(
+		&self,
+		x: f64,
+		y: f64,
+		captures: &[Value],
+		scratch: &mut [Value; 74],
+		mut dynamic: Option<(&mut Store, Option<usize>)>,
+	) -> Result<f64> {
+		use crate::experimental_core::arithmetic::{self, Unary};
+		let mut owned = [Value::Unit; 32];
+		let mut used = 0;
+		let result = (|| {
+			let mut last = Value::Unit;
+			for (i, &(node, at)) in self.nodes.iter().enumerate() {
+				last = match node {
+					Node::X => Value::F64(x),
+					Node::Y => Value::F64(y),
+					Node::Constant(c) => Value::F64(c),
+					Node::Capture(n) => captures[n as usize],
+					Node::Neg(n) => {
+						arithmetic::unary(Unary::Neg, scratch[n as usize]).map_err(|e| e.at(at))?
+					}
+					Node::Binary(op, a, b) => if let Some((store, reservation)) = &mut dynamic {
+						let (a, b) = (scratch[a as usize], scratch[b as usize]);
+						if let (Some(room), Value::Heap(ha), Value::Heap(hb)) = (*reservation, a, b)
+						{
+							if store.binary_heap_tag(ha)? == Type::String
+								&& store.binary_heap_tag(hb)? == Type::String
+								&& op == arithmetic::Binary::Add
+							{
+								let extra = store
+									.text(a)?
+									.len()
+									.checked_add(store.text(b)?.len())
+									.ok_or_else(|| err(ErrorKind::Overflow))?;
+								store.host_room(
+									room.checked_add(extra)
+										.ok_or_else(|| err(ErrorKind::Overflow))?,
+									2,
+								)?;
+							}
+						}
+						let value =
+							super::super::execute::binary(store, op, a, b).map_err(|e| e.at(at))?;
+						if matches!(value, Value::Heap(_)) {
+							owned[used] = value;
+							used += 1
+						}
+						Ok(value)
+					} else {
+						arithmetic::binary(op, scratch[a as usize], scratch[b as usize])
+					}
+					.map_err(|e| e.at(at))?,
+					Node::Stage(n) => match scratch[n as usize] {
+						v @ Value::F64(_) => v,
+						_ => return Err(failure(RESULT).at(at)),
+					},
+				};
+				scratch[i] = last;
+			}
+			match last {
+				Value::F64(v) => Ok(v),
+				_ => Err(err(ErrorKind::InvalidCode)),
+			}
+		})();
+		if let Some((store, _)) = dynamic {
+			for &v in &owned[..used] {
+				store.release(v)?
+			}
+		}
+		result
+	}
+}
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+fn native_sum(
+	k: crate::experimental_native::boundary::IterCode<'_>,
+	x: &[f64],
+	y: &[f64],
+	c: &[f64; 8],
+	parallel: bool,
+	fuel: &mut usize,
+) -> Result<f64> {
+	use reduce::parallel;
+	let bad = || failure("Array reduction participant panicked");
+	if parallel && parallel::large(x.len()) {
+		let group = |lo: usize, hi: usize| {
+			let mut tree = reduce::Tree::new();
+			for (a, b) in x[lo..hi]
+				.chunks(reduce::CHUNK)
+				.zip(y[lo..hi].chunks(reduce::CHUNK))
+			{
+				tree.push(k.sum(a, b, c).expect("complete chunk"))
+			}
+			tree.result()
+		};
+		if let Some(v) = parallel::mapped(x, None, Some(&group)).map_err(failure)? {
+			*fuel -= x.len();
+			return Ok(v);
+		}
+	}
+	let mut tree = reduce::Tree::new();
+	for (a, b) in x.chunks(reduce::CHUNK).zip(y.chunks(reduce::CHUNK)) {
+		debit_chunk(fuel, a.len())?;
+		tree.push(k.sum(a, b, c).map_err(|_| bad())?);
+	}
+	Ok(tree.result())
+}
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+fn native_collect(
+	dst: &mut Array,
+	k: crate::experimental_native::boundary::IterCode<'_>,
+	x: &[f64],
+	y: &[f64],
+	c: &[f64; 8],
+	parallel: bool,
+	cap: usize,
+	fuel: &mut usize,
+) -> Result<()> {
+	let bad = |_| failure("Array collect participant panicked");
+	let width =
+		crate::experimental_core::region::commit::staged_tiles::writer_width::<true>(x.len(), cap);
+	let large = x.len() >= 1_000_000;
+	#[cfg(test)]
+	let large = large || reduce::parallel::testing::settings().force;
+	if parallel && large && width <= cap / 8 {
+		if let Some(mut lease) = reduce::parallel::acquire(x.len().div_ceil(width)) {
+			dst.iter_write(k, x, y, c, width, Some(&mut lease))
+				.map_err(bad)?;
+			*fuel -= x.len();
+			return Ok(());
+		}
+	}
+	for (a, b) in x.chunks(reduce::CHUNK).zip(y.chunks(reduce::CHUNK)) {
+		debit_chunk(fuel, a.len())?;
+		dst.iter_write(k, a, b, c, a.len(), None).map_err(bad)?;
+	}
+	Ok(())
+}
+
+#[cfg(test)]
+std::thread_local! {static FAIL_ITER_ALLOC:core::cell::Cell<bool>=const{core::cell::Cell::new(false)};}
+
+fn debit_chunk(fuel: &mut usize, width: usize) -> Result<()> {
+	*fuel = fuel
+		.checked_sub(width)
+		.ok_or_else(|| err(ErrorKind::FuelExhausted))?;
+	Ok(())
 }

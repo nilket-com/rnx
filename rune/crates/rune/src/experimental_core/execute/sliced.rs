@@ -50,6 +50,16 @@ impl<'a> PreparedInvocation<'a> {
 	/// Enter once with fixed total fuel. Sliced execution is interpreted, even
 	/// when this executor permits native execution for complete invocations.
 	pub fn start_sliced(self, fuel: usize) -> core::result::Result<SlicedInvocation<'a>, Failure> {
+		if (0..self.program.code.functions()).any(|id| {
+			self.program
+				.code
+				.function(id as u32)
+				.is_some_and(|f| !f.iter_sites.is_empty())
+		}) {
+			let mut failure = sliced_lifecycle_failure(fuel);
+			failure.error = Error::refused(crate::experimental_core::error::Refusal::Entry);
+			return Err(failure);
+		}
 		// usize::MAX is the ambient unlimited sentinel; match the finite eval cap.
 		let fuel = fuel.min(usize::MAX - 1);
 		self.executor.active_host_runtime = self.executor.configured_host_runtime.clone();
@@ -285,6 +295,9 @@ impl Executor {
 		slice: usize,
 		cross: &mut Option<CrossState<'_>>,
 	) -> SliceOutcome {
+		// Keep the shared opcode dispatch interpreted for sliced calls.
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		let regions: Option<&super::super::region::cache::ProgramRegions> = None;
 		let mut fuel = *remaining;
 		let mut soft = slice;
 		let entered = true;
@@ -756,7 +769,29 @@ impl Executor {
                                         Self::cross_publish_owner(cross,code.id());
 										transferred = true;
 									}
-									None => self.budgeted_sliced_intrinsic(
+									None if (code::ITER_FIRST..=code::ITER_LAST)
+									.contains(&callee) =>
+								{
+									self.array_call(
+										store,
+										function,
+										frame.base,
+										out,
+										callee,
+										args_start,
+										args_len,
+										&mut fuel,
+										#[cfg(all(
+											feature = "native-code",
+											target_arch = "x86_64",
+											target_os = "linux"
+										))]
+										regions.and_then(|r| {
+											r.iterator(frame.function, source_pc as u32)
+										}),
+									)?
+								}
+								None => self.budgeted_sliced_intrinsic(
 										code, store, function, frame.base, out, callee, args_start,
 										args_len,
 									 &mut fuel, cross, )?,
@@ -814,6 +849,16 @@ impl Executor {
 										};
 									}
 								}
+							}
+							if matches!(
+								instruction.op,
+								Op::Call {
+									function: code::ITER_FIRST..=code::ITER_LAST,
+									..
+								}
+							) && e.location.is_some()
+							{
+								return Err(e);
 							}
 							return Err(e.at(function.locations[source_pc]));
 						},

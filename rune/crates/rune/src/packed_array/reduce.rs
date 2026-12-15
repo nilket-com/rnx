@@ -2,7 +2,7 @@
 //! but no addition or multiplication can be reassociated or contracted.
 use super::{Array, ColumnValues};
 
-const CHUNK: usize = 4096;
+pub(crate) const CHUNK: usize = 4096;
 pub(crate) const DOT_ARGUMENT: &str = "Array.dot requires an Array argument";
 
 impl Array {
@@ -54,37 +54,63 @@ fn dot_chunk(x: &[f64], y: &[f64]) -> f64 {
 	finish(lanes)
 }
 
-fn finish([a, b, c, d, e, f, g, h]: [f64; 8]) -> f64 {
+pub(crate) fn finish([a, b, c, d, e, f, g, h]: [f64; 8]) -> f64 {
 	((a + b) + (c + d)) + ((e + f) + (g + h))
+}
+
+/// Merge successive chunk results without storing the stream.
+pub(crate) struct Tree {
+	tree: [f64; usize::BITS as usize],
+	count: usize,
+}
+
+impl Tree {
+	pub(crate) fn new() -> Self {
+		Self {
+			tree: [0.0; usize::BITS as usize],
+			count: 0,
+		}
+	}
+
+	pub(crate) fn push(&mut self, result: f64) {
+		let index = self.count;
+		self.count += 1;
+		let tree = &mut self.tree;
+		let level = index.trailing_ones() as usize;
+		tree[level] = tree[..level]
+			.iter()
+			.fold(result, |right, left| left + right);
+	}
+
+	pub(crate) fn result(self) -> f64 {
+		let Self { tree, mut count } = self;
+		// Fold the right fringe from smallest to largest, without a zero seed.
+		let mut right = None;
+		while count != 0 {
+			let left = tree[count.trailing_zeros() as usize];
+			right = Some(match right {
+				None => left,
+				Some(r) => left + r,
+			});
+			count &= count - 1;
+		}
+		right.unwrap_or(0.0)
+	}
 }
 
 pub(crate) fn reduce(x: &[f64], y: Option<&[f64]>, fuel: &mut usize) -> Option<f64> {
 	// Each occupied level holds one complete subtree of 2^level chunks.
 	// The low set bits of the preceding chunk count identify left siblings.
-	let mut tree = [0.0; usize::BITS as usize];
+	let mut tree = Tree::new();
 	for (index, block) in x.chunks(CHUNK).enumerate() {
 		*fuel = fuel.checked_sub(block.len())?;
 		let result = match y {
 			Some(y) => dot_chunk(block, &y[index * CHUNK..][..block.len()]),
 			None => sum_chunk(block),
 		};
-		let level = index.trailing_ones() as usize;
-		tree[level] = tree[..level]
-			.iter()
-			.fold(result, |right, left| left + right);
+		tree.push(result);
 	}
-	// Fold the right fringe from smallest to largest, without a zero seed.
-	let mut count = x.len().div_ceil(CHUNK);
-	let mut right = None;
-	while count != 0 {
-		let left = tree[count.trailing_zeros() as usize];
-		right = Some(match right {
-			None => left,
-			Some(r) => left + r,
-		});
-		count &= count - 1;
-	}
-	Some(right.unwrap_or(0.0))
+	Some(tree.result())
 }
 
 #[cfg(feature = "std")]

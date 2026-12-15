@@ -9,6 +9,7 @@
 //! `writes_nothing` rule allows; capturing move closures transfer payload ownership and track moved bindings.
 
 mod adapter_escape;
+mod array_iter;
 mod async_blocks;
 mod dynamic_methods;
 mod literal_bytes;
@@ -118,6 +119,7 @@ pub(crate) fn function(
 	resolve: &mut dyn FnMut(Resolve, Location) -> Result<u32>,
 	constants: &crate::query::QueryInner<'_>,
 	secondary: &[(Hash, super::frontend::SecondaryPolicy)],
+	closures: &[(Hash, hir::ExprClosure<'_>)],
 	pool: &crate::compile::Pool,
 	context: &crate::Context,
 	transaction: &mut CompileTransaction,
@@ -140,6 +142,7 @@ pub(crate) fn function(
 		array_bindings: Vec::new(),
 		held_calls: None,
 		secondary,
+		closures,
 		file_locals,
 		clone_tail,
 		await_policy,
@@ -260,6 +263,7 @@ struct Loop {
 }
 
 struct Lower<'a, 'hir> {
+	closures: &'a [(Hash, hir::ExprClosure<'hir>)],
 	array_bindings: Vec<(hir::Variable, u32)>,
 	resume_points: Vec<u32>,
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
@@ -2744,6 +2748,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		}
 
+		if self.iter_call(call, out, span, false)? {
+			return Ok(());
+		}
 		if let Some(site) = self.chain_site(call) {
 			return self.call_chain_site(call, site, out, span);
 		}

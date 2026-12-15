@@ -399,3 +399,23 @@ fn bool_array_reservation_uses_byte_boundaries_and_preserves_padding() {
 pub(crate) mod reduce;
 #[cfg(all(test, feature = "execution"))]
 pub(crate) mod reduction_reference;
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+impl Array {
+	pub(crate) fn iter_write(
+		&mut self,
+		code: crate::experimental_native::boundary::IterCode<'_>,
+		x: &[f64],
+		y: &[f64],
+		c: &[f64; 8],
+		width: usize,
+		lease: Option<&mut reduce::parallel::Lease<'_>>,
+	) -> Result<(), ()> {
+		let ColumnValues::F64(v) = &mut self.values else {
+			return Err(());
+		};
+		code.collect(x, y, c, v, width, lease)?;
+		self.len = v.len();
+		Ok(())
+	}
+}

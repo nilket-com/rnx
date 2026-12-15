@@ -232,3 +232,44 @@ fn parallel_0444_concurrent() {
 	assert_eq!((first.join().unwrap(), second.join().unwrap()), (5, 4));
 	assert_eq!(AVAILABLE.load(Relaxed), 7);
 }
+
+#[test]
+fn iterator_miri_0448_mapped() {
+	static SLOTS: AtomicUsize = AtomicUsize::new(7);
+	let x = vec![1.; 32769];
+	for (width, failures, panic) in [
+		(1, 0, 0),
+		(2, 2, 0),
+		(2, 0, 1),
+		(2, 0, 2),
+		(2, 0, 3),
+		(2, 0, 0),
+	] {
+		using(
+			Settings {
+				width: Some(width),
+				failures,
+				panic,
+				free: Some(&SLOTS),
+				..Settings::default()
+			},
+			|| {
+				if width == 1 {
+					assert!(acquire(5).is_none());
+				}
+				let got = mapped(&x, None, Some(&|lo, hi| (hi - lo) as f64));
+				assert_eq!(
+					got,
+					if width == 1 {
+						Ok(None)
+					} else if panic != 0 {
+						Err(FAILURE)
+					} else {
+						Ok(Some(32769.))
+					}
+				);
+			},
+		);
+		assert_eq!(SLOTS.load(Relaxed), 7);
+	}
+}

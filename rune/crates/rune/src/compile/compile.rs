@@ -311,10 +311,15 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 				if let Some(collector) = self.collector.as_deref_mut() {
 					use crate::experimental_core::frontend::SecondaryPolicy;
 					let mut secondary = Vec::new();
+					let mut closures = Vec::new();
 					for build in &secondary_builds {
 						let policy = match &build.build {
 							SecondaryBuild::Closure(c) => {
 								if matches!(c.call, crate::runtime::Call::Immediate) {
+									closures.try_push((
+										self.q.pool.item_type_hash(build.item_meta.item),
+										*c.hir,
+									))?;
 									continue;
 								}
 								if collector.allows_held_closure(c) {
@@ -465,6 +470,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 							self.q.pool,
 							self.q.context,
 							&secondary,
+							&closures,
 						)
 						.map_err(|e| {
 							let at = e
@@ -539,6 +545,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.pool,
 										self.q.context,
 										&secondary,
+										&[],
 									)
 									.map_err(|e| collector.compile_error(e, c.hir.span))?;
 							}

@@ -875,3 +875,46 @@ fn packed_in_place_views_have_disjoint_live_owners() {
 #[cfg(feature = "native-code")]
 #[path = "reductions.rs"]
 mod reductions;
+
+#[test]
+fn iterator_empty_collect_admission() {
+	let p =
+		program("pub fn main(_){let a=std::num::Array::filled(0,0.0);a.iter().collect().len()}");
+	let f = p.function(Hash::type_hash(["main"])).unwrap();
+	let bytes = host_value::HostValue::array_overhead();
+	for native in [false, true] {
+		for limits in [
+			Limits {
+				entries: 1,
+				bytes: 2 * bytes,
+			},
+			Limits {
+				entries: 2,
+				bytes: 2 * bytes - 1,
+			},
+		] {
+			let mut store = Store::new(limits).unwrap();
+			let mut exec = Executor::new().unwrap();
+			exec.set_native_enabled(native);
+			let arg = store.root_unit();
+			let e = exec.invoke(&p, &mut store, f, &[&arg], 1000).unwrap_err();
+			assert_eq!(e.error.kind, ErrorKind::StoreCapacity);
+			assert!(e.cleanup_error.is_none());
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			store.limits = Limits {
+				entries: 2,
+				bytes: 2 * bytes,
+			};
+			let out = exec.invoke(&p, &mut store, f, &[&arg], 1000).unwrap();
+			assert_eq!(
+				store.root_scalar(&out).unwrap(),
+				Some(crate::experimental_core::value::Scalar::U64(0))
+			);
+			store.root_release(out).unwrap();
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+mod matrix;

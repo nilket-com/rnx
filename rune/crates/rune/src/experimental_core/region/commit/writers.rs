@@ -3,7 +3,7 @@ use super::super::{CollectionAccess, Exit};
 use super::*;
 use crate::experimental_native::boundary::NativeRegion;
 use crate::packed_array::reduce::parallel;
-mod schedule;
+pub(crate) mod schedule;
 
 type Frame = [i64; MAX_REGION_CELLS];
 struct Last {

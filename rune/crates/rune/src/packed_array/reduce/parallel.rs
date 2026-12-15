@@ -21,10 +21,10 @@ std::thread_local! {
 /// use up to seven helper threads per library copy. The caller participates
 /// and joins the helpers before returning. The arithmetic order is fixed.
 ///
-/// Native comparison counts and live AXPY and fused writers of at least 1,000,000 rows share
+/// Native ArrayIter sum and collect, comparison counts and live AXPY and fused writers of at least 1,000,000 rows share
 /// the same seven helper slots with reductions.
 ///
-/// Limit the total participants in these counts, writers and Array sum or dot on this thread
+/// Limit the total participants in these terminals, counts, writers and Array sum or dot on this thread
 /// during the synchronous call to `f`. One requests sequential execution.
 /// This limits threads. Native counts may still use SIMD on one CPU.
 /// Nested limits take the minimum. The limit does not follow new threads
@@ -41,7 +41,7 @@ pub fn with_array_parallelism<T>(limit: NonZeroUsize, f: impl FnOnce() -> T) -> 
 	f()
 }
 
-pub(super) fn large(n: usize) -> bool {
+pub(crate) fn large(n: usize) -> bool {
 	#[cfg(test)]
 	if testing::settings().force {
 		return n > 0;
@@ -103,8 +103,10 @@ fn merge(groups: &[f64]) -> f64 {
 	right.expect("nonempty group list")
 }
 
+type Eval<'a> = dyn Fn(usize, usize) -> f64 + Sync + 'a;
 #[derive(Clone, Copy)]
 struct Input<'a> {
+	mapped: Option<&'a Eval<'a>>,
 	x: &'a [f64],
 	y: Option<&'a [f64]>,
 	size: usize,
@@ -114,6 +116,9 @@ impl Input<'_> {
 	fn compute(self, index: usize) -> f64 {
 		let start = index * self.size;
 		let end = (start + self.size).min(self.x.len());
+		if let Some(f) = self.mapped {
+			return f(start, end);
+		}
 		let mut quota = end - start;
 		reduce(
 			&self.x[start..end],
@@ -232,6 +237,13 @@ fn schedule(
 
 #[inline(never)]
 pub(super) fn attempt(x: &[f64], y: Option<&[f64]>) -> Result<Option<f64>, &'static str> {
+	mapped(x, y, None)
+}
+pub(crate) fn mapped(
+	x: &[f64],
+	y: Option<&[f64]>,
+	mapped: Option<&Eval<'_>>,
+) -> Result<Option<f64>, &'static str> {
 	let (group, units) = layout(x.len().div_ceil(CHUNK));
 	let Some(mut lease) = acquire(units) else {
 		return Ok(None);
@@ -246,6 +258,7 @@ pub(super) fn attempt(x: &[f64], y: Option<&[f64]>) -> Result<Option<f64>, &'sta
 	}
 	outputs.resize(units, 0.0);
 	let input = Input {
+		mapped,
 		x,
 		y,
 		size: group * CHUNK,

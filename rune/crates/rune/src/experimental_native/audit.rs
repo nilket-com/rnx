@@ -952,6 +952,13 @@ fn indexed_clamp(
 
 /// Machine audit from the backend's own tables plus the lowered listing.
 pub(crate) fn machine(code: &CompiledCode, vcode: &str) -> Result<Report, Finding> {
+	iterator_machine(code, vcode, false)
+}
+pub(super) fn iterator_machine(
+	code: &CompiledCode,
+	vcode: &str,
+	division: bool,
+) -> Result<Report, Finding> {
 	let traps = code.buffer.traps();
 	if !traps.is_empty() {
 		return Err(Finding::Traps(
@@ -968,7 +975,12 @@ pub(crate) fn machine(code: &CompiledCode, vcode: &str) -> Result<Report, Findin
 	if calls != 0 {
 		return Err(Finding::Calls(calls));
 	}
-	let counts = listing::check(vcode).map_err(|line| Finding::Mnemonic(line.into()))?;
+	let counts = if division {
+		listing::vector_division(vcode)
+	} else {
+		listing::check(vcode)
+	}
+	.map_err(|line| Finding::Mnemonic(line.into()))?;
 	Ok(Report {
 		code_bytes: code.code_buffer().len(),
 		vcode_lines: counts.lines,

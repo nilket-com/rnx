@@ -9,10 +9,11 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-pub(super) const UNREPRESENTED: [Hash; 3] = [
+pub(super) const UNREPRESENTED: [Hash; 4] = [
 	crate::runtime::Bytes::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
+	crate::modules::num::array::iterator::ITER_HASH,
 ];
 
 pub(super) fn unreachable(receiver: Hash) -> bool {

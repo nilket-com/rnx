@@ -22,6 +22,7 @@ use std::string::String;
 
 pub(crate) mod audit;
 pub(crate) mod boundary;
+pub(crate) mod iterator;
 pub(crate) mod lower;
 
 #[cfg(test)]

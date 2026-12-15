@@ -8,7 +8,7 @@ use crate::alloc::fmt::TryWrite;
 use crate::runtime::Formatter;
 use crate::{ContextError, Module};
 
-mod array;
+pub(crate) mod array;
 
 /// Working with numbers.
 ///

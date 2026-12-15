@@ -822,3 +822,235 @@ impl CountCode<'_> {
 }
 
 pub(crate) mod count_kernel;
+
+type IterEntry = unsafe extern "C" fn(*const f64, *const f64, u64, *const f64, *mut f64) -> u64;
+pub(crate) struct NativeIter {
+	module: Option<JITModule>,
+	entry: IterEntry,
+	collect: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct IterCode<'a> {
+	entry: IterEntry,
+	collect: bool,
+	owner: core::marker::PhantomData<&'a ()>,
+}
+impl NativeIter {
+	pub(crate) fn load(kernel: &super::iterator::Kernel) -> Result<Self, NativeRefusal> {
+		let mut module = JITModule::new(JITBuilder::with_isa(
+			lower::shared_isa()?,
+			default_libcall_names(),
+		));
+		let codegen = |e: cranelift_module::ModuleError| NativeRefusal::Codegen(e.to_string());
+		let result = (|| {
+			let id = module
+				.declare_function("iterator", Linkage::Local, &super::iterator::signature())
+				.map_err(codegen)?;
+			module
+				.define_function_bytes(id, kernel.alignment(), kernel.bytes(), &[])
+				.map_err(codegen)?;
+			module.finalize_definitions().map_err(codegen)?;
+			Ok::<_, NativeRefusal>(module.get_finalized_function(id))
+		})();
+		match result {
+			Ok(ptr) => {
+				// SAFETY: Kernel is sealed by iterator::compile after both SSA audits
+				// and backend validation. The signature is System V with five i64 words.
+				let entry = unsafe { core::mem::transmute::<*const u8, IterEntry>(ptr) };
+				Ok(Self {
+					entry,
+					collect: kernel.collect(),
+					module: Some(module),
+				})
+			}
+			Err(e) => {
+				// SAFETY: no entry was handed out.
+				unsafe { module.free_memory() };
+				Err(e)
+			}
+		}
+	}
+	pub(crate) fn code(&self) -> IterCode<'_> {
+		IterCode {
+			entry: self.entry,
+			collect: self.collect,
+			owner: core::marker::PhantomData,
+		}
+	}
+}
+impl Drop for NativeIter {
+	fn drop(&mut self) {
+		if let Some(module) = self.module.take() {
+			// SAFETY: all scoped joins borrowing the entry have ended.
+			unsafe { module.free_memory() }
+		}
+	}
+}
+impl IterCode<'_> {
+	fn enter(
+		self,
+		x: &[f64],
+		y: &[f64],
+		c: &[f64; 8],
+		dst: &mut [core::mem::MaybeUninit<f64>],
+	) -> Result<(), ()> {
+		if x.is_empty() || x.len() != y.len() || dst.len() != if self.collect { x.len() } else { 8 }
+		{
+			return Err(());
+		}
+		// A mispredicted entry to the wide sum loop may read 32 rows
+		// from its fallback base. Always supply the full extent for sums.
+		let mut padded;
+		let captures = if !self.collect {
+			padded = [0.0; 32];
+			padded[..8].copy_from_slice(c);
+			padded.as_ptr()
+		} else {
+			c.as_ptr()
+		};
+		// SAFETY: proof::check verifies the induction, every address and the
+		// stores for this terminal. Inputs may alias. Output is exclusive.
+		let done = unsafe {
+			(self.entry)(
+				x.as_ptr(),
+				y.as_ptr(),
+				x.len() as u64,
+				captures,
+				dst.as_mut_ptr().cast(),
+			)
+		};
+		#[cfg(test)]
+		let done = if SHORT_ITER.replace(false) {
+			done.saturating_sub(1)
+		} else {
+			done
+		};
+		(done == x.len() as u64).then_some(()).ok_or(())
+	}
+	pub(crate) fn sum(self, x: &[f64], y: &[f64], c: &[f64; 8]) -> Result<f64, ()> {
+		if self.collect || x.len() > 4096 {
+			return Err(());
+		}
+		let mut lanes = [core::mem::MaybeUninit::uninit(); 8];
+		self.enter(x, y, c, &mut lanes)?;
+		// SAFETY: all eight lanes are stored on every sum exit, even on a short chunk.
+		Ok(crate::packed_array::reduce::finish(
+			lanes.map(|v| unsafe { v.assume_init() }),
+		))
+	}
+	pub(crate) fn collect(
+		self,
+		x: &[f64],
+		y: &[f64],
+		c: &[f64; 8],
+		dst: &mut Vec<f64>,
+		width: usize,
+		lease: Option<&mut crate::packed_array::reduce::parallel::Lease<'_>>,
+	) -> Result<(), ()> {
+		if !self.collect || x.len() != y.len() || x.is_empty() || width == 0 {
+			return Err(());
+		}
+		let old = dst.len();
+		let out = dst.spare_capacity_mut().get_mut(..x.len()).ok_or(())?;
+		if let Some(lease) = lease {
+			use crate::experimental_core::region::commit::writers::schedule::schedule;
+			schedule(out, width, lease, |lo, tile| {
+				let end = lo + tile.len();
+				self.enter(&x[lo..end], &y[lo..end], c, tile)?;
+				Ok((end == x.len()).then_some(()))
+			})
+			.map_err(|_| ())?;
+		} else {
+			self.enter(x, y, c, out)?
+		}
+		// SAFETY: the only writer is the sealed entry. A successful schedule
+		// covers all disjoint chunks once and has joined every helper.
+		unsafe { dst.set_len(old + x.len()) };
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+#[test]
+#[cfg(not(miri))]
+fn iterator_alignment() {
+	use crate::experimental_core::{
+		arithmetic::Binary,
+		array_iter::{Node, Site},
+		error::Location,
+	};
+	let at = Location {
+		source: 0,
+		revision: 1,
+		start: 0,
+		end: 1,
+	};
+	for collect in [false, true] {
+		let mut site = Site {
+			start: 0,
+			pc: 0,
+			collect,
+			zip: true,
+			captures: 0,
+			ops: 1,
+			nodes: crate::alloc::Vec::new(),
+		};
+		for node in [
+			Node::X,
+			Node::Y,
+			Node::Binary(Binary::Mul, 0, 1),
+			Node::Stage(2),
+		] {
+			site.nodes.try_push((node, at)).unwrap();
+		}
+		let native = NativeIter::load(&super::iterator::compile(&site).unwrap()).unwrap();
+		let k = native.code();
+		for n in [
+			1usize, 2, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32, 33, 39, 40, 41, 63, 64, 65, 4095,
+			4096, 4097,
+		] {
+			for pattern in [0, 1, 2] {
+				let data = (0..n + 6)
+					.map(|i| match pattern {
+						0 => i as f64 * 0.25 - 7.0,
+						1 => [f64::INFINITY, f64::NAN, f64::from_bits(1), -0., 1.][i % 5],
+						_ => -0.,
+					})
+					.collect::<Vec<_>>();
+				for dx in 1..=4 {
+					for dy in 1..=4 {
+						let x = &data[dx..dx + n];
+						let y = &data[dy..dy + n];
+						for d in 1..=4 {
+							for (a, b) in x.chunks(4096).zip(y.chunks(4096)) {
+								let len = if collect { a.len() } else { 8 };
+								let mut dst = std::vec![42.0f64;len+6];
+								let buf = &mut dst[d..d + len];
+								// SAFETY: the allocation starts fully initialized, and the only
+								// writes below replace elements with initialized binary64 values.
+								let raw = unsafe {
+									core::slice::from_raw_parts_mut(buf.as_mut_ptr().cast(), len)
+								};
+								k.enter(a, b, &[0.; 8], raw).unwrap();
+								let mut expected = std::vec![-0.0f64;len];
+								for (i, (&u, &v)) in a.iter().zip(b).enumerate() {
+									if collect {
+										expected[i] = u * v
+									} else {
+										expected[i % 8] += u * v
+									}
+								}
+								for (&v, &e) in buf.iter().zip(&expected) {
+									assert!(v.to_bits() == e.to_bits() || v.is_nan() && e.is_nan())
+								}
+								assert!(dst[..d].iter().chain(&dst[d + len..]).all(|&a| a == 42.));
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+#[cfg(test)]
+std::thread_local! {pub(crate) static SHORT_ITER:core::cell::Cell<bool>=const{core::cell::Cell::new(false)};}

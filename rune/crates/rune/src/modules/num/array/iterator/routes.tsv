@@ -1,0 +1,14 @@
+eligible	x.iter().sum()
+eligible	x.iter().collect().sum()
+eligible	x.iter().zip(y.iter()).map(|(a,b)|a*b).sum()
+eligible	let a=x;a.iter().zip(y).map(|(a,b)|a*b+a).collect()[1]
+eligible	std::num::Array::filled(2,3.0).iter().map(|a|-a/2.0).collect().iter().sum()
+eligible	let c=2.0;x.iter().map(|a|a+c).map(|b|b-1.0).map(|v|v/2.0).map(|v|-v).sum()
+eligible	empty.iter().collect().len() as f64
+eligible	x.iter().zip(x.iter()).map(|(a,b)|a*b).sum()+x.iter().sum()
+capture	let c=42;x.iter().map(|a|c).sum()
+capture	let c=1;empty.iter().map(|a|c).sum()
+capture	let c=42;empty.iter().map(|a|a+c).sum()
+capture	let c=42;x.iter().map(|a|a+c).sum()
+guard	std::num::Array::filled(2,false).iter().sum()
+guard	x.iter().zip(empty).map(|(a,b)|a*b).sum()

@@ -381,6 +381,7 @@ pub(crate) struct Ready {
 
 /// The loaded regions of one code, checked out for one invocation at a time.
 pub(crate) struct ProgramRegions {
+	iter: StdVec<IterReady>,
 	collections: bool,
 	code: u32,
 	/// `(function, start, end)` into `headers`, sorted by function.
@@ -391,7 +392,24 @@ pub(crate) struct ProgramRegions {
 	summary: NativeSummary,
 }
 
+struct IterReady {
+	function: u32,
+	pc: u32,
+	native: crate::experimental_native::boundary::NativeIter,
+	_reservation: Token<'static>,
+}
 impl ProgramRegions {
+	pub(crate) fn iterator(
+		&self,
+		function: u32,
+		pc: u32,
+	) -> Option<crate::experimental_native::boundary::IterCode<'_>> {
+		self.iter
+			.iter()
+			.find(|r| r.function == function && r.pc == pc)
+			.map(|r| r.native.code())
+	}
+
 	pub(crate) fn has_collections(&self) -> bool {
 		self.collections
 	}
@@ -1434,6 +1452,7 @@ fn page_ceil(bytes: usize) -> usize {
 
 /// The state of one streamed build.
 struct Build<'l> {
+	iter: StdVec<IterReady>,
 	id: u32,
 	limits: &'l Limits,
 	enabled: Enabled,
@@ -1595,6 +1614,114 @@ impl Build<'_> {
 		}
 	}
 
+	fn load_iter(
+		&mut self,
+		function: u32,
+		site: &crate::experimental_core::array_iter::Site,
+	) -> Option<()> {
+		if self.enabled != Enabled::Yes || self.capped() || !self.reserve_descriptor() {
+			return None;
+		}
+		let metadata = MODULE_RESERVE_BYTES + core::mem::size_of::<IterReady>();
+		if self.program_metadata.saturating_add(metadata) > self.limits.program_metadata_bytes {
+			return None;
+		}
+		self.compiles += 1;
+		let summary = &mut self.summary;
+		summary.regions += 1;
+		let started = Instant::now();
+		let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+			crate::experimental_native::iterator::compile(site)
+		}));
+		summary.compile_ns += elapsed_ns(started);
+		let compiled = match result {
+			Ok(Ok(k)) => k,
+			Ok(Err(_)) => {
+				summary.audit_other += 1;
+				return None;
+			}
+			Err(_) => {
+				summary.panicked += 1;
+				return None;
+			}
+		};
+		if self.program_bytes.saturating_add(compiled.bytes().len())
+			> self.limits.program_code_bytes.min(MAX_PROGRAM_CODE_BYTES)
+		{
+			summary.size += 1;
+			return None;
+		}
+		self.iter.try_reserve_exact(1).ok()?;
+		let bytes = compiled.bytes().len();
+		let mapped = page_ceil(bytes);
+		let id = self.id;
+		let mut evicted = StdVec::new();
+		let reserved = CACHE.with(|cache| {
+			cache
+				.borrow_mut()
+				.reserve(self.limits, id, mapped, metadata, &mut evicted)
+		});
+		drop(evicted);
+		if !reserved {
+			summary.thread_bound += 1;
+			return None;
+		}
+
+		// The process-wide reservation, taken before the mapping exists and kept by its
+		// owner until after the mapping is freed.
+		let Some(reservation) = PROCESS.reserve(
+			mapped,
+			self.limits.process_mappings,
+			self.limits.process_mapped_bytes,
+		) else {
+			summary.process_bound += 1;
+			unreserve(id, mapped, metadata);
+			return None;
+		};
+
+		let started = Instant::now();
+		let loaded = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+			crate::experimental_native::boundary::NativeIter::load(&compiled)
+		}));
+		let load_ns = elapsed_ns(started);
+		summary.load_ns += load_ns;
+		drop(compiled);
+
+		let native = match loaded {
+			Ok(Ok(native)) => native,
+			Ok(Err(_)) => {
+				// `load` freed whatever it mapped: the reservation is released here.
+				summary.load_refused += 1;
+				drop(reservation);
+				unreserve(id, mapped, metadata);
+				return None;
+			}
+			Err(_) => {
+				// A panic inside cranelift-jit: its `JITModule` was dropped without
+				// `free_memory`, which forgets (leaks) its mapping. The reservation is leaked
+				// with it, so the process count never undercounts a live mapping.
+				summary.load_panicked += 1;
+				core::mem::forget(reservation);
+				unreserve(id, mapped, metadata);
+				return None;
+			}
+		};
+
+		self.program_bytes += bytes;
+		self.program_metadata += metadata;
+		summary.loaded += 1;
+		summary.code_bytes += bytes as u64;
+		summary.mapped_bytes += mapped as u64;
+		summary.metadata_bytes += (metadata - MODULE_RESERVE_BYTES) as u64;
+		summary.reserved_bytes += MODULE_RESERVE_BYTES as u64;
+		self.iter.push(IterReady {
+			function,
+			pc: site.pc,
+			native,
+			_reservation: reservation,
+		});
+		Some(())
+	}
 	fn load_ready(&mut self, held: Held<'_>, region: Region) -> Option<Ready> {
 		let mut region = region;
 
@@ -1804,6 +1931,7 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> 
 	}
 	let functions = code.functions();
 	let mut b = Build {
+		iter: StdVec::new(),
 		id: code.id(),
 		limits,
 		enabled,
@@ -1866,6 +1994,19 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> 
 		#[cfg(test)]
 		TEST_COUNTERS.with(|c| c.scans.set(c.scans.get() + 1));
 
+		for site in &f.iter_sites {
+			let cost = 4096 * (site.nodes.len() as u64 + 1);
+			if work.saturating_add(cost) > limits.program_analysis_work || b.capped() {
+				break;
+			}
+			work += cost;
+			let bytes = cost as usize;
+			if budget.charge(bytes).is_err() {
+				break;
+			}
+			let _held = Held::adopt(&budget, bytes);
+			b.load_iter(function, site);
+		}
 		let headers = match scan_headers(f, &budget) {
 			Ok(headers) => headers,
 			Err(Stop::Budget) => {
@@ -2033,6 +2174,7 @@ fn build(code: &Code, enabled: Enabled, limits: &Limits, marker: BuildGuard) -> 
 	}
 
 	let regions = ProgramRegions {
+		iter: b.iter,
 		collections: ready.iter().any(|r| r.region.collection.is_some()),
 		code: b.id,
 		functions,

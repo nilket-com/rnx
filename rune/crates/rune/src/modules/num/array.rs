@@ -3,6 +3,8 @@ use crate::packed_array::{Array, Element, Kind, SetError};
 use crate::runtime::{Inline, Value, Vec, VmError, VmErrorKind};
 use crate::{ContextError, Module};
 
+pub(crate) mod iterator;
+
 pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.ty::<Array>()?;
 	module.function_meta(from_i64_vec)?;
@@ -15,6 +17,7 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.function_meta(index_get)?;
 	module.function_meta(index_set)?;
 	module.function_meta(to_vec)?;
+	iterator::install(module)?;
 	Ok(())
 }
 

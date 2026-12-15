@@ -6,7 +6,7 @@ use std::{
 };
 
 pub(super) type Range = (usize, usize);
-type Job<'a> = (usize, &'a mut [f64]);
+type Job<'a, D> = (usize, &'a mut [D]);
 
 struct Outcome<T> {
 	count: usize,
@@ -25,11 +25,11 @@ impl<T> Default for Outcome<T> {
 	}
 }
 
-fn execute<T>(
+fn execute<T, D>(
 	state: &mut Outcome<T>,
-	(ordinal, dst): Job<'_>,
+	(ordinal, dst): Job<'_, D>,
 	width: usize,
-	run: &impl Fn(usize, &mut [f64]) -> Result<Option<T>, ()>,
+	run: &impl Fn(usize, &mut [D]) -> Result<Option<T>, ()>,
 ) {
 	let lo = ordinal * width;
 	let range = (lo, lo + dst.len());
@@ -47,16 +47,16 @@ fn execute<T>(
 	}
 }
 
-pub(super) fn schedule<T: Send>(
-	dst: &mut [f64],
+pub(crate) fn schedule<T: Send, D: Send>(
+	dst: &mut [D],
 	width: usize,
 	lease: &mut Lease<'_>,
-	run: impl Fn(usize, &mut [f64]) -> Result<Option<T>, ()> + Sync,
+	run: impl Fn(usize, &mut [D]) -> Result<Option<T>, ()> + Sync,
 ) -> Result<T, Range> {
 	const {
 		assert!(
 			core::mem::size_of::<Outcome<T>>()
-				+ core::mem::size_of::<Job<'_>>()
+				+ core::mem::size_of::<Job<'_, D>>()
 				+ core::mem::size_of::<thread::ScopedJoinHandle<'_, ()>>()
 				+ core::mem::size_of::<super::Last>()
 				<= 4096
@@ -68,10 +68,10 @@ pub(super) fn schedule<T: Send>(
 	let caller = chunks.next().unwrap();
 	// Reserve one disjoint tile per helper before sharing the tail.
 	// A failed spawn leaves its reservation in the caller's array.
-	let mut first: [Option<Job<'_>>; 7] =
+	let mut first: [Option<Job<'_, D>>; 7] =
 		core::array::from_fn(|i| if i < helpers { chunks.next() } else { None });
 	let queue = Mutex::new(chunks);
-	let work = |state: &mut Outcome<T>, first: Job<'_>| {
+	let work = |state: &mut Outcome<T>, first: Job<'_, D>| {
 		execute(state, first, width, &run);
 		loop {
 			let next = queue.lock().unwrap().next();
@@ -102,9 +102,13 @@ pub(super) fn schedule<T: Send>(
 				}
 				let _ = i;
 				let work = &work;
-				match thread::Builder::new()
-					.spawn_scoped(scope, move || work(result, job.take().unwrap()))
-				{
+				match thread::Builder::new().spawn_scoped(scope, move || {
+					#[cfg(test)]
+					if settings.panic != 0 {
+						settings.enter(i + 1);
+					}
+					work(result, job.take().unwrap())
+				}) {
 					Ok(h) => *handle = Some(h),
 					Err(_) => lease.failed(),
 				}

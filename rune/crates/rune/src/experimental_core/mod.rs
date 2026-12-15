@@ -66,6 +66,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod arithmetic;
+pub(crate) mod array_iter;
 pub(crate) mod code;
 pub mod column;
 mod d1_message;

@@ -9,6 +9,42 @@
         "receiver": "Executor",
         "name": "intrinsic"
       },
+      "baseline": "41245327a25f7d91455299b529f2aa221b45ddbd",
+      "old_sha256": "6855a08a8c80a6486eebc4996366180469497051c6439a985e1c5cbf2f6a10fa",
+      "new_sha256": "0930f1c8f284d615272391f6baf14530cc7b4d92fc2bb54f9ff4a0e04f865925",
+      "adr": "plans/adr/0448_exact_length_array_iterators_fuse_f64_map_chains_into_one_pass.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "41245327a25f7d91455299b529f2aa221b45ddbd",
+      "old_sha256": "e2062e87f4ce08a1eebd16966b27e5ccf13369abf6dbeadd4db2fb5db5af207e",
+      "new_sha256": "88b134669119e60db77f3858e9d852d4d7408debabfc04c527b081fb355a612d",
+      "adr": "plans/adr/0448_exact_length_array_iterators_fuse_f64_map_chains_into_one_pass.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "fn",
+        "receiver": "",
+        "name": "binary"
+      },
+      "baseline": "41245327a25f7d91455299b529f2aa221b45ddbd",
+      "old_sha256": "9b7f3ec975e1acb0261975ed68b775e2b88b60098cc568c5708959a71f123375",
+      "new_sha256": "85bba9cb6cf5ff66f5418107b91e0761aecebc0a0d30cae738509298910c6800",
+      "adr": "plans/adr/0448_exact_length_array_iterators_fuse_f64_map_chains_into_one_pass.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "intrinsic"
+      },
       "baseline": "bb4767b2c79e4f7ce6424eff79b67e7fd97d814d",
       "old_sha256": "47ab3dbf20769d9c1ff7698f1a628747dfd70bb6b0a60e3cd15b4aa0e0777e96",
       "new_sha256": "6855a08a8c80a6486eebc4996366180469497051c6439a985e1c5cbf2f6a10fa",

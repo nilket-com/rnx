@@ -16,7 +16,7 @@ mod append;
 pub(crate) mod counts;
 mod fill;
 mod read_three;
-mod staged_tiles;
+pub(crate) mod staged_tiles;
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 pub(crate) mod writers;
 pub(crate) use append::enter as enter_append;

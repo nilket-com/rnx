@@ -10,7 +10,7 @@
 
 use super::{
 	arithmetic,
-	code::{CloneMode, Code, Op},
+	code::{self, CloneMode, Code, Op},
 	error::{
 		AdmittedMethod, BinarySymbol, Detail, Error, ErrorKind, FieldRef, IntTarget, IntValue,
 		Location, Result, TypeName, UnarySymbol,
@@ -1098,9 +1098,20 @@ impl Executor {
 			return self.host_call(code, store, function, base, out, id, args_start, args_len);
 		}
 		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id)
-			|| matches!(id, super::code::ARRAY_SUM | super::code::ARRAY_DOT)
+			|| (super::code::ARRAY_SUM..=super::code::ITER_ZIP).contains(&id)
 		{
-			return self.array_call(store, function, base, out, id, args_start, args_len, fuel);
+			return self.array_call(
+				store,
+				function,
+				base,
+				out,
+				id,
+				args_start,
+				args_len,
+				fuel,
+				#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+				None,
+			);
 		}
 		if id == super::code::ARRAY_SET {
 			return self.array_set_call(store, function, base, out, args_start, args_len);
@@ -2109,6 +2120,26 @@ impl Executor {
 									})?;
 									transferred = true;
 								}
+								None if (code::ITER_FIRST..=code::ITER_LAST).contains(&callee) => {
+									self.array_call(
+										store,
+										function,
+										frame.base,
+										out,
+										callee,
+										args_start,
+										args_len,
+										&mut fuel,
+										#[cfg(all(
+											feature = "native-code",
+											target_arch = "x86_64",
+											target_os = "linux"
+										))]
+										regions.and_then(|r| {
+											r.iterator(frame.function, source_pc as u32)
+										}),
+									)?
+								}
 								None => self.intrinsic(
 									code, store, function, frame.base, out, callee, args_start,
 									args_len, &mut fuel,
@@ -2166,6 +2197,16 @@ impl Executor {
 										};
 									}
 								}
+							}
+							if matches!(
+								instruction.op,
+								Op::Call {
+									function: code::ITER_FIRST..=code::ITER_LAST,
+									..
+								}
+							) && e.location.is_some()
+							{
+								return Err(e);
 							}
 							return Err(e.at(function.locations[source_pc]));
 						}
@@ -3143,7 +3184,12 @@ fn fast_i64(op: arithmetic::Binary, a: Value, b: Value) -> Option<Result<Value>>
 // D21-derived execution logic preserved during extraction: the string-pair branch keeps
 // its heap-tag checks separate from the outer heap-pair test.
 #[allow(clippy::collapsible_if)]
-fn binary(store: &mut Store, op: arithmetic::Binary, a: Value, b: Value) -> Result<Value> {
+pub(super) fn binary(
+	store: &mut Store,
+	op: arithmetic::Binary,
+	a: Value,
+	b: Value,
+) -> Result<Value> {
 	if let (Value::Heap(left), Value::Heap(right)) = (a, b) {
 		if store.binary_heap_tag(left)? == super::value::Type::String
 			&& store.binary_heap_tag(right)? == super::value::Type::String

@@ -266,6 +266,7 @@ pub(crate) struct HostCallable {
 }
 
 pub struct Function {
+	pub(crate) iter_sites: Vec<super::array_iter::Site>,
 	cached: Vec<CachedInstruction>,
 	pub(crate) locations: Vec<Location>,
 	constants: Vec<Value>,
@@ -302,6 +303,7 @@ impl Function {
 
 		Ok(Self {
 			cached: Vec::new(),
+			iter_sites: Vec::new(),
 			locations: Vec::new(),
 			constants: Vec::new(),
 			types: Vec::new(),
@@ -545,6 +547,10 @@ impl Function {
 	#[cfg_attr(not(test), allow(dead_code))]
 	fn original_buffer_bytes(&self) -> Result<usize> {
 		let buffers = [
+			(
+				self.iter_sites.capacity(),
+				core::mem::size_of::<super::array_iter::Site>(),
+			),
 			(self.code.capacity(), core::mem::size_of::<Instruction>()),
 			(self.locations.capacity(), core::mem::size_of::<Location>()),
 			(self.constants.capacity(), core::mem::size_of::<Value>()),
@@ -557,6 +563,17 @@ impl Function {
 			.into_iter()
 			.try_fold(0usize, |n, (count, size)| {
 				n.checked_add(count.checked_mul(size)?)
+			})
+			.ok_or_else(invalid)?;
+		let n = self
+			.iter_sites
+			.iter()
+			.try_fold(n, |n, s| {
+				n.checked_add(
+					s.nodes
+						.capacity()
+						.checked_mul(core::mem::size_of::<(super::array_iter::Node, Location)>())?,
+				)
 			})
 			.ok_or_else(invalid)?;
 		self.strings
@@ -972,6 +989,10 @@ pub(super) const UNPACK_CHUNK: u32 = PACK_I64 + 9;
 pub(super) const ARRAY_SET: u32 = PACK_I64 + 10;
 pub(super) const ARRAY_SUM: u32 = PACK_I64 + 11;
 pub(super) const ARRAY_DOT: u32 = PACK_I64 + 12;
+pub(super) const ITER_KIND: u32 = ARRAY_DOT + 1;
+pub(super) const ITER_ZIP: u32 = ITER_KIND + 1;
+pub(super) const ITER_FIRST: u32 = ITER_ZIP + 1;
+pub(super) const ITER_LAST: u32 = ITER_FIRST + 9;
 
 const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	CertifiedIntrinsic {
@@ -1350,8 +1371,14 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 		})
 		.or_else(|| terminal_intrinsic(id))
 		.or(match id {
-			PACK_I64..=ARRAY_LEN | ARRAY_SUM => Some(CertifiedIntrinsic { id, arity: 1 }),
-			ARRAY_INDEX | PACK_CHUNK | UNPACK_CHUNK | FILLED_ARRAY | ARRAY_DOT => {
+			ITER_FIRST..=ITER_LAST => Some(CertifiedIntrinsic {
+				id,
+				arity: id - ITER_FIRST + 1,
+			}),
+			PACK_I64..=ARRAY_LEN | ARRAY_SUM | ITER_KIND => {
+				Some(CertifiedIntrinsic { id, arity: 1 })
+			}
+			ARRAY_INDEX | PACK_CHUNK | UNPACK_CHUNK | FILLED_ARRAY | ARRAY_DOT | ITER_ZIP => {
 				Some(CertifiedIntrinsic { id, arity: 2 })
 			}
 			ARRAY_SET | FILL_CHUNK => Some(CertifiedIntrinsic { id, arity: 3 }),
@@ -1463,7 +1490,7 @@ impl Builder {
 					function.operation(pc)?,
 					Op::Call {
 						function: PACK_I64
-							..=ARRAY_DOT
+							..=ITER_LAST
 								| CLONE_LOCAL_BYTES
 								| BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES
@@ -2023,6 +2050,35 @@ fn validate_operands(
 	valid: &dyn Fn(Type) -> bool,
 ) -> Result<()> {
 	validate_tuple_updates(f)?;
+	let mut sites = f.iter_sites.iter();
+	let mut next_args = 0;
+	for (pc, instruction) in f.code.iter().enumerate() {
+		if let Op::Call {
+			function,
+			args_start,
+			args_len,
+			..
+		} = f.decode(*instruction)?
+		{
+			if (ITER_FIRST..=ITER_LAST).contains(&function) {
+				let site = sites.next().ok_or_else(invalid)?;
+				if site.pc as usize != pc
+					|| site.start != args_start
+					|| args_start < next_args
+					|| !instruction.is_charged()
+					|| !site.valid(*f.locations.get(pc).ok_or_else(invalid)?, args_len)
+				{
+					return Err(invalid());
+				}
+				next_args = args_start.checked_add(args_len).ok_or_else(invalid)?;
+			} else if matches!(function, ITER_KIND | ITER_ZIP) && instruction.is_charged() {
+				return Err(invalid());
+			}
+		}
+	}
+	if sites.next().is_some() {
+		return Err(invalid());
+	}
 	let args_prefix = template_args_prefix(f)?;
 	// Every tag operand (Is, Cast, Record, List, Variant) is drawn from this
 	// pool, so one pass checks every Struct nominal the function names.
@@ -4054,7 +4110,8 @@ mod template_layout_tests {
 		std::println!("C5 layouts Function/Code/Op/Instruction/CachedInstruction: {sizes:?}");
 		// C13 adds one 24-byte absence-proof Vec to Code only; C18b1 adds the
 		// 24-byte script method table.
-		assert_eq!(sizes, [200, 104, 24, 16, 32]);
+		// ADR 0448 adds the private iterator descriptor vector.
+		assert_eq!(sizes, [224, 104, 24, 16, 32]);
 	}
 }
 

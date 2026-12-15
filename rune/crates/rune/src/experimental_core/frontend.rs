@@ -345,6 +345,7 @@ impl Collector {
 			pool,
 			context,
 			secondary,
+			&[],
 		);
 		let Err(error) = result else { return result };
 		if error.refusal != Some(Refusal::LoopControl) {
@@ -526,6 +527,7 @@ impl Collector {
 		pool: &Pool,
 		context: &Context,
 		secondary: &[(Hash, SecondaryPolicy)],
+		closures: &[(Hash, crate::hir::ExprClosure<'_>)],
 	) -> Result<()> {
 		let file_main = self.checked_files
 			&& matches!(body_kind, BodyKind::PublicFileMain)
@@ -863,6 +865,7 @@ impl Collector {
 			},
 			constants,
 			secondary,
+			closures,
 			pool,
 			context,
 			&mut self.transaction,

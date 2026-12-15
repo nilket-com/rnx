@@ -227,23 +227,58 @@ fn sample_stages(
 	Ok((rows, lock_us))
 }
 
-/// A foreground systemd scope stays in the guardian's process tree. At exit
-/// the guardian reads its own inclusive counters once, after reaping it.
+// A process can lose access to its io counters after dropping its address
+// space but before becoming a zombie. Linux stat field 9 exposes PF_EXITING.
+// Its waited-for I/O will be included by the parent, as for a zombie.
+fn classify_io_error(error: anyhow::Error, stat: std::io::Result<Vec<u8>>) -> Result<()> {
+	let bytes = match stat {
+		Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return Ok(()),
+		Err(e) => return Err(error.context(format!("read stat: {e}"))),
+		Ok(bytes) => bytes,
+	};
+	// The command name can contain ')' and arbitrary non-UTF8 bytes.
+	let fields = bytes
+		.iter()
+		.rposition(|&c| c == b')')
+		.and_then(|i| std::str::from_utf8(&bytes[i + 1..]).ok());
+	let mut words = fields.unwrap_or_default().split_ascii_whitespace();
+	let state = words.next();
+	let flags = words.nth(5).and_then(|s| s.parse::<u32>().ok());
+	const PF_EXITING: u32 = 4;
+	let denied = error
+		.downcast_ref::<std::io::Error>()
+		.is_some_and(|e| e.raw_os_error() == Some(libc::EACCES));
+	match (state, flags) {
+		(Some("Z" | "X"), Some(_)) => Ok(()),
+		(Some(_), Some(bits)) if denied && bits & PF_EXITING != 0 => Ok(()),
+		_ => Err(error.context(format!("stat state={state:?} flags={flags:?}"))),
+	}
+}
+
+fn sample_process(path: &Path, sum: &mut Bytes) -> Result<()> {
+	use std::os::fd::AsRawFd;
+	// Keep both reads tied to one task even if the PID is recycled.
+	let dir = match fs::File::open(path) {
+		Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return Ok(()),
+		file => file.with_context(|| format!("open {}", path.display()))?,
+	};
+	let pinned = Path::new("/proc/self/fd").join(dir.as_raw_fd().to_string());
+	match process_io(&pinned.join("io")) {
+		Ok(bytes) => sum.add(bytes),
+		Err(error) => classify_io_error(error, fs::read(pinned.join("stat")))
+			.with_context(|| format!("read {}/io at {} ms", path.display(), timestamp_ms()))?,
+	}
+	Ok(())
+}
+
 fn live_bytes(group: &Path, sum: &mut Bytes) -> Result<()> {
-	for pid in fs::read_to_string(group.join("cgroup.procs"))?.split_whitespace() {
-		let path = Path::new("/proc").join(pid);
-		match process_io(&path.join("io")) {
-			Ok(b) => sum.add(b),
-			Err(err) => {
-				let stat = fs::read_to_string(path.join("stat"));
-				if stat.is_ok_and(|s| {
-					s.rsplit_once(')')
-						.is_some_and(|(_, tail)| !tail.starts_with(" Z"))
-				}) {
-					return Err(err);
-				}
-			}
-		}
+	let procs = group.join("cgroup.procs");
+	for pid in fs::read_to_string(&procs)
+		.with_context(|| format!("read {}", procs.display()))?
+		.split_whitespace()
+	{
+		sample_process(&Path::new("/proc").join(pid), sum)
+			.with_context(|| format!("group {}", group.display()))?;
 	}
 	for entry in fs::read_dir(group)? {
 		let entry = entry?;
@@ -602,6 +637,29 @@ mod tests {
 
 	use super::*;
 	use std::ffi::OsString;
+
+	#[test]
+	fn process_io_distinguishes_exiting_from_live_denials() {
+		use std::io::Error;
+		let denied = || anyhow::Error::from(Error::from_raw_os_error(libc::EACCES));
+		let stat = |state, flags| {
+			Ok(format!("42 (worker ) name) {state} 1 2 3 4 5 {flags} 0").into_bytes())
+		};
+		classify_io_error(denied(), stat('R', 0x40004c)).unwrap();
+		classify_io_error(denied(), stat('Z', 0)).unwrap();
+		classify_io_error(denied(), Err(Error::from_raw_os_error(libc::ENOENT))).unwrap();
+		classify_io_error(denied(), Err(Error::from_raw_os_error(libc::ESRCH))).unwrap();
+		for state in ['R', 'S'] {
+			let err = classify_io_error(denied(), stat(state, 0x400048)).unwrap_err();
+			assert!(format!("{err:#}").contains("os error 13"));
+		}
+		assert!(classify_io_error(denied(), Ok(b"42 (incomplete) R".to_vec())).is_err());
+		assert!(classify_io_error(denied(), Err(Error::from_raw_os_error(libc::EACCES))).is_err());
+		assert!(
+			classify_io_error(Error::from_raw_os_error(libc::EIO).into(), stat('R', 4)).is_err()
+		);
+		sample_process(Path::new("/proc/self"), &mut Bytes::default()).unwrap();
+	}
 
 	#[test]
 	fn idle_device_and_missing_counters_are_distinct() {

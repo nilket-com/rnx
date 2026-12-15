@@ -125,6 +125,13 @@ impl Lower<'_, '_> {
 						.map(|x| x.1))
 				}
 				hir::ExprKind::Call(call) => {
+					if self.iter_root(call, true, 0) {
+						let out = self.slot()?;
+						let mark = self.next;
+						self.iter_call(call, out, expr.span, true)?;
+						self.pop_to(mark, expr.span)?;
+						return Ok(Some(out));
+					}
 					let hir::Call::Meta { hash } = call.call else {
 						return Ok(None);
 					};

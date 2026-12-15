@@ -98,8 +98,21 @@ enum Handoff {
 	AfterRecheck,
 }
 
+// Only the lane/queue fixture uses this handoff. Repeated refusals and
+// spurious token wakes must not advance the phase before a has completed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueuePhase {
+	WaitingForC,
+	CRefused,
+	Blocked,
+	AReturned,
+	AProcessed,
+	DRefused,
+}
+
 #[derive(Default)]
 struct Flow {
+	queue: Option<QueuePhase>,
 	fifo: Option<PathBuf>,
 	borrowed: bool,
 	gate_returned: bool,
@@ -218,6 +231,9 @@ impl Hooks for Fake {
 		// Called after the controller takes a stage's end: the gate's end
 		// has now been processed, so the next block follows its pass.
 		let mut flow = self.flow.lock().unwrap();
+		if flow.queue == Some(QueuePhase::AReturned) {
+			flow.queue = Some(QueuePhase::AProcessed);
+		}
 		if flow.gate_returned {
 			flow.gate_processed = true;
 		}
@@ -246,6 +262,14 @@ impl Hooks for Fake {
 		// its flag already cleared.
 		let armed = {
 			let mut flow = self.flow.lock().unwrap();
+			match flow.queue {
+				Some(QueuePhase::WaitingForC) => flow.queue = Some(QueuePhase::CRefused),
+				Some(QueuePhase::AProcessed) => {
+					flow.queue = Some(QueuePhase::DRefused);
+					self.moved.notify_all();
+				}
+				_ => {}
+			}
 			if self.exclusive.is_some() {
 				flow.exclusive_waiter_refused = true;
 				self.moved.notify_all();
@@ -282,6 +306,9 @@ impl Hooks for Fake {
 	}
 	fn before_block(&self) {
 		let mut flow = self.flow.lock().unwrap();
+		if flow.queue == Some(QueuePhase::CRefused) {
+			flow.queue = Some(QueuePhase::Blocked);
+		}
 		if flow.gate_processed {
 			flow.blocks += 1;
 			let r = self.returns.as_ref().unwrap();
@@ -432,7 +459,22 @@ impl Hooks for Fake {
 				)));
 			}
 		}
-		std::thread::sleep(Duration::from_secs_f64(seconds));
+		if self.flow.lock().unwrap().queue.is_some() {
+			match call.name.as_str() {
+				"a" => {
+					self.until("controller blocked after refusing c", |f| {
+						f.queue == Some(QueuePhase::Blocked)
+					});
+					self.flow.lock().unwrap().queue = Some(QueuePhase::AReturned);
+				}
+				"b" | "c" => self.until("d refused while b and c hold both tokens", |f| {
+					f.queue == Some(QueuePhase::DRefused)
+				}),
+				_ => {}
+			}
+		} else {
+			std::thread::sleep(Duration::from_secs_f64(seconds));
+		}
 		self.spans
 			.lock()
 			.unwrap()
@@ -1264,11 +1306,20 @@ fn lanes_tokens_and_a_queued_stage_are_recorded_once() {
 			("c", vec!["y"]),
 			("d", vec!["z"]),
 		],
-		&[("a", 0.6, 0)],
+		&[],
 	);
 	fake.weights = [("a", 2)].into();
-	let (r, dir) = run(Arc::new(fake), 2);
+	fake.flow.get_mut().unwrap().queue = Some(QueuePhase::WaitingForC);
+	let fake = Arc::new(fake);
+	let (r, dir) = run(fake.clone(), 2);
+	let flow = fake.flow.lock().unwrap();
+	assert!(flow.timeouts.is_empty(), "{:?}", flow.timeouts);
 	assert_eq!(r["status"], "PASS", "{r}");
+	assert!(flow.queue == Some(QueuePhase::DRefused));
+	// Check the handoffs themselves, even when a sleep-based version
+	// would have produced the expected schedule by chance.
+	assert_eq!(flow.observations.len(), 3);
+	drop(flow);
 	let s = schedule(&dir);
 	assert!(waits(&s, "a").is_empty());
 	assert_eq!(

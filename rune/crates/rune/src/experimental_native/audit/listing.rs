@@ -74,7 +74,7 @@ fn forbidden(word: &[u8], p: &Patterns) -> bool {
 }
 
 impl Counts {
-	fn line<'a>(
+	fn line<'a, const VECTOR: bool>(
 		&mut self,
 		line: &'a str,
 		rip: bool,
@@ -89,7 +89,8 @@ impl Counts {
 			return Err(trimmed);
 		}
 		let mnemonic = trimmed.split_whitespace().next().unwrap_or("");
-		if forbidden(mnemonic.as_bytes(), p) {
+		if forbidden(mnemonic.as_bytes(), p) && !(VECTOR && mnemonic.eq_ignore_ascii_case("divpd"))
+		{
 			return Err(trimmed);
 		}
 		self.lines += 1;
@@ -100,6 +101,12 @@ impl Counts {
 }
 
 fn scan<'a>(text: &'a str, p: &Patterns) -> Result<Counts, &'a str> {
+	scan_for::<false>(text, p)
+}
+pub(super) fn vector_division(text: &str) -> Result<Counts, &str> {
+	scan_for::<true>(text, &PATTERNS)
+}
+fn scan_for<'a, const VECTOR: bool>(text: &'a str, p: &Patterns) -> Result<Counts, &'a str> {
 	if text.is_empty() {
 		return Err("no lowered listing");
 	}
@@ -118,7 +125,7 @@ fn scan<'a>(text: &'a str, p: &Patterns) -> Result<Counts, &'a str> {
 				}
 			}
 			b'\n' => {
-				counts.line(&text[start..i], rip, stack, p)?;
+				counts.line::<VECTOR>(&text[start..i], rip, stack, p)?;
 				start = i + 1;
 				rip = false;
 				stack = false;
@@ -127,7 +134,7 @@ fn scan<'a>(text: &'a str, p: &Patterns) -> Result<Counts, &'a str> {
 		}
 	}
 	if start < text.len() {
-		counts.line(&text[start..], rip, stack, p)?;
+		counts.line::<VECTOR>(&text[start..], rip, stack, p)?;
 	}
 	Ok(counts)
 }
