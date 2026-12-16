@@ -479,12 +479,12 @@ pub(crate) fn observe_return(id: u32, depth: usize, pc: usize, fuel: usize, wind
 	}
 }
 #[cfg(test)]
-fn capture_return(id: u32, depth: usize) {
+pub(crate) fn capture_return(id: u32, depth: usize) {
 	OBSERVE.with(|t| t.set(Some((id, depth))));
 	RETURN_STATE.with(|s| s.borrow_mut().take());
 }
 #[cfg(test)]
-fn take_return() -> Option<(usize, usize, std::vec::Vec<Value>)> {
+pub(crate) fn take_return() -> Option<(usize, usize, std::vec::Vec<Value>)> {
 	OBSERVE.with(|t| t.set(None));
 	RETURN_STATE.with(|s| s.borrow_mut().take())
 }

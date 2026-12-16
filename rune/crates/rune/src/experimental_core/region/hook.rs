@@ -149,6 +149,7 @@ struct Installed {
 }
 
 std::thread_local! {
+	pub(crate) static EXHAUSTED_WINDOW: RefCell<Option<(usize, StdVec<Value>)>> = const { RefCell::new(None) };
 	static INSTALLED: RefCell<Option<Installed>> = const { RefCell::new(None) };
 
 	/// An install set aside by `suspend`, so a plain-interpreter run sees no install at all.
@@ -431,6 +432,13 @@ pub(crate) fn try_enter(
 	fuel: usize,
 	room: Room,
 ) -> Option<(usize, usize)> {
+	if fuel == 0 {
+		EXHAUSTED_WINDOW.with(|slot| {
+			if let Some(state) = slot.borrow_mut().as_mut() {
+				*state = (pc, window.to_vec());
+			}
+		});
+	}
 	INSTALLED.with(|i| {
 		let mut installed = i.borrow_mut();
 		let installed = installed.as_mut()?;

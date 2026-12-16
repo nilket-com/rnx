@@ -184,3 +184,46 @@ fn writer_0445_order() {
 		},
 	);
 }
+
+#[test]
+fn writer_0450_join() {
+	static FREE: AtomicUsize = AtomicUsize::new(7);
+	for failures in [0, 2] {
+		for paired in [false, true] {
+			let mut z = [41.; 15];
+			let x = [2.; 13];
+			let y = &x;
+			testing::using(
+				Settings {
+					free: Some(&FREE),
+					width: Some(2),
+					failures,
+					..Settings::default()
+				},
+				|| {
+					let mut lease = acquire(5).unwrap();
+					let last = schedule(&mut z[..13], 3, &mut lease, |lo, dst| {
+						let end = lo + dst.len();
+						let first = &x[lo..end];
+						let second = paired.then(|| &y[lo..end]);
+						for (i, v) in dst.iter_mut().enumerate() {
+							assert_eq!(*v, 41.);
+							let a = first[i];
+							*v = if let Some(b) = second {
+								a * b[i] + 0.5 * a - b[i]
+							} else {
+								-a + 0.25 / a
+							};
+						}
+						Ok((end == 13).then_some((lo, dst.len())))
+					});
+					assert_eq!(last, Ok((12, 1)));
+					assert_eq!(testing::active(), if failures == 0 { 2 } else { 1 });
+				},
+			);
+			assert_eq!(FREE.load(Relaxed), 7);
+			assert_eq!(z[..13], [if paired { 3. } else { -1.875 }; 13]);
+			assert_eq!(z[13..], [41.; 2]);
+		}
+	}
+}

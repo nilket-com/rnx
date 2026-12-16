@@ -1,3 +1,4 @@
+mod independent;
 mod multicore;
 mod wide;
 use super::write_pair::{

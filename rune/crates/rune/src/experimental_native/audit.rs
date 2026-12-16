@@ -7,6 +7,7 @@
 //! (which raises #DE on those inputs) and to Cranelift trap sites, so a region with a
 //! runtime divisor is refused even though its branches make those paths unreachable.
 mod count_prefix;
+pub(super) mod independent;
 mod listing;
 
 #[cfg(test)]

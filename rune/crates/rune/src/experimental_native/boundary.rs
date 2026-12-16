@@ -708,7 +708,12 @@ impl NativeRegion {
 		{
 			return None;
 		}
-		// SAFETY: both audits proved the independent prefix. The sealed
+		// SAFETY: Both IR stages certified either the existing vector prefix
+		// and tail or the entire independent scalar loop. The latter never
+		// reads the destination, uses only the current row of each shared
+		// input and writes once to the corresponding exclusive row. Each
+		// scoped call has a disjoint tile, frame and record. Shared sources
+		// may coincide. The owner keeps the mapping until join. The sealed
 		// operand kind selects the same ABI as the serial writer boundary.
 		let entry = unsafe {
 			if three {

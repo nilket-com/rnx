@@ -1619,11 +1619,21 @@ fn lower_with(
 		.map_err(|e| NativeRefusal::Verifier(e.to_string()))?;
 
 	let map = super::audit::AccessMap::of(region);
+	let scalar = super::audit::independent::selected(region, &map);
+	let mut proof = if scalar {
+		super::audit::independent::Proof::derive(region)
+	} else {
+		None
+	};
 	let mut live_destination = false;
 	let mut independent = false;
 	if ir_gate {
 		super::audit::ir(&func, &map).map_err(NativeRefusal::Audit)?;
-		independent = super::audit::live_writer(&func, &map);
+		independent = if scalar {
+			proof.as_mut().is_some_and(|p| p.accepts(&func, region))
+		} else {
+			super::audit::live_writer(&func, &map)
+		};
 		live_destination = region.fills().is_some()
 			|| super::audit::write_only_carried(&func, &map)
 			|| independent;
@@ -1688,7 +1698,17 @@ fn lower_with(
 	if ir_gate {
 		let map = map.optimized();
 		super::audit::ir(&ctx.func, &map).map_err(NativeRefusal::Audit)?;
-		independent = independent && super::audit::live_writer(&ctx.func, &map);
+		independent = independent
+			&& if scalar {
+				proof.as_mut().is_some_and(|p| p.accepts(&ctx.func, region))
+			} else {
+				super::audit::live_writer(&ctx.func, &map)
+			};
+		if scalar && region.writes_pair() && !independent {
+			return Err(NativeRefusal::Audit(super::audit::Finding::Memory(
+				"independent writer".into(),
+			)));
+		}
 		live_destination = live_destination
 			&& (region.fills().is_some()
 				|| super::audit::write_only_carried(&ctx.func, &map)

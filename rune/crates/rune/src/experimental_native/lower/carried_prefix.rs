@@ -17,7 +17,8 @@ pub(super) fn analyze(region: &Region) -> Option<CarriedPrefix> {
 	let CollectionAccess::WritePair(proof) = region.collection?.access else {
 		return None;
 	};
-	if !region.writes_pair()
+	if !proof.carried()
+		|| !region.writes_pair()
 		|| region.tracked != 0
 		|| region.header_node != 0
 		|| region.cells() > MAX_REGION_SLOTS

@@ -1,4 +1,4 @@
-//! The fixed-destination writer with one floating-point value carried around the loop.
+//! The fixed-destination writer with zero or one mutable floating-point live-in.
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,6 +65,7 @@ pub(super) fn prove<const N: usize>(
 
 	let mut read_sources = [false; N];
 	let mut advanced = false;
+	let mut repeated = false;
 	for pc in header + 2..back {
 		let instruction = f.instructions().get(pc as usize).ok_or_else(invalid)?;
 		if instruction.is_charged()
@@ -168,7 +169,8 @@ pub(super) fn prove<const N: usize>(
 				let Some(i) = sources.iter().position(|&source| source == value) else {
 					return Ok(None);
 				};
-				if at != index || (N == 1 && read_sources[i]) {
+				repeated |= read_sources[i];
+				if at != index {
 					return Ok(None);
 				}
 				read_sources[i] = true;
@@ -187,17 +189,25 @@ pub(super) fn prove<const N: usize>(
 	let mut carried = facts
 		.iter()
 		.filter(|fact| fact.read_entry && fact.writes != 0);
-	let float_state_valid = if N == 1 {
-		carried
-			.next()
-			.is_some_and(|carry| carry.writes == 1 && carry.origin == Origin::F64)
-			&& carried.next().is_none()
-	} else {
-		// Any floating input read before its first write in this iteration is invariant.
-		carried.next().is_none()
+	if !advanced || !read_sources.into_iter().all(|read| read) {
+		return Ok(None);
+	}
+	// An entry read is sticky even if its value dies before the store.
+	// Repeated reads are new only for independent single-source loops.
+	let family = match carried.next() {
+		Some(carry)
+			if N == 1
+				&& !repeated
+				&& carry.writes == 1
+				&& carry.origin == Origin::F64
+				&& carried.next().is_none() =>
+		{
+			Family::Carried
+		}
+		Some(_) => return Ok(None),
+		None if proof.after_store_charge && N == 1 => return Ok(None),
+		None if proof.after_store_charge => Family::Staged,
+		None => Family::Independent,
 	};
-	Ok(
-		(advanced && read_sources.into_iter().all(|read| read) && float_state_valid)
-			.then_some(proof),
-	)
+	Ok(Some(WritePair { family, ..proof }))
 }

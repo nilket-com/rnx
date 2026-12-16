@@ -23,7 +23,13 @@ fn packed_wide_controls() {
 #[ignore = "native live tile worker"]
 fn child_wide_controls() {
 	require_child();
-	for (name, body) in [("axpy", AXPY), ("cumsum", CARRIED), ("fused", FUSED)] {
+	for (name, body) in [
+		("one", independent::ONE),
+		("two", independent::TWO),
+		("axpy", AXPY),
+		("cumsum", CARRIED),
+		("fused", FUSED),
+	] {
 		let p = program(&format!(
 			r#"pub fn main(n) {{
 			let z = std::num::Array::filled(n, 41.0);
@@ -41,7 +47,7 @@ fn child_wide_controls() {
 		let loaded = NativeRegion::load(&lower::compile(r, 0).unwrap()).unwrap();
 		assert!(loaded.live_destination());
 		let function = p.code.function(main).unwrap();
-		if body != CARRIED {
+		if body == FUSED || body == AXPY {
 			pairs::matrix(name, &p, function, r, &loaded);
 		}
 		let checked = invoke_writer(&p, None, BIG_FUEL, Event::Normal);
@@ -61,6 +67,9 @@ fn child_wide_controls() {
 				)
 			});
 			stops(name, &p, mode, &checked);
+			if matches!(name, "one" | "two") {
+				ragged(&p, mode);
+			}
 		}
 	}
 }
@@ -102,7 +111,7 @@ impl Selection {
 enum Event {
 	Normal,
 	Cancel(usize),
-	Malformed,
+	Malformed(usize),
 }
 
 struct Seen {
@@ -138,7 +147,7 @@ fn invoke_rows(
 		cache::capture_live_write_destination_for_test();
 		match event {
 			Event::Cancel(seam) => commit::cancel_at_seam_for_test(Some(seam)),
-			Event::Malformed => cache::inject_write_exit_at_call_for_test(2),
+			Event::Malformed(call) => cache::inject_write_exit_at_call_for_test(call),
 			Event::Normal => {}
 		}
 	} else if let Event::Cancel(charge) = event {
@@ -187,7 +196,7 @@ fn invoke_rows(
 		}
 	};
 	s.root_release(n).unwrap();
-	if matches!(event, Event::Malformed) {
+	if matches!(event, Event::Malformed(_)) {
 		let row = counters(&p.code).into_iter().next().unwrap();
 		assert_eq!(row.state, State::Poisoned);
 		assert_eq!(row.entries, 0);
@@ -251,7 +260,7 @@ fn stops(name: &str, p: &frontend::Program, mode: Selection, checked: &Seen) {
 		prefix(&actual, checked, paid / 2);
 		println!("{label} {name} {width} fuel {paid} {:?}", actual.stop);
 	}
-	let bad = invoke_writer(p, Some(mode), BIG_FUEL, Event::Malformed);
+	let bad = invoke_writer(p, Some(mode), BIG_FUEL, Event::Malformed(2));
 	let (err, left) = bad.stop.as_ref().unwrap();
 	assert_eq!(err.kind, ErrorKind::InvalidCode);
 	assert_eq!(*left, Some(bad.entry - 2 * width));
@@ -321,6 +330,8 @@ fn routes(name: &str, f: &Function, r: &Region, loaded: &NativeRegion, requested
 						match name {
 							"cumsum" => 3.0 + 2.0 * i as f64,
 							"axpy" => 42.0,
+							"one" => -1.875,
+							"two" => 5.0,
 							_ => 10.0,
 						}
 					};
@@ -351,6 +362,20 @@ fn offers(
 	let width = mode.expected();
 	let label = mode.label();
 	mode.configure();
+	for plant in 0..4 {
+		let mut case = fixture();
+		match plant {
+			0 => case.store.limit_native_room_for_test(8191),
+			1 => case.store.close().unwrap(),
+			2 => case.window[0] = Value::I64(-1),
+			_ => case.window[case.index as usize] = Value::I64(1),
+		}
+		let before = case.window.clone();
+		assert!(case
+			.run(r, loaded, BIG_FUEL, false, |_, _, _| unreachable!())
+			.is_err());
+		assert_eq!(case.window, before);
+	}
 	let mut reader = fixture();
 	reader.store.set_readers_for_test(reader.destination, 1);
 	assert_eq!(
@@ -418,4 +443,43 @@ fn offers(
 	}
 	commit::set_tile_width_for_test(None);
 	Store::cap_snapshot_room_for_test(None);
+}
+
+fn ragged(p: &frontend::Program, mode: Selection) {
+	let w = mode.expected();
+	let n = N + 1;
+	let b = 2 * n + 2;
+	let full = invoke_rows(p, Some(mode), BIG_FUEL, Event::Normal, n);
+	let setup = BIG_FUEL - full.entry;
+	let checked = invoke_rows(p, None, BIG_FUEL, Event::Normal, n);
+	assert!(checked.stop.is_none());
+	assert_bits(&full.values, &checked.values);
+	for seam in [1, N / 2 / w, N / w] {
+		let cancelled = invoke_rows(p, Some(mode), setup + b, Event::Cancel(seam), n);
+		let reference = invoke_rows(p, None, setup + b, Event::Cancel(setup + 2 * seam * w), n);
+		assert_eq!(cancelled.stop, reference.stop);
+		let (err, left) = cancelled.stop.unwrap();
+		assert_eq!(err.kind, ErrorKind::Cancelled);
+		assert_eq!(left, Some(b - 2 * seam * w));
+		assert_bits(&cancelled.values[..seam * w], &checked.values[..seam * w]);
+		assert!(cancelled.values[seam * w..].iter().all(|&v| v == 41.));
+	}
+	for i in [0, N / 2 / w, N / w] {
+		let bad = invoke_rows(p, Some(mode), setup + b, Event::Malformed(i + 1), n);
+		let (err, left) = bad.stop.unwrap();
+		let lo = i * w;
+		let hi = n.min(lo + w);
+		assert_eq!(left, Some(b - 2 * lo));
+		assert_eq!(
+			err.detail,
+			Detail::NativePackedWriteExit {
+				slot: 1,
+				lo,
+				hi,
+				checkpoint_fuel: b - 2 * lo
+			}
+		);
+		assert_bits(&bad.values[..hi], &checked.values[..hi]);
+		assert!(bad.values[hi..].iter().all(|&v| v == 41.));
+	}
 }

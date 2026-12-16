@@ -18,6 +18,8 @@ fn parallel_writer_0445() {
 	use std::hash::Hasher;
 	for (name, body) in [
 		("axpy", AXPY),
+		("one", independent::ONE),
+		("two", independent::TWO),
 		("fused", FUSED),
 		("invariant", "z[j] = z[j] + acc * x[j];"),
 	] {
@@ -60,7 +62,12 @@ fn parallel_writer_0445() {
 						.collect()
 				});
 				let mut fuels = vec![2 * n + 1];
-				if n == 65537 || n == 1000001 {
+				let independent = matches!(name, "one" | "two");
+				let normal = independent && matches!(n, 65536 | 65537 | 999999 | 1000000 | 1000001);
+				if independent && !normal {
+					fuels.push(2 * n + 2);
+				}
+				if normal || n == 65537 || n == 1000001 {
 					fuels.extend([
 						0,
 						1,
@@ -146,8 +153,8 @@ fn parallel_writer_0445() {
 							.unwrap();
 						dst.copy_from_slice(&arrays[0]);
 						Store::cap_snapshot_room_for_test(Some(w * 8));
-						writers::LOWER.set(n < 999999);
-						let controlled = n != 999999;
+						writers::LOWER.set(!normal && n < 999999);
+						let controlled = if normal { n >= 1000000 } else { n != 999999 };
 						let active = if fuel > 2 * n && controlled {
 							threads.min(n.div_ceil(w))
 						} else {
@@ -217,11 +224,16 @@ fn failures_0445() {
 	use crate::packed_array::reduce::parallel::with_array_parallelism;
 	use core::num::NonZeroUsize;
 	static SLOTS: AtomicUsize = AtomicUsize::new(7);
+	const NEG: &str = "acc += x[j]; z[j] = acc + -0.0;";
+	const SUB: &str = "z[j] = (x[j] - y[j]) * acc;";
 	for body in [
+		independent::ONE,
+		independent::TWO,
+		NEG,
 		AXPY,
 		FUSED,
 		CARRIED,
-		"z[j] = (x[j] - y[j]) * acc;",
+		SUB,
 		"z[j] = z[j] + 0.0 * x[j];",
 	] {
 		let p = program(&source(body));
@@ -282,20 +294,28 @@ fn failures_0445() {
 				assert_eq!(SLOTS.load(Ordering::Relaxed), 7);
 				if let Some(Ok(exit)) = &outcome {
 					assert_eq!(exit.fuel, 1);
-					let want = if body == AXPY {
+					let want: f64 = if body == independent::ONE {
+						-1.875
+					} else if body == independent::TWO {
+						3.
+					} else if body == SUB {
+						0.
+					} else if body == AXPY {
 						42.
 					} else if body == FUSED {
 						6.
 					} else {
 						41.
 					};
-					assert!(scalars(&a.store, a.destination).iter().all(|&v| v == want));
+					assert!(scalars(&a.store, a.destination)
+						.iter()
+						.all(|&v| v.to_bits() == want.to_bits()));
 				}
 				outcome
 			};
 			let none = usize::MAX;
 			let good = (none, none, 0);
-			if body == CARRIED || body.contains(" - ") {
+			if body == CARRIED || body == NEG {
 				assert!(attempt(good, 0, false).is_none());
 				assert_eq!(testing::checks(), 0);
 				assert_eq!(loaded.live_destination(), body == CARRIED);
@@ -368,13 +388,13 @@ fn failures_0445() {
 #[ignore = "isolated cache poison"]
 fn poison_0445() {
 	require_child();
-	for body in [AXPY, FUSED] {
+	for body in [AXPY, FUSED, independent::ONE, independent::TWO] {
 		let p = program(&format!(
 			r#"pub fn main(n) {{
 	let z=std::num::Array::filled(n,41.0);
 	let x=std::num::Array::filled(n,2.0);
 	let y=std::num::Array::filled(n,4.0);
-	let j=0;
+	let acc=1.0; let j=0;
 	while j<n {{ {body} j+=1; }}
 	z[0]
 	}}"#
@@ -433,5 +453,115 @@ fn poison_0445() {
 				assert_eq!(FREE.load(Ordering::Relaxed), 7);
 			}
 		}
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "executes generated code in a child process")]
+fn packed_admission_0450() {
+	run_child("packed::write_tiles::multicore::admission_0450");
+}
+
+#[test]
+#[ignore = "isolated parallel admission controls"]
+fn admission_0450() {
+	require_child();
+	static EMPTY: AtomicUsize = AtomicUsize::new(0);
+	for body in [independent::ONE, independent::TWO] {
+		let p = program(&source(body));
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		let f = p.code.function(main).unwrap();
+		let mut r = analyze(&p.code, main)
+			.unwrap()
+			.into_iter()
+			.filter_map(|(_, r)| r.ok())
+			.find(|r| r.writes_pair() || r.writes_three())
+			.unwrap();
+		let loaded = NativeRegion::load(&lower::compile(&r, 0).unwrap()).unwrap();
+		let n = 65537;
+		let arrays = [vec![41.; n], vec![2.; n], vec![4.; n]];
+		writers::LOWER.set(true);
+		for plant in [
+			"tracked",
+			"dynamic",
+			"busy",
+			"one-cpu",
+			"discovery",
+			"injection",
+			"hook",
+			"short",
+			"cancel",
+		] {
+			let mut t = Fixture::with_arrays(
+				Store::new(crate::experimental_core::heap::Limits {
+					entries: 1024,
+					bytes: 64 << 20,
+				})
+				.unwrap(),
+				f,
+				&r,
+				n,
+				arrays.each_ref().map(Vec::as_slice),
+			);
+			let before = t.window.clone();
+			let exit = r
+				.exits
+				.iter_mut()
+				.find(|e| e.status == Status::Continue)
+				.unwrap();
+			let mut s = Settings {
+				width: Some(8),
+				free: Some(&FREE),
+				..Settings::default()
+			};
+			match plant {
+				"tracked" => r.tracked = 1,
+				"dynamic" => exit.dynamic = 1,
+				"busy" => s.free = Some(&EMPTY),
+				"one-cpu" => s.width = Some(1),
+				"discovery" => s.width = Some(0),
+				"injection" => cache::inject_write_exit_at_call_for_test(2),
+				"hook" => cancel_at_charge_for_test(Some(2)),
+				"short" => {
+					t.window[t.source_slot as usize] =
+						t.store.packed_array_for_test(Kind::F64, &[Value::F64(1.)])
+				}
+				"cancel" => commit::cancel_at_seam_for_test(Some(1)),
+				_ => unreachable!(),
+			}
+			let initial = t.window.clone();
+			let result = testing::using(s, || {
+				writers::attempt(
+					&r,
+					&loaded,
+					&mut t.window,
+					&mut t.store,
+					false,
+					2 * n + 2,
+					ROOM_FOR_TEST,
+				)
+			});
+			assert!(result.is_none(), "{plant}");
+			assert_eq!(testing::active(), 1);
+			assert_eq!(t.window, initial);
+			assert!(scalars(&t.store, t.destination).iter().all(|&x| x == 41.));
+			assert_eq!(FREE.load(Ordering::Relaxed), 7);
+			assert_eq!(EMPTY.load(Ordering::Relaxed), 0);
+			cache::inject_write_exit_at_call_for_test(0);
+			cancel_at_charge_for_test(None);
+			commit::cancel_at_seam_for_test(None);
+			r.tracked = 0;
+			r.exits
+				.iter_mut()
+				.find(|e| e.status == Status::Continue)
+				.unwrap()
+				.dynamic = 0;
+			t.window = before;
+			let e = t.run(&r, &loaded, 2 * n + 2, false, |_, _, _| {}).unwrap();
+			assert_eq!((e.status, e.fuel), (Status::Continue, 1));
+			let want = if body == independent::ONE { -1.875 } else { 5. };
+			assert!(scalars(&t.store, t.destination).iter().all(|&x| x == want));
+		}
+		writers::LOWER.set(false);
 	}
 }

@@ -38,7 +38,8 @@ pub(super) fn analyze(region: &Region) -> Option<WriterPrefix> {
 	let CollectionAccess::WritePair(proof) = region.collection?.access else {
 		return None;
 	};
-	if !region.writes_pair()
+	if !proof.in_place()
+		|| !region.writes_pair()
 		|| region.tracked != 0
 		|| region.header_node != 0
 		|| region.cells() > MAX_REGION_SLOTS

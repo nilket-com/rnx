@@ -14,6 +14,15 @@ pub(crate) struct WritePair {
 	pub(crate) limit: u32,
 	store: u32,
 	after_store_charge: bool,
+	family: Family,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Family {
+	InPlace,
+	Carried,
+	Independent,
+	Staged,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,6 +324,7 @@ impl FunctionContext<'_, '_> {
 			index,
 			limit,
 			store: store_pc,
+			family: Family::InPlace,
 			after_store_charge,
 		};
 		Ok(Some((proof, back, test)))
@@ -322,6 +332,18 @@ impl FunctionContext<'_, '_> {
 }
 
 impl WritePair {
+	pub(crate) fn independent_store(self) -> Option<u32> {
+		(self.family == Family::Independent).then_some(self.store)
+	}
+
+	pub(crate) fn in_place(self) -> bool {
+		self.family == Family::InPlace
+	}
+
+	pub(crate) fn carried(self) -> bool {
+		self.family == Family::Carried
+	}
+
 	pub(super) fn charges(self, iterations: usize) -> Option<u64> {
 		u64::try_from(iterations)
 			.ok()?
