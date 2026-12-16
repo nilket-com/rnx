@@ -23,13 +23,27 @@ use tokio::{
 	time::{Duration, Instant, timeout},
 };
 
-pub(crate) const RUNE_VERSION: &str = env!("RNX_ENGINE_IDENTITY");
+pub(crate) const WORKER_ID: &str = env!("RNX_WORKER_IDENTITY");
 
 fn identity_matches(ready: &Value) -> bool {
 	ready["type"] == "ready"
 		&& ready["protocol"] == 1
 		&& ready["rnx"] == "0.0.0"
-		&& ready["rune"] == RUNE_VERSION
+		&& ready["rune"] == WORKER_ID
+}
+
+fn validate_peer(ready: &Value, engine_matches: bool) -> Res<()> {
+	if ready["protocol"] != 1 {
+		return Err(format!(
+			"incompatible worker: expected protocol 1, received {}",
+			ready["protocol"]
+		)
+		.into());
+	}
+	if !identity_matches(ready) || !engine_matches {
+		return Err(format!("incompatible worker: expected protocol 1, rnx 0.0.0, Rune {WORKER_ID}; received protocol {}, rnx {}, Rune {}",ready["protocol"],ready["rnx"],ready["rune"]).into());
+	}
+	Ok(())
 }
 
 #[derive(Default)]
@@ -355,9 +369,7 @@ impl Worker {
 			.await?
 			.ok_or("worker died before ready")?
 			.value;
-		if !identity_matches(&ready) || !engine.accepts(&ready) {
-			return Err(format!("incompatible worker: expected protocol 1, rnx 0.0.0, Rune {RUNE_VERSION}; received protocol {}, rnx {}, Rune {}",ready["protocol"],ready["rnx"],ready["rune"]).into());
-		}
+		validate_peer(&ready, engine.accepts(&ready))?;
 		Ok(worker)
 	}
 	pub fn notify(&self) -> Arc<Notify> {
@@ -601,16 +613,31 @@ mod identity_tests {
 	use super::*;
 
 	#[test]
-	fn the_worker_requirement_tracks_the_monorepo_identity() {
-		assert_eq!(RUNE_VERSION, env!("RNX_ENGINE_IDENTITY"));
-		assert!(RUNE_VERSION.contains("monorepo "));
-		assert!(RUNE_VERSION.contains("; engine "));
+	fn the_worker_requirement_tracks_the_shared_sources() {
+		assert_eq!(WORKER_ID, env!("RNX_WORKER_IDENTITY"));
+		let id = WORKER_ID.strip_prefix("worker-v1-sha256:").unwrap();
+		assert_eq!(id.len(), 64);
+		assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
 	}
 
 	#[test]
 	fn only_the_exact_worker_identity_is_accepted() {
-		let ready = json!({"type":"ready","protocol":1,"rnx":"0.0.0","rune":RUNE_VERSION});
-		assert!(identity_matches(&ready));
+		let ready = json!({"type":"ready","protocol":1,"rnx":"0.0.0","rune":WORKER_ID});
+		validate_peer(&ready, true).unwrap();
+		let mut fake = ready.clone();
+		fake["rune"] = json!(format!("worker-v1-sha256:{}", "0".repeat(64)));
+		assert!(
+			validate_peer(&fake, true)
+				.unwrap_err()
+				.to_string()
+				.contains(WORKER_ID)
+		);
+		fake = ready.clone();
+		fake["protocol"] = json!(2);
+		assert_eq!(
+			validate_peer(&fake, true).unwrap_err().to_string(),
+			"incompatible worker: expected protocol 1, received 2"
+		);
 		for (key, bad) in [
 			("type", json!("other")),
 			("protocol", json!(2)),

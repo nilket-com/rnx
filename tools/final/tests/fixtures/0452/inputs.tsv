@@ -1,0 +1,14 @@
+runner	src/main.rs	append	// change the runner	R
+rune	rune/crates/rune/src/lib.rs	append	// change the Rune input	REH
+test-only	rune/crates/rune/src/modules/num/array/iterator.rs	append	#[cfg(test)] const _: usize = 452;	REH
+engine	engine/image/src/stock.rs	append	// change the engine	REH
+native	engine/image/src/affinity.c	append	/* change native bytes */	REH
+header	engine/image/engine_image.h	append	/* change a helper header */	RH
+template	engine/launcher/installed/image.sh	replace	static KEEP_%d:=>static PIN_%d:	REH
+build	build.rs	append	// change the build script	REH
+lock	Cargo.lock	append	# change the lock	REH
+feature	features.R	add	legacy-file-oracle	R
+tool	provenance.tools.cc	flip	0	-
+docs	rune/README.md	append	0452 documentation plant	-
+plan	plans/impl/0451_exact_length_array_iterators_sum_the_elements_a_comparison_keeps_in_source_positions_on_several_cores.md	append	0452 plan plant	-
+final	tools/final/src/main.rs	append	// change the controller	-

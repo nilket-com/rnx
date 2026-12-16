@@ -26,6 +26,25 @@ if [ -n "${RNX_EXPORT_CARGO_HOME_VERBATIM-}" ] && [ "$RNX_EXPORT_CARGO_HOME_VERB
 		"--remap-path-prefix=$RNX_EXPORT_CARGO_HOME_VERBATIM/registry/src=/rnx-build/cargo/registry/src" \
 		"--remap-path-prefix=$RNX_EXPORT_CARGO_HOME_VERBATIM/git/checkouts=/rnx-build/cargo/git/checkouts"
 fi
+# Retain the compiler's actual command beside its unit, including on
+# warm builds where other units may remain fresh.
+if [ -n "${RNX_EXPORT_DRIVER-}" ]; then
+	record_unit() {
+		previous=
+		for arg do
+			if [ "$previous" = --out-dir ]; then
+				case "$arg" in
+					"$RNX_EXPORT_TARGET"/*/build/rnx*/*/out|"$RNX_EXPORT_TARGET"/*/build/rune*/*/out)
+						printf '%s\0' "$PWD" "$CARGO_PKG_NAME" "$@" >"$arg/export.argv"
+						;;
+				esac
+				break
+			fi
+			previous=$arg
+		done
+	}
+	record_unit "$@"
+fi
 if [ -n "$RNX_EXPORT_COMPILER_WRAPPER" ]; then
 	exec "$RNX_EXPORT_COMPILER_WRAPPER" "$@"
 fi

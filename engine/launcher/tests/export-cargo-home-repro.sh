@@ -122,21 +122,31 @@ case "$probe_dotdot" in
 esac
 rm -rf -- "$git_probe"
 
+source "$(dirname "$0")/export-controller.sh"
 build_once() {
 	local cargo_home=$1 role=$2 wrapper_rev=$3
 	local work="$out/work" row="$out/$role"
 	local src="$work/source" tmp="$work/temporary" target="$work/target"
 	rm -rf -- "$work"
 	mkdir -p "$src" "$tmp" "$target" "$row"
-	(cd "$repo"; sh tools/export-source.sh "$rev") | tar -x -C "$src"
+	(cd "$repo"; sh tools/export-source.sh "$rev") >"$row/source.tar"
+	tar -xf "$row/source.tar" -C "$src"
 	if [[ -n "$wrapper_rev" ]]; then
 		git -C "$repo" show "$wrapper_rev:engine/launcher/installed/build-export.sh" > "$src/engine/launcher/installed/build-export.sh"
 		git -C "$repo" show "$wrapper_rev:engine/launcher/installed/export-rustc.sh" > "$src/engine/launcher/installed/export-rustc.sh"
 		chmod +x "$src/engine/launcher/installed/build-export.sh" "$src/engine/launcher/installed/export-rustc.sh"
+		# The negative control must be refused before compilation by the real driver.
+		if CARGO_HOME="$cargo_home" checked_export "$repo" "$rev" "$row" "$src" "$target" "$tmp"; then return 1; fi
+		grep -Fq 'source differs from export' "$row/build.log"
+		[[ ! -e "$row/export/candidate-EXPORT.json" ]]
+		mv "$row/build.log" "$row/refusal.log"
+		(cd "$src"; RNX_EXPORT_DRIVER=wrapper-control CARGO_HOME="$cargo_home" TMPDIR="$tmp" CARGO_TARGET_DIR="$target" \
+			sh engine/launcher/installed/build-export.sh \
+			cargo "+$channel" build --locked --offline --release --bin rnx) > "$row/build.log" 2>&1
+		[[ ! -e "$row/export/candidate-EXPORT.json" ]]
+	else
+		CARGO_HOME="$cargo_home" checked_export "$repo" "$rev" "$row" "$src" "$target" "$tmp"
 	fi
-	(cd "$src"; CARGO_HOME="$cargo_home" TMPDIR="$tmp" CARGO_TARGET_DIR="$target" \
-		sh engine/launcher/installed/build-export.sh \
-		cargo "+$channel" build --locked --offline --release --bin rnx) > "$row/build.log" 2>&1
 	cp "$target/release/rnx" "$row/rnx"
 	printf 'pub fn main(args) { 42 }\n' > "$row/witness.rn"
 	XDG_CACHE_HOME="$row/cache" "$row/rnx" run --debug-engine "$row/witness.rn" > "$row/stdout" 2> "$row/stderr"

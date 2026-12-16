@@ -27,10 +27,49 @@ fn file_sha<'a>(build: &'a Value, role: &str) -> Result<&'a str> {
 		.context("missing measured image digest")
 }
 
+// Bind to the tested source even when the publication is its docs successor.
+fn relocate_export(row: &mut Value, from: Option<&Path>, to: Option<&Path>) -> Result<()> {
+	let Some(bindings) = row.get_mut("export") else {
+		return Ok(());
+	};
+	ensure!(
+		bindings.as_object().context("invalid bindings")?.len() == crate::export::BINDINGS.len(),
+		"unexpected export entries"
+	);
+	if let Some(dir) = to {
+		fs::create_dir(dir.join("export"))?;
+	}
+	for name in crate::export::BINDINGS {
+		let relative = Path::new("export").join(name);
+		let field = &mut bindings[name];
+		let recorded = Path::new(field["path"].as_str().context("missing binding")?);
+		let path = if let Some(root) = from {
+			ensure!(recorded == relative, "wrong export member");
+			root.join(&relative)
+		} else {
+			recorded.to_owned()
+		};
+		ensure!(
+			path.canonicalize()? == path && digest(&path)? == field["sha256"],
+			"changed export {name}"
+		);
+		if let Some(root) = to {
+			let dest = root.join(&relative);
+			fs::copy(&path, &dest)?;
+			ensure!(digest(&dest)? == field["sha256"], "export copy mismatch");
+			field["path"] = json!(relative);
+		} else {
+			field["path"] = json!(path);
+		}
+	}
+	Ok(())
+}
+
 pub fn save(dir: &Path, build: &Value, recipe: &Value, policy: &Value) -> Result<()> {
 	fs::create_dir(dir)?;
 	fixed_route_images::owner(build)?;
 	let mut row = build.clone();
+	relocate_export(&mut row, None, Some(dir))?;
 	for (field, role) in FILES {
 		if let Some(path) = build[field].as_str() {
 			let file = dir.join(role);
@@ -220,6 +259,7 @@ pub fn load(
 			row[field] = json!(file);
 		}
 	}
+	relocate_export(&mut row, Some(&dir), None)?;
 	fixed_route_images::owner(&row)?;
 	row["build_source_commit"] = json!(built_at);
 	if role == "candidate" {
@@ -247,7 +287,8 @@ pub fn retain(root: &Path, out: &Path) -> Result<String> {
 		let src = stage.join(role);
 		let dest = retained.join(role);
 		fs::create_dir(&dest)?;
-		let row = read(&src.join("BUILD.json"))?;
+		let mut row = read(&src.join("BUILD.json"))?;
+		relocate_export(&mut row["build"], Some(&src), Some(&dest))?;
 		for (field, name) in FILES {
 			if row["build"].get(field).is_some() {
 				fs::copy(src.join(name), dest.join(name))?;

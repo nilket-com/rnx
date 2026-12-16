@@ -17,10 +17,28 @@ esac
 process_compiler() {
 	if [ -n "${RNX_EXPORT_NESTED-}" ]; then "$RUSTC_WRAPPER" "$RUSTC" "$@"; else "$RUSTC" "$@"; fi
 }
-process_compiler --edition=2024 --crate-name rnx_installed_process --target "$TARGET" \
-	-O -C relocation-model=pic --emit=obj engine/launcher/installed/process.rs -o "$work/process.o"
+# Use a separate function so the Cargo features in "$@" stay intact.
+startup() {
+	if [ -n "$RNX_EXPORT_DRIVER" ]; then
+		set -- "$@" "--emit=obj=$work/process.o,dep-info=$work/process.d"
+		printf '%s\0' "$RUSTC" "$@" >"$work/process.argv"
+	else
+		set -- "$@" --emit=obj -o "$work/process.o"
+	fi
+	process_compiler "$@"
+}
+RNX_EXPORT_DRIVER=${RNX_EXPORT_DRIVER-}
+startup --edition=2024 --crate-name rnx_installed_process --target "$TARGET" \
+	-O -C relocation-model=pic engine/launcher/installed/process.rs
 objcopy --redefine-sym main=rnx_installed_start "$work/process.o" "$work/start.o"
-cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c engine/image/src/affinity.c -o "$work/affinity.o"
+affinity() {
+	if [ -n "$RNX_EXPORT_DRIVER" ]; then
+		set -- "$@" -MD -MF "$work/affinity.d" -MT affinity.o
+		printf '%s\0' cc "$@" >"$work/affinity.argv"
+	fi
+	cc "$@"
+}
+affinity -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c engine/image/src/affinity.c -o "$work/affinity.o"
 ar crs "$work/libinstalled_start.a" "$work/start.o" "$work/affinity.o"
 # The native object is opaque to rustc's ThinLTO. Keep its Rust references
 # visible using the symbol names from this build of rustc. These declarations

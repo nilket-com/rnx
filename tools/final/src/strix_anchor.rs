@@ -135,7 +135,19 @@ pub(crate) fn approved_runtime(
 		);
 		strix
 	} else {
-		nano
+		// Keep the original nano capture as the reference for the strix
+		// qualification. The tool-only refresh has a separate immutable slot.
+		let tool = read(&root.join("tools/final/nano-binutils-approval.json"))?;
+		let pins = read(&root.join("tools/final/host-tools.json"))?;
+		let path = tool_area(area, &pins, &tool, &nano)?;
+		let (fresh, packet) = runtime_capture(&path, policy, "nano", &tool)?;
+		ensure!(
+			packet["anchor_publication"] == publication
+				&& packet["previous_capture_key"] == previous["capture_key"]
+				&& fresh["recipe"]["tooling"]["nm"] == tool["nm_sha256"],
+			"wrong nano tool capture"
+		);
+		fresh
 	};
 	let recipe = &capture["recipe"];
 	ensure!(
@@ -149,6 +161,26 @@ pub(crate) fn approved_runtime(
 		"approved runtime anchor differs from the published build or host measurement recipe"
 	);
 	Ok(Some((capture, build)))
+}
+
+fn tool_area(
+	area: &Path,
+	pins: &Value,
+	approval: &Value,
+	nano: &Value,
+) -> Result<std::path::PathBuf> {
+	let nm = approval["nm_sha256"]
+		.as_str()
+		.context("missing nm digest")?;
+	ensure!(
+		nm.len() == 64
+			&& nm.bytes().all(|b| b.is_ascii_hexdigit())
+			&& pins["native"]["/usr/bin/nm"] == nm
+			&& approval["prior_runtime_capture_key"].is_string()
+			&& approval["prior_runtime_capture_key"] == nano["capture_key"],
+		"wrong nano tool approval"
+	);
+	Ok(area.join("tool-anchors").join(nm))
 }
 
 fn inputs_match(reference: &Value, measured: &Value) -> Result<()> {
@@ -348,6 +380,24 @@ pub(crate) fn approved(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn tool_capture_is_bound_to_both_the_previous_approval_and_the_current_nm() {
+		let nm = "a".repeat(64);
+		let pins = json!({"native":{"/usr/bin/nm":nm}});
+		let nano = json!({"capture_key":"original"});
+		let mut approval = json!({"nm_sha256":nm,"prior_runtime_capture_key":"original"});
+		let area = Path::new("evidence");
+		assert_eq!(
+			tool_area(area, &pins, &approval, &nano).unwrap(),
+			area.join("tool-anchors").join(&nm)
+		);
+		approval["nm_sha256"] = json!("b".repeat(64));
+		assert!(tool_area(area, &pins, &approval, &nano).is_err());
+		approval["nm_sha256"] = json!(nm);
+		approval["prior_runtime_capture_key"] = json!("other");
+		assert!(tool_area(area, &pins, &approval, &nano).is_err());
+	}
 
 	#[test]
 	fn nano_refuses_a_strix_packet_installed_in_its_runtime_slot() {

@@ -1327,6 +1327,15 @@
       "max_bytes": 47627,
       "reason": "ADR 0287 witness fixture: the Python stage programs' children and rows generated once at f0a66636 (method recorded inside); the Rust stage mode is compared against it."
     },
+    "tools/identity/inputs.tsv": {
+      "class": "source-configuration",
+      "consumer": {
+        "expression": "include_bytes!(\"../../identity/inputs.tsv\")",
+        "path": "tools/final/src/export.rs"
+      },
+      "max_bytes": 47750,
+      "reason": "ADR 0452 export verifier checks the archived input manifest against its own copy before calculating the source IDs."
+    },
     "tools/project/resolved-graph.json": {
       "class": "reviewed-retention",
       "max_bytes": 17111,

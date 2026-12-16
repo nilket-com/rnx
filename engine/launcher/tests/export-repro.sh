@@ -12,6 +12,7 @@ trap 's=$?; if (( s )); then echo FAIL > "$out/verdict"; fi' EXIT
 export LC_ALL=C TZ=UTC CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER
+source "$(dirname "$0")/export-controller.sh"
 fixture_commit() {
 	git -C "$1" -c commit.gpgsign=false -c user.name=fixture -c user.email=fixture@invalid commit -qm "$2" --allow-empty
 }
@@ -33,7 +34,8 @@ build() {
 	git -C "$parent" init -q
 	fixture_commit "$parent" "$role"
 	git -C "$parent" rev-parse HEAD > "$row/enclosing-head"
-	(cd "$gitroot"; sh tools/export-source.sh "$revision") | tar -x -C "$src"
+	(cd "$gitroot"; sh tools/export-source.sh "$revision") >"$row/source.tar"
+	tar -xf "$row/source.tar" -C "$src"
 	{
 		printf 'commit %s\nrune %s\n' "$revision" "$(git -C "$gitroot" rev-parse "$revision:rune")"
 		sha256sum "$src/Cargo.lock" "$src/engine/launcher/installed/"*.sh
@@ -43,13 +45,17 @@ build() {
 		ld --version
 		printf 'CARGO_BUILD_JOBS=%s\nCARGO_INCREMENTAL=%s\n' "$CARGO_BUILD_JOBS" "$CARGO_INCREMENTAL"
 	} > "$row/inputs"
-	(cd "$src"; TMPDIR="$tmp" CARGO_TARGET_DIR="$target" sh engine/launcher/installed/build-export.sh \
-		cargo "+$channel" build --locked --release --bin rnx) > "$row/build.log" 2>&1
+	if git -C "$gitroot" cat-file -e da297a16bdb638b9509618b4c909550c253d0f28 2>/dev/null; then
+		checked_export "$gitroot" "$revision" "$row" "$src" "$target" "$tmp"
+	else
+		# The historical pin-selection fixture stops at its fake Cargo invocation.
+		(cd "$src"; TMPDIR="$tmp" CARGO_TARGET_DIR="$target" sh engine/launcher/installed/build-export.sh \
+			cargo "+$channel" build --locked --release --bin rnx) > "$row/build.log" 2>&1
+		return 1
+	fi
 	cp "$target/release/rnx" "$row/rnx"
-	local tree
-	tree=$(git -C "$gitroot" rev-parse "$revision:rune")
 	"$row/rnx" version > "$row/version"
-	grep -Fx "rune 0.15.0 (monorepo $revision; engine $tree; dirty=false)" "$row/version"
+	jq -r '"rune 0.15.0 (runner=\(.ids.runner) engine=\(.ids.engine) source=verified-export)"' "$row/export/candidate-EXPORT.json" | grep -Fxq -f - "$row/version"
 	printf 'pub fn main(args) { 42 }\n' > "$row/witness.rn"
 	XDG_CACHE_HOME="$row/cache" "$row/rnx" run --debug-engine "$row/witness.rn" > "$row/stdout" 2> "$row/stderr"
 	grep -Fxq 42 "$row/stdout"
@@ -86,10 +92,15 @@ done
 (( different == 0 ))
 git clone -q --shared --no-checkout "$repo" "$out/plant"
 git -C "$out/plant" checkout -q --detach "$rev"
-sed -i '/^		unsafe { rnx_installed_start(argc, argv) }$/i\		eprintln!("0331 image behavior control");' "$out/plant/engine/image/src/stock.rs"
 printf '\n0331 subtree identity control\n' >> "$out/plant/rune/README.md"
-git -C "$out/plant" add engine/image/src/stock.rs rune/README.md
-fixture_commit "$out/plant" 'plant observable image behavior and change the rune subtree'
+git -C "$out/plant" add rune/README.md
+fixture_commit "$out/plant" 'change only the rune readme'
+build "$out/docs-export" "$out/plant" "$(git -C "$out/plant" rev-parse HEAD)" docs
+for member in engine helper rnx; do cmp "$out/a/$member" "$out/docs/$member"; done
+git -C "$out/plant" checkout -q --detach "$rev"
+sed -i '/^		unsafe { rnx_installed_start(argc, argv) }$/i\		eprintln!("0331 image behavior control");' "$out/plant/engine/image/src/stock.rs"
+git -C "$out/plant" add engine/image/src/stock.rs
+fixture_commit "$out/plant" 'plant observable image behavior'
 build "$out/planted-export" "$out/plant" "$(git -C "$out/plant" rev-parse HEAD)" plant-result
 grep -Fxq '0331 image behavior control' "$out/plant-result/stderr"
 if grep -Fxq '0331 image behavior control' "$out/a/stderr"; then exit 1; fi

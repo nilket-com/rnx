@@ -20,6 +20,9 @@ pub(crate) fn input(p: &str) -> bool {
 			| "Cargo.lock"
 			| "build.rs"
 			| "tools/build_identity.rs"
+			| "tools/identity/inputs.tsv"
+			| "tools/identity/sha256.rs"
+			| "tools/identity/inputs.rs"
 			| "rune/rust-toolchain.toml"
 			| "rust-toolchain"
 			| "rust-toolchain.toml"
@@ -609,6 +612,9 @@ mod tests {
 			"rune/crates/rune/src/lib.rs",
 			"rust-toolchain.toml",
 			"tools/build_identity.rs",
+			"tools/identity/inputs.tsv",
+			"tools/identity/sha256.rs",
+			"tools/identity/inputs.rs",
 		] {
 			assert!(
 				crate::catalogue::required(&[path.into()], None, None)

@@ -682,6 +682,9 @@ fn checked_pair(pair: Value) -> Result<Value> {
 	};
 	for b in builds {
 		let owner = images::owner(b)?;
+		if b.get("export").is_some() {
+			crate::export::check_bindings(b)?;
+		}
 		if let Some(desc) = b.get("measured") {
 			anyhow::ensure!(
 				json!(digest(Path::new(
@@ -754,6 +757,13 @@ fn build(
 		"--cargo".into(),
 		cargo.into(),
 	];
+	let controller = std::env::current_exe()?;
+	command.extend([
+		"--controller".into(),
+		text(&controller),
+		"--controller-sha256".into(),
+		digest(&controller)?,
+	]);
 	if let Some(row) = inputs {
 		let path = out.join("verified-baseline.json");
 		atomic_json(&path, row)?;
@@ -1816,6 +1826,12 @@ fn run_gate(
 		std::fs::create_dir(&pair)?;
 		// Build the published commit on every host. A retained gate input
 		// can describe a docs predecessor whose launcher bytes differ.
+		if let Some(path) = &o.reuse_from
+			&& let Ok(row) = read(path)
+			&& row["candidate"]["revision"] == candidate
+		{
+			crate::export::check_bindings(&row["candidate_build"])?;
+		}
 		let reusable = o.reuse_from.as_ref().and_then(|path| {
 			match development::load(path, &current, &policy, &key) {
 				Ok(prior) => Some(prior),
@@ -1825,13 +1841,19 @@ fn run_gate(
 				}
 			}
 		});
-		let shared_build = reusable
+		// A same-source offer must verify as supplied. Never replace a
+		// broken export with a cache miss and a new, successful build.
+		let shared_build = if let Some(prior) = reusable
 			.as_ref()
-			.and_then(|prior| prior.build.as_ref())
-			.filter(|build| {
-				build["source_commit"] == candidate
-					&& verify_build_recipe(build, &candidate, &current).is_ok()
-			});
+			.filter(|p| p.capture["revision"] == candidate)
+		{
+			let build = prior.build.as_ref().context("missing shared export")?;
+			verify_build_recipe(build, &candidate, &current)?;
+			crate::export::check_bindings(build)?;
+			Some(build)
+		} else {
+			None
+		};
 		let built = build(
 			&pair,
 			root,
@@ -1855,23 +1877,9 @@ fn run_gate(
 			let installed = build["installed_binary"]
 				.as_str()
 				.context("missing installed launcher")?;
+			let verified = crate::export::verify_build(root, &candidate, build)?;
 			let version = host.output(&[installed.to_owned(), "--version".into()], Some(root))?;
-			let rune = host.output(
-				&[
-					"git".into(),
-					"rev-parse".into(),
-					format!("{candidate}:rune"),
-				],
-				Some(root),
-			)?;
-			anyhow::ensure!(
-				version.lines().any(|line| line.starts_with("rune ")
-					&& line.contains(&format!(
-						"(monorepo {candidate}; engine {}; dirty=false)",
-						rune.trim()
-					))),
-				"installed launcher version does not bind the clean candidate"
-			);
+			r.insert("candidate_export_verification".into(), verified);
 			r.insert("candidate_build".into(), build.clone());
 			r.insert("candidate_launcher_version".into(), json!(version));
 			r.insert(

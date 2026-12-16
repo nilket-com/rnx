@@ -166,10 +166,7 @@ fn call(context: &Context, source: &str, state: Value) -> Result<Value> {
 /// decision rather than an unset field.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The Rune this build is compiled against: the fork's crate version and the
-/// Git revision the manifest pins. Written here rather than read from the
-/// crate, which exposes no such constant, so a gate reads the manifest's `rev`
-/// and the lockfile's version and refuses to let them drift apart.
+/// Rune version, source identities and the origin of the compiled inputs.
 const RUNE_VERSION: &str = env!("RNX_ENGINE_IDENTITY");
 
 /// What rnx does, for someone who asked or who mistyped.
@@ -183,7 +180,7 @@ rnx — a Rune scripting environment
   rnx fmt [flags] FILE...   format Rune source with tabs; `rnx fmt --help`
   rnx eval SOURCE           evaluate one expression and exit
   rnx selfcheck             assert this build's own invariants and report
-  rnx version               this build, and the Rune it is pinned to
+  rnx version               runner and engine source IDs and build provenance
   rnx help                  this
 
 Flags for `repl`: --engine=auto|legacy|execution (default: legacy; execution is synchronous and sticky).\nFlags for `eval`, before SOURCE: --budget N, --engine=legacy, --native=on|off, --debug-engine (fresh eval uses interpreted slices).\nFlags for `run`, before the file: --budget N (work units), --debug-source, --native=on|off (default: on), --debug-engine (requested policy).";

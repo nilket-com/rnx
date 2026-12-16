@@ -556,9 +556,20 @@ impl Host for Gate {
 		_: File,
 		limit: Duration,
 	) -> anyhow::Result<i32> {
+		// Check the new controller pin separately, then compare the original
+		// invocation to the unchanged pre-0452 measurement witness.
+		let mut legacy = command.to_vec();
+		if command[2].ends_with("paired_build.py") {
+			let i = command.iter().position(|v| v == "--controller").unwrap();
+			let exe = std::env::current_exe()?;
+			assert_eq!(Path::new(&command[i + 1]), exe);
+			assert_eq!(command[i + 2], "--controller-sha256");
+			assert_eq!(command[i + 3], digest(&exe)?);
+			legacy.drain(i..i + 4);
+		}
 		self.note(
 			"child",
-			command,
+			&legacy,
 			json!({"cwd": cwd_, "timeout": limit.as_secs()}),
 		);
 		let arg = |flag: &str| {

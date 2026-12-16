@@ -1,3 +1,5 @@
+#[path = "identity/inputs.rs"]
+mod inputs;
 use std::{
 	env, fs,
 	io::Write,
@@ -38,6 +40,13 @@ fn export_identity(root: &Path, stamp: &str) -> Result<(String, String), String>
 	if !object_id(commit) || !object_id(tree) {
 		return Err("invalid Git archive stamp".into());
 	}
+	if !root
+		.join(".rnx-export")
+		.symlink_metadata()
+		.is_ok_and(|m| m.is_file())
+	{
+		return Err("missing export identity".into());
+	}
 	let proof =
 		fs::read(root.join(".rnx-export")).map_err(|e| format!("missing export identity: {e}"))?;
 	let split = proof
@@ -70,6 +79,7 @@ fn export_identity(root: &Path, stamp: &str) -> Result<(String, String), String>
 		return Err("export root tree differs from Git archive".into());
 	}
 	let mut rest = bytes;
+	let mut found = false;
 	while !rest.is_empty() {
 		let end = rest
 			.iter()
@@ -80,64 +90,150 @@ fn export_identity(root: &Path, stamp: &str) -> Result<(String, String), String>
 			.ok_or("invalid Git tree ID")?;
 		if &rest[..end] == b"40000 rune" {
 			let actual: String = id.iter().map(|b| format!("{b:02x}")).collect();
-			if actual == rune {
-				return Ok((commit.to_owned(), actual));
+			if found || actual != rune {
+				return Err("export rune subtree differs from declaration".into());
 			}
-			break;
+			found = true;
 		}
 		rest = next;
 	}
-	Err("export rune subtree differs from declaration".into())
+	if !found {
+		return Err("export rune subtree differs from declaration".into());
+	}
+	Ok((commit.to_owned(), rune.to_owned()))
+}
+
+enum Source {
+	Export,
+	Clean,
+	Dirty,
+	Unknown,
+}
+impl Source {
+	fn check(root: &Path) -> Self {
+		if ARCHIVE != inputs::ARCHIVE_LITERAL {
+			export_identity(root, ARCHIVE).expect("declared archive identity");
+			return Self::Export;
+		}
+		if !root
+			.join(".git")
+			.symlink_metadata()
+			.is_ok_and(|m| m.is_file() || m.is_dir())
+		{
+			return Self::Unknown;
+		}
+		let git = |args: &[&str]| {
+			let result = local(root).args(args).output().ok()?;
+			result.status.success().then_some(result.stdout)
+		};
+		let coordinates = || -> Option<bool> {
+			let top = git(&["rev-parse", "--show-toplevel"])?;
+			if Path::new(std::str::from_utf8(&top).ok()?.strip_suffix('\n')?)
+				.canonicalize()
+				.ok()?
+				!= root.canonicalize().ok()?
+			{
+				return None;
+			}
+			for name in ["HEAD", "HEAD:rune"] {
+				let id = git(&["rev-parse", "--verify", name])?;
+				if !object_id(std::str::from_utf8(&id).ok()?.strip_suffix('\n')?) {
+					return None;
+				}
+			}
+			Some(git(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty())
+		};
+		match coordinates() {
+			Some(true) => Self::Clean,
+			Some(false) => Self::Dirty,
+			None => Self::Unknown,
+		}
+	}
+	fn label(&self) -> &'static str {
+		match self {
+			Self::Export => "verified-export",
+			Self::Dirty => "checkout-dirty",
+			Self::Clean => "checkout-clean",
+			Self::Unknown => "unknown-dirty",
+		}
+	}
+}
+fn local(root: &Path) -> Command {
+	let mut c = command(root);
+	c.args(["--git-dir=.git", "--work-tree=."]);
+	c
 }
 
 pub fn emit(root: &Path) -> bool {
-	fn git(root: &Path, args: &[&str]) -> String {
-		let output = command(root)
-			.args(args)
-			.output()
-			.expect("git build identity");
-		if !output.status.success() {
-			return "unknown".to_owned();
-		}
-		String::from_utf8(output.stdout)
-			.expect("UTF-8 git identity")
-			.trim()
-			.to_owned()
-	}
-	let exported = !ARCHIVE.starts_with('$');
-	let (revision, tree, dirty) = if exported {
+	let state = Source::check(root);
+	let exported = matches!(state, Source::Export);
+	let image = env::var_os("CARGO_FEATURE_ENGINE_IMAGE").is_some()
+		&& env::var_os("CARGO_FEATURE_STOCK_MANAGEMENT").is_none();
+	let installed = exported
+		&& env::var_os("RNX_EXPORT_SOURCE").is_some()
+		&& env::var("PROFILE").as_deref() == Ok("release");
+	if !exported {
+		watch_sources(root);
+	} else {
 		println!(
 			"cargo:rerun-if-changed={}",
 			root.join(".rnx-export").display()
 		);
-		println!(
-			"cargo:rerun-if-changed={}",
-			root.join("tools/build_identity.rs").display()
-		);
-		let (rev, tree) = export_identity(root, ARCHIVE).expect("declared archive identity");
-		(rev, tree, false)
-	} else if root.join(".git").exists() {
-		watch_sources(root);
-		(
-			git(root, &["rev-parse", "HEAD"]),
-			git(root, &["rev-parse", "HEAD:rune"]),
-			!git(root, &["status", "--porcelain", "--untracked-files=normal"]).is_empty(),
-		)
-	} else {
-		watch_sources(root);
-		("unknown".to_owned(), "unknown".to_owned(), true)
-	};
-	let image = env::var_os("CARGO_FEATURE_ENGINE_IMAGE").is_some()
-		&& env::var_os("CARGO_FEATURE_STOCK_MANAGEMENT").is_none();
-	if image {
-		// The process image is a measured payload. The launcher's separate
-		// build still verifies the export and carries the version provenance.
-		println!("cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0");
-	} else {
-		println!(
-			"cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0 (monorepo {revision}; engine {tree}; dirty={dirty})"
-		);
 	}
+	let files = inputs::load(root, image).expect("source manifest");
+	println!(
+		"cargo:rerun-if-changed={}",
+		root.join(inputs::MANIFEST).display()
+	);
+	for file in &files {
+		println!("cargo:rerun-if-changed={}", root.join(&file.path).display());
+	}
+	let fields = if installed {
+		assert_eq!(env::var("TARGET").as_deref(), Ok(inputs::TRIPLE));
+		inputs::stock().expect("installed recipe")
+	} else {
+		let mut fields = inputs::Fields::from([("profile".into(), "local-v1".into())]);
+		for k in ["HOST", "TARGET", "PROFILE", "OPT_LEVEL", "DEBUG"] {
+			fields.insert(k.into(), env::var(k).unwrap_or_default());
+		}
+		fields
+	};
+	let mut local: Vec<_> = env::vars_os()
+		.filter_map(|(k, _)| {
+			k.to_str()?
+				.strip_prefix("CARGO_FEATURE_")
+				.map(|s| s.to_ascii_lowercase().replace('_', "-"))
+		})
+		.collect();
+	local.sort();
+	let features = |role| {
+		if installed {
+			inputs::features(role)
+		} else {
+			local.clone()
+		}
+	};
+	let calc = |r, edges: &[(&str, &str)]| {
+		inputs::project(r, &files, &fields, &features(r), edges, inputs::sha)
+	};
+	let engine = calc('E', &[]);
+	if image {
+		println!("cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0");
+		println!("cargo:rustc-env=RNX_WORKER_IDENTITY=internal");
+	} else {
+		let helper = calc('H', &[("engine", &engine)]);
+		let runner = calc('R', &[("engine", &engine), ("helper", &helper)]);
+		println!(
+			"cargo:rustc-env=RNX_ENGINE_IDENTITY=0.15.0 (runner={runner} engine={engine} source={})",
+			state.label()
+		);
+		println!(
+			"cargo:rustc-env=RNX_WORKER_IDENTITY={}",
+			inputs::worker_id(&files)
+		);
+		println!("cargo:metadata=helper={helper}");
+	}
+	println!("cargo:metadata=engine={engine}");
 	exported
 }
 
@@ -170,7 +266,7 @@ fn watched_paths(root: &Path) -> Option<Vec<std::path::PathBuf>> {
 		return None;
 	}
 	let mut watched = vec![git_path(root, "HEAD")?, git_path(root, "packed-refs")?];
-	let branch = command(root)
+	let branch = local(root)
 		.args(["symbolic-ref", "--quiet", "HEAD"])
 		.output()
 		.expect("git branch identity");
@@ -184,7 +280,7 @@ fn watched_paths(root: &Path) -> Option<Vec<std::path::PathBuf>> {
 			.to_path_buf();
 		watched.extend([loose, directory]);
 	}
-	let tracked = command(root)
+	let tracked = local(root)
 		.args(["ls-files", "-z"])
 		.output()
 		.expect("git tracked files");
@@ -200,7 +296,7 @@ fn watched_paths(root: &Path) -> Option<Vec<std::path::PathBuf>> {
 }
 
 fn git_path(root: &Path, path: &str) -> Option<std::path::PathBuf> {
-	let output = command(root)
+	let output = local(root)
 		.args(["rev-parse", "--git-path", path])
 		.output()
 		.ok()?;

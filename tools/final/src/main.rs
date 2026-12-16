@@ -110,6 +110,7 @@ fn final_main(arguments: &[OsString]) -> Result<i32> {
 fn main() {
 	let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
 	let result = match arguments.first().and_then(|a| a.to_str()) {
+		Some("export") => rnx_final::export::run(&arguments[1..]),
 		Some("build-cargo") => rnx_final::build_targets::cargo_main(&arguments[1..]),
 		Some("guardian") => rnx_final::guardian::main(&arguments[1..]),
 		Some("file-parity-worker") => {

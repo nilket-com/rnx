@@ -215,7 +215,7 @@ pub fn run(
 	.map_err(|e| io::Error::other(e.to_string()))?;
 	crate::memory::record_baseline();
 	session.sample();
-	let mut ready = json!({"type":"ready","protocol":1,"rnx":crate::VERSION,"rune":crate::RUNE_VERSION,
+	let mut ready = json!({"type":"ready","protocol":1,"rnx":crate::VERSION,"rune":env!("RNX_WORKER_IDENTITY"),
         "bounds":{"control_bytes":FRAME_CAP,"source_bytes":crate::session::INPUT_CAP,"render_bytes":16384,"stream_bytes":2097152,"pending_stream_bytes":2097152,"unassociated_stream_bytes":2097152,"parent_wait_ms":5000,"budget":crate::session::BUDGET}});
 	if engine == EngineChoice::Execution {
 		ready["engine"] = json!("execution");

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SHARED = ('tools/build_identity.rs',)
+SHARED = ('tools/build_identity.rs', 'tools/identity/inputs.rs', 'tools/identity/sha256.rs')
 
 
 def scripts(root=ROOT):
@@ -60,9 +60,9 @@ class ArchiveIdentity(unittest.TestCase):
 			export = parent/'consumer'
 			repo.mkdir()
 			export.mkdir()
-			for rel in ('.gitattributes', 'tools/export-source.sh', 'tools/build_identity.rs'):
+			for rel in ('.gitattributes', 'tools/export-source.sh', *SHARED):
 				dst = repo/rel
-				dst.parent.mkdir(exist_ok=True)
+				dst.parent.mkdir(parents=True, exist_ok=True)
 				shutil.copyfile(ROOT/rel, dst)
 			(repo/'rune').mkdir()
 			(repo/'src').mkdir()
@@ -81,6 +81,8 @@ class ArchiveIdentity(unittest.TestCase):
 			def invoke():
 				return subprocess.run(['cargo', stable_arg(), 'run', '-q', '--offline'], cwd=export,
 					env=env, capture_output=True, text=True)
+			paths = sorted([*SHARED, 'rune/data', 'build.rs', 'src/main.rs', 'Cargo.toml'])
+			(repo/'tools/identity/inputs.tsv').write_text(''.join(f'RE\tsource\t100644\t{p}\n' for p in paths))
 			for value in ('first', 'second'):
 				(repo/'rune/data').write_text(value)
 				git(repo, 'add', '-A')
@@ -100,7 +102,11 @@ class ArchiveIdentity(unittest.TestCase):
 				proof.write_bytes(saved)
 				result = invoke()
 				self.assertEqual(result.returncode, 0, result.stderr)
-				self.assertEqual(result.stdout.strip(), f'0.15.0 (monorepo {rev}; engine {tree}; dirty=false)')
+				self.assertRegex(result.stdout, r'^0\.15\.0 \(runner=rnx-v1-sha256:[a-f0-9]{64} engine=engine-v1-sha256:[a-f0-9]{64} source=verified-export\)\n$')
+				if value == 'second':
+					self.assertNotEqual(result.stdout, first)
+				else:
+					first = result.stdout
 				previous = saved
 			proof.write_bytes(saved.replace(tree.encode(), b'0'*40, 1))
 			result = invoke()

@@ -179,11 +179,28 @@ fn the_rune_it_reports_is_the_canonical_engine() {
 	assert_eq!(rune_path(MANIFEST).as_deref(), Some("rune/crates/rune"));
 	let version = locked_rune_version().expect("canonical Rune lock entry without external source");
 	let identity = env!("RNX_ENGINE_IDENTITY");
-	assert!(identity.starts_with(&format!("{version} (monorepo ")));
-	assert!(identity.contains("; engine ") && identity.contains("; dirty="));
+	let parts = identity
+		.strip_prefix(&format!("{version} (runner=rnx-v1-sha256:"))
+		.unwrap()
+		.strip_suffix(')')
+		.unwrap();
+	let (runner, rest) = parts.split_once(" engine=engine-v1-sha256:").unwrap();
+	let (engine, origin) = rest.split_once(" source=").unwrap();
+	for value in [runner, engine] {
+		assert_eq!(value.len(), 64);
+		assert!(
+			value
+				.bytes()
+				.all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+		);
+	}
+	assert!(matches!(
+		origin,
+		"checkout-clean" | "checkout-dirty" | "verified-export" | "unknown-dirty"
+	));
 	let (out, code) = rnx(&["version"]);
 	assert_eq!(code, Some(0), "{out}");
-	assert!(out.contains(&format!("rune {identity}\n")), "{out}");
+	assert_eq!(out, format!("rnx 0.0.0\nrune {identity}\n"));
 }
 
 #[test]
@@ -783,6 +800,7 @@ fn scratch_repository(tag: &str) -> std::path::PathBuf {
 		"build.rs",
 		"src",
 		"tools/build_identity.rs",
+		"tools/identity",
 		"tools/project/Cargo.toml",
 		"tools/project/src",
 		// A workspace member (ADR 0283): metadata fails without its manifest.

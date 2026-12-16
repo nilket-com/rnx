@@ -18,6 +18,7 @@ pub mod controller;
 pub mod corpus;
 pub mod cross;
 pub mod evidence;
+pub mod export;
 pub mod failure;
 pub mod file_adapter_parity;
 pub mod fixed_route;

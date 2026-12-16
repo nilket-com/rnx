@@ -63,12 +63,12 @@ for declarations, verification, cache removal and explicit runtime overrides.
 
 ## Reproduce
 
-This is an independent, unpublished Cargo package pinned to a Rune fork at an
-exact Git revision (crate version 0.15.0; record 0185), with its own
-lockfile. It uses the compiler/VM APIs directly and does not yet wrap
-`rune::cli::Entry`. `rnx version` reports this build and the Rune it
-is pinned to. It is built and tested with Rust 1.95; 1.88 is measured not to
-work, in a dependency.
+This unpublished package uses the Rune 0.15.0 fork in this repository.
+Run `rnx version` to see the runner and engine source IDs and whether
+the build came from a verified export, a clean or dirty checkout, or
+an unknown source. The IDs cover declared files and build settings.
+For an exact Git revision, verify the installed build receipt.
+The toolchain is pinned in `rust-toolchain.toml`.
 
 ```sh
 cargo run --locked

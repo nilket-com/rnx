@@ -107,6 +107,9 @@ fn engine_inputs(root: &Path) -> Result<String, String> {
 			"Cargo.lock",
 			"build.rs",
 			"tools/build_identity.rs",
+			"tools/identity/inputs.tsv",
+			"tools/identity/sha256.rs",
+			"tools/identity/inputs.rs",
 			"engine/image/Cargo.toml",
 			"engine/image/provider_abi.rs",
 			"engine/image/engine_image.h",
@@ -639,4 +642,46 @@ pub(super) fn prepare_project_bundle(
 		"helper_sha256":helper_sha256,"engine_recipe":engine_receipt.recipe,"provider":if pair {"candle,polars"} else {"stock"}});
 	crate::cache_entry::write_new(&stage.join("file-bundle.json"), &wire::encode(&build)?)?;
 	Ok(private)
+}
+
+#[cfg(test)]
+#[test]
+fn image_keys_track_each_identity_input() {
+	let root = std::env::temp_dir().join(format!("image-key-{}", std::process::id()));
+	fs::create_dir(&root).unwrap();
+	let _cleanup = Private(root.clone());
+	for name in ["src", "rune/crates", "engine/image/src", "tools/identity"] {
+		fs::create_dir_all(root.join(name)).unwrap();
+	}
+	for name in [
+		"Cargo.toml",
+		"Cargo.lock",
+		"build.rs",
+		"tools/build_identity.rs",
+		"tools/identity/inputs.tsv",
+		"tools/identity/inputs.rs",
+		"tools/identity/sha256.rs",
+		"engine/image/Cargo.toml",
+		"engine/image/provider_abi.rs",
+		"engine/image/engine_image.h",
+		"engine/image/adapter_provider.h",
+	] {
+		fs::write(root.join(name), name).unwrap();
+	}
+	for dir in ["src", "rune/crates", "engine/image/src"] {
+		fs::write(root.join(dir).join("lib.rs"), "fixture").unwrap();
+	}
+	helper(&root, "git", &["init", "-q"]).unwrap();
+	helper(&root, "git", &["add", "."]).unwrap();
+	let original = engine_inputs(&root).unwrap();
+	for name in [
+		"tools/identity/inputs.tsv",
+		"tools/identity/inputs.rs",
+		"tools/identity/sha256.rs",
+	] {
+		fs::write(root.join(name), "changed").unwrap();
+		assert_ne!(original, engine_inputs(&root).unwrap());
+		fs::write(root.join(name), name).unwrap();
+		assert_eq!(original, engine_inputs(&root).unwrap());
+	}
 }

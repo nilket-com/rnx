@@ -300,6 +300,18 @@ fn main() {
 	// The private verifier manifest declares a test executable and disables
 	// both the stock binary and the library needed by the engine image.
 	if !verification_only && std::env::var("TARGET").as_deref() == Ok("x86_64-unknown-linux-gnu") {
+		if exported
+			&& std::env::var("PROFILE").as_deref() == Ok("release")
+			&& std::env::var_os("RNX_EXPORT_SOURCE").is_some()
+		{
+			assert!(
+				matches!(
+					std::env::var("RNX_EXPORT_DRIVER").as_deref(),
+					Ok("installed-v1" | "wrapper-control")
+				),
+				"missing installed export driver"
+			);
+		}
 		let mut features = String::from("linked");
 		for (variable, feature) in [
 			("CARGO_FEATURE_TEST_SUPPORT", "rnx/test-support"),

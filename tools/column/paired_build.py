@@ -83,7 +83,7 @@ def installed_artifacts(row, target, binary, role):
 	out = binary.parent
 	probe = target / 'probe.rn'
 	probe.write_text('pub fn main(args) { 42 }\n')
-	cache = target / 'probe-cache'
+	cache = Path(tempfile.mkdtemp(prefix='probe-', dir=target))
 	process = subprocess.run([str(binary), 'run', '--debug-engine', str(probe)],
 		env=dict(os.environ, XDG_CACHE_HOME=str(cache), GLIBC_TUNABLES='glibc.rtld.nns=1'),
 		capture_output=True, timeout=120, check=True)
@@ -165,7 +165,36 @@ def warm_source(cache, archive, recipe):
 		os.close(lease)
 
 
-def build_installed(out, role, revision, command, compiler, archive, source, target, channel, fresh):
+def export_controller(revision, controller, sha):
+	# Policy belongs to the caller, never to the submitted export.
+	plan = 'da297a16bdb638b9509618b4c909550c253d0f28'
+	git = ['/usr/bin/git', '--no-replace-objects']
+	if controller is None and subprocess.run([*git, 'cat-file', '-e', plan], cwd=ROOT,
+			stderr=subprocess.DEVNULL).returncode:
+		return None  # Historical toolchain fixture without the plan object.
+	status = subprocess.run([*git, 'merge-base', '--is-ancestor', plan, revision], cwd=ROOT).returncode
+	if status == 1:
+		return None
+	if status or not controller or not controller.is_absolute() or digest(controller) != sha:
+		raise ValueError('untrusted export controller or missing plan history')
+	return controller
+
+
+def bind_export(row, directory, retained):
+	bindings = {}
+	for name in ('candidate-EXPORT.json', 'coverage.json', 'candidate.tar', 'installed', 'engine', 'helper'):
+		path = directory / name
+		bindings[name] = dict(path=str(path), sha256=digest(path))
+		retained.append(path)
+	for name, role in [('installed','installed'), ('engine','engine'), ('helper','runner')]:
+		if bindings[name]['sha256'] != row['measured'][role]['sha256']:
+			raise ValueError('export differs from measured artifact: ' + name)
+	if bindings['candidate.tar']['sha256'] != row['archive_sha256']:
+		raise ValueError('export archive differs')
+	row['export'] = bindings
+
+
+def build_installed(out, role, revision, command, compiler, archive, source, target, channel, fresh, driver):
 	env = dict(build_environment(os.environ, channel), CARGO_TARGET_DIR=str(target))
 	if any(env.get(k) for k in ('RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER')):
 		raise ValueError('the paired build cannot override its pinned compiler')
@@ -173,6 +202,12 @@ def build_installed(out, role, revision, command, compiler, archive, source, tar
 	with log.open('x') as stream:
 		wrapper = source / 'engine/launcher/installed/build-export.sh'
 		build = ['sh', str(wrapper), *command] if wrapper.is_file() else command
+		if driver:
+			if driver.resolve().is_relative_to(source) or driver.resolve().is_relative_to(target):
+				raise ValueError('controller must be independent of the export and target')
+			export = out / ('export-' + role)
+			build = [str(driver), 'export', 'stage', str(ROOT), revision, str(export),
+				str(source), str(target), str(archive)]
 		p = run_process(build, cwd=source, env=env, stdout=stream,
 			stderr=subprocess.STDOUT, timeout=14400)
 		assert p.returncode == 0, (role, 'build failed', p.returncode)
@@ -189,13 +224,15 @@ def build_installed(out, role, revision, command, compiler, archive, source, tar
 	retained = [binary]
 	if (source / 'engine/launcher/installed/build.sh').is_file():
 		retained = installed_artifacts(row, target, binary, role)
+	if driver:
+		bind_export(row, export, retained)
 	receipt = out / (role + '-BUILD.json')
 	atomic_json(receipt, dict(status='PASS', **row))
 	return row, retained, receipt
 
 
 def run(out, baseline, candidate, cargo, baseline_input=None, source_only=False,
-		candidate_input=None, development_cache=None):
+		candidate_input=None, development_cache=None, controller=None, controller_sha256=None):
 	out.mkdir(parents=True, exist_ok=False)
 	result = dict(status='FAIL', builds=[])
 	try:
@@ -207,6 +244,7 @@ def run(out, baseline, candidate, cargo, baseline_input=None, source_only=False,
 			channel = candidate_channel if source_only else revision_pin(revision)
 			command = [str(cargo), '+' + channel, 'build', '--locked', '--release', '--bin', 'rnx']
 			compiler = compiler_digests(channel)
+			driver = export_controller(revision, controller, controller_sha256)
 			if index == 0 and baseline_input is not None:
 				row = json.loads(baseline_input.read_text())
 				if row.get('publication_commit', row['source_commit']) != revision:
@@ -231,11 +269,11 @@ def run(out, baseline, candidate, cargo, baseline_input=None, source_only=False,
 			with archive.open('xb') as stream:
 				subprocess.run(['sh', str(ROOT/'tools/export-source.sh'), revision], cwd=ROOT, stdout=stream, check=True)
 			if role == 'candidate' and development_cache is not None:
-				recipe = dict(command=command[1:], compiler=compiler,
+				recipe = dict(command=command[1:], compiler=compiler, controller=controller_sha256,
 					environment=environment(build_environment(os.environ, channel)))
 				key = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
 				with warm_source(development_cache / key, archive, recipe) as (source, target):
-					row, _, _ = build_installed(out, role, revision, command, compiler, archive, source, target, channel, False)
+					row, _, _ = build_installed(out, role, revision, command, compiler, archive, source, target, channel, False, driver)
 				row['development_cache'] = key
 				result['builds'].append(row)
 				continue
@@ -246,7 +284,7 @@ def run(out, baseline, candidate, cargo, baseline_input=None, source_only=False,
 			subprocess.run(['tar', '-xf', str(archive), '-C', str(source)], check=True)
 			with OwnedBuild(out, f'cache-{index:02d}') as owned:
 				target = fresh_target(out, index)
-				row, retained, receipt = build_installed(out, role, revision, command, compiler, archive, source, target, channel, True)
+				row, retained, receipt = build_installed(out, role, revision, command, compiler, archive, source, target, channel, True, driver)
 				row['retained_copy'] = verify_copy(target, row['binary'], row['sha256'], receipt)
 				owned.keep([*retained, receipt])
 			row['cleanup'] = dict(receipt=str(out/(target.name+'-RELEASE.json')), sha256=digest(out/(target.name+'-RELEASE.json')))
@@ -357,6 +395,8 @@ def main():
 	if sys.argv[1:2] == ['development-vectors']:
 		return development_vectors(sys.argv[2:])
 	p = argparse.ArgumentParser(description=__doc__)
+	p.add_argument('--controller', type=Path)
+	p.add_argument('--controller-sha256')
 	p.add_argument('--cargo', required=True, type=Path)
 	p.add_argument('--out', required=True, type=Path)
 	p.add_argument('--baseline', required=True)
@@ -367,7 +407,7 @@ def main():
 	p.add_argument('--source-only', action='store_true')
 	a = p.parse_args()
 	return run(a.out.resolve(), a.baseline, a.candidate, a.cargo.absolute(), a.baseline_input,
-		a.source_only, a.candidate_input, a.development_cache)
+		a.source_only, a.candidate_input, a.development_cache, a.controller, a.controller_sha256)
 
 
 if __name__ == '__main__':
