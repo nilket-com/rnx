@@ -21,7 +21,8 @@ std::thread_local! {
 /// use up to seven helper threads per library copy. The caller participates
 /// and joins the helpers before returning. The arithmetic order is fixed.
 ///
-/// Native ArrayIter sum and collect, comparison counts, live AXPY and fused
+/// Native ArrayIter sum and sum_if use the same threshold. Native collect,
+/// comparison counts, live AXPY and fused
 /// writers, and modular fills of at least 1,000,000 rows share the same seven
 /// helper slots with reductions.
 ///
@@ -81,7 +82,7 @@ impl Drop for Lease<'_> {
 	}
 }
 
-fn layout(chunks: usize) -> (usize, usize) {
+pub(crate) fn layout(chunks: usize) -> (usize, usize) {
 	let group = chunks.div_ceil(MAX_GROUPS).next_power_of_two().max(8);
 	(group, chunks.div_ceil(group))
 }

@@ -1,0 +1,11 @@
+typed	on	detected	avx2-if-available
+typed	on	forced	portable
+typed	on	denied	checked
+typed	off	detected	checked
+nonfloat	on	detected	checked-serial
+nonfloat	off	detected	checked-serial
+swap_direction	1.0	>	0.0	3ff0000000000000	true
+ordered_ne	NaN	!=	0.0	nan	true
+minus_zero_addend	-0.0,-1.0	>=	0.0	8000000000000000	true
+wrong_lane	9007199254740992.0,1.0,1.0,0.0	>	0.0	4340000000000000	true
+lost_flag	-0.0	==	0.0	8000000000000000	true

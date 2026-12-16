@@ -50,7 +50,7 @@ impl Executor {
 		count: u32,
 		fuel: &mut usize,
 		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
-		native: Option<crate::experimental_native::boundary::IterCode<'_>>,
+		native: Option<crate::experimental_core::region::cache::IterRoute<'_>>,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let end = start.checked_add(count).ok_or_else(invalid)?;

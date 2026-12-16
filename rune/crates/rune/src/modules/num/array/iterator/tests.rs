@@ -457,3 +457,14 @@ fn iterator_miri_0448() {
 
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 pub(crate) mod oracle;
+
+#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+pub(crate) mod sum_if;
+
+#[cfg(all(
+	feature = "native-code",
+	target_arch = "x86_64",
+	target_os = "linux",
+	not(miri)
+))]
+mod terminal_0451;

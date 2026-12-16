@@ -1,0 +1,9 @@
+spawn_1	1	once	-0.0	true	n
+spawn_4	4	once	-0.0	true	n
+spawn_7	7	once	-0.0	true	n
+spawn_1_4_7	4	once	-0.0	true	n
+panic_0	-	discard	Array reduction participant panicked	-	0
+panic_4	-	discard	Array reduction participant panicked	-	0
+lease_denied	1	serial	-0.0	true	n
+flag_reserve_denied	4	serial	-0.0	true	n
+output_reserve_denied	7	serial	-0.0	true	n

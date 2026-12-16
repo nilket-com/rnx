@@ -10,12 +10,13 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 	module.function_meta(zip)?;
 	module.function_meta(map)?;
 	module.function_meta(sum)?;
+	module.function_meta(sum_if)?;
 	module.function_meta(collect)?;
 	Ok(())
 }
 
 /// Exact-length iteration over one or two packed f64 arrays.
-/// Each operation consumes the iterator. Only sum and collect run its stages.
+/// Each operation consumes the iterator. Only sum, sum_if and collect run its stages.
 #[derive(crate::Any)]
 #[rune(item = ::std::num, dismantle)]
 struct ArrayIter {
@@ -63,7 +64,7 @@ impl ArrayIter {
 		self.stages.is_empty() && self.right.is_none()
 	}
 
-	fn visit(&self, mut push: impl FnMut(f64)) -> Result<(), VmError> {
+	fn visit(&self, mut push: impl FnMut(f64) -> Result<(), VmError>) -> Result<(), VmError> {
 		if self.right.is_some() && self.stages.is_empty() {
 			return Err(VmError::panic(PAIR));
 		}
@@ -84,7 +85,7 @@ impl ArrayIter {
 				};
 				value = *v;
 			}
-			push(value);
+			push(value)?;
 		}
 		Ok(())
 	}
@@ -138,11 +139,49 @@ fn sum(this: ArrayIter) -> Result<f64, VmError> {
 			lanes = [-0.0; 8];
 			row = 0;
 		}
+		Ok(())
 	})?;
 	if row != 0 {
 		tree.push(reduce::finish(lanes));
 	}
 	Ok(tree.result())
+}
+
+/// Sum values for which the predicate returns true. It must return a bool.
+/// Stages and predicate run in row order, with the inputs borrowed for reading.
+/// A zipped pair requires a map first. Rejected rows keep their positions in
+/// the eight-lane sum tree. No matches gives +0.0. Otherwise the sign of zero
+/// is preserved and NaN payloads are unspecified. A native comparison may
+/// share helpers under the same participant limit as Array.sum.
+#[rune::function(instance)]
+fn sum_if(this: ArrayIter, p: Function) -> Result<f64, VmError> {
+	let mut tree = reduce::Tree::new();
+	let mut lanes = [-0.; 8];
+	let mut row = 0;
+	let mut any = false;
+	this.visit(|v| {
+		let result = p.call::<Value>((v,))?;
+		let Some(Inline::Bool(keep)) = result.as_inline() else {
+			return Err(VmError::panic(
+				"ArrayIter.sum_if predicate must return a bool",
+			));
+		};
+		if *keep {
+			lanes[row % 8] += v;
+			any = true;
+		}
+		row += 1;
+		if row == reduce::CHUNK {
+			tree.push(reduce::finish(lanes));
+			lanes = [-0.; 8];
+			row = 0;
+		}
+		Ok(())
+	})?;
+	if row != 0 {
+		tree.push(reduce::finish(lanes));
+	}
+	Ok(if any { tree.result() } else { 0. })
 }
 
 /// Collect mapped rows into an independent packed f64 array.
@@ -155,7 +194,8 @@ fn collect(this: ArrayIter) -> Result<Array, VmError> {
 		Array::reserve(Kind::F64, this.left.borrow_ref()?.len()).map_err(VmError::panic)?;
 	this.visit(|v| {
 		out.append(Some(Element::F64(v)))
-			.expect("reserved one slot per row")
+			.expect("reserved one slot per row");
+		Ok(())
 	})?;
 	Ok(out)
 }

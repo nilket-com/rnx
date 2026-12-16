@@ -395,19 +395,33 @@ pub(crate) struct ProgramRegions {
 struct IterReady {
 	function: u32,
 	pc: u32,
-	native: crate::experimental_native::boundary::NativeIter,
-	_reservation: Token<'static>,
+	kind: IterKind,
+}
+
+#[allow(clippy::large_enum_variant)]
+enum IterKind {
+	// The mapping must be freed before returning its reservation.
+	Generated {
+		native: crate::experimental_native::boundary::NativeIter,
+		_reservation: Token<'static>,
+	},
+	Filtered,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum IterRoute<'a> {
+	Generated(crate::experimental_native::boundary::IterCode<'a>),
+	Filtered,
 }
 impl ProgramRegions {
-	pub(crate) fn iterator(
-		&self,
-		function: u32,
-		pc: u32,
-	) -> Option<crate::experimental_native::boundary::IterCode<'_>> {
+	pub(crate) fn iterator(&self, function: u32, pc: u32) -> Option<IterRoute<'_>> {
 		self.iter
 			.iter()
 			.find(|r| r.function == function && r.pc == pc)
-			.map(|r| r.native.code())
+			.map(|r| match &r.kind {
+				IterKind::Generated { native, .. } => IterRoute::Generated(native.code()),
+				IterKind::Filtered => IterRoute::Filtered,
+			})
 	}
 
 	pub(crate) fn has_collections(&self) -> bool {
@@ -1630,6 +1644,38 @@ impl Build<'_> {
 		if self.enabled != Enabled::Yes || self.capped() || !self.reserve_descriptor() {
 			return None;
 		}
+		if site.predicate().is_some() {
+			let bytes = core::mem::size_of::<IterReady>();
+			if self.program_metadata.saturating_add(bytes) > self.limits.program_metadata_bytes {
+				self.summary.metadata += 1;
+				return None;
+			}
+			let mut evicted = StdVec::new();
+			let reserved = CACHE.with(|cache| {
+				cache
+					.borrow_mut()
+					.reserve(self.limits, self.id, 0, bytes, &mut evicted)
+			});
+			drop(evicted);
+			if !reserved {
+				self.summary.thread_bound += 1;
+				return None;
+			}
+			if self.iter.try_reserve_exact(1).is_err() {
+				unreserve(self.id, 0, bytes);
+				return None;
+			}
+			self.iter.push(IterReady {
+				function,
+				pc: site.pc,
+				kind: IterKind::Filtered,
+			});
+			self.program_metadata += bytes;
+			self.summary.metadata_bytes += bytes as u64;
+			self.summary.regions += 1;
+			self.summary.loaded += 1;
+			return Some(());
+		}
 		let metadata = MODULE_RESERVE_BYTES + core::mem::size_of::<IterReady>();
 		if self.program_metadata.saturating_add(metadata) > self.limits.program_metadata_bytes {
 			return None;
@@ -1725,8 +1771,10 @@ impl Build<'_> {
 		self.iter.push(IterReady {
 			function,
 			pc: site.pc,
-			native,
-			_reservation: reservation,
+			kind: IterKind::Generated {
+				native,
+				_reservation: reservation,
+			},
 		});
 		Some(())
 	}

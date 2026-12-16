@@ -361,6 +361,9 @@ fn schedule_sum(f: &mut ir::Function, zipped: bool) -> Option<()> {
 }
 
 fn generate(site: &Site) -> Result<(Kernel, String, String, String), NativeRefusal> {
+	if site.predicate().is_some() {
+		return Err(NativeRefusal::Shape);
+	}
 	let isa = lower::shared_isa()?;
 	let f = build(site, &isa);
 	cranelift_codegen::verify_function(&f, &*isa)

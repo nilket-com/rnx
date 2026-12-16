@@ -480,6 +480,7 @@ use crate::packed_array::reduce;
 fn failure(reason: &'static str) -> Error {
 	err(ErrorKind::Panic).with_detail(Detail::Reduction(reason))
 }
+mod sum_if;
 impl Store {
 	pub(crate) fn iter_guard(&self, values: &[Value]) -> Result<()> {
 		let x = self
@@ -504,7 +505,7 @@ impl Store {
 		fuel: &mut usize,
 		_eligible: bool,
 		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
-		native: Option<crate::experimental_native::boundary::IterCode<'_>>,
+		native: Option<crate::experimental_core::region::cache::IterRoute<'_>>,
 	) -> Result<Value> {
 		let inputs = 1 + usize::from(site.zip);
 		if args.len() != inputs + site.captures {
@@ -515,6 +516,32 @@ impl Store {
 			.array_owner(args[0])?
 			.reduction_input(false)
 			.map_err(failure)?;
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		use crate::experimental_core::region::cache::IterRoute;
+		if let Some((op, rev, threshold, at)) = site.predicate() {
+			let t = match threshold {
+				Node::Constant(v) => Value::F64(v),
+				Node::Capture(0) => args[1],
+				_ => return Err(err(ErrorKind::InvalidCode)),
+			};
+			#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+			match native {
+				Some(IterRoute::Generated(_)) => return Err(err(ErrorKind::InvalidCode)),
+				Some(IterRoute::Filtered) if !x.is_empty() => {
+					if let Value::F64(t) = t {
+						return sum_if::native(x, op, rev, t, _eligible, fuel).map(Value::F64);
+					}
+				}
+				_ => {}
+			}
+			return sum_if::checked(self, x, op, rev, t, at, fuel).map(Value::F64);
+		}
+		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+		let native = match native {
+			Some(IterRoute::Generated(k)) => Some(k),
+			None => None,
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		};
 		let y = if site.zip {
 			self.array_owner(args[1])?
 				.reduction_input(false)

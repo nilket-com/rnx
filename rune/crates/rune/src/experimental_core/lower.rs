@@ -2748,7 +2748,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		}
 
-		if self.iter_call(call, out, span, false)? {
+		if self.iter_call(call, out, span, false)? || self.sum_if_call(call, out, span)? {
 			return Ok(());
 		}
 		if let Some(site) = self.chain_site(call) {

@@ -853,6 +853,7 @@ impl CountCode<'_> {
 
 pub(crate) mod count_kernel;
 pub(crate) mod fill_kernel;
+pub(crate) mod sum_if;
 
 type IterEntry = unsafe extern "C" fn(*const f64, *const f64, u64, *const f64, *mut f64) -> u64;
 pub(crate) struct NativeIter {
