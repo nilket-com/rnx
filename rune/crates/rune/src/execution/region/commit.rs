@@ -665,7 +665,7 @@ mod tests {
 	}
 
 	#[test]
-	fn p2b_validate_is_pure_and_rechecks_old_values() {
+	fn validate_is_pure_and_rechecks_entry_values() {
 		let (_code, region) = while_region();
 		let original = window();
 		let mut buf = unbox(&region, &original);
@@ -772,10 +772,10 @@ mod tests {
 }
 
 #[cfg(test)]
-mod b1_tests;
+mod validate_apply_tests;
 
 #[cfg(test)]
-mod r1_tests;
+mod canonical_entry_tests;
 
 /// Both read-only owners are frame roots excluded from the scalar window. Publish
 /// scalar writes only after the shared borrows end and the exit validates.

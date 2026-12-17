@@ -110,7 +110,7 @@ fn require_child() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p1_native_differential_corpus() {
+fn native_differential_corpus() {
 	run_child("child_corpus");
 }
 
@@ -119,8 +119,8 @@ fn p1_native_differential_corpus() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p1_native_differential_new_cases() {
-	run_child("child_new_cases");
+fn native_differential_alias_and_control_flow_cases() {
+	run_child("child_alias_and_control_flow");
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn p1_native_differential_new_cases() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p1_native_refusals() {
+fn native_refusals() {
 	run_child("child_refusals");
 }
 
@@ -137,7 +137,7 @@ fn p1_native_refusals() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p1_native_lifecycle_and_contract() {
+fn native_lifecycle_and_contract() {
 	run_child("child_lifecycle");
 }
 
@@ -598,7 +598,7 @@ pub(super) fn corpus_cases() -> Vec<Case> {
 	cases
 }
 
-pub(super) fn new_cases() -> Vec<Case> {
+pub(super) fn alias_and_control_flow_cases() -> Vec<Case> {
 	let mut cases = vec![
 		Case {
 			name: "alias_out_lhs_rhs_and_out_rhs".into(),
@@ -906,7 +906,7 @@ pub(super) fn run_case(case: &Case) -> (Stats, Stats) {
 }
 
 #[test]
-#[ignore = "P1 native worker: run by p1_native_differential_corpus in a child process"]
+#[ignore = "Native worker: run by native_differential_corpus in a child process"]
 fn child_corpus() {
 	require_child();
 	for case in corpus_cases() {
@@ -915,16 +915,16 @@ fn child_corpus() {
 }
 
 #[test]
-#[ignore = "P1 native worker: run by p1_native_differential_new_cases in a child process"]
-fn child_new_cases() {
+#[ignore = "Native worker: run by native_differential_alias_and_control_flow_cases in a child process"]
+fn child_alias_and_control_flow() {
 	require_child();
-	for case in new_cases() {
+	for case in alias_and_control_flow_cases() {
 		run_case(&case);
 	}
 }
 
 #[test]
-#[ignore = "P1 native worker: run by p1_native_refusals in a child process"]
+#[ignore = "Native worker: run by native_refusals in a child process"]
 fn child_refusals() {
 	require_child();
 	for case in refusal_cases() {
@@ -937,9 +937,9 @@ fn child_refusals() {
 /// fits the sweep bound.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn p1_case_expectations_compile_only() {
+fn case_expectations_compile_only() {
 	let mut cases = corpus_cases();
-	cases.extend(new_cases());
+	cases.extend(alias_and_control_flow_cases());
 	cases.extend(refusal_cases());
 	hook::uninstall();
 
@@ -1074,7 +1074,7 @@ fn entry_buffer(region: &Region, limit: i64) -> Vec<i64> {
 }
 
 #[test]
-#[ignore = "P1 native worker: run by p1_native_lifecycle_and_contract in a child process"]
+#[ignore = "Native worker: run by native_lifecycle_and_contract in a child process"]
 fn child_lifecycle() {
 	require_child();
 	let region = lifecycle_region();
@@ -1313,12 +1313,12 @@ fn vm_screened(phase: &str, mut step: impl FnMut(usize)) {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p1_native_vm_exec_screen() {
+fn native_load_call_drop_checks_virtual_memory_and_executable_maps() {
 	run_child("child_vm_exec_screen");
 }
 
 #[test]
-#[ignore = "P1 native worker: run by p1_native_vm_exec_screen in a child process"]
+#[ignore = "Native worker: run by native_load_call_drop_checks_virtual_memory_and_executable_maps in a child process"]
 fn child_vm_exec_screen() {
 	require_child();
 	let region = lifecycle_region();
@@ -1420,12 +1420,12 @@ fn print_located(phase: &str, located: &[MapInfo]) {
 /// The anonymous executable KiB delta against the baseline is printed as corroboration only.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p1c_native_live_mapping_positive_control() {
+fn native_live_mapping_positive_control() {
 	run_child("child_live_mapping");
 }
 
 #[test]
-#[ignore = "P1c native worker: run by p1c_native_live_mapping_positive_control in a child process"]
+#[ignore = "Native worker: run by native_live_mapping_positive_control in a child process"]
 fn child_live_mapping() {
 	require_child();
 	let region = lifecycle_region();
@@ -1508,7 +1508,7 @@ fn child_live_mapping() {
 
 /// Synthetic maps lines: the parser alone, no file system (runs in process and under Miri).
 #[test]
-fn p1c_maps_parser_synthetic_lines() {
+fn maps_parser_synthetic_lines() {
 	let anon = parse_maps_line("7f1c2a400000-7f1c2a401000 r-xp 00000000 00:00 0").unwrap();
 	assert_eq!((anon.start, anon.end), (0x7f1c2a400000, 0x7f1c2a401000));
 	assert_eq!(
@@ -1557,18 +1557,18 @@ fn p1c_maps_parser_synthetic_lines() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: executes native code in an isolated process")]
-fn n2_collection_native_differentials() {
-	run_child("n2_collection_native_worker");
+fn collection_native_differentials() {
+	run_child("collection_native_worker");
 }
 
 #[test]
 #[ignore]
-fn n2_collection_native_worker() {
+fn collection_native_worker() {
 	assert!(
 		std::env::var_os(CHILD_ENV).is_some(),
 		"isolated worker only"
 	);
-	use crate::execution::region::n2_tests::{BOOLEAN, INTEGER, SIEVE};
+	use crate::execution::region::snapshot_transaction_tests::{BOOLEAN, INTEGER, SIEVE};
 	for (name, text) in [
 		("n2_integer", INTEGER),
 		("n2_boolean", BOOLEAN),
@@ -1758,21 +1758,21 @@ fn n2_collection_native_worker() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: executes native code in an isolated process")]
-fn n3_vector_native_differentials() {
-	run_child("n3_vector_native_worker");
+fn vector_native_differentials() {
+	run_child("vector_native_worker");
 }
 
 #[test]
 #[ignore]
-fn n3_vector_native_worker() {
+fn vector_native_worker() {
 	assert!(
 		std::env::var_os(CHILD_ENV).is_some(),
 		"isolated worker only"
 	);
-	use crate::execution::region::{cache, n3_tests};
+	use crate::execution::region::{cache, vector_iteration_tests};
 	for (name, source, targets, loaded) in [
-		("n3_integer", n3_tests::INTEGER, "CFR", 2),
-		("n3_boolean", n3_tests::BOOLEAN, "CF", 1),
+		("n3_integer", vector_iteration_tests::INTEGER, "CFR", 2),
+		("n3_boolean", vector_iteration_tests::BOOLEAN, "CF", 1),
 		(
 			"n3_empty",
 			"fn sum(v) { let n=0; for x in v { n+=x; } n } pub fn main(x) { sum([]) }",
@@ -1794,7 +1794,10 @@ fn n3_vector_native_worker() {
 		let (stats, _) = run_case(&case);
 		assert!(stats.native_entries > 0, "{name}");
 	}
-	for (text, boolean) in [(n3_tests::I64_BENCH, false), (n3_tests::BOOL_BENCH, true)] {
+	for (text, boolean) in [
+		(vector_iteration_tests::I64_BENCH, false),
+		(vector_iteration_tests::BOOL_BENCH, true),
+	] {
 		let p = compile_source(&format!("{text}\npub fn main(x) {{ kernel(x) }}"));
 		let main = p.function(Hash::type_hash(["main"])).unwrap();
 		let install = hook::install_native(&p.code, None);
@@ -1846,7 +1849,7 @@ fn n3_vector_native_worker() {
 		if !boolean {
 			// A vector alternative is a real loaded region and compile. Neither cap
 			// may be bypassed by attaching it to a scalar primary.
-			let cap = compile_source(n3_tests::INTEGER);
+			let cap = compile_source(vector_iteration_tests::INTEGER);
 			let cap_main = cap.function(Hash::type_hash(["main"])).unwrap();
 			for compile_cap in [false, true] {
 				cache::clear_for_test();
@@ -1895,13 +1898,13 @@ fn n3_vector_native_worker() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: executes native code in an isolated process")]
-fn n4_append_native_differentials() {
-	run_child("n4_append_native_worker");
+fn append_native_differentials() {
+	run_child("append_native_worker");
 }
 
 #[test]
 #[ignore]
-fn n4_append_native_worker() {
+fn append_native_worker() {
 	assert!(
 		std::env::var_os(CHILD_ENV).is_some(),
 		"isolated worker only"

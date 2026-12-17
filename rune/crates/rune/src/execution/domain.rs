@@ -1118,7 +1118,7 @@ mod tests {
 		assert_eq!(d.collect_programs().unwrap().retained, 0);
 	}
 	#[test]
-	fn context_epochs_fail_closed_but_old_snapshot_stays_compatible() {
+	fn context_epoch_change_rejects_compilation_but_preserves_snapshot() {
 		let mut c = context();
 		let mut d = domain(&c);
 		let key = compile(&mut d, &c, "pub fn main(){7}");
@@ -1293,7 +1293,7 @@ mod tests {
 		cancel_and_budget_leave_domain_case(true);
 	}
 	#[test]
-	fn domain_brand_and_recycled_generation_reject_old_handles() {
+	fn domain_brand_and_recycled_generation_reject_stale_handles() {
 		let c = context();
 		let mut a = domain(&c);
 		let b = domain(&c);
@@ -1305,10 +1305,10 @@ mod tests {
 			generation: root.generation,
 		};
 		drop(root);
-		let fresh = a.i64(8).unwrap();
+		let replacement = a.i64(8).unwrap();
 		assert!(a.scalar(&stale).is_err());
 		drop(stale);
-		assert_eq!(a.scalar(&fresh).unwrap(), Some(Scalar::I64(8)));
+		assert_eq!(a.scalar(&replacement).unwrap(), Some(Scalar::I64(8)));
 	}
 	fn other_context_is_refused(c: &Context, other: &Context) {
 		let mut d = domain(c);

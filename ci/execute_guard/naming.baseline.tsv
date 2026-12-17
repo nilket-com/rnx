@@ -835,9 +835,6 @@ file::iteration_hash_tests::builtin_receiver_hashes_match_stock_values	rust.bind
 file::tests	rust.fn	iterator_names_match_stock_types_and_classify_validated_payloads	stock	1
 @	rune/crates/rune/src/execution/domain.rs
 file::impl ProgramDomain::get	rust.binding	temporary	temporary	1
-file::tests	rust.fn	context_epochs_fail_closed_but_old_snapshot_stays_compatible	old	1
-file::tests	rust.fn	domain_brand_and_recycled_generation_reject_old_handles	old	1
-file::tests::domain_brand_and_recycled_generation_reject_old_handles	rust.binding	fresh	fresh	1
 @	rune/crates/rune/src/execution/error_class.rs
 file::tests	rust.fn	every_fresh_kind_has_explicit_fail_closed_projection	fresh	1
 file::tests	rust.fn	every_reviewed_legacy_variant_projects_to_its_class	legacy	1
@@ -1067,7 +1064,6 @@ file::capture_live_write_destination	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/region/commit.rs
 file::IterCommit	rust.field	new	new	1
 file::apply	rust.binding	old	old	1
-file::tests	rust.fn	p2b_validate_is_pure_and_rechecks_old_values	old	1
 file::validate_mode	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/region/commit/counts/schedule.rs
 file::run	rust.binding	old	old	1
@@ -1809,10 +1805,6 @@ file::plants	rust.binding	temporary	temporary	1
 file::impl IterCode < '_ >::collect	rust.binding	old	old	1
 @	rune/crates/rune/src/native_backend/boundary/fill_kernel/proof.rs
 file::prove	rust.binding	new	new	1
-@	rune/crates/rune/src/native_backend/exec_tests.rs
-file	rust.fn	child_new_cases	new	1
-file	rust.fn	new_cases	new	1
-file	rust.fn	p1_native_differential_new_cases	new	1
 @	rune/crates/rune/src/native_backend/iterator.rs
 file::capture	rust.binding	temp	temp	1
 file::hoist	rust.binding	old	old	2
@@ -1837,10 +1829,10 @@ file::emit	rust.binding	new	new	1
 file::emit	rust.binding	old	old	5
 @	rune/crates/rune/src/native_backend/lower/writer_prefix.rs
 file::analyze	rust.binding	new	new	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/index_fill.rs
+@	rune/crates/rune/src/native_backend/production_tests/packed/index_fill.rs
 file	rust.fn	legacy_fill	legacy	1
 file::benchmark_pass	rust.parameter	legacy	legacy	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_three.rs
+@	rune/crates/rune/src/native_backend/production_tests/packed/write_three.rs
 file::short_operands	rust.binding	stock	stock	1
 @	rune/crates/rune/src/packed_array/reduce/parallel.rs
 file::impl Lease < 'a >::take	rust.binding	old	old	1

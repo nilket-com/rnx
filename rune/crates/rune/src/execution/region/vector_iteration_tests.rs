@@ -13,7 +13,7 @@ pub(crate) const I64_BENCH: &str = include_str!("fixtures/vec_iter_i64.rn");
 pub(crate) const BOOL_BENCH: &str = include_str!("fixtures/vec_iter_bool.rn");
 
 #[test]
-fn n3_reachability_keeps_live_return_adjacent_side_entries() {
+fn reachability_keeps_live_return_adjacent_side_entries() {
 	for live in [false, true] {
 		let mut f = Function::new(3, 1).unwrap();
 		lit(&mut f, 1, Value::I64(0), 0);
@@ -55,7 +55,7 @@ fn n3_reachability_keeps_live_return_adjacent_side_entries() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n3_shared_rows_still_refuses_heap_search() {
+fn shared_rows_still_refuses_heap_search() {
 	let p = compile(include_str!("fixtures/n3_shared_rows.rn"));
 	let regions = analyze(&p.code, 0).unwrap();
 	assert_eq!(regions.len(), 1);
@@ -67,7 +67,7 @@ fn n3_shared_rows_still_refuses_heap_search() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: source compilation and every-fuel sweep")]
-fn n3_scalar_vectors_full_state_every_fuel() {
+fn scalar_vectors_full_state_every_fuel() {
 	for text in [
 		INTEGER,
 		BOOLEAN,
@@ -75,7 +75,7 @@ fn n3_scalar_vectors_full_state_every_fuel() {
 		"fn sum(v) { let n=0; for x in v { n+=x; } n } pub fn main(x) { sum([x,true]) }",
 	] {
 		let p = compile(text);
-		let stats = super::p2b_tests::sweep_inputs(
+		let stats = super::copy_release_tests::sweep_inputs(
 			&p.code,
 			main_of(&p),
 			&[
@@ -92,7 +92,7 @@ fn n3_scalar_vectors_full_state_every_fuel() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n3_none_preserves_output_and_invalid_exit_rolls_back_cursor() {
+fn none_preserves_output_and_invalid_exit_rolls_back_cursor() {
 	let p =
 		compile("pub fn main(values) { let total=0; for value in values { total+=value; } total }");
 	let main = main_of(&p);

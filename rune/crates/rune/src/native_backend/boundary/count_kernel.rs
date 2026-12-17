@@ -216,7 +216,7 @@ leaf!(
 
 #[cfg(all(test, not(miri)))]
 #[test]
-fn offsets_0447() {
+fn count_kernel_slice_offsets() {
 	use Binary::*;
 	use NumericSlice::{F64, I64};
 	let mut ints = [0i64; 40];

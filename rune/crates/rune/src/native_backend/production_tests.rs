@@ -15,9 +15,9 @@
 //! Output lines prefixed `P2TABLE`, `P2LIMIT`, `P2MAP` and `P2RSS` are machine-readable
 //! report rows.
 use super::exec_tests::{
-	anon_exec_kib, bin, branch, build, compile_source, corpus_cases, ints, invoke, jump, lit, loc,
-	new_cases, read_maps, refusal_cases, rune, status_kib, store, Arg, Case, Observed, Outcome,
-	BIG_FUEL, MAX_SWEEP,
+	alias_and_control_flow_cases, anon_exec_kib, bin, branch, build, compile_source, corpus_cases,
+	ints, invoke, jump, lit, loc, read_maps, refusal_cases, rune, status_kib, store, Arg, Case,
+	Observed, Outcome, BIG_FUEL, MAX_SWEEP,
 };
 use crate::execution::{
 	arithmetic::Binary,
@@ -46,7 +46,7 @@ const DEADLINE: Duration = Duration::from_secs(600);
 
 fn run_child_with(inner: &str, env: &[(&str, &std::ffi::OsStr)]) {
 	let exe = std::env::current_exe().expect("current test binary");
-	let name = format!("native_backend::p2_tests::{inner}");
+	let name = format!("native_backend::production_tests::{inner}");
 	let started = Instant::now();
 	let mut command = Command::new(exe);
 	command
@@ -381,16 +381,16 @@ pub(super) fn partial_refusal_case() -> Case {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_production_matches_interpreter_every_fuel() {
+fn production_matches_interpreter_every_fuel() {
 	run_child("child_production_every_fuel");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_production_every_fuel() {
 	require_child();
 	let mut cases = corpus_cases();
-	cases.extend(new_cases());
+	cases.extend(alias_and_control_flow_cases());
 	cases.extend(refusal_cases());
 	cases.extend(bench_kernel_cases());
 	cases.push(partial_refusal_case());
@@ -410,12 +410,12 @@ fn child_production_every_fuel() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p2_bench_kernel_admission() {
+fn bench_kernel_admission() {
 	run_child("child_bench_kernel_admission");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_bench_kernel_admission() {
 	require_child();
 	for (name, text, loaded) in [
@@ -480,12 +480,12 @@ fn child_bench_kernel_admission() {
 	miri,
 	ignore = "Miri: compiles and runs generated code in a child process"
 )]
-fn p2_production_never_runs_with_test_hook_installed() {
+fn production_never_runs_with_test_hook_installed() {
 	run_child("child_hook_exclusion");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_hook_exclusion() {
 	require_child();
 	execution();
@@ -532,7 +532,7 @@ fn child_hook_exclusion() {
 fn assert_send<T: Send>() {}
 
 #[test]
-fn p2_types_stay_send_and_regions_stay_thread_bound() {
+fn types_stay_send_and_regions_stay_thread_bound() {
 	// `Store` (and so `Root`'s owner) is deliberately `!Send` in the base (it carries a
 	// `PhantomData<Rc<()>>`); the feature does not change that. The types that were `Send`
 	// stay `Send`:
@@ -567,12 +567,12 @@ fn p2_types_stay_send_and_regions_stay_thread_bound() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_cache_is_thread_local() {
+fn cache_is_thread_local() {
 	run_child("child_thread_local");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_thread_local() {
 	require_child();
 	execution();
@@ -617,12 +617,12 @@ fn child_thread_local() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_partial_refusal_keeps_other_regions() {
+fn partial_refusal_keeps_other_regions() {
 	run_child("child_partial_refusal");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_partial_refusal() {
 	require_child();
 	let case = partial_refusal_case();
@@ -652,12 +652,12 @@ fn snapshot(code: &Code) -> (u32, Vec<String>) {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p2_prepare_touches_neither_store_nor_program() {
+fn prepare_touches_neither_store_nor_program() {
 	run_child("child_prepare_pure");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_prepare_pure() {
 	require_child();
 	execution();
@@ -695,12 +695,12 @@ fn child_prepare_pure() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_invalid_exit_poisons_region_and_falls_back() {
+fn invalid_exit_poisons_region_and_falls_back() {
 	run_child("child_invalid_exit");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_invalid_exit() {
 	require_child();
 	execution();
@@ -738,12 +738,12 @@ fn child_invalid_exit() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_frame_entry_resuming_at_header_skips_it_once() {
+fn frame_entry_resuming_at_header_skips_it_once() {
 	run_child("child_frame_entry_resume");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_frame_entry_resume() {
 	use cache::methods::{Entry, EntryProgram};
 	struct AtHeader;
@@ -826,12 +826,12 @@ fn on(executor: &mut Executor, code: &Code, args: &[i64]) -> (String, bool, usiz
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_fuel_exit_at_header_is_consumed_once() {
+fn fuel_exit_at_header_is_consumed_once() {
 	run_child("child_fuel_exit_resume");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_fuel_exit_resume() {
 	require_child();
 	execution();
@@ -851,12 +851,12 @@ fn child_fuel_exit_resume() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_cancel_pending_at_header_pc0_is_consumed_by_interpreter() {
+fn cancel_pending_at_header_pc0_is_consumed_by_interpreter() {
 	run_child("child_cancel_pc0");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_cancel_pc0() {
 	require_child();
 	execution();
@@ -909,12 +909,12 @@ fn child_cancel_pc0() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_cancel_tick_armed_disables_production_entry() {
+fn cancel_tick_armed_disables_production_entry() {
 	run_child("child_cancel_tick");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_cancel_tick() {
 	require_child();
 	execution();
@@ -940,7 +940,7 @@ fn child_cancel_tick() {
 	let o = native(code, main, &[Arg::I(25)], BIG_FUEL);
 	assert_eq!(o, plain(code, main, &[Arg::I(25)], BIG_FUEL));
 	assert_eq!(totals(code).entries, 1);
-	let assignment = compile_source(crate::execution::region::n1_tests::FOR);
+	let assignment = compile_source(crate::execution::region::numeric_live_in_tests::FOR);
 	let main = assignment.function(Hash::type_hash(["main"])).unwrap();
 	let code = &assignment.code;
 	assert_eq!(cache::prepare(code).unwrap().loaded, 1);
@@ -963,16 +963,16 @@ fn child_cancel_tick() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_resume_rule_matches_p1_hook_entry_counts() {
+fn resume_rule_matches_hook_entry_counts() {
 	run_child("child_resume_rule");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_resume_rule() {
 	require_child();
 	let mut cases = corpus_cases();
-	cases.extend(new_cases());
+	cases.extend(alias_and_control_flow_cases());
 	let mut compared = 0usize;
 	for case in &cases {
 		let code = case.src.code();
@@ -988,7 +988,7 @@ fn child_resume_rule() {
 				// P1 hook, native mode (with its simulator cross-check).
 				hook::resume();
 				hook::take_stats();
-				let p1 = invoke(code, main, args, fuel);
+				let hook_result = invoke(code, main, args, fuel);
 				let stats = hook::take_stats().unwrap();
 				assert!(hook::take_mismatch().is_none());
 				hook::suspend();
@@ -999,10 +999,14 @@ fn child_resume_rule() {
 					cache::evict(code.id());
 				}
 				let before = totals(code);
-				let p2 = native(code, main, args, fuel);
+				let production_result = native(code, main, args, fuel);
 				let d = minus(totals(code), before);
 
-				assert_eq!(p1, p2, "{}: fuel {fuel} {args:?}", case.name);
+				assert_eq!(
+					hook_result, production_result,
+					"{}: fuel {fuel} {args:?}",
+					case.name
+				);
 				assert_eq!(
 					(
 						stats.native_entries as u64,
@@ -1034,12 +1038,12 @@ fn child_resume_rule() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_repeated_tag_refusal_marks_region_cold() {
+fn repeated_tag_refusal_marks_region_cold() {
 	run_child("child_cold");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_cold() {
 	require_child();
 	// `k` is read only on a branch never taken, so the interpreter never fails on it, but
@@ -1107,12 +1111,12 @@ const LRU_EXEC_TOLERANCE_KIB: i64 = 1024;
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_lru_eviction_frees_code() {
+fn lru_eviction_frees_code() {
 	run_child("child_lru");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_lru() {
 	require_child();
 	execution();
@@ -1219,7 +1223,7 @@ fn child_lru() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: runs Cranelift in a child process")]
-fn p2_perf_buildid_dir_refuses_native() {
+fn perf_buildid_dir_refuses_native() {
 	let dir = std::env::temp_dir().join(format!("rune-p2-perf-{}", std::process::id()));
 	std::fs::create_dir_all(&dir).unwrap();
 	run_child_with("child_perf_env", &[("PERF_BUILDID_DIR", dir.as_os_str())]);
@@ -1232,7 +1236,7 @@ fn p2_perf_buildid_dir_refuses_native() {
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_perf_env() {
 	require_child();
 	assert!(
@@ -1268,12 +1272,12 @@ fn child_perf_env() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2_catch_unwind_maps_compile_panic() {
+fn catch_unwind_maps_compile_panic() {
 	run_child("child_compile_panic");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_compile_panic() {
 	require_child();
 	execution();
@@ -1308,12 +1312,12 @@ fn child_compile_panic() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p2_in_flight_markers_and_unwinding() {
+fn in_flight_markers_and_unwinding() {
 	run_child("child_in_flight");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_in_flight() {
 	require_child();
 	execution();
@@ -1472,7 +1476,7 @@ fn limit_row(name: &str, s: &NativeSummary) {
 }
 
 #[test]
-fn p2_analysis_work_estimate() {
+fn analysis_work_estimate() {
 	assert_eq!(cache::analysis_work(10, 0, 4), 10 + 40);
 	assert_eq!(cache::analysis_work(10, 3, 4), 160 + 40);
 	assert_eq!(
@@ -1486,12 +1490,12 @@ fn p2_analysis_work_estimate() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p2_negative_caches_and_program_bounds() {
+fn negative_caches_and_program_bounds() {
 	run_child("child_bounds");
 }
 
 #[test]
-#[ignore = "P2 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_bounds() {
 	require_child();
 	execution();
@@ -1649,13 +1653,13 @@ fn child_bounds() {
 /// growable bookkeeping. This checks deterministic execution, not timings.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: executes native code in a child process")]
-fn b3_kernel_room_gate() {
-	run_child("child_b3_kernel_room_gate");
+fn kernel_routing_counters_with_growable_buffers() {
+	run_child("child_kernel_routing_counters");
 }
 
 #[test]
-#[ignore = "Native worker: launched by b3_kernel_room_gate"]
-fn child_b3_kernel_room_gate() {
+#[ignore = "Native worker: launched by kernel_routing_counters_with_growable_buffers"]
+fn child_kernel_routing_counters() {
 	require_child();
 	for (name, text) in [
 		("numeric", STAGE_NUMERIC),

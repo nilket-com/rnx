@@ -18,14 +18,14 @@
 //! (every cell, written or not, plus the whole record and the status); the simulator is the
 //! R1 semantics (R1's own every-fuel test holds native R1 to it on the same points).
 //! Production state equivalence (the interpreter's state, the store and the continuation
-//! after a Replay) is the existing three-mode differential (`b1_tests`), which runs
+//! after a Replay) is the existing three-mode differential (`range_loop_tests`), which runs
 //! unchanged; its forced-Replay protocol (`hook::force_replay`) disqualifies a region here,
 //! so forced Replays exercise the existing lowering and natural Replays the fast copy.
 use super::audit::Finding;
 use super::boundary::NativeRegion;
-use super::p2_tests::{V2_CALLS, V2_NUMERIC, V2_WHILE};
-use super::r1_tests::{canonical_entry, PAYLOADS, RANGES};
-use super::w13_tests::{corpus_regions, kernel};
+use super::cold_exit_and_branch_edge_tests::{corpus_regions, kernel};
+use super::iterator_exit_tests::{canonical_entry, PAYLOADS, RANGES};
+use super::production_tests::{V2_CALLS, V2_NUMERIC, V2_WHILE};
 use super::{lower, NativeRefusal};
 use crate::execution::region::{
 	abi::ExitRecord, analyze, hook, simulate::simulate, EntryClass, NodeOp, Region, Status, Target,
@@ -583,8 +583,8 @@ fn fuel_controls_keep_the_existing_checks() {
 	}
 }
 
-/// The B1 three-mode differential's cases (`b1_tests::corpus_programs`) and T5's
-/// (`b1_tests::w13_t5_programs`), each with its admitted regions and how many of them the
+/// The B1 three-mode differential's cases (`range_loop_tests::corpus_programs`) and T5's
+/// (`range_loop_tests::branch_source_programs`), each with its admitted regions and how many of them the
 /// test's own selection selects. Compile-only (analysis, no lowering), so identical before
 /// and after FUEL. A case whose every admitted region is selected (and which runs with no
 /// forced-Replay transform: none of these does) has all its natural Replays (CalleeFuel and
@@ -593,8 +593,8 @@ fn fuel_controls_keep_the_existing_checks() {
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
 fn fuel_natural_replay_cases() {
-	let mut programs = super::b1_tests::corpus_programs();
-	programs.extend(super::b1_tests::w13_t5_programs());
+	let mut programs = super::range_loop_tests::corpus_programs();
+	programs.extend(super::range_loop_tests::branch_source_programs());
 	let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
 	for (name, src) in &programs {
 		let code = src.code();
@@ -797,7 +797,7 @@ fn compare(
 
 /// Native against the simulator on the WHOLE `buf`, the whole record and the status, for
 /// the calls kernel and every selected corpus region, from canonical entry buffers
-/// (`r1_tests::canonical_entry`), every bounded range (empty, reversed, MIN, MAX), payload
+/// (`iterator_exit_tests::canonical_entry`), every bounded range (empty, reversed, MIN, MAX), payload
 /// (two one small add from overflow, one each way) and fuel (0..=64, 4096, 2^20 and the
 /// unsigned-guard boundaries 2^63 - 1, 2^63, 2^63 + 1, u64::MAX - 1, u64::MAX); then chains
 /// of re-entries from every resumable exit (Fuel, Replay, Retry), canonically refilled, at
@@ -953,7 +953,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 fn census_regions() -> Vec<(String, Region)> {
 	let mut out = Vec::new();
-	for (name, src) in super::p3a_tests::golden_programs() {
+	for (name, src) in super::resource_bound_tests::golden_programs() {
 		let code = src.code();
 		for id in 0..code.functions() as u32 {
 			let Ok(found) = analyze(code, id) else {
@@ -1080,7 +1080,7 @@ fn fuel_unselected_regions_keep_r1_machine_bytes() {
 /// census, not the golden text).
 fn golden_selected() -> (BTreeSet<String>, BTreeSet<String>) {
 	let (mut regions, mut programs) = (BTreeSet::new(), BTreeSet::new());
-	for (name, src) in super::p3a_tests::golden_programs() {
+	for (name, src) in super::resource_bound_tests::golden_programs() {
 		let code = src.code();
 		for id in 0..code.functions() as u32 {
 			let Ok(found) = analyze(code, id) else {
@@ -1100,7 +1100,7 @@ fn golden_selected() -> (BTreeSet<String>, BTreeSet<String>) {
 }
 
 /// FUEL's selected-only rule over two selection texts with the same lines (after
-/// `w13_tests::check_w13_delta` has accepted their delta: size-only, no page crossing):
+/// `cold_exit_and_branch_edge_tests::check_branch_layout_delta` has accepted their delta: size-only, no page crossing):
 /// every changed COMPILE or LOADED line is a selected region, and every changed SUMMARY
 /// line is a program holding one. Any other changed line is refused. Returns the changed
 /// selected regions.
@@ -1148,7 +1148,7 @@ pub(super) fn check_fuel_selected_only(
 /// selected region, is refused by the selected-only rule; the same change on a selected
 /// region is accepted by it; and a selected region whose new size crosses a page (with
 /// `mapped_bytes` following, or stale) is refused by the size-only rule
-/// (`w13_tests::check_w13_delta`) although the selected-only rule alone accepts it. Passes
+/// (`cold_exit_and_branch_edge_tests::check_branch_layout_delta`) although the selected-only rule alone accepts it. Passes
 /// before and after FUEL.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
@@ -1160,9 +1160,9 @@ fn fuel_selected_only_controls() {
 #[ignore = "FUEL native worker: run by its parent test in a child process"]
 fn child_selected_only_controls() {
 	require_child();
-	let current = super::p3a_tests::golden_programs()
+	let current = super::resource_bound_tests::golden_programs()
 		.into_iter()
-		.map(|(name, src)| super::p3a_tests::golden_of(&name, src.code()).0)
+		.map(|(name, src)| super::resource_bound_tests::golden_of(&name, src.code()).0)
 		.collect::<String>();
 	let reference_report = current.as_str();
 	let (regions, programs) = golden_selected();
@@ -1279,8 +1279,11 @@ fn child_selected_only_controls() {
 			check_fuel_selected_only(reference_report, &candidate_report).is_ok(),
 			"{what}: the selected-only rule alone accepts it"
 		);
-		let e =
-			super::w13_tests::check_w13_delta(reference_report, &candidate_report).expect_err(what);
+		let e = super::cold_exit_and_branch_edge_tests::check_branch_layout_delta(
+			reference_report,
+			&candidate_report,
+		)
+		.expect_err(what);
 		println!("FUEL\tselected_only_control\t{what}\tsize_only_refused\t{e}");
 	}
 }

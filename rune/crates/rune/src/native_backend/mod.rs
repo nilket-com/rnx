@@ -32,22 +32,22 @@ mod tests;
 mod exec_tests;
 
 #[cfg(test)]
-mod p2_tests;
+mod production_tests;
 
 #[cfg(test)]
-mod p3a_tests;
+mod resource_bound_tests;
 
 #[cfg(test)]
-mod p2b_tests;
+mod copy_release_tests;
 
 #[cfg(test)]
-mod b1_tests;
+mod range_loop_tests;
 
 #[cfg(test)]
-mod w13_tests;
+mod cold_exit_and_branch_edge_tests;
 
 #[cfg(test)]
-mod r1_tests;
+mod iterator_exit_tests;
 
 #[cfg(test)]
 mod fuel_tests;

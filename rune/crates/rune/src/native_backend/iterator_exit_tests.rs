@@ -1,27 +1,27 @@
 //! R1: the header IterNext's `out` is recomputed at every exit as
 //! `select(written & bit, next - 1, 0)` instead of being carried around the loop.
 //!
-//! `r1_iter_out_exit_stores_are_recomputed` fails without R1 (every exit then stores the
+//! `iter_out_exit_stores_are_recomputed` fails without R1 (every exit then stores the
 //! variable, a header block parameter at the header exits) and passes with it.
-//! The compile-only controls (`r1_ineligible_regions_keep_the_variable_store`), the
-//! lowerer's entry value (`r1_out_entry_value_is_the_iconst_zero`) and the executing
-//! whole-buffer differential (`r1_full_buffer_byte_equal_every_fuel`, child process) pass
+//! The compile-only controls (`ineligible_regions_keep_the_variable_store`), the
+//! lowerer's entry value (`out_entry_value_is_the_iconst_zero`) and the executing
+//! whole-buffer differential (`full_buffer_byte_equal_every_fuel`, child process) pass
 //! before and after: R1 changes no stored byte.
 //!
 //! Canonical entry: the native and simulated runs here start from buffers that REPRODUCE
 //! the commit module's entry fill (`unbox`: a guarded live-in's payload, 0 in every `Scalar`
 //! cell, then `next` and `end`). That the real fill writes 0 into the `out` cell is proven
-//! by `execution::region::commit::r1_tests`; the simulator does not initialise
+//! by `execution::region::commit::canonical_entry_tests`; the simulator does not initialize
 //! `Scalar` cells (it consumes the buffer it is given).
 //!
 //! Whole-buffer equality here is scratch equality of native code against the simulator
 //! (every cell, written or not, plus the whole record and the status). Production state
 //! equivalence (the interpreter's observable state after commit) is the existing
-//! three-mode differential (`b1_tests`), which runs unchanged.
+//! three-mode differential (`range_loop_tests`), which runs unchanged.
 use super::audit::Finding;
 use super::boundary::NativeRegion;
-use super::p2_tests::V2_CALLS;
-use super::w13_tests::{corpus_regions, kernel};
+use super::cold_exit_and_branch_edge_tests::{corpus_regions, kernel};
+use super::production_tests::V2_CALLS;
 use super::{lower, NativeRefusal};
 use crate::execution::region::{
 	abi::ExitRecord, simulate::simulate, EntryClass, NodeOp, Region, Scalar, Status, VIRTUAL_BASE,
@@ -40,7 +40,7 @@ const DEADLINE: Duration = Duration::from_secs(1200);
 
 fn run_child(inner: &str) {
 	let exe = std::env::current_exe().expect("current test binary");
-	let name = format!("native_backend::r1_tests::{inner}");
+	let name = format!("native_backend::iterator_exit_tests::{inner}");
 	let started = Instant::now();
 	let mut child = Command::new(exe)
 		.args([
@@ -318,7 +318,7 @@ fn eligible_regions() -> Vec<(String, Region, u32)> {
 /// header block parameter. Fails without R1.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn r1_iter_out_exit_stores_are_recomputed() {
+fn iter_out_exit_stores_are_recomputed() {
 	let isa = lower::shared_isa().unwrap();
 	let (mut checked, mut stores) = (0, 0);
 	for (name, region, out) in eligible_regions() {
@@ -408,7 +408,7 @@ fn controls() -> Vec<(&'static str, Region, u32)> {
 /// `out`'s own header block parameter, none a `select`).
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn r1_ineligible_regions_keep_the_variable_store() {
+fn ineligible_regions_keep_the_variable_store() {
 	let isa = lower::shared_isa().unwrap();
 	for (what, region, out) in controls() {
 		assert_eq!(eligible(&region), None, "{what}");
@@ -447,7 +447,7 @@ fn r1_ineligible_regions_keep_the_variable_store() {
 /// path; after, the second, and the `second_writer` control still takes the first.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn r1_out_entry_value_is_the_iconst_zero() {
+fn out_entry_value_is_the_iconst_zero() {
 	let isa = lower::shared_isa().unwrap();
 	let mut regions: Vec<(String, Region, u32)> = eligible_regions();
 	let second_writer = controls()
@@ -623,12 +623,12 @@ fn compare(
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn r1_full_buffer_byte_equal_every_fuel() {
+fn full_buffer_byte_equal_every_fuel() {
 	run_child("child_full_buffer");
 }
 
 #[test]
-#[ignore = "R1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_full_buffer() {
 	require_child();
 	let mut regions = vec![(String::from("calls kernel"), kernel(V2_CALLS))];

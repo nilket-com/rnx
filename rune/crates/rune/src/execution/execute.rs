@@ -3449,7 +3449,7 @@ mod field_tests;
 mod assertion_tests;
 
 #[cfg(test)]
-mod d1c_controls;
+mod malformed_call_controls;
 
 #[cfg(test)]
 mod print_intrinsic_tests;
@@ -3636,7 +3636,7 @@ fn invocation_numeric_context(
 }
 
 #[cfg(test)]
-mod d1e_frame_tests {
+mod logical_frame_tests {
 	use super::*;
 
 	#[test]

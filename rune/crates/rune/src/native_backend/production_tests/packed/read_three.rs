@@ -216,7 +216,7 @@ fn refused_views(region: &Region) {
 	}
 	window[s] = predicate;
 	window[x] = good;
-	for (value, cancelled, expected) in [
+	for (value, canceled, expected) in [
 		(good, true, commit::Refused::Cancel),
 		(Value::Unit, false, commit::Refused::Tag { slot: y as u32 }),
 		(stale, false, commit::Refused::Tag { slot: y as u32 }),
@@ -229,7 +229,7 @@ fn refused_views(region: &Region) {
 			region,
 			&mut window,
 			&mut store,
-			cancelled,
+			canceled,
 			100,
 			commit::ROOM_FOR_TEST,
 			|_, _, _, _| std::panic!("a refused view reached native code"),

@@ -6,8 +6,8 @@
 //! writer of the runner's buffer before the region runs): every `Scalar` cell is written 0,
 //! whatever the window slot held and whatever the (reused) storage held. The simulator does
 //! NOT establish this: it consumes the buffer it is given. The lowerer's own `iconst 0`
-//! init is checked in `native_backend::r1_tests`. Safe glue; Miri-able.
-use super::super::b1_tests::{calls_kernel, outcome, range_sum};
+//! init is checked in `native_backend::iterator_exit_tests`. Safe glue; Miri-able.
+use super::super::range_loop_tests::{calls_kernel, outcome, range_sum};
 use super::super::simulate::simulate;
 use super::super::tests::{build, store};
 use super::{unbox, ExitRecord, Room};
@@ -118,7 +118,7 @@ fn assert_scalar_cells_zero(region: &Region, buf: &[i64], what: &str) {
 /// over: first a sentinel in every cell, then the leftovers of a previous run in the same
 /// storage (its `out` cell holding the last `i`, nonzero).
 #[test]
-fn r1_entry_fill_zeroes_the_iter_out_cell() {
+fn entry_fill_zeroes_the_iter_out_cell() {
 	type Window = fn(&mut Store, &Region, Value, i64, i64) -> StdVec<Value>;
 	let cases: [(&str, Region, Window); 2] = [
 		(

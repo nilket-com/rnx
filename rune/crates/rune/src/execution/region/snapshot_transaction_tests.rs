@@ -65,7 +65,7 @@ fn float_snapshot_refusals_leave_frame_and_vector_intact() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n2_sieve_outer_region_is_the_single_collection_region() {
+fn sieve_outer_region_is_the_single_collection_region() {
 	let p = compile(SIEVE);
 	let r = analyze(&p.code, 1).unwrap();
 	assert_eq!(r.len(), 2);
@@ -78,8 +78,8 @@ fn n2_sieve_outer_region_is_the_single_collection_region() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: source compilation and every-fuel sweep")]
-fn n2_scalar_collection_full_state_every_fuel() {
-	use super::p2b_tests::sweep_inputs;
+fn scalar_collection_full_state_every_fuel() {
+	use super::copy_release_tests::sweep_inputs;
 	use super::tests::Arg;
 	for text in [
 		INTEGER,
@@ -121,7 +121,7 @@ fn n2_scalar_collection_full_state_every_fuel() {
 }
 
 #[test]
-fn n2_snapshot_budget_tag_lease_and_atomic_commit() {
+fn snapshot_budget_tag_lease_and_atomic_commit() {
 	let mut s = Store::new(Limits {
 		entries: 256,
 		bytes: 1 << 28,
@@ -172,7 +172,7 @@ fn n2_snapshot_budget_tag_lease_and_atomic_commit() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: million-element allocation/scan witness")]
-fn n2_one_million_items_are_budgeted_without_an_item_ceiling() {
+fn one_million_items_are_budgeted_without_an_item_ceiling() {
 	let mut s = Store::new(Limits::default()).unwrap();
 	let items = vec![Value::I64(i64::MIN); 1_000_000];
 	let v = s.list(Type::Vec, &items).unwrap();
@@ -192,7 +192,7 @@ fn n2_one_million_items_are_budgeted_without_an_item_ceiling() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n2_pending_cancel_refuses_before_snapshot_or_runner() {
+fn pending_cancel_refuses_before_snapshot_or_runner() {
 	let p = compile(INTEGER);
 	let region = analyze(&p.code, main_of(&p))
 		.unwrap()
@@ -218,7 +218,7 @@ fn n2_pending_cancel_refuses_before_snapshot_or_runner() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n2_invalid_exit_discards_all_speculative_writes() {
+fn invalid_exit_discards_all_speculative_writes() {
 	let p = compile("pub fn main(v,n,i) { while i<n { v[i]=v[i]+1; i+=1; } i }");
 	let id = main_of(&p);
 	let region = analyze(&p.code, id)
@@ -257,7 +257,7 @@ fn n2_invalid_exit_discards_all_speculative_writes() {
 }
 
 #[test]
-fn n2_moved_payload_and_invalid_iterator_preserve_collection() {
+fn moved_payload_and_invalid_iterator_preserve_collection() {
 	let mut s = Store::new(Limits::default()).unwrap();
 	let value = s.list(Type::Vec, &[Value::I64(10)]).unwrap();
 	let before = s.state_for_test();

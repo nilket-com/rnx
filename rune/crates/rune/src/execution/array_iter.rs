@@ -131,7 +131,7 @@ impl Site {
 }
 
 #[cfg(all(test, feature = "native-code"))]
-pub(crate) fn filtered_fixture_0451(plant: &str) -> super::error::Result<super::code::Code> {
+pub(crate) fn sum_if_fixture(plant: &str) -> super::error::Result<super::code::Code> {
 	use super::code::{Builder, Function, Op, ITER_FIRST};
 	let at = Location {
 		source: 0,
@@ -191,8 +191,8 @@ pub(crate) fn filtered_fixture_0451(plant: &str) -> super::error::Result<super::
 
 #[cfg(all(test, feature = "native-code"))]
 #[test]
-fn metadata_0451() {
-	filtered_fixture_0451("").unwrap();
+fn sum_if_rejects_inconsistent_metadata() {
+	sum_if_fixture("").unwrap();
 	for plant in [
 		"argument",
 		"arithmetic",
@@ -208,6 +208,6 @@ fn metadata_0451() {
 		"ops",
 		"stage",
 	] {
-		assert!(filtered_fixture_0451(plant).is_err(), "{plant}");
+		assert!(sum_if_fixture(plant).is_err(), "{plant}");
 	}
 }

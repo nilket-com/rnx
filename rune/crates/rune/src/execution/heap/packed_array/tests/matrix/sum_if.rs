@@ -192,7 +192,7 @@ fn faults() {
 
 #[cfg(not(miri))]
 fn budgets(exhaustive: bool) {
-	use crate::execution::{array_iter::filtered_fixture_0451, value::Scalar};
+	use crate::execution::{array_iter::sum_if_fixture, value::Scalar};
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	cache::enable_for_test(true);
 	let table = oracle::freeze::fuel();
@@ -205,7 +205,7 @@ fn budgets(exhaustive: bool) {
 		let mut limits = cache::limits();
 		limits.program_regions = 0;
 		cache::set_limits_for_test(deny.then_some(limits));
-		let code = filtered_fixture_0451("").unwrap();
+		let code = sum_if_fixture("").unwrap();
 		let mut e = Executor::new().unwrap();
 		e.set_native_enabled(native);
 		let mut s = Store::new(Limits::default()).unwrap();

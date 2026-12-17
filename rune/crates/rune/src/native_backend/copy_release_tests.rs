@@ -10,23 +10,22 @@
 //!   status, the whole exit record (`units` included) and every written buffer cell are
 //!   compared (`exec_tests::run_case`).
 //! - Production, every fuel value: the region cache against the plain interpreter
-//!   (`p2_tests::production_case`).
+//!   (`production_tests::production_case`).
 //!
 //! Output lines prefixed `P2BCASE` and `P2BCOV` are report rows (with the
 //! `TABLE` and `P2TABLE` rows of the reused harnesses).
 use super::exec_tests::{
 	add, arithmetic_inputs, compile_source, ints, run_case, rune, Arg, Case, Src,
 };
-use super::p2_tests::{production_case, Totals, V2_CALLS};
+use super::production_tests::{production_case, Totals, V2_CALLS};
 use super::tests::with_extra;
 use super::{audit, audit::Finding};
 use crate::execution::{
 	code::{Builder, Code, Function},
 	region::{
 		abi::ExitRecord,
-		analyze, cache,
+		analyze, cache, copy_release_tests as built,
 		hook::{self, Stats},
-		p2b_tests as built,
 	},
 	value::Value,
 };
@@ -45,7 +44,7 @@ const DEADLINE: Duration = Duration::from_secs(900);
 
 fn run_child(inner: &str) {
 	let exe = std::env::current_exe().expect("current test binary");
-	let name = format!("native_backend::p2b_tests::{inner}");
+	let name = format!("native_backend::copy_release_tests::{inner}");
 	let started = Instant::now();
 	let mut child = Command::new(exe)
 		.args([
@@ -149,21 +148,21 @@ fn admitted_cases() -> Vec<Case> {
 	let mut cases = vec![
 		rune(
 			"n1_for_assignment",
-			crate::execution::region::n1_tests::FOR,
+			crate::execution::region::numeric_live_in_tests::FOR,
 			ints(&[&[0], &[-5], &[17]]),
 			1,
 			"CF",
 		),
 		rune(
 			"n1_while_assignment",
-			crate::execution::region::n1_tests::WHILE,
+			crate::execution::region::numeric_live_in_tests::WHILE,
 			ints(&[&[0], &[-5], &[17]]),
 			1,
 			"CF",
 		),
 		rune(
 			"n1_assignment_overflow",
-			crate::execution::region::n1_tests::OVERFLOW,
+			crate::execution::region::numeric_live_in_tests::OVERFLOW,
 			vec![
 				vec![Arg::I(i64::MAX), Arg::I(1)],
 				vec![Arg::I(i64::MIN), Arg::I(-1)],
@@ -383,7 +382,7 @@ fn refused_cases() -> Vec<(Case, Vec<Option<&'static str>>)> {
 			vec![Some("Type")],
 		),
 		// B1: the calls kernel (refused here at its IterNext header through P2b) is admitted;
-		// its coverage is `b1_tests::b1_calls_kernel_every_fuel`.
+		// its coverage is `range_loop_tests::calls_kernel_every_fuel`.
 	]
 }
 
@@ -437,13 +436,13 @@ fn row(
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn p2b_native_copy_release_differential() {
-	run_child("child_p2b_differential");
+fn native_copy_release_differential() {
+	run_child("child_copy_release_differential");
 }
 
 #[test]
-#[ignore = "P2b native worker: run by p2b_native_copy_release_differential in a child process"]
-fn child_p2b_differential() {
+#[ignore = "Native worker: run by native_copy_release_differential in a child process"]
+fn child_copy_release_differential() {
 	require_child();
 	let mut total = Stats::default();
 	let mut points = 0usize;
@@ -493,13 +492,13 @@ fn child_p2b_differential() {
 	miri,
 	ignore = "Miri: compiles and runs generated code in a child process"
 )]
-fn p2b_intentionally_refused_cases_stay_interpreted() {
-	run_child("child_p2b_refused");
+fn intentionally_refused_cases_stay_interpreted() {
+	run_child("child_copy_release_refusals");
 }
 
 #[test]
-#[ignore = "P2b native worker: run by p2b_intentionally_refused_cases_stay_interpreted in a child process"]
-fn child_p2b_refused() {
+#[ignore = "Native worker: run by intentionally_refused_cases_stay_interpreted in a child process"]
+fn child_copy_release_refusals() {
 	require_child();
 	let mut cases = 0usize;
 	for (case, expected) in refused_cases() {
@@ -540,15 +539,23 @@ fn child_p2b_refused() {
 /// IterNext header through P2b, is admitted (native IterNext, `add` inlined).
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn p2b_kernel_admission_unchanged() {
+fn kernel_admission_unchanged() {
 	for (name, text, expect) in [
-		("v2/while", super::p2_tests::V2_WHILE, vec!["admitted"]),
-		("v2/numeric", super::p2_tests::V2_NUMERIC, vec!["admitted"]),
+		(
+			"v2/while",
+			super::production_tests::V2_WHILE,
+			vec!["admitted"],
+		),
+		(
+			"v2/numeric",
+			super::production_tests::V2_NUMERIC,
+			vec!["admitted"],
+		),
 		("v2/calls", V2_CALLS, vec!["f0h4:admitted"]),
-		("v2/fib", super::p2_tests::V2_FIB, vec![]),
+		("v2/fib", super::production_tests::V2_FIB, vec![]),
 		(
 			"v2/shared_rows",
-			super::p2_tests::V2_SHARED_ROWS,
+			super::production_tests::V2_SHARED_ROWS,
 			vec!["f1h1:CollectionSlot { pc: 1 }"],
 		),
 	] {
@@ -574,7 +581,7 @@ fn p2b_kernel_admission_unchanged() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: builds Cranelift IR")]
-fn p2b_audit_record_bound_is_48() {
+fn audit_record_bound_is_48() {
 	assert_eq!(ExitRecord::SIZE, 48);
 	let store_at = |offset: i32| {
 		with_extra(move |b, _, rec| {
@@ -625,17 +632,17 @@ fn p2b_audit_record_bound_is_48() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn n1_guarded_copy_fallback_preserves_full_state() {
-	run_child("child_n1_guarded_fallback");
+fn guarded_copy_fallback_preserves_full_state() {
+	run_child("child_guarded_copy_fallback");
 }
 
 #[test]
-#[ignore = "N1 native worker: run by its parent test in a child process"]
-fn child_n1_guarded_fallback() {
+#[ignore = "Native worker: run by its parent test in a child process"]
+fn child_guarded_copy_fallback() {
 	require_child();
 	let mut cases = vec![built_case(
 		"n1_float_bool_copy_source",
-		crate::execution::region::n1_tests::copied_parameter(),
+		crate::execution::region::numeric_live_in_tests::copied_parameter(),
 		vec![vec![Arg::I(3), Arg::F(1.5)], vec![Arg::I(3), Arg::B(true)]],
 		1,
 		"",

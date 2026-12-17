@@ -95,7 +95,7 @@
       "timeout_seconds": 1800
     },
     {
-      "name": "execution::domain::tests::context_epochs_fail_closed_but_old_snapshot_stays_compatible",
+      "name": "execution::domain::tests::context_epoch_change_rejects_compilation_but_preserves_snapshot",
       "ignored": false,
       "timeout_seconds": 1800
     },
@@ -105,7 +105,7 @@
       "timeout_seconds": 1800
     },
     {
-      "name": "execution::domain::tests::domain_brand_and_recycled_generation_reject_old_handles",
+      "name": "execution::domain::tests::domain_brand_and_recycled_generation_reject_stale_handles",
       "ignored": false,
       "timeout_seconds": 1800
     },

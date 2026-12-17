@@ -1,6 +1,6 @@
 //! N1 numeric live-in copies: admission, full-state fuel/retry differentials and
 //! guard/cancel refusal before the runner or any frame/store mutation.
-use super::p2b_tests::{admitted, local, sweep_inputs};
+use super::copy_release_tests::{admitted, local, sweep_inputs};
 use super::tests::{bin, build, compile, lit, loc, main_of, regions, store, Arg};
 use super::{
 	analyze,
@@ -59,7 +59,7 @@ pub(crate) fn copied_parameter() -> Function {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and sweeps every fuel")]
-fn n1_original_assignments_and_copy_chains_every_fuel() {
+fn original_assignments_and_copy_chains_every_fuel() {
 	for src in [FOR,WHILE,
 		"pub fn main(x) { let total=1; for i in 0..4 { total=(total+i%97)%1000000007; } total }",
 		"pub fn main(x) { let total=x; for i in 0..4 { let a=total; let b=a; total=(b+i)%97; } total }",
@@ -79,7 +79,7 @@ fn n1_original_assignments_and_copy_chains_every_fuel() {
 	miri,
 	ignore = "Miri: compiles Rune source and sweeps errors at every fuel"
 )]
-fn n1_checked_arithmetic_retry_matches_full_interpreter_observation() {
+fn checked_arithmetic_retry_matches_full_interpreter_observation() {
 	let p = compile(OVERFLOW);
 	let main = main_of(&p);
 	let stats = sweep_inputs(
@@ -113,7 +113,7 @@ fn n1_checked_arithmetic_retry_matches_full_interpreter_observation() {
 }
 
 #[test]
-fn n1_copied_parameter_guard_and_cancel_refuse_before_runner_or_mutation() {
+fn copied_parameter_guard_and_cancel_refuse_before_runner_or_mutation() {
 	let code = build(vec![copied_parameter()]);
 	let r = admitted(&code, 0, 1);
 	assert_eq!(
@@ -177,7 +177,7 @@ fn n1_copied_parameter_guard_and_cancel_refuse_before_runner_or_mutation() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n1_second_pass_shares_the_transfer_cutoff_and_releases_all_bytes() {
+fn second_pass_shares_the_transfer_cutoff_and_releases_all_bytes() {
 	let p = compile(FOR);
 	let main = main_of(&p);
 	let header = regions(&p.code, main)[0].0;
@@ -232,7 +232,7 @@ fn n1_second_pass_shares_the_transfer_cutoff_and_releases_all_bytes() {
 }
 
 #[test]
-fn n1_guarded_pass_cannot_restart_the_transfer_allowance() {
+fn guarded_pass_cannot_restart_the_transfer_allowance() {
 	let mut f = Function::new(1, 1).unwrap();
 	f.push(Op::Copy { out: 0, value: 0 }, loc(0)).unwrap();
 	f.push(Op::Jump { target: 0 }, loc(1)).unwrap();

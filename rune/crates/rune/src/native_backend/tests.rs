@@ -288,7 +288,7 @@ fn ir_audit_negative_cases() {
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
 fn n2_snapshot_audit_rejects_unchecked_addresses() {
-	let mut regions = regions(crate::execution::region::n2_tests::INTEGER);
+	let mut regions = regions(crate::execution::region::snapshot_transaction_tests::INTEGER);
 	let region = regions.pop().unwrap();
 	snapshot_audit_rejects_unchecked_addresses(&region);
 }
@@ -373,7 +373,7 @@ fn snapshot_audit_rejects_unchecked_addresses(region: &crate::execution::region:
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
 fn n3_snapshot_audit_rejects_unchecked_addresses_and_writes() {
-	let region = regions(crate::execution::region::n3_tests::BOOLEAN)
+	let region = regions(crate::execution::region::vector_iteration_tests::BOOLEAN)
 		.pop()
 		.unwrap();
 	assert!(!region.collection.unwrap().writes);
@@ -517,7 +517,7 @@ fn float_audit_accepts_only_enrolled_scalar_double_operations() {
 #[cfg_attr(miri, ignore = "Miri: compiles a Cranelift fixture")]
 fn packed_operands_have_independent_read_permissions() {
 	use cranelift_codegen::ir::condcodes::IntCC;
-	let mut region = regions(crate::execution::region::n2_tests::INTEGER)
+	let mut region = regions(crate::execution::region::snapshot_transaction_tests::INTEGER)
 		.pop()
 		.unwrap();
 	let c = region.collection.as_mut().unwrap();
@@ -617,7 +617,7 @@ fn packed_operands_have_independent_read_permissions() {
 fn packed_bitmap_load_permission() {
 	use crate::execution::region::{pair::Storage, Scalar};
 	use cranelift_codegen::ir::condcodes::IntCC;
-	let mut region = regions(crate::execution::region::n2_tests::INTEGER)
+	let mut region = regions(crate::execution::region::snapshot_transaction_tests::INTEGER)
 		.pop()
 		.unwrap();
 	let c = region.collection.as_mut().unwrap();
@@ -626,7 +626,7 @@ fn packed_bitmap_load_permission() {
 	c.second = Some(c.slot);
 	c.writes = false;
 	let bitmap = audit::AccessMap::of(&region);
-	let mut other = regions(crate::execution::region::n2_tests::INTEGER)
+	let mut other = regions(crate::execution::region::snapshot_transaction_tests::INTEGER)
 		.pop()
 		.unwrap();
 	other.collection = region.collection;

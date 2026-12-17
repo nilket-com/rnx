@@ -602,9 +602,9 @@ fn child_float_regions() {
 	differential(COPY, &rows, false);
 
 	// A carried NaN produced by bytecode Literal (the parameter above uses a Cast).
-	let code = build(vec![crate::execution::region::p2b_tests::copy_loop(
-		Value::F64(nan),
-	)]);
+	let code = build(vec![
+		crate::execution::region::copy_release_tests::copy_loop(Value::F64(nan)),
+	]);
 	let args = [Arg::I(2)];
 	execution();
 	assert_eq!(cache::prepare(&code).unwrap().loaded, 1);

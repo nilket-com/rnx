@@ -2,7 +2,7 @@
 //! commit module). The iterator checks V3 with the widened progress check, the Replay
 //! fuel rules, the M1-before-M2 order and the no-mutation property of every refusal,
 //! compared with the state immediately BEFORE validation. Safe glue; Miri-able.
-use super::super::b1_tests::{calls_kernel, outcome, range_sum};
+use super::super::range_loop_tests::{calls_kernel, outcome, range_sum};
 use super::super::simulate::simulate;
 use super::super::tests::{build, store};
 use super::{
@@ -90,7 +90,7 @@ fn snapshot(window: &[Value], store: &Store) -> (StdVec<Value>, std::string::Str
 // ------------------------------------------------------------------- B1-14
 
 #[test]
-fn b1_commit_validates_iter_cells_before_any_write() {
+fn commit_validates_iter_cells_before_any_write() {
 	let region = range_region();
 	let n = region.slots.len();
 	type Forge = fn(usize, &mut [i64], &mut ExitRecord);
@@ -147,7 +147,7 @@ fn b1_commit_validates_iter_cells_before_any_write() {
 // ------------------------------------------------------------------- B1-15
 
 #[test]
-fn b1_iter_progress_widened_boundaries() {
+fn iter_progress_widened_boundaries() {
 	let (min, max) = (i64::MIN, i64::MAX);
 	// Direct.
 	assert!(
@@ -237,7 +237,7 @@ fn b1_iter_progress_widened_boundaries() {
 // ------------------------------------------------------------------- B1-16
 
 #[test]
-fn b1_replay_record_validation() {
+fn replay_record_validation() {
 	let region = calls_region();
 	let n = region.slots.len();
 	let (fuel_exit, fault_exit) = (2u32, 3u32);
@@ -423,7 +423,7 @@ fn b1_replay_record_validation() {
 // ------------------------------------------------------------------- B1-17
 
 #[test]
-fn b1_payload_commit_atomic_with_scalar_writeback() {
+fn payload_commit_atomic_with_scalar_writeback() {
 	let region = calls_region();
 	type Perturb = fn(&mut Store, &[Value]);
 	let perturbations: [(&str, Perturb); 6] = [
@@ -509,7 +509,7 @@ fn b1_payload_commit_atomic_with_scalar_writeback() {
 /// An M2 failure after M1 committed `next` is surfaced as an invariant error
 /// (an `Err`, never an `Ok(Err(_))` fallback that would pretend nothing happened).
 #[test]
-fn b1_m2_failure_after_m1_surfaces_as_invariant() {
+fn m2_failure_after_m1_surfaces_as_invariant() {
 	let region = calls_region();
 	let mut s = store();
 	let mut w = calls_window(&mut s, 0, 0, 10);

@@ -57,23 +57,26 @@ pub(crate) mod simulate;
 pub(crate) mod cache;
 
 #[cfg(test)]
-pub(crate) mod b1_tests;
+pub(crate) mod range_loop_tests;
+
 #[cfg(test)]
 pub(crate) mod hook;
 
 mod length;
 #[cfg(test)]
-pub(crate) mod n1_tests;
+pub(crate) mod numeric_live_in_tests;
 #[cfg(test)]
-pub(crate) mod n2_tests;
+pub(crate) mod snapshot_transaction_tests;
+
 pub(crate) mod pair;
 mod read_three;
 mod write_pair;
 
 #[cfg(test)]
-pub(crate) mod n3_tests;
+pub(crate) mod vector_iteration_tests;
+
 #[cfg(test)]
-pub(crate) mod p2b_tests;
+pub(crate) mod copy_release_tests;
 #[cfg(test)]
 mod tests;
 
@@ -4045,4 +4048,4 @@ fn function_transfer(op: Op, s: &mut [Ty]) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod n4_tests;
+mod vector_append_tests;

@@ -1,12 +1,12 @@
 //! W13: W1 cold exit blocks and W3 branch-edge constants. Compile-only: nothing
 //! here loads or calls generated code. The every-fuel differentials that execute it are the
-//! existing P1/P2/P2b/P3a/B1 suites plus `b1_tests::w13_branch_condition_sources_every_fuel`
-//! (T5), whose sources `w13_t5_branch_condition_sources` checks statically.
+//! existing P1/P2/P2b/P3a/B1 suites plus `range_loop_tests::branch_condition_sources_every_fuel`
+//! (T5), whose sources `branch_condition_sources_cover_admitted_kinds` checks statically.
 //!
-//! `w13_exit_blocks_are_cold`, `w13_kernel_exits_emitted_after_the_loop`,
-//! `w13_branch_edges_define_the_condition_constant` and
-//! `w13_kernel_compare_feeds_the_branch_only` fail without W1 and W3 and pass with them.
-//! `w13_golden_comparator_controls` exercises the size comparison on synthetic records.
+//! `exit_blocks_are_cold`, `kernel_exits_emitted_after_the_loop`,
+//! `branch_edges_define_the_condition_constant` and
+//! `kernel_compare_feeds_the_branch_only` fail without W1 and W3 and pass with them.
+//! `golden_comparator_controls` exercises the size comparison on synthetic records.
 use super::exec_tests::{compile_source, Src};
 use super::lower;
 use crate::execution::region::{analyze, EntryClass, NodeOp, Region, Scalar, VIRTUAL_BASE};
@@ -17,11 +17,11 @@ use std::println;
 
 /// Every admitted region of the native corpora (the programs of the B1 audit corpus).
 pub(super) fn corpus_regions() -> Vec<(String, Region)> {
-	let mut programs: Vec<(String, Src)> = super::b1_tests::corpus_programs();
+	let mut programs: Vec<(String, Src)> = super::range_loop_tests::corpus_programs();
 	for c in super::exec_tests::corpus_cases()
 		.into_iter()
-		.chain(super::exec_tests::new_cases())
-		.chain(super::p2_tests::bench_kernel_cases())
+		.chain(super::exec_tests::alias_and_control_flow_cases())
+		.chain(super::production_tests::bench_kernel_cases())
 	{
 		programs.push((c.name, c.src));
 	}
@@ -55,8 +55,8 @@ pub(super) fn kernel(text: &str) -> Region {
 }
 
 const KERNELS: [(&str, &str); 2] = [
-	("while", super::p2_tests::V2_WHILE),
-	("numeric", super::p2_tests::V2_NUMERIC),
+	("while", super::production_tests::V2_WHILE),
+	("numeric", super::production_tests::V2_NUMERIC),
 ];
 
 fn opcodes(func: &ir::Function, block: Block) -> Vec<Opcode> {
@@ -116,7 +116,7 @@ fn emitted_blocks(vcode: &str) -> Vec<Vec<&str>> {
 /// still returns is still cold.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_exit_blocks_are_cold() {
+fn exit_blocks_are_cold() {
 	let isa = lower::shared_isa().unwrap();
 	let (mut regions, mut exits, mut edges, mut slow) = (0, 0, 0, 0);
 	for (name, region) in corpus_regions() {
@@ -241,7 +241,7 @@ fn w13_exit_blocks_are_cold() {
 /// follows an exit and the loop's exits are not in its fall-through path.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_kernel_exits_emitted_after_the_loop() {
+fn kernel_exits_emitted_after_the_loop() {
 	for (name, text) in KERNELS {
 		let compiled = lower::compile(&kernel(text), 0).unwrap();
 		let vcode = &compiled.listing().vcode;
@@ -264,7 +264,7 @@ fn w13_kernel_exits_emitted_after_the_loop() {
 /// `iconst 1; jump` (yes) and `iconst 0; jump` (no), and nothing else has that shape.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_branch_edges_define_the_condition_constant() {
+fn branch_edges_define_the_condition_constant() {
 	let isa = lower::shared_isa().unwrap();
 	let mut branches = 0;
 	for (name, region) in corpus_regions() {
@@ -322,7 +322,7 @@ fn w13_branch_edges_define_the_condition_constant() {
 /// one `cmpq` (the duplicate compare is gone). Static listing facts only; no timing.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_kernel_compare_feeds_the_branch_only() {
+fn kernel_compare_feeds_the_branch_only() {
 	for (name, text) in KERNELS {
 		let compiled = lower::compile(&kernel(text), 0).unwrap();
 		let l = compiled.listing();
@@ -348,12 +348,12 @@ fn w13_kernel_compare_feeds_the_branch_only() {
 /// three kernels compile. Compile-only.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_kernel_listings() {
+fn kernel_listings() {
 	let dir = std::env::var_os("RUNE_W13_LISTING_DIR").map(std::path::PathBuf::from);
 	for (name, text) in [
-		("while", super::p2_tests::V2_WHILE),
-		("numeric", super::p2_tests::V2_NUMERIC),
-		("calls", super::p2_tests::V2_CALLS),
+		("while", super::production_tests::V2_WHILE),
+		("numeric", super::production_tests::V2_NUMERIC),
+		("calls", super::production_tests::V2_CALLS),
 	] {
 		let compiled = lower::compile(&kernel(text), 0).unwrap();
 		let l = compiled.listing();
@@ -440,12 +440,12 @@ fn branch_sources(region: &Region) -> Vec<(u32, Vec<Source>)> {
 	out
 }
 
-/// T5 coverage, statically: each T5 case (`b1_tests::w13_branch_condition_sources_every_fuel`)
+/// T5 coverage, statically: each T5 case (`range_loop_tests::branch_condition_sources_every_fuel`)
 /// has exactly one admitted region, and that region has a Branch whose condition comes
 /// from the source the case is there for. The every-fuel run asserts the admission too.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn w13_t5_branch_condition_sources() {
+fn branch_condition_sources_cover_admitted_kinds() {
 	let expected = [
 		("w13_guard_bool", Source::GuardedLiveIn),
 		("w13_literal_bool", Source::Literal),
@@ -454,7 +454,7 @@ fn w13_t5_branch_condition_sources() {
 		("checkpoint_two_arms", Source::Virtual),
 		("callee_lt_caller_branch", Source::RetFed),
 	];
-	let programs = super::b1_tests::w13_t5_programs();
+	let programs = super::range_loop_tests::branch_source_programs();
 	assert_eq!(programs.len(), expected.len());
 	for ((name, src), (want_name, want)) in programs.iter().zip(expected) {
 		assert_eq!(name, want_name);
@@ -573,7 +573,7 @@ fn check_bytes(text: &str) -> Result<(), String> {
 /// line, every COMPILE class, the LOADED set and every other counter must not change (a
 /// size change that crosses a page is refused, not accepted). Both texts must also pass
 /// [`check_bytes`]. Returns (identical lines, the changed lines as `new<TAB>was<TAB>old`).
-pub(super) fn check_w13_delta(
+pub(super) fn check_branch_layout_delta(
 	reference_report: &str,
 	candidate_report: &str,
 ) -> Result<(usize, Vec<String>), String> {
@@ -659,24 +659,25 @@ fn synthetic(p1: u64, p2a: u64, p2b: u64) -> String {
 /// LOADED set, metadata or mapped bytes, a page crossing, a COMPILE size that disagrees
 /// with its LOADED region and an inconsistent SUMMARY each fail.
 #[test]
-fn w13_golden_comparator_controls() {
+fn golden_comparator_controls() {
 	let reference_report = synthetic(300, 576, 1041);
 	check_bytes(&reference_report).unwrap();
 	assert_eq!(
-		check_w13_delta(&reference_report, &reference_report).unwrap(),
+		check_branch_layout_delta(&reference_report, &reference_report).unwrap(),
 		(reference_report.lines().count(), Vec::new())
 	);
 
 	// Valid: sizes move within their pages; SUMMARY code_bytes follows.
 	let candidate_report = synthetic(290, 600, 1030);
-	let (identical, changed) = check_w13_delta(&reference_report, &candidate_report).unwrap();
+	let (identical, changed) =
+		check_branch_layout_delta(&reference_report, &candidate_report).unwrap();
 	assert_eq!(
 		(identical, changed.len()),
 		(reference_report.lines().count() - 8, 8)
 	);
 
 	let fails = |what: &str, candidate_report: String| {
-		let e = check_w13_delta(&reference_report, &candidate_report).expect_err(what);
+		let e = check_branch_layout_delta(&reference_report, &candidate_report).expect_err(what);
 		println!("W13\tcomparator_control\t{what}\trefused\t{e}");
 	};
 	let edit = |from: &str, to: &str| {

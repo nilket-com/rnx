@@ -163,7 +163,7 @@ fn run_prefix(
 }
 
 #[test]
-fn n4_growth_thresholds_and_preparation_fallback() {
+fn growth_thresholds_and_preparation_fallback() {
 	for boolean in [false, true] {
 		let code = append_code(boolean);
 		let mut regions = analyze(&code, 0).unwrap();
@@ -207,7 +207,7 @@ fn n4_growth_thresholds_and_preparation_fallback() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: native machine code")]
-fn n4_native_growth_thresholds() {
+fn native_growth_thresholds() {
 	for boolean in [false, true] {
 		let code = append_code(boolean);
 		let region = analyze(&code, 0).unwrap().remove(0).1.unwrap();
@@ -233,7 +233,7 @@ fn n4_native_growth_thresholds() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: million-element machine-code witness")]
-fn n4_million_element_native_builder() {
+fn native_builder_appends_one_million_elements() {
 	for boolean in [false, true] {
 		let code = append_code(boolean);
 		let region = analyze(&code, 0).unwrap().remove(0).1.unwrap();
@@ -254,7 +254,7 @@ fn n4_million_element_native_builder() {
 }
 
 #[test]
-fn n4_invalid_records_and_leases_publish_nothing() {
+fn invalid_records_and_leases_publish_nothing() {
 	let code = append_code(true);
 	let region = analyze(&code, 0).unwrap().remove(0).1.unwrap();
 	for mode in 0..9 {
@@ -307,7 +307,7 @@ fn n4_invalid_records_and_leases_publish_nothing() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: source compilation and every-fuel sweep")]
-fn n4_append_full_state_every_fuel() {
+fn append_full_state_every_fuel() {
 	for text in [
 		"pub fn main(n) { let v=[]; for i in 0..n { v.push(i); } v.len() }",
 		"pub fn main(n) { let v=[]; for i in 0..n { v.push(i==0); } v.len() }",
@@ -320,7 +320,7 @@ fn n4_append_full_state_every_fuel() {
 		"pub fn main(n) { let v=[]; for i in 0..n { v.push(i); let x=v[-1]; } v.len() }",
 	] {
 		let p = compile(text);
-		let stats = super::p2b_tests::sweep_inputs(
+		let stats = super::copy_release_tests::sweep_inputs(
 			&p.code,
 			main_of(&p),
 			&[vec![Arg::I(0)], vec![Arg::I(7)]],

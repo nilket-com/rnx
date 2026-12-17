@@ -7,7 +7,7 @@
 //!
 //! Tests that compile Rune source are ignored under Miri, and so are the hand-built simulator
 //! and every-fuel sweeps (an opt-in deep Miri run: `cargo miri test -p rune --all-features
-//! --lib -- --ignored execution::region::p2b_tests`); the hand-built lattice,
+//! --lib -- --ignored execution::region::copy_release_tests`); the hand-built lattice,
 //! transfer, record-layout and refusal tests are not, except the exhaustive transfer
 //! monotonicity sweep, which took 208.5 s under Miri.
 use super::abi::ExitRecord;
@@ -489,7 +489,7 @@ pub(crate) const COPY_OF_LOOP_VARIABLE: &str =
 // ------------------------------------------------------------- 1, 2: lattice and ABI
 
 #[test]
-fn p2b_lattice_with_unit_is_join_semilattice_with_bottom() {
+fn lattice_with_unit_is_join_semilattice_with_bottom() {
 	let tys = [Ty::BOTTOM, Ty::I64, Ty::BOOL, Ty::UNIT, Ty::NON_FLOAT_TOP];
 	for a in tys {
 		assert_eq!(a.join(a), a);
@@ -564,7 +564,7 @@ fn leq(a: SlotState, b: SlotState) -> bool {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: 208.5 s measured sweep (opt-in deep run)")]
-fn p2b_transfer_is_monotone_with_unit_and_copy() {
+fn transfer_is_monotone_with_unit_and_copy() {
 	// Two touched slots: 3 (source) and 5 (out). The Copy transfer reads the source state
 	// and writes the out state; Literal Unit and Release write a constant state.
 	let slots = [3u32, 5];
@@ -626,7 +626,7 @@ fn p2b_transfer_is_monotone_with_unit_and_copy() {
 }
 
 #[test]
-fn p2b_exit_record_layout_appends_units_at_40() {
+fn exit_record_layout_appends_units_at_40() {
 	assert_eq!(core::mem::size_of::<ExitRecord>(), 48);
 	assert_eq!(ExitRecord::SIZE, 48);
 	assert_eq!(core::mem::align_of::<ExitRecord>(), 8);
@@ -654,7 +654,7 @@ fn p2b_exit_record_layout_appends_units_at_40() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_literal_unit_admitted_with_static_unit_tag() {
+fn literal_unit_admitted_with_static_unit_tag() {
 	let code = build(vec![unit_and_release(4)]);
 	let region = admitted(&code, 0, 1);
 	let (u, r) = (local(&region, 4), local(&region, 5));
@@ -730,7 +730,7 @@ fn p2b_literal_unit_admitted_with_static_unit_tag() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_release_writes_unit_and_commit_writes_value_unit() {
+fn release_writes_unit_and_commit_writes_value_unit() {
 	let code = build(vec![unit_and_release(5)]);
 	let region = admitted(&code, 0, 1);
 	let r = local(&region, 5);
@@ -785,7 +785,7 @@ fn p2b_release_writes_unit_and_commit_writes_value_unit() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_copy_from_in_region_scalar_types_out_like_source() {
+fn copy_from_in_region_scalar_types_out_like_source() {
 	for (value, scalar, ty) in [
 		(Value::I64(3), Scalar::I64, Ty::I64),
 		(Value::Bool(true), Scalar::Bool, Ty::BOOL),
@@ -825,7 +825,7 @@ fn p2b_copy_from_in_region_scalar_types_out_like_source() {
 }
 
 #[test]
-fn n1_copy_from_live_in_or_maybe_written_has_i64_guard() {
+fn copy_from_live_in_or_maybe_written_has_i64_guard() {
 	for source in [1, 0] {
 		let code = build(vec![copy_from_live_in(source)]);
 		let region = admitted(&code, 0, 1);
@@ -838,7 +838,7 @@ fn n1_copy_from_live_in_or_maybe_written_has_i64_guard() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn n1_copy_of_loop_variable_in_rune_admitted() {
+fn copy_of_loop_variable_in_rune_admitted() {
 	let program = compile(COPY_OF_LOOP_VARIABLE);
 	let main = main_of(&program);
 	let found = regions(&program.code, main);
@@ -847,7 +847,7 @@ fn n1_copy_of_loop_variable_in_rune_admitted() {
 }
 
 #[test]
-fn p2b_copy_from_top_typed_source_refused_copy_source() {
+fn copy_from_top_typed_source_refused_copy_source() {
 	let code = build(vec![copy_from_top()]);
 	assert_eq!(refusal(&code, 0, 1), RegionRefusal::CopySource { pc: 9 });
 }
@@ -855,7 +855,7 @@ fn p2b_copy_from_top_typed_source_refused_copy_source() {
 /// The CopySource rule reads the FINAL fixpoint state before each Copy: a source written
 /// on one branch arm only is Maybe at the Copy whichever arm the work list visits first.
 #[test]
-fn p2b_copy_source_uses_final_fixpoint_not_visit_order() {
+fn copy_source_uses_final_fixpoint_not_visit_order() {
 	for (yes, no) in [(3, 5), (5, 3)] {
 		let mut f = Function::new(6, 1).unwrap();
 		lit(&mut f, 1, Value::I64(0), 0); // 0
@@ -899,7 +899,7 @@ fn p2b_copy_source_uses_final_fixpoint_not_visit_order() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn p2b_copy_does_not_make_a_constant_divisor() {
+fn copy_does_not_make_a_constant_divisor() {
 	let program = compile(COPY_NOT_A_DIVISOR);
 	let main = main_of(&program);
 	let found = regions(&program.code, main);
@@ -942,7 +942,7 @@ fn p2b_copy_does_not_make_a_constant_divisor() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_self_copy_admitted_and_identity() {
+fn self_copy_admitted_and_identity() {
 	let code = build(vec![self_copy()]);
 	let region = admitted(&code, 0, 1);
 	let k = local(&region, 4);
@@ -969,20 +969,20 @@ fn p2b_self_copy_admitted_and_identity() {
 }
 
 #[test]
-fn p2b_released_slot_read_by_arithmetic_refused_type() {
+fn released_slot_read_by_arithmetic_refused_type() {
 	let code = build(vec![released_read(false)]);
 	assert_eq!(refusal(&code, 0, 1), RegionRefusal::Type { pc: 6 });
 }
 
 #[test]
-fn p2b_released_slot_as_branch_condition_refused_type() {
+fn released_slot_as_branch_condition_refused_type() {
 	let code = build(vec![released_read(true)]);
 	assert_eq!(refusal(&code, 0, 1), RegionRefusal::Type { pc: 6 });
 }
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn p2b_unit_i64_bool_slot_reuse_uses_dynamic_units_mask() {
+fn unit_i64_bool_slot_reuse_uses_dynamic_units_mask() {
 	// Listing program 3: `let t = i * 2; if t > 6 { s = s + t; }`; slot 6 is the `s + t`
 	// temporary (Copy source, then Released) on one path and the literal 6 on the other.
 	let program = compile(LISTED[2]);
@@ -1015,7 +1015,7 @@ fn p2b_unit_i64_bool_slot_reuse_uses_dynamic_units_mask() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_transition_masks_i64_bool_unit_i64_across_paths_and_iterations() {
+fn transition_masks_i64_bool_unit_i64_across_paths_and_iterations() {
 	let code = build(vec![transitions()]);
 	let region = admitted(&code, 0, 1);
 	let t = local(&region, 5);
@@ -1095,7 +1095,7 @@ fn p2b_transition_masks_i64_bool_unit_i64_across_paths_and_iterations() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn p2b_listing_programs_now_admitted() {
+fn listing_programs_now_admitted() {
 	for (index, expected) in [
 		(2usize, &[(2u32, true)][..]),
 		(3, &[(2, true)][..]),
@@ -1162,7 +1162,7 @@ fn assert_forged_rejected(
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_forged_records_with_units_rejected_before_any_write() {
+fn forged_records_with_units_rejected_before_any_write() {
 	// The ten P0 forgeries again, now also checking the whole store state.
 	let (_code, region) = while_region();
 	let cont = region
@@ -1357,7 +1357,7 @@ fn p2b_forged_records_with_units_rejected_before_any_write() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_heap_in_copy_target_refuses_entry_and_matches_interpreter() {
+fn heap_in_copy_target_refuses_entry_and_matches_interpreter() {
 	let code = build(vec![heap_at_entry(0)]);
 	admitted(&code, 0, 2);
 	let stats = sweep_inputs(&code, 0, &ints(&[&[0], &[1], &[5]]));
@@ -1370,7 +1370,7 @@ fn p2b_heap_in_copy_target_refuses_entry_and_matches_interpreter() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_heap_in_release_target_refuses_entry_and_matches_interpreter() {
+fn heap_in_release_target_refuses_entry_and_matches_interpreter() {
 	let code = build(vec![heap_at_entry(1)]);
 	admitted(&code, 0, 2);
 	let stats = sweep_inputs(&code, 0, &ints(&[&[0], &[1], &[5]]));
@@ -1380,7 +1380,7 @@ fn p2b_heap_in_release_target_refuses_entry_and_matches_interpreter() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_heap_in_copy_source_slot_at_entry_refuses_entry() {
+fn heap_in_copy_source_slot_at_entry_refuses_entry() {
 	let code = build(vec![heap_at_entry(2)]);
 	let region = admitted(&code, 0, 2);
 	assert_eq!(region.entry[local(&region, 5) as usize], EntryClass::Scalar);
@@ -1391,7 +1391,7 @@ fn p2b_heap_in_copy_source_slot_at_entry_refuses_entry() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_untouched_scalars_at_entry_are_released_and_never_produced() {
+fn untouched_scalars_at_entry_are_released_and_never_produced() {
 	let code = build(vec![untouched_scalars_at_entry()]);
 	let region = admitted(&code, 0, 5);
 	for slot in [4, 5, 6, 7] {
@@ -1464,7 +1464,7 @@ fn p2b_untouched_scalars_at_entry_are_released_and_never_produced() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_copy_and_release_never_touch_the_store() {
+fn copy_and_release_never_touch_the_store() {
 	let code = build(vec![transitions()]);
 	let region = admitted(&code, 0, 1);
 	let mut s = store();
@@ -1513,7 +1513,7 @@ fn p2b_copy_and_release_never_touch_the_store() {
 	miri,
 	ignore = "Miri: per-pc fuel contract over a 263-instruction loop"
 )]
-fn p2b_simulator_fuel_and_retry_contract_with_copy_release() {
+fn simulator_fuel_and_retry_contract_with_copy_release() {
 	let code = build(vec![charged_copy()]);
 	let f = code.function(0).unwrap();
 	assert!(
@@ -1554,7 +1554,7 @@ fn p2b_simulator_fuel_and_retry_contract_with_copy_release() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_overlapping_slots_every_fuel() {
+fn overlapping_slots_every_fuel() {
 	let code = build(vec![overlapping()]);
 	let region = admitted(&code, 0, 2);
 	let (y, z) = (local(&region, 5), local(&region, 6));
@@ -1591,7 +1591,7 @@ fn p2b_overlapping_slots_every_fuel() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel / simulator sweep (opt-in deep run)")]
-fn p2b_sixty_four_slots_bit_0_and_bit_63() {
+fn sixty_four_slots_bit_0_and_bit_63() {
 	let code = build(vec![
 		sixty_four(5, 0),
 		sixty_four(4, 0),
@@ -1652,7 +1652,7 @@ fn p2b_sixty_four_slots_bit_0_and_bit_63() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: differential sweeps over compiled Rune source")]
-fn p2b_simulated_every_fuel_differential() {
+fn simulated_every_fuel_differential() {
 	let arithmetic = overflow_inputs();
 	let cases: [(&str, StdVec<StdVec<Arg>>); 7] = [
 		(LISTED[2], ints(&[&[0], &[5], &[9]])),

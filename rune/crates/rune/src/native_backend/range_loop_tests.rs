@@ -35,10 +35,11 @@ use crate::execution::{
 	heap::{Limits, Store},
 	region::{
 		abi::ExitRecord,
-		analyze, b1_tests as built,
+		analyze,
 		cache::{self, NativeSummary, State},
 		commit::{self, Refused, Room},
 		hook::{self, Mode, NativeInstall, Stats},
+		range_loop_tests as built,
 		simulate::simulate,
 		Exit, NodeOp, Region, RegionRefusal, ReplayReason,
 	},
@@ -77,7 +78,7 @@ const DEADLINE: Duration = Duration::from_secs(1200);
 
 fn run_child(inner: &str) {
 	let exe = std::env::current_exe().expect("current test binary");
-	let name = format!("native_backend::b1_tests::{inner}");
+	let name = format!("native_backend::range_loop_tests::{inner}");
 	let started = Instant::now();
 	let mut child = Command::new(exe)
 		.args([
@@ -142,7 +143,7 @@ fn ints(rows: &[&[i64]]) -> Vec<Vec<Arg>> {
 }
 
 /// One B1 differential case.
-struct B1Case {
+struct LoopCase {
 	name: String,
 	src: Src,
 	inputs: Vec<Vec<Arg>>,
@@ -155,7 +156,7 @@ struct B1Case {
 	targets: &'static str,
 	/// Expected entry refusals (each kind must occur): T tag, I iterator, M room, X cancel.
 	entry: &'static str,
-	/// P1 only: a test-only transform applied to every analysed region (forced Replay).
+	/// P1 only: a test-only transform applied to every analyzed region (forced Replay).
 	transform: Option<fn(&mut Region)>,
 	/// Run the production tier too.
 	production: bool,
@@ -167,8 +168,8 @@ fn case(
 	inputs: Vec<Vec<Arg>>,
 	loaded: usize,
 	targets: &'static str,
-) -> B1Case {
-	B1Case {
+) -> LoopCase {
+	LoopCase {
 		name: name.into(),
 		src: Src::Program(compile_source(text)),
 		inputs,
@@ -187,8 +188,8 @@ fn built_case(
 	inputs: Vec<Vec<Arg>>,
 	loaded: usize,
 	targets: &'static str,
-) -> B1Case {
-	B1Case {
+) -> LoopCase {
+	LoopCase {
 		name: name.into(),
 		src: Src::Code(code),
 		inputs,
@@ -316,7 +317,7 @@ fn plain(code: &Code, main: u32, args: &[Arg], fuel: usize) -> Observed {
 }
 
 /// The three modes against the plain interpreter at every fuel value of every input.
-fn three_modes(case: &B1Case) -> Cov {
+fn three_modes(case: &LoopCase) -> Cov {
 	let code = case.src.code();
 	let main = case.src.main();
 	let mut cov = Cov {
@@ -511,7 +512,7 @@ fn three_modes(case: &B1Case) -> Cov {
 	cov
 }
 
-fn check_coverage(case: &B1Case, cov: &Cov) {
+fn check_coverage(case: &LoopCase, cov: &Cov) {
 	let n = &cov.native_covered;
 	let name = &case.name;
 	assert_eq!(cov.native_all.refused_call, 0, "{name}: refused_call");
@@ -552,7 +553,7 @@ fn check_coverage(case: &B1Case, cov: &Cov) {
 	}
 }
 
-fn row(case: &B1Case, cov: &Cov) {
+fn row(case: &LoopCase, cov: &Cov) {
 	let n = &cov.native_all;
 	println!(
 		"B1COV\t{}\tanalysis={}\tloaded={}\trefused[runtime,const0,constneg1]={:?}\tinputs={}\tpoints={}\tnative_entries={}\tcontinue={}\titer_done={}\tfuel={}\tretry={}\treplay_fuel={}\treplay_fault={}\treplay_checked={}\tmismatches={}\tscratch_diffs={}\trefused_tag={}\trefused_iter={}\trefused_room={}\trefused_cancel={}\trefused_store={}\tsim_entries={}\tsim_replay={}\tproduction_entries={}\tproduction_exits[C,F,R,P]={:?}\tproduction_refused[tag,iter,room,cancel,store]={:?}\ttargets={}\tentry={}",
@@ -587,7 +588,7 @@ fn row(case: &B1Case, cov: &Cov) {
 	);
 }
 
-fn run_cases(cases: &[B1Case]) -> Vec<Cov> {
+fn run_cases(cases: &[LoopCase]) -> Vec<Cov> {
 	cases.iter().map(three_modes).collect()
 }
 
@@ -703,7 +704,7 @@ fn break_loop(count: bool) -> Code {
 	code_of(vec![f])
 }
 
-fn range_cases() -> Vec<B1Case> {
+fn range_cases() -> Vec<LoopCase> {
 	let (min, max) = (i64::MIN, i64::MAX);
 	vec![
 		case(
@@ -738,7 +739,7 @@ fn range_cases() -> Vec<B1Case> {
 	]
 }
 
-fn calls_cases() -> Vec<B1Case> {
+fn calls_cases() -> Vec<LoopCase> {
 	vec![case(
 		"v2_calls",
 		built::V2_CALLS,
@@ -759,7 +760,7 @@ const K_SRC: &str =
 const LT_SRC: &str = "fn lt(a, b) { a < b } pub fn main(n) { let s = 0; for i in 0..n { if lt(i, 3) { s += 1; } } s }";
 const U_SRC: &str = "fn u(a) { } pub fn main(n) { let s = 0; for i in 0..n { u(i); s += 1; } s }";
 
-fn fault_cases() -> Vec<B1Case> {
+fn fault_cases() -> Vec<LoopCase> {
 	let max = i64::MAX;
 	let mut k = case(
 		"callee_k_runtime_div",
@@ -828,7 +829,7 @@ const UNUSED_PARAM: &str =
 	"fn k(a, b) { a + 1 } pub fn main(n, u) { let s = 0; for i in 0..n { s = k(s, u); } s }";
 const UNUSED_UNIT: &str = "fn k(a, b) { a + 1 } pub fn main(n) { let u = (); let s = 0; for i in 0..n { s = k(s, u); } s }";
 
-fn argument_cases() -> Vec<B1Case> {
+fn argument_cases() -> Vec<LoopCase> {
 	let (min, max) = (i64::MIN, i64::MAX);
 	vec![
 		case(
@@ -864,7 +865,7 @@ fn argument_cases() -> Vec<B1Case> {
 }
 
 /// Hand-built output/input aliases around `add` (f1); slots of `built::range_loop`.
-fn alias_cases() -> Vec<B1Case> {
+fn alias_cases() -> Vec<LoopCase> {
 	use built::{add_fn, call, op, range_loop};
 	let inputs = || ints(&[&[0, 6], &[1, 4], &[i64::MAX - 3, i64::MAX]]);
 	let mk = |name: &str, body: fn(&mut Function)| {
@@ -906,7 +907,7 @@ fn alias_cases() -> Vec<B1Case> {
 }
 
 /// Hand-built return and release shapes.
-fn return_release_cases() -> Vec<B1Case> {
+fn return_release_cases() -> Vec<LoopCase> {
 	use built::{binary, call, op, range_loop};
 	// Releases its first parameter, returns the second plus 0. Slots 0 a, 1 b, 2 r, 3 z.
 	let mut releases = Function::new(4, 2).unwrap();
@@ -1012,7 +1013,7 @@ fn return_release_cases() -> Vec<B1Case> {
 const IGNORE_HEAP: &str =
 	"fn ignore(a, b) { a + 1 } pub fn main(n) { let t = 0; let s = \"x\"; for i in 0..n { t = ignore(t, s); } t }";
 
-fn heap_argument_cases() -> Vec<B1Case> {
+fn heap_argument_cases() -> Vec<LoopCase> {
 	let mut c = case(
 		"heap_unused_argument",
 		IGNORE_HEAP,
@@ -1204,7 +1205,7 @@ fn alias_in_caller_frame() -> Code {
 	code_of(vec![m, l])
 }
 
-fn alias_untouched_cases() -> Vec<B1Case> {
+fn alias_untouched_cases() -> Vec<LoopCase> {
 	let inputs = || ints(&[&[0, 10], &[0, 2], &[5, 1], &[i64::MAX - 5, i64::MAX]]);
 	vec![
 		built_case(
@@ -1233,7 +1234,7 @@ fn alias_untouched_cases() -> Vec<B1Case> {
 
 /// The handle sits at entry in a touched slot (copied there before the loop). Slots as
 /// `built::range_loop`; `add` is f1.
-fn alias_touched_cases() -> Vec<B1Case> {
+fn alias_touched_cases() -> Vec<LoopCase> {
 	use built::{add_fn, call, first_plus_one, op};
 	let mk = |name: &str, alias: u32, callee: Function, body: fn(&mut Function)| {
 		let mut f = built::range_loop(8, body);
@@ -1317,7 +1318,7 @@ fn iter_out_is_iterator() -> Code {
 }
 
 /// Every differential case of the B1 corpus (24–38 and 41).
-fn corpus() -> Vec<B1Case> {
+fn corpus() -> Vec<LoopCase> {
 	let mut all = range_cases();
 	all.extend(calls_cases());
 	all.extend(fault_cases());
@@ -1343,12 +1344,12 @@ pub(super) fn corpus_programs() -> Vec<(String, Src)> {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_range_loops_every_fuel() {
+fn range_loops_every_fuel() {
 	run_child("child_range_loops");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_range_loops() {
 	require_child();
 	run_cases(&range_cases());
@@ -1359,12 +1360,12 @@ fn child_range_loops() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_calls_kernel_every_fuel() {
+fn calls_kernel_every_fuel() {
 	run_child("child_calls_kernel");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_calls_kernel() {
 	require_child();
 	let covs = run_cases(&calls_cases());
@@ -1437,12 +1438,12 @@ const NESTED_CALLS: &str = "fn add(a, b) { a + b } fn mid(x) { let t = 0; for i 
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_callee_fuel_replay_location_and_chain() {
+fn callee_fuel_replay_location_and_chain() {
 	run_child("child_callee_fuel");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_callee_fuel() {
 	require_child();
 	for (name, text, x) in [
@@ -1517,12 +1518,12 @@ fn child_callee_fuel() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_callee_fault_branches_every_fuel() {
+fn callee_fault_branches_every_fuel() {
 	run_child("child_callee_faults");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_callee_faults() {
 	require_child();
 	let covs = run_cases(&fault_cases());
@@ -1537,12 +1538,12 @@ fn child_callee_faults() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_argument_retain_and_order_every_fuel() {
+fn argument_retain_and_order_every_fuel() {
 	run_child("child_arguments");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_arguments() {
 	require_child();
 	run_cases(&argument_cases());
@@ -1553,12 +1554,12 @@ fn child_arguments() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_output_input_alias_every_fuel() {
+fn output_input_alias_every_fuel() {
 	run_child("child_aliases");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_aliases() {
 	require_child();
 	run_cases(&alias_cases());
@@ -1569,12 +1570,12 @@ fn child_aliases() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_return_release_every_fuel() {
+fn return_release_every_fuel() {
 	run_child("child_return_release");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_return_release() {
 	require_child();
 	let covs = run_cases(&return_release_cases());
@@ -1593,12 +1594,12 @@ fn child_return_release() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_heap_argument_refuses_entry_every_fuel() {
+fn heap_argument_refuses_entry_every_fuel() {
 	run_child("child_heap_argument");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_heap_argument() {
 	require_child();
 	let covs = run_cases(&heap_argument_cases());
@@ -1615,12 +1616,12 @@ const DEEP: &str = "fn add(a, b) { a + b } fn lp(x) { let t = 0; for i in 0..x {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_frame_cap_boundary() {
+fn frame_cap_boundary() {
 	run_child("child_frame_cap");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_frame_cap() {
 	require_child();
 	HISTORICAL_LIMIT_CONTROL.with(|control| control.set(true));
@@ -1698,12 +1699,12 @@ fn slot_cap(slots: u32) -> Code {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_slot_cap_boundary() {
+fn slot_cap_boundary() {
 	run_child("child_slot_cap");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_slot_cap() {
 	require_child();
 	HISTORICAL_LIMIT_CONTROL.with(|control| control.set(true));
@@ -1738,7 +1739,7 @@ fn child_slot_cap() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_cancel_pending_and_tick() {
+fn cancel_pending_and_tick() {
 	run_child("child_cancel");
 }
 
@@ -1761,7 +1762,7 @@ fn on(executor: &mut Executor, code: &Code, main: u32, x: i64) -> String {
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_cancel() {
 	require_child();
 	let program = compile_source(built::V2_CALLS);
@@ -1859,7 +1860,7 @@ fn child_cancel() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_heap_alias_untouched_sees_committed_next() {
+fn heap_alias_untouched_sees_committed_next() {
 	run_child("child_alias_untouched");
 }
 
@@ -1905,7 +1906,7 @@ fn host_root_alias(
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_alias_untouched() {
 	require_child();
 	run_cases(&alias_untouched_cases());
@@ -1951,12 +1952,12 @@ fn child_alias_untouched() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_heap_alias_in_touched_slot_refuses_entry() {
+fn heap_alias_in_touched_slot_refuses_entry() {
 	run_child("child_alias_touched");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_alias_touched() {
 	require_child();
 	run_cases(&alias_touched_cases());
@@ -1967,12 +1968,12 @@ fn child_alias_touched() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_iter_out_equals_iterator_slot_never_compiled() {
+fn iter_out_equals_iterator_slot_never_compiled() {
 	run_child("child_iter_out_is_iterator");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_iter_out_is_iterator() {
 	require_child();
 	let code = iter_out_is_iterator();
@@ -1998,12 +1999,12 @@ const VECTOR_LOOP: &str = "pub fn main(n) { let s = 0; let k = 0; while k < n { 
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_vector_iterator_loop_goes_cold() {
+fn vector_iterator_loop_goes_cold() {
 	run_child("child_vector_cold");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_vector_cold() {
 	require_child();
 	let mut c = case("vector_iterator", VECTOR_LOOP, ints(&[&[3], &[0]]), 3, "");
@@ -2039,7 +2040,7 @@ fn child_vector_cold() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_native_simulator_byte_equal() {
+fn native_simulator_byte_equal() {
 	run_child("child_byte_equal");
 }
 
@@ -2047,7 +2048,7 @@ fn b1_native_simulator_byte_equal() {
 /// (record, written cells, `next` on every exit, `end` unchanged) and every Replay's traced
 /// checkpoint.
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_byte_equal() {
 	require_child();
 	let mut total = Stats::default();
@@ -2094,12 +2095,12 @@ fn child_byte_equal() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_exit_coverage() {
+fn exit_coverage() {
 	run_child("child_exit_coverage");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_exit_coverage() {
 	require_child();
 	let cases = corpus();
@@ -2141,7 +2142,7 @@ fn child_exit_coverage() {
 
 const BRANCH_CHECKPOINT: &str = "fn f(a, b) { let t = a * 2; if a < b { t * b } else { let u = b - 1; u * t } } pub fn main(n, b) { let s = 0; for i in 0..n { s = f(i, b); } s }";
 
-fn branch_checkpoint_cases() -> Vec<B1Case> {
+fn branch_checkpoint_cases() -> Vec<LoopCase> {
 	let (min, max) = (i64::MIN, i64::MAX);
 	vec![
 		case(
@@ -2178,12 +2179,12 @@ fn branch_checkpoint_cases() -> Vec<B1Case> {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_checkpoint_survives_callee_branches_every_fuel() {
+fn checkpoint_survives_callee_branches_every_fuel() {
 	run_child("child_checkpoint_branches");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_checkpoint_branches() {
 	require_child();
 	let covs = run_cases(&branch_checkpoint_cases());
@@ -2198,12 +2199,12 @@ fn child_checkpoint_branches() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_forced_replay_protocol_every_fuel() {
+fn forced_replay_protocol_every_fuel() {
 	run_child("child_forced_replay");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_forced_replay() {
 	require_child();
 	let mut cases = vec![
@@ -2283,12 +2284,12 @@ fn child_forced_replay() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_resume_rule_entry_counts() {
+fn resume_rule_entry_counts() {
 	run_child("child_resume_rule");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_resume_rule() {
 	require_child();
 	// `three_modes` asserts, at every fuel point, that production entries, exits by kind
@@ -2342,7 +2343,7 @@ fn with_extra(
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: builds Cranelift IR")]
-fn b1_audit_per_cell_permissions() {
+fn audit_per_cell_permissions() {
 	let region = analyze(&built::calls_kernel(), 0)
 		.unwrap()
 		.remove(0)
@@ -2461,15 +2462,15 @@ fn b1_audit_per_cell_permissions() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
-fn b1_audit_accepts_every_corpus_region() {
+fn audit_accepts_every_corpus_region() {
 	let mut programs: Vec<(String, Src)> = Vec::new();
 	for c in corpus() {
 		programs.push((c.name, c.src));
 	}
 	for c in super::exec_tests::corpus_cases()
 		.into_iter()
-		.chain(super::exec_tests::new_cases())
-		.chain(super::p2_tests::bench_kernel_cases())
+		.chain(super::exec_tests::alias_and_control_flow_cases())
+		.chain(super::production_tests::bench_kernel_cases())
 	{
 		programs.push((c.name, c.src));
 	}
@@ -2502,12 +2503,12 @@ fn b1_audit_accepts_every_corpus_region() {
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn b1_boundary_rejects_wrong_cell_count() {
+fn boundary_rejects_wrong_cell_count() {
 	run_child("child_boundary_cells");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_boundary_cells() {
 	require_child();
 	let region = analyze(&built::calls_kernel(), 0)
@@ -2542,20 +2543,20 @@ fn child_boundary_cells() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn b1_bench_kernel_admission() {
+fn bench_kernel_admission() {
 	run_child("child_bench_admission");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_bench_admission() {
 	require_child();
 	for (name, text, loaded) in [
-		("v2/while", super::p2_tests::V2_WHILE, 1),
-		("v2/numeric", super::p2_tests::V2_NUMERIC, 1),
+		("v2/while", super::production_tests::V2_WHILE, 1),
+		("v2/numeric", super::production_tests::V2_NUMERIC, 1),
 		("v2/calls", built::V2_CALLS, 1),
-		("v2/fib", super::p2_tests::V2_FIB, 1),
-		("v2/shared_rows", super::p2_tests::V2_SHARED_ROWS, 0),
+		("v2/fib", super::production_tests::V2_FIB, 1),
+		("v2/shared_rows", super::production_tests::V2_SHARED_ROWS, 0),
 		("stage/calls", built::STAGE_CALLS, 1),
 	] {
 		hook::uninstall();
@@ -2584,19 +2585,19 @@ fn child_bench_admission() {
 /// condition is the entry payload (unwritten, but stored at every exit as a possibly
 /// written slot), later a Compare result. `i64::MAX - 1` makes `k += 2` take its Retry
 /// exit right after the yes edge, with `c` still unwritten.
-const W13_GUARD_BOOL: &str =
+const BRANCH_GUARD_BOOL: &str =
 	"pub fn main(f, a, n) { let k = a; let c = f; while k < n { if c { k += 2; } else { k += 1; } c = k < 5; } k }";
 /// A `Bool` literal condition (the header Branch reads a guarded live-in first).
-const W13_LITERAL_BOOL: &str = "pub fn main(n) { let k = 0; let s = 0; while k < n { let t = if k < 2 { true } else { false }; if t { s += 1; } k += 1; } s }";
+const BRANCH_LITERAL_BOOL: &str = "pub fn main(n) { let k = 0; let s = 0; while k < n { let t = if k < 2 { true } else { false }; if t { s += 1; } k += 1; } s }";
 /// A condition copied from a Compare result (P2b `Copy`).
-const W13_COPY_BOOL: &str = "pub fn main(n) { let k = 0; let s = 0; while k < n { let c = k < 3; let d = c; if d { s += 1; } k += 1; } s }";
+const BRANCH_COPY_BOOL: &str = "pub fn main(n) { let k = 0; let s = 0; while k < n { let c = k < 3; let d = c; if d { s += 1; } k += 1; } s }";
 
-fn w13_branch_cases() -> Vec<B1Case> {
+fn boolean_branch_cases() -> Vec<LoopCase> {
 	let b = |f: bool, a: i64, n: i64| vec![Arg::B(f), Arg::I(a), Arg::I(n)];
 	vec![
 		case(
 			"w13_guard_bool",
-			W13_GUARD_BOOL,
+			BRANCH_GUARD_BOOL,
 			vec![
 				b(true, 0, 7),
 				b(false, 0, 4),
@@ -2608,14 +2609,14 @@ fn w13_branch_cases() -> Vec<B1Case> {
 		),
 		case(
 			"w13_literal_bool",
-			W13_LITERAL_BOOL,
+			BRANCH_LITERAL_BOOL,
 			ints(&[&[0], &[1], &[5]]),
 			1,
 			"CF",
 		),
 		case(
 			"w13_copy_bool",
-			W13_COPY_BOOL,
+			BRANCH_COPY_BOOL,
 			ints(&[&[0], &[2], &[6]]),
 			1,
 			"CF",
@@ -2626,26 +2627,26 @@ fn w13_branch_cases() -> Vec<B1Case> {
 /// The B1 corpus cases whose branch conditions are virtual locals inside an inlined callee
 /// (`callee_f_two_arms`, `checkpoint_two_arms`) or a callee's Ret-fed Bool read by the
 /// caller (`callee_lt_caller_branch`); re-run here so T5 covers them in its own counts.
-const W13_FROM_CORPUS: [&str; 3] = [
+const BRANCH_FROM_CORPUS: [&str; 3] = [
 	"callee_f_two_arms",
 	"checkpoint_two_arms",
 	"callee_lt_caller_branch",
 ];
 
 /// T5's cases: the three W13 sources, then the corpus cases above.
-fn w13_t5_cases() -> Vec<B1Case> {
-	let mut all = w13_branch_cases();
-	for name in W13_FROM_CORPUS {
-		let mut found: Vec<B1Case> = corpus().into_iter().filter(|c| c.name == name).collect();
+fn branch_source_cases() -> Vec<LoopCase> {
+	let mut all = boolean_branch_cases();
+	for name in BRANCH_FROM_CORPUS {
+		let mut found: Vec<LoopCase> = corpus().into_iter().filter(|c| c.name == name).collect();
 		assert_eq!(found.len(), 1, "{name}");
 		all.push(found.remove(0));
 	}
 	all
 }
 
-/// T5's programs as (name, program) pairs (the compile-only source census in `w13_tests`).
-pub(super) fn w13_t5_programs() -> Vec<(String, Src)> {
-	w13_t5_cases()
+/// T5's programs as (name, program) pairs (the compile-only source census in `cold_exit_and_branch_edge_tests`).
+pub(super) fn branch_source_programs() -> Vec<(String, Src)> {
+	branch_source_cases()
 		.into_iter()
 		.map(|c| (c.name, c.src))
 		.collect()
@@ -2654,22 +2655,22 @@ pub(super) fn w13_t5_programs() -> Vec<(String, Src)> {
 /// W13 T5 (W3 guard; passes before and after the change): Branch conditions from every
 /// source a region admits (Compare, Literal, Copy, guarded live-in, unwritten at a Retry
 /// exit, a virtual local inside an inlined callee and a callee's Ret-fed Bool) in the three
-/// modes at every fuel. `w13_tests::w13_t5_branch_condition_sources` checks statically that
+/// modes at every fuel. `cold_exit_and_branch_edge_tests::branch_condition_sources_cover_admitted_kinds` checks statically that
 /// each case's admitted region has the Branch source it is here for.
 #[test]
 #[cfg_attr(
 	miri,
 	ignore = "Miri: executes generated machine code in a child process"
 )]
-fn w13_branch_condition_sources_every_fuel() {
-	run_child("child_w13_branch_sources");
+fn branch_condition_sources_every_fuel() {
+	run_child("child_branch_condition_sources");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
-fn child_w13_branch_sources() {
+#[ignore = "Native worker: run by its parent test in a child process"]
+fn child_branch_condition_sources() {
 	require_child();
-	let cases = w13_t5_cases();
+	let cases = branch_source_cases();
 	let covs = run_cases(&cases);
 	let (mut total, mut points) = (Stats::default(), 0);
 	for (case, c) in cases.iter().zip(&covs) {
@@ -2715,29 +2716,29 @@ fn child_w13_branch_sources() {
 fn assert_send<T: Send>() {}
 
 #[test]
-fn b1_types_stay_send() {
+fn range_loop_types_stay_send() {
 	assert_send::<Executor>();
 	assert_send::<frontend::Program>();
 	assert_send::<Code>();
-	// The analysed region (plain data) is Send too; loaded code stays thread-bound.
+	// The analyzed region (plain data) is Send too; loaded code stays thread-bound.
 	assert_send::<Region>();
 }
 
 /// Two B1 loops in `main`: the injected analysis error fires in the second header, after
 /// its admission built the inline summaries and site buffers.
-const PARTIAL_B1: &str = "fn add(a, b) { a + b } pub fn main(x) { let t = 0; for i in 0..x { t = add(t, i); } let u = 0; for j in 0..x { u = add(u, j); } t + u }";
+const PARTIAL_INLINE: &str = "fn add(a, b) { a + b } pub fn main(x) { let t = 0; for i in 0..x { t = add(t, i); } let u = 0; for j in 0..x { u = add(u, j); } t + u }";
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn b1_partial_analysis_failure_with_inline_sites() {
-	run_child("child_partial_b1");
+fn partial_analysis_failure_with_inline_sites() {
+	run_child("child_partial_inline_analysis");
 }
 
 #[test]
-#[ignore = "B1 native worker: run by its parent test in a child process"]
-fn child_partial_b1() {
+#[ignore = "Native worker: run by its parent test in a child process"]
+fn child_partial_inline_analysis() {
 	require_child();
-	let program = compile_source(PARTIAL_B1);
+	let program = compile_source(PARTIAL_INLINE);
 	let code = &program.code;
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	hook::uninstall();

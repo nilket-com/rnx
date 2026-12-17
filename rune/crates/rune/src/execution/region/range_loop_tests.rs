@@ -348,7 +348,7 @@ fn listing(code: &Code, function: u32) -> StdVec<String> {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn b1_listing_golden_calls_and_fib() {
+fn listing_golden_calls_and_fib() {
 	let program = compile(V2_CALLS);
 	let main = main_of(&program);
 	assert_eq!(main, 0);
@@ -389,7 +389,7 @@ fn b1_listing_golden_calls_and_fib() {
 // ------------------------------------------------------- B1-2..5: the range header
 
 #[test]
-fn b1_range_header_admitted() {
+fn range_header_admitted() {
 	let code = build(vec![range_sum()]);
 	let region = admitted(&code, 0, 4);
 	let spec = region.iter.expect("iterator");
@@ -423,7 +423,7 @@ fn b1_range_header_admitted() {
 }
 
 #[test]
-fn b1_iternext_none_edge_does_not_write_out() {
+fn iternext_none_edge_does_not_write_out() {
 	let code = build(vec![range_sum()]);
 	let region = admitted(&code, 0, 4);
 	let i = local(&region, 5);
@@ -494,7 +494,7 @@ fn b1_iternext_none_edge_does_not_write_out() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn b1_iternext_not_header_or_second_refused() {
+fn iternext_not_header_or_second_refused() {
 	// Nested for: the outer region meets the inner loop's Range first (pc order).
 	let program =
 		compile("pub fn main(a) { let s = 0; for i in 0..a { for j in 0..i { s += j; } } s }");
@@ -612,7 +612,7 @@ fn b1_iternext_not_header_or_second_refused() {
 }
 
 #[test]
-fn b1_iter_slot_touched_refused() {
+fn iter_slot_touched_refused() {
 	// Each variant names the iterator slot 4 at body pc 5.
 	let variants: StdVec<(&str, Box<dyn Fn(&mut Function)>)> = vec![
 		(
@@ -815,7 +815,7 @@ fn assert_calls_kernel_region(region: &Region, name: &str) {
 }
 
 #[test]
-fn b1_inline_calls_kernel_admitted_handbuilt() {
+fn inline_calls_kernel_admitted_handbuilt() {
 	let code = calls_kernel();
 	let region = admitted(&code, 0, 4);
 	assert_calls_kernel_region(&region, "hand-built");
@@ -824,7 +824,7 @@ fn b1_inline_calls_kernel_admitted_handbuilt() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn b1_inline_calls_kernel_admitted() {
+fn inline_calls_kernel_admitted() {
 	// v2: exactly the hand-built calls kernel's region.
 	let program = compile(V2_CALLS);
 	let main = main_of(&program);
@@ -886,7 +886,7 @@ fn inline_refusal(code: &Code) -> InlineReason {
 }
 
 #[test]
-fn b1_inline_refusals() {
+fn inline_refusals() {
 	// Nested call: the callee calls another function.
 	let mut nested = Function::new(3, 2).unwrap();
 	call(&mut nested, 2, 2, &[0, 1], 100);
@@ -1042,7 +1042,7 @@ fn b1_inline_refusals() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn b1_inline_refusals_from_source() {
+fn inline_refusals_from_source() {
 	let program = compile(
 		"fn fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } } pub fn main(a) { let s = 0; for i in 0..a { s = fib(i); } s }",
 	);
@@ -1058,7 +1058,7 @@ fn b1_inline_refusals_from_source() {
 }
 
 #[test]
-fn b1_charged_call_refused() {
+fn charged_call_refused() {
 	// A Call at caller pc 0 as the header (pc 0 is always charged).
 	let mut f = Function::new(3, 1).unwrap();
 	call(&mut f, 1, 1, &[0, 0], 0); // 0: header
@@ -1128,7 +1128,7 @@ fn b1_charged_call_refused() {
 }
 
 #[test]
-fn b1_callee_charge_shape_inspects_every_flag() {
+fn callee_charge_shape_inspects_every_flag() {
 	// (a) add: Ok.
 	let code = build(vec![add_fn()]);
 	assert_eq!(
@@ -1219,7 +1219,7 @@ fn b1_callee_charge_shape_inspects_every_flag() {
 }
 
 #[test]
-fn b1_expansion_has_exactly_one_charged_node_per_site() {
+fn expansion_has_exactly_one_charged_node_per_site() {
 	let corpus = [
 		calls_kernel(),
 		calling(first_plus_one(), &[5, 5]),
@@ -1261,7 +1261,7 @@ fn b1_expansion_has_exactly_one_charged_node_per_site() {
 }
 
 #[test]
-fn b1_call_args_demands_and_touch() {
+fn call_args_demands_and_touch() {
 	use super::EntryClass;
 	// `k(total, i)`: total (slot 2) demanded I64 and live-in; b unused but touched.
 	// Slot 7 is passed as the unused argument and never written: Scalar entry class.
@@ -1341,7 +1341,7 @@ fn assert_semantic_touched(code: &Code, function: u32, region: &Region, name: &s
 }
 
 #[test]
-fn b1_semantic_touched_set_covers_interpreter_footprint() {
+fn semantic_touched_set_covers_interpreter_footprint() {
 	let cases: StdVec<(&str, Code)> = vec![
 		("calls_kernel", calls_kernel()),
 		("range_sum", build(vec![range_sum()])),
@@ -1378,7 +1378,7 @@ fn b1_semantic_touched_set_covers_interpreter_footprint() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn b1_semantic_touched_set_over_source_corpus() {
+fn semantic_touched_set_over_source_corpus() {
 	for text in [
 		V2_CALLS,
 		STAGE_CALLS,
@@ -1490,7 +1490,7 @@ fn node_rw(op: NodeOp) -> (StdVec<u32>, Option<u32>) {
 }
 
 #[test]
-fn b1_virtual_confinement_and_single_ret() {
+fn virtual_confinement_and_single_ret() {
 	let corpus = [
 		("calls_kernel", calls_kernel(), 1usize),
 		("two_arm", calling(two_arm(), &[5, 2]), 2),
@@ -1608,7 +1608,7 @@ fn calls_window(s: &mut Store, total: i64, start: i64, end: i64) -> StdVec<Value
 }
 
 #[test]
-fn b1_entry_refusals_change_nothing() {
+fn entry_refusals_change_nothing() {
 	let region = admitted(&calls_kernel(), 0, 4);
 	let mut s = store();
 	let original = calls_window(&mut s, 0, 0, 10);
@@ -1679,7 +1679,7 @@ fn b1_entry_refusals_change_nothing() {
 }
 
 #[test]
-fn b1_room_refusal_changes_nothing() {
+fn room_refusal_changes_nothing() {
 	let region = admitted(&calls_kernel(), 0, 4);
 	assert_eq!(region.callee_slots, 3);
 	for room in [
@@ -1758,7 +1758,7 @@ fn b1_room_refusal_changes_nothing() {
 /// The room the executor reports includes the caller frame geometry: a window
 /// that is not the top frame's whole slot range gets no room at all.
 #[test]
-fn b1_room_from_executor_geometry() {
+fn room_from_executor_geometry() {
 	assert_eq!(
 		region_room(1, 6, 6, ExecutorLimits::default(), (1024, 65_536, 1024)),
 		Room {
@@ -1806,7 +1806,7 @@ fn b1_room_from_executor_geometry() {
 // -------------------------------------------------------- B1-23: inline temporaries
 
 #[test]
-fn b1_inline_temporaries_charged_before_allocation() {
+fn inline_temporaries_charged_before_allocation() {
 	let f = range_loop(8, |f| {
 		for k in 0..MAX_INLINE_SITES as u32 {
 			call(f, 6, 1, &[5, 2], 5 + k);
@@ -1884,7 +1884,7 @@ fn b1_inline_temporaries_charged_before_allocation() {
 // ------------------------------------------------- B1-44: no store access in-region
 
 #[test]
-fn b1_no_store_access_inside_region() {
+fn no_store_access_inside_region() {
 	let region = admitted(&calls_kernel(), 0, 4);
 	let entries = if cfg!(miri) { 20 } else { 1000 };
 	let mut s = store();
@@ -1945,7 +1945,7 @@ fn sixty_four_with_call() -> Code {
 }
 
 #[test]
-fn b1_virtual_locals_never_touch_caller_masks_at_64_slots() {
+fn virtual_locals_never_touch_caller_masks_at_64_slots() {
 	let code = sixty_four_with_call();
 	let region = admitted(&code, 0, 4);
 	assert_eq!(region.slots.len(), MAX_REGION_SLOTS);
@@ -1982,7 +1982,7 @@ fn b1_virtual_locals_never_touch_caller_masks_at_64_slots() {
 }
 
 #[test]
-fn b1_cells_bound_checked_before_allocation() {
+fn cells_bound_checked_before_allocation() {
 	// 64 slots plus the two iterator cells fit exactly.
 	let region = admitted(&sixty_four_with_call(), 0, 4);
 	assert_eq!(region.cells(), MAX_REGION_CELLS);
@@ -2014,7 +2014,7 @@ fn b1_cells_bound_checked_before_allocation() {
 /// The forced-Replay test node exists only in test builds. Every mention of it
 /// in the production modules is directly under a `#[cfg(test)]` attribute.
 #[test]
-fn b1_force_replay_absent_outside_test_cfg() {
+fn force_replay_absent_outside_test_cfg() {
 	for (name, text) in [
 		("region/mod.rs", include_str!("mod.rs")),
 		("region/simulate.rs", include_str!("simulate.rs")),
@@ -2061,7 +2061,7 @@ fn b1_force_replay_absent_outside_test_cfg() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: every-fuel sweep")]
-fn b1_simulator_every_fuel_handbuilt() {
+fn simulator_every_fuel_handbuilt() {
 	let mut covered = Stats::default();
 	let cases: StdVec<(&str, Code, StdVec<StdVec<Arg>>)> = vec![
 		(

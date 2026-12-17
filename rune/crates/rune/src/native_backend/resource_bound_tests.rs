@@ -3,10 +3,10 @@
 //! Every test that loads or executes generated code runs in a child process, as in P2.
 //! Output lines prefixed `P3A` are machine-readable report rows.
 use super::exec_tests::{
-	anon_exec_kib, bin, branch, build, compile_source, corpus_cases, invoke, jump, lit, loc,
-	new_cases, read_maps, refusal_cases, Arg, Observed, Src, BIG_FUEL,
+	alias_and_control_flow_cases, anon_exec_kib, bin, branch, build, compile_source, corpus_cases,
+	invoke, jump, lit, loc, read_maps, refusal_cases, Arg, Observed, Src, BIG_FUEL,
 };
-use super::p2_tests::{
+use super::production_tests::{
 	bench_kernel_cases, many_headers, padded_loop, partial_refusal_case, straight,
 };
 use super::{audit::Finding, boundary, lower, NativeRefusal, MAX_PROGRAM_CODE_BYTES};
@@ -36,7 +36,7 @@ const DEADLINE: Duration = Duration::from_secs(900);
 
 fn run_child_with(inner: &str, env: &[(&str, &std::ffi::OsStr)]) {
 	let exe = std::env::current_exe().expect("current test binary");
-	let name = format!("native_backend::p3a_tests::{inner}");
+	let name = format!("native_backend::resource_bound_tests::{inner}");
 	let started = Instant::now();
 	let mut command = Command::new(exe);
 	command
@@ -357,7 +357,7 @@ fn bounds_programs() -> Vec<(String, Src)> {
 /// Every program of the golden, by unique name.
 pub(super) fn golden_programs() -> Vec<(String, Src)> {
 	let mut cases = corpus_cases();
-	cases.extend(new_cases());
+	cases.extend(alias_and_control_flow_cases());
 	cases.extend(refusal_cases());
 	cases.extend(bench_kernel_cases());
 	cases.push(partial_refusal_case());
@@ -411,7 +411,7 @@ fn exit_text(e: &Exit) -> String {
 /// so the text of every earlier region is unchanged.
 pub(super) fn region_text(r: &Region) -> String {
 	let exits: Vec<String> = r.exits.iter().map(exit_text).collect();
-	let b1 = if r.iter.is_some() || !r.sites.is_empty() {
+	let iterator_and_call_details = if r.iter.is_some() || !r.sites.is_empty() {
 		format!(
 			" iter={:?} callee_slots={} sites={:?}",
 			r.iter,
@@ -422,7 +422,7 @@ pub(super) fn region_text(r: &Region) -> String {
 		String::new()
 	};
 	format!(
-		"function={} header={} header_node={} tracked={:#x} proven={:#x} slots={:?} entry={:?} nodes={:?} exits=[{}]{b1}",
+		"function={} header={} header_node={} tracked={:#x} proven={:#x} slots={:?} entry={:?} nodes={:?} exits=[{}]{iterator_and_call_details}",
 		r.function,
 		r.header,
 		r.header_node,
@@ -538,12 +538,12 @@ pub(super) fn golden_of(name: &str, code: &Code) -> (String, NativeSummary) {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_selection_census() {
+fn region_selection_census() {
 	run_child("child_selection_census");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_selection_census() {
 	require_child();
 	let mut text = String::new();
@@ -575,12 +575,12 @@ fn child_selection_census() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_streaming_and_attempt_bounds() {
+fn streaming_and_attempt_bounds() {
 	run_child("child_streaming");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_streaming() {
 	require_child();
 	execution();
@@ -668,12 +668,12 @@ fn child_streaming() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_transient_analysis_bound() {
+fn transient_analysis_bound() {
 	run_child("child_transient");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_transient() {
 	require_child();
 	execution();
@@ -759,12 +759,12 @@ fn shift(f: &Function, by: u32) -> Vec<Op> {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_transfer_cutoff() {
+fn transfer_cutoff() {
 	run_child("child_steps");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_steps() {
 	require_child();
 	execution();
@@ -814,12 +814,12 @@ fn child_steps() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_process_mapping_cap_across_threads() {
+fn process_mapping_cap_across_threads() {
 	run_child("child_process_threads");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_process_threads() {
 	require_child();
 	execution();
@@ -928,12 +928,12 @@ fn child_process_threads() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_reservation_released_on_every_path() {
+fn reservation_released_on_every_path() {
 	run_child("child_reservation_paths");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_reservation_paths() {
 	require_child();
 	execution();
@@ -1053,12 +1053,12 @@ fn child_reservation_paths() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_page_size_fails_closed() {
+fn page_size_fails_closed() {
 	run_child("child_page_size");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_page_size() {
 	require_child();
 	execution();
@@ -1085,12 +1085,12 @@ fn child_page_size() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_mapped_bytes_equal_anon_exec_delta() {
+fn mapped_bytes_equal_anon_exec_delta() {
 	run_child("child_mapped_exact");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_mapped_exact() {
 	require_child();
 	execution();
@@ -1128,7 +1128,7 @@ fn child_mapped_exact() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_compile_attempt_cap_boundary() {
+fn compile_attempt_cap_boundary() {
 	run_child("child_compile_cap");
 }
 
@@ -1153,7 +1153,7 @@ fn divisor_loops(count: usize) -> Program {
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_compile_cap() {
 	require_child();
 	execution();
@@ -1195,12 +1195,12 @@ fn child_compile_cap() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_program_code_bound_boundary() {
+fn program_code_bound_boundary() {
 	run_child("child_program_code");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_program_code() {
 	require_child();
 	execution();
@@ -1239,7 +1239,7 @@ fn child_program_code() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_program_metadata_bound_boundary() {
+fn program_metadata_bound_boundary() {
 	run_child("child_program_metadata");
 }
 
@@ -1250,7 +1250,7 @@ fn charged_metadata(f: impl Fn() -> Function) -> usize {
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_program_metadata() {
 	require_child();
 	execution();
@@ -1318,12 +1318,12 @@ fn child_program_metadata() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_thread_metadata_bound_boundary() {
+fn thread_metadata_bound_boundary() {
 	run_child("child_thread_metadata");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_thread_metadata() {
 	require_child();
 	execution();
@@ -1375,12 +1375,12 @@ fn child_thread_metadata() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_thread_mapped_bound_boundary() {
+fn thread_mapped_bound_boundary() {
 	run_child("child_thread_mapped");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_thread_mapped() {
 	require_child();
 	execution();
@@ -1449,7 +1449,7 @@ fn child_thread_mapped() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: runs Cranelift")]
-fn p3a_shared_isa_matches_isa() {
+fn shared_isa_matches_isa() {
 	let a = lower::shared_isa().unwrap();
 	let b = lower::shared_isa().unwrap();
 	assert!(std::sync::Arc::ptr_eq(&a, &b), "one ISA per thread");
@@ -1513,12 +1513,12 @@ fn same_every_fuel(code: &Code, main: u32, args: &[Arg], name: &str) -> usize {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: loads generated machine code in a child process")]
-fn p3a_partial_analysis_failure() {
+fn partial_analysis_failure() {
 	run_child("child_partial_analysis");
 }
 
 #[test]
-#[ignore = "P3a native worker: run by its parent test in a child process"]
+#[ignore = "Native worker: run by its parent test in a child process"]
 fn child_partial_analysis() {
 	require_child();
 	execution();

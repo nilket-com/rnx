@@ -285,11 +285,11 @@ impl Store {
 }
 
 #[cfg(test)]
-mod n3_tests {
+mod vector_snapshot_tests {
 	use super::*;
 
 	#[test]
-	fn n3_snapshot_accepts_source_leases_and_commit_keeps_them() {
+	fn snapshot_accepts_source_leases_and_commit_keeps_them() {
 		let mut s = Store::new(super::super::Limits::default()).unwrap();
 		let values = s
 			.list(Type::Vec, &[Value::I64(i64::MIN), Value::I64(i64::MAX)])
@@ -323,7 +323,7 @@ mod n3_tests {
 
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri: million-element allocation/scan witness")]
-	fn n3_snapshot_large_budget_and_resumed_cursor() {
+	fn snapshot_large_budget_and_resumed_cursor() {
 		let mut s = Store::new(super::super::Limits::default()).unwrap();
 		let items = vec![Value::I64(i64::MIN); 1_000_001];
 		let source = s.list(Type::Vec, &items).unwrap();
@@ -360,7 +360,7 @@ mod n3_tests {
 	}
 
 	#[test]
-	fn n3_empty_allocation_stale_moved_and_closed_refusals() {
+	fn empty_allocation_stale_moved_and_closed_refusals() {
 		for mode in 0..4 {
 			let mut s = Store::new(super::super::Limits::default()).unwrap();
 			let source = s.list(Type::Vec, &[]).unwrap();
@@ -411,7 +411,7 @@ mod n3_tests {
 	}
 
 	#[test]
-	fn n3_snapshot_refusals_do_not_advance_or_change_ownership() {
+	fn snapshot_refusals_do_not_advance_or_change_ownership() {
 		let mut s = Store::new(super::super::Limits::default()).unwrap();
 		let values = s
 			.list(Type::Vec, &[Value::Bool(false), Value::Bool(true)])

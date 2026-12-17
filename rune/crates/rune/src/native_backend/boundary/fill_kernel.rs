@@ -177,7 +177,7 @@ pub(crate) fn samples() -> (Params, Params) {
 mod tests {
 	use super::*;
 	#[test]
-	fn fill_slices_0449() {
+	fn fill_kernel_slices() {
 		for portable in [true, false] {
 			let kernel = select(portable);
 			if cfg!(miri) || portable {
@@ -226,7 +226,7 @@ mod tests {
 
 	#[cfg(not(miri))]
 	#[test]
-	fn pair_offsets_0449() {
+	fn paired_fill_slice_offsets() {
 		let (a, _) = samples();
 		let b = Params {
 			step: 11,
@@ -292,7 +292,7 @@ mod tests {
 
 	#[cfg(not(miri))]
 	#[test]
-	fn pair_unwind_0449() {
+	fn paired_fill_unwind_preserves_second_slice() {
 		use std::panic::{catch_unwind, AssertUnwindSafe};
 		let kernel = select(false);
 		if !kernel.avx2() {
