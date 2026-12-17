@@ -219,7 +219,7 @@ fn self_receiver_exact_context_override_is_not_bypassed() {
 		.unwrap()
 		.clone();
 	context
-		.c13_insert_raw_fixture(
+		.insert_native_fn_by_hash_for_test(
 			Hash::associated_function(Hash::type_hash(["S"]), Hash::ident("capacity")),
 			handler,
 		)
@@ -589,7 +589,7 @@ fn self_receiver_unrelated_host_name_preserves_script_target() {
 		.unwrap()
 		.clone();
 	context
-		.c13_insert_raw_fixture(
+		.insert_native_fn_by_hash_for_test(
 			Hash::associated_function(i64::HASH, Hash::ident("permute")),
 			handler,
 		)

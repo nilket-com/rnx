@@ -87,7 +87,9 @@ fn context(row: &Json) -> Context {
 			"item" => Hash::type_hash(["R", "capacity"]),
 			_ => panic!("unknown Context override fixture"),
 		};
-		context.c13_insert_raw_fixture(key, handler).unwrap();
+		context
+			.insert_native_fn_by_hash_for_test(key, handler)
+			.unwrap();
 	}
 	context
 }
@@ -699,7 +701,9 @@ fn proven_receiver_both_context_absences_are_checked_before_execution() {
 			.lookup_function(Hash::type_hash(["mark"]))
 			.unwrap()
 			.clone();
-		context.c13_insert_raw_fixture(key, handler).unwrap();
+		context
+			.insert_native_fn_by_hash_for_test(key, handler)
+			.unwrap();
 		let mut executor = Executor::new().unwrap();
 		executor
 			.set_host_runtime(Some(context.execution_runtime().unwrap()))

@@ -54,7 +54,7 @@ fn missing_arguments_and_runtime_context_preflight() {
 		.unwrap()
 		.clone();
 	context
-		.c13_insert_raw_fixture(missing.hash, handler)
+		.insert_native_fn_by_hash_for_test(missing.hash, handler)
 		.unwrap();
 	executor
 		.set_host_runtime(Some(context.execution_runtime().unwrap()))
@@ -158,7 +158,7 @@ fn dispatch_proof_is_checked_against_the_runtime_context() {
 		.unwrap()
 		.clone();
 	context
-		.c13_insert_raw_fixture(
+		.insert_native_fn_by_hash_for_test(
 			Hash::associated_function(i64::HASH, Hash::ident("twist")),
 			handler,
 		)

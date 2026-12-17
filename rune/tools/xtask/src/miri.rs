@@ -454,6 +454,14 @@ pub fn finish(state: &Prepared, rows: &[Value], lanes: usize) -> Result<Value> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn committed_manifest_matches_fixture_sources() -> Result<()> {
+		let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+		validate_manifest(&repo, serde_json::from_str(MANIFEST)?)?;
+		Ok(())
+	}
+
 	fn check_retired(side: usize) -> Result<()> {
 		let root =
 			std::env::temp_dir().join(format!("rune-miri-retired-{}-{side}", std::process::id()));

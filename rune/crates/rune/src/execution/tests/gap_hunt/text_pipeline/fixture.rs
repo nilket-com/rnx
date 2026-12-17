@@ -37,7 +37,7 @@ fn context_for(fixture: &str, certify: bool) -> Context {
 				.clone();
 			for name in ["unwrap_or", "chars", "skip", "take", "count"] {
 				context
-					.c13_insert_raw_fixture(
+					.insert_native_fn_by_hash_for_test(
 						Hash::associated_function(i64::HASH, Hash::ident(name)),
 						handler.clone(),
 					)

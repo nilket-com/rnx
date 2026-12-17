@@ -2514,7 +2514,7 @@ mod iter_certificates {
 // C13 stock-oracle raw-hash insertion fixture. Test-only; no product API.
 #[cfg(all(test, feature = "execution"))]
 impl Context {
-	pub(crate) fn c13_insert_raw_fixture(
+	pub(crate) fn insert_native_fn_by_hash_for_test(
 		&mut self,
 		hash: Hash,
 		handler: FunctionHandler,

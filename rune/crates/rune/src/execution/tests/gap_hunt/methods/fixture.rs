@@ -70,7 +70,7 @@ fn context_for(fixture: &str, certify: bool) -> Context {
 				.lookup_function(Hash::type_hash(["c13", "native_body"]))
 				.unwrap()
 				.clone();
-			context.c13_insert_raw_fixture(hash, handler).unwrap();
+			context.insert_native_fn_by_hash_for_test(hash, handler).unwrap();
 		}
 		"failed-install-provider" => {
 			// The first associated function remains installed after the second conflicts.

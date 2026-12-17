@@ -204,7 +204,7 @@ fn touched_sort_and_comparison_handlers_decline_before_execution() {
 			.lookup_function(super::super::code::VEC_SORT)
 			.unwrap()
 			.clone();
-		let _ = context.c13_insert_raw_fixture(key, handler);
+		let _ = context.insert_native_fn_by_hash_for_test(key, handler);
 		let mut sources = Sources::new();
 		sources
 			.insert(crate::Source::memory(source).unwrap())
