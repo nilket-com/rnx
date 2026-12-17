@@ -5,14 +5,14 @@ app=$(realpath -- "$1")
 retained=$(realpath -- "$2")
 legacy_file_oracle=$(realpath -- "$3")
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-cc -std=c11 -O2 -Wall -Werror -Wextra "$here/support/project-exec.c" -o "$tmp/exec"
-cc -std=c11 -O2 -Wall -Werror -Wextra "$here/support/project-resume.c" -o "$tmp/resume"
-export XDG_CACHE_HOME="$tmp/cache"
+scratch_dir=$(mktemp -d)
+trap 'rm -rf -- "$scratch_dir"' EXIT
+cc -std=c11 -O2 -Wall -Werror -Wextra "$here/support/project-exec.c" -o "$scratch_dir/exec"
+cc -std=c11 -O2 -Wall -Werror -Wextra "$here/support/project-resume.c" -o "$scratch_dir/resume"
+export XDG_CACHE_HOME="$scratch_dir/cache"
 unset RNX_FILE_ROUTE_FD
 for category in Native SourceLimit; do
-	dir="$tmp/$category"
+	dir="$scratch_dir/$category"
 	if [ "$category" = SourceLimit ]; then
 		dir="$dir/$(printf %0140d 0)/$(printf %0100d 0)/$(printf %0040d 0)"
 	fi
@@ -22,7 +22,7 @@ for category in Native SourceLimit; do
 pub fn main(_) { println!("effect"); polars::version() }
 RN
 	for native in off on; do
-		"$tmp/exec" "$app" "$entry" "--native=$native" 			9>"$dir/route" >"$dir/stdout" 2>"$dir/stderr" || {
+		"$scratch_dir/exec" "$app" "$entry" "--native=$native" 			9>"$dir/route" >"$dir/stdout" 2>"$dir/stderr" || {
 			cat "$dir/stderr" >&2
 			exit 1
 		}
@@ -47,19 +47,19 @@ RN
 	done
 done
 (
-	cd "$tmp"
-	"$tmp/resume" "$retained" >retained.out 2>retained.err
+	cd "$scratch_dir"
+	"$scratch_dir/resume" "$retained" >retained.out 2>retained.err
 	grep -Fxq sealed-resume-entry retained.out
 	test ! -s retained.err
 	code=0
-	"$tmp/resume" "$app" >pair.out 2>pair.err || code=$?
+	"$scratch_dir/resume" "$app" >pair.out 2>pair.err || code=$?
 	test "$code" = 1
 	test ! -s pair.out
 	grep -Fq 'paired project legacy resume is disabled' pair.err
 )
 # The generated pair can also be called with an explicit source map.
-mkdir "$tmp/mounted"
-entry=$tmp/mapped.rn
+mkdir "$scratch_dir/mounted"
+entry=$scratch_dir/mapped.rn
 cat >"$entry" <<'RN'
 mod dep;
 pub fn main(args) {
@@ -68,29 +68,29 @@ pub fn main(args) {
 	[dep::value(), args[1], env::args()[1]]
 }
 RN
-printf '%s\n' 'pub fn value() { [325, 1.25, true] }' >"$tmp/mounted/mod.rn"
-jq -n --arg entry "$entry" --arg root "$tmp/mounted" \
-	'{format:1,entry:$entry,mounts:[{prefix:["dep"],root:$root}]}' >"$tmp/map.json"
+printf '%s\n' 'pub fn value() { [325, 1.25, true] }' >"$scratch_dir/mounted/mod.rn"
+jq -n --arg entry "$entry" --arg root "$scratch_dir/mounted" \
+	'{format:1,entry:$entry,mounts:[{prefix:["dep"],root:$root}]}' >"$scratch_dir/map.json"
 for native in off on; do
-	rm -f -- "$tmp/effect"
-	"$legacy_file_oracle" run "--native=$native" --source-map "$tmp/map.json" \
-		"$entry" "$tmp/effect" "two words" >"$tmp/legacy.out" 2>"$tmp/legacy.err"
-	printf x | cmp - "$tmp/effect"
-	rm -- "$tmp/effect"
-	RNX_FILE_ROUTE_FD=9 "$app" run "--native=$native" --source-map "$tmp/map.json" \
-		"$entry" "$tmp/effect" "two words" >"$tmp/auto.out" 2>"$tmp/auto.err" 9>"$tmp/route"
-	cmp "$tmp/legacy.out" "$tmp/auto.out"
-	cmp "$tmp/legacy.err" "$tmp/auto.err"
-	printf x | cmp - "$tmp/effect"
-	jq -es 'length == 1 and .[0].route == "execution"' "$tmp/route" >/dev/null
-	rm -- "$tmp/effect"
+	rm -f -- "$scratch_dir/effect"
+	"$legacy_file_oracle" run "--native=$native" --source-map "$scratch_dir/map.json" \
+		"$entry" "$scratch_dir/effect" "two words" >"$scratch_dir/legacy.out" 2>"$scratch_dir/legacy.err"
+	printf x | cmp - "$scratch_dir/effect"
+	rm -- "$scratch_dir/effect"
+	RNX_FILE_ROUTE_FD=9 "$app" run "--native=$native" --source-map "$scratch_dir/map.json" \
+		"$entry" "$scratch_dir/effect" "two words" >"$scratch_dir/auto.out" 2>"$scratch_dir/auto.err" 9>"$scratch_dir/route"
+	cmp "$scratch_dir/legacy.out" "$scratch_dir/auto.out"
+	cmp "$scratch_dir/legacy.err" "$scratch_dir/auto.err"
+	printf x | cmp - "$scratch_dir/effect"
+	jq -es 'length == 1 and .[0].route == "execution"' "$scratch_dir/route" >/dev/null
+	rm -- "$scratch_dir/effect"
 	code=0
-	RNX_FILE_ROUTE_FD=9 "$app" run "--native=$native" "$entry" "$tmp/effect" \
-		>"$tmp/missing.out" 2>"$tmp/missing.err" 9>"$tmp/route" || code=$?
+	RNX_FILE_ROUTE_FD=9 "$app" run "--native=$native" "$entry" "$scratch_dir/effect" \
+		>"$scratch_dir/missing.out" 2>"$scratch_dir/missing.err" 9>"$scratch_dir/route" || code=$?
 	test "$code" = 1
-	test ! -s "$tmp/missing.out"
-	test ! -e "$tmp/effect"
-	grep -Fq 'File not found' "$tmp/missing.err"
-	jq -es 'length == 1 and .[0].route == "execution"' "$tmp/route" >/dev/null
+	test ! -s "$scratch_dir/missing.out"
+	test ! -e "$scratch_dir/effect"
+	grep -Fq 'File not found' "$scratch_dir/missing.err"
+	jq -es 'length == 1 and .[0].route == "execution"' "$scratch_dir/route" >/dev/null
 done
 printf 'PASS installed pair exec, capture and retained resume controls\n'

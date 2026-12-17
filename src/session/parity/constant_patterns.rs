@@ -9,8 +9,8 @@ use crate::session::{
 };
 #[test]
 fn patterns_preserve_sessions_and_scope() {
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -32,8 +32,8 @@ fn patterns_preserve_sessions_and_scope() {
 		"const fn scope(){let x=11;match Some(2){Some(x) if false=>99,_=>x}}",
 		"const S=scope();S",
 	] {
-		let a = parity_old(&mut old, source);
-		let b = parity_new(&mut new, source);
+		let a = parity_old(&mut vm_session, source);
+		let b = parity_new(&mut engine_session, source);
 		assert_eq!(a["outcome"], "ok", "{source}: {a}");
 		assert_eq!(a, b, "{source}");
 	}
@@ -42,24 +42,33 @@ fn patterns_preserve_sessions_and_scope() {
 		"const BAD=pick((1,));",
 		"const BAD=match 1{_ if 3=>0};",
 	] {
-		let a = parity_old(&mut old, source);
-		let b = parity_new(&mut new, source);
+		let a = parity_old(&mut vm_session, source);
+		let b = parity_new(&mut engine_session, source);
 		assert_ne!(a["outcome"], "ok", "{a}");
 		assert_ne!(b["outcome"], "ok", "{b}");
-		assert_eq!(parity_old(&mut old, "kept"), parity_new(&mut new, "kept"));
+		assert_eq!(
+			parity_old(&mut vm_session, "kept"),
+			parity_new(&mut engine_session, "kept")
+		);
 	}
 	// Unsupported reached pattern stays an execution refusal across source IDs.
 	assert_eq!(
-		parity_new(&mut new, "const fn unsupported(x){match x{Ok(v)=>v,_=>0}};")["outcome"],
+		parity_new(
+			&mut engine_session,
+			"const fn unsupported(x){match x{Ok(v)=>v,_=>0}};"
+		)["outcome"],
 		"ok"
 	);
-	let refused = parity_new(&mut new, "const BAD=unsupported(7);BAD");
+	let refused = parity_new(&mut engine_session, "const BAD=unsupported(7);BAD");
 	assert!(
 		refused.to_string().contains("constant Result patterns"),
 		"{refused}"
 	);
 	assert_eq!(refused["outcome"], "refused", "{refused}");
-	assert_eq!(parity_old(&mut old, "kept"), parity_new(&mut new, "kept"));
-	old.close().unwrap();
-	new.close().unwrap();
+	assert_eq!(
+		parity_old(&mut vm_session, "kept"),
+		parity_new(&mut engine_session, "kept")
+	);
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }

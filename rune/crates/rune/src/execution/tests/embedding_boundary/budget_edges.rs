@@ -211,10 +211,10 @@ fn live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes() {
 		let reference = run(&root, case, "legacy", 1024);
 		for work in 0..20 {
 			let legacy = run(&root, case, "legacy", work);
-			let new = run(&root, case, "execution", work);
+			let execution_run = run(&root, case, "execution", work);
 			let a = legacy.metadata["phase"].as_str().unwrap();
-			let b = new.metadata["phase"].as_str().unwrap();
-			for observation in [&legacy, &new] {
+			let b = execution_run.metadata["phase"].as_str().unwrap();
+			for observation in [&legacy, &execution_run] {
 				if observation.metadata["phase"] == "budget" {
 					assert_eq!(observation.metadata["remaining"], 0);
 				}
@@ -222,41 +222,47 @@ fn live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes() {
 			// A natural outcome has complete streams, not merely a valid prefix.
 			if b != "budget" {
 				assert!(
-					same_progress(&new, &reference),
+					same_progress(&execution_run, &reference),
 					"natural-outcome output differs"
 				);
 			}
 			if a != "budget" {
 				assert!(
-					same_progress(&legacy, &new),
+					same_progress(&legacy, &execution_run),
 					"completed legacy output differs"
 				);
 			}
 			let class = match (a, b) {
 				("budget", "success") => {
-					assert_eq!(new.metadata["value"], reference.metadata["value"]);
+					assert_eq!(execution_run.metadata["value"], reference.metadata["value"]);
 					"reaches-further/success"
 				}
 				("budget", "error") => {
 					assert_eq!(reference.metadata["phase"], "error");
-					assert_eq!(new.metadata["primary"], reference.metadata["primary"]);
+					assert_eq!(
+						execution_run.metadata["primary"],
+						reference.metadata["primary"]
+					);
 					"reaches-further/error"
 				}
 				("budget", "budget") => {
-					if same_progress(&legacy, &new) {
+					if same_progress(&legacy, &execution_run) {
 						"equal-budget"
 					} else {
 						"both-halt/further"
 					}
 				}
 				("success", "success") => {
-					assert_eq!(legacy.metadata["value"], new.metadata["value"]);
+					assert_eq!(legacy.metadata["value"], execution_run.metadata["value"]);
 					"equal-success"
 				}
 				("error", "error") => {
-					assert_eq!(legacy.metadata["primary"], new.metadata["primary"]);
+					assert_eq!(
+						legacy.metadata["primary"],
+						execution_run.metadata["primary"]
+					);
 					let a = legacy.metadata["remaining"].as_u64().unwrap();
-					let b = new.metadata["remaining"].as_u64().unwrap();
+					let b = execution_run.metadata["remaining"].as_u64().unwrap();
 					assert!(b >= a, "execution used more work before the same error");
 					if a == 0 && b > 0 {
 						"budget-annotation"
@@ -266,11 +272,11 @@ fn live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes() {
 				}
 				_ => panic!(
 					"legacy reached {a}, execution reached {b}: {}",
-					new.metadata
+					execution_run.metadata
 				),
 			};
-			prefix(&legacy, &new);
-			prefix(&new, &reference);
+			prefix(&legacy, &execution_run);
+			prefix(&execution_run, &reference);
 			*counts.entry(class).or_default() += 1;
 		}
 	}

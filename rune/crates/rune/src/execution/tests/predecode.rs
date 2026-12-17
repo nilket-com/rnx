@@ -158,17 +158,17 @@ fn same(a: Op, b: Op) {
 			Op::SetTupleField {
 				value: a_value,
 				index: a_index,
-				new: a_new,
+				new: lhs_write,
 			},
 			Op::SetTupleField {
 				value: b_value,
 				index: b_index,
-				new: b_new,
+				new: rhs_write,
 			},
 		) => {
 			assert_eq!(a_value, b_value);
 			assert_eq!(a_index, b_index);
-			assert_eq!(a_new, b_new);
+			assert_eq!(lhs_write, rhs_write);
 		}
 
 		(
@@ -212,17 +212,17 @@ fn same(a: Op, b: Op) {
 			Op::SetField {
 				value: a_value,
 				key: a_key,
-				new: a_new,
+				new: lhs_write,
 			},
 			Op::SetField {
 				value: b_value,
 				key: b_key,
-				new: b_new,
+				new: rhs_write,
 			},
 		) => {
 			assert_eq!(a_value, b_value);
 			assert_eq!(a_key, b_key);
-			assert_eq!(a_new, b_new);
+			assert_eq!(lhs_write, rhs_write);
 		}
 
 		(
@@ -570,17 +570,17 @@ fn same(a: Op, b: Op) {
 			Op::Set {
 				value: a_value,
 				index: a_index,
-				new: a_new,
+				new: lhs_write,
 			},
 			Op::Set {
 				value: b_value,
 				index: b_index,
-				new: b_new,
+				new: rhs_write,
 			},
 		) => {
 			assert_eq!(a_value, b_value);
 			assert_eq!(a_index, b_index);
-			assert_eq!(a_new, b_new);
+			assert_eq!(lhs_write, rhs_write);
 		}
 
 		(
@@ -600,15 +600,15 @@ fn same(a: Op, b: Op) {
 		(
 			Op::Push {
 				value: a_value,
-				new: a_new,
+				new: lhs_write,
 			},
 			Op::Push {
 				value: b_value,
-				new: b_new,
+				new: rhs_write,
 			},
 		) => {
 			assert_eq!(a_value, b_value);
-			assert_eq!(a_new, b_new);
+			assert_eq!(lhs_write, rhs_write);
 		}
 
 		(Op::Drop { value: a_value }, Op::Drop { value: b_value }) => {
@@ -901,7 +901,7 @@ fn completed_charge_map_preserves_gap_and_backward_target() {
 }
 
 #[test]
-fn cache_preparation_refuses_the_old_charge_scratch_only_budget() {
+fn cache_preparation_refuses_the_finish_scratch_budget() {
 	// Baseline code.rs:675-676: finish allocates one gap Vec<usize> per function,
 	// exactly 128 entries here; it drops before the next function. Stamp,
 	// validation, successors and charge placement allocate no other buffer.

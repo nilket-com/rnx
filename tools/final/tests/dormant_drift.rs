@@ -13,15 +13,15 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-struct TempDir(PathBuf);
-impl TempDir {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new(prefix: &str) -> Self {
 		let p = std::env::temp_dir().join(format!("{prefix}-{}", invocation_id()));
 		std::fs::create_dir_all(&p).unwrap();
 		Self(p.canonicalize().unwrap())
 	}
 }
-impl Drop for TempDir {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = std::fs::remove_dir_all(&self.0);
 	}
@@ -124,16 +124,16 @@ fn make_capture(
 
 /// Ephemeral SSH signing key + `allowed_signers` for self-contained signed
 /// git fixture repositories (never touches user SSH keys). Owned by each
-/// fixture so `TempDir::drop` cleans it up when the test ends.
+/// fixture so `SandboxDir::drop` cleans it up when the test ends.
 struct TestSigningKey {
-	_dir: TempDir,
+	_dir: SandboxDir,
 	pub_key: PathBuf,
 	allowed_signers: PathBuf,
 }
 
 impl TestSigningKey {
 	fn new() -> Self {
-		let dir = TempDir::new("rnx-0355-sshkey");
+		let dir = SandboxDir::new("rnx-0355-sshkey");
 		let priv_key = dir.0.join("id_ed25519");
 		let status = Command::new("ssh-keygen")
 			.args(["-q", "-t", "ed25519", "-N", "", "-C", "t@t", "-f"])
@@ -220,7 +220,7 @@ fn blob_id_of_bytes(dir: &Path, bytes: &[u8]) -> String {
 
 struct SignedFixture {
 	_key: TestSigningKey,
-	dir: TempDir,
+	dir: SandboxDir,
 	base_rev: String,
 	pub_rev: String,
 	plan_rev: String,
@@ -272,7 +272,7 @@ fn init_signed_repo_with_proof(
 	opts: &FixtureOpts,
 ) -> SignedFixture {
 	let key = TestSigningKey::new();
-	let dir = TempDir::new("rnx-0355-signed");
+	let dir = SandboxDir::new("rnx-0355-signed");
 	git_in(&dir.0, &["init", "-q"]);
 	configure_signed_repo(&dir.0, &key);
 
@@ -325,19 +325,19 @@ fn init_signed_repo_with_proof(
 		if path.starts_with("plans/") {
 			continue;
 		}
-		let old_b = base_map.get(path).copied();
-		let new_b = cand_map.get(path).copied();
-		if old_b == new_b {
+		let baseline_data = base_map.get(path).copied();
+		let candidate_data = cand_map.get(path).copied();
+		if baseline_data == candidate_data {
 			continue;
 		}
-		let (old_mode, old_blob) = match old_b {
+		let (baseline_mode, baseline_blob) = match baseline_data {
 			Some(s) => (
 				json!("100644"),
 				json!(blob_id_of_bytes(&dir.0, s.as_bytes())),
 			),
 			None => (Value::Null, Value::Null),
 		};
-		let (new_mode, new_blob) = match new_b {
+		let (candidate_mode, candidate_blob) = match candidate_data {
 			Some(s) => (
 				json!("100644"),
 				json!(blob_id_of_bytes(&dir.0, s.as_bytes())),
@@ -346,10 +346,10 @@ fn init_signed_repo_with_proof(
 		};
 		delta_rows.push(json!({
 			"path": path,
-			"old_mode": old_mode,
-			"new_mode": new_mode,
-			"old_blob": old_blob,
-			"new_blob": new_blob,
+			"old_mode": baseline_mode,
+			"new_mode": candidate_mode,
+			"old_blob": baseline_blob,
+			"new_blob": candidate_blob,
 		}));
 	}
 
@@ -1228,7 +1228,7 @@ fn control4_rescore_replay_forged_witness_dropped_row_edited_allowance_and_succe
 	gate["baseline"] = baseline.clone();
 	gate["candidate"] = candidate.clone();
 
-	let out = TempDir::new("rnx-0355-released");
+	let out = SandboxDir::new("rnx-0355-released");
 	let gate_dir = out.0.join("fixed-route");
 	std::fs::create_dir_all(&gate_dir).unwrap();
 	let anchor_path = gate_dir.join("ANCHOR-EVIDENCE.json");
@@ -1300,7 +1300,7 @@ fn control4_rescore_replay_forged_witness_dropped_row_edited_allowance_and_succe
 
 	// Missing fixed-route/RESULT.json on accepted_layout_drift final (Fix 1) +
 	// symmetric successor effective_verdict check (Fix 13).
-	let final_dir = TempDir::new("rnx-0355-final-missing");
+	let final_dir = SandboxDir::new("rnx-0355-final-missing");
 	let acc = json!({
 		"status": "PASS", "candidate": fx.cand_rev, "acceptance_scope": "complete", "mode": "ordinary",
 		"checks": [], "seconds": 1.0, "memory": {"tokens": "4", "events_before": null, "events_after": null}
@@ -1333,8 +1333,8 @@ fn control4_rescore_replay_forged_witness_dropped_row_edited_allowance_and_succe
 		.to_string();
 	assert!(err.contains("missing fixed-route/RESULT.json"), "{err}");
 
-	let succ_dir = TempDir::new("rnx-0355-succ-mismatch");
-	let prior_ord = TempDir::new("rnx-0355-prior-ordinary");
+	let succ_dir = SandboxDir::new("rnx-0355-succ-mismatch");
+	let prior_ord = SandboxDir::new("rnx-0355-prior-ordinary");
 	atomic_json(&prior_ord.0.join("ACCEPTANCE.json"), &acc).unwrap();
 	atomic_json(&prior_ord.0.join("MANIFEST.json"), &man).unwrap();
 	atomic_json(&prior_ord.0.join("RELEASE.json"), &rel).unwrap();
@@ -1487,7 +1487,7 @@ fn control5_reviewed_proof_pin_and_codex_bin_derive_refused() {
 	                           mutate: &dyn Fn(&mut Value)|
 	 -> SignedFixture {
 		let key = TestSigningKey::new();
-		let dir = TempDir::new("rnx-0355-mutated");
+		let dir = SandboxDir::new("rnx-0355-mutated");
 		git_in(&dir.0, &["init", "-q"]);
 		configure_signed_repo(&dir.0, &key);
 		std::fs::create_dir_all(dir.0.join("ci/execute_guard/src")).unwrap();
@@ -1511,17 +1511,17 @@ fn control5_reviewed_proof_pin_and_codex_bin_derive_refused() {
 		let base_map: std::collections::BTreeMap<&str, &str> = files_base.iter().copied().collect();
 		let cand_map: std::collections::BTreeMap<&str, &str> = files_cand.iter().copied().collect();
 		let mut delta_rows = Vec::new();
-		for (path, new_s) in &cand_map {
-			let old_s = base_map.get(path).copied();
-			if old_s == Some(*new_s) {
+		for (path, candidate_source) in &cand_map {
+			let baseline_source = base_map.get(path).copied();
+			if baseline_source == Some(*candidate_source) {
 				continue;
 			}
 			delta_rows.push(json!({
 				"path": path,
-				"old_mode": old_s.map(|_| "100644"),
+				"old_mode": baseline_source.map(|_| "100644"),
 				"new_mode": "100644",
-				"old_blob": old_s.map(|s| blob_id_of_bytes(&dir.0, s.as_bytes())),
-				"new_blob": blob_id_of_bytes(&dir.0, new_s.as_bytes()),
+				"old_blob": baseline_source.map(|s| blob_id_of_bytes(&dir.0, s.as_bytes())),
+				"new_blob": blob_id_of_bytes(&dir.0, candidate_source.as_bytes()),
 			}));
 		}
 		let mut proof = json!({
@@ -1771,7 +1771,7 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	let key = TestSigningKey::new();
 
 	// 1. Local git dependency repository for the candidate's `ci/execute_guard`.
-	let dep_dir = TempDir::new("rnx-0358-guard-dep");
+	let dep_dir = SandboxDir::new("rnx-0358-guard-dep");
 	git_in(&dep_dir.0, &["init", "-q"]);
 	git_in(&dep_dir.0, &["config", "user.email", "t@t"]);
 	git_in(&dep_dir.0, &["config", "user.name", "t"]);
@@ -1793,7 +1793,7 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	// 2. Signed fixture checkout with real `tools/final/final.sh`, a thin zero-dep `rnx-final`
 	//    wrapper that execs the real compiled `rnx-final` binary, and a candidate-bound
 	//    `ci/execute_guard` that depends on `local-guard-dep` with a committed `Cargo.lock`.
-	let repo = TempDir::new("rnx-0358-checkout");
+	let repo = SandboxDir::new("rnx-0358-checkout");
 	git_in(&repo.0, &["init", "-q"]);
 	configure_signed_repo(&repo.0, &key);
 
@@ -1831,7 +1831,7 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	.unwrap();
 	// Fixture-owned temporary CARGO_HOME for preparatory Cargo calls so the
 	// caller's `~/.cargo/git/{db,checkouts}` is never polluted.
-	let prep_cargo_home = TempDir::new("rnx-0358-prep-cargo");
+	let prep_cargo_home = SandboxDir::new("rnx-0358-prep-cargo");
 
 	// Generate root Cargo.lock for the zero-dep workspace so `final.sh`'s `--locked` build passes.
 	let gen_root_lock = Command::new("cargo")
@@ -1893,8 +1893,8 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	let base_rev = git_in(&repo.0, &["rev-parse", "HEAD"]);
 
 	// Build reviewed proof for 0356.
-	let old_blob = blob_id_of_bytes(&repo.0, BASE_HEAP_RS.as_bytes());
-	let new_blob = blob_id_of_bytes(&repo.0, DORMANT_BYTES_HEAP_RS.as_bytes());
+	let baseline_blob = blob_id_of_bytes(&repo.0, BASE_HEAP_RS.as_bytes());
+	let candidate_blob = blob_id_of_bytes(&repo.0, DORMANT_BYTES_HEAP_RS.as_bytes());
 	let proof_path = "tools/column/dormant/0356.json";
 	let proof = json!({
 		"schema": 1,
@@ -1905,12 +1905,12 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 			"path": "src/heap.rs",
 			"old_mode": "100644",
 			"new_mode": "100644",
-			"old_blob": old_blob,
-			"new_blob": new_blob,
+			"old_blob": baseline_blob,
+			"new_blob": candidate_blob,
 		}],
 		"context": [{
 			"path": "src/heap.rs",
-			"blob": new_blob,
+			"blob": candidate_blob,
 		}],
 		"added_variants": ["heap::Payload::Bytes", "heap::Type::Bytes"],
 		"added_arms": [
@@ -1952,7 +1952,7 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	// 3. Build a complete released final directory with `accepted_layout_drift`.
 	// Build the fixture guard via a child command with `CARGO_NET_OFFLINE` removed so
 	// `control6` works even when `final-controls` itself runs under `CARGO_NET_OFFLINE=true`.
-	let guard_build_dir = TempDir::new("rnx-0358-guard-build");
+	let guard_build_dir = SandboxDir::new("rnx-0358-guard-build");
 	let build_fixture_guard = Command::new("cargo")
 		.args([
 			rnx_final::toolchain::cargo_arg(),
@@ -2012,7 +2012,7 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 	gate["baseline"] = baseline.clone();
 	gate["candidate"] = candidate.clone();
 
-	let final_dir = TempDir::new("rnx-0358-final");
+	let final_dir = SandboxDir::new("rnx-0358-final");
 	let gate_dir = final_dir.0.join("fixed-route");
 	std::fs::create_dir_all(&gate_dir).unwrap();
 	let anchor_path = gate_dir.join("ANCHOR-EVIDENCE.json");
@@ -2099,8 +2099,8 @@ fn control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_carg
 		&repo.0,
 		&["config", "--unset", "gpg.ssh.allowedsignersfile"],
 	);
-	let caller_home = TempDir::new("rnx-0358-caller-home");
-	let caller_xdg = TempDir::new("rnx-0358-caller-xdg");
+	let caller_home = SandboxDir::new("rnx-0358-caller-home");
+	let caller_xdg = SandboxDir::new("rnx-0358-caller-xdg");
 	std::fs::copy(&key.allowed_signers, caller_home.0.join("allowed_signers")).unwrap();
 	std::fs::create_dir_all(caller_xdg.0.join("git")).unwrap();
 	std::fs::write(

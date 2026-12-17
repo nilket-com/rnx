@@ -492,7 +492,7 @@ pub(super) fn add_test_charge(f: &Function, store_pc: u32) -> Code {
 // with the multiply referring directly to the invariant slot.
 pub(super) fn invariant_coefficient_fixture(f: &Function) -> Code {
 	use crate::execution::arithmetic::Binary;
-	let (mul, temp) = (0..f.len())
+	let (mul, coefficient_slot) = (0..f.len())
 		.find_map(|pc| match f.operation(pc).unwrap() {
 			Op::Binary {
 				op: Binary::Mul,
@@ -505,7 +505,7 @@ pub(super) fn invariant_coefficient_fixture(f: &Function) -> Code {
 	let (copy, live) = (0..mul)
 		.rev()
 		.find_map(|pc| match f.operation(pc).unwrap() {
-			Op::Copy { out, value } if out == temp => Some((pc, value)),
+			Op::Copy { out, value } if out == coefficient_slot => Some((pc, value)),
 			_ => None,
 		})
 		.unwrap();
@@ -515,7 +515,7 @@ pub(super) fn invariant_coefficient_fixture(f: &Function) -> Code {
 		let mut op = f.operation(pc).unwrap();
 		if pc == copy {
 			op = Op::Literal {
-				out: temp,
+				out: coefficient_slot,
 				value: Value::Unit,
 			};
 		} else if pc == mul {
@@ -1053,11 +1053,13 @@ fn audit_controls(region: &Region) {
 			_ => unreachable!(),
 		};
 		if let InstructionData::Store {
-			args, offset: old, ..
+			args,
+			offset: prior_offset,
+			..
 		} = &mut cursor.func.dfg.insts[store]
 		{
 			*args = [val, dest];
-			*old = ir::immediates::Offset32::new(offset);
+			*prior_offset = ir::immediates::Offset32::new(offset);
 		}
 		assert_eq!(f.dfg.insts[store].opcode(), Opcode::Store);
 		assert!(

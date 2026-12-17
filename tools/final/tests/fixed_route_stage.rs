@@ -94,9 +94,9 @@ fn mark(value: &Value, marks: &[(&str, &str)]) -> Value {
 }
 
 /// The planted host of the recipe witness: rustup and its toolchain under
-/// `tmp`, a planted CPU, nothing else.
+/// `scratch_root`, a planted CPU, nothing else.
 struct Recipe {
-	tmp: PathBuf,
+	scratch_root: PathBuf,
 	cpu: String,
 	rustup: bool,
 }
@@ -147,7 +147,7 @@ impl Host for Recipe {
 		let dir = if command[0].starts_with('/') {
 			PathBuf::from("/planted/toolchain/bin")
 		} else {
-			self.tmp.join("toolchain/bin")
+			self.scratch_root.join("toolchain/bin")
 		};
 		Ok(format!("{}\n", dir.join(&command[4]).display()))
 	}
@@ -162,16 +162,16 @@ impl Host for Recipe {
 #[test]
 fn the_recipe_identities_answer_as_the_published_python() {
 	let s = scratch();
-	let tmp = &s.0;
-	std::fs::create_dir_all(tmp.join("toolchain/bin")).unwrap();
+	let work_dir = &s.0;
+	std::fs::create_dir_all(work_dir.join("toolchain/bin")).unwrap();
 	for (name, text) in [("rustc", "planted rustc"), ("cargo", "planted cargo")] {
-		std::fs::write(tmp.join("toolchain/bin").join(name), text).unwrap();
+		std::fs::write(work_dir.join("toolchain/bin").join(name), text).unwrap();
 	}
-	std::fs::create_dir_all(tmp.join("rustup/bin")).unwrap();
-	std::fs::write(tmp.join("rustup/bin/rustup"), "rustup").unwrap();
+	std::fs::create_dir_all(work_dir.join("rustup/bin")).unwrap();
+	std::fs::write(work_dir.join("rustup/bin/rustup"), "rustup").unwrap();
 	let cpu = "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel name\t: Planted CPU\nflags\t\t: fpu vme sse2\n\nprocessor\t: 1\nmodel name\t: second\n";
 	let mut host = Recipe {
-		tmp: tmp.clone(),
+		scratch_root: work_dir.clone(),
 		cpu: cpu.into(),
 		rustup: true,
 	};
@@ -233,7 +233,7 @@ fn the_recipe_identities_answer_as_the_published_python() {
 		),
 		("every declared key", every.into_iter().collect()),
 	];
-	let marks = [(tmp.to_str().unwrap(), "<TMP>")];
+	let marks = [(work_dir.to_str().unwrap(), "<TMP>")];
 	for (label, e) in &environments {
 		cases.push((
 			format!("build_environment: {label}"),
@@ -318,7 +318,7 @@ fn the_recipe_identities_answer_as_the_published_python() {
 		key(&"a".repeat(64), &c),
 	));
 	// reuse_anchor and verified over a planted legacy capture.
-	let legacy = tmp.join("legacy");
+	let legacy = work_dir.join("legacy");
 	let profile = legacy.join("case/profile");
 	std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
 	std::fs::write(&profile, "counts").unwrap();
@@ -437,7 +437,7 @@ const PYTHON: &str = "/planted/python3";
 
 /// The witness's planted answers, and every call in order.
 struct Gate {
-	tmp: PathBuf,
+	scratch_root: PathBuf,
 	root: PathBuf,
 	scenario: String,
 	calls: Rc<RefCell<Vec<Value>>>,
@@ -664,7 +664,7 @@ impl Host for Gate {
 		if self.record.is_some() {
 			assert_eq!(&command[1..3], ["which", "--toolchain"]);
 			let path = self
-				.tmp
+				.scratch_root
 				.join("toolchain")
 				.join(&command[3])
 				.join(&command[4]);
@@ -683,7 +683,7 @@ impl Host for Gate {
 		let dir = if command[0].starts_with('/') {
 			PathBuf::from("/planted/toolchain")
 		} else {
-			self.tmp.join("toolchain")
+			self.scratch_root.join("toolchain")
 		};
 		Ok(format!("{}\n", dir.join(&command[4]).display()))
 	}
@@ -696,7 +696,7 @@ impl Host for Gate {
 			"python3" if self.scenario == "a relative interpreter" => {
 				Some(PathBuf::from("rel/bin/python3"))
 			}
-			"python3" if self.record.is_some() => Some(self.tmp.join("python3")),
+			"python3" if self.record.is_some() => Some(self.scratch_root.join("python3")),
 			"python3" => Some(PathBuf::from(PYTHON)),
 			_ => None,
 		}
@@ -727,8 +727,8 @@ fn legacy_policy() -> Value {
 	policy
 }
 
-fn checkout(tmp: &Path) -> PathBuf {
-	let root = tmp.join("checkout");
+fn checkout(work_dir: &Path) -> PathBuf {
+	let root = work_dir.join("checkout");
 	for rel in frs::TOOLING
 		.iter()
 		.copied()
@@ -776,14 +776,14 @@ fn files(dir: &Path) -> Vec<String> {
 
 /// A legacy capture of the first pass's anchor, with its manifest; the
 /// cache cleared.
-fn legacy(tmp: &Path, root: &Path, revision: Option<&str>) -> Vec<String> {
+fn legacy(work_dir: &Path, root: &Path, revision: Option<&str>) -> Vec<String> {
 	let read = |p: &Path| -> Value { serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap() };
-	let first = read(&tmp.join("first/RESULT.json"));
-	let anchor = read(&tmp.join("first/ANCHOR-EVIDENCE.json"));
+	let first = read(&work_dir.join("first/RESULT.json"));
+	let anchor = read(&work_dir.join("first/ANCHOR-EVIDENCE.json"));
 	std::fs::remove_dir_all(root.join(frs::CACHE)).unwrap();
-	let pair = read(&tmp.join("first/anchor/pair/RESULT.json"));
+	let pair = read(&work_dir.join("first/anchor/pair/RESULT.json"));
 	let binary = &pair["builds"][0];
-	let vectors = read(&tmp.join("first/anchor/vectors/RESULT.json"));
+	let vectors = read(&work_dir.join("first/anchor/vectors/RESULT.json"));
 	let rows: Vec<Value> = vectors["records"]
 		.as_array()
 		.unwrap()
@@ -821,7 +821,7 @@ fn legacy(tmp: &Path, root: &Path, revision: Option<&str>) -> Vec<String> {
 			r["stdout_sha256"].clone(),
 		);
 	}
-	let receipt = tmp.join("legacy/ANCHOR.json");
+	let receipt = work_dir.join("legacy/ANCHOR.json");
 	std::fs::create_dir_all(receipt.parent().unwrap()).unwrap();
 	let policy_anchor = anchor["revision"].as_str().unwrap().to_owned();
 	atomic_json(
@@ -852,13 +852,17 @@ fn scenario_with(
 	inspect: Option<Inspect>,
 ) -> Value {
 	let s = scratch();
-	let tmp = &s.0;
-	let root = checkout(tmp);
-	std::fs::create_dir_all(tmp.join("toolchain")).unwrap();
+	let work_dir = &s.0;
+	let root = checkout(work_dir);
+	std::fs::create_dir_all(work_dir.join("toolchain")).unwrap();
 	for name in ["rustc", "cargo"] {
-		std::fs::write(tmp.join("toolchain").join(name), format!("planted {name}")).unwrap();
+		std::fs::write(
+			work_dir.join("toolchain").join(name),
+			format!("planted {name}"),
+		)
+		.unwrap();
 	}
-	let valgrind = tmp.join("valgrind");
+	let valgrind = work_dir.join("valgrind");
 	std::fs::create_dir_all(valgrind.join("bin")).unwrap();
 	std::fs::write(valgrind.join("bin/valgrind"), "valgrind").unwrap();
 	std::fs::set_permissions(
@@ -871,7 +875,7 @@ fn scenario_with(
 			.unwrap();
 	let calls = Rc::new(RefCell::new(Vec::new()));
 	let mut host = Gate {
-		tmp: tmp.clone(),
+		scratch_root: work_dir.clone(),
 		root: root.clone(),
 		scenario: name.into(),
 		calls: calls.clone(),
@@ -885,14 +889,14 @@ fn scenario_with(
 		("RUSTFLAGS", "-Copt-level=3"),
 	]);
 	for (k, v) in more_env {
-		let v = v.replace("<TMP>", tmp.to_str().unwrap());
+		let v = v.replace("<TMP>", work_dir.to_str().unwrap());
 		// The final's owner creates the assigned root before the stage runs.
 		if *k == "RNX_FINAL_FIXED_ROOT" {
 			std::fs::create_dir_all(&v).unwrap();
 		}
 		e.insert(k.to_string(), v);
 	}
-	let launch_dir = launch.map_or_else(|| tmp.clone(), |l| tmp.join(l));
+	let launch_dir = launch.map_or_else(|| work_dir.clone(), |l| work_dir.join(l));
 	std::fs::create_dir_all(&launch_dir).unwrap();
 	let options = |out: &Path, extra: &[String]| {
 		let mut args: Vec<String> = [
@@ -910,16 +914,16 @@ fn scenario_with(
 	};
 	let mut extra: Vec<String> = extra.iter().map(|s| s.to_string()).collect();
 	if let Some(before) = before {
-		let first = options(&tmp.join("first"), &["--anchor-only".to_string()]);
+		let first = options(&work_dir.join("first"), &["--anchor-only".to_string()]);
 		assert_eq!(frs::gate(&first, &root, &e, &mut host).unwrap(), 0);
-		extra.extend(before(tmp, &root));
+		extra.extend(before(work_dir, &root));
 		calls.borrow_mut().clear();
 		host.sources = 0;
 	}
-	let out = tmp.join("out");
+	let out = work_dir.join("out");
 	let code = frs::gate(&options(&out, &extra), &root, &e, &mut host).unwrap();
 	if let Some(inspect) = inspect {
-		inspect(tmp, &out);
+		inspect(work_dir, &out);
 	}
 	let mut receipt: Value =
 		serde_json::from_slice(&std::fs::read(out.join("RESULT.json")).unwrap()).unwrap();
@@ -950,7 +954,7 @@ fn scenario_with(
 			(PYTHON, "<PYTHON>"),
 			(out.to_str().unwrap(), "<OUT>"),
 			(root.to_str().unwrap(), "<ROOT>"),
-			(tmp.to_str().unwrap(), "<TMP>"),
+			(work_dir.to_str().unwrap(), "<TMP>"),
 		],
 	)
 }
@@ -1116,7 +1120,7 @@ fn fixed_route_records_the_three_revision_pins_before_missing_anchor_stops_it() 
 			]);
 		}
 		let mut host = Gate {
-			tmp: dir.clone(),
+			scratch_root: dir.clone(),
 			root: checkout.clone(),
 			scenario: "missing published anchor".into(),
 			calls: Rc::new(RefCell::new(Vec::new())),
@@ -1324,10 +1328,10 @@ fn a_final_failure_keeps_its_evidence_after_the_payload_is_released() {
 			("RNX_FINAL_FIXED_ROOT", "<TMP>/payload"),
 		],
 		None,
-		Some(&|tmp: &Path, out: &Path| {
+		Some(&|work_dir: &Path, out: &Path| {
 			// The payload the stage worked in is released.
-			assert!(tmp.join("payload/record/build.log").is_file());
-			std::fs::remove_dir_all(tmp.join("payload")).unwrap();
+			assert!(work_dir.join("payload/record/build.log").is_file());
+			std::fs::remove_dir_all(work_dir.join("payload")).unwrap();
 			let read =
 				|p: &Path| -> Value { serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap() };
 			let receipt = read(&out.join("RESULT.json"));
@@ -1396,12 +1400,12 @@ fn live_dispatch_has_no_numbered_record_comparisons() {
 		r"{record}\s*(?:==|!=)\s*{literal}|{literal}\s*(?:==|!=)\s*(?:\w+\s*)?{record}"
 	))
 	.unwrap();
-	for old in [
+	for prior_pattern in [
 		r#"info["record"] == "0425""#,
 		r#"info["record"].as_str() != Some("0428")"#,
 		r#""0428" == info["record"]"#,
 	] {
-		assert!(comparison.is_match(old), "{old}");
+		assert!(comparison.is_match(prior_pattern), "{prior_pattern}");
 	}
 	for entry in std::fs::read_dir(source).unwrap() {
 		let path = entry.unwrap().path();

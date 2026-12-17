@@ -220,7 +220,7 @@ impl<'ast> Visit<'ast> for Scan {
 			return;
 		}
 		self.opaque_marks(&n.sig.ident, &n.attrs);
-		let old = std::mem::replace(&mut self.owner, n.sig.ident.to_string());
+		let enclosing_owner = std::mem::replace(&mut self.owner, n.sig.ident.to_string());
 		self.shapes.push(FunctionShape {
 			file: self.file.clone(),
 			name: n.sig.ident.to_string(),
@@ -228,14 +228,14 @@ impl<'ast> Visit<'ast> for Scan {
 		});
 		self.site(n.to_token_stream().to_string());
 		visit::visit_item_fn(self, n);
-		self.owner = old;
+		self.owner = enclosing_owner;
 	}
 	fn visit_impl_item_fn(&mut self, n: &'ast syn::ImplItemFn) {
 		if excluded(&n.attrs) {
 			return;
 		}
 		self.opaque_marks(&n.sig.ident, &n.attrs);
-		let old = std::mem::replace(&mut self.owner, n.sig.ident.to_string());
+		let enclosing_owner = std::mem::replace(&mut self.owner, n.sig.ident.to_string());
 		self.shapes.push(FunctionShape {
 			file: self.file.clone(),
 			name: n.sig.ident.to_string(),
@@ -243,7 +243,7 @@ impl<'ast> Visit<'ast> for Scan {
 		});
 		self.site(n.to_token_stream().to_string());
 		visit::visit_impl_item_fn(self, n);
-		self.owner = old;
+		self.owner = enclosing_owner;
 	}
 	fn visit_item_mod(&mut self, n: &'ast syn::ItemMod) {
 		if !excluded(&n.attrs) {

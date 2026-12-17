@@ -22,7 +22,7 @@ const NAMES: &[&str] = &[
 	"web::text",
 	"web::escape_html",
 ];
-pub(crate) fn is_new(name: &str) -> bool {
+pub(crate) fn needs_isolated_witness(name: &str) -> bool {
 	NAMES.contains(&name) || super::parity::external::NAMES.contains(&name)
 }
 
@@ -221,9 +221,9 @@ fn string_input_sessions_preserve_values_and_reject_before_effects() {
 	let path = dir.0.join("keep");
 	std::fs::write(&path, "sentinel").unwrap();
 	let quoted = serde_json::to_string(path.to_str().unwrap()).unwrap();
-	let mut old =
+	let mut vm_session =
 		super::Session::new(crate::routing_inventory::session_parity_context().unwrap()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut engine_session = DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context().unwrap(),
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -236,7 +236,7 @@ fn string_input_sessions_preserve_values_and_reject_before_effects() {
 		"s".to_owned(),
 		format!("let write_later=|v|fs::write({quoted},v);0"),
 	] {
-		let (a, b) = parity_observe(&mut old, &mut new, &input);
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, &input);
 		assert_eq!(a, b, "{input}");
 	}
 	for value in [
@@ -245,26 +245,30 @@ fn string_input_sessions_preserve_values_and_reject_before_effects() {
 	] {
 		for func in ["fs::write", "fs::append", "fs::write_new"] {
 			let input = format!("{func}({quoted},{value})");
-			let (a, b) = parity_observe(&mut old, &mut new, &input);
+			let (a, b) = parity_observe(&mut vm_session, &mut engine_session, &input);
 			assert_eq!(a, b, "{input}");
 			assert_eq!(b["outcome"], "ok");
 			assert_eq!(std::fs::read_to_string(&path).unwrap(), "sentinel");
 		}
 		let input = format!("web::parse_form({value})");
-		let (a, b) = parity_observe(&mut old, &mut new, &input);
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, &input);
 		assert_eq!(a, b, "{input}");
 		assert_eq!(b["outcome"], "ok");
 	}
-	let (a, b) = parity_observe(&mut old, &mut new, "write_later(42)");
+	let (a, b) = parity_observe(&mut vm_session, &mut engine_session, "write_later(42)");
 	assert_eq!(a, b);
 	assert_eq!(std::fs::read_to_string(&path).unwrap(), "sentinel");
 	// Earlier completed effects survive a later runtime error; declarations do not.
 	let input = format!("fs::write({quoted},\"once\").unwrap();let uncommitted=1;1/0");
-	assert!(new.eval(&input).is_err());
+	assert!(engine_session.eval(&input).is_err());
 	assert_eq!(std::fs::read_to_string(&path).unwrap(), "once");
-	assert!(!new.binding_names().contains(&"uncommitted".to_owned()));
-	old.close().unwrap();
-	new.close().unwrap();
+	assert!(
+		!engine_session
+			.binding_names()
+			.contains(&"uncommitted".to_owned())
+	);
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 
 #[test]
@@ -275,23 +279,23 @@ fn bytes_are_not_representable_in_execution_sessions() {
 		"\"bytes\".as_bytes()",
 		"fs::read_bytes(\"unused\")",
 	] {
-		let mut new = DomainSession::for_frontend(
+		let mut engine_session = DomainSession::for_frontend(
 			crate::routing_inventory::session_parity_context().unwrap(),
 			super::DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
-		let row = parity_new(&mut new, input);
+		let row = parity_new(&mut engine_session, input);
 		assert_ne!(row["outcome"], "ok", "{input}: {row}");
-		new.close().unwrap();
+		engine_session.close().unwrap();
 	}
 }
 
 #[test]
 fn owned_json_differential() {
-	let mut old =
+	let mut vm_session =
 		super::Session::new(crate::routing_inventory::session_parity_context().unwrap()).unwrap();
-	let mut new = super::domain_session::DomainSession::for_frontend(
+	let mut engine_session = super::domain_session::DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context().unwrap(),
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -324,20 +328,20 @@ fn owned_json_differential() {
 		r#"let v=0;for n in 0..64 {v=[v];}json::stringify(v)"#,
 	];
 	for case in cases {
-		let a = parity_old(&mut old, case);
-		let b = parity_new(&mut new, case);
+		let a = parity_old(&mut vm_session, case);
+		let b = parity_new(&mut engine_session, case);
 		assert_eq!(a["outcome"], "ok", "legacy did not execute {case}: {a}");
 		assert_eq!(a, b, "{case}");
 	}
-	new.close().unwrap();
+	engine_session.close().unwrap();
 }
 
 #[test]
 fn string_responses_differential() {
 	use super::domain_session::transcripts::{parity_new, parity_old};
-	let mut old =
+	let mut vm_session =
 		super::Session::new(crate::routing_inventory::session_parity_context().unwrap()).unwrap();
-	let mut new = super::domain_session::DomainSession::for_frontend(
+	let mut engine_session = super::domain_session::DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context().unwrap(),
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -358,8 +362,8 @@ fn string_responses_differential() {
 			"200,None",
 		] {
 			let case = format!("web::{name}({args})");
-			let a = parity_old(&mut old, &case);
-			let b = parity_new(&mut new, &case);
+			let a = parity_old(&mut vm_session, &case);
+			let b = parity_new(&mut engine_session, &case);
 			assert_eq!(a["outcome"], "ok", "{case}: {a}");
 			assert_eq!(a, b, "{case}");
 		}
@@ -372,52 +376,52 @@ fn string_responses_differential() {
 			r#"let s="x";for _ in 0..20{s=s+s;}s=s+"x";web::NAME(200,s)"#,
 		] {
 			let case = body.replace("NAME", name);
-			let a = parity_old(&mut old, &case);
-			let b = parity_new(&mut new, &case);
+			let a = parity_old(&mut vm_session, &case);
+			let b = parity_new(&mut engine_session, &case);
 			assert_eq!(a["outcome"], "ok", "{case}: {a}");
 			assert_eq!(a, b, "{case}");
 		}
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 
 #[test]
 fn string_responses_moved_and_bytes_contracts() {
 	use super::domain_session::transcripts::{parity_new, parity_old};
 	for name in ["html", "text"] {
-		let mut old =
+		let mut vm_session =
 			super::Session::new(crate::routing_inventory::session_parity_context().unwrap())
 				.unwrap();
-		let mut new = super::domain_session::DomainSession::for_frontend(
+		let mut engine_session = super::domain_session::DomainSession::for_frontend(
 			crate::routing_inventory::session_parity_context().unwrap(),
 			super::DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
 		let moved = format!(r#"let s=String::from("x");drop(s);web::{name}(200,s)"#);
-		let a = parity_old(&mut old, &moved);
-		let b = parity_new(&mut new, &moved);
+		let a = parity_old(&mut vm_session, &moved);
+		let b = parity_new(&mut engine_session, &moved);
 		assert_eq!(a["value"], "Err(\"web: expected String or Bytes\")", "{a}");
 		assert_ne!(b["outcome"], "ok", "{b}");
 		assert!(b["message"].as_str().unwrap().contains("moved"), "{b}");
 		let bytes = format!(r#"web::{name}(200,b"x").unwrap().body == b"x""#);
-		let a = parity_old(&mut old, &bytes);
-		let b = parity_new(&mut new, &bytes);
+		let a = parity_old(&mut vm_session, &bytes);
+		let b = parity_new(&mut engine_session, &bytes);
 		assert_eq!(a["outcome"], "ok", "{a}");
 		assert_eq!(a["value"], "true", "{a}");
 		assert_ne!(b["outcome"], "ok", "{b}");
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 }
 
 #[test]
 fn escape_html_differential_and_recovery() {
 	use super::domain_session::transcripts::{parity_new, parity_old};
-	let mut old =
+	let mut vm_session =
 		super::Session::new(crate::routing_inventory::session_parity_context().unwrap()).unwrap();
-	let mut new = super::domain_session::DomainSession::for_frontend(
+	let mut engine_session = super::domain_session::DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context().unwrap(),
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -435,8 +439,8 @@ fn escape_html_differential_and_recovery() {
 		r#"let big="a";for _ in 0..20{big=big+big;}web::escape_html(big).len()"#,
 		"let keep=7;keep",
 	] {
-		let a = parity_old(&mut old, source);
-		let b = parity_new(&mut new, source);
+		let a = parity_old(&mut vm_session, source);
+		let b = parity_new(&mut engine_session, source);
 		assert_eq!(a["outcome"], "ok", "{source}: {a}");
 		assert_eq!(a, b, "{source}");
 	}
@@ -444,8 +448,8 @@ fn escape_html_differential_and_recovery() {
 		r#"let failed=1;web::escape_html(big+"a");keep=99"#,
 		r#"let failed=1;let expanded="&";for _ in 0..18{expanded=expanded+expanded;}web::escape_html(expanded);keep=99"#,
 	] {
-		let a = parity_old(&mut old, source);
-		let b = parity_new(&mut new, source);
+		let a = parity_old(&mut vm_session, source);
+		let b = parity_new(&mut engine_session, source);
 		println!("CAP legacy={a} execution={b}");
 		assert_ne!(a["outcome"], "ok");
 		assert_ne!(b["outcome"], "ok");
@@ -462,13 +466,13 @@ fn escape_html_differential_and_recovery() {
 				origin["column"]
 			)
 		);
-		let a = parity_old(&mut old, "keep");
-		let b = parity_new(&mut new, "keep");
+		let a = parity_old(&mut vm_session, "keep");
+		let b = parity_new(&mut engine_session, "keep");
 		assert_eq!(a, b);
 		assert_eq!(b["value"], "7");
-		assert_ne!(parity_old(&mut old, "failed")["outcome"], "ok");
-		assert_ne!(parity_new(&mut new, "failed")["outcome"], "ok");
+		assert_ne!(parity_old(&mut vm_session, "failed")["outcome"], "ok");
+		assert_ne!(parity_new(&mut engine_session, "failed")["outcome"], "ok");
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }

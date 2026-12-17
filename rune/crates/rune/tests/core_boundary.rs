@@ -21,7 +21,7 @@ fn compile(text: &str) -> Program {
 	frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 7).unwrap()
 }
 
-fn new_store() -> Store {
+fn test_store() -> Store {
 	Store::new(Limits {
 		entries: 16,
 		bytes: 4096,
@@ -36,8 +36,8 @@ fn main_of(program: &Program) -> u32 {
 /// Two stores whose first entries share slot and generation: a list `[1]` in
 /// each. Inside the core the handles are identical bits.
 fn pair() -> (Store, Store, Root, Root) {
-	let mut a = new_store();
-	let mut b = new_store();
+	let mut a = test_store();
+	let mut b = test_store();
 	let one = a.root_i64(1);
 	let list_a = a.root_list(Type::Vec, &[&one]).unwrap();
 	let one = b.root_i64(1);
@@ -69,7 +69,7 @@ fn over_cap_host_requests_are_refused_before_any_scratch_or_retain() {
 	let keep = a.root_list(Type::Vec, &[&one, &one, &one]).unwrap();
 	assert_eq!(a.payload_bytes(), 48);
 	let before = counters(&a);
-	let b = new_store();
+	let b = test_store();
 	let foreign = b.root_i64(2);
 
 	// Bytes refused first (a 2-element list needs 32 > 16 remaining); nothing retained,
@@ -253,7 +253,7 @@ fn invoke_checks_every_argument_before_retaining_any() {
 
 #[test]
 fn closed_and_dropped_stores_refuse_their_roots() {
-	let mut a = new_store();
+	let mut a = test_store();
 	let text = a.root_string("x").unwrap();
 	a.close().unwrap();
 	assert_eq!(a.root_len(&text).unwrap_err().kind, ErrorKind::ClosedStore);
@@ -268,7 +268,7 @@ fn closed_and_dropped_stores_refuse_their_roots() {
 	drop(a);
 
 	// Store identities are never reused: the stale root is foreign everywhere.
-	let b = new_store();
+	let b = test_store();
 	assert_eq!(
 		b.root_len(&text).unwrap_err().kind,
 		ErrorKind::InvalidHandle
@@ -282,7 +282,7 @@ fn closed_and_dropped_stores_refuse_their_roots() {
 #[test]
 fn two_owners_release_once_each_in_either_order() {
 	for second_first in [false, true] {
-		let mut store = new_store();
+		let mut store = test_store();
 		let first = store.root_string("shared").unwrap();
 		let second = store.root_retain(&first).unwrap();
 		assert_eq!(store.live_entries(), 1);
@@ -302,7 +302,7 @@ fn two_owners_release_once_each_in_either_order() {
 
 #[test]
 fn retained_reads_and_container_edges_are_counted() {
-	let mut store = new_store();
+	let mut store = test_store();
 	let inner = store.root_string("in").unwrap();
 	let list = store.root_list(Type::Vec, &[&inner]).unwrap();
 	let rec = store.root_record(None, &[("k", &inner)]).unwrap();
@@ -326,7 +326,7 @@ fn retained_reads_and_container_edges_are_counted() {
 
 #[test]
 fn mutation_operands_are_retained_by_the_container() {
-	let mut store = new_store();
+	let mut store = test_store();
 	let zero = store.root_i64(0);
 	let list = store.root_list(Type::Vec, &[&zero]).unwrap();
 	let text = store.root_string("t").unwrap();
@@ -352,7 +352,7 @@ fn mutation_operands_are_retained_by_the_container() {
 
 #[test]
 fn scalar_roots_read_back_and_heap_roots_do_not() {
-	let mut store = new_store();
+	let mut store = test_store();
 	assert_eq!(
 		store.root_scalar(&store.root_unit()).unwrap(),
 		Some(Scalar::Unit)
@@ -392,7 +392,7 @@ fn function_tokens_carry_their_program_identity() {
 
 	// M1: the `code.id()` assertions moved in-crate
 	// (`boundary_internal::compiled_programs_have_distinct_nonzero_identities`).
-	let mut store = new_store();
+	let mut store = test_store();
 	let mut executor = Executor::new().unwrap();
 	let token = executor
 		.invoke(&producer, &mut store, main_of(&producer), &[], 1000)

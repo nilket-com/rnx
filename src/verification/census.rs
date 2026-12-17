@@ -220,26 +220,26 @@ pub(super) fn child(args: &[String]) -> CensusResult<Value> {
 		"diagnostics": diagnostics(&stock_diagnostics), "warnings": warning_multiset(&stock_diagnostics)}, "resolved_items": visitor.0,
 		"registry": registry, "execution": "not run; compile-only"});
 	if stock.is_ok() {
-		let mut fresh_sources = rune::Sources::new();
-		fresh_sources
+		let mut engine_sources = rune::Sources::new();
+		engine_sources
 			.insert(rune::Source::new("h0.rn", &source).unwrap())
 			.unwrap();
-		let mut fresh_diagnostics = rune::Diagnostics::new();
-		let fresh = rune::execution::frontend::compile_file(
-			&mut fresh_sources,
+		let mut engine_diagnostics = rune::Diagnostics::new();
+		let engine_result = rune::execution::frontend::compile_file(
+			&mut engine_sources,
 			&context,
-			&mut fresh_diagnostics,
+			&mut engine_diagnostics,
 			1,
 		);
-		result["fresh"] = match fresh {
+		result["fresh"] = match engine_result {
 			Ok(_) => {
-				json!({"compiled": true, "diagnostics": diagnostics(&fresh_diagnostics), "warnings": warning_multiset(&fresh_diagnostics)})
+				json!({"compiled": true, "diagnostics": diagnostics(&engine_diagnostics), "warnings": warning_multiset(&engine_diagnostics)})
 			}
 			Err(e) => json!({"compiled": false, "kind": format!("{:?}", e.kind),
 				"refusal": e.refusal.map(|r| format!("{r:?}")), "operation": e.operation,
 				"error": format!("{e:?}"), "location": e.location.map(|l| json!({
 					"source": l.source, "start": l.start, "end": l.end})),
-				"diagnostics": diagnostics(&fresh_diagnostics)}),
+				"diagnostics": diagnostics(&engine_diagnostics)}),
 		};
 	} else {
 		result["fresh"] = json!({"compiled": null, "not_run": "stock compile failed"});
@@ -346,7 +346,7 @@ fn pinned(root: &Path, relative: &str, expected: &str) -> CensusResult<PathBuf> 
 	}
 	Ok(path)
 }
-fn write_new(path: &Path, data: &[u8]) -> CensusResult<()> {
+fn write_exclusive(path: &Path, data: &[u8]) -> CensusResult<()> {
 	let mut file = fs::OpenOptions::new()
 		.create_new(true)
 		.write(true)
@@ -585,7 +585,7 @@ pub(super) fn run(args: &[String]) -> CensusResult<Value> {
 		let began = Instant::now();
 		let status = command.status()?;
 		let receipt = json!({"id":id,"input":input,"input_sha256":string(row,"input_sha256")?,"program":executable,"args":["--child","census",input],"timeout_seconds":20,"seconds":began.elapsed().as_secs_f64(),"code":status.code(),"stdout_sha256":hash_file(&stdout)?,"stderr_sha256":hash_file(&stderr)?});
-		write_new(
+		write_exclusive(
 			&records.join(format!("{id}-run.json")),
 			&serde_json::to_vec_pretty(&receipt)?,
 		)?;
@@ -612,7 +612,7 @@ pub(super) fn run(args: &[String]) -> CensusResult<Value> {
 			)));
 		}
 		let record = records.join(format!("{id}.json"));
-		write_new(&record, &serde_json::to_vec_pretty(&actual)?)?;
+		write_exclusive(&record, &serde_json::to_vec_pretty(&actual)?)?;
 
 		runs.push(receipt);
 		pinned(&root, string(row, "input")?, string(row, "input_sha256")?)?;
@@ -626,7 +626,7 @@ pub(super) fn run(args: &[String]) -> CensusResult<Value> {
 	}
 	let result = json!({"status":"PASS","admission_checks":244,"execution":live_execution,
 		"module_trees":module_trees,"binary":executable,"binary_sha256":executable_hash,"seconds":start.elapsed().as_secs_f64(),"runs":runs});
-	write_new(
+	write_exclusive(
 		&out.join("RESULT.json"),
 		&serde_json::to_vec_pretty(&result)?,
 	)?;

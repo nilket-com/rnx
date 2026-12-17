@@ -146,7 +146,7 @@ mod tests {
 	}
 
 	#[test]
-	fn atomic_json_writes_python_bytes_and_leaves_no_temporary() {
+	fn atomic_json_writes_python_bytes_and_leaves_no_staging_file() {
 		let dir = std::env::temp_dir().join(format!("rnx-final-receipt-{}", invocation_id()));
 		std::fs::create_dir(&dir).unwrap();
 		let path = dir.join("RESULT.json");

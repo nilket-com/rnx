@@ -43,15 +43,15 @@ fn a_jupyter_only_diff_requires_its_package_and_kernel() {
 
 #[test]
 fn the_before_graph_retains_removed_dependents() {
-	let old = graph(&[
+	let baseline_graph = graph(&[
 		("Cargo.toml", &["tools/project/Cargo.toml"]),
 		("tools/project/Cargo.toml", &[]),
 	]);
-	let new = graph(&[("Cargo.toml", &[])]);
-	let both = [old.clone(), new];
+	let candidate_graph = graph(&[("Cargo.toml", &[])]);
+	let both = [baseline_graph.clone(), candidate_graph];
 	assert_eq!(
 		affected(&s(&["tools/project/Cargo.toml"]), &both),
-		old.keys().cloned().collect()
+		baseline_graph.keys().cloned().collect()
 	);
 	let stages = set(required(&s(&["tools/project/Cargo.toml"]), Some(&both), None).unwrap());
 	assert!(

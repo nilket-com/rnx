@@ -15,19 +15,19 @@ class Durability(unittest.TestCase):
 		self.addCleanup(self.temp.cleanup)
 		self.root = Path(self.temp.name)
 
-	def test_stale_temporary_does_not_block_publication(self):
+	def test_stale_staging_file_does_not_block_publication(self):
 		stale = self.root / '.RESULT.json.abandoned.pending'
 		stale.write_text('{')
 		atomic_json(self.root / 'RESULT.json', {'status': 'PASS'})
 		self.assertEqual(json.loads((self.root / 'RESULT.json').read_text()), {'status': 'PASS'})
 		self.assertEqual(stale.read_text(), '{')
 
-	def test_serialization_failure_cleans_temporary(self):
+	def test_serialization_failure_cleans_staging_file(self):
 		with self.assertRaises(TypeError):
 			atomic_json(self.root / 'RESULT.json', {'invalid': object()})
 		self.assertEqual(list(self.root.iterdir()), [])
 
-	def test_replace_failure_cleans_temporary_and_retains_old(self):
+	def test_replace_failure_cleans_staging_file_and_retains_original(self):
 		path = self.root / 'RESULT.json'
 		atomic_json(path, {'old': True})
 		with patch.object(receipts.os, 'replace', side_effect=OSError('injected')):
@@ -36,7 +36,7 @@ class Durability(unittest.TestCase):
 		self.assertEqual(json.loads(path.read_text()), {'old': True})
 		self.assertEqual(list(self.root.iterdir()), [path])
 
-	def test_interrupted_identity_temp_allows_initialization(self):
+	def test_interrupted_identity_staging_allows_initialization(self):
 		stale = self.root / '.IDENTITY.json.abandoned.pending'
 		stale.write_text('{')
 		with Run(self.root, {'source': 'fixed'}):

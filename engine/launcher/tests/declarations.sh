@@ -2,16 +2,16 @@
 # Exercise the project parser before any native build or tool lookup.
 set -eu
 tool=$(realpath "$1")
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-cd "$tmp"
+scratch_dir=$(mktemp -d)
+trap 'rm -rf -- "$scratch_dir"' EXIT
+cd "$scratch_dir"
 mkdir bin
 for name in cargo ld cc rustc; do
 	printf '%s\n' '#!/bin/sh' 'touch "$TRIPPED"; exit 93' >"bin/$name"
 	chmod +x "bin/$name"
 done
-export TRIPPED="$tmp/tripped"
-export PATH="$tmp/bin:$PATH"
+export TRIPPED="$scratch_dir/tripped"
+export PATH="$scratch_dir/bin:$PATH"
 for set in candle polars postgres 'polars postgres' 'polars candle postgres' 'polars candle'; do
 	printf '%s\n' 'format = 1' '[application]' 'entry="main.rn"' '[runtime]' 'path="."' > project.toml
 	for alias in $set; do

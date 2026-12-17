@@ -21,9 +21,9 @@ use std::time::Instant;
 
 const ARCHIVE_LOG_ENV: &str = "RNX_TEST_GIT_ARCHIVE_LOG";
 
-struct TempDir(PathBuf);
+struct SandboxDir(PathBuf);
 
-impl TempDir {
+impl SandboxDir {
 	fn new(prefix: &str) -> Self {
 		let path = std::env::temp_dir().join(format!("{prefix}-{}", invocation_id()));
 		std::fs::create_dir(&path).unwrap();
@@ -31,21 +31,21 @@ impl TempDir {
 	}
 }
 
-impl Drop for TempDir {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = std::fs::remove_dir_all(&self.0);
 	}
 }
 
 struct Fixture {
-	dir: TempDir,
+	dir: SandboxDir,
 	baseline: String,
 	candidate: String,
 }
 
 impl Fixture {
 	fn new() -> Self {
-		let dir = TempDir::new("rnx-final-recheck");
+		let dir = SandboxDir::new("rnx-final-recheck");
 		let mut fixture = Self {
 			dir,
 			baseline: String::new(),
@@ -280,17 +280,17 @@ fn cargo_toml_change_runs_graph_exactly_twice() {
 	let Some(log_path) = std::env::var_os(ARCHIVE_LOG_ENV) else {
 		let orig_path = std::env::var("PATH").unwrap_or_default();
 		let real_git = find_real_git(&orig_path);
-		let shim_dir = TempDir::new("rnx-final-git-shim");
-		let log_path = shim_dir.0.join("archive.log");
-		let shim = shim_dir.0.join("git");
+		let wrapper_dir = SandboxDir::new("rnx-final-git-shim");
+		let log_path = wrapper_dir.0.join("archive.log");
+		let git_wrapper = wrapper_dir.0.join("git");
 		let script = format!(
 			"#!/bin/sh\nfor arg in \"$@\"; do\n\tif [ \"$arg\" = \"archive\" ]; then\n\t\tprintf \x27%s\\n\x27 \"$*\" >> \"${ARCHIVE_LOG_ENV}\"\n\t\tbreak\n\tfi\ndone\nexec {} \"$@\"\n",
 			shell_quote(&real_git.to_string_lossy())
 		);
-		std::fs::write(&shim, script).unwrap();
-		std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+		std::fs::write(&git_wrapper, script).unwrap();
+		std::fs::set_permissions(&git_wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-		let shimmed_path = format!("{}:{}", shim_dir.0.display(), orig_path);
+		let shimmed_path = format!("{}:{}", wrapper_dir.0.display(), orig_path);
 		let output = std::process::Command::new(std::env::current_exe().unwrap())
 			.env("PATH", shimmed_path)
 			.env(ARCHIVE_LOG_ENV, &log_path)
@@ -467,7 +467,7 @@ fn between_stage_mutations_are_refused() {
 	// 4. Mutating a controller policy source file mid-run is refused immediately.
 	{
 		let fixture = Fixture::new();
-		let policy_copy = TempDir::new("rnx-final-policy-copy");
+		let policy_copy = SandboxDir::new("rnx-final-policy-copy");
 		copy_policy_dir(&policy_copy.0);
 		let out = fixture.root().join("runs/policy-mutated");
 		let policy_dir_for_hook = policy_copy.0.clone();

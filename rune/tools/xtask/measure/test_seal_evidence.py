@@ -38,7 +38,7 @@ class SealEvidenceTests(unittest.TestCase):
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
-	def test_fresh_analysis_does_not_use_saved_result_values(self):
+	def test_repeated_analysis_does_not_use_saved_result_values(self):
 		path = self.out / 'RESULT.json'
 		capture = json.loads(path.read_text())
 		capture['analysis'] = {'stored_value': 'not used as a baseline'}
@@ -64,7 +64,7 @@ class SealEvidenceTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'analysis closure differs'):
 			seal_evidence.inspect(self.spec)
 
-	def test_seal_create_and_check_reanalyze_fresh_capture(self):
+	def test_seal_create_and_check_reanalyze_capture(self):
 		spec_path = self.fixture.root / 'seal-spec.json'
 		spec_path.write_text(json.dumps(self.spec))
 		created = seal_store.execute('create', spec_path, self.fixture.root / 'sealed')

@@ -675,7 +675,7 @@ fn host_inventory(root: &Path) -> Result<Json> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Route {
-	New,
+	Direct,
 	Fallback,
 	Blocked,
 }
@@ -844,7 +844,7 @@ fn entries() -> Vec<Entry> {
 		},
 		Entry {
 			name: "fixed-startup-probe",
-			route: New,
+			route: Direct,
 			file: "src/lib.rs",
 			owner: "serve",
 			call: "CALL engine::startup",
@@ -867,7 +867,7 @@ fn policy_rows(root: &Path) -> Result<Json> {
 			missing.push(format!("{} {}::{} {}", e.name, e.file, e.owner, e.call));
 		}
 		let verdict = match e.route {
-			Route::New => "route-to-new",
+			Route::Direct => "route-to-new",
 			Route::Fallback => "route-with-fallback",
 			Route::Blocked => "blocked",
 		};
@@ -981,18 +981,18 @@ fn session_blocker() -> Result<Json> {
 		context,
 		crate::session::DEFAULT_CEILING,
 	)?;
-	let mut fresh = Vec::new();
+	let mut execution_rows = Vec::new();
 	for (i, input) in inputs.iter().enumerate() {
 		let returned = session
 			.eval_rendered(input, &crate::format::Limits::default())?
 			.ok_or("missing session result")?;
 		assert_eq!(returned, values[i].to_string());
-		fresh.push(json!({"returned":values[i]}));
+		execution_rows.push(json!({"returned":values[i]}));
 	}
 	session.close()?;
 	life.close()?;
 	Ok(
-		json!({"inputs":inputs,"generated_sources":generated,"legacy":values,"execution":fresh,"verdict":"opt-in synchronous REPL session; default and notebook remain legacy"}),
+		json!({"inputs":inputs,"generated_sources":generated,"legacy":values,"execution":execution_rows,"verdict":"opt-in synchronous REPL session; default and notebook remain legacy"}),
 	)
 }
 
@@ -1133,7 +1133,7 @@ pub(crate) fn session_parity_hosts(remove: bool) -> Result<Json> {
 				rows.push(json!({"function":p.path,"input":input,"class":"Domain-only failure","reason":format!("{e:?}")}));
 			}
 			Ok(_) => {
-				if crate::session::host_enrollment::is_new(p.path) {
+				if crate::session::host_enrollment::needs_isolated_witness(p.path) {
 					rows.push(crate::session::host_enrollment::isolated_witness(p.path)?);
 					life.close()?;
 					continue;

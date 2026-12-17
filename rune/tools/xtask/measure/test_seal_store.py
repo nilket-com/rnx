@@ -28,7 +28,7 @@ class SealStoreTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_create_and_recheck_fresh_evidence(self):
+    def test_create_and_recheck_captured_evidence(self):
         created = seal_store.execute('create', self.spec_path, self.root / 'created')
         self.assertEqual(created['status'], 'PASS')
         checked = seal_store.execute('check', self.spec_path, self.root / 'checked',

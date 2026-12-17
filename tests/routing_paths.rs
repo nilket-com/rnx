@@ -79,17 +79,21 @@ fn verify_outcome(root: &Path, extra: &[&Path], route: &str, success: bool) {
 	let mut routes = Vec::new();
 	for native in [false, true] {
 		let mode = if native { "on" } else { "off" };
-		let old = run(root, extra, true, native, &[], &format!("{mode}-legacy"));
-		let new = run(root, extra, false, native, &[], &format!("{mode}-auto"));
+		let vm_run = run(root, extra, true, native, &[], &format!("{mode}-legacy"));
+		let engine_run = run(root, extra, false, native, &[], &format!("{mode}-auto"));
 		assert_eq!(
-			old.status.success(),
+			vm_run.status.success(),
 			success,
 			"{}",
-			String::from_utf8_lossy(&old.stderr)
+			String::from_utf8_lossy(&vm_run.stderr)
 		);
 		assert_eq!(
-			(old.status.code(), old.stdout, old.stderr),
-			(new.status.code(), new.stdout, new.stderr)
+			(vm_run.status.code(), vm_run.stdout, vm_run.stderr),
+			(
+				engine_run.status.code(),
+				engine_run.stdout,
+				engine_run.stderr
+			)
 		);
 		let evidence = run(
 			root,
@@ -743,7 +747,7 @@ fn returning_constant_match_guard_preserves_running_programs() {
 }
 
 #[test]
-fn const_calls_in_file_bodies_use_fresh_values_and_preserve_diagnostics() {
+fn const_calls_in_file_bodies_use_distinct_values_and_preserve_diagnostics() {
 	let root = scratch("const-call");
 	for (source, route, success) in [
 		(

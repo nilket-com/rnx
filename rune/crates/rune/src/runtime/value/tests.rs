@@ -8,15 +8,15 @@ struct Count(isize);
 #[test]
 fn dynamic_drop() {
 	let header = Box::new(42u32);
-	let v1 = crate::to_value([1u32, 2, 3, 4]).unwrap();
-	let _dynamic = AnySequence::new(header, [v1]).unwrap();
+	let array_value = crate::to_value([1u32, 2, 3, 4]).unwrap();
+	let _dynamic = AnySequence::new(header, [array_value]).unwrap();
 }
 
 #[test]
 fn dynamic_borrow_ref() {
 	let header = Box::new(42u32);
-	let v1 = crate::to_value([1u32, 2, 3, 4]).unwrap();
-	let dynamic = AnySequence::new(header, [v1]).unwrap();
+	let array_value = crate::to_value([1u32, 2, 3, 4]).unwrap();
+	let dynamic = AnySequence::new(header, [array_value]).unwrap();
 
 	let values = dynamic.borrow_ref().unwrap();
 	let values2 = dynamic.borrow_ref().unwrap();
@@ -50,8 +50,8 @@ fn dynamic_borrow_ref_err() -> crate::support::Result<()> {
 #[test]
 fn dynamic_borrow_mut() {
 	let header = Box::new(42u32);
-	let v1 = crate::to_value([1u32, 2, 3, 4]).unwrap();
-	let dynamic = AnySequence::new(header, [v1]).unwrap();
+	let array_value = crate::to_value([1u32, 2, 3, 4]).unwrap();
+	let dynamic = AnySequence::new(header, [array_value]).unwrap();
 
 	let values = dynamic.borrow_mut().unwrap();
 

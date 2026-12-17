@@ -232,7 +232,7 @@ fn assert_output(lengths: &[usize], limit: usize, body: &str, forced: Option<usi
 	);
 }
 
-fn old(ordinal: usize) -> u64 {
+fn initial_bits(ordinal: usize) -> u64 {
 	(-((ordinal + 1) as f64 + 0.25)).to_bits()
 }
 
@@ -242,7 +242,7 @@ fn expected_prefix(len: usize, ordinal: usize, rows: usize) -> Vec<u64> {
 			if row < rows {
 				(row as f64 + ordinal as f64).to_bits()
 			} else {
-				old(ordinal)
+				initial_bits(ordinal)
 			}
 		})
 		.collect()
@@ -416,7 +416,7 @@ fn fixture(count: usize, len: usize) -> (Region, Store, Vec<Value>, Vec<Root>) {
 		.iter()
 		.enumerate()
 		.map(|(ordinal, &slot)| {
-			let data = vec![Value::F64(f64::from_bits(old(ordinal))); len];
+			let data = vec![Value::F64(f64::from_bits(initial_bits(ordinal))); len];
 			let owner = store.packed_array_for_test(crate::packed_array::Kind::F64, &data);
 			window[slot as usize] = owner;
 			store.root_retain(&store.export(owner)).unwrap()
@@ -536,7 +536,7 @@ fn staged_publication(
 		assert_eq!(outcome, Err(commit::Refused::InvalidExit));
 		assert_eq!(window, initial);
 		for (ordinal, root) in roots.into_iter().enumerate() {
-			assert_eq!(array_bits(&store, &root), vec![old(ordinal); len]);
+			assert_eq!(array_bits(&store, &root), vec![initial_bits(ordinal); len]);
 			store.root_release(root).unwrap();
 		}
 	}

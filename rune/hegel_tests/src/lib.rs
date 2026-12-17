@@ -388,16 +388,16 @@ pub fn run_reference(program: &Program, vars: &mut Vars) -> Result<Outcome, RefE
 		}
 		Program::LetInt(n, value, body) => {
 			let value = int(run_reference(value, vars)?)?;
-			let old = replace(&mut vars.ints[*n], value);
+			let prior_value = replace(&mut vars.ints[*n], value);
 			let outcome = run_reference(body, vars);
-			vars.ints[*n] = old;
+			vars.ints[*n] = prior_value;
 			outcome?
 		}
 		Program::LetBool(n, value, body) => {
 			let value = boolean(run_reference(value, vars)?)?;
-			let old = replace(&mut vars.bools[*n], value);
+			let prior_value = replace(&mut vars.bools[*n], value);
 			let outcome = run_reference(body, vars);
-			vars.bools[*n] = old;
+			vars.bools[*n] = prior_value;
 			outcome?
 		}
 		Program::AssignInt(n, value, body) => {
@@ -416,37 +416,37 @@ pub fn run_reference(program: &Program, vars: &mut Vars) -> Result<Outcome, RefE
 			}
 		}
 		Program::For(n, count, step, body) => {
-			let old = replace(&mut vars.ints[*n], 0);
+			let prior_value = replace(&mut vars.ints[*n], 0);
 
 			for _ in 0..*count {
 				match run_reference(step, vars) {
 					Ok(value) => vars.ints[*n] = int(value)?,
 					Err(error) => {
-						vars.ints[*n] = old;
+						vars.ints[*n] = prior_value;
 						return Err(error);
 					}
 				}
 			}
 
 			let outcome = run_reference(body, vars);
-			vars.ints[*n] = old;
+			vars.ints[*n] = prior_value;
 			outcome?
 		}
 		Program::While(n, step, body) => {
-			let old = replace(&mut vars.ints[*n], 0);
+			let prior_value = replace(&mut vars.ints[*n], 0);
 
 			for _ in 0..LOOP_COUNT {
 				match run_reference(step, vars) {
 					Ok(value) => vars.ints[*n] = int(value)?,
 					Err(error) => {
-						vars.ints[*n] = old;
+						vars.ints[*n] = prior_value;
 						return Err(error);
 					}
 				}
 			}
 
 			let outcome = run_reference(body, vars);
-			vars.ints[*n] = old;
+			vars.ints[*n] = prior_value;
 			outcome?
 		}
 		Program::CallInt(n, arg, body) => {

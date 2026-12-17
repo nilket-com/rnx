@@ -33,10 +33,10 @@ fn conditional_assignment_keeps_its_operands() {
 					format!("let b={initial}; let update=||{{b={lhs}{op}b;b}}; update()"),
 					format!("let obj=#{{b:{initial}}}; obj.b={lhs}{op}obj.b; obj.b"),
 				] {
-					let (old, new) = pair(&input);
+					let (vm_observation, engine_observation) = pair(&input);
 					let expected = json!({"outcome":"ok", "value":expected.to_string()});
-					assert_eq!(old, expected, "legacy {input}");
-					assert_eq!(new, expected, "execution {input}");
+					assert_eq!(vm_observation, expected, "legacy {input}");
+					assert_eq!(engine_observation, expected, "execution {input}");
 				}
 			}
 		}
@@ -44,17 +44,17 @@ fn conditional_assignment_keeps_its_operands() {
 }
 
 fn pair(source: &str) -> (Value, Value) {
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)
 	.unwrap();
-	let a = parity_old(&mut old, source);
-	let b = parity_new(&mut new, source);
-	old.close().unwrap();
-	new.close().unwrap();
+	let a = parity_old(&mut vm_session, source);
+	let b = parity_new(&mut engine_session, source);
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 	(a, b)
 }
 pub(super) fn report() -> Value {
@@ -103,27 +103,30 @@ fn no_else_session_controls() {
 		"if true {seen.push(1);panic!(\"noelse\");7}",
 		"if let Some(x)=Some(7) {seen.push(1);panic!(\"noelse\");x}",
 	] {
-		let mut old = Session::new(context()).unwrap();
-		let mut new = DomainSession::for_frontend(
+		let mut vm_session = Session::new(context()).unwrap();
+		let mut engine_session = DomainSession::for_frontend(
 			context(),
 			DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
 		let init = "let seen=[];";
-		assert_eq!(parity_old(&mut old, init), parity_new(&mut new, init));
+		assert_eq!(
+			parity_old(&mut vm_session, init),
+			parity_new(&mut engine_session, init)
+		);
 		let source = format!("let a={expression};a");
-		let a = parity_old(&mut old, &source);
-		let b = parity_new(&mut new, &source);
+		let a = parity_old(&mut vm_session, &source);
+		let b = parity_new(&mut engine_session, &source);
 		assert_eq!(a["outcome"], "runtime");
 		assert_eq!(b["outcome"], "runtime");
 		assert!(a["message"].as_str().unwrap().contains("noelse"));
 		assert!(b["message"].as_str().unwrap().contains("noelse"));
-		let a = parity_old(&mut old, "seen");
-		let b = parity_new(&mut new, "seen");
+		let a = parity_old(&mut vm_session, "seen");
+		let b = parity_new(&mut engine_session, "seen");
 		assert_eq!(a, json!({"outcome":"ok","value":"[1]"}));
 		assert_eq!(a, b);
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 }

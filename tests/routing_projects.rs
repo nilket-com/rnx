@@ -139,7 +139,7 @@ fn actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuildi
 			);
 			assert_eq!(before, fingerprints(&root));
 
-			let old = Command::new(file_oracle::fixture(
+			let vm_run = Command::new(file_oracle::fixture(
 				"stock",
 				env!("CARGO_MANIFEST_DIR"),
 				env!("CARGO_BIN_EXE_rnx"),
@@ -152,7 +152,7 @@ fn actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuildi
 			.env("NO_COLOR", "1")
 			.output()
 			.unwrap();
-			let new = command(
+			let engine_run = command(
 				&root,
 				&manifest,
 				&["run", native],
@@ -160,13 +160,17 @@ fn actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuildi
 				"60s",
 			);
 			assert!(
-				old.status.success(),
+				vm_run.status.success(),
 				"{}",
-				String::from_utf8_lossy(&old.stderr)
+				String::from_utf8_lossy(&vm_run.stderr)
 			);
 			assert_eq!(
-				(old.status.code(), old.stdout, old.stderr),
-				(new.status.code(), new.stdout, new.stderr),
+				(vm_run.status.code(), vm_run.stdout, vm_run.stderr),
+				(
+					engine_run.status.code(),
+					engine_run.stdout,
+					engine_run.stderr
+				),
 				"{}",
 				root.display()
 			);

@@ -397,7 +397,7 @@ fn exact(a: &Ran, b: &Ran) -> bool {
 }
 fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value> {
 	let mode = if native { "on" } else { "off" };
-	let old = run(
+	let vm_run = run(
 		case,
 		(dir, cache),
 		true,
@@ -406,7 +406,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 		case.budget,
 		&format!("{mode}-legacy"),
 	)?;
-	let new = run(
+	let engine_run = run(
 		case,
 		(dir, cache),
 		false,
@@ -455,10 +455,10 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 
 	let mut class = "exact";
 	if !case.clock.is_empty() {
-		if old.files != new.files {
+		if vm_run.files != engine_run.files {
 			return Err(format!("clock witness changed filesystem effects: {}", case.id).into());
 		}
-		for observed in [&old, &new] {
+		for observed in [&vm_run, &engine_run] {
 			let value = std::str::from_utf8(&observed.stdout)?
 				.trim()
 				.parse::<i64>()
@@ -480,15 +480,15 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 		// Named intentional difference, ruled in rune-routing seq24062. These
 		// SHA-pinned L1 sources return unit.clone(); legacy manufactures an
 		// owned empty Tuple. Never apply this to a census or demo program.
-		if old.code != 0
-			|| new.code != 0
-			|| old.stdout != b"()\n"
-			|| !new.stdout.is_empty()
+		if vm_run.code != 0
+			|| engine_run.code != 0
+			|| vm_run.stdout != b"()\n"
+			|| !engine_run.stdout.is_empty()
 			|| evidence.code != 0
 			|| !evidence.stdout.is_empty()
-			|| !old.stderr.is_empty()
-			|| !new.stderr.is_empty()
-			|| old.files != new.files
+			|| !vm_run.stderr.is_empty()
+			|| !engine_run.stderr.is_empty()
+			|| vm_run.files != engine_run.files
 			|| !selected[0].starts_with("rnx: engine=execution ")
 			|| evidence.stderr
 				!= format!("rnx: engine=execution native-requested={mode}\nrnx: result=Unit\n")
@@ -501,8 +501,8 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 			.into());
 		}
 		class = "unit-clone";
-	} else if !exact(&old, &new) {
-		let Some((old_prefix, annotation)) = halt(&old, case.budget) else {
+	} else if !exact(&vm_run, &engine_run) {
+		let Some((vm_prefix, annotation)) = halt(&vm_run, case.budget) else {
 			return Err(format!(
 				"CLI mismatch where legacy reached a non-budget outcome: {} native={mode}",
 				case.id
@@ -523,14 +523,14 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 			larger_budget,
 			&format!("{mode}-legacy-larger"),
 		)?;
-		let new_halt = halt(&new, case.budget);
-		let new_prefix = new_halt.map_or(new.stderr.as_slice(), |(prefix, _)| prefix);
+		let engine_halt = halt(&engine_run, case.budget);
+		let engine_prefix = engine_halt.map_or(engine_run.stderr.as_slice(), |(prefix, _)| prefix);
 		let larger_prefix =
 			halt(&larger, larger_budget).map_or(larger.stderr.as_slice(), |(prefix, _)| prefix);
-		if !new.stdout.starts_with(&old.stdout)
-			|| !larger.stdout.starts_with(&new.stdout)
-			|| !new_prefix.starts_with(old_prefix)
-			|| !larger_prefix.starts_with(new_prefix)
+		if !engine_run.stdout.starts_with(&vm_run.stdout)
+			|| !larger.stdout.starts_with(&engine_run.stdout)
+			|| !engine_prefix.starts_with(vm_prefix)
+			|| !larger_prefix.starts_with(engine_prefix)
 		{
 			return Err(format!("two-way budget stream prefix failed: {}", case.id).into());
 		}
@@ -549,7 +549,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 				.into());
 			}
 		}
-		if old.files != new.files || new.files != larger.files {
+		if vm_run.files != engine_run.files || engine_run.files != larger.files {
 			return Err(format!(
 				"budget difference has filesystem effects requiring an ordered witness: {}",
 				case.id
@@ -557,23 +557,23 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 			.into());
 		}
 		class = if annotation {
-			if new_halt.is_some()
-				|| old.stdout != new.stdout
-				|| old_prefix != new.stderr
-				|| !exact(&new, &larger)
+			if engine_halt.is_some()
+				|| vm_run.stdout != engine_run.stdout
+				|| vm_prefix != engine_run.stderr
+				|| !exact(&engine_run, &larger)
 			{
 				return Err("budget annotation differs beyond the approved suffix".into());
 			}
 			"budget-annotation"
-		} else if new_halt.is_some() {
+		} else if engine_halt.is_some() {
 			"both-halt/further"
-		} else if new.code == 0 {
-			if !exact(&new, &larger) {
+		} else if engine_run.code == 0 {
+			if !exact(&engine_run, &larger) {
 				return Err("larger legacy did not prove the new successful outcome".into());
 			}
 			"reaches-further/success"
 		} else {
-			if !exact(&new, &larger) {
+			if !exact(&engine_run, &larger) {
 				return Err("larger legacy did not prove the new terminal error".into());
 			}
 			"reaches-further/error"
@@ -593,7 +593,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 		)
 		.into());
 	}
-	let stderr = String::from_utf8_lossy(&old.stderr);
+	let stderr = String::from_utf8_lossy(&vm_run.stderr);
 	let executed = case.callable
 		&& !stderr.starts_with("error at ")
 		&& !stderr.starts_with("error (no source position")
@@ -601,7 +601,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 		&& !stderr.contains("Expected ")
 		&& !stderr.contains("Bad argument count");
 	Ok(
-		json!({"id":case.id,"native":mode,"class":class,"execution_coverage":executed,"adaptation":case.adaptation,"route":selected[0],"legacy_exit":old.code,"auto_exit":new.code}),
+		json!({"id":case.id,"native":mode,"class":class,"execution_coverage":executed,"adaptation":case.adaptation,"route":selected[0],"legacy_exit":vm_run.code,"auto_exit":engine_run.code}),
 	)
 }
 
@@ -753,7 +753,7 @@ fn entry_reexports_run_directly_and_missing_entry_is_terminal() -> Result<()> {
 		fs::create_dir(&dir)?;
 		for native in [false, true] {
 			let mode = if native { "on" } else { "off" };
-			let old = run(
+			let vm_run = run(
 				&case,
 				(&dir, &cache),
 				true,
@@ -762,7 +762,7 @@ fn entry_reexports_run_directly_and_missing_entry_is_terminal() -> Result<()> {
 				case.budget,
 				&format!("{mode}-legacy"),
 			)?;
-			let new = run(
+			let engine_run = run(
 				&case,
 				(&dir, &cache),
 				false,
@@ -771,7 +771,7 @@ fn entry_reexports_run_directly_and_missing_entry_is_terminal() -> Result<()> {
 				case.budget,
 				&format!("{mode}-auto"),
 			)?;
-			assert!(exact(&old, &new), "{id} native={mode}");
+			assert!(exact(&vm_run, &engine_run), "{id} native={mode}");
 			let evidence = run(
 				&case,
 				(&dir, &cache),
@@ -788,15 +788,17 @@ fn entry_reexports_run_directly_and_missing_entry_is_terminal() -> Result<()> {
 				String::from_utf8_lossy(&evidence.stderr)
 			);
 			if id == "missing" {
-				assert_eq!(new.code, 1);
-				assert!(new.stdout.is_empty());
-				assert!(String::from_utf8_lossy(&new.stderr).contains("Missing entry `main`"));
-				assert_eq!(&evidence.stderr[route.len()..], new.stderr);
+				assert_eq!(engine_run.code, 1);
+				assert!(engine_run.stdout.is_empty());
+				assert!(
+					String::from_utf8_lossy(&engine_run.stderr).contains("Missing entry `main`")
+				);
+				assert_eq!(&evidence.stderr[route.len()..], engine_run.stderr);
 			} else {
-				assert_eq!(new.code, 0);
-				assert_eq!(new.stdout, b"once\n7\n");
-				assert!(new.stderr.is_empty());
-				assert_eq!(evidence.stdout, new.stdout);
+				assert_eq!(engine_run.code, 0);
+				assert_eq!(engine_run.stdout, b"once\n7\n");
+				assert!(engine_run.stderr.is_empty());
+				assert_eq!(evidence.stdout, engine_run.stdout);
 			}
 		}
 	}

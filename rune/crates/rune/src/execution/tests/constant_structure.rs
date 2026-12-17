@@ -60,7 +60,7 @@ pub fn target(){
 
 #[test]
 #[cfg_attr(miri, ignore = "large admission budget fixtures; native controls")]
-fn new_forms_share_limits_and_preserve_cycle_detection() {
+fn additional_forms_share_limits_and_preserve_cycle_detection() {
 	use crate::execution::frontend;
 	use crate::{Diagnostics, Source, Sources};
 	let context = Context::with_default_modules().unwrap();

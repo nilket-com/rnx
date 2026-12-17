@@ -91,12 +91,12 @@ impl Outcome {
 		use Outcome::Fault;
 		let (
 			Fault {
-				message: old,
+				message: vm_message,
 				offset: a,
 				cause: stock,
 			},
 			Fault {
-				message: new,
+				message: engine_message,
 				offset: b,
 				cause: execution,
 			},
@@ -104,16 +104,17 @@ impl Outcome {
 		else {
 			return if self == actual { Ok(None) } else { Err(()) };
 		};
-		if old == new && a == b {
+		if vm_message == engine_message && a == b {
 			return Ok(None);
 		}
 		match (stock, execution) {
 			(Cause::Budget, Cause::Budget)
-				if old == &VmError::budget_exhausted().to_string()
+				if vm_message == &VmError::budget_exhausted().to_string()
 					&& a.is_some()
 					&& *a == call_offset
 					&& b.is_none()
-					&& new == &format!("{fuel} work units exceeded; --budget N raises it") =>
+					&& engine_message
+						== &format!("{fuel} work units exceeded; --budget N raises it") =>
 			{
 				Ok(Some("budget advice"))
 			}
@@ -123,12 +124,13 @@ impl Outcome {
 				if input == "Closure"
 					&& a.is_some()
 					&& a == b
-					&& old
+					&& vm_message
 						== &format!(
 							"Wrong number of arguments {}, expected 2",
 							u64::from(*given) + 1
 						)
-					&& new == &format!("Wrong number of arguments {given}, expected 1") =>
+					&& engine_message
+						== &format!("Wrong number of arguments {given}, expected 1") =>
 			{
 				Ok(Some("closure arity"))
 			}

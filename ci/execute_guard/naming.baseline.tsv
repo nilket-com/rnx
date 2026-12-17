@@ -16,8 +16,6 @@ file::sort_last_dim	rust.binding	fresh	fresh	1
 file::topk	rust.binding	fresh	fresh	1
 @	adapters/candle/src/tensor_ops/signal.rs
 file	rust.macro-decl	shim	shim	1
-@	adapters/candle/src/text.rs
-file::tests	rust.fn	fresh	fresh	1
 @	adapters/candle/src/text/generate.rs
 file	rust.ItemConst	MAX_NEW	new	1
 file::Call	rust.field	max_new	new	1
@@ -27,18 +25,10 @@ file::chat_strs	rust.parameter	max_new	new	1
 file::decode	rust.parameter	max_new	new	1
 file::full_logits	rust.parameter	max_new	new	1
 file::tests_impl	rust.fn	fresh	fresh	1
-@	adapters/candle/src/text/nli.rs
-file::tests_impl	rust.fn	fresh	fresh	1
-@	adapters/candle/src/text/rerank.rs
-file::tests_impl	rust.fn	fresh	fresh	1
 @	adapters/candle/tests/execution_routing.rs
 file	rust.fn	one_shot_routing_matches_legacy_and_never_retries_a_terminal_failure	legacy	1
 @	adapters/candle/tests/fixtures/legacy_file_oracle.rs
 file	path.file	legacy_file_oracle	legacy	1
-@	adapters/candle/tests/generate_model.rs
-file::the_early_gate_chats_are_generated	rust.binding	max_new	new	1
-@	adapters/candle/tests/interchange.rs
-file	rust.fn	writers_create_new_files_only_and_check_first	new	1
 @	adapters/file-provider/src/lib.rs
 file	rust.fn	rnx_file_provider_open_observed_v1	v1	1
 file::impl Value::backing_bytes	rust.binding	stock	stock	1
@@ -50,9 +40,6 @@ file::features	cargo.feature	legacy-file-oracle	legacy	1
 file::tests	rust.fn	stock_fallback_debits_only_its_actual_vm_work	stock	1
 @	adapters/polars/src/files.rs
 file::csv_snapshot	rust.binding	old	old	1
-file::tests	rust.ItemStruct	Temp	temp	1
-file::tests::failed_write_and_flush_leave_created_file	rust.binding	temp	temp	1
-file::tests::header_and_data_use_same_open_file	rust.binding	temp	temp	1
 @	adapters/polars/src/generated/functions.rs
 file	rust.fn	f_023139f3_joinbuilder__new_polars_lazy__frame__joinbuilder	new	1
 file	rust.fn	f_1407478f_umnstats__new_polars_io__predicates__columnstats	new	1
@@ -136,19 +123,10 @@ file	rust.fn	write_parquet_new	new	1
 @	adapters/polars/src/sort_options.rs
 file::tests	rust.fn	checked_options_preserve_all_stock_fields	stock	1
 file::tests::checked_options_preserve_all_stock_fields	rust.binding	stock	stock	1
-@	adapters/polars/tests/clone_contract.rs
-file::an_alias_sees_an_in_place_append_and_a_clone_does_not	rust.binding	fresh	fresh	1
-@	adapters/polars/tests/column_reuse.rs
-file::reuse_matrix_failure_and_retention	rust.binding	fresh	fresh	2
-@	adapters/polars/tests/concrete_arrays.rs
-file	rust.fn	v2	v2	1
-file::v2	rust.binding	v2	v2	1
 @	adapters/polars/tests/execution_routing.rs
 file	rust.fn	one_shot_routing_matches_legacy_and_never_retries_a_terminal_failure	legacy	1
 @	adapters/polars/tests/fixtures/legacy_file_oracle.rs
 file	path.file	legacy_file_oracle	legacy	1
-@	adapters/polars/tests/generated.rs
-file::previous_configuration_is_refused	rust.binding	old	old	1
 @	adapters/polars/tests/generated_oracle.rs
 file	rust.fn	fmt_polars_arrow__datatypes__field__field__new	new	1
 file	rust.fn	fmt_polars_arrow__datatypes__reshape__dimension__new	new	1
@@ -304,21 +282,11 @@ file	rust.fn	oracle_polars_ops__series__ops__linear_space__new_linear_space_f32	
 file	rust.fn	oracle_polars_ops__series__ops__linear_space__new_linear_space_f64	new	1
 file	rust.fn	oracle_polars_plan__plans__lit__literalvalue__new_idxsize	new	1
 file	rust.fn	oracle_polars_schema__schema__schema__new_inserting_at_index__on__schema	new	1
-@	adapters/polars/tests/group_by.rs
-file	rust.fn	sliced_new_and_script_keys_are_refused	new	1
 @	adapters/polars/tests/opaque_session.rs
-file::csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors	rust.binding	new	new	1
-file::csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors	rust.binding	old	old	2
 file::csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors	rust.cli	--engine=legacy	legacy	2
 file::dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects	rust.binding	legacy	legacy	1
 file::dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects	rust.binding	legacy_text	legacy	1
 file::dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects	rust.cli	--engine=legacy	legacy	1
-@	adapters/polars/tests/oracle_fixtures.rs
-file	rust.fn	v2	v2	1
-@	adapters/polars/tests/schema_and_cast.rs
-file	rust.fn	v2	v2	1
-@	adapters/polars/tests/sized_slices.rs
-file::rune_rows	rust.parameter	fresh	fresh	1
 @	adapters/polars/tests/suite.rs
 file	rust.ItemMod	wide_shim	shim	1
 @	adapters/polars/tests/wide_shim.rs
@@ -338,13 +306,6 @@ file	rust.fn	path_is_new_variant	new	1
 file::AddedArmAudit	rust.field	new_variant_names	new	1
 file::MatchNormalizer	rust.field	new_variant_names	new	1
 file::verify_structural_delta	rust.binding	new_variant_names	new	1
-@	ci/test_history_ids.py
-file::HistoryIds	python.function	test_map_omits_new_records	new	1
-file::HistoryIds	python.function	test_old_new_and_namespace	new	1
-file::HistoryIds	python.function	test_old_new_and_namespace	old	1
-@	ci/test_hygiene.py
-file::DataHygiene	python.function	test_new_megabyte_and_growth	new	1
-file::Hygiene	python.function	test_new_plan_and_unlisted_history_fail	new	1
 @	demos/candle/Cargo.toml
 file::example	cargo.name	legacy_file_oracle_candle_polars	legacy	1
 file::example	cargo.name	stock_file_inventory	stock	1
@@ -395,34 +356,22 @@ file::installed	rust.fn	rnx_engine_stock_cli_v5	stock	1
 file::installed	rust.fn	rnx_engine_stock_cli_v5	v5	1
 @	engine/image/tests/file-adapters.sh
 file	shell.module	legacy_file_oracle	legacy	2
-file	shell.module	new	new	2
-file	shell.module	old	old	2
 file	shell.module	stock	stock	1
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/frame-append.sh
 file	shell.module	legacy_file_oracle	legacy	1
 file	shell.module	stock	stock	1
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/paired-file-refusal.sh
 file	shell.module	legacy_file_oracle	legacy	1
 file	shell.module	stock	stock	1
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/project-continuation.sh
 file	shell.module	legacy_file_oracle	legacy	1
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/project-file-cache.sh
-file	shell.module	old	old	1
 file	shell.module	stock	stock	1
-file	shell.module	tmp	tmp	1
-@	engine/image/tests/project-install.sh
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/project-scalar-methods.sh
 file	shell.module	legacy_file_oracle	legacy	1
 @	engine/image/tests/sort-options.sh
 file	shell.module	legacy_file_oracle	legacy	1
-file	shell.module	old	old	2
 file	shell.module	stock	stock	1
-file	shell.module	tmp	tmp	1
 @	engine/image/tests/stock-file.sh
 file	path.file	stock-file	stock	1
 file	shell.module	stock	stock	1
@@ -430,33 +379,19 @@ file	shell.module	stock	stock	1
 file	path.file	stock	stock	1
 @	engine/image/tests/tensor-export.sh
 file	shell.module	legacy_file_oracle	legacy	1
-file	shell.module	tmp	tmp	1
 @	engine/launcher/installed/build-export.sh
 file	shell.export	RNX_EXPORT_TMP	tmp	1
 @	engine/launcher/registration.sh
 file	shell.module	tmp	tmp	1
-@	engine/launcher/tests/declarations.sh
-file	shell.module	tmp	tmp	1
 @	engine/launcher/tests/packages.sh
 file	shell.module	stock	stock	1
-@	engine/launcher/tests/project-lock-routes.sh
-file	shell.module	old	old	1
-file	shell.module	tmp	tmp	1
-@	engine/launcher/tests/project-override.sh
-file	shell.module	tmp	tmp	1
-@	engine/launcher/tests/rebuild.sh
-file	shell.module	tmp	tmp	1
 @	jupyter/src/engine.rs
 file::Engine	rust.Variant	Legacy	legacy	1
 @	jupyter/src/install.rs
 file	rust.ItemStruct	Temporary	temporary	1
 file::install_with_engine	rust.binding	temporary	temporary	1
-file::tests::default_spec_bytes_unchanged_and_opt_in_is_separate	rust.binding	new	new	1
-file::tests::default_spec_bytes_unchanged_and_opt_in_is_separate	rust.binding	old	old	1
 @	jupyter/src/kernel.rs
 file::impl Book::store	rust.binding	old	old	1
-@	jupyter/src/transport.rs
-file::tests::publication_preflight_and_closing_stale_generation	rust.binding	new	new	1
 @	plans/0187_fresh_host_enrolment.md
 file	path.file	0187_fresh_host_enrolment	fresh	1
 @	plans/0187_fresh_host_enrolment_evidence.md
@@ -888,9 +823,6 @@ file::impl Builder::record_method	rust.binding	old	old	1
 file::tests::masked_write_only_parity_limits_and_cancellation	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/column/plan.rs
 file::prepare	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/execution/column/tests.rs
-file::explicit_reuse_bits_capacity_and_failure	rust.binding	fresh	fresh	1
-file::explicit_reuse_spare_capacity_cannot_force_replay	rust.binding	fresh	fresh	1
 @	rune/crates/rune/src/execution/constant_loops.rs
 file::assign	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/d1_message.rs
@@ -908,8 +840,6 @@ file::tests	rust.fn	domain_brand_and_recycled_generation_reject_old_handles	old	
 file::tests::domain_brand_and_recycled_generation_reject_old_handles	rust.binding	fresh	fresh	1
 @	rune/crates/rune/src/execution/domain/admission_tests.rs
 file	rust.fn	callback_from_an_older_member_records_new_struct_before_next_entry	new	1
-@	rune/crates/rune/src/execution/domain/file/pair_tests.rs
-file	rust.fn	file_pair_reads_both_inputs_and_keeps_the_new_result	new	1
 @	rune/crates/rune/src/execution/error_class.rs
 file::tests	rust.fn	every_fresh_kind_has_explicit_fail_closed_projection	fresh	1
 file::tests	rust.fn	every_reviewed_legacy_variant_projects_to_its_class	legacy	1
@@ -926,26 +856,12 @@ file::tests	rust.fn	matching_function_pointer_in_new_handler_allocation_is_rejec
 @	rune/crates/rune/src/execution/execute/host_bridge/dynamic.rs
 file::impl Budget::reserve	rust.binding	old	old	1
 file::impl Plan::build	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/execution/execute/leave_fast_tests.rs
-file	rust.fn	d13_base_beyond_len_and_missing_frame_keep_the_old_outcome	old	1
-file	rust.fn	d13_closed_store_uses_the_old_loop	old	1
-file	rust.fn	d13_heap_anywhere_in_the_window_uses_the_old_loop	old	1
-file	rust.fn	d13_queued_work_uses_the_old_loop	old	1
-file	rust.fn	old_leave	old	1
-@	rune/crates/rune/src/execution/execute/numeric_frontier_tests.rs
-file	rust.fn	explicit_receiver_copy_preserves_old_value_across_later_write	old	1
 @	rune/crates/rune/src/execution/execute/parse_number_tests.rs
 file	rust.fn	numeric_parse_requires_known_string_and_stock_target	stock	1
-@	rune/crates/rune/src/execution/execute/print_intrinsic_tests.rs
-file	rust.fn	old_output_is_released_after_the_write_with_no_success_allocation	old	1
-file::old_output_is_released_after_the_write_with_no_success_allocation	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/execute/sliced.rs
 file::impl Executor::resume_sliced	rust.binding	new	new	6
 @	rune/crates/rune/src/execution/execute/sorting_tests.rs
 file	rust.fn	named_and_noncapturing_closures_lower_without_legacy_assembly	legacy	1
-@	rune/crates/rune/src/execution/execute/variant_intrinsic_tests.rs
-file	rust.fn	bool_put_releases_old_output_without_allocation_including_argument_alias	old	1
-file::bool_put_releases_old_output_without_allocation_including_argument_alias	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/format_spec.rs
 file::impl Spec	rust.method	legacy	legacy	1
 file::tests	rust.fn	legacy_defaults_and_precision_zero_round_trip	legacy	1
@@ -1039,8 +955,6 @@ file::tests	rust.fn	one_budget_covers_frames_children_and_new_payloads	new	1
 file::impl Sink < 'a >::reserve	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/heap/growth.rs
 file::impl Growth::peak	rust.parameter	old_capacity	old	1
-@	rune/crates/rune/src/execution/heap/growth_tests.rs
-file::replacements_track_actual_edges_including_aliases_and_self_references	rust.binding	new	new	1
 @	rune/crates/rune/src/execution/heap/hot.rs
 file::impl Store::commit_range_next_for_native	rust.parameter	new	new	1
 file::impl Store::iterator_next	rust.binding	new	new	1
@@ -1066,9 +980,6 @@ file	rust.fn	folds_keep_the_seed_type_and_copy_stock_failures	stock	1
 @	rune/crates/rune/src/execution/heap/native.rs
 file::impl Store::commit_snapshot_for_native	rust.binding	new	new	2
 file::range_next_reachable	rust.parameter	new	new	1
-@	rune/crates/rune/src/execution/heap/native/tests.rs
-file::b1_store_range_setter_equals_interpreter_advance	rust.binding	new	new	1
-file::b1_store_range_setter_refusals_mutate_nothing	rust.binding	new	new	2
 @	rune/crates/rune/src/execution/heap/native_float.rs
 file::impl Store::commit_float_snapshot	rust.binding	new	new	2
 @	rune/crates/rune/src/execution/heap/native_methods.rs
@@ -1082,8 +993,6 @@ file	rust.fn	failures_copy_stock_conversion_and_change_nothing	stock	1
 @	rune/crates/rune/src/execution/heap/object_index.rs
 file::Insert::Branch	rust.field	old	old	1
 file::impl Index::undo	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/heap/object_index_tests.rs
-file::object_index_store_operations_and_order	rust.binding	old	old	3
 @	rune/crates/rune/src/execution/heap/object_method_tests.rs
 file::remove_shift_removes_and_insert_appends	rust.binding	new	new	1
 @	rune/crates/rune/src/execution/heap/object_methods.rs
@@ -1106,23 +1015,15 @@ file::impl Budget::room	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/heap/owned_output.rs
 file::impl Builder < '_ >::owner_room	rust.binding	old	old	1
 file::impl Builder < '_ >::push_frame	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/heap/owned_output/tests.rs
-file::balanced	rust.binding	fresh	fresh	1
 @	rune/crates/rune/src/execution/heap/packed_array/reductions.rs
 file	rust.alias	Stock	stock	1
 file	rust.fn	stock	stock	1
 file	rust.fn	stock_array	stock	1
-@	rune/crates/rune/src/execution/heap/packed_array/tests/matrix.rs
-file::iterator_malformed	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/heap/ranges.rs
 file::impl Store::set_other_range_field	rust.binding	old	old	1
 file::impl Store::set_other_range_field	rust.parameter	new	new	1
 file::impl Store::set_range_field	rust.binding	old	old	1
 file::impl Store::set_range_field	rust.parameter	new	new	1
-@	rune/crates/rune/src/execution/heap/retain_inline_tests.rs
-file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	new	new	1
-file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	new_h	new	1
-file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	old_h	old	1
 @	rune/crates/rune/src/execution/heap/roots.rs
 file::impl Store::root_push	rust.binding	new	new	1
 file::impl Store::root_push	rust.parameter	new	new	1
@@ -1181,15 +1082,6 @@ file::check_parts	rust.binding	new	new	2
 file::footprint	rust.binding	new	new	2
 file::impl FunctionContext < 'f , 'b >::analyze_header	rust.binding	new	new	9
 file::impl FunctionContext < 'f , 'b >::float_element_refusal	rust.binding	new	new	2
-@	rune/crates/rune/src/execution/region/n1_tests.rs
-file	rust.fn	n1_new_copy_guard_and_cancel_refuse_before_runner_or_mutation	new	1
-@	rune/crates/rune/src/execution/region/n3_tests.rs
-file::n3_none_preserves_output_and_invalid_exit_rolls_back_cursor	rust.binding	old_window	old	1
-@	rune/crates/rune/src/execution/region/n4_tests.rs
-file::n4_invalid_records_and_leases_publish_nothing	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/region/p2b_tests.rs
-file	rust.fn	p2b_unit_i64_bool_temp_reuse_uses_dynamic_units_mask	temp	1
-file::p2b_release_writes_unit_and_commit_writes_value_unit	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/region/recursion/methods.rs
 file::analyze	rust.binding	new	new	2
 @	rune/crates/rune/src/execution/region/recursion/methods/compact.rs
@@ -1203,12 +1095,7 @@ file::packed_store	rust.binding	new	new	1
 file::prove	rust.binding	new	new	2
 @	rune/crates/rune/src/execution/region/write_pair/fill.rs
 file::impl FunctionContext < '_ , '_ >::prove_fill	rust.binding	new	new	1
-@	rune/crates/rune/src/execution/tests/boundary_internal.rs
-file::moved	rust.fn	new_store	new	1
-@	rune/crates/rune/src/execution/tests/c11c_stopgap.rs
-file::c11b_move_admissions_restored_after_root_proof	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/tests/constant_structure.rs
-file	rust.fn	new_forms_share_limits_and_preserve_cycle_detection	new	1
 file::constant_functions_materialize_and_return	rust.binding	stock	stock	1
 file::constant_local_failure_drops_partial_values	rust.binding	stock	stock	1
 file::option_fields_materialize_independently	rust.binding	stock	stock	1
@@ -1262,21 +1149,15 @@ file::budget_edges_complete_whenever_legacy_completes_including_callbacks	rust.b
 file::script_formatting_policy_matches_live_legacy_beyond_old_default_limits	rust.binding	legacy	legacy	1
 @	rune/crates/rune/src/execution/tests/embedding_boundary/budget_edges.rs
 file::live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes	rust.binding	legacy	legacy	1
-file::live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes	rust.binding	new	new	1
 @	rune/crates/rune/src/execution/tests/embedding_boundary/formatting_depth.rs
 file	rust.fn	permissive_templates_match_legacy_depth_for_every_container_and_scalar_leaf	legacy	1
 file::compare_inner	rust.binding	legacy	legacy	1
-file::compare_inner	rust.binding	new	new	3
-file::compare_inner	rust.binding	old	old	4
-file::compare_object_text	rust.parameter	new	new	1
-file::compare_object_text	rust.parameter	old	old	1
 @	rune/crates/rune/src/execution/tests/formatting.rs
 file	rust.fn	sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	stock	1
 file::sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/frontend.rs
 file	rust.fn	construction_refuses_format_but_admits_constant_indexing_and_stock_closure	stock	1
 file	rust.fn	source_constant_data_materializes_fresh_and_releases	fresh	1
-file	rust.fn	source_named_function_tokens_use_new_frames_only	new	1
 @	rune/crates/rune/src/execution/tests/gap_hunt.rs
 file	rust.ItemMod	legacy_unit_receipts	legacy	1
 file	rust.fn	l1_fresh_detail	fresh	1
@@ -1804,18 +1685,8 @@ file::nan_assertion_operands_work_without_admitting_new_source_constants	rust.bi
 file::source_std_spelling_never_intercepts_the_certified_crate_function	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/method_diagnostics_controls.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/execution/tests/patterns_safety.rs
-file::pc_locations	rust.binding	new	new	1
-file::pc_locations	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/tests/predecode.rs
-file	rust.fn	cache_preparation_refuses_the_old_charge_scratch_only_budget	old	1
-file::same	rust.binding	a_new	new	4
-file::same	rust.binding	b_new	new	4
 @	rune/crates/rune/src/execution/tests/result_callbacks.rs
 file::result_callback_ownership_contract	rust.binding	legacy	legacy	1
-@	rune/crates/rune/src/execution/tests/store_integrity.rs
-file	rust.fn	refused_vector_growth_does_not_retain_new_edge_or_publish_it	new	1
-file	rust.fn	vector_growth_retain_failure_leaves_old_buffer_and_charge	old	1
 @	rune/crates/rune/src/execution/tests/strict_conditions.rs
 file::both_engines_agree_on_strict_conditions_locations_and_effects	rust.binding	legacy_w	legacy	1
 file::both_engines_agree_on_strict_conditions_locations_and_effects	rust.binding	stock	stock	1
@@ -1909,8 +1780,6 @@ file	rust.fn	legacy_c2_at	legacy	1
 file	rust.fn	legacy_c2_probe	legacy	1
 file	rust.fn	volume_matches_stock_and_stock_partial_line_is_preserved	stock	2
 file::c2_at	rust.binding	stock	stock	1
-file::dup2	rust.parameter	new	new	1
-file::dup2	rust.parameter	old	old	1
 @	rune/crates/rune/src/modules/iter.rs
 file::impl Skip::next	rust.binding	old_n	old	1
 @	rune/crates/rune/src/modules/num/array/iterator/tests.rs
@@ -1947,15 +1816,6 @@ file::prove	rust.binding	new	new	1
 file	rust.fn	child_new_cases	new	1
 file	rust.fn	new_cases	new	1
 file	rust.fn	p1_native_differential_new_cases	new	1
-file	rust.fn	reused_temp	temp	1
-@	rune/crates/rune/src/native_backend/fuel_tests.rs
-file::check_fuel_selected_only	rust.parameter	new	new	1
-file::check_fuel_selected_only	rust.parameter	old	old	1
-file::child_selected_only_controls	rust.binding	new	new	3
-file::child_selected_only_controls	rust.binding	old	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_line	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_name	old	1
 @	rune/crates/rune/src/native_backend/iterator.rs
 file::capture	rust.binding	temp	temp	1
 file::hoist	rust.binding	old	old	2
@@ -1980,45 +1840,11 @@ file::emit	rust.binding	new	new	1
 file::emit	rust.binding	old	old	5
 @	rune/crates/rune/src/native_backend/lower/writer_prefix.rs
 file::analyze	rust.binding	new	new	1
-@	rune/crates/rune/src/native_backend/p2_tests/float.rs
-file::differential	rust.binding	old	old	2
 @	rune/crates/rune/src/native_backend/p2_tests/packed/index_fill.rs
-file	rust.ItemConst	OLD	old	1
 file	rust.fn	legacy_fill	legacy	1
 file::benchmark_pass	rust.parameter	legacy	legacy	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/index_fill/multi_fill.rs
-file	rust.fn	old	old	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/selection.rs
-file::plants	rust.binding	old	old	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_pair.rs
-file::audit_controls	rust.binding	old	old	1
-file::invariant_coefficient_fixture	rust.binding	temp	temp	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_pair/vector_controls.rs
-file::check	rust.binding	old	old	1
-file::impl Case < '_ >::run	rust.binding	old	old	1
 @	rune/crates/rune/src/native_backend/p2_tests/packed/write_three.rs
-file::audit_controls	rust.binding	is_old_region	old	1
-file::audit_controls	rust.binding	old	old	2
-file::audit_controls	rust.binding	old_map	old	1
-file::audit_controls	rust.binding	old_pair	old	1
-file::audit_controls	rust.binding	old_read	old	1
-file::leave_sum_live	rust.binding	new	new	1
-file::malformed	rust.binding	new	new	1
 file::short_operands	rust.binding	stock	stock	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_three/vector_controls.rs
-file::check	rust.binding	old	old	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles.rs
-file::child_packed_write_tile_threshold	rust.binding	new_store	new	1
-file::child_packed_write_tile_threshold	rust.binding	old	old	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles/independent.rs
-file	rust.fn	new_store	new	1
-@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles/wide.rs
-file::routes	rust.binding	old	old	1
-@	rune/crates/rune/src/native_backend/w13_tests.rs
-file::check_w13_delta	rust.parameter	new	new	1
-file::check_w13_delta	rust.parameter	old	old	1
-file::w13_golden_comparator_controls	rust.binding	new	new	2
-file::w13_golden_comparator_controls	rust.binding	old	old	1
 @	rune/crates/rune/src/packed_array/reduce/parallel.rs
 file::impl Lease < 'a >::take	rust.binding	old	old	1
 @	rune/crates/rune/src/query/query.rs
@@ -2047,21 +1873,12 @@ file::impl Object::partial_eq_with	rust.binding	v1	v1	1
 file::impl Object::partial_eq_with	rust.binding	v2	v2	1
 @	rune/crates/rune/src/runtime/shared.rs
 file::impl Clone for Shared < T >::clone_from	rust.binding	old	old	1
-@	rune/crates/rune/src/runtime/tests.rs
-file::test_clone_take	rust.binding	v2	v2	1
-file::test_clone_take	rust.binding	v3	v3	1
-file::test_clone_take_shared	rust.binding	v2	v2	1
-file::test_clone_take_shared	rust.binding	v3	v3	1
 @	rune/crates/rune/src/runtime/tuple.rs
 file::impl Tuple	rust.method	new	new	1
 file::impl Tuple	rust.method	new_mut	new	1
 @	rune/crates/rune/src/runtime/value/any_sequence.rs
 file::impl AnySequence < H , T >::take	rust.binding	new	new	1
 file::impl Clone for AnySequence < H , T >::clone_from	rust.binding	old	old	1
-@	rune/crates/rune/src/runtime/value/tests.rs
-file::dynamic_borrow_mut	rust.binding	v1	v1	1
-file::dynamic_borrow_ref	rust.binding	v1	v1	1
-file::dynamic_drop	rust.binding	v1	v1	1
 @	rune/crates/rune/src/runtime/vec.rs
 file::impl Vec::resize	rust.parameter	new_len	new	1
 @	rune/crates/rune/src/runtime/vm.rs
@@ -2076,21 +1893,10 @@ file::impl SourceLine < '_ >::write	rust.binding	new_line	new	1
 file::impl Span	rust.method	const_new	new	1
 @	rune/crates/rune/src/tests/deprecation.rs
 file::create_context	rust.fn	new	new	1
-@	rune/crates/rune/src/tests/for_iterable_release.rs
-file	rust.fn	temporary_iterable_is_released_at_loop_exit	temporary	1
-@	rune/crates/rune/src/tests/strict_conditions.rs
-file	rust.fn	conditional_assignment_temporary_survives_all_exits	temporary	1
-@	rune/crates/rune/src/tests/verification_awfy.rs
-file::dup2	rust.parameter	new	new	1
-file::dup2	rust.parameter	old	old	1
 @	rune/crates/rune/src/workspace/glob.rs
 file::impl Matcher < 'a >::expand_filesystem	rust.binding	new	new	1
 @	rune/crates/rune/src/workspace/manifest.rs
 file::impl Loader < 'a >::load_member	rust.binding	old	old	1
-@	rune/crates/rune/tests/core_boundary.rs
-file	rust.fn	new_store	new	1
-@	rune/crates/rune/tests/core_repeat_entry.rs
-file	rust.fn	new_store	new	1
 @	rune/crates/rune/tests/ui/install_with_compat.rs
 file	path.file	install_with_compat	compat	1
 @	rune/crates/rune/tests/ui/install_with_compat.stderr
@@ -2098,15 +1904,10 @@ file	path.file	install_with_compat	compat	1
 @	rune/examples/examples/hot_reloading/path_reloader.rs
 file::impl Inner < '_ >::reload	rust.binding	new	new	1
 file::impl Inner < '_ >::reload	rust.binding	old	old	2
-@	rune/hegel_tests/src/lib.rs
-file::run_reference	rust.binding	old	old	4
-@	rune/hegel_tests/tests/property_policy.rs
-file::impl Visit < 'ast > for Policy::visit_item_fn	rust.binding	old	old	1
 @	rune/scripts/compile-fail/experimental_macro_error.rn.fail
 file	path.file	experimental_macro_error.rn	experimental	1
 @	rune/tools/budget/src/pipe.rs
 file::impl Budget	rust.method	new	new	1
-file::tests	rust.fn	older_fitting_request_cannot_be_starved_by_new_work	new	1
 @	rune/tools/xtask/column/cli_fixtures.py
 file	python.function	legacy_fixture	legacy	1
 @	rune/tools/xtask/corpus/0185-s-len-clone-l1/field_iter_stock.tsv-00000.rn
@@ -6577,23 +6378,8 @@ file	path.file	range_index_stock.tsv-00519	stock	1
 file	path.file	range_index_stock.tsv-00520	stock	1
 @	rune/tools/xtask/corpus/0185-s-range-l1/range_index_stock.tsv-00521.rn
 file	path.file	range_index_stock.tsv-00521	stock	1
-@	rune/tools/xtask/measure/test_build_capsule.py
-file::CapsuleTests	python.function	test_capsule_masks_home_and_tmp_and_makes_inputs_read_only	tmp	1
 @	rune/tools/xtask/measure/test_build_recipe.py
 file::RecipeTests	python.function	test_legacy_features_are_selected_from_source	legacy	1
-@	rune/tools/xtask/measure/test_callgrind_controller.py
-file::CallgrindControllerTests	python.function	test_qualifications_require_fresh_proof_and_are_reported	fresh	1
-@	rune/tools/xtask/measure/test_callgrind_packet.py
-file::CallgrindPacketTests	python.function	test_qualified_packet_requires_fresh_proof	fresh	1
-@	rune/tools/xtask/measure/test_callgrind_rules.py
-file::RulesTests	python.function	test_iterator_growth_requires_and_uses_fresh_proof	fresh	1
-@	rune/tools/xtask/measure/test_n5_qualification.py
-file	python.module	NEW_VM	new	1
-@	rune/tools/xtask/measure/test_seal_evidence.py
-file::SealEvidenceTests	python.function	test_fresh_analysis_does_not_use_saved_result_values	fresh	1
-file::SealEvidenceTests	python.function	test_seal_create_and_check_reanalyze_fresh_capture	fresh	1
-@	rune/tools/xtask/measure/test_seal_store.py
-file::SealStoreTests	python.function	test_create_and_recheck_fresh_evidence	fresh	1
 @	rune/tools/xtask/src/awfy.rs
 file::validate_observations	rust.binding	fresh	fresh	1
 file::validate_observations	rust.binding	stock	stock	1
@@ -6614,22 +6400,13 @@ file::opaque_function_debug	rust.binding	new	new	1
 file::opaque_function_debug	rust.binding	old	old	1
 file::opaque_function_debug	rust.parameter	fresh	fresh	1
 file::opaque_function_debug	rust.parameter	legacy	legacy	1
-file::tests::c	rust.parameter	fresh	fresh	1
 file::tests::c	rust.parameter	legacy	legacy	1
-file::tests::d1_requires_matching_reviewed_evidence_and_named_wording	rust.binding	fresh	fresh	1
 file::tests::d1_requires_matching_reviewed_evidence_and_named_wording	rust.binding	legacy	legacy	1
-file::tests::uncaptured_detail_requires_exact_observables	rust.binding	fresh	fresh	1
 file::tests::uncaptured_detail_requires_exact_observables	rust.binding	legacy	legacy	1
 @	rune/tools/xtask/src/preservation/metering.rs
 file::classify	rust.binding	new	new	3
 file::classify	rust.binding	old	old	3
 file::classify	rust.parameter	legacy	legacy	1
-@	rune/tools/xtask/supplemental/test_durability.py
-file::Durability	python.function	test_interrupted_identity_temp_allows_initialization	temp	1
-file::Durability	python.function	test_replace_failure_cleans_temporary_and_retains_old	old	1
-file::Durability	python.function	test_replace_failure_cleans_temporary_and_retains_old	temporary	1
-file::Durability	python.function	test_serialization_failure_cleans_temporary	temporary	1
-file::Durability	python.function	test_stale_temporary_does_not_block_publication	temporary	1
 @	servers/http-postgres/src/memory.rs
 file::impl Counter::reallocated	rust.parameter	new	new	1
 file::impl Counter::reallocated	rust.parameter	old	old	1
@@ -6648,7 +6425,6 @@ file::Engine	rust.Variant	Stock	stock	1
 @	src/column/tests.rs
 file	rust.fn	refused_branch_uses_stock_without_attempts	stock	1
 file	rust.fn	stock_unsigned_result_is_not_coerced_to_declared_i64	stock	1
-file::explicit_reuse_refusal_sequence_matches_plain_map	rust.binding	fresh	fresh	1
 @	src/config.rs
 file::ConfigNode	rust.Variant	Legacy	legacy	1
 file::tests	rust.fn	execution_and_legacy_share_schema_warnings_and_terminal_errors	legacy	1
@@ -6718,7 +6494,6 @@ file	rust.fn	direct_parser_matches_legacy_values_numbers_and_error_text_without_
 file	rust.fn	legacy	legacy	1
 file	rust.fn	legacy_nodes	legacy	1
 file	rust.fn	zero_legacy_nodes	legacy	1
-file::direct_parser_matches_legacy_values_numbers_and_error_text_without_legacy_nodes	rust.binding	old	old	1
 @	src/kernel_name.rs
 file	rust.ItemConst	LEGACY_KERNEL_DISPLAY_NAME	legacy	1
 @	src/lib.rs
@@ -6742,23 +6517,13 @@ file::tests::a_failed_logical_lookup_replays_even_if_the_file_appears	rust.bindi
 file::tests::fallback_reuses_module_bytes_after_the_file_disappears	rust.binding	fresh	fresh	1
 file::tests::fallback_reuses_module_bytes_after_the_file_disappears	rust.binding	fresh_sources	fresh	1
 file::tests::fallback_reuses_module_bytes_after_the_file_disappears	rust.binding	legacy_sources	legacy	1
-@	src/program/project_tests.rs
-file	rust.fn	mapped_aliases_have_distinct_read_charges_and_replay_in_a_new_order	new	1
-file::mapped_aliases_have_distinct_read_charges_and_replay_in_a_new_order	rust.binding	new_text	new	1
-file::mapped_aliases_have_distinct_read_charges_and_replay_in_a_new_order	rust.binding	old_a	old	1
-file::mapped_aliases_have_distinct_read_charges_and_replay_in_a_new_order	rust.binding	old_b	old	1
 @	src/project_handoff.rs
 file::MARKER	rust.cli	--rnx-resume-project-file-v1	v1	1
 file::interrupt_mask	rust.binding	old	old	1
 @	src/routing_inventory.rs
-file::Route	rust.Variant	New	new	1
-file::session_blocker	rust.binding	fresh	fresh	1
 file::session_blocker	rust.binding	legacy	legacy	1
 file::session_parity_hosts	rust.binding	legacy	legacy	1
 file::session_parity_hosts	rust.binding	legacy_sources	legacy	1
-@	src/routing_inventory/syntax.rs
-file::impl Visit < 'ast > for Scan::visit_impl_item_fn	rust.binding	old	old	1
-file::impl Visit < 'ast > for Scan::visit_item_fn	rust.binding	old	old	1
 @	src/routing_inventory/weights.rs
 file::Cohort	rust.field	legacy_admits	legacy	1
 file::add	rust.binding	legacy	legacy	1
@@ -6796,9 +6561,7 @@ file::tests::constant_functions_values_and_independent_materialization	rust.bind
 file::tests::constant_functions_values_and_independent_materialization	rust.binding	old	old	1
 file::tests::inspection_is_read_only_bounded_and_works_at_latched_ceiling	rust.binding	old	old	1
 @	src/session/domain_session/async_functions.rs
-file	rust.fn	ordinary_await_remedy_is_local_and_old_declarations_survive_both_redefinition_directions	old	1
 file	rust.fn	ordinary_functions_keep_the_legacy_await_diagnostic	legacy	1
-file::ordinary_functions_keep_the_legacy_await_diagnostic	rust.binding	old	old	1
 @	src/session/domain_session/awaiting.rs
 file::http_tests::contexts	rust.binding	fresh	fresh	1
 file::http_tests::contexts	rust.binding	old	old	1
@@ -6830,43 +6593,12 @@ file::tests::runtime_context_matches_legacy_in_pure_and_awaiting_inputs	rust.bin
 file::tests::runtime_context_matches_legacy_in_pure_and_awaiting_inputs	rust.binding	old	old	1
 @	src/session/domain_session/snapshot_hosts.rs
 file	rust.fn	process_parser_and_response_limits_preserve_stock_errors	stock	1
-file::isolated_interrupt	rust.binding	new	new	1
-file::isolated_interrupt	rust.binding	old	old	1
-file::moved_descendants_stop_before_handler_even_in_ignored_fields	rust.binding	new	new	1
-file::moved_descendants_stop_before_handler_even_in_ignored_fields	rust.binding	old	old	1
-file::process_parser_and_response_limits_preserve_stock_errors	rust.binding	new	new	1
-file::process_parser_and_response_limits_preserve_stock_errors	rust.binding	old	old	1
-file::supervised_child_capture_timeout_and_bytes_refusal	rust.binding	new	new	1
-file::supervised_child_capture_timeout_and_bytes_refusal	rust.binding	old	old	1
-file::time_and_response_errors_options_and_owned_results	rust.binding	new	new	1
-file::time_and_response_errors_options_and_owned_results	rust.binding	old	old	1
-file::wrong_root_is_a_runtime_type_error_not_a_calendar_result	rust.binding	new	new	1
-file::wrong_root_is_a_runtime_type_error_not_a_calendar_result	rust.binding	old	old	1
 @	src/session/domain_session/transcripts.rs
 file	rust.fn	legacy	legacy	1
 file	rust.fn	parity_new	new	1
 file	rust.fn	parity_old	old	1
 file::Class::Wording	rust.field	legacy	legacy	1
-file::differential_transcript	rust.binding	fresh	fresh	1
 file::differential_transcript	rust.binding	legacy	legacy	1
-file::differential_transcript	rust.binding	old	old	1
-file::parity_new	rust.parameter	new	new	1
-file::parity_observe	rust.parameter	new	new	1
-file::parity_observe	rust.parameter	old	old	1
-file::parity_old	rust.parameter	old	old	1
-@	src/session/host_enrollment.rs
-file	rust.fn	is_new	new	1
-file::bytes_are_not_representable_in_execution_sessions	rust.binding	new	new	1
-file::escape_html_differential_and_recovery	rust.binding	new	new	1
-file::escape_html_differential_and_recovery	rust.binding	old	old	1
-file::owned_json_differential	rust.binding	new	new	1
-file::owned_json_differential	rust.binding	old	old	1
-file::string_input_sessions_preserve_values_and_reject_before_effects	rust.binding	new	new	1
-file::string_input_sessions_preserve_values_and_reject_before_effects	rust.binding	old	old	1
-file::string_responses_differential	rust.binding	new	new	1
-file::string_responses_differential	rust.binding	old	old	1
-file::string_responses_moved_and_bytes_contracts	rust.binding	new	new	1
-file::string_responses_moved_and_bytes_contracts	rust.binding	old	old	1
 @	src/session/interactive.rs
 file::InteractiveSession	rust.Variant	Legacy	legacy	1
 @	src/session/one_shot.rs
@@ -6874,179 +6606,57 @@ file	rust.ItemStruct	FreshValue	fresh	1
 file::impl Session	rust.method	try_fresh_eval	fresh	1
 @	src/session/parity.rs
 file	rust.fn	inert_future_refusal_rule_is_confined_to_its_legacy_value_and_remedy	legacy	1
-file::classify	rust.binding	new	new	2
-file::classify	rust.binding	old	old	2
 file::constant_report	rust.binding	legacy	legacy	1
-file::constant_report	rust.binding	new	new	1
-file::constant_report	rust.binding	old	old	1
-file::impl Visit < 'a > for Extract::visit_expr_for_loop	rust.binding	old_array	old	1
-file::impl Visit < 'a > for Extract::visit_expr_for_loop	rust.binding	old_reason	old	1
-file::literal_report	rust.binding	fresh	fresh	1
-file::literal_report	rust.binding	old	old	1
-file::notebook_probe	rust.binding	fresh	fresh	1
-file::notebook_probe	rust.binding	old	old	1
-file::notebook_reports	rust.binding	new	new	1
-file::notebook_reports	rust.binding	old	old	1
-file::notebook_reports	rust.binding	temporary	temporary	1
-file::observe_host	rust.binding	fresh	fresh	1
-file::observe_host	rust.binding	old	old	1
-file::observe_host_value	rust.binding	fresh	fresh	1
 file::observe_host_value	rust.binding	legacy	legacy	1
-file::observe_host_value	rust.binding	old	old	1
 @	src/session/parity/async_blocks.rs
-file::block_future_classification_accepts_only_the_exact_observed_pairs	rust.binding	new	new	1
-file::block_future_classification_accepts_only_the_exact_observed_pairs	rust.binding	old	old	1
 file::report	rust.binding	legacy	legacy	1
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
-file::reviewed_future_refusal	rust.binding	new	new	1
-file::reviewed_future_refusal	rust.binding	old	old	1
 @	src/session/parity/async_functions.rs
-file::future_refusal_classes_match_the_host_policy_with_exact_pair_controls	rust.binding	new	new	1
-file::future_refusal_classes_match_the_host_policy_with_exact_pair_controls	rust.binding	old	old	1
-file::ordinary_await_classification_is_an_exact_observed_pair	rust.binding	new	new	1
-file::ordinary_await_classification_is_an_exact_observed_pair	rust.binding	old	old	1
 file::report	rust.binding	legacy	legacy	1
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
-file::reviewed_future_refusal	rust.binding	new	new	1
-file::reviewed_future_refusal	rust.binding	old	old	1
-file::reviewed_ordinary_await	rust.binding	new	new	1
-file::reviewed_ordinary_await	rust.binding	old	old	1
 @	src/session/parity/awaiting.rs
-file::contexts	rust.binding	fresh	fresh	1
-file::contexts	rust.binding	old	old	1
-file::host	rust.binding	fresh	fresh	1
 file::host	rust.binding	legacy	legacy	1
-file::host	rust.binding	old	old	1
-file::options_report	rust.binding	fresh	fresh	1
 file::options_report	rust.binding	legacy	legacy	1
-file::options_report	rust.binding	old	old	1
-file::reviewed_moved_pair	rust.binding	new	new	1
-file::reviewed_moved_pair	rust.binding	old	old	1
-@	src/session/parity/clocks.rs
-file::observe	rust.binding	new	new	1
-file::observe	rust.binding	old	old	1
-@	src/session/parity/conditionals.rs
-file::conditional_assignment_keeps_its_operands	rust.binding	new	new	1
-file::conditional_assignment_keeps_its_operands	rust.binding	old	old	1
-file::no_else_session_controls	rust.binding	new	new	1
-file::no_else_session_controls	rust.binding	old	old	1
-file::pair	rust.binding	new	new	1
-file::pair	rust.binding	old	old	1
-@	src/session/parity/constant_loops.rs
-file::loop_scope_and_failed_input	rust.binding	new	new	1
-file::loop_scope_and_failed_input	rust.binding	old	old	1
-@	src/session/parity/constant_patterns.rs
-file::patterns_preserve_sessions_and_scope	rust.binding	new	new	1
-file::patterns_preserve_sessions_and_scope	rust.binding	old	old	1
-@	src/session/parity/constant_structure.rs
-file::option_and_field_diagnostics	rust.binding	new	new	1
-file::option_and_field_diagnostics	rust.binding	old	old	1
-file::pair	rust.binding	new	new	1
-file::pair	rust.binding	old	old	1
-file::values_and_transactionality	rust.binding	new	new	1
-file::values_and_transactionality	rust.binding	old	old	1
 @	src/session/parity/external.rs
 file::child	rust.binding	legacy	legacy	1
-file::child	rust.binding	new	new	1
-file::child	rust.binding	old	old	1
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
 @	src/session/parity/loop_control.rs
 file::report	rust.binding	legacy	legacy	1
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
-file::valued_for_is_a_source_error	rust.binding	new	new	1
-file::valued_for_is_a_source_error	rust.binding	old	old	1
-@	src/session/parity/snapshot_inputs.rs
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
-file::reviewed_moved_pair	rust.binding	new	new	1
-file::reviewed_moved_pair	rust.binding	old	old	1
 @	src/session/parity/storage.rs
 file::pairs	rust.binding	legacy	legacy	1
 @	src/session/parity/witnesses.rs
-file::report	rust.binding	new	new	1
-file::report	rust.binding	old	old	1
-file::witness_probe	rust.binding	fresh	fresh	1
 file::witness_probe	rust.binding	legacy	legacy	1
-file::witness_probe	rust.binding	old	old	1
 @	src/session/remedy.rs
 file::tests::default_embedding_remedy_names_an_existing_engine_choice	rust.binding	legacy	legacy	1
-@	src/verification/binding.rs
-file::overlays	rust.binding	new	new	1
-file::overlays	rust.binding	new_sections	new	1
-file::overlays	rust.binding	old	old	1
-file::overlays	rust.binding	old_sections	old	1
-@	src/verification/binding_tests.rs
-file::wrong_rune_identity_duplicate_and_project_edge_are_rejected	rust.binding	old_git	old	1
 @	src/verification/census.rs
-file	rust.fn	write_new	new	1
 file::check_warning_multisets	rust.binding	stock	stock	1
-file::child	rust.binding	fresh	fresh	1
-file::child	rust.binding	fresh_diagnostics	fresh	1
-file::child	rust.binding	fresh_sources	fresh	1
 file::child	rust.binding	stock	stock	1
 file::child	rust.binding	stock_diagnostics	stock	1
 @	src/verification/census/module_trees.rs
 file::child	rust.binding	stock_diagnostics	stock	1
-@	src/verification/census_execution.rs
-file::equivalence_self_check	rust.binding	new	new	1
-file::equivalence_self_check	rust.binding	old	old	1
-file::equivalent	rust.binding	new_outcome	new	1
-file::equivalent	rust.binding	old_outcome	old	1
-file::equivalent	rust.binding	remaining_new	new	1
-file::equivalent	rust.binding	remaining_old	old	1
-file::equivalent	rust.binding	rest_new	new	1
-file::equivalent	rust.binding	rest_old	old	1
-file::equivalent	rust.parameter	new	new	1
-file::equivalent	rust.parameter	old	old	1
-file::run	rust.binding	new	new	1
-file::run	rust.binding	old	old	1
 @	src/verification/enrollment.rs
 file	rust.fn	classify_stock_display	stock	1
-file	rust.fn	fresh	fresh	1
-file	rust.fn	fresh_error	fresh	1
-file	rust.fn	invoke_fresh	fresh	1
 file	rust.fn	stock_error	stock	1
-file	rust.fn	typed_fresh	fresh	1
 file	rust.fn	typed_stock	stock	1
-file::controller::run	rust.binding	fresh	fresh	1
-file::controller::run	rust.binding	old	old	1
 file::controller::run	rust.binding	stock	stock	1
 @	src/verification/host_paths.rs
 file::compare_all	rust.binding	stock	stock	1
 @	src/verification/host_paths/engines.rs
-file::Engines	rust.field	fresh	fresh	1
 file::Engines	rust.field	stock	stock	1
 file::impl Engines	rust.method	stock	stock	1
 @	src/verification/host_paths/outcome.rs
 file::Cause	rust.Variant	StockArity	stock	1
 file::impl Outcome	rust.method	stock_error	stock	1
-file::impl Outcome::compare	rust.binding	new	new	1
-file::impl Outcome::compare	rust.binding	old	old	1
 file::impl Outcome::compare	rust.binding	stock	stock	1
 @	src/verification/journey.rs
-file	rust.fn	fresh_arguments	fresh	1
 file	rust.fn	stock_arguments	stock	1
-@	src/verification/mod.rs
-file	rust.fn	write_new	new	1
 @	src/web.rs
 file::ResponseBody	rust.Variant	Legacy	legacy	1
 @	src/worker.rs
 file::tests::frontend_is_a_closed_startup_choice_with_a_neutral_default	rust.cli	--engine=legacy	legacy	1
 @	tests/async_execution.rs
-file	rust.fn	an_await_does_not_grant_a_fresh_budget	fresh	1
 file	rust.fn	awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect	stock	1
 file	rust.fn	legacy_file	legacy	1
-file::a_file_waits_on_the_execution_engine_and_keeps_argv_and_errors	rust.binding	new	new	1
-file::a_file_waits_on_the_execution_engine_and_keeps_argv_and_errors	rust.binding	old	old	1
 file::a_held_call_owns_its_arguments_but_starts_its_body_at_await	rust.binding	stock	stock	1
 file::a_repeated_drive_falls_back_before_the_first_effect	rust.binding	stock	stock	1
 file::a_stream_awaits_ready_named_calls_and_its_captured_async_closure	rust.binding	stock	stock	1
-file::an_execution_file_halts_with_its_full_budget_before_or_after_a_wait	rust.binding	new	new	1
-file::an_execution_file_halts_with_its_full_budget_before_or_after_a_wait	rust.binding	old	old	1
 file::an_immediate_async_closure_starts_only_when_awaited	rust.binding	stock	stock	1
 file::async_closure_callbacks_use_the_literal_environment_and_wait_for_the_call	rust.binding	stock	stock	1
 file::async_closure_forms_outside_the_held_call_proof_fall_back_before_effects	rust.binding	stock	stock	1
@@ -7068,10 +6678,6 @@ file	rust.ItemConst	CREATE_NEW_CONSOLE	new	1
 file	rust.fn	one_shot_route_discloses_interpreted_policy_and_legacy_refusal	legacy	1
 file	rust.fn	one_shot_values_effects_errors_and_async_match_legacy	legacy	1
 file::one_shot_budget_is_terminal_and_does_not_repeat_output	rust.binding	legacy	legacy	1
-file::one_shot_route_discloses_interpreted_policy_and_legacy_refusal	rust.binding	fresh	fresh	1
-file::one_shot_route_discloses_interpreted_policy_and_legacy_refusal	rust.binding	old	old	1
-file::one_shot_values_effects_errors_and_async_match_legacy	rust.binding	fresh	fresh	1
-file::one_shot_values_effects_errors_and_async_match_legacy	rust.binding	old	old	1
 file::run	rust.cli	--engine=legacy	legacy	1
 file::run	rust.parameter	legacy	legacy	1
 @	tests/fixtures/legacy_file_oracle.rs
@@ -7080,16 +6686,10 @@ file	path.file	legacy_file_oracle	legacy	1
 file::impl Scratch	rust.method	temp	temp	1
 file::impl Scratch	rust.method	temp_file	temp	1
 @	tests/installed_file.rs
-file	rust.fn	publishing_retires_old_generations_while_a_mapped_script_finishes	old	1
 file::closed_child_stdin_preserves_the_childs_output_and_status	rust.binding	legacy	legacy	1
 file::closed_stdout_reports_the_script_error	rust.binding	legacy	legacy	1
 file::inherited_evidence_fd_distinguishes_routes_and_terminal_failures	rust.cli	--engine=legacy	legacy	1
 file::installed_members_and_directory_are_checked_before_any_script_effect	rust.cli	--engine=legacy	legacy	1
-file::publishing_retires_old_generations_while_a_mapped_script_finishes	rust.binding	old	old	1
-file::sealed_image_runs_without_a_writable_cache_or_a_resolvable_home	rust.binding	shim	shim	1
-file::sealed_image_runs_without_a_writable_cache_or_a_resolvable_home	rust.binding	shim_source	shim	1
-@	tests/numbering.rs
-file	rust.fn	renumbering_keeps_history_and_old_origins_while_reset_clears_origins	old	1
 @	tests/numeric_parse.rs
 file	rust.fn	string_parse_matches_stock_in_file_runs	stock	1
 file::comparisons_report_the_parse_error_at_the_failing_element	rust.binding	stock	stock	1
@@ -7103,44 +6703,25 @@ file::a_file_can_pack_read_alias_and_unpack_each_type	rust.binding	stock	stock	1
 file::compare_write_routes	rust.binding	legacy	legacy	1
 file::packing_reports_the_invalid_argument_or_element	rust.binding	stock	stock	1
 file::unproven_array_uses_fall_back_before_file_effects	rust.binding	stock	stock	1
-@	tests/process_module.rs
-file	rust.fn	capture_and_deadline_flags_reach_the_new_surface	new	1
 @	tests/repl_execution.rs
 file	rust.fn	default_stays_legacy_and_execution_session_is_sticky_across_reset	legacy	1
-file::default_stays_legacy_and_execution_session_is_sticky_across_reset	rust.binding	old	old	1
 @	tests/routing_cli.rs
 file	rust.fn	real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_on	legacy	1
-file::compare	rust.binding	new	new	1
-file::compare	rust.binding	new_halt	new	1
-file::compare	rust.binding	new_prefix	new	1
-file::compare	rust.binding	old	old	1
-file::compare	rust.binding	old_prefix	old	1
-file::entry_reexports_run_directly_and_missing_entry_is_terminal	rust.binding	new	new	1
-file::entry_reexports_run_directly_and_missing_entry_is_terminal	rust.binding	old	old	1
 file::real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_on	rust.env	RNX_TEST_LEGACY_FILE_ORACLE_SHA256	legacy	1
 file::run	rust.parameter	legacy	legacy	1
 @	tests/routing_paths.rs
-file	rust.fn	const_calls_in_file_bodies_use_fresh_values_and_preserve_diagnostics	fresh	1
 file	rust.fn	implicit_generator_feedback_keeps_stock_empty	stock	1
 file	rust.fn	resume_state_and_consuming_collect_match_stock	stock	1
 file::explicit_source_map_loads_an_external_module_and_keeps_entry_admission	rust.binding	legacy	legacy	1
 file::run	rust.cli	--engine=legacy	legacy	1
 file::run	rust.parameter	legacy	legacy	1
-file::verify_outcome	rust.binding	new	new	1
-file::verify_outcome	rust.binding	old	old	1
 file::verify_outcome	rust.env	RNX_TEST_LEGACY_FILE_ORACLE_SHA256	legacy	1
 @	tests/routing_projects.rs
-file::actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuilding	rust.binding	new	new	1
-file::actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuilding	rust.binding	old	old	1
 file::actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuilding	rust.cli	--engine=legacy	legacy	2
 file::command	rust.cli	--engine=legacy	legacy	1
-@	tests/run_diagnostics.rs
-file	rust.fn	a_type_outside_the_old_map_is_named_by_structured_identity	old	1
 @	tests/support/adapter_routing.rs
 file	rust.ItemMod	legacy_file_oracle	legacy	1
 file::verify	rust.binding	legacy	legacy	1
-file::verify	rust.binding	new	new	1
-file::verify	rust.binding	old	old	1
 @	tests/support/legacy_file_oracle.rs
 file	path.file	legacy_file_oracle	legacy	1
 file::fixture	rust.env	RNX_TEST_LEGACY_FILE_ORACLE	legacy	1
@@ -7184,10 +6765,6 @@ file	python.module	OLD	old	1
 @	tools/column/reuse_instances.py
 file	python.module	NEW	new	1
 file	python.module	OLD	old	1
-@	tools/column/test_executor_identity.py
-file::Symbols	python.function	test_impl_angle_brackets_and_new_sliced_exclusion	new	1
-@	tools/column/test_i64_compare_instances.py
-file::Instances	python.function	test_duplicate_driver_new_tuple_and_other_helper_fail	new	1
 @	tools/column/test_old_path_rules.py
 file	path.file	test_old_path_rules	old	1
 file	python.class	OldPathRules	old	1
@@ -7197,9 +6774,6 @@ file	path.file	test_old_path_score	old	1
 file::historical	rust.binding	new	new	2
 file::historical	rust.binding	old	old	3
 file::historical	rust.binding	old_rows	old	1
-@	tools/final/src/capture_content.rs
-file::tests	rust.fn	valgrind_projection_keeps_instruction_counts_and_new_diagnostics	new	1
-file::tests::published_baseline_paths_can_live_outside_the_capture_payload	rust.binding	fresh	fresh	1
 @	tools/final/src/compare.rs
 file::host_route_parity	rust.binding	new	new	1
 file::host_route_parity	rust.binding	old	old	1
@@ -7213,7 +6787,6 @@ file::fresh_violation	rust.parameter	fresh	fresh	1
 file::replay	rust.binding	legacy	legacy	1
 file::replay	rust.binding	old	old	2
 file::reusable_rows	rust.parameter	old	old	1
-file::tests::corpus_replays_when_any_bound_input_changes	rust.binding	old	old	2
 @	tools/final/src/evidence.rs
 file::lock	rust.parameter	create_new	new	1
 @	tools/final/src/export.rs
@@ -7230,9 +6803,6 @@ file::unit_build	rust.binding	tmp	tmp	1
 @	tools/final/src/file_adapter_parity.rs
 file::read_cases	rust.binding	new	new	1
 file::read_cases	rust.binding	old	old	1
-file::tests::checked_error_comparison_rejects_status_only_and_output_only_differences	rust.binding	new	new	1
-file::tests::checked_error_comparison_rejects_status_only_and_output_only_differences	rust.binding	old	old	1
-file::tests::checked_error_comparison_rejects_status_only_and_output_only_differences	rust.binding	temp	temp	1
 @	tools/final/src/fixed_route.rs
 file::anchor_approval	rust.binding	old	old	1
 file::anchor_transition	rust.binding	new	new	1
@@ -7244,7 +6814,6 @@ file::source_condition	rust.binding	old_hash	old	1
 file::source_condition	rust.binding	temp	temp	1
 @	tools/final/src/fixed_route_development.rs
 file::matches_inner	rust.binding	old	old	1
-file::tests	rust.fn	changed_gate_measurement_inputs_require_a_fresh_candidate_capture	fresh	1
 @	tools/final/src/fixed_route_drift.rs
 file::DeltaRow	rust.field	new_blob	new	1
 file::DeltaRow	rust.field	new_mode	new	1
@@ -7262,9 +6831,7 @@ file::verify_reviewed_proof_precheck	rust.binding	new_mode	new	1
 file::verify_reviewed_proof_precheck	rust.binding	old_blob	old	1
 file::verify_reviewed_proof_precheck	rust.binding	old_mode	old	1
 @	tools/final/src/fixed_route_phases.rs
-file::tests::installed_launch_is_charged_to_setup_on_migration_and_later_changes	rust.binding	old	old	1
 file::tests::off_dispatch_preserves_whole_verdict_and_uses_frozen_cumulative_reference	rust.binding	stock	stock	1
-file::tests::only_calibrated_loader_work_can_explain_an_installed_setup_level	rust.binding	old_policy	old	1
 @	tools/final/src/fixed_route_stage.rs
 file	rust.ItemConst	LEGACY	legacy	1
 file::resolve_anchor	rust.parameter	capture_legacy	legacy	1
@@ -7283,7 +6850,6 @@ file::validate_report	rust.binding	new	new	1
 file::validate_report	rust.binding	old	old	1
 @	tools/final/src/receipt.rs
 file::atomic_json	rust.binding	temporary	temporary	1
-file::tests	rust.fn	atomic_json_writes_python_bytes_and_leaves_no_temporary	temporary	1
 @	tools/final/src/rune_suite.rs
 file::impl LeasePool	rust.method	new	new	1
 file::pick_cargo_config_in	rust.binding	legacy	legacy	1
@@ -7300,132 +6866,27 @@ file::changed_functions	rust.parameter	new	new	1
 file::changed_functions	rust.parameter	old	old	1
 file::differences	rust.binding	new	new	2
 file::differences	rust.binding	old	old	2
-@	tools/final/src/toolchain.rs
-file::tests::a_source_only_override_cannot_change_the_anchor_or_historical_pin	rust.binding	new	new	1
-file::tests::a_source_only_override_cannot_change_the_anchor_or_historical_pin	rust.binding	old	old	1
 @	tools/final/src/two_phase.rs
 file::finalize_stage	rust.binding	tmp	tmp	1
 @	tools/final/tests/adr_0407_controls.rs
-file	rust.ItemStruct	TempDir	temp	1
 file	rust.fn	control_4_schedule_backward_compat_validation_and_admission_invariance	compat	1
-file::control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_lists	rust.binding	tmp	tmp	1
-file::control_1_controller_complete_reconciliation_deficit_surplus_and_incomplete_drain	rust.binding	tmp	tmp	1
-file::control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo	rust.binding	tmp	tmp	1
-file::control_1_production_failure_diagnostics_survive_and_copies_use_accounted_build_area	rust.binding	scratch_tmp	tmp	1
-file::control_1_production_failure_diagnostics_survive_and_copies_use_accounted_build_area	rust.binding	tmp	tmp	1
-file::control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation	rust.binding	tmp	tmp	1
-file::control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_falls_back	rust.binding	tmp	tmp	1
-file::control_1_refuses_stale_wrong_missing_executable_and_early_library_artifact	rust.binding	tmp	tmp	1
-file::control_1_relative_and_multiple_runners_fall_back_to_cargo	rust.binding	tmp	tmp	1
-file::control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts	rust.binding	tmp	tmp	1
 file::control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs	rust.binding	legacy_contracts	legacy	1
 file::control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs	rust.binding	legacy_final	legacy	1
-file::control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs	rust.binding	tmp	tmp	1
-file::control_2_queued_full_width_cancellation_recovers_pool_and_slots_fully	rust.binding	tmp	tmp	1
-file::control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_without_deadlock	rust.binding	tmp	tmp	1
-file::control_3_config_b_lanes_separate_moved_stages_and_toolchains_and_clean_up	rust.binding	tmp	tmp	1
-file::control_3_pool_width_fifth_reserve_cap_refuse_and_schedule_observation	rust.binding	tmp	tmp	1
-file::control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_lane_released	rust.binding	tmp	tmp	1
-file::control_4_controller_schedule_records_nested_children_cpu_and_enforces_children_json	rust.binding	tmp	tmp	1
-file::control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_without_double_count	rust.binding	tmp	tmp	1
 file::control_4_schedule_backward_compat_validation_and_admission_invariance	rust.binding	legacy_0406	legacy	1
-file::control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_layout_strict	rust.binding	tmp	tmp	1
-file::control_5_compare_verifies_rune_suite_log_digest_and_required_discovery	rust.binding	tmp	tmp	1
-file::full_width_run_uses_shared_tokens_while_a_contract_holds_an_own_slot	rust.binding	tmp	tmp	1
-@	tools/final/tests/adr_0409_controls.rs
-file	rust.ItemStruct	TempDir	temp	1
-file::control_1_audited_static_link_search_policy_and_rune_suite_unchanged	rust.binding	tmp	tmp	1
-file::control_1_bound_loader_proof_origin_runpath_and_companion_binary	rust.binding	tmp	tmp	1
-file::control_1_direct_two_phase_lifecycle_tokens_test_parity_and_schedule_metrics	rust.binding	tmp	tmp	1
-file::control_1_implicit_doc_empty_fast_path_and_nonempty_single_execution_fallback	rust.binding	tmp	tmp	2
-file::control_1_named_fallback_failures_and_queued_cancellation	rust.binding	tmp	tmp	4
-file::control_2_queued_run_priority_under_outside_borrower_and_alone_barrier	rust.binding	tmp	tmp	1
-file::control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion	rust.binding	tmp	tmp	1
-file::control_4_comparable_d6_cohorts_and_interval_bound_root_lane_gaps	rust.binding	tmp	tmp	1
-file::control_5_compare_verifies_direct_two_phase_log_digest_and_refuses_tamper	rust.binding	tmp	tmp	1
-@	tools/final/tests/build_cargo.rs
-file	rust.ItemStruct	Temp	temp	1
-file::build_cargo_keeps_program_output_and_binds_the_actual_target_binary	rust.binding	_temp	temp	1
-@	tools/final/tests/child.rs
-file::a_resume_archives_the_prior_result_and_rechecks_artifacts	rust.binding	old	old	1
-@	tools/final/tests/clean_run.rs
-file	rust.ItemStruct	Temp	temp	1
-file::shell	rust.binding	tmp	tmp	1
-@	tools/final/tests/dormant_drift.rs
-file	rust.ItemStruct	TempDir	temp	1
-file::control5_reviewed_proof_pin_and_codex_bin_derive_refused	rust.binding	new_s	new	1
-file::control5_reviewed_proof_pin_and_codex_bin_derive_refused	rust.binding	old_s	old	1
-file::control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_cargo_home	rust.binding	new_blob	new	1
-file::control6_public_final_sh_revalidate_fetches_candidate_checker_from_empty_cargo_home	rust.binding	old_blob	old	1
-file::init_signed_repo_with_proof	rust.binding	new_b	new	1
-file::init_signed_repo_with_proof	rust.binding	new_blob	new	1
-file::init_signed_repo_with_proof	rust.binding	new_mode	new	1
-file::init_signed_repo_with_proof	rust.binding	old_b	old	1
-file::init_signed_repo_with_proof	rust.binding	old_blob	old	1
-file::init_signed_repo_with_proof	rust.binding	old_mode	old	1
 @	tools/final/tests/evidence.rs
 file	rust.fn	fresh_targets_and_a_target_override_are_refused	fresh	1
 file::impl Fixture	rust.method	new	new	1
-@	tools/final/tests/export_identity.rs
-file	rust.ItemStruct	Temp	temp	1
-file::change_file	rust.binding	old	old	1
-file::only_matching_verified_scores_carry	rust.binding	fresh	fresh	1
-file::only_matching_verified_scores_carry	rust.binding	old	old	1
-file::source_id_projections	rust.binding	temp	temp	1
-@	tools/final/tests/fixed_route.rs
-file	rust.fn	a_baseline_with_scaled_setup_refuses_the_old_scorer_policy	old	1
-file::Steps	rust.field	tmp	tmp	1
-file::a_cached_pair_retains_both_files_and_misses_on_either_digest_change	rust.binding	temp	temp	1
-file::normalize	rust.parameter	tmp	tmp	1
-file::source	rust.parameter	tmp	tmp	1
-file::split_capture_key_refuses_the_whole_map_cache_entry	rust.binding	temp	temp	1
-file::the_cache_answers_as_the_published_python	rust.binding	fresh	fresh	1
-file::the_cache_answers_as_the_published_python	rust.binding	old	old	1
-file::the_cache_answers_as_the_published_python	rust.binding	tmp	tmp	1
-@	tools/final/tests/fixed_route_interrupt.rs
-file::sigterm_drains_the_running_child_and_refuses_the_next	rust.binding	tmp	tmp	1
 @	tools/final/tests/fixed_route_stage.rs
 file	rust.fn	legacy	legacy	1
 file	rust.fn	legacy_policy	legacy	1
-file::Gate	rust.field	tmp	tmp	1
-file::Recipe	rust.field	tmp	tmp	1
-file::a_final_failure_keeps_its_evidence_after_the_payload_is_released	rust.binding	tmp	tmp	1
-file::checkout	rust.parameter	tmp	tmp	1
 file::impl Host for Gate::child	rust.binding	legacy	legacy	1
-file::legacy	rust.parameter	tmp	tmp	1
-file::live_dispatch_has_no_numbered_record_comparisons	rust.binding	old	old	1
-file::scenario_with	rust.binding	tmp	tmp	1
 file::the_recipe_identities_answer_as_the_published_python	rust.binding	legacy	legacy	1
-file::the_recipe_identities_answer_as_the_published_python	rust.binding	tmp	tmp	1
-@	tools/final/tests/jobs.rs
-file	rust.fn	the_alias_answers_from_a_fresh_checkout_over_a_scripted_manager	fresh	1
 @	tools/final/tests/programs.rs
 file::impl CliRun for Answers::run	rust.binding	legacy	legacy	1
 file::impl CliRun for Answers::run	rust.binding	stock	stock	1
-@	tools/final/tests/pylist.rs
-file::a_route_must_be_declared_by_its_entry_point	rust.binding	new	new	1
-file::a_route_must_be_declared_by_its_entry_point	rust.binding	old	old	1
 @	tools/final/tests/required.rs
 file	rust.fn	new_quality_commands_are_canonical_and_formats_precede_compilation	new	1
 file	rust.fn	the_root_manifest_keeps_all_new_packages_and_an_unknown_one_fails_closed	new	1
-file::the_before_graph_retains_removed_dependents	rust.binding	new	new	1
-file::the_before_graph_retains_removed_dependents	rust.binding	old	old	1
-@	tools/final/tests/scheduling.rs
-file	rust.fn	project_and_temporary_bytes_follow_the_scratch_filesystem	temporary	1
-file::a_tampered_missing_or_malformed_schedule_is_refused	rust.binding	old	old	1
-@	tools/final/tests/selection_recheck.rs
-file	rust.ItemStruct	TempDir	temp	1
-file::cargo_toml_change_runs_graph_exactly_twice	rust.binding	shim	shim	1
-file::cargo_toml_change_runs_graph_exactly_twice	rust.binding	shim_dir	shim	1
-@	tools/final/tests/stage.rs
-file	rust.fn	a_new_or_repeated_diagnostic_is_added_and_a_moved_one_is_not	new	1
-file::cargo_progress_cannot_split_or_conceal_a_lint_record	rust.binding	tmp	tmp	1
-file::identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs	rust.binding	fresh	fresh	1
-file::identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs	rust.binding	tmp	tmp	1
-@	tools/final/tests/suite_compare.rs
-file	rust.fn	bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways	new	1
-file::bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways	rust.binding	cand_with_new	new	1
-file::bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways	rust.binding	cand_without_new	new	1
 @	tools/identity/inputs.rs
 file	rust.fn	stock	stock	1
 @	tools/polars-gen/src/emit/callable.rs
@@ -7485,19 +6946,13 @@ file	path.file	legacy	legacy	1
 file::check	rust.binding	old	old	1
 file::derive	rust.binding	old	old	1
 @	tools/project/src/fingerprint/tests.rs
-file	rust.ItemStruct	Temp	temp	1
-file::modes_symlinks_special_and_non_unicode_refuse	rust.binding	old	old	1
 file::v1_and_v2_preserve_read_failures_and_accounting	rust.binding	legacy	legacy	1
 @	tools/project/src/generate.rs
 file::canonical_style	rust.parameter	legacy	legacy	1
 file::retained_wrapper	rust.binding	legacy	legacy	1
 file::wrapper_style	rust.parameter	legacy	legacy	1
-@	tools/project/src/inventory/tests.rs
-file	rust.ItemStruct	Temp	temp	1
 @	tools/project/src/lib.rs
 file	rust.ItemMod	new_identity	new	1
-@	tools/project/src/maps/tests.rs
-file	rust.ItemStruct	Temp	temp	1
 @	tools/project/src/new_identity.rs
 file	path.file	new_identity	new	1
 file::format_tests::retained_format_three_still_decodes_without_a_build_kind	rust.binding	old	old	1

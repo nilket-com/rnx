@@ -118,14 +118,14 @@ mod tests {
 	#[test]
 	fn default_spec_bytes_unchanged_and_opt_in_is_separate() {
 		use crate::engine::Engine;
-		let old = serde_json::json!({"argv":["/kernel","--connection-file","{connection_file}","--rnx","/worker"],"display_name":"Rune (rnx)","language":"rune","interrupt_mode":"message"});
+		let original_spec = serde_json::json!({"argv":["/kernel","--connection-file","{connection_file}","--rnx","/worker"],"display_name":"Rune (rnx)","language":"rune","interrupt_mode":"message"});
 		assert_eq!(
-			serde_json::to_vec_pretty(&old).unwrap(),
+			serde_json::to_vec_pretty(&original_spec).unwrap(),
 			serde_json::to_vec_pretty(&super::specification("/kernel", "/worker", Engine::Legacy))
 				.unwrap()
 		);
-		let new = super::specification("/kernel", "/worker", Engine::Execution);
-		assert_eq!(new["argv"][5], "--engine=execution");
+		let execution_spec = super::specification("/kernel", "/worker", Engine::Execution);
+		assert_eq!(execution_spec["argv"][5], "--engine=execution");
 		assert_ne!(
 			Engine::Legacy.kernel_name(),
 			Engine::Execution.kernel_name()

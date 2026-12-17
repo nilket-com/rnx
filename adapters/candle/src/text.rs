@@ -1245,7 +1245,7 @@ mod tests {
 	use serde_json::json;
 	use std::path::Path;
 
-	fn fresh(tag: &str) -> crate::owned_scratch::Scratch {
+	fn scratch_dir(tag: &str) -> crate::owned_scratch::Scratch {
 		let d = crate::owned_scratch::Scratch::temp(&format!("rnx-0131-text-{tag}"));
 		std::fs::create_dir_all(d.join("1_Pooling")).unwrap();
 		d
@@ -1290,7 +1290,7 @@ mod tests {
 
 	/// A complete model directory; `edit` changes one file before writing.
 	fn model(edit: impl FnOnce(&Path, &mut serde_json::Value)) -> crate::owned_scratch::Scratch {
-		let d = fresh("m");
+		let d = scratch_dir("m");
 		let mut c = config();
 		write(
 			&d,

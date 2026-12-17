@@ -289,7 +289,7 @@ fn a_resume_archives_the_prior_result_and_rechecks_artifacts() {
 	let first = f.invoke("first");
 	assert_eq!(first.returncode, 0);
 	let producer = f.out.join("first-producer");
-	let old = std::fs::read(producer.join("RESULT.json")).unwrap();
+	let saved_result = std::fs::read(producer.join("RESULT.json")).unwrap();
 	let command = vec![
 		"python3".into(),
 		f.script.to_string_lossy().into_owned(),
@@ -304,7 +304,7 @@ fn a_resume_archives_the_prior_result_and_rechecks_artifacts() {
 		.flatten()
 		.find(|e| e.file_name().to_string_lossy().starts_with("PRIOR-"))
 		.unwrap();
-	assert_eq!(std::fs::read(prior.path()).unwrap(), old);
+	assert_eq!(std::fs::read(prior.path()).unwrap(), saved_result);
 	let source = json!(child::source(&f.root).unwrap());
 	evidence(&second.validation, &source).unwrap();
 	std::fs::write(f.out.join("second.log"), "corrupt").unwrap();

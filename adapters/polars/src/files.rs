@@ -252,8 +252,8 @@ mod tests {
 		sync::atomic::{AtomicU64, Ordering},
 	};
 	static NEXT: AtomicU64 = AtomicU64::new(0);
-	struct Temp(PathBuf);
-	impl Temp {
+	struct SandboxDir(PathBuf);
+	impl SandboxDir {
 		fn new() -> Self {
 			let path = std::env::temp_dir().join(format!(
 				"rnx-polars-{}-{}",
@@ -264,7 +264,7 @@ mod tests {
 			Self(path)
 		}
 	}
-	impl Drop for Temp {
+	impl Drop for SandboxDir {
 		fn drop(&mut self) {
 			std::fs::remove_dir_all(&self.0).unwrap();
 		}
@@ -272,8 +272,8 @@ mod tests {
 	#[test]
 	fn header_and_data_use_same_open_file() {
 		crate::engine::run("files::csv_roundtrip", || {
-			let temp = Temp::new();
-			let path = temp.0.join("input.csv");
+			let scratch = SandboxDir::new();
+			let path = scratch.0.join("input.csv");
 			std::fs::write(&path, "k,v\na,7\n").unwrap();
 			let mut file = regular(path.to_str().unwrap()).unwrap();
 			let schema = Arc::new(p::Schema::from_iter([
@@ -281,7 +281,7 @@ mod tests {
 				("v".into(), p::DataType::Int64),
 			]));
 			let frame = csv_handle(&mut file, schema, || {
-				std::fs::rename(&path, temp.0.join("original.csv")).unwrap();
+				std::fs::rename(&path, scratch.0.join("original.csv")).unwrap();
 				std::fs::write(&path, "k,v\nb,99\n").unwrap();
 				Ok(())
 			})
@@ -321,13 +321,13 @@ mod tests {
 	#[test]
 	fn failed_write_and_flush_leave_created_file() {
 		crate::engine::run("files::csv_partial", || {
-			let temp = Temp::new();
+			let scratch = SandboxDir::new();
 			for (name, left, flush) in [
 				("partial", Some(16), None),
 				("engine-flush", None, Some(1)),
 				("final-flush", None, Some(2)),
 			] {
-				let path = temp.0.join(name);
+				let path = scratch.0.join(name);
 				let mut frame =
 					p::DataFrame::new(2, vec![p::Series::new("v".into(), [1i64, 2]).into()])
 						.unwrap();

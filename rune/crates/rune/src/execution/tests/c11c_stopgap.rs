@@ -52,10 +52,10 @@ fn c11b_move_admissions_restored_after_root_proof() {
 		(6, "capture/move-heap"),
 		(34, "capture/closure-captures-closure"),
 	] {
-		let old = &frozen[format!("{index:03}")];
+		let expected_row = &frozen[format!("{index:03}")];
 		assert_eq!(rows[index]["label"], label);
-		assert_eq!(old["label"], label);
-		assert_eq!(old["disposition"], "Exact");
+		assert_eq!(expected_row["label"], label);
+		assert_eq!(expected_row["disposition"], "Exact");
 		assert_eq!(
 			compile_refusal(rows[index]["source"].as_str().unwrap()),
 			Ok(None)

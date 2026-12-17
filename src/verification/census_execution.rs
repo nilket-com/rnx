@@ -123,7 +123,7 @@ pub(super) fn child(
 				.set_host_runtime(Some(context.execution_runtime()?))
 				.map_err(opaque_error)?;
 			let arguments = if fixture == "journey" {
-				Some(super::journey::fresh_arguments(&mut store)?)
+				Some(super::journey::execution_arguments(&mut store)?)
 			} else {
 				None
 			};
@@ -138,7 +138,7 @@ pub(super) fn child(
 						Some(Scalar::I64(v)) => Some(v),
 						_ => None,
 					};
-					let outcome = json!({"status":"value","typed":super::enrollment::typed_fresh(&mut store, &mut executor, &program, &root, 0)});
+					let outcome = json!({"status":"value","typed":super::enrollment::typed_execution(&mut store, &mut executor, &program, &root, 0)});
 					store.root_release(root).map_err(opaque_error)?;
 					(outcome, clock_value)
 				}
@@ -547,10 +547,10 @@ pub(super) fn run(
 			.join("census/inputs")
 			.join(format!("{}.rn", item.id));
 		let comparison = (|| -> Result<bool, Box<dyn std::error::Error>> {
-			let mut old = invoke(binary, &input, repo, &output, &item, "stock")?;
-			let mut new = invoke(binary, &input, repo, &output, &item, "fresh")?;
+			let mut vm_row = invoke(binary, &input, repo, &output, &item, "stock")?;
+			let mut engine_row = invoke(binary, &input, repo, &output, &item, "fresh")?;
 			if !item.clock.is_empty() {
-				for observed in [&mut old, &mut new] {
+				for observed in [&mut vm_row, &mut engine_row] {
 					if observed["observation"]["outcome"]["status"] != "value" {
 						return Err("clock case did not return a value".into());
 					}
@@ -558,7 +558,7 @@ pub(super) fn run(
 						json!({"clock-envelope":"passed"});
 				}
 			}
-			Ok(equivalent(&old, &new))
+			Ok(equivalent(&vm_row, &engine_row))
 		})();
 		executed += 1;
 		match comparison {
@@ -707,48 +707,51 @@ fn field<'a>(outcome: &'a serde_json::Map<String, Value>, name: &str) -> Option<
 /// Observable equivalence: every field must match, except that origin is compared only
 /// when both engines know it, and a TypeMismatch message may differ by the reviewed D1
 /// missing-method rewrite. The class itself was already required to be reviewed.
-fn equivalent(old: &Value, new: &Value) -> bool {
-	let (Some(old_outcome), Some(new_outcome)) = (
-		old["observation"]["outcome"].as_object(),
-		new["observation"]["outcome"].as_object(),
+fn equivalent(vm_row: &Value, engine_row: &Value) -> bool {
+	let (Some(vm_outcome), Some(engine_outcome)) = (
+		vm_row["observation"]["outcome"].as_object(),
+		engine_row["observation"]["outcome"].as_object(),
 	) else {
-		return old == new;
+		return vm_row == engine_row;
 	};
-	if old_outcome.get("status") != Some(&json!("error"))
-		|| new_outcome.get("status") != Some(&json!("error"))
+	if vm_outcome.get("status") != Some(&json!("error"))
+		|| engine_outcome.get("status") != Some(&json!("error"))
 	{
-		return old == new;
+		return vm_row == engine_row;
 	}
-	let mut rest_old = old.clone();
-	let mut rest_new = new.clone();
-	rest_old["observation"]["outcome"] = Value::Null;
-	rest_new["observation"]["outcome"] = Value::Null;
-	if rest_old != rest_new {
+	let mut vm_rest = vm_row.clone();
+	let mut engine_rest = engine_row.clone();
+	vm_rest["observation"]["outcome"] = Value::Null;
+	engine_rest["observation"]["outcome"] = Value::Null;
+	if vm_rest != engine_rest {
 		return false;
 	}
-	let mut remaining_old = old_outcome.clone();
-	let mut remaining_new = new_outcome.clone();
+	let mut vm_fields = vm_outcome.clone();
+	let mut engine_fields = engine_outcome.clone();
 	for key in ["status", "class", "arguments", "site", "origin", "message"] {
-		remaining_old.remove(key);
-		remaining_new.remove(key);
+		vm_fields.remove(key);
+		engine_fields.remove(key);
 	}
-	if remaining_old != remaining_new {
+	if vm_fields != engine_fields {
 		return false;
 	}
 	for field in ["class", "arguments", "site"] {
-		if old_outcome.get(field) != new_outcome.get(field) {
+		if vm_outcome.get(field) != engine_outcome.get(field) {
 			return false;
 		}
 	}
-	match (field(old_outcome, "origin"), field(new_outcome, "origin")) {
+	match (field(vm_outcome, "origin"), field(engine_outcome, "origin")) {
 		(Some("unknown"), Some(_)) | (Some(_), Some("unknown")) => {}
 		(a, b) if a == b => {}
 		_ => return false,
 	}
-	match (field(old_outcome, "message"), field(new_outcome, "message")) {
+	match (
+		field(vm_outcome, "message"),
+		field(engine_outcome, "message"),
+	) {
 		(Some(a), Some(b)) if a == b => true,
 		(Some(a), Some(b)) => {
-			old_outcome.get("class") == Some(&json!("TypeMismatch"))
+			vm_outcome.get("class") == Some(&json!("TypeMismatch"))
 				&& d1_missing_method_message(a, b)
 		}
 		_ => false,
@@ -762,41 +765,41 @@ fn sample_error(origin: &str, message: &str) -> Value {
 
 /// Runs in every census self-check: the test target has no libtest harness.
 pub(super) fn equivalence_self_check() -> Result<usize, Box<dyn std::error::Error>> {
-	let old = "Type `std::i64` has no matching method";
-	let new = "Type `std::i64` has no method named `len`";
-	let mut moved = sample_error("script", old);
+	let generic_message = "Type `std::i64` has no matching method";
+	let named_message = "Type `std::i64` has no method named `len`";
+	let mut moved = sample_error("script", generic_message);
 	moved["observation"]["outcome"]["site"]["start"] = json!(5);
-	let mut class = sample_error("script", old);
+	let mut class = sample_error("script", generic_message);
 	class["observation"]["outcome"]["class"] = json!("IndexOutOfBounds");
-	let mut streams = sample_error("script", old);
+	let mut streams = sample_error("script", generic_message);
 	streams["observation"]["clock_ok"] = json!(false);
-	let mut extra = sample_error("script", old);
+	let mut extra = sample_error("script", generic_message);
 	extra["observation"]["outcome"]["extra"] = json!(1);
 	let cases = [
 		(
-			sample_error("script", old),
-			sample_error("script", old),
+			sample_error("script", generic_message),
+			sample_error("script", generic_message),
 			true,
 		),
 		(
-			sample_error("unknown", old),
-			sample_error("script", new),
+			sample_error("unknown", generic_message),
+			sample_error("script", named_message),
 			true,
 		),
 		(
-			sample_error("host", old),
-			sample_error("script", old),
+			sample_error("host", generic_message),
+			sample_error("script", generic_message),
 			false,
 		),
 		(
-			sample_error("script", old),
+			sample_error("script", generic_message),
 			sample_error("script", "different"),
 			false,
 		),
-		(sample_error("script", old), moved, false),
-		(sample_error("script", old), class, false),
-		(sample_error("script", old), streams, false),
-		(sample_error("script", old), extra, false),
+		(sample_error("script", generic_message), moved, false),
+		(sample_error("script", generic_message), class, false),
+		(sample_error("script", generic_message), streams, false),
+		(sample_error("script", generic_message), extra, false),
 	];
 	for (i, (a, b, expected)) in cases.iter().enumerate() {
 		if equivalent(a, b) != *expected {

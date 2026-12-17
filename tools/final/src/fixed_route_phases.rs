@@ -688,8 +688,8 @@ mod tests {
 				"{damage}"
 			);
 		}
-		let mut old_policy = policy.clone();
-		old_policy
+		let mut prior_policy = policy.clone();
+		prior_policy
 			.as_object_mut()
 			.unwrap()
 			.remove("relative_relocations");
@@ -701,10 +701,13 @@ mod tests {
 				.remove("relative_relocations");
 		}
 		assert_eq!(
-			check(&historical, &historical, &old_policy, 5)["pass_all"],
+			check(&historical, &historical, &prior_policy, 5)["pass_all"],
 			true
 		);
-		assert_eq!(check(&historical, &one, &old_policy, 5)["pass_all"], false);
+		assert_eq!(
+			check(&historical, &one, &prior_policy, 5)["pass_all"],
+			false
+		);
 	}
 
 	#[test]
@@ -776,9 +779,9 @@ mod tests {
 				v
 			})
 		};
-		let old = [row(1, 100_000), row(1, 500_000)];
+		let reference_rows = [row(1, 100_000), row(1, 500_000)];
 		let base = pair(100);
-		for (baseline, permille) in [(&old, 5), (&base, 5), (&old, 10)] {
+		for (baseline, permille) in [(&reference_rows, 5), (&base, 5), (&reference_rows, 10)] {
 			for (extra, pass) in [(limit, true), (limit + 1, false)] {
 				let after = pair(100 + extra);
 				let mut verdict =

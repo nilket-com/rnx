@@ -52,25 +52,25 @@ fn one_shot_values_effects_errors_and_async_match_legacy() {
 		"let =",
 		"async fn f(){7} f().await",
 	] {
-		let old = run(source, true, None, false);
-		let fresh = run(source, false, None, false);
-		assert_eq!(fresh.status.code(), old.status.code(), "{source}");
-		assert_eq!(fresh.stdout, old.stdout, "{source}");
-		assert_eq!(fresh.stderr, old.stderr, "{source}");
+		let vm_run = run(source, true, None, false);
+		let engine_run = run(source, false, None, false);
+		assert_eq!(engine_run.status.code(), vm_run.status.code(), "{source}");
+		assert_eq!(engine_run.stdout, vm_run.stdout, "{source}");
+		assert_eq!(engine_run.stderr, vm_run.stderr, "{source}");
 	}
 }
 
 #[test]
 fn one_shot_route_discloses_interpreted_policy_and_legacy_refusal() {
-	let fresh = run("42", false, None, true);
-	assert!(fresh.status.success());
-	let text = String::from_utf8(fresh.stderr).unwrap();
+	let engine_run = run("42", false, None, true);
+	assert!(engine_run.status.success());
+	let text = String::from_utf8(engine_run.stderr).unwrap();
 	assert!(text.contains("engine=execution"), "{text}");
 	assert!(text.contains("execution=sliced-interpreted"), "{text}");
 	assert!(text.contains("native-requested=on"), "{text}");
-	let old = run("42", true, None, true);
+	let vm_run = run("42", true, None, true);
 	assert!(
-		String::from_utf8(old.stderr)
+		String::from_utf8(vm_run.stderr)
 			.unwrap()
 			.contains("engine=legacy")
 	);

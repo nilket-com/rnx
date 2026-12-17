@@ -77,7 +77,7 @@ class CallgrindPacketTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'analyzer failed'):
             self.sandbox()
 
-    def test_qualified_packet_requires_fresh_proof(self):
+    def test_qualified_packet_requires_independent_proof(self):
         self.spec['qualifications'] = json.loads((self.tools / 'qualifications/s8.json').read_text())
         self.spec['qualifications']['candidate_commit'] = 'b' * 40
         proof = {'schema': 1, 'tip_commit': 'a' * 40, 'candidate_commit': 'b' * 40,

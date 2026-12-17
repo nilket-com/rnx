@@ -11,7 +11,7 @@ class Instances(unittest.TestCase):
 			for extra in (Counter({name: 2}), Counter({name + '::<T>': 1})):
 				self.assertEqual(evaluate(base, base + extra)['status'], 'FAIL')
 
-	def test_duplicate_driver_new_tuple_and_other_helper_fail(self):
+	def test_duplicate_driver_added_tuple_and_other_helper_fail(self):
 		base = Counter({PREFIX + 'run::<T>': 1, PREPARE: 1})
 		for name in (PREFIX + 'run::<T>', PREFIX + 'run::<U>', PREFIX + 'new_helper'):
 			self.assertEqual(evaluate(base, base + Counter({name: 1}))['status'], 'FAIL')

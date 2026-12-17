@@ -20,8 +20,8 @@ fn ordinary_await_pair() -> (serde_json::Value, serde_json::Value) {
 	)
 }
 pub(super) fn reviewed_ordinary_await(a: &serde_json::Value, b: &serde_json::Value) -> bool {
-	let (old, new) = ordinary_await_pair();
-	*a == old && *b == new
+	let (vm_observation, engine_observation) = ordinary_await_pair();
+	*a == vm_observation && *b == engine_observation
 }
 
 fn future_pairs() -> [(serde_json::Value, serde_json::Value); 2] {
@@ -39,13 +39,15 @@ fn future_pairs() -> [(serde_json::Value, serde_json::Value); 2] {
 pub(super) fn reviewed_future_refusal(a: &serde_json::Value, b: &serde_json::Value) -> bool {
 	future_pairs()
 		.into_iter()
-		.any(|(old, new)| *a == old && *b == new)
+		.any(|(vm_observation, engine_observation)| {
+			*a == vm_observation && *b == engine_observation
+		})
 }
 #[test]
 fn future_refusal_classes_match_the_host_policy_with_exact_pair_controls() {
-	for (old, new) in future_pairs() {
+	for (vm_observation, engine_observation) in future_pairs() {
 		assert_eq!(
-			classify(&old, &new),
+			classify(&vm_observation, &engine_observation),
 			(
 				"Intentional difference",
 				Some("direct-script-await-required"),
@@ -53,24 +55,24 @@ fn future_refusal_classes_match_the_host_policy_with_exact_pair_controls() {
 			)
 		);
 		for key in ["outcome", "value"] {
-			let mut changed = old.clone();
+			let mut changed = vm_observation.clone();
 			changed[key] = serde_json::Value::Null;
-			assert!(!reviewed_future_refusal(&changed, &new));
+			assert!(!reviewed_future_refusal(&changed, &engine_observation));
 			assert_ne!(
-				classify(&changed, &new).1,
+				classify(&changed, &engine_observation).1,
 				Some("direct-script-await-required")
 			);
 		}
 		for key in ["outcome", "message", "origin"] {
-			let mut changed = new.clone();
+			let mut changed = engine_observation.clone();
 			changed[key] = if key == "origin" {
 				serde_json::json!({"input":1,"line":1,"column":17})
 			} else {
 				serde_json::Value::Null
 			};
-			assert!(!reviewed_future_refusal(&old, &changed));
+			assert!(!reviewed_future_refusal(&vm_observation, &changed));
 			assert_ne!(
-				classify(&old, &changed).1,
+				classify(&vm_observation, &changed).1,
 				Some("direct-script-await-required")
 			);
 		}
@@ -79,9 +81,9 @@ fn future_refusal_classes_match_the_host_policy_with_exact_pair_controls() {
 
 #[test]
 fn ordinary_await_classification_is_an_exact_observed_pair() {
-	let (old, new) = ordinary_await_pair();
+	let (vm_observation, engine_observation) = ordinary_await_pair();
 	assert_eq!(
-		classify(&old, &new),
+		classify(&vm_observation, &engine_observation),
 		(
 			"Intentional difference",
 			Some("script-await-requires-async"),
@@ -89,16 +91,16 @@ fn ordinary_await_classification_is_an_exact_observed_pair() {
 		)
 	);
 	for key in ["outcome", "message", "origin"] {
-		let mut changed = old.clone();
+		let mut changed = vm_observation.clone();
 		changed[key] = serde_json::Value::Null;
-		assert!(!reviewed_ordinary_await(&changed, &new));
-		let mut changed = new.clone();
+		assert!(!reviewed_ordinary_await(&changed, &engine_observation));
+		let mut changed = engine_observation.clone();
 		changed[key] = if key == "origin" {
 			serde_json::json!({"input":1,"line":1,"column":18})
 		} else {
 			serde_json::Value::Null
 		};
-		assert!(!reviewed_ordinary_await(&old, &changed));
+		assert!(!reviewed_ordinary_await(&vm_observation, &changed));
 	}
 }
 
@@ -120,18 +122,18 @@ pub(super) fn report() -> serde_json::Value {
 			"async fn f(x){x.len()} let x=[7];drop(x);f(x).await",
 		),
 	] {
-		let mut old = Session::new(context()).unwrap();
-		let mut new = DomainSession::for_frontend(
+		let mut vm_session = Session::new(context()).unwrap();
+		let mut engine_session = DomainSession::for_frontend(
 			context(),
 			DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
-		let (legacy, domain) = parity_observe(&mut old, &mut new, source);
+		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, source);
 		let (class, rule, worse) = classify(&legacy, &domain);
 		rows.push(serde_json::json!({"case":name,"input":source,"legacy":legacy,"domain":domain,"class":class,"wording_rule":rule,"domain_worse":worse}));
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 	serde_json::json!(rows)
 }

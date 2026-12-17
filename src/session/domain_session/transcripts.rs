@@ -177,8 +177,8 @@ fn legacy(s: &mut Session, input: &str) -> std::result::Result<Option<String>, D
 }
 #[test]
 fn differential_transcript() {
-	let mut old = Session::new(context()).unwrap();
-	let mut fresh = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -187,24 +187,24 @@ fn differential_transcript() {
 	for row in ROWS {
 		match row.input {
 			":budget" => {
-				old.budget = 1024;
-				fresh.budget = 1024;
+				vm_session.budget = 1024;
+				engine_session.budget = 1024;
 				continue;
 			}
 			":renumber" => {
-				old.renumber();
-				fresh.renumber();
+				vm_session.renumber();
+				engine_session.renumber();
 				continue;
 			}
 			":reset" => {
-				old.reset();
-				fresh.reset();
+				vm_session.reset();
+				engine_session.reset();
 				continue;
 			}
 			_ => {}
 		}
-		let a = legacy(&mut old, row.input);
-		let b = fresh
+		let a = legacy(&mut vm_session, row.input);
+		let b = engine_session
 			.eval_rendered(row.input, &crate::format::Limits::default())
 			.map_err(diagnostic);
 		for result in [&a, &b] {
@@ -232,12 +232,12 @@ fn differential_transcript() {
 				assert_eq!(b.category, "refused");
 				assert_eq!(b.message, execution);
 				assert_eq!(
-					fresh
+					engine_session
 						.eval_rendered("a.len()", &crate::format::Limits::default())
 						.unwrap(),
 					Some("1".into())
 				);
-				assert_eq!(fresh.binding_names(), vec!["a", "f"]);
+				assert_eq!(engine_session.binding_names(), vec!["a", "f"]);
 			}
 		}
 	}
@@ -299,21 +299,28 @@ fn encode(r: std::result::Result<Option<String>, Diagnostic>) -> serde_json::Val
 		}
 	}
 }
-pub(in crate::session) fn parity_old(old: &mut Session, input: &str) -> serde_json::Value {
-	encode(legacy(old, input))
+pub(in crate::session) fn parity_old(vm_session: &mut Session, input: &str) -> serde_json::Value {
+	encode(legacy(vm_session, input))
 }
-pub(in crate::session) fn parity_new(new: &mut DomainSession, input: &str) -> serde_json::Value {
+pub(in crate::session) fn parity_new(
+	engine_session: &mut DomainSession,
+	input: &str,
+) -> serde_json::Value {
 	encode(
-		new.eval_rendered(input, &crate::format::Limits::default())
+		engine_session
+			.eval_rendered(input, &crate::format::Limits::default())
 			.map_err(diagnostic),
 	)
 }
 pub(in crate::session) fn parity_observe(
-	old: &mut Session,
-	new: &mut DomainSession,
+	vm_session: &mut Session,
+	engine_session: &mut DomainSession,
 	input: &str,
 ) -> (serde_json::Value, serde_json::Value) {
-	(parity_old(old, input), parity_new(new, input))
+	(
+		parity_old(vm_session, input),
+		parity_new(engine_session, input),
+	)
 }
 
 pub(in crate::session) fn parity_ledger() -> serde_json::Value {

@@ -176,8 +176,8 @@ fn every_converted_suite_stage_runs_as_the_witness_ran_it() {
 	assert_eq!(want["record_baseline"], BASELINE);
 	let stages = want["stages"].as_object().unwrap();
 	assert_eq!(stages.len(), 53);
-	// Exactly the catalogue's Rust suite stages, by name.
-	let catalogue: Vec<String> = rnx_final::catalogue::commands(&root.join("target/unused"), &root)
+	// Exactly the catalog's Rust suite stages, by name.
+	let catalog: Vec<String> = rnx_final::catalogue::commands(&root.join("target/unused"), &root)
 		.unwrap()
 		.into_iter()
 		.filter(|(n, c)| {
@@ -188,7 +188,7 @@ fn every_converted_suite_stage_runs_as_the_witness_ran_it() {
 		.map(|(n, _)| n)
 		.collect();
 	assert_eq!(
-		catalogue.iter().collect::<std::collections::BTreeSet<_>>(),
+		catalog.iter().collect::<std::collections::BTreeSet<_>>(),
 		stages.keys().collect()
 	);
 	let env = environment(&s.0.join("valgrind"));
@@ -302,7 +302,7 @@ fn line(text: &str, file: &str) -> String {
 /// The comparison is by identity and count: a moved line and an absolute
 /// path pass, a second occurrence and a new message each fail.
 #[test]
-fn a_new_or_repeated_diagnostic_is_added_and_a_moved_one_is_not() {
+fn an_added_or_repeated_diagnostic_is_counted_and_a_moved_one_is_not() {
 	let root = Path::new("/r");
 	let base = diagnostics(&line("example", "src/a.rs"), root).unwrap();
 	assert!(
@@ -523,10 +523,10 @@ fn a_child_past_its_limit_is_killed() {
 
 #[test]
 fn cargo_progress_cannot_split_or_conceal_a_lint_record() {
-	let tmp = scratch();
+	let work_dir = scratch();
 	let warning = line("planted", "src/lib.rs");
 	for format in ["json", "json-render-diagnostics"] {
-		let log = tmp.0.join(format!("{format}.log"));
+		let log = work_dir.0.join(format!("{format}.log"));
 		let flag = format!("--message-format={format}");
 		let command = [
 			"/bin/sh",
@@ -540,21 +540,27 @@ fn cargo_progress_cannot_split_or_conceal_a_lint_record() {
 		let text = stage::Live {
 			env: Environment::new(),
 		}
-		.invoke(&command, &tmp.0, &log, &[])
+		.invoke(&command, &work_dir.0, &log, &[])
 		.unwrap();
 		assert_eq!(text, warning);
 		assert_eq!(
 			std::fs::read_to_string(log.with_extension("stderr.log")).unwrap(),
 			"    Finished profile\n"
 		);
-		assert_eq!(diagnostics(&text, &tmp.0).unwrap().values().sum::<u64>(), 1);
+		assert_eq!(
+			diagnostics(&text, &work_dir.0)
+				.unwrap()
+				.values()
+				.sum::<u64>(),
+			1
+		);
 	}
-	assert!(diagnostics(&format!("    Finished{warning}"), &tmp.0).is_err());
+	assert!(diagnostics(&format!("    Finished{warning}"), &work_dir.0).is_err());
 }
 
 #[test]
 fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
-	let tmp = scratch();
+	let work_dir = scratch();
 	let mut env: Environment = std::env::vars().collect();
 	for key in [
 		"RNX_FINAL_BUILD_ROUTES",
@@ -566,7 +572,7 @@ fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
 	let mut live = stage::Live { env };
 	let mut expected = None;
 	for role in ["baseline", "candidate"] {
-		let tree = tmp.0.join(role);
+		let tree = work_dir.0.join(role);
 		let target = tree.join("target");
 		std::fs::create_dir_all(tree.join("src")).unwrap();
 		std::fs::write(
@@ -591,8 +597,8 @@ fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
 			"--message-format=json",
 		]
 		.map(str::to_owned);
-		for (pass, fresh) in [("cold", false), ("warm", true)] {
-			let log = tmp.0.join(format!("{role}-{pass}.log"));
+		for (pass, warm_cache) in [("cold", false), ("warm", true)] {
+			let log = work_dir.0.join(format!("{role}-{pass}.log"));
 			let text = live.invoke(&command, &tree, &log, &[]).unwrap();
 			let counts = diagnostics(&text, &tree).unwrap();
 			assert_eq!(counts.len(), 1);
@@ -607,7 +613,7 @@ fn identical_crates_have_the_same_lints_on_independent_cold_and_warm_runs() {
 				.collect();
 			assert_eq!(artifacts.len(), 2);
 			for artifact in artifacts {
-				assert_eq!(artifact["fresh"], fresh);
+				assert_eq!(artifact["fresh"], warm_cache);
 				for path in artifact["filenames"].as_array().unwrap() {
 					assert!(Path::new(path.as_str().unwrap()).starts_with(&target));
 				}

@@ -9,17 +9,17 @@ use crate::session::{
 };
 use serde_json::Value;
 fn pair(source: &str) -> (Value, Value) {
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)
 	.unwrap();
-	let a = parity_old(&mut old, source);
-	let b = parity_new(&mut new, source);
-	old.close().unwrap();
-	new.close().unwrap();
+	let a = parity_old(&mut vm_session, source);
+	let b = parity_new(&mut engine_session, source);
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 	(a, b)
 }
 #[test]
@@ -48,30 +48,33 @@ fn values_and_transactionality() {
 		assert_eq!(a["outcome"], "ok", "{source}: {a}");
 		assert_eq!(a, b, "{source}");
 	}
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)
 	.unwrap();
 	assert_eq!(
-		parity_old(&mut old, "let kept=[7];"),
-		parity_new(&mut new, "let kept=[7];")
+		parity_old(&mut vm_session, "let kept=[7];"),
+		parity_new(&mut engine_session, "let kept=[7];")
 	);
 	for source in [
 		"const BAD=[1][2];",
 		"const BAD={let x=1;1/0};",
 		"const BAD=if true {1/0}else{1};",
 	] {
-		let a = parity_old(&mut old, source);
-		let b = parity_new(&mut new, source);
+		let a = parity_old(&mut vm_session, source);
+		let b = parity_new(&mut engine_session, source);
 		assert_ne!(a["outcome"], "ok");
 		assert_ne!(b["outcome"], "ok");
-		assert_eq!(parity_old(&mut old, "kept"), parity_new(&mut new, "kept"));
+		assert_eq!(
+			parity_old(&mut vm_session, "kept"),
+			parity_new(&mut engine_session, "kept")
+		);
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 #[test]
 fn diagnostics_and_cycles() {
@@ -170,22 +173,25 @@ fn option_and_field_diagnostics() {
 	}
 	let (_, b) = pair("fn Some(x){x} const A=Some(1);A");
 	assert_ne!(b["outcome"], "ok");
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)
 	.unwrap();
 	assert_eq!(
-		parity_old(&mut old, "let kept=[7];"),
-		parity_new(&mut new, "let kept=[7];")
+		parity_old(&mut vm_session, "let kept=[7];"),
+		parity_new(&mut engine_session, "let kept=[7];")
 	);
 	for source in ["const BAD=Some([1]).0.9;", "const BAD=#{x:Some(1)}.y;"] {
-		assert_ne!(parity_old(&mut old, source)["outcome"], "ok");
-		assert_ne!(parity_new(&mut new, source)["outcome"], "ok");
-		assert_eq!(parity_old(&mut old, "kept"), parity_new(&mut new, "kept"));
+		assert_ne!(parity_old(&mut vm_session, source)["outcome"], "ok");
+		assert_ne!(parity_new(&mut engine_session, source)["outcome"], "ok");
+		assert_eq!(
+			parity_old(&mut vm_session, "kept"),
+			parity_new(&mut engine_session, "kept")
+		);
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }

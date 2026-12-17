@@ -162,7 +162,7 @@ pub(crate) fn pair_tokenizer(
 	t.with_truncation(None)
 		.map_err(|e| format!("{op}: truncation: {e}"))?;
 	t.with_padding(None);
-	// behaviourally too, the complete structure: a probe pair encodes as
+	// behaviorally too, the complete structure: a probe pair encodes as
 	// exactly [CLS] A [SEP] B [SEP], A and B as they encode alone, with
 	// types 0 through the first [SEP] and 1 after it
 	let (cls, sep) = (t.token_to_id("[CLS]"), t.token_to_id("[SEP]"));
@@ -1077,7 +1077,7 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn a_fifo_config_is_refused_at_once() {
-		let d = fresh("fifo");
+		let d = scratch_dir("fifo");
 		let c = std::ffi::CString::new(d.join("config.json").to_str().unwrap()).unwrap();
 		assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
 		let (tx, rx) = std::sync::mpsc::channel();
@@ -1105,7 +1105,7 @@ mod tests_impl {
 	pub(super) use std::collections::HashMap;
 	pub(super) use std::path::Path;
 
-	pub(super) fn fresh(tag: &str) -> crate::owned_scratch::Scratch {
+	pub(super) fn scratch_dir(tag: &str) -> crate::owned_scratch::Scratch {
 		crate::owned_scratch::Scratch::temp(&format!("rnx-0146-ce-{tag}"))
 	}
 
@@ -1185,7 +1185,7 @@ mod tests_impl {
 		edit_tokenizer: impl FnOnce(&mut serde_json::Value),
 		edit_weights: impl FnOnce(&mut HashMap<String, CTensor>),
 	) -> crate::owned_scratch::Scratch {
-		let d = fresh("m");
+		let d = scratch_dir("m");
 		let mut c = config();
 		edit_config(&mut c);
 		write(&d, "config.json", &c);

@@ -97,16 +97,20 @@ pub(crate) fn observe(
 		},
 	};
 	let property = Property::for_function(function).ok_or("not a clock property")?;
-	let mut old = Session::new(context)?;
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context)?;
+	let mut engine_session = DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context()?,
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)?;
-	let a = capture(property, function, |input| parity_old(&mut old, input));
-	let b = capture(property, function, |input| parity_new(&mut new, input));
-	old.close()?;
-	new.close()?;
+	let a = capture(property, function, |input| {
+		parity_old(&mut vm_session, input)
+	});
+	let b = capture(property, function, |input| {
+		parity_new(&mut engine_session, input)
+	});
+	vm_session.close()?;
+	engine_session.close()?;
 	let class = property_class(&a, &b);
 	let raw = json!({"function":function,"property":property,"class":class,"legacy":a.raw,"domain":b.raw});
 	// Opt-in evidence goes into the campaign's fresh per-run directory.

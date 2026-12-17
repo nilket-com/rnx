@@ -39,10 +39,10 @@ pub(super) fn check(function: &Function, region: &Region) {
 	];
 	let (index, limit) = lower::fused_prefix_slots(region).unwrap();
 	for rows in (1..=9).chain([1023, 1024, 1025, 65535, 65536, 65537]) {
-		let old = vec![42.0; rows + 1];
+		let initial_values = vec![42.0; rows + 1];
 		let x: Vec<_> = first.iter().copied().cycle().take(rows + 1).collect();
 		let y: Vec<_> = second.iter().copied().cycle().take(rows + 1).collect();
-		let inputs = [&old[..], &x[..], &y[..]];
+		let inputs = [&initial_values[..], &x[..], &y[..]];
 		let mut store = Store::new(Default::default()).unwrap();
 		let [a, b] = [&x, &y].map(|values| {
 			let list = store
@@ -204,7 +204,7 @@ pub(super) fn check(function: &Function, region: &Region) {
 					);
 					let actual = scalars(&store, owners[0]);
 					assert_bits(&actual[..written], &checked_values[..written]);
-					assert_bits(&actual[written..], &old[written..]);
+					assert_bits(&actual[written..], &initial_values[written..]);
 					assert_bits(scalars(&store, owners[1]), &x);
 					assert_bits(scalars(&store, owners[2]), &y);
 				}

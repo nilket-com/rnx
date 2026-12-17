@@ -6,26 +6,26 @@ use std::{
 	process::Command,
 };
 
-struct Temp(PathBuf);
-impl Temp {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new() -> Self {
 		let path = std::env::temp_dir().join(format!("rnx-clean-control-{}", invocation_id()));
 		fs::create_dir(&path).unwrap();
 		Self(path)
 	}
 }
-impl Drop for Temp {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		fs::remove_dir_all(&self.0).unwrap();
 	}
 }
 
 fn shell(script: &str) {
-	let tmp = Temp::new();
+	let work_dir = SandboxDir::new();
 	let clean = Path::new(env!("CARGO_MANIFEST_DIR")).join("clean");
 	let out = Command::new("bash")
 		.args(["-euc", script, "clean-test"])
-		.arg(&tmp.0)
+		.arg(&work_dir.0)
 		.arg(clean)
 		.env("RNX_TEST_TOOLCHAIN", rnx_final::toolchain::cargo_arg())
 		.env_remove("RUSTUP_TOOLCHAIN")

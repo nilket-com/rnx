@@ -267,8 +267,8 @@ fn child() {
 	let legacy = std::env::var("RNX_EXTERNAL_ENGINE").unwrap() == "legacy";
 	let empty = std::env::var("RNX_EXTERNAL_EMPTY").unwrap() == "yes";
 	let context = || crate::routing_inventory::session_parity_context().unwrap();
-	let mut old = legacy.then(|| Session::new(context()).unwrap());
-	let mut new = (!legacy).then(|| {
+	let mut vm_session = legacy.then(|| Session::new(context()).unwrap());
+	let mut engine_session = (!legacy).then(|| {
 		domain_session::DomainSession::for_frontend(
 			context(),
 			crate::session::DEFAULT_CEILING,
@@ -288,10 +288,10 @@ fn child() {
 			.collect::<Vec<_>>()
 			.join(",");
 		let input = format!("{name}({args})");
-		let mut result = if let Some(s) = old.as_mut() {
+		let mut result = if let Some(s) = vm_session.as_mut() {
 			domain_session::transcripts::parity_old(s, &input)
 		} else {
-			domain_session::transcripts::parity_new(new.as_mut().unwrap(), &input)
+			domain_session::transcripts::parity_new(engine_session.as_mut().unwrap(), &input)
 		};
 		// Every fixture lists its successful call first; later calls must preserve its state.
 		if id == 0 {
@@ -306,10 +306,10 @@ fn child() {
 		normalize(&mut result, root.to_str().unwrap());
 		rows.push(json!({"input":input,"result":result,"state":state}));
 	}
-	if let Some(s) = old {
+	if let Some(s) = vm_session {
 		s.close().unwrap();
 	}
-	if let Some(mut s) = new {
+	if let Some(mut s) = engine_session {
 		s.close().unwrap();
 	}
 	std::fs::write(
@@ -357,8 +357,8 @@ fn engine(
 pub(crate) fn report(name: &str) -> Value {
 	assert!(NAMES.contains(&name));
 	let dir = private();
-	let mut old = Vec::new();
-	let mut new = Vec::new();
+	let mut vm_observation = Vec::new();
+	let mut engine_observation = Vec::new();
 	for empty in if name == "io::stdin" {
 		vec![false, true]
 	} else {
@@ -366,8 +366,8 @@ pub(crate) fn report(name: &str) -> Value {
 	} {
 		let suffix = if empty { "empty" } else { "data" };
 		for (role, kind, rows) in [
-			("old0", "legacy", &mut old),
-			("new0", "execution", &mut new),
+			("old0", "legacy", &mut vm_observation),
+			("new0", "execution", &mut engine_observation),
 		] {
 			let root = dir.join(format!("{suffix}-{role}"));
 			rows.push(engine(
@@ -380,8 +380,8 @@ pub(crate) fn report(name: &str) -> Value {
 			));
 		}
 	}
-	let a = json!({"outcome":"ok","calls":old});
-	let b = json!({"outcome":"ok","calls":new});
+	let a = json!({"outcome":"ok","calls":vm_observation});
+	let b = json!({"outcome":"ok","calls":engine_observation});
 	let (class, rule, worse) = classify(&a, &b);
 	let row = json!({"function":name,"input":"isolated per-call witness","legacy":a,"domain":b,"class":class,"wording_rule":rule,"domain_worse":worse});
 	if class == "Equal" {

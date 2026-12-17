@@ -58,7 +58,7 @@ fn key(value: &Value) -> std::string::String {
 
 /// Literal pre-D13 `Executor::leave` (41044332 execute.rs:685-698). It is the
 /// oracle and uses neither the new predicate nor any D13 helper.
-fn old_leave(e: &mut Executor, store: &mut Store) -> Result<()> {
+fn reference_leave(e: &mut Executor, store: &mut Store) -> Result<()> {
 	let frame = e
 		.frames
 		.pop()
@@ -100,7 +100,7 @@ fn observe(result: Result<()>, e: &Executor, store: &Store) -> Observed {
 fn compare_observed(setup: impl Fn(&mut Executor, &mut Store)) -> (bool, Observed) {
 	let (mut e0, mut s0) = (Executor::new().unwrap(), store());
 	setup(&mut e0, &mut s0);
-	let r0 = old_leave(&mut e0, &mut s0);
+	let r0 = reference_leave(&mut e0, &mut s0);
 	let expected = observe(r0, &e0, &s0);
 	let (mut e1, mut s1) = (Executor::new().unwrap(), store());
 	setup(&mut e1, &mut s1);
@@ -163,7 +163,7 @@ fn d13_all_scalar_windows_take_the_fast_path_exactly() {
 }
 
 #[test]
-fn d13_base_beyond_len_and_missing_frame_keep_the_old_outcome() {
+fn d13_base_beyond_len_and_missing_frame_keep_the_reference_outcome() {
 	assert!(!compare(|e, _| {
 		e.slots.try_push(Value::I64(1)).unwrap();
 		e.frames.try_push(frame(3)).unwrap();
@@ -174,7 +174,7 @@ fn d13_base_beyond_len_and_missing_frame_keep_the_old_outcome() {
 }
 
 #[test]
-fn d13_heap_anywhere_in_the_window_uses_the_old_loop() {
+fn d13_heap_anywhere_in_the_window_uses_the_general_loop() {
 	for at in 0..3 {
 		for kind in 0..4 {
 			let taken = compare(|e, s| {
@@ -230,7 +230,7 @@ fn d13_malformed_lease_release_fails_identically() {
 }
 
 #[test]
-fn d13_closed_store_uses_the_old_loop() {
+fn d13_closed_store_uses_the_general_loop() {
 	for len in 0..3 {
 		let taken = compare(|e, s| {
 			for v in &scalars()[..len] {
@@ -247,7 +247,7 @@ fn d13_closed_store_uses_the_old_loop() {
 }
 
 #[test]
-fn d13_queued_work_uses_the_old_loop() {
+fn d13_queued_work_uses_the_general_loop() {
 	for malformed in [false, true] {
 		for len in 0..3 {
 			let taken = compare(|e, s| {

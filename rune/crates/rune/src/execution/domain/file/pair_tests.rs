@@ -20,7 +20,7 @@ impl Drop for Sample {
 }
 
 #[test]
-fn file_pair_reads_both_inputs_and_keeps_the_new_result() {
+fn file_pair_reads_both_inputs_and_keeps_the_replacement_result() {
 	use core::sync::atomic::{AtomicUsize, Ordering};
 	static FAILURE: AtomicUsize = AtomicUsize::new(0);
 	static CREDIT: AtomicUsize = AtomicUsize::new(0);

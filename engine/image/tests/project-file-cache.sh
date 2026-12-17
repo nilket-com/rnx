@@ -4,13 +4,13 @@ set -eu
 stock=$(realpath -- "$1")
 empty=$(realpath -- "$2")
 pair=$(realpath -- "$3")
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-export XDG_CACHE_HOME="$tmp/cache"
-printf '%s\n' 'pub fn main(args){42}' >"$tmp/main.rn"
+scratch_dir=$(mktemp -d)
+trap 'rm -rf -- "$scratch_dir"' EXIT
+export XDG_CACHE_HOME="$scratch_dir/cache"
+printf '%s\n' 'pub fn main(args){42}' >"$scratch_dir/main.rn"
 run() {
-	"$1" run "$tmp/main.rn" >"$tmp/out"
-	printf '42\n' | cmp - "$tmp/out"
+	"$1" run "$scratch_dir/main.rn" >"$scratch_dir/out"
+	printf '42\n' | cmp - "$scratch_dir/out"
 }
 run "$stock"
 run "$empty"
@@ -19,30 +19,30 @@ root=$XDG_CACHE_HOME/rnx-file-images
 members() {
 	find "$root" -type f \( -name helper -o -name engine \) -printf '%i %P\n' | LC_ALL=C sort
 }
-members >"$tmp/cold"
-test "$(wc -l <"$tmp/cold")" -eq 6
+members >"$scratch_dir/cold"
+test "$(wc -l <"$scratch_dir/cold")" -eq 6
 run "$empty"
 run "$stock"
 run "$pair"
-members >"$tmp/warm"
-cmp "$tmp/cold" "$tmp/warm"
+members >"$scratch_dir/warm"
+cmp "$scratch_dir/cold" "$scratch_dir/warm"
 
 # A busy old generation survives. The next due sweep removes only owned
 # members. A remaining foreign file cannot turn a successful launch into a fault.
 name=$(printf '%064d-%064d' 1 2)
-old=$root/projects/$name
-mkdir -m 700 "$old"
-touch "$old/engine" "$old/stray"
-touch -d '10 days ago' "$old" "$root/projects"
+prior_generation=$root/projects/$name
+mkdir -m 700 "$prior_generation"
+touch "$prior_generation/engine" "$prior_generation/stray"
+touch -d '10 days ago' "$prior_generation" "$root/projects"
 (
 	flock -s 8
 	run "$empty"
-	test -f "$old/engine"
-) 8<"$old"
+	test -f "$prior_generation/engine"
+) 8<"$prior_generation"
 touch -d '2 days ago' "$root/projects"
 run "$empty"
-test ! -e "$old/engine"
-test -f "$old/stray"
-members >"$tmp/after"
-cmp "$tmp/cold" "$tmp/after"
+test ! -e "$prior_generation/engine"
+test -f "$prior_generation/stray"
+members >"$scratch_dir/after"
+cmp "$scratch_dir/cold" "$scratch_dir/after"
 echo "PASS shared project generations reused, locked generation preserved, expired member retired"

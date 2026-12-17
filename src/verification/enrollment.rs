@@ -81,7 +81,7 @@ pub(super) fn typed_stock(value: &rune::Value, depth: usize) -> Json {
 	panic!("unreviewed stock output: {}", value.type_info());
 }
 
-pub(super) fn typed_fresh(
+pub(super) fn typed_execution(
 	store: &mut Store,
 	executor: &mut Executor,
 	program: &frontend::Program,
@@ -99,7 +99,7 @@ pub(super) fn typed_fresh(
 			let mut children = Vec::new();
 			for i in 0..store.root_len(root).unwrap() {
 				let child = store.root_get(root, i).unwrap();
-				children.push(typed_fresh(store, executor, program, &child, depth + 1));
+				children.push(typed_execution(store, executor, program, &child, depth + 1));
 				store.root_release(child).unwrap();
 			}
 			if tag == Type::Tuple {
@@ -130,7 +130,7 @@ pub(super) fn typed_fresh(
 			store.root_release(flag).unwrap();
 			let child = store.root_get(&projected, 1).unwrap();
 			let result = if payload {
-				Some(typed_fresh(store, executor, program, &child, depth + 1))
+				Some(typed_execution(store, executor, program, &child, depth + 1))
 			} else {
 				assert!(matches!(
 					store.root_scalar(&child).unwrap(),
@@ -292,7 +292,7 @@ fn stock_error(e: &rune::runtime::VmError, output: &Path) -> Json {
 	assert_eq!(sites.len(), 1, "unreviewed stock trace shape");
 	json!({"status":"error", "class":format!("{class:?}"),"primary":primary,"arg":arg,"message":display,"captures":captures,"site":sites[0],"frames":[]})
 }
-fn fresh_error(
+fn execution_error(
 	f: &rune::execution::execute::Failure,
 	program: &frontend::Program,
 	output: &Path,
@@ -384,7 +384,7 @@ fn fresh_error(
 	result
 }
 
-fn invoke_fresh(
+fn invoke_execution(
 	executor: &mut Executor,
 	store: &mut Store,
 	program: &frontend::Program,
@@ -395,14 +395,14 @@ fn invoke_fresh(
 ) -> Json {
 	match executor.invoke(program, store, main, args, fuel) {
 		Ok(root) => {
-			let v = typed_fresh(store, executor, program, &root, 0);
+			let v = typed_execution(store, executor, program, &root, 0);
 			store.root_release(root).unwrap();
 			json!({"status":"value","typed":v})
 		}
-		Err(f) => fresh_error(&f, program, output),
+		Err(f) => execution_error(&f, program, output),
 	}
 }
-fn fresh(
+fn execute_case(
 	row: &Json,
 	ctx: &Context,
 	lifecycle: &crate::lifecycle::Lifecycle,
@@ -482,7 +482,7 @@ fn fresh(
 			let root = store
 				.root_variant(tag, success, if payload { Some(&child) } else { None })
 				.unwrap();
-			let observed = typed_fresh(&mut store, &mut executor, &program, &root, 0);
+			let observed = typed_execution(&mut store, &mut executor, &program, &root, 0);
 			let expected = json!({"variant":if tag==Type::Option{"Option"}else{"Result"},"success":success,"payload":if payload{Some(json!({"string_hex":hex(b"probe")}))}else{None}});
 			assert_eq!(observed, expected);
 			checks.push(observed);
@@ -492,7 +492,7 @@ fn fresh(
 		helper_checks = json!(checks);
 	}
 	let before = wall_ms();
-	let outcome = invoke_fresh(
+	let outcome = invoke_execution(
 		&mut executor,
 		&mut store,
 		&program,
@@ -519,7 +519,7 @@ fn fresh(
 			let negative_tree = tree_snapshot(Path::new("."));
 			assert!(executor.is_idle());
 			executor.set_host_runtime(Some(runtime.clone())).unwrap();
-			let recovery = invoke_fresh(
+			let recovery = invoke_execution(
 				&mut executor,
 				&mut store,
 				&program,
@@ -544,7 +544,7 @@ fn fresh(
 				let mut src = sources("pub fn main(){42}");
 				let free = frontend::compile(&mut src, ctx, &mut Diagnostics::new(), 1).unwrap();
 				let id = free.function(Hash::type_hash(["main"])).unwrap();
-				let free_result = invoke_fresh(
+				let free_result = invoke_execution(
 					&mut executor,
 					&mut store,
 					&free,
@@ -558,7 +558,7 @@ fn fresh(
 			extra = json!({"control":control,"negative_tree":negative_tree,"negative_stderr_bytes":0,"recovery":recovery});
 		} else {
 			assert_eq!(outcome["status"], "value");
-			let second = invoke_fresh(
+			let second = invoke_execution(
 				&mut executor,
 				&mut store,
 				&program,
@@ -642,7 +642,7 @@ fn child_inner(args: &[String]) -> Json {
 		input_source
 	};
 	let observed = if engine == "fresh" {
-		fresh(&row, &ctx, &lifecycle, &source, output)
+		execute_case(&row, &ctx, &lifecycle, &source, output)
 	} else {
 		assert_eq!(engine, "stock");
 		let mut src = sources(&source);
@@ -1172,14 +1172,14 @@ mod controller {
 			&out.join("STOCK.json"),
 			&json!({"status":"PASS","records":stock}),
 		)?;
-		let mut fresh = Vec::new();
+		let mut execution_rows = Vec::new();
 		let mut exact = 0;
 		let mut resource = 0;
-		for (row, old) in rows.iter().zip(&stock) {
+		for (row, vm_row) in rows.iter().zip(&stock) {
 			let got = runner.invoke(row, "fresh", "fresh", None)?;
 			match row["policy"].as_str().unwrap() {
 				"Retained-resource" => {
-					assert_eq!(old["observation"]["outcome"]["status"], "value");
+					assert_eq!(vm_row["observation"]["outcome"]["status"], "value");
 					assert_eq!(got["observation"]["outcome"]["status"], "error");
 					assert_eq!(got["observation"]["outcome"]["primary"], "StoreCapacity");
 					assert_eq!(got["stderr_hex"], "");
@@ -1189,7 +1189,7 @@ mod controller {
 				_ => {
 					assert_eq!(
 						semantic(&got),
-						semantic(old),
+						semantic(vm_row),
 						"fresh exact delta {}",
 						row["id"]
 					);
@@ -1198,9 +1198,9 @@ mod controller {
 			}
 			if row["watch"] == "fuel-full" {
 				assert_eq!(got["stderr_hex"], "65".repeat(64));
-				assert_eq!(old["stderr_hex"], "65".repeat(64));
+				assert_eq!(vm_row["stderr_hex"], "65".repeat(64));
 			}
-			fresh.push(got);
+			execution_rows.push(got);
 		}
 		assert_eq!((exact, resource), (109, 1));
 		let controlrows: Vec<_> = corpus.iter().filter(|r| r["policy"] == "Control").collect();
@@ -1251,7 +1251,7 @@ mod controller {
 		}
 		let indexed: BTreeMap<_, _> = rows
 			.iter()
-			.zip(&fresh)
+			.zip(&execution_rows)
 			.map(|(r, g)| (r["label"].as_str().unwrap(), g))
 			.collect();
 		let mut helpers = 0;
@@ -1333,7 +1333,7 @@ mod controller {
 		assert_eq!(hash(&runner.child)?, runner.child_hash);
 		write(
 			&out.join("FRESH.json"),
-			&json!({"status":"PASS","records":fresh,"runtime_controls":controls,"frontier":frontier,"classifier_subjects":classifier_results}),
+			&json!({"status":"PASS","records":execution_rows,"runtime_controls":controls,"frontier":frontier,"classifier_subjects":classifier_results}),
 		)?;
 		let summary = json!({"status":"PASS","stock_rows":110,"execution_rows":110,"exact_rows":exact,"retained_resource":resource,"runtime_controls":5,"helper_checks":helpers,"projection_checks":projections,"frontier_budgets":67,"first_success_budget":66,"classifier_subject_rejects":2,"fixed_string_rejects":6,"invalid_chain_rejects":2,"seconds":started.elapsed().as_secs_f64(),"child_binary_sha256":runner.child_hash});
 		write(&out.join("RESULT.json"), &summary)?;

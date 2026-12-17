@@ -2,11 +2,11 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 mod harness;
-fn session(term: &str, colour: &str, input: &str) -> (Output, String) {
+fn session(term: &str, color: &str, input: &str) -> (Output, String) {
 	let dir = harness::scratch("numbering");
 	let history = dir.join("history");
 	let mut child = Command::new(env!("CARGO_BIN_EXE_rnx"))
-		.arg(format!("--color={colour}"))
+		.arg(format!("--color={color}"))
 		.env("TERM", term)
 		.env_remove("NO_COLOR")
 		.env("RNX_HISTORY", &history)
@@ -45,7 +45,7 @@ fn marker_visibility_tracks_the_actual_reader_including_uppercase_unsupported_mo
 	}
 }
 #[test]
-fn renumbering_keeps_history_and_old_origins_while_reset_clears_origins() {
+fn renumbering_keeps_history_and_prior_origins_while_reset_clears_origins() {
 	let input = "let x = 7;\nlet v = [x];\nfn kept(n) { n + 1 }\nlet c = |v| v.missing_method();\n:debug\n:renumber\n:debug\n:vars\nc(1)\nlet broken = ;\n:renumber\n:renumber\nlet broken = ;\n:reset\n:vars\nx\n:quit\n";
 	let (out, history) = session("dumb", "never", input);
 	let stdout = String::from_utf8(out.stdout).unwrap();
@@ -73,7 +73,7 @@ fn renumbering_keeps_history_and_old_origins_while_reset_clears_origins() {
 	assert!(after.contains(before), "{stdout}");
 }
 #[test]
-fn colours_are_separable_and_commands_are_not_marked_as_results() {
+fn colors_are_separable_and_commands_are_not_marked_as_results() {
 	let input = "1\n:renumber\n2\n:help :renumber\n:quit\n";
 	let (plain, _) = session("dumb", "never", input);
 	let (styled, _) = session("dumb", "always", input);

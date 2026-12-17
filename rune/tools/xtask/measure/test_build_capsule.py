@@ -21,7 +21,7 @@ class CapsuleTests(unittest.TestCase):
         (self.root / 'cache' / 'registry').mkdir()
         (self.root / 'cache' / 'registry' / 'cache-marker').write_text('cache')
 
-    def test_capsule_masks_home_and_tmp_and_makes_inputs_read_only(self):
+    def test_capsule_masks_home_and_scratch_and_makes_inputs_read_only(self):
         nested_harness = self.root / 'out' / 'harness'
         nested_harness.mkdir()
         (nested_harness / 'marker').write_text('harness')

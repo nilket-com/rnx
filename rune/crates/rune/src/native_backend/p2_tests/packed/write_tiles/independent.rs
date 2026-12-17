@@ -239,7 +239,7 @@ fn inputs(n: usize) -> [Vec<f64>; 3] {
 		(0..len).map(|i| x[(i + 4) % x.len()]).collect(),
 	]
 }
-fn new_store() -> Store {
+fn test_store() -> Store {
 	Store::new(crate::execution::heap::Limits {
 		entries: 1024,
 		bytes: 256 << 20,
@@ -366,7 +366,7 @@ fn sweep(name: &str, f: &Function, r: Option<&Region>) {
 	for (n, b, alias) in cases {
 		let arrays = inputs(n);
 		let a = arrays.each_ref().map(Vec::as_slice);
-		let mut s = new_store();
+		let mut s = test_store();
 		let [z, x, y] = super::super::write_three::arrays(&mut s, a).map(|v| s.export(v));
 		let limit = s.root_i64(n as i64);
 		let mut executor = Executor::new().unwrap();
@@ -443,7 +443,7 @@ fn sweep(name: &str, f: &Function, r: Option<&Region>) {
 				} else {
 					&[1024][..]
 				} {
-					let mut t = Fixture::with_arrays(new_store(), f, r, n, a);
+					let mut t = Fixture::with_arrays(test_store(), f, r, n, a);
 					t.window[2] = t.sources[0];
 					t.window[3] = if alias { t.sources[0] } else { t.sources[1] };
 					t.window[4] = Value::F64(1.);
@@ -527,7 +527,7 @@ fn assert_raw_bits(actual: &[f64], expected: &[f64]) {
 
 fn result_tuple(code: &Code, main: u32, on: bool) -> String {
 	cache::enable_for_test(on);
-	let mut s = new_store();
+	let mut s = test_store();
 	let n = s.root_i64(4);
 	let mut executor = Executor::new().unwrap();
 	executor.set_native_enabled(on);
@@ -563,7 +563,7 @@ fn cancellations(name: &str, code: &Code) {
 		for on in [false, true] {
 			execution();
 			cache::enable_for_test(on);
-			let mut s = new_store();
+			let mut s = test_store();
 			let [z, x, y] = super::super::write_three::arrays(&mut s, a).map(|v| s.export(v));
 			let limit = s.root_i64(n as i64);
 			let mut e = Executor::new().unwrap();
@@ -605,7 +605,7 @@ fn guards_0450(name: &str, f: &Function, r: &Region, native: &NativeRegion) {
 	for idx in 1..=if r.writes_three() { 3 } else { 2 } {
 		let t = Fixture::new(f, r);
 		let owner = t.store.export(t.window[idx]);
-		assert!(new_store().import(&owner).is_err());
+		assert!(test_store().import(&owner).is_err());
 		assert_eq!(t.store.import(&owner).unwrap(), t.window[idx]);
 		for plant in ["short", "stale", "type", "alias", "reader", "swapped"] {
 			if (plant == "alias" && idx == 1) || (plant == "reader" && idx != 1) {

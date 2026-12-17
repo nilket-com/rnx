@@ -158,21 +158,21 @@ fn d9_stale_retain_refused_before_and_after_slot_reuse() {
 		ErrorKind::InvalidHandle
 	);
 	assert_eq!(state(&store), before);
-	let new = store.string("new").unwrap();
-	let (Value::Heap(old_h), Value::Heap(new_h)) = (stale, new) else {
+	let replacement = store.string("new").unwrap();
+	let (Value::Heap(stale_handle), Value::Heap(replacement_handle)) = (stale, replacement) else {
 		panic!("heap expected")
 	};
 
-	assert_eq!(old_h.slot, new_h.slot);
-	assert_ne!(old_h.generation, new_h.generation);
+	assert_eq!(stale_handle.slot, replacement_handle.slot);
+	assert_ne!(stale_handle.generation, replacement_handle.generation);
 	let before = state(&store);
 	assert_eq!(
 		store.retain(stale).unwrap_err().kind,
 		ErrorKind::InvalidHandle
 	);
 	assert_eq!(state(&store), before);
-	assert_eq!(store.text(new).unwrap(), "new");
-	store.release(new).unwrap();
+	assert_eq!(store.text(replacement).unwrap(), "new");
+	store.release(replacement).unwrap();
 }
 
 #[test]

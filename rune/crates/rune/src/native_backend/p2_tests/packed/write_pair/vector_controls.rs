@@ -23,9 +23,9 @@ impl Case<'_> {
 		initial: [&[f64]; 2],
 		expected: &[f64],
 	) -> commit::Exited {
-		let [old, input] = initial;
+		let [initial_values, input] = initial;
 		let mut store = Store::new(Default::default()).unwrap();
-		let [y, x] = arrays(&mut store, old, input);
+		let [y, x] = arrays(&mut store, initial_values, input);
 		let r = self.region;
 		let mut window = window_for(self.function, r, y, x, rows as i64);
 		for (&slot, class) in r.slots.iter().zip(&r.entry) {
@@ -136,7 +136,7 @@ pub(super) fn check() {
 	let negative_zero = program(&SOURCE.replace("0.5 *", "(-0.0) *"));
 	let negative_main = negative_zero.function(Hash::type_hash(["main"])).unwrap();
 	let zero_main = zero.function(Hash::type_hash(["main"])).unwrap();
-	let old = [
+	let initial_values = [
 		-1.0,
 		-0.0,
 		0.0,
@@ -189,7 +189,7 @@ pub(super) fn check() {
 			limit: limit as usize / 8,
 		};
 		for rows in (1..=9).chain([1023, 1024, 1025, 65535, 65536, 65537]) {
-			let initial: Vec<_> = old.into_iter().cycle().take(rows + 1).collect();
+			let initial: Vec<_> = initial_values.into_iter().cycle().take(rows + 1).collect();
 			let inputs: Vec<_> = x.into_iter().cycle().take(rows + 1).collect();
 			let fuels: Vec<_> = if rows <= 9 {
 				(0..=2 * rows + 2).collect()

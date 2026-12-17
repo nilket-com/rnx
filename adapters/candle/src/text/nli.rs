@@ -896,7 +896,7 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn a_fifo_config_is_refused_at_once() {
-		let d = fresh("fifo");
+		let d = scratch_dir("fifo");
 		let c = std::ffi::CString::new(d.join("config.json").to_str().unwrap()).unwrap();
 		assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
 		let (tx, rx) = std::sync::mpsc::channel();
@@ -930,7 +930,7 @@ mod tests_impl {
 	pub(super) use std::collections::HashMap;
 	pub(super) use std::path::Path;
 
-	pub(super) fn fresh(tag: &str) -> crate::owned_scratch::Scratch {
+	pub(super) fn scratch_dir(tag: &str) -> crate::owned_scratch::Scratch {
 		crate::owned_scratch::Scratch::temp(&format!("rnx-0148-nli-{tag}"))
 	}
 
@@ -1014,7 +1014,7 @@ mod tests_impl {
 		edit_tokenizer: impl FnOnce(&mut serde_json::Value),
 		edit_weights: impl FnOnce(&mut HashMap<String, CTensor>),
 	) -> crate::owned_scratch::Scratch {
-		let d = fresh("m");
+		let d = scratch_dir("m");
 		let mut c = config();
 		edit_config(&mut c);
 		write(&d, "config.json", &c);

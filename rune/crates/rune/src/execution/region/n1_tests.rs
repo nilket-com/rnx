@@ -113,7 +113,7 @@ fn n1_checked_arithmetic_retry_matches_full_interpreter_observation() {
 }
 
 #[test]
-fn n1_new_copy_guard_and_cancel_refuse_before_runner_or_mutation() {
+fn n1_copied_parameter_guard_and_cancel_refuse_before_runner_or_mutation() {
 	let code = build(vec![copied_parameter()]);
 	let r = admitted(&code, 0, 1);
 	assert_eq!(

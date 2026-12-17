@@ -5,7 +5,7 @@ mod inputs;
 mod outcome;
 use outcome::Outcome;
 
-use super::{Result, write_new};
+use super::{Result, write_exclusive};
 use engines::Engines;
 use serde_json::{Value, json};
 use std::{
@@ -133,7 +133,7 @@ pub(super) fn exit_child(source: &str, mode: &str, output: &Path) -> Result<()> 
 			.ok_or("admitted exit probe refused")?;
 		engines.execution(&program, entry, mode == "on", crate::runner::BUDGET)?
 	};
-	write_new(output, &json!(ok))
+	write_exclusive(output, &json!(ok))
 }
 fn exit_status(root: &Path, source: &str, mode: &str) -> Result<Outcome> {
 	let output = root.join("exit-outcome.json");
@@ -166,7 +166,7 @@ pub(super) fn sweep(root: &Path, receipt: &Path) -> Result<()> {
 	if let Err(error) = &result
 		&& !receipt.exists()
 	{
-		write_new(receipt, &json!({"status":"FAIL","error":error.to_string()}))?;
+		write_exclusive(receipt, &json!({"status":"FAIL","error":error.to_string()}))?;
 	}
 	result
 }
@@ -252,7 +252,7 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 		}
 	}
 	let pass = failing.is_empty();
-	write_new(
+	write_exclusive(
 		receipt,
 		&json!({"status":if pass {"PASS"} else {"FAIL"}, "registry":rows.len(),"admitted":admitted,"positions":positions,"probed_positions":probed_positions,"identities":qualified,"kinds":kinds.keys().collect::<Vec<_>>(),"compared":compared,"refused":refused,"routes":routes,"pinned":0,"unexpected":failing,"allowed_by_cause_both_modes":allowed,"elapsed_seconds":started.elapsed().as_secs_f64()}),
 	)?;

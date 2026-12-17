@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-struct Temp(PathBuf);
-impl Temp {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new() -> Self {
 		static N: AtomicUsize = AtomicUsize::new(0);
 		let p = std::env::temp_dir().join(format!(
@@ -41,14 +41,14 @@ impl Temp {
 		native(&self.0, &mut Allowance::default()).unwrap()
 	}
 }
-impl Drop for Temp {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		fs::remove_dir_all(&self.0).unwrap();
 	}
 }
 #[test]
 fn versioned_encoding_and_changes() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("a", b"x");
 	let initial = t.source();
 	let mut expected = blake3::Hasher::new();
@@ -71,7 +71,7 @@ fn versioned_encoding_and_changes() {
 }
 #[test]
 fn source_exclusions_are_exact_and_scoped() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("main.rn", b"x");
 	t.write(".git/state", b"ignored");
 	let before = source(&t.0, true, &mut Allowance::default()).unwrap();
@@ -93,7 +93,7 @@ fn source_exclusions_are_exact_and_scoped() {
 }
 #[test]
 fn native_working_tree_not_index_and_ignored_qualification() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("Cargo.toml", b"manifest");
 	t.write("src.rs", b"old");
 	t.write(".gitignore", b"ignored\n");
@@ -117,9 +117,9 @@ fn native_working_tree_not_index_and_ignored_qualification() {
 }
 #[test]
 fn allowances_span_roots_and_bound_empty_entries() {
-	let a = Temp::new();
+	let a = SandboxDir::new();
 	a.write("a", b"abc");
-	let b = Temp::new();
+	let b = SandboxDir::new();
 	b.write("b", b"def");
 	let mut budget = Allowance {
 		entries: 2,
@@ -147,7 +147,7 @@ fn allowances_span_roots_and_bound_empty_entries() {
 			.unwrap_err()
 			.contains("entry allowance")
 	);
-	let empty = Temp::new();
+	let empty = SandboxDir::new();
 	fs::create_dir(empty.0.join("empty")).unwrap();
 	assert!(
 		source(
@@ -168,11 +168,11 @@ fn modes_symlinks_special_and_non_unicode_refuse() {
 		ffi::OsStringExt,
 		fs::{PermissionsExt, symlink},
 	};
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("x", b"a");
-	let old = t.source();
+	let original_tree = t.source();
 	fs::set_permissions(t.0.join("x"), fs::Permissions::from_mode(0o755)).unwrap();
-	assert_ne!(old.blake3, t.source().blake3);
+	assert_ne!(original_tree.blake3, t.source().blake3);
 	t.init();
 	symlink("x", t.0.join("link")).unwrap();
 	assert!(
@@ -217,7 +217,7 @@ fn modes_symlinks_special_and_non_unicode_refuse() {
 }
 #[test]
 fn submodules_and_unmerged_entries_refuse() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("x", b"a");
 	t.init();
 	let hash = Command::new("git")
@@ -252,7 +252,7 @@ pub(super) fn after_open(path: &Path) {
 }
 #[test]
 fn single_file_matches_tree_record_and_shared_allowance() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	for size in [0, 1, 16383, 16384, 16385, 32768] {
 		t.write("data", vec![b'x'; size]);
 		for available in [
@@ -288,7 +288,7 @@ fn single_file_matches_tree_record_and_shared_allowance() {
 }
 #[test]
 fn shared_reader_refuses_early_eof_and_growth_for_single_and_tree() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	for single in [false, true] {
 		for grow in [false, true] {
 			t.write("data", b"abc");
@@ -326,7 +326,7 @@ fn single_file_preserves_modes_and_refusals() {
 		ffi::OsStringExt,
 		fs::{PermissionsExt, symlink},
 	};
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("x", b"x");
 	fs::set_permissions(t.0.join("x"), fs::Permissions::from_mode(0o755)).unwrap();
 	assert!(
@@ -363,7 +363,7 @@ fn independent_v2_vectors_and_order() {
 	use std::os::unix::fs::PermissionsExt;
 	let vectors: serde_json::Value = serde_json::from_str(include_str!("vectors.json")).unwrap();
 	for case in vectors.as_array().unwrap() {
-		let t = Temp::new();
+		let t = SandboxDir::new();
 		for file in case["files"].as_array().unwrap().iter().rev() {
 			let hex = file["hex"].as_str().unwrap();
 			let bytes: Vec<_> = (0..hex.len())
@@ -388,7 +388,7 @@ fn independent_v2_vectors_and_order() {
 
 #[test]
 fn v1_and_v2_preserve_read_failures_and_accounting() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	for legacy in [false, true] {
 		for grow in [false, true] {
 			t.write("data", b"abc");
@@ -422,7 +422,7 @@ fn v1_and_v2_preserve_read_failures_and_accounting() {
 
 #[test]
 fn duplicate_framed_names_refuse() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("a", b"x");
 	assert!(
 		hash_files(
@@ -457,7 +457,7 @@ fn nested_observations_end_after_each_call() {
 		assert!(child.status().unwrap().success());
 		return;
 	}
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("base", b"runtime");
 	t.write("adapter/lib.rs", b"adapter");
 	t.write("second/lib.rs", b"second");

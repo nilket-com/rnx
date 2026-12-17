@@ -88,14 +88,14 @@ fn reuse_matrix_failure_and_retention() {
 				})
 				.collect();
 			let refs: Vec<_> = inputs.iter().collect();
-			let fresh = column::apply(&mut k, &refs, options(1000000), || false).unwrap();
-			let expected = bits(&fresh.series);
-			let work = fresh.remaining_work;
+			let allocated = column::apply(&mut k, &refs, options(1000000), || false).unwrap();
+			let expected = bits(&allocated.series);
+			let work = allocated.remaining_work;
 			let path = format!("{:?}", k.last_path());
-			let shared = fresh.series.clone();
+			let shared = allocated.series.clone();
 			let sliced = shared.slice(1, n - 1);
 			for donor in [
-				fresh.series,
+				allocated.series,
 				floats(vec![99.0; n]),
 				floats(vec![99.0; n * 4]),
 				floats(vec![99.0; 1]),
@@ -124,7 +124,7 @@ fn reuse_matrix_failure_and_retention() {
 		-0.0,
 		f64::INFINITY,
 	]);
-	let fresh = column::apply(&mut k, &[&input], options(10000), || false).unwrap();
+	let allocated = column::apply(&mut k, &[&input], options(10000), || false).unwrap();
 	let reused = column::apply_reusing(
 		&mut k,
 		&[&input],
@@ -133,7 +133,7 @@ fn reuse_matrix_failure_and_retention() {
 		|| false,
 	)
 	.unwrap();
-	assert_eq!(bits(&fresh.series), bits(&reused.series));
+	assert_eq!(bits(&allocated.series), bits(&reused.series));
 	let err = column::apply(&mut k, &[&input], options(0), || false)
 		.err()
 		.expect("expected failure");
@@ -142,7 +142,8 @@ fn reuse_matrix_failure_and_retention() {
 		.expect("expected failure");
 	assert_eq!(err.to_string(), reused_err.to_string());
 	assert!(
-		column::apply_reusing(&mut k, &[&input], options(10000), fresh.series, || true).is_err()
+		column::apply_reusing(&mut k, &[&input], options(10000), allocated.series, || true)
+			.is_err()
 	);
 	let empty = floats(vec![]);
 	let zero = column::apply_reusing(

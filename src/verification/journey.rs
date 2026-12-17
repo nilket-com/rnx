@@ -23,7 +23,7 @@ pub(super) fn stock_arguments() -> Result<rune::Value> {
 	)?)
 }
 
-pub(super) fn fresh_arguments(store: &mut Store) -> Result<Root> {
+pub(super) fn execution_arguments(store: &mut Store) -> Result<Root> {
 	let mut strings = Vec::new();
 	for text in ARGS {
 		strings.push(

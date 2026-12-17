@@ -314,7 +314,7 @@ fn suite_map_and_suite_compare_require_explicit_base() {
 }
 
 #[test]
-fn bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways() {
+fn bijection_with_added_accepts_declared_addition_and_fails_closed_both_ways() {
 	assert!(parse_added_spec("no_separator").is_err());
 	assert!(parse_added_spec("::missing_target").is_err());
 	assert!(parse_added_spec("missing_name::").is_err());
@@ -325,14 +325,14 @@ fn bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways() {
 
 	let base_all = BTreeSet::from([id("test", "alpha", "one"), id("test", "beta", "two")]);
 	let base_ign = BTreeSet::new();
-	let cand_with_new = BTreeSet::from([
+	let with_addition = BTreeSet::from([
 		id("test", "suite", "alpha::one"),
 		id("test", "suite", "beta::two"),
 		id("test", "suite", "isolation_audit::check"),
 	]);
 
 	// Undeclared addition still fails.
-	let undeclared = verify_bijection(&base_all, &base_ign, &cand_with_new, &BTreeSet::new());
+	let undeclared = verify_bijection(&base_all, &base_ign, &with_addition, &BTreeSet::new());
 	assert_eq!(undeclared.status, "FAIL");
 	assert_eq!(undeclared.extra_in_candidate.len(), 1);
 
@@ -341,7 +341,7 @@ fn bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways() {
 	let accepted = verify_bijection_with_added(
 		&base_all,
 		&base_ign,
-		&cand_with_new,
+		&with_addition,
 		&BTreeSet::new(),
 		&declared,
 	);
@@ -355,14 +355,14 @@ fn bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways() {
 	);
 
 	// Direction 1 fail-closed: declared addition missing from candidate.
-	let cand_without_new = BTreeSet::from([
+	let without_addition = BTreeSet::from([
 		id("test", "suite", "alpha::one"),
 		id("test", "suite", "beta::two"),
 	]);
 	let missing = verify_bijection_with_added(
 		&base_all,
 		&base_ign,
-		&cand_without_new,
+		&without_addition,
 		&BTreeSet::new(),
 		&declared,
 	);
@@ -377,7 +377,7 @@ fn bijection_with_added_accepts_declared_new_test_and_fails_closed_both_ways() {
 	let present_in_base = verify_bijection_with_added(
 		&base_all,
 		&base_ign,
-		&cand_without_new,
+		&without_addition,
 		&BTreeSet::new(),
 		&existing_declared,
 	);

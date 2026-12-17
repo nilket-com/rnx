@@ -36,12 +36,12 @@ fn repl(engine: Option<&str>, input: &str) -> Output {
 #[test]
 fn default_stays_legacy_and_execution_session_is_sticky_across_reset() {
 	let input = "let n=7;let c=||n;let shared=[1];0\nshared.push(2);c()\nshared.len()\n:vars\n:help shared\n:renumber\nc()\n:reset\n7\n:quit\n";
-	let old = repl(Some("legacy"), input);
+	let vm_run = repl(Some("legacy"), input);
 	for engine in [None, Some("auto"), Some("execution")] {
 		let actual = repl(engine, input);
 		assert!(actual.status.success(), "{:?}", actual);
-		assert_eq!(actual.stdout, old.stdout, "{engine:?}");
-		assert_eq!(actual.stderr, old.stderr, "{engine:?}");
+		assert_eq!(actual.stdout, vm_run.stdout, "{engine:?}");
+		assert_eq!(actual.stderr, vm_run.stderr, "{engine:?}");
 	}
 	let actual = repl(
 		Some("execution"),

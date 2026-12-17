@@ -33,9 +33,10 @@ struct Policy {
 
 impl<'ast> Visit<'ast> for Policy {
 	fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-		let old = std::mem::replace(&mut self.function, function.sig.ident.to_string());
+		let enclosing_function =
+			std::mem::replace(&mut self.function, function.sig.ident.to_string());
 		visit::visit_item_fn(self, function);
-		self.function = old;
+		self.function = enclosing_function;
 	}
 
 	fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {

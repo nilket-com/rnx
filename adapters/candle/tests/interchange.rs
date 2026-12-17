@@ -189,7 +189,7 @@ fn writers_are_byte_identical_to_candles() {
 }
 
 #[test]
-fn writers_create_new_files_only_and_check_first() {
+fn writers_create_files_exclusively_and_check_first() {
 	let d = scratch("refuse-write");
 	let existing = d.join("there.npy");
 	std::fs::write(&existing, b"keep me").unwrap();

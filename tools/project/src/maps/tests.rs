@@ -4,8 +4,8 @@ use std::{
 	path::PathBuf,
 	sync::atomic::{AtomicUsize, Ordering},
 };
-struct Temp(PathBuf);
-impl Temp {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new() -> Self {
 		static N: AtomicUsize = AtomicUsize::new(0);
 		let p = std::env::temp_dir().join(format!(
@@ -17,14 +17,14 @@ impl Temp {
 		Self(p)
 	}
 }
-impl Drop for Temp {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		fs::remove_dir_all(&self.0).unwrap();
 	}
 }
 #[test]
 fn identical_reuses_missing_and_different_publish_and_failure_survives() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	let path = t.0.join("map.json");
 	let count = Cell::new(0);
 	let publish = || {
@@ -50,7 +50,7 @@ fn identical_reuses_missing_and_different_publish_and_failure_survives() {
 }
 #[test]
 fn oversized_and_non_regular_maps_never_publish() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	let path = t.0.join("map.json");
 	fs::File::create(&path)
 		.unwrap()
@@ -73,7 +73,7 @@ fn oversized_and_non_regular_maps_never_publish() {
 #[test]
 fn symlink_and_fifo_never_publish_or_block() {
 	use std::os::unix::fs::symlink;
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	let path = t.0.join("map.json");
 	let target = t.0.join("target");
 	fs::write(&target, b"canonical").unwrap();
@@ -99,7 +99,7 @@ fn unreadable_map_refuses_without_publication() {
 	if unsafe { libc::geteuid() } == 0 {
 		return;
 	}
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	let path = t.0.join("map.json");
 	fs::write(&path, b"canonical").unwrap();
 	fs::set_permissions(&path, fs::Permissions::from_mode(0o0)).unwrap();

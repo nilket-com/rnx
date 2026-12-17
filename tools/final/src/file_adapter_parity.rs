@@ -723,11 +723,11 @@ mod tests {
 
 	#[test]
 	fn checked_error_comparison_rejects_status_only_and_output_only_differences() {
-		let temp = std::env::temp_dir().join(crate::receipt::invocation_id());
-		fs::create_dir(&temp).unwrap();
+		let work_dir = std::env::temp_dir().join(crate::receipt::invocation_id());
+		fs::create_dir(&work_dir).unwrap();
 		let lib =
 			Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/image/tests/parity-case.sh");
-		let verify = |old: &str, new: &str| {
+		let verify = |expected_status: &str, actual_status: &str| {
 			Command::new("sh")
 				.args([
 					"-ec",
@@ -735,16 +735,16 @@ mod tests {
 					"sh",
 				])
 				.arg(&lib)
-				.args([old, new])
-				.arg(&temp)
+				.args([expected_status, actual_status])
+				.arg(&work_dir)
 				.output()
 				.unwrap()
 		};
 		for file in ["got", "want"] {
-			fs::write(temp.join(file), "prior output\n").unwrap();
+			fs::write(work_dir.join(file), "prior output\n").unwrap();
 		}
 		for file in ["err", "stock-error"] {
-			fs::write(temp.join(file), "located failure\n").unwrap();
+			fs::write(work_dir.join(file), "located failure\n").unwrap();
 		}
 		let good = verify("1", "3");
 		assert!(good.status.success());
@@ -755,8 +755,8 @@ mod tests {
 		);
 		assert!(!verify("0", "3").status.success());
 		assert!(!verify("1", "0").status.success());
-		fs::write(temp.join("got"), "changed\n").unwrap();
+		fs::write(work_dir.join("got"), "changed\n").unwrap();
 		assert!(!verify("1", "3").status.success());
-		fs::remove_dir_all(temp).unwrap();
+		fs::remove_dir_all(work_dir).unwrap();
 	}
 }

@@ -40,7 +40,7 @@ fn has(path: &str) -> bool {
 }
 
 /// Both pins take `impl Into<DataTypeExpr>` (and bind the conversion).
-fn v2() -> bool {
+fn supports_dtype_expression() -> bool {
 	has("polars::DataTypeExpr::from_data_type")
 }
 
@@ -60,7 +60,7 @@ fn strings(script: &str) -> Vec<String> {
 
 #[test]
 fn a_schema_displays_as_polars_shows_it() {
-	if !v2() {
+	if !supports_dtype_expression() {
 		return;
 	}
 	let rust = format!("{:?}", frame().schema());
@@ -72,7 +72,7 @@ fn a_schema_displays_as_polars_shows_it() {
 
 #[test]
 fn cast_takes_a_dtype_or_a_dtype_expression() {
-	if !v2() {
+	if !supports_dtype_expression() {
 		return;
 	}
 	let rust = rnx_polars::oracle::frame_repr(
@@ -103,7 +103,7 @@ fn cast_takes_a_dtype_or_a_dtype_expression() {
 
 #[test]
 fn another_argument_is_refused_before_polars() {
-	if !v2() {
+	if !supports_dtype_expression() {
 		return;
 	}
 	// the boundary (plan section 2, review of 0123): a VM argument-type error,
@@ -139,7 +139,7 @@ fn another_argument_is_refused_before_polars() {
 
 #[test]
 fn a_conversion_polars_refuses_is_its_error() {
-	if !v2() {
+	if !supports_dtype_expression() {
 		return;
 	}
 	let rust = frame()

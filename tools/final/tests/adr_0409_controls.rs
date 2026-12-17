@@ -48,9 +48,9 @@ fn repo_root() -> PathBuf {
 		.unwrap()
 }
 
-struct TempDir(PathBuf);
+struct SandboxDir(PathBuf);
 
-impl TempDir {
+impl SandboxDir {
 	fn new(prefix: &str) -> Self {
 		let dir = std::env::temp_dir().join(format!("{prefix}-{}", invocation_id()));
 		fs::create_dir_all(&dir).unwrap();
@@ -62,7 +62,7 @@ impl TempDir {
 	}
 }
 
-impl Drop for TempDir {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.0);
 	}
@@ -308,8 +308,8 @@ fn cargo_test_cmd(extra: &[&str]) -> Vec<String> {
 
 #[test]
 fn control_1_direct_two_phase_lifecycle_tokens_test_parity_and_schedule_metrics() {
-	let tmp = TempDir::new("rnx-0409-c1-parity");
-	let root = tmp.path().join("repo");
+	let work_dir = SandboxDir::new("rnx-0409-c1-parity");
+	let root = work_dir.path().join("repo");
 	write_cargo_fixture(
 		&root,
 		r#"
@@ -332,14 +332,14 @@ mod tests {
 	let cmd = cargo_test_cmd(&["--lib", "--", "--test-threads=4"]);
 
 	// 1. Single-phase reference run.
-	let out_single = tmp.path().join("out-single");
+	let out_single = work_dir.path().join("out-single");
 	let mut hooks_single = FixtureHooks::new(vec![("inventory".into(), cmd.clone())]);
 	hooks_single.specs.insert("inventory".into(), None);
 	let (res_single, _) = run_fixture_controller(&root, &out_single, Arc::new(hooks_single), 6);
 	assert_eq!(res_single["status"], "PASS", "{res_single}");
 
 	// 2. Two-phase run (`inventory`: Direct, early-release).
-	let out_tp = tmp.path().join("out-two-phase");
+	let out_tp = work_dir.path().join("out-two-phase");
 	let hooks_tp = FixtureHooks::new(vec![("inventory".into(), cmd)]);
 	let (res_tp, sched_tp) = run_fixture_controller(&root, &out_tp, Arc::new(hooks_tp), 6);
 	assert_eq!(res_tp["status"], "PASS", "{res_tp}");
@@ -436,8 +436,8 @@ mod tests {
 fn control_1_implicit_doc_empty_fast_path_and_nonempty_single_execution_fallback() {
 	// Part A: empty doc-test inventory -> direct run@4 then trailing --doc@1.
 	{
-		let tmp = TempDir::new("rnx-0409-c1-doc-empty");
-		let root = tmp.path().join("repo");
+		let work_dir = SandboxDir::new("rnx-0409-c1-doc-empty");
+		let root = work_dir.path().join("repo");
 		write_cargo_fixture(
 			&root,
 			r#"
@@ -452,7 +452,7 @@ mod tests {
 			None,
 		);
 		let cmd = cargo_test_cmd(&[]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let hooks = FixtureHooks::new(vec![("budget-controls".into(), cmd)]);
 		let (res, sched) = run_fixture_controller(&root, &out, Arc::new(hooks), 6);
 		assert_eq!(res["status"], "PASS", "{res}");
@@ -474,9 +474,9 @@ mod tests {
 	// Part B: nonempty doc-test inventory -> single-Cargo fallback at wt=4,
 	// executing the logical stage ONCE (verified via counter file).
 	{
-		let tmp = TempDir::new("rnx-0409-c1-doc-nonempty");
-		let root = tmp.path().join("repo");
-		let counter = tmp.path().join("unit-exec-count.txt");
+		let work_dir = SandboxDir::new("rnx-0409-c1-doc-nonempty");
+		let root = work_dir.path().join("repo");
+		let counter = work_dir.path().join("unit-exec-count.txt");
 		let lib_rs = format!(
 			r#"
 /// Adds one.
@@ -504,7 +504,7 @@ mod tests {{
 		);
 		write_cargo_fixture(&root, &lib_rs, None);
 		let cmd = cargo_test_cmd(&[]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let hooks = FixtureHooks::new(vec![("budget-controls".into(), cmd)]);
 		let (res, sched) = run_fixture_controller(&root, &out, Arc::new(hooks), 6);
 		assert_eq!(res["status"], "PASS", "{res}");
@@ -557,11 +557,11 @@ mod tests {{
 fn control_1_named_fallback_failures_and_queued_cancellation() {
 	// 1. Named fallback via `--config`.
 	{
-		let tmp = TempDir::new("rnx-0409-c1-cfg-fallback");
-		let root = tmp.path().join("repo");
+		let work_dir = SandboxDir::new("rnx-0409-c1-cfg-fallback");
+		let root = work_dir.path().join("repo");
 		write_cargo_fixture(&root, "#[test] fn ok_test() { assert_eq!(1, 1); }\n", None);
 		let cmd = cargo_test_cmd(&["--config", "term.color='never'", "--lib"]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let hooks = FixtureHooks::new(vec![("column-host".into(), cmd)]);
 		let (res, sched) = run_fixture_controller(&root, &out, Arc::new(hooks), 6);
 		assert_eq!(res["status"], "PASS", "{res}");
@@ -579,15 +579,15 @@ fn control_1_named_fallback_failures_and_queued_cancellation() {
 	// 2. Failing build preserves real Cargo exit status, compiler diagnostics,
 	// failing phase (`build`), and reconciles pool.
 	{
-		let tmp = TempDir::new("rnx-0409-c1-build-fail");
-		let root = tmp.path().join("repo");
+		let work_dir = SandboxDir::new("rnx-0409-c1-build-fail");
+		let root = work_dir.path().join("repo");
 		write_cargo_fixture(
 			&root,
 			"compile_error!(\"adr0409_intentional_build_failure\");\n",
 			None,
 		);
 		let cmd = cargo_test_cmd(&["--lib"]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let hooks = FixtureHooks::new(vec![("column-host".into(), cmd)]);
 		let (res, sched) = run_fixture_controller(&root, &out, Arc::new(hooks), 6);
 		assert_eq!(res["status"], "FAIL");
@@ -633,15 +633,15 @@ fn control_1_named_fallback_failures_and_queued_cancellation() {
 	// 3. Failing test preserves real exit status, diagnostics, failing phase
 	// (`run`), cleans bound snapshot, reconciles pool.
 	{
-		let tmp = TempDir::new("rnx-0409-c1-test-fail");
-		let root = tmp.path().join("repo");
+		let work_dir = SandboxDir::new("rnx-0409-c1-test-fail");
+		let root = work_dir.path().join("repo");
 		write_cargo_fixture(
 			&root,
 			"#[test] fn boom() { panic!(\"adr0409_intentional_test_failure\"); }\n",
 			None,
 		);
 		let cmd = cargo_test_cmd(&["--lib"]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let hooks = FixtureHooks::new(vec![("column-host".into(), cmd)]);
 		let (res, sched) = run_fixture_controller(&root, &out, Arc::new(hooks), 6);
 		assert_eq!(res["status"], "FAIL");
@@ -663,17 +663,17 @@ fn control_1_named_fallback_failures_and_queued_cancellation() {
 
 	// 4. Cancellation while a run is queued (sibling holds 1 token out of 4
 	// and fails after the two-phase build completes and queues): no child ran
-	// in the cancelled phase, so `process_exit` is `null` and `failed_phase` is `"queued"`.
+	// in the canceled phase, so `process_exit` is `null` and `failed_phase` is `"queued"`.
 	{
-		let tmp = TempDir::new("rnx-0409-c1-queued-cancel");
-		let root = tmp.path().join("repo");
+		let work_dir = SandboxDir::new("rnx-0409-c1-queued-cancel");
+		let root = work_dir.path().join("repo");
 		write_cargo_fixture(
 			&root,
 			"#[test] fn ok_test() { assert_eq!(2 + 2, 4); }\n",
 			None,
 		);
 		let cmd = cargo_test_cmd(&["--lib"]);
-		let out = tmp.path().join("out");
+		let out = work_dir.path().join("out");
 		let mut hooks = FixtureHooks::new(vec![
 			("column-host".into(), cmd),
 			("sibling-fail".into(), vec!["fake-sibling".into()]),
@@ -714,15 +714,15 @@ fn control_1_named_fallback_failures_and_queued_cancellation() {
 
 #[test]
 fn control_2_queued_run_priority_under_outside_borrower_and_alone_barrier() {
-	let tmp = TempDir::new("rnx-0409-c2-priority");
-	let root = tmp.path().join("repo");
+	let work_dir = SandboxDir::new("rnx-0409-c2-priority");
+	let root = work_dir.path().join("repo");
 	write_cargo_fixture(
 		&root,
 		"#[test] fn fast_ok() { assert_eq!(1 + 1, 2); }\n",
 		None,
 	);
 	let cmd = cargo_test_cmd(&["--lib"]);
-	let out = tmp.path().join("out");
+	let out = work_dir.path().join("out");
 
 	// Use `tokens = 5`:
 	// - `w1-holder` (wt=1, lane-holder) starts beside `column-host`'s build
@@ -882,7 +882,7 @@ fn control_2_queued_run_priority_under_outside_borrower_and_alone_barrier() {
 fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 	let root = repo_root();
 	let targets = Targets::new(&root);
-	let out = TempDir::new("rnx-0409-c3-lanes");
+	let out = SandboxDir::new("rnx-0409-c3-lanes");
 	let commands = catalogue::commands(out.path(), &root).unwrap();
 	let sibling = Path::new("target/examples-benches-debug/debug");
 	let root_debug = Path::new("target/debug");
@@ -1014,14 +1014,14 @@ fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 
 	// Verify doc-phase lane safety: a following writer on the same lane waits
 	// until the doc-phase stage finishes its trailing `--doc` phase.
-	let tmp = TempDir::new("rnx-0409-c3-doc-lane");
-	let fix_root = tmp.path().join("repo");
+	let work_dir = SandboxDir::new("rnx-0409-c3-doc-lane");
+	let fix_root = work_dir.path().join("repo");
 	write_cargo_fixture(
 		&fix_root,
 		"#[test] fn ok() { std::thread::sleep(std::time::Duration::from_millis(80)); }\n",
 		None,
 	);
-	let fix_out = tmp.path().join("out");
+	let fix_out = work_dir.path().join("out");
 	let mut hooks = FixtureHooks::new(vec![
 		("budget-controls".into(), cargo_test_cmd(&[])),
 		("follower-writer".into(), vec!["fake-follower".into()]),
@@ -1052,7 +1052,7 @@ fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 // ============================================================================
 // Control 4: Frozen Decision 5 admission order (`Order C`) pinned digest,
 // bijection, FIRST/ALONE bounds, prerequisites, and zero within-lane flips for
-// complete and scoped selections while selection order stays in catalogue order.
+// complete and scoped selections while selection order stays in catalog order.
 // ============================================================================
 
 #[test]
@@ -1065,7 +1065,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 	);
 
 	let root = repo_root();
-	let out = TempDir::new("rnx-0409-c4-order");
+	let out = SandboxDir::new("rnx-0409-c4-order");
 	let stages = catalogue::commands(out.path(), &root).unwrap();
 	let names: Vec<String> = stages.iter().map(|(n, _)| n.clone()).collect();
 	assert_eq!(names.len(), 113);
@@ -1160,7 +1160,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 		}
 
 		// 4. Relative order within every shared target lane matches baseline
-		// admission order (catalogue order with `rune-suite` first after FIRST, 0 flips).
+		// admission order (catalog order with `rune-suite` first after FIRST, 0 flips).
 		let mut base_order: Vec<usize> = (0..sub_names.len()).collect();
 		if let Some(i) = sub_names.iter().position(|n| n == "rune-suite") {
 			let first = sub_names[..i]
@@ -1243,8 +1243,8 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 
 #[test]
 fn control_5_compare_verifies_direct_two_phase_log_digest_and_refuses_tamper() {
-	let tmp = TempDir::new("rnx-0409-c5-tamper");
-	let out = tmp.path().join("final");
+	let work_dir = SandboxDir::new("rnx-0409-c5-tamper");
+	let out = work_dir.path().join("final");
 	fs::create_dir_all(&out).unwrap();
 	let log_path = out.join("inventory.log");
 	fs::write(
@@ -1302,15 +1302,15 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 		parse_test_artifacts,
 	};
 
-	let tmp = TempDir::new("rnx-0409-audited-static-policy");
-	let root = tmp.path().join("ws");
+	let work_dir = SandboxDir::new("rnx-0409-audited-static-policy");
+	let root = work_dir.path().join("ws");
 	write_cargo_fixture(
 		&root,
 		"#[test] fn smoke() { assert_eq!(2 + 2, 4); }\n",
 		None,
 	);
 	let env = base_env();
-	let target_dir = tmp.path().join("target");
+	let target_dir = work_dir.path().join("target");
 
 	// Compile a real test executable so `bind_artifacts`, `readelf -d` and `ldd` run on a real ELF binary.
 	let build = Command::new("cargo")
@@ -1348,7 +1348,7 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 	let profile_dir = target_dir.join("debug");
 
 	// Bind the real test executable into a snapshot dir so we test the actual bound loader proof.
-	let snap_dir = tmp.path().join("bound-snap");
+	let snap_dir = work_dir.path().join("bound-snap");
 	let (bound, _) = bind_artifacts(&base_built, &snap_dir, &target_dir, &profile_dir).unwrap();
 	let pkg_meta = load_workspace_metadata(
 		&root.join("Cargo.toml"),
@@ -1358,7 +1358,7 @@ fn control_1_audited_static_link_search_policy_and_rune_suite_unchanged() {
 	.unwrap();
 
 	// Write a Cargo.lock containing the exact audited registry entry & checksum for ring 0.17.14.
-	let lock_good = tmp.path().join("Cargo.lock.good");
+	let lock_good = work_dir.path().join("Cargo.lock.good");
 	fs::write(
 		&lock_good,
 		r#"version = 4
@@ -1371,7 +1371,7 @@ checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 "#,
 	)
 	.unwrap();
-	let lock_bad_checksum = tmp.path().join("Cargo.lock.badchk");
+	let lock_bad_checksum = work_dir.path().join("Cargo.lock.badchk");
 	fs::write(
 		&lock_bad_checksum,
 		r#"version = 4
@@ -1391,13 +1391,13 @@ checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 	fs::write(out_dir.join("libring_core_0_17_14_.a"), b"!<arch>\n").unwrap();
 	fs::write(out_dir.join("dep.d"), b"libring_core.a: ring.c\n").unwrap();
 
-	let cdylib_src = tmp.path().join("loadable.rs");
+	let cdylib_src = work_dir.path().join("loadable.rs");
 	fs::write(
 		&cdylib_src,
 		"#[unsafe(no_mangle)] pub extern \"C\" fn answer() -> i32 { 42 }\n",
 	)
 	.unwrap();
-	let cdylib_path = tmp.path().join("libcompiled_cdylib.so");
+	let cdylib_path = work_dir.path().join("libcompiled_cdylib.so");
 	let rustc = Command::new("rustc")
 		.args([
 			rnx_final::toolchain::cargo_arg(),
@@ -1565,21 +1565,21 @@ checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	use rnx_final::rune_suite::{self, BoundTest, TestArtifact, ToolchainRuntimeInfo};
 
-	let tmp = TempDir::new("rnx-0409-bound-loader-proof");
+	let work_dir = SandboxDir::new("rnx-0409-bound-loader-proof");
 	let env = base_env();
 	let toolchain =
 		ToolchainRuntimeInfo::query(Some(rnx_final::toolchain::stable_toolchain()), &env).unwrap();
 
 	// Compile a real cdylib `liborigin_dep.so` in `live_dir`.
-	let live_dir = tmp.path().join("live_dir");
-	let bound_dir = tmp.path().join("bound_snap");
+	let live_dir = work_dir.path().join("live_dir");
+	let bound_dir = work_dir.path().join("bound_snap");
 	let bound_deps = bound_dir.join("deps");
-	let audited_dir = tmp.path().join("audited_out");
+	let audited_dir = work_dir.path().join("audited_out");
 	fs::create_dir_all(&live_dir).unwrap();
 	fs::create_dir_all(&bound_deps).unwrap();
 	fs::create_dir_all(&audited_dir).unwrap();
 
-	let lib_src = tmp.path().join("origin_dep.rs");
+	let lib_src = work_dir.path().join("origin_dep.rs");
 	fs::write(
 		&lib_src,
 		"#[unsafe(no_mangle)] pub extern \"C\" fn helper_val() -> i32 { 7 }\n",
@@ -1604,7 +1604,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	// in `live_dir` next to `liborigin_dep.so`, `ldd` succeeds; once copied to
 	// `bound_dir` (without `liborigin_dep.so` in `bound_deps`), `$ORIGIN` no
 	// longer finds `liborigin_dep.so`!
-	let bin_src = tmp.path().join("uses_origin.rs");
+	let bin_src = work_dir.path().join("uses_origin.rs");
 	fs::write(
 		&bin_src,
 		"unsafe extern \"C\" { fn helper_val() -> i32; }\nfn main() { assert_eq!(unsafe { helper_val() }, 7); }\n",
@@ -1631,7 +1631,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	assert!(st.success());
 
 	// Also compile a clean standalone binary (no external dylib).
-	let clean_src = tmp.path().join("clean_bin.rs");
+	let clean_src = work_dir.path().join("clean_bin.rs");
 	fs::write(&clean_src, "fn main() {}\n").unwrap();
 	let clean_bin = bound_dir.join("clean_test_exe");
 	let st = Command::new("rustc")
@@ -1653,8 +1653,8 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 		original: TestArtifact {
 			executable: exe.clone(),
 			sha256: digest(&exe).unwrap(),
-			manifest_path: tmp.path().join("Cargo.toml"),
-			package_dir: tmp.path().to_path_buf(),
+			manifest_path: work_dir.path().join("Cargo.toml"),
+			package_dir: work_dir.path().to_path_buf(),
 			package_name: "p".into(),
 			package_version: "0.1.0".into(),
 			target_name: "p".into(),
@@ -1669,8 +1669,8 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 		bound_deps_dir: bound_deps.clone(),
 		snapshot_dir: bound_dir.clone(),
 		copied_bytes: 0,
-		target_dir: tmp.path().to_path_buf(),
-		profile_dir: tmp.path().to_path_buf(),
+		target_dir: work_dir.path().to_path_buf(),
+		profile_dir: work_dir.path().to_path_buf(),
 	};
 
 	// 1. Bound test executable whose `$ORIGIN` RUNPATH broke after copying -> caught!
@@ -1839,7 +1839,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 	//    - At `<target_dir>/debug/helper_cli` (the compile-time `env!` path that
 	//      the integration test actually launches!), `$ORIGIN/../audited_out`
 	//      resolves DIRECTLY into `<target_dir>/audited_out` -> CAUGHT!
-	let pkg_root = tmp.path().join("env_companion_pkg");
+	let pkg_root = work_dir.path().join("env_companion_pkg");
 	fs::create_dir_all(pkg_root.join("src/bin")).unwrap();
 	fs::create_dir_all(pkg_root.join("tests")).unwrap();
 	fs::write(
@@ -1894,7 +1894,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 		Some(&pkg_target),
 	)
 	.unwrap();
-	let sep_snap = tmp.path().join("separate_snap_root/snap");
+	let sep_snap = work_dir.path().join("separate_snap_root/snap");
 	fs::create_dir_all(&sep_snap).unwrap();
 	let (bound_env_pkg, _) = rune_suite::bind_artifacts(
 		&built_env_pkg,
@@ -1946,7 +1946,7 @@ fn control_1_bound_loader_proof_origin_runpath_and_companion_binary() {
 
 	// 5. Missing launch cwd (`bt.original.package_dir`) fails closed!
 	let mut bt_missing_cwd = mk_bound(clean_bin.clone(), BTreeMap::new(), BTreeMap::new());
-	bt_missing_cwd.original.package_dir = tmp.path().join("nonexistent_package_dir");
+	bt_missing_cwd.original.package_dir = work_dir.path().join("nonexistent_package_dir");
 	let err = two_phase::verify_bound_detached_runtime(
 		&[bt_missing_cwd],
 		&[fs::canonicalize(&audited_dir).unwrap()],
@@ -2202,15 +2202,15 @@ fn control_4_comparable_d6_cohorts_and_interval_bound_root_lane_gaps() {
 	// Part B: Live controller check — verify `controller.rs` records `lanes`
 	// (NOT `queued_run_tokens`) on an ineligible pending stage (`root-and-jupyter`)
 	// blocked on a second lane while another run (`column-host`) is queued on tokens.
-	let tmp = TempDir::new("rnx-0409-c4-mixed-blocker-live");
-	let root = tmp.path().join("repo");
+	let work_dir = SandboxDir::new("rnx-0409-c4-mixed-blocker-live");
+	let root = work_dir.path().join("repo");
 	write_cargo_fixture(
 		&root,
 		"#[test] fn fast_ok() { assert_eq!(1 + 1, 2); }\n",
 		None,
 	);
 	let cmd = cargo_test_cmd(&["--lib"]);
-	let out = tmp.path().join("out");
+	let out = work_dir.path().join("out");
 
 	let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
 	let refused_cb = Arc::clone(&refused);

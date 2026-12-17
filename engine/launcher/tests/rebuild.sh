@@ -4,11 +4,11 @@ set -eu
 tool=$(realpath "$1")
 root=$(realpath "$2")
 bundle=$(realpath "$3")
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-mkdir "$tmp/bin"
+scratch_dir=$(mktemp -d)
+trap 'rm -rf -- "$scratch_dir"' EXIT
+mkdir "$scratch_dir/bin"
 cc=$(command -v cc)
-cat >"$tmp/bin/cc" <<'SH'
+cat >"$scratch_dir/bin/cc" <<'SH'
 #!/bin/sh
 if [ "$1" = --version ]; then
 	echo 'rebuild control'
@@ -20,41 +20,41 @@ case "$LINK_CONTROL" in
 	*) exit 1 ;;
 esac
 SH
-chmod +x "$tmp/bin/cc"
-out="$tmp/stock"
+chmod +x "$scratch_dir/bin/cc"
+out="$scratch_dir/stock"
 build() { "$tool" image stock "$root" "$bundle" "$out" --offline; }
 state() {
 	stat -c '%i %s' "$out" "$out/rnx" "$out/libengine_image.so" "$out/image-package.json"
 	sha256sum "$out/rnx" "$out/libengine_image.so" "$out/image-package.json"
 }
 build
-state >"$tmp/before"
+state >"$scratch_dir/before"
 build
-state >"$tmp/after"
-cmp "$tmp/before" "$tmp/after"
-export REAL_CC="$cc" PATH="$tmp/bin:$PATH" LINK_CONTROL=fail
-if build >"$tmp/stdout" 2>"$tmp/err"; then exit 1; fi
-grep -q 'exit status: 88' "$tmp/err"
-state >"$tmp/after"
-cmp "$tmp/before" "$tmp/after"
-export LINK_CONTROL=interrupt READY="$tmp/ready"
+state >"$scratch_dir/after"
+cmp "$scratch_dir/before" "$scratch_dir/after"
+export REAL_CC="$cc" PATH="$scratch_dir/bin:$PATH" LINK_CONTROL=fail
+if build >"$scratch_dir/stdout" 2>"$scratch_dir/err"; then exit 1; fi
+grep -q 'exit status: 88' "$scratch_dir/err"
+state >"$scratch_dir/after"
+cmp "$scratch_dir/before" "$scratch_dir/after"
+export LINK_CONTROL=interrupt READY="$scratch_dir/ready"
 mkfifo "$READY"
-"$tool" image stock "$root" "$bundle" "$out" --offline >"$tmp/stdout" 2>"$tmp/err" &
+"$tool" image stock "$root" "$bundle" "$out" --offline >"$scratch_dir/stdout" 2>"$scratch_dir/err" &
 pid=$!
 if ! timeout 30 grep -Fxq ready "$READY"; then kill -TERM "$pid" || :; wait "$pid" || :; exit 1; fi
 kill -TERM "$pid"
 status=0
 wait "$pid" || status=$?
 test "$status" = 143
-state >"$tmp/after"
-cmp "$tmp/before" "$tmp/after"
-printf '%s\n' 'pub fn main(_) { 42 }' >"$tmp/check.rn"
-test "$("$out/rnx" run "$tmp/check.rn")" = 42
-test -z "$(find "$tmp" -maxdepth 1 -name '.rnx-image-build-*' -print)"
+state >"$scratch_dir/after"
+cmp "$scratch_dir/before" "$scratch_dir/after"
+printf '%s\n' 'pub fn main(_) { 42 }' >"$scratch_dir/check.rn"
+test "$("$out/rnx" run "$scratch_dir/check.rn")" = 42
+test -z "$(find "$scratch_dir" -maxdepth 1 -name '.rnx-image-build-*' -print)"
 # A damaged copy must never acquire a new launcher or replace a good one.
-cp -R "$bundle" "$tmp/stale"
-printf x >>"$tmp/stale/libengine_image.so"
-if "$tool" image stock "$root" "$tmp/stale" "$out" >"$tmp/stdout" 2>"$tmp/err"; then exit 1; fi
-grep -Fq 'stale receipt or altered package' "$tmp/err"
-state >"$tmp/after"
-cmp "$tmp/before" "$tmp/after"
+cp -R "$bundle" "$scratch_dir/stale"
+printf x >>"$scratch_dir/stale/libengine_image.so"
+if "$tool" image stock "$root" "$scratch_dir/stale" "$out" >"$scratch_dir/stdout" 2>"$scratch_dir/err"; then exit 1; fi
+grep -Fq 'stale receipt or altered package' "$scratch_dir/err"
+state >"$scratch_dir/after"
+cmp "$scratch_dir/before" "$scratch_dir/after"

@@ -45,7 +45,7 @@ pub(crate) fn after_print() {
 // replaced inside the child test, after libtest's startup output (sent to /dev/null).
 unsafe extern "C" {
 	fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-	fn dup2(old: i32, new: i32) -> i32;
+	fn dup2(source_fd: i32, target_fd: i32) -> i32;
 	fn close(fd: i32) -> i32;
 }
 

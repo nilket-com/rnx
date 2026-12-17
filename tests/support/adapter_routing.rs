@@ -96,16 +96,20 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 				);
 				runs.push(out);
 			}
-			let old = &runs[0];
-			let new = &runs[1];
+			let vm_run = &runs[0];
+			let engine_run = &runs[1];
 			let evidence = &runs[2];
 			assert_eq!(
-				(old.status.code(), &old.stdout, &old.stderr),
-				(new.status.code(), &new.stdout, &new.stderr),
+				(vm_run.status.code(), &vm_run.stdout, &vm_run.stderr),
+				(
+					engine_run.status.code(),
+					&engine_run.stdout,
+					&engine_run.stderr
+				),
 				"{} native={mode}",
 				dir.display()
 			);
-			assert_eq!(new.status.success(), success, "{}", dir.display());
+			assert_eq!(engine_run.status.success(), success, "{}", dir.display());
 			let debug = String::from_utf8_lossy(&evidence.stderr);
 			let selections: Vec<_> = debug
 				.lines()
@@ -119,7 +123,8 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 			);
 			if label == "terminal" {
 				assert_eq!(
-					new.stdout
+					engine_run
+						.stdout
 						.split(|b| *b == b'\n')
 						.filter(|line| *line == b"effect-once")
 						.count(),

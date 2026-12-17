@@ -326,10 +326,10 @@ fn sealed_image_runs_without_a_writable_cache_or_a_resolvable_home() {
 	fs::set_permissions(&base, Permissions::from_mode(0o555)).unwrap();
 	// Simulate an NSS backend with no entry for the real uid. The actual
 	// stock binary performs home discovery, materialization and exec.
-	let shim_source = app.root.join("missing-passwd.c");
-	let shim = app.root.join("missing-passwd.so");
+	let override_source = app.root.join("missing-passwd.c");
+	let passwd_override = app.root.join("missing-passwd.so");
 	fs::write(
-		&shim_source,
+		&override_source,
 		r#"#include <pwd.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -347,8 +347,8 @@ int getpwuid_r(uid_t uid, struct passwd *p, char *buf, size_t size, struct passw
 	assert!(
 		Command::new("cc")
 			.args(["-shared", "-fPIC", "-o"])
-			.arg(&shim)
-			.arg(shim_source)
+			.arg(&passwd_override)
+			.arg(override_source)
 			.status()
 			.unwrap()
 			.success()
@@ -374,7 +374,7 @@ int getpwuid_r(uid_t uid, struct passwd *p, char *buf, size_t size, struct passw
 		if let Some(path) = &xdg {
 			cmd.env("XDG_CACHE_HOME", path);
 		} else {
-			cmd.env("LD_PRELOAD", &shim);
+			cmd.env("LD_PRELOAD", &passwd_override);
 		}
 		let out = cmd.output().unwrap();
 		assert!(
@@ -393,7 +393,7 @@ int getpwuid_r(uid_t uid, struct passwd *p, char *buf, size_t size, struct passw
 }
 
 #[test]
-fn publishing_retires_old_generations_while_a_mapped_script_finishes() {
+fn publishing_retires_prior_generations_while_a_mapped_script_finishes() {
 	use std::io::{BufRead, BufReader, Read};
 	let app = Installed::new(
 		"pub fn main(args){println!(\"mapped\");io::stdin()?;println!(\"finished\");Ok(())}",
@@ -410,8 +410,8 @@ fn publishing_retires_old_generations_while_a_mapped_script_finishes() {
 	assert_eq!(line, "mapped\n");
 	let live = app.generation();
 	let root = live.parent().unwrap();
-	let old = root.join(format!("{}-{}", "a".repeat(64), "b".repeat(64)));
-	fs::rename(&live, &old).unwrap();
+	let prior_generation = root.join(format!("{}-{}", "a".repeat(64), "b".repeat(64)));
+	fs::rename(&live, &prior_generation).unwrap();
 	// The launched process still maps these inodes, exactly as it would
 	// across an upgrade. A second older generation and abandoned work
 	// exercise both levels of the sweep.

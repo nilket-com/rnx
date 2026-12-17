@@ -24,7 +24,7 @@ class Hygiene(unittest.TestCase):
 			self.track('a name\nwith-newline.bin', b'\0' + data)
 			self.assertEqual(len(scan(self.root, {})), 1)
 
-	def test_new_plan_and_unlisted_history_fail(self):
+	def test_added_plan_and_unlisted_history_fail(self):
 		self.track('plans/adr/9999_new.md', b'/' + b'home/person/x')
 		self.track('probes/old.txt', b'chat' + b'ctl')
 		self.assertEqual(len(scan(self.root, {})), 2)
@@ -85,7 +85,7 @@ class DataHygiene(unittest.TestCase):
 		entry['consumer']['expression']='NAME = "a.json"'
 		self.assertTrue(self.check_data({'a.json':data,'reader.py':b'NAME = "a.json"'},{'a.json':entry}))
 
-	def test_new_megabyte_and_growth(self):
+	def test_added_megabyte_and_growth(self):
 		files={'a.json':b'x'*1048576};entry={'class':'reviewed-retention','reason':'fixture retained','max_bytes':1048576}
 		self.assertTrue(self.check_data(files,{'a.json':entry}))
 		self.assertFalse(self.check_data(files,{'a.json':entry},baseline={'a.json':1048576}))

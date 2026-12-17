@@ -1560,11 +1560,11 @@ fn a_tampered_missing_or_malformed_schedule_is_refused() {
 	unbound.records.remove("SCHEDULE");
 	assert!(check_schedule(&out, &unbound, &acceptance).is_err());
 	// Neither declared nor bound: a final from before ADR 0288.
-	let mut old = acceptance.clone();
-	old.schedule_sha256 = rnx_final::receipt::Field::Absent;
-	assert!(check_schedule(&out, &unbound, &old).is_ok());
+	let mut prior_acceptance = acceptance.clone();
+	prior_acceptance.schedule_sha256 = rnx_final::receipt::Field::Absent;
+	assert!(check_schedule(&out, &unbound, &prior_acceptance).is_ok());
 	// Bound but not declared.
-	assert!(check_schedule(&out, &result, &old).is_err());
+	assert!(check_schedule(&out, &result, &prior_acceptance).is_err());
 	let original = std::fs::read(out.join("SCHEDULE.json")).unwrap();
 	let mut s: Value = serde_json::from_slice(&original).unwrap();
 	for (name, edit) in [
@@ -1977,7 +1977,7 @@ fn capacity_returned_after_the_recheck_is_not_lost() {
 }
 
 #[test]
-fn project_and_temporary_bytes_follow_the_scratch_filesystem() {
+fn project_and_scratch_bytes_follow_the_scratch_filesystem() {
 	for marker in [
 		None,
 		Some("Cargo.toml"),

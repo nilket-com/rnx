@@ -9,14 +9,14 @@ import n5_qualification as n5
 
 PROOF=dict(measured_commit=n5.CANDIDATE,tip_commit=n5.TIP,profile='cgu1',production_identical=True,tooling_only_delta=[])
 VM='<rune::experimental_core::execute::Executor>::invoke_args::<true, false>::{closure#0}'
-NEW_VM=VM.replace('<true, false>','<true, false, false>')
+CANDIDATE_VM=VM.replace('<true, false>','<true, false, false>')
 
 def pair(n, host_cost=8):
 	functions={n5.INVOKE:dict(self_Ir=166*n,calls=n),n5.CHECKOUT:dict(self_Ir=99*n+368,calls=n),
 		VM:dict(self_Ir=402*n,calls=n),'outside':dict(self_Ir=100000*n,calls=n)}
 	tip=dict(functions=functions,total_Ir=sum(r['self_Ir'] for r in functions.values()))
 	candidate=copy.deepcopy(tip);candidate['functions'][n5.INVOKE]['self_Ir']+=host_cost*n
-	candidate['functions'][NEW_VM]=candidate['functions'].pop(VM);candidate['total_Ir']+=host_cost*n
+	candidate['functions'][CANDIDATE_VM]=candidate['functions'].pop(VM);candidate['total_Ir']+=host_cost*n
 	return dict(tip=tip,candidate=candidate)
 
 class N5Tests(unittest.TestCase):
@@ -38,7 +38,7 @@ class N5Tests(unittest.TestCase):
 				n5.qualify_short(profiles,'range',PROOF)
 
 	def test_vm_checkout_and_other_steady_growth_rejected(self):
-		for name in (NEW_VM,n5.CHECKOUT,'experimental_core::unexpected'):
+		for name in (CANDIDATE_VM,n5.CHECKOUT,'experimental_core::unexpected'):
 			profiles={n:pair(n) for n in (1000,2000)}
 			r=profiles[2000]['candidate']['functions'].setdefault(name,dict(self_Ir=0,calls=1));r['self_Ir']+=1
 			with self.assertRaises(ValueError):n5.qualify_short(profiles,'range',PROOF)
@@ -64,7 +64,7 @@ class N5Tests(unittest.TestCase):
 		adjusted,_=n5.qualify(p['tip'],p['tip'],'off/while',PROOF);self.assertEqual(adjusted,p['tip'])
 
 	def test_changed_call_counts_or_vm_cost_rejected(self):
-		for symbol,field in ((n5.INVOKE,'calls'),(NEW_VM,'self_Ir')):
+		for symbol,field in ((n5.INVOKE,'calls'),(CANDIDATE_VM,'self_Ir')):
 			p=pair(1000);p['candidate']['functions'][symbol][field]+=1
 			with self.assertRaises(ValueError):n5.qualify(**p,cell='on/while',proof=PROOF)
 

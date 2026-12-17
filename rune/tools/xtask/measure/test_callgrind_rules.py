@@ -55,7 +55,7 @@ class RulesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'scales with invocations'):
             callgrind_rules.assess_phase(cells, controls=self.controls)
 
-    def test_iterator_growth_requires_and_uses_fresh_proof(self):
+    def test_iterator_growth_requires_and_uses_independent_proof(self):
         tip = profile(name=callgrind_rules.ITER)
         candidate = profile(10001, name=callgrind_rules.ITER)
         paths = {key: key for key in ('tip_source', 'candidate_source', 'tip_binary', 'candidate_binary')}

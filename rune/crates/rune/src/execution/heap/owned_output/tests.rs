@@ -58,8 +58,8 @@ fn document() -> Tree {
 }
 fn balanced(store: &mut Store, live: usize, bytes: usize) {
 	assert_eq!((store.live_entries(), store.payload_bytes()), (live, bytes));
-	let fresh = store.string("reusable").unwrap();
-	store.release(fresh).unwrap();
+	let reusable = store.string("reusable").unwrap();
+	store.release(reusable).unwrap();
 	assert_eq!((store.live_entries(), store.payload_bytes()), (live, bytes));
 }
 fn release_output(store: &mut Store, output: Materialized) {

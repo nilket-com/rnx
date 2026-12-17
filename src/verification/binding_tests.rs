@@ -128,9 +128,9 @@ fn wrong_rune_identity_duplicate_and_project_edge_are_rejected() {
 	changed["packages"][0]["manifest_path"] = json!(wrong);
 	f.save_metadata(&changed);
 	assert!(dependencies(&f.request).is_err());
-	let mut old_git = valid.clone();
-	old_git["packages"][0]["source"] = json!("git+old-rev");
-	f.save_metadata(&old_git);
+	let mut git_metadata = valid.clone();
+	git_metadata["packages"][0]["source"] = json!("git+old-rev");
+	f.save_metadata(&git_metadata);
 	assert!(dependencies(&f.request).is_err());
 	let mut edge = valid;
 	edge["resolve"]["nodes"][0]["deps"][0]["pkg"] = json!("second-rune");

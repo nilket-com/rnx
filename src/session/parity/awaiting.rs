@@ -19,7 +19,7 @@ pub(super) fn contexts() -> crate::routing_inventory::Result<(DomainSession, Ses
 		Ok((c, http, life))
 	}
 	let (c, h, l) = make()?;
-	let fresh = DomainSession::for_frontend(
+	let engine_session = DomainSession::for_frontend(
 		c,
 		crate::session::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -27,19 +27,19 @@ pub(super) fn contexts() -> crate::routing_inventory::Result<(DomainSession, Ses
 	.with_http(h)
 	.with_lifecycle(l);
 	let (c, h, l) = make()?;
-	let old = Session::new(c)?.with_http(h).with_lifecycle(l);
-	Ok((fresh, old))
+	let vm_session = Session::new(c)?.with_http(h).with_lifecycle(l);
+	Ok((engine_session, vm_session))
 }
 pub(crate) fn host(
 	function: &str,
 	args: &str,
 	bytes: bool,
 ) -> crate::routing_inventory::Result<Vec<serde_json::Value>> {
-	let (mut fresh, mut old) = contexts()?;
+	let (mut engine_session, mut vm_session) = contexts()?;
 	let mut rows = Vec::new();
 	for awaited in [false, true] {
 		let input = format!("{function}({args}){}", if awaited { ".await" } else { "" });
-		let (legacy, domain) = parity_observe(&mut old, &mut fresh, &input);
+		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, &input);
 		let (class, wording_rule, domain_worse) = if bytes {
 			if domain["outcome"] == "refused"
 				&& domain["message"]
@@ -55,8 +55,8 @@ pub(crate) fn host(
 		};
 		rows.push(serde_json::json!({"function":function,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":wording_rule,"domain_worse":domain_worse,"construct":function,"work_group":if bytes{"bytes"}else{"direct host await"}}));
 	}
-	old.close()?;
-	fresh.close()?;
+	vm_session.close()?;
+	engine_session.close()?;
 	Ok(rows)
 }
 
@@ -91,12 +91,12 @@ pub(super) fn options_report() -> serde_json::Value {
 			"http::request(\"GET\",\"http://127.0.0.1/\",#{unknown:[1]}).await",
 		),
 	]) {
-		let (mut fresh, mut old) = contexts().unwrap();
-		let (legacy, domain) = parity_observe(&mut old, &mut fresh, input);
+		let (mut engine_session, mut vm_session) = contexts().unwrap();
+		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, input);
 		let (class, wording_rule, domain_worse) = classify(&legacy, &domain);
 		rows.push(serde_json::json!({"function":"http::request","construct":construct,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":wording_rule,"domain_worse":domain_worse,"reason":"A moved value within the bounded snapshotted tree fails before the handler. Unsupported kinds and depth/frontier bounds are unentered diagnostic leaves."}));
-		fresh.close().unwrap();
-		old.close().unwrap();
+		engine_session.close().unwrap();
+		vm_session.close().unwrap();
 	}
 	serde_json::json!(rows)
 }
@@ -140,8 +140,8 @@ fn moved_pair(value: &str, column: usize) -> (serde_json::Value, serde_json::Val
 }
 pub(super) fn reviewed_moved_pair(a: &serde_json::Value, b: &serde_json::Value) -> bool {
 	MOVED_PAIRS.iter().any(|(_, value, column)| {
-		let (old, new) = moved_pair(value, *column);
-		*a == old && *b == new
+		let (vm_observation, engine_observation) = moved_pair(value, *column);
+		*a == vm_observation && *b == engine_observation
 	})
 }
 #[test]

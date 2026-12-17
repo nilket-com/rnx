@@ -91,7 +91,7 @@ fn controls(c: &Config) -> Result<(Option<usize>, Option<usize>), std::string::S
 struct StdoutCapture(i32);
 extern "C" {
 	fn dup(fd: i32) -> i32;
-	fn dup2(old: i32, new: i32) -> i32;
+	fn dup2(source_fd: i32, target_fd: i32) -> i32;
 	fn close(fd: i32) -> i32;
 }
 impl StdoutCapture {

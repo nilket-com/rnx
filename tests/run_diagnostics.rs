@@ -283,7 +283,7 @@ fn a_chain_names_the_method_that_failed_not_the_first_one() {
 }
 
 #[test]
-fn a_type_outside_the_old_map_is_named_by_structured_identity() {
+fn a_type_outside_the_original_map_is_named_by_structured_identity() {
 	// `::std::object::Values` is an iterator type outside 0040's ten-entry
 	// table. Record 0140 computes a type's hash from the path the diagnostic
 	// prints, so it is named by the same proof. This still pins the upstream
@@ -310,7 +310,7 @@ fn a_type_outside_the_old_map_is_named_by_structured_identity() {
 
 #[test]
 fn a_panic_that_quotes_the_diagnostic_is_still_a_panic() {
-	// The rewrite recognises the root fault by structured identity, not by
+	// The rewrite recognizes the root fault by structured identity, not by
 	// finding diagnostic text inside a panic. The candidate here is a real call in real code,
 	// not a name in a comment, so its hash does match: what stops the rewrite
 	// is that a panic is not a missing method.

@@ -411,7 +411,7 @@ async fn write_packets<W: tokio::io::AsyncWrite + Unpin>(
 	Ok(())
 }
 // The application is now a separate component. Its future can unwind or be
-// cancelled, so retirement must not depend on reaching the end of connection().
+// canceled, so retirement must not depend on reaching the end of connection().
 struct Connected<'a> {
 	peer: &'a Arc<Peer>,
 	endpoint: &'a Endpoint,
@@ -945,10 +945,13 @@ mod tests {
 		drop(packet);
 		assert_eq!(st.publication.available_permits(), 16 * M);
 		p.stop.send_replace(true);
-		let (new, _) = peer(2 * M);
-		e.peers.lock().unwrap().insert(vec![0], new.clone());
+		let (replacement_peer, _) = peer(2 * M);
+		e.peers
+			.lock()
+			.unwrap()
+			.insert(vec![0], replacement_peer.clone());
 		assert!(enqueue(&p, encode(&[b"stale".to_vec()]).unwrap(), None).is_err());
-		assert_eq!(new.bytes.available_permits(), 2 * M);
+		assert_eq!(replacement_peer.bytes.available_permits(), 2 * M);
 	}
 	#[tokio::test]
 	async fn heartbeat_context_bounds_and_interleaving() {

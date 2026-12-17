@@ -4,7 +4,7 @@ from unittest.mock import patch
 import executor_identity
 
 class Symbols(unittest.TestCase):
-	def test_impl_angle_brackets_and_new_sliced_exclusion(self):
+	def test_impl_angle_brackets_and_added_sliced_exclusion(self):
 		name='<rune::experimental_core::execute::Executor>::invoke_args::<false>::{closure#0}'
 		text=f'10 20 t {name}\n40 10 T <rune::experimental_core::execute::SlicedInvocation>::resume\n'
 		with patch('executor_identity.subprocess.check_output',return_value=text):

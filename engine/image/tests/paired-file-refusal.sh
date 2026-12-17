@@ -1,11 +1,11 @@
 #!/bin/sh
 # Keep the standalone oracle and exercise the installed project CLI as well.
 set -eu
-stock=$1 image=$2 archive=$3 data=$4 tmp=$5
+stock=$1 image=$2 archive=$3 data=$4 scratch_dir=$5
 legacy_file_oracle=$6
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
-pair=$tmp/paired
+pair=$scratch_dir/paired
 mkdir "$pair"
 cp "$image" "$pair/engine"
 sh "$here/../../launcher/installed/link.sh" "$pair/engine" "$pair/helper" "$archive"

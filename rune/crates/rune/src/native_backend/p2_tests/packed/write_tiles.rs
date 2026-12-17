@@ -621,7 +621,7 @@ fn child_packed_write_tile_threshold() {
 		let live = matches!(name, "axpy" | "cumsum" | "fused");
 		assert_eq!(loaded.live_destination(), live);
 		let width = if live { 16_384 } else { SMALL };
-		let old: Vec<_> = (0..x.len())
+		let initial_values: Vec<_> = (0..x.len())
 			.map(|i| {
 				if name == "axpy" {
 					41.0 + 4.0 * i as f64
@@ -631,21 +631,22 @@ fn child_packed_write_tile_threshold() {
 			})
 			.collect();
 		let function = p.code.function(main).unwrap();
-		let new_store = || {
+		let make_store = || {
 			Store::new(crate::execution::heap::Limits {
 				entries: 256,
 				bytes: 8 << 20,
 			})
 			.unwrap()
 		};
-		let fixture = |rows| Fixture::with_arrays(new_store(), function, r, rows, [&old, &x, &y]);
+		let fixture =
+			|rows| Fixture::with_arrays(make_store(), function, r, rows, [&initial_values, &x, &y]);
 		let check_output = |values: &[f64], count| {
 			for (index, &value) in values.iter().enumerate() {
 				let expected = if index >= count {
-					old[index]
+					initial_values[index]
 				} else {
 					match name {
-						"axpy" => old[index] + 1.0,
+						"axpy" => initial_values[index] + 1.0,
 						"cumsum" | "cumsum-nonprefix" => 1.0 + 2.0 * (index + 1) as f64,
 						_ => 10.0,
 					}
@@ -698,11 +699,11 @@ fn child_packed_write_tile_threshold() {
 			let staged = NativeRegion::load(&lower::compile(uncertified, 0).unwrap()).unwrap();
 			assert!(!staged.live_destination());
 			let mut f = Fixture::with_arrays(
-				new_store(),
+				make_store(),
 				code.function(0).unwrap(),
 				uncertified,
 				THRESHOLD,
-				[&old, &x, &y],
+				[&initial_values, &x, &y],
 			);
 			commit::take_tile_stats();
 			let exit = f

@@ -279,10 +279,10 @@ fn stops(name: &str, p: &frontend::Program, mode: Selection, checked: &Seen) {
 
 fn routes(name: &str, f: &Function, r: &Region, loaded: &NativeRegion, requested: Option<usize>) {
 	let max = 5 * WIDE + 1;
-	let old = vec![41.0; max];
+	let initial_values = vec![41.0; max];
 	let x = vec![2.0; max];
 	let y = vec![4.0; max];
-	let fixture = |rows| Fixture::with_arrays(storage(), f, r, rows, [&old, &x, &y]);
+	let fixture = |rows| Fixture::with_arrays(storage(), f, r, rows, [&initial_values, &x, &y]);
 	for rows in [N - 1, N, N + 1, 5 * WIDE - 1, 5 * WIDE, 5 * WIDE + 1] {
 		let rooms: &[usize] = match rows {
 			65535 => &[524279, 524280],
@@ -301,7 +301,7 @@ fn routes(name: &str, f: &Function, r: &Region, loaded: &NativeRegion, requested
 			if room < 8 * (if rows < N { rows } else { width }) {
 				assert_eq!(result, Err(Refused::Store));
 				assert_eq!(stats, TileStats::default());
-				assert_bits(scalars(&case.store, case.destination), &old);
+				assert_bits(scalars(&case.store, case.destination), &initial_values);
 			} else {
 				let exit = result.unwrap();
 				assert_eq!(
@@ -455,14 +455,14 @@ fn ragged(p: &frontend::Program, mode: Selection) {
 	assert!(checked.stop.is_none());
 	assert_bits(&full.values, &checked.values);
 	for seam in [1, N / 2 / w, N / w] {
-		let cancelled = invoke_rows(p, Some(mode), setup + b, Event::Cancel(seam), n);
+		let canceled = invoke_rows(p, Some(mode), setup + b, Event::Cancel(seam), n);
 		let reference = invoke_rows(p, None, setup + b, Event::Cancel(setup + 2 * seam * w), n);
-		assert_eq!(cancelled.stop, reference.stop);
-		let (err, left) = cancelled.stop.unwrap();
+		assert_eq!(canceled.stop, reference.stop);
+		let (err, left) = canceled.stop.unwrap();
 		assert_eq!(err.kind, ErrorKind::Cancelled);
 		assert_eq!(left, Some(b - 2 * seam * w));
-		assert_bits(&cancelled.values[..seam * w], &checked.values[..seam * w]);
-		assert!(cancelled.values[seam * w..].iter().all(|&v| v == 41.));
+		assert_bits(&canceled.values[..seam * w], &checked.values[..seam * w]);
+		assert!(canceled.values[seam * w..].iter().all(|&v| v == 41.));
 	}
 	for i in [0, N / 2 / w, N / w] {
 		let bad = invoke_rows(p, Some(mode), setup + b, Event::Malformed(i + 1), n);

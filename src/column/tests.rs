@@ -546,11 +546,11 @@ fn explicit_reuse_refusal_sequence_matches_plain_map() {
 				"scratch-memory" => k.limits.bytes = k.retained_bytes + 4096,
 				_ => {}
 			}
-			let fresh = k.map(&inputs, opts, || case == "cancel");
+			let plain_result = k.map(&inputs, opts, || case == "cancel");
 			let observation = format!("{:?}", k.last_path());
 			let reused = k.map_reusing(&inputs, opts, Some(vec![42.0; 65]), || case == "cancel");
 			assert_eq!(observation, format!("{:?}", k.last_path()), "{case}");
-			match (fresh, reused) {
+			match (plain_result, reused) {
 				(Ok(a), Ok(b)) => {
 					assert_eq!(a.remaining_work, b.remaining_work, "{case}");
 					assert_eq!(a.validity, b.validity);

@@ -116,7 +116,7 @@ fn ready_within(fd: &impl AsRawFd, within: Duration) -> std::io::Result<()> {
 	}
 }
 
-/// [`interrupt`], signalling once the pending await is running.
+/// [`interrupt`], signaling once the pending await is running.
 fn interrupted_when_pending(args: &[&str], stdin: Option<&str>) -> Ran {
 	interrupt(args, stdin, Signal::WhenPending)
 }
@@ -250,7 +250,7 @@ fn interrupt_file(
 	}
 	// Started before the external kill: it can be descheduled between sending
 	// the signal and returning.
-	let signalled = Instant::now();
+	let signaled = Instant::now();
 	let sent = Command::new("kill")
 		.arg("-INT")
 		.arg(child.id().to_string())
@@ -284,7 +284,7 @@ fn interrupt_file(
 		stderr: String::from_utf8_lossy(&done.stderr).into_owned(),
 		code: done.status.code(),
 		elapsed: start.elapsed(),
-		since_signal: signalled.elapsed(),
+		since_signal: signaled.elapsed(),
 	}
 }
 
@@ -339,18 +339,18 @@ fn a_file_waits_on_the_execution_engine_and_keeps_argv_and_errors() {
 	] {
 		let path = script(name, source);
 		let path = path.to_str().unwrap();
-		let old = legacy_file(&["run", path, "one", "two"], None);
-		let new = rnx(&["run", "--debug-engine", path, "one", "two"], None);
-		let (engine, diagnostics) = new.stderr.split_once('\n').unwrap();
+		let vm_run = legacy_file(&["run", path, "one", "two"], None);
+		let engine_run = rnx(&["run", "--debug-engine", path, "one", "two"], None);
+		let (engine, diagnostics) = engine_run.stderr.split_once('\n').unwrap();
 		assert!(
 			engine.starts_with("rnx: engine=execution "),
 			"{name}: {engine}"
 		);
-		assert_eq!(new.code, Some(code), "{name}: {diagnostics}");
-		assert_eq!(new.code, old.code, "{name}");
-		assert_eq!(new.stdout, stdout, "{name}");
-		assert_eq!(new.stdout, old.stdout, "{name}");
-		assert_eq!(diagnostics, old.stderr, "{name}");
+		assert_eq!(engine_run.code, Some(code), "{name}: {diagnostics}");
+		assert_eq!(engine_run.code, vm_run.code, "{name}");
+		assert_eq!(engine_run.stdout, stdout, "{name}");
+		assert_eq!(engine_run.stdout, vm_run.stdout, "{name}");
+		assert_eq!(diagnostics, vm_run.stderr, "{name}");
 		match name {
 			"arity.rn" => assert_eq!(
 				diagnostics,
@@ -987,19 +987,19 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 			),
 		);
 		let path = path.to_str().unwrap();
-		let old = legacy_file(&["run", "--budget", "100000", path], None);
-		let new = rnx(&["run", "--debug-engine", "--budget", "100000", path], None);
-		let (engine, diagnostics) = new.stderr.split_once('\n').unwrap();
+		let vm_run = legacy_file(&["run", "--budget", "100000", path], None);
+		let engine_run = rnx(&["run", "--debug-engine", "--budget", "100000", path], None);
+		let (engine, diagnostics) = engine_run.stderr.split_once('\n').unwrap();
 		assert!(engine.starts_with("rnx: engine=execution "), "{engine}");
-		assert_eq!(new.code, Some(1));
-		assert_eq!(new.code, old.code);
-		assert_eq!(new.stdout, stdout);
-		assert_eq!(new.stdout, old.stdout);
+		assert_eq!(engine_run.code, Some(1));
+		assert_eq!(engine_run.code, vm_run.code);
+		assert_eq!(engine_run.stdout, stdout);
+		assert_eq!(engine_run.stdout, vm_run.stdout);
 		assert_eq!(
 			diagnostics,
 			"halted: 100000 work units exceeded; --budget N raises it\n"
 		);
-		assert_eq!(diagnostics, old.stderr);
+		assert_eq!(diagnostics, vm_run.stderr);
 	}
 }
 
@@ -1186,7 +1186,7 @@ fn smallest_budget(source: &str) -> usize {
 }
 
 #[test]
-fn an_await_does_not_grant_a_fresh_budget() {
+fn an_await_does_not_reset_the_budget() {
 	// Three scripts with the same instructions, awaiting at the start, in
 	// the middle, and at the end. An await mid-slice must resume with what
 	// the slice had left, so all three need the same budget.
@@ -1300,7 +1300,7 @@ fn ctrl_c_ends_a_session_input_pending_on_a_future_and_the_next_input_runs() {
 
 #[test]
 #[should_panic(expected = "did not reach its pending await")]
-fn an_input_that_never_awaits_the_fixture_is_never_signalled() {
+fn an_input_that_never_awaits_the_fixture_is_never_signaled() {
 	// Readiness comes from inside the pending operation, never from time or
 	// the banner: an input that never reaches it fails before any SIGINT.
 	interrupted_when_pending(&["eval", "1 + 1"], None);
@@ -1461,9 +1461,9 @@ fn a_file_whose_string_mentions_await_is_still_synchronous() {
 }
 
 #[test]
-fn select_is_recognised_even_though_it_never_writes_await() {
+fn select_is_recognized_even_though_it_never_writes_await() {
 	// `select` awaits without the word; the compiler refuses it outside an
-	// async function, which is how it is recognised.
+	// async function, which is how it is recognized.
 	let ran = rnx(
 		&[
 			"eval",
@@ -1476,7 +1476,7 @@ fn select_is_recognised_even_though_it_never_writes_await() {
 }
 
 #[test]
-fn an_awaited_async_block_is_recognised() {
+fn an_awaited_async_block_is_recognized() {
 	let ran = rnx(&["eval", "(async { 42 }).await"], None);
 	assert_eq!(ran.code, Some(0), "{}", ran.stderr);
 	assert_eq!(ran.stdout, "42\n");

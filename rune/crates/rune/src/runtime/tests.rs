@@ -42,10 +42,10 @@ fn test_take_shared() -> Result<()> {
 #[test]
 fn test_clone_take() -> Result<()> {
 	let v = Value::from(AnyObj::new(Thing(0))?);
-	let v2 = v.clone();
-	let v3 = v.clone();
-	assert_eq!(Thing(0), v2.downcast::<Thing>()?);
-	assert!(v3.downcast::<Thing>().is_err());
+	let first_clone = v.clone();
+	let second_clone = v.clone();
+	assert_eq!(Thing(0), first_clone.downcast::<Thing>()?);
+	assert!(second_clone.downcast::<Thing>().is_err());
 	let any = v.into_any_obj()?;
 	assert_eq!(any.type_hash(), Thing::HASH);
 	Ok(())
@@ -54,10 +54,10 @@ fn test_clone_take() -> Result<()> {
 #[test]
 fn test_clone_take_shared() -> Result<()> {
 	let v = Value::from(AnyObj::new(Thing(0))?);
-	let v2 = v.clone();
-	let v3 = v.clone().into_shared::<Thing>()?;
-	assert_eq!(Thing(0), v2.downcast::<Thing>()?);
-	assert!(v3.take().is_err());
+	let first_clone = v.clone();
+	let shared_clone = v.clone().into_shared::<Thing>()?;
+	assert_eq!(Thing(0), first_clone.downcast::<Thing>()?);
+	assert!(shared_clone.take().is_err());
 	let any = v.into_any_obj()?;
 	assert_eq!(any.type_hash(), Thing::HASH);
 	Ok(())

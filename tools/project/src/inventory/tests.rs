@@ -1,8 +1,8 @@
 use super::*;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-struct Temp(PathBuf);
-impl Temp {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new() -> Self {
 		static N: AtomicUsize = AtomicUsize::new(0);
 		let p = std::env::temp_dir().join(format!(
@@ -73,14 +73,14 @@ impl Temp {
 		.unwrap()
 	}
 }
-impl Drop for Temp {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		fs::remove_dir_all(&self.0).unwrap();
 	}
 }
 #[test]
 fn real_cargo_transitive_mutation_preserves_lock_but_changes_identity() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.setup();
 	let metadata = t.metadata();
 	let before = t.inventory(&metadata);
@@ -129,7 +129,7 @@ fn real_cargo_transitive_mutation_preserves_lock_but_changes_identity() {
 }
 #[test]
 fn shared_roots_keep_associations_but_hash_once() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.setup();
 	let mut metadata: serde_json::Value = serde_json::from_slice(&t.metadata()).unwrap();
 	let mut duplicate = metadata["packages"]
@@ -148,7 +148,7 @@ fn shared_roots_keep_associations_but_hash_once() {
 }
 #[test]
 fn external_configuration_creation_and_include_stop() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.setup();
 	let metadata = t.metadata();
 	let before = t.inventory(&metadata);
@@ -171,7 +171,7 @@ fn external_configuration_creation_and_include_stop() {
 }
 #[test]
 fn external_workspace_redirect_is_recorded() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.setup();
 	t.write("other/Cargo.toml", "[workspace]\n");
 	t.write(
@@ -191,7 +191,7 @@ fn external_workspace_redirect_is_recorded() {
 
 #[test]
 fn source_diamond_hashes_once_and_outside_manifest_is_an_input() {
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write("app/rnx.toml","format=1\n[application]\nentry='src/main.rn'\n[executable]\npath='../rnx'\n[sources.left]\npath='../dep'\n[sources.right]\npath='../dep'\n");
 	t.write(
 		"app/src/main.rn",
@@ -271,7 +271,7 @@ fn repository_audit() {
 #[test]
 fn declared_source_root_symlink_is_not_hidden_by_canonicalization() {
 	use std::os::unix::fs::symlink;
-	let t = Temp::new();
+	let t = SandboxDir::new();
 	t.write(
 		"rnx.toml",
 		"format=1\n[application]\nentry='link/main.rn'\n[executable]\npath='rnx'\n",

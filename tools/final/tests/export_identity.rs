@@ -18,15 +18,15 @@ fn fixture(name: &str) -> PathBuf {
 		.join(name)
 }
 
-struct Temp(PathBuf);
-impl Temp {
+struct SandboxDir(PathBuf);
+impl SandboxDir {
 	fn new() -> Self {
 		let path = std::env::temp_dir().join(format!("export-identity-{}", invocation_id()));
 		fs::create_dir(&path).unwrap();
 		Self(path)
 	}
 }
-impl Drop for Temp {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.0);
 	}
@@ -44,9 +44,9 @@ fn change_file(path: &Path, op: &str, arg: &str) {
 		"append" => data.extend_from_slice(format!("\n{arg}\n").as_bytes()),
 		"replace" => {
 			let (before, after) = arg.split_once("=>").unwrap();
-			let old = String::from_utf8(data).unwrap();
-			assert_eq!(old.matches(before).count(), 1);
-			data = old.replace(before, after).into_bytes();
+			let original_text = String::from_utf8(data).unwrap();
+			assert_eq!(original_text.matches(before).count(), 1);
+			data = original_text.replace(before, after).into_bytes();
 		}
 		_ => panic!("unknown mutation {op}"),
 	}
@@ -78,7 +78,7 @@ fn cases_are_complete_and_the_signer_is_independent_of_the_index() {
 		digest(&fixture("carry.tsv")).unwrap(),
 		"d6be48b508ecbfb372bb519ab1a1f8655f66f8ad7b21cf84c0eb747cdf378788"
 	);
-	let scratch = Temp::new();
+	let scratch = SandboxDir::new();
 	let mut names = BTreeSet::new();
 	for line in INPUTS.lines() {
 		let [name, rel, op, arg, _] = fields(line);
@@ -137,10 +137,10 @@ fn success(cmd: &mut Command) {
 
 #[test]
 fn source_id_projections() {
-	let temp = Temp::new();
+	let work_dir = SandboxDir::new();
 	for line in INPUTS.lines() {
 		let [name, rel, op, arg, expected] = fields(line);
-		let dir = temp.0.join(invocation_id());
+		let dir = work_dir.0.join(invocation_id());
 		success(&mut adapter("inputs", &dir));
 		let snapshot = || {
 			let out = adapter("project", &dir).output().unwrap();
@@ -193,7 +193,7 @@ fn source_id_projections() {
 
 #[test]
 fn only_matching_verified_scores_carry() {
-	let scratch = Temp::new();
+	let scratch = SandboxDir::new();
 	for line in CARRY.lines() {
 		let [name, op, target, expected] = fields(line);
 		let dir = scratch.0.join(invocation_id());
@@ -206,11 +206,11 @@ fn only_matching_verified_scores_carry() {
 		let index_hash = digest(&dir.join("index.json")).unwrap();
 		for file in FILES {
 			let scored = dir.join("scored").join(file);
-			let fresh = dir.join("fresh").join(file);
+			let rebuilt_file = dir.join("fresh").join(file);
 			assert!(fs::symlink_metadata(&scored).unwrap().is_file());
-			assert!(fs::symlink_metadata(&fresh).unwrap().is_file());
+			assert!(fs::symlink_metadata(&rebuilt_file).unwrap().is_file());
 			assert!(fs::metadata(&scored).unwrap().len() > 0);
-			assert_eq!(fs::read(scored).unwrap(), fs::read(fresh).unwrap());
+			assert_eq!(fs::read(scored).unwrap(), fs::read(rebuilt_file).unwrap());
 		}
 		match op {
 			"none" => {}
@@ -229,10 +229,14 @@ fn only_matching_verified_scores_carry() {
 					assert_eq!(field, "patched");
 					*field = json!("pristine");
 				} else {
-					let old = field.as_str().unwrap();
-					assert!(matches!(old.len(), 40 | 64));
-					let first = if old.starts_with('0') { '1' } else { '0' };
-					*field = json!(format!("{first}{}", &old[1..]));
+					let original_digest = field.as_str().unwrap();
+					assert!(matches!(original_digest.len(), 40 | 64));
+					let first = if original_digest.starts_with('0') {
+						'1'
+					} else {
+						'0'
+					};
+					*field = json!(format!("{first}{}", &original_digest[1..]));
 				}
 				atomic_json(&request, &doc).unwrap();
 			}

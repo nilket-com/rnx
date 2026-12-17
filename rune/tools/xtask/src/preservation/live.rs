@@ -486,9 +486,18 @@ pub(super) fn run_with_binary(ctx: &Context, binary: &Path) -> Result<Value> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	fn c(id: &str, mode: &str, legacy: &str, fresh: &str) -> String {
+	fn c(id: &str, mode: &str, legacy: &str, engine_text: &str) -> String {
 		classify(
-			id, mode, legacy, fresh, b"out", b"out", b"", b"", None, None,
+			id,
+			mode,
+			legacy,
+			engine_text,
+			b"out",
+			b"out",
+			b"",
+			b"",
+			None,
+			None,
 		)
 		.unwrap()
 	}
@@ -558,12 +567,12 @@ mod tests {
 	#[test]
 	fn uncaptured_detail_requires_exact_observables() {
 		let evidence = json!({"schema":1,"class":{"status":"class","name":"TypeMismatch"},"origin":"Unknown","site":{"source":0,"start":2,"end":5},"detail":null});
-		let run = |id: &str, legacy: &str, fresh: &str, a: &Value, b: &Value| {
+		let run = |id: &str, legacy: &str, engine_text: &str, a: &Value, b: &Value| {
 			classify(
 				id,
 				"main",
 				legacy,
-				fresh,
+				engine_text,
 				b"out",
 				b"out",
 				b"",
@@ -631,7 +640,7 @@ mod tests {
 			"error\tType\t\t{}\t",
 			hex("Type `std::i64` has no matching method")
 		);
-		let fresh = format!(
+		let engine_text = format!(
 			"error\tType\t\t{}\t",
 			hex("Type `std::i64` has no method named `len`")
 		);
@@ -651,25 +660,37 @@ mod tests {
 			)
 			.unwrap()
 		};
-		assert_eq!(compare(&detail, &detail, &fresh), "d1-missing-method");
+		assert_eq!(compare(&detail, &detail, &engine_text), "d1-missing-method");
 		let mut unknown = detail.clone();
 		unknown["origin"] = json!("Unknown");
-		assert_eq!(compare(&unknown, &detail, &fresh), "d1-missing-method");
-		assert_eq!(compare(&detail, &unknown, &fresh), "d1-missing-method");
-		assert_eq!(compare(&unknown, &unknown, &fresh), "d1-missing-method");
+		assert_eq!(
+			compare(&unknown, &detail, &engine_text),
+			"d1-missing-method"
+		);
+		assert_eq!(
+			compare(&detail, &unknown, &engine_text),
+			"d1-missing-method"
+		);
+		assert_eq!(
+			compare(&unknown, &unknown, &engine_text),
+			"d1-missing-method"
+		);
 		let mut host = detail.clone();
 		host["origin"] = json!("Host");
-		assert_eq!(compare(&detail, &host, &fresh), "runtime-error-unverified");
+		assert_eq!(
+			compare(&detail, &host, &engine_text),
+			"runtime-error-unverified"
+		);
 		let mut invalid_origin = detail.clone();
 		invalid_origin["origin"] = json!("other");
 		assert_eq!(
-			compare(&unknown, &invalid_origin, &fresh),
+			compare(&unknown, &invalid_origin, &engine_text),
 			"runtime-error-unverified"
 		);
 		let mut short_hash = detail.clone();
 		short_hash["detail"]["hash"] = json!("0xd70a3c86c27fa00");
 		assert_eq!(
-			compare(&short_hash, &short_hash, &fresh),
+			compare(&short_hash, &short_hash, &engine_text),
 			"d1-missing-method"
 		);
 		for (key, value) in [
@@ -680,20 +701,20 @@ mod tests {
 			let mut changed = detail.clone();
 			changed[key] = value;
 			assert!(
-				compare(&changed, &changed, &fresh).starts_with("runtime-error-unverified"),
+				compare(&changed, &changed, &engine_text).starts_with("runtime-error-unverified"),
 				"{key}"
 			);
 		}
 		let mut changed = detail.clone();
 		changed["detail"]["hash"] = json!("different");
 		assert_eq!(
-			compare(&detail, &changed, &fresh),
+			compare(&detail, &changed, &engine_text),
 			"runtime-error-unverified"
 		);
 		changed = detail.clone();
 		changed["site"]["start"] = json!(5);
 		assert_eq!(
-			compare(&detail, &changed, &fresh),
+			compare(&detail, &changed, &engine_text),
 			"runtime-error-unverified"
 		);
 		let unrelated = format!(

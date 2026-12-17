@@ -180,7 +180,7 @@ mod moved {
 		frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 7).unwrap()
 	}
 
-	fn new_store() -> Store {
+	fn test_store() -> Store {
 		Store::new(Limits {
 			entries: 16,
 			bytes: 4096,
@@ -251,7 +251,7 @@ mod moved {
 		let mut b = Builder::default();
 		b.push(f).unwrap();
 		let code = b.finish().unwrap();
-		let mut store = new_store();
+		let mut store = test_store();
 		let out = Executor::new()
 			.unwrap()
 			.invoke_code(&code, &mut store, 0, &[], 100)
@@ -268,7 +268,7 @@ mod moved {
 	fn struct_types_are_interned_once_per_hash() {
 		let program =
 			compile("struct Point { x } pub fn main() { let p = Point { x: 1 }; p is Point }");
-		let mut store = new_store();
+		let mut store = test_store();
 		let out = Executor::new()
 			.unwrap()
 			.run(&program, &mut store, main_of(&program), &[], 1000)

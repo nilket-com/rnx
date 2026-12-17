@@ -94,7 +94,7 @@ fn accessor_preserves_parent_error_domains_without_mutation() {
 	);
 }
 #[test]
-fn bool_put_releases_old_output_without_allocation_including_argument_alias() {
+fn bool_put_releases_previous_output_without_allocation_including_argument_alias() {
 	for tag in [Type::Option, Type::Result] {
 		for success in [false, true] {
 			for out in [0, 1] {
@@ -109,9 +109,9 @@ fn bool_put_releases_old_output_without_allocation_including_argument_alias() {
 					Some(Value::Unit)
 				};
 				let input = s.variant(tag, success, payload).unwrap();
-				let old = s.string("old").unwrap();
+				let previous_output = s.string("old").unwrap();
 				e.slots.try_push(input).unwrap();
-				e.slots.try_push(old).unwrap();
+				e.slots.try_push(previous_output).unwrap();
 				e.test_output = Some(std::vec::Vec::new());
 				rune_alloc::limit::with(0, || {
 					e.intrinsic(c, &mut s, f, 0, out, VARIANT_SUCCESS, 0, 1, &mut 0)

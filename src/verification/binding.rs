@@ -490,18 +490,18 @@ fn overlays(request: &Value) -> Result<Value> {
 		hash(&rnx.join("Cargo.lock"))? == hash(Path::new(field(request, "original_lock")?))?,
 		"normal host lock changed",
 	)?;
-	let old = fs::read_to_string(field(request, "original_lock")?)?;
-	let new = fs::read_to_string(out.join("Cargo.lock"))?;
+	let original_lock = fs::read_to_string(field(request, "original_lock")?)?;
+	let resolved_lock = fs::read_to_string(out.join("Cargo.lock"))?;
 	let sections = |s: &str| {
 		s.split("[[package]]")
 			.skip(1)
 			.map(|p| p.trim().to_owned())
 			.collect::<std::collections::BTreeSet<_>>()
 	};
-	let old_sections = sections(&old);
-	let new_sections = sections(&new);
+	let original_sections = sections(&original_lock);
+	let resolved_sections = sections(&resolved_lock);
 	Ok(
-		json!({"manifest_sha256":hash(&out.join("Cargo.toml"))?,"lock_sha256":hash(&out.join("Cargo.lock"))?,"original_manifest_sha256":hash(Path::new(field(request,"original_manifest")?))?,"original_lock_sha256":hash(Path::new(field(request,"original_lock")?))?,"lock_removed_package_records":old_sections.difference(&new_sections).collect::<Vec<_>>(),"lock_added_package_records":new_sections.difference(&old_sections).collect::<Vec<_>>() }),
+		json!({"manifest_sha256":hash(&out.join("Cargo.toml"))?,"lock_sha256":hash(&out.join("Cargo.lock"))?,"original_manifest_sha256":hash(Path::new(field(request,"original_manifest")?))?,"original_lock_sha256":hash(Path::new(field(request,"original_lock")?))?,"lock_removed_package_records":original_sections.difference(&resolved_sections).collect::<Vec<_>>(),"lock_added_package_records":resolved_sections.difference(&original_sections).collect::<Vec<_>>() }),
 	)
 }
 const DEV_TARGET: &str = "[[test]]\nname = \"rnx\"\npath = \"src/lib.rs\"\nharness = false\nrequired-features = [\"cross-verification\"]\n";

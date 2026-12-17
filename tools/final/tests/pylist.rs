@@ -261,7 +261,7 @@ fn a_route_must_be_declared_by_its_entry_point() {
 			"comment",
 		),
 	];
-	for (file, path, route, old, new) in cases {
+	for (file, path, route, original_line, planted_text) in cases {
 		// Unchanged, the route holds in the copy.
 		let same = copy(&|_, text| text);
 		assert!(holds(&same, path, route), "{path}: {route} before planting");
@@ -270,18 +270,21 @@ fn a_route_must_be_declared_by_its_entry_point() {
 			if f != file {
 				return text;
 			}
-			assert!(text.contains(old), "{f} lacks the planted line: {old}");
-			let replacement = if new == "comment" {
+			assert!(
+				text.contains(original_line),
+				"{f} lacks the planted line: {original_line}"
+			);
+			let replacement = if planted_text == "comment" {
 				let comment = if f.ends_with(".rs") { "//" } else { "#" };
-				format!("{comment} {}", old.trim_start())
+				format!("{comment} {}", original_line.trim_start())
 			} else {
-				new.to_owned()
+				planted_text.to_owned()
 			};
-			text.replacen(old, &replacement, 1)
+			text.replacen(original_line, &replacement, 1)
 		});
 		assert!(
 			!holds(&planted, path, route),
-			"{path}: {route} survived {new}"
+			"{path}: {route} survived {planted_text}"
 		);
 		let _ = std::fs::remove_dir_all(&planted);
 	}

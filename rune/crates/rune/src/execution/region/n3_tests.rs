@@ -110,7 +110,7 @@ fn n3_none_preserves_output_and_invalid_exit_rolls_back_cursor() {
 		window[3] = Value::I64(77);
 		window[iterator_slot] = iterator;
 		let before = store.state_for_test();
-		let old_window = window.clone();
+		let original_window = window.clone();
 		assert_eq!(
 			commit::enter_collection(
 				&region,
@@ -124,7 +124,7 @@ fn n3_none_preserves_output_and_invalid_exit_rolls_back_cursor() {
 			.unwrap(),
 			Err(Refused::Cancel)
 		);
-		assert_eq!(window, old_window);
+		assert_eq!(window, original_window);
 		assert_eq!(store.state_for_test(), before);
 		let outcome = commit::enter_collection(
 			&region,
@@ -140,7 +140,7 @@ fn n3_none_preserves_output_and_invalid_exit_rolls_back_cursor() {
 			},
 		);
 		assert!(matches!(outcome, Ok(Err(Refused::InvalidExit))));
-		assert_eq!(window, old_window);
+		assert_eq!(window, original_window);
 		assert_eq!(store.state_for_test(), before);
 		if items.is_empty() {
 			let outcome = commit::enter_collection(

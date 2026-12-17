@@ -77,7 +77,7 @@ fn refused_string_growth_preserves_content_and_charge() {
 }
 
 #[test]
-fn refused_vector_growth_does_not_retain_new_edge_or_publish_it() {
+fn refused_vector_growth_does_not_retain_added_edge_or_publish_it() {
 	let mut store = Store::new(Limits {
 		entries: 8,
 		bytes: core::mem::size_of::<Value>() + 4,
@@ -99,7 +99,7 @@ fn refused_vector_growth_does_not_retain_new_edge_or_publish_it() {
 }
 
 #[test]
-fn vector_growth_retain_failure_leaves_old_buffer_and_charge() {
+fn vector_growth_retain_failure_leaves_original_buffer_and_charge() {
 	let mut store = Store::new(Limits {
 		entries: 8,
 		bytes: 4096,

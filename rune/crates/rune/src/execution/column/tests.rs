@@ -2944,7 +2944,7 @@ fn explicit_reuse_bits_capacity_and_failure() {
 				.unwrap()];
 				let cols = [Column::new(ColumnType::F64, &chunks).unwrap()];
 				for force in [true, false] {
-					let ColumnOutcome::Complete(fresh) =
+					let ColumnOutcome::Complete(allocated) =
 						plan.execute(&cols, options(100000, force), || false)
 					else {
 						panic!("fresh");
@@ -2957,10 +2957,10 @@ fn explicit_reuse_bits_capacity_and_failure() {
 					else {
 						panic!("reuse");
 					};
-					assert_eq!(fresh.validity, reused.validity);
-					assert_eq!(fresh.remaining_work, reused.remaining_work);
+					assert_eq!(allocated.validity, reused.validity);
+					assert_eq!(allocated.remaining_work, reused.remaining_work);
 					let (ColumnValues::F64(a), ColumnValues::F64(b)) =
-						(fresh.values, reused.values)
+						(allocated.values, reused.values)
 					else {
 						panic!("type");
 					};
@@ -3039,7 +3039,7 @@ fn explicit_reuse_spare_capacity_cannot_force_replay() {
 		// Every allowance admitting fresh storage but not the donor's spare capacity.
 		for extra in [0, 1, 8, 64, 65 * 8 - 1] {
 			plan.limit = minimum + extra;
-			let ColumnOutcome::Complete(fresh) =
+			let ColumnOutcome::Complete(allocated) =
 				plan.execute(&columns, options(100000, true), || false)
 			else {
 				panic!("fresh");
@@ -3050,8 +3050,8 @@ fn explicit_reuse_spare_capacity_cannot_force_replay() {
 			else {
 				panic!("spare capacity caused replay");
 			};
-			assert_eq!(fresh.path, reused.path);
-			assert_eq!(fresh.remaining_work, reused.remaining_work);
+			assert_eq!(allocated.path, reused.path);
+			assert_eq!(allocated.remaining_work, reused.remaining_work);
 			let ColumnValues::F64(values) = reused.values else {
 				panic!("type");
 			};

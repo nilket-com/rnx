@@ -411,7 +411,7 @@ fn differential(text: &str, rows: &[(f64, f64, f64)], arithmetic: bool) {
 	for slot in floats {
 		let mut w = window.clone();
 		w[slot as usize] = Value::I64(0);
-		let old = w.clone();
+		let original_window = w.clone();
 		let result = commit::enter(
 			r,
 			&mut w,
@@ -423,9 +423,9 @@ fn differential(text: &str, rows: &[(f64, f64, f64)], arithmetic: bool) {
 		)
 		.unwrap();
 		assert_eq!(result.unwrap_err(), commit::Refused::Tag { slot });
-		compare_frame(&w, &old);
+		compare_frame(&w, &original_window);
 	}
-	let old = window.clone();
+	let original_window = window.clone();
 	assert_eq!(
 		commit::enter(
 			r,
@@ -440,7 +440,7 @@ fn differential(text: &str, rows: &[(f64, f64, f64)], arithmetic: bool) {
 		.unwrap_err(),
 		commit::Refused::Cancel
 	);
-	compare_frame(&window, &old);
+	compare_frame(&window, &original_window);
 	let args = [
 		Arg::F(1.0),
 		Arg::F(2.0),

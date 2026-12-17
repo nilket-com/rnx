@@ -139,12 +139,12 @@ fn replacements_track_actual_edges_including_aliases_and_self_references() {
 	let child = s.string("child").unwrap();
 	let list = s.list(Type::Vec, &[Value::Unit]).unwrap();
 	let object = s.record(Type::Object, &[("x", Value::Unit)]).unwrap();
-	for new in [child, child, Value::I64(7), child, Value::Unit] {
-		s.set(list, 0, new).unwrap();
+	for replacement in [child, child, Value::I64(7), child, Value::Unit] {
+		s.set(list, 0, replacement).unwrap();
 		check(&s);
-		s.set_field(object, "x", new).unwrap();
+		s.set_field(object, "x", replacement).unwrap();
 		check(&s);
-		assert_eq!(s.edges, 2 * Store::heap_edge(new));
+		assert_eq!(s.edges, 2 * Store::heap_edge(replacement));
 	}
 	s.set(list, 0, list).unwrap();
 	check(&s);

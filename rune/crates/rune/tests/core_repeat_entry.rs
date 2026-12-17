@@ -21,7 +21,7 @@ fn compile(text: &str) -> Program {
 	frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 7).unwrap()
 }
 
-fn new_store(entries: usize) -> Store {
+fn test_store(entries: usize) -> Store {
 	Store::new(Limits {
 		entries,
 		bytes: 65_536,
@@ -96,10 +96,10 @@ const PROGRAMS: [(&str, &str); 5] = [
 fn five_programs_repeat_identically_on_one_executor_and_store() {
 	for (name, text) in PROGRAMS {
 		let program = compile(text);
-		let mut store = new_store(256);
+		let mut store = test_store(256);
 		let mut executor = Executor::new().unwrap();
 		let first = once(&mut executor, &program, &mut store, 10_000_000).unwrap();
-		let mut control_store = new_store(256);
+		let mut control_store = test_store(256);
 		let execution = Executor::new()
 			.unwrap()
 			.run(
@@ -127,7 +127,7 @@ fn five_programs_repeat_identically_on_one_executor_and_store() {
 )]
 fn a_runtime_error_leaves_the_executor_reusable() {
 	let program = compile("pub fn main() { let v = [1, 2]; let s = \"x\" + \"y\"; v[0] / 0 }");
-	let mut store = new_store(256);
+	let mut store = test_store(256);
 	let mut executor = Executor::new().unwrap();
 
 	for k in 0..5 {
@@ -155,7 +155,7 @@ fn a_runtime_error_leaves_the_executor_reusable() {
 )]
 fn a_fuel_halt_leaves_the_executor_reusable() {
 	let program = compile("pub fn main() { let v = [1]; let n = 0; loop { n += 1; v.push(n); } }");
-	let mut store = new_store(256);
+	let mut store = test_store(256);
 	let mut executor = Executor::new().unwrap();
 
 	for k in 0..5 {
@@ -183,7 +183,7 @@ fn a_fuel_halt_leaves_the_executor_reusable() {
 fn failing_and_succeeding_invocations_alternate() {
 	let fails = compile("pub fn main() { let v = [1, 2, 3]; v[9] }");
 	let works = compile("pub fn main() { let v = [1, 2, 3]; v[2] }");
-	let mut store = new_store(256);
+	let mut store = test_store(256);
 	let mut executor = Executor::new().unwrap();
 
 	for _ in 0..4 {
@@ -210,7 +210,7 @@ fn no_invocation_leaks_an_entry_into_the_next() {
 	// One entry in the store: an invocation that left anything behind would make
 	// the next one fail at its first allocation.
 	let program = compile("pub fn main() { let v = [1]; v.len() as i64 }");
-	let mut store = new_store(1);
+	let mut store = test_store(1);
 	let mut executor = Executor::new().unwrap();
 
 	for _ in 0..5 {
@@ -243,7 +243,7 @@ fn no_invocation_leaks_an_entry_into_the_next() {
 )]
 fn a_returned_heap_value_is_the_callers_to_release() {
 	let program = compile("pub fn main() { [1, 2] }");
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let mut executor = Executor::new().unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	let a = executor
@@ -266,7 +266,7 @@ fn a_returned_heap_value_is_the_callers_to_release() {
 )]
 fn a_heap_result_is_released_on_every_repetition() {
 	let program = compile("pub fn main() { let v = [1, 2]; v.push(3); v }");
-	let mut store = new_store(2);
+	let mut store = test_store(2);
 	let mut executor = Executor::new().unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	let baseline = (store.live_entries(), store.payload_bytes());
@@ -289,7 +289,7 @@ fn a_heap_result_is_released_on_every_repetition() {
 )]
 fn a_returned_alias_of_an_input_leaves_the_callers_ownership_intact() {
 	let program = compile("pub fn main(v) { v.push(9); v }");
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let mut executor = Executor::new().unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	let one = store.root_i64(1);
@@ -328,7 +328,7 @@ fn a_returned_alias_of_an_input_leaves_the_callers_ownership_intact() {
 fn a_foreign_argument_is_refused_before_any_argument_is_retained() {
 	use rune::execution::value::{Scalar, Type};
 	let program = compile("pub fn main(a, b) { a.len() as i64 }");
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let mut executor = Executor::new().unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	let one = store.root_i64(1);
@@ -336,7 +336,7 @@ fn a_foreign_argument_is_refused_before_any_argument_is_retained() {
 
 	// A root owned by another store, with the same slot and generation as `root`:
 	// inside the core they are indistinguishable; the boundary tells them apart.
-	let mut other = new_store(4);
+	let mut other = test_store(4);
 	let two = other.root_i64(2);
 	let bogus = other.root_list(Type::Vec, &[&two]).unwrap();
 
@@ -370,7 +370,7 @@ fn a_foreign_argument_is_refused_before_any_argument_is_retained() {
 )]
 fn an_entry_refusal_is_followed_by_valid_reuse() {
 	let program = compile("pub fn main() { 5 }");
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let mut executor = Executor::new().unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	let failure = executor
@@ -393,7 +393,7 @@ fn run_and_invoke_report_the_same_failure() {
 	let program =
 		compile("fn inner(x) { x / 0 } fn outer(x) { inner(x) + 1 } pub fn main() { outer(4) }");
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let by_run = Executor::new()
 		.unwrap()
 		.run(&program, &mut store, main, &[], 10_000)
@@ -425,7 +425,7 @@ fn run_and_invoke_report_the_same_failure() {
 fn a_pending_cancellation_is_consumed_only_by_a_charged_instruction() {
 	let program = compile("pub fn main() { let n = 0; while n < 10 { n += 1; } n }");
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
-	let mut store = new_store(4);
+	let mut store = test_store(4);
 	let mut executor = Executor::new().unwrap();
 	executor.request_cancel();
 	let failure = executor

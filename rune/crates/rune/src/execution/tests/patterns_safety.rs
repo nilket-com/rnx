@@ -351,14 +351,21 @@ fn pc_locations(program: &Program) -> Program {
 	}
 	let code = builder.finish().unwrap();
 	for id in 0..code.functions() {
-		let old = program.code.function(id as u32).unwrap();
-		let new = code.function(id as u32).unwrap();
-		assert_eq!(old.instructions().len(), new.instructions().len());
-		for (a, b) in old.instructions().iter().zip(new.instructions()) {
+		let original_function = program.code.function(id as u32).unwrap();
+		let decoded = code.function(id as u32).unwrap();
+		assert_eq!(
+			original_function.instructions().len(),
+			decoded.instructions().len()
+		);
+		for (a, b) in original_function
+			.instructions()
+			.iter()
+			.zip(decoded.instructions())
+		{
 			assert_eq!(a.is_charged(), b.is_charged());
 			assert_eq!(
-				std::format!("{:?}", old.decode(*a).unwrap()),
-				std::format!("{:?}", new.decode(*b).unwrap())
+				std::format!("{:?}", original_function.decode(*a).unwrap()),
+				std::format!("{:?}", decoded.decode(*b).unwrap())
 			);
 		}
 	}

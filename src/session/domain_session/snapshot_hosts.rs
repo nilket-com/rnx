@@ -17,7 +17,7 @@ fn contexts() -> (Session, DomainSession) {
 }
 #[test]
 fn time_and_response_errors_options_and_owned_results() {
-	let (mut old, mut new) = contexts();
+	let (mut vm_session, mut engine_session) = contexts();
 	for input in [
 		"time::from_parts(#{year:1970,month:1,day:1},\"UTC\")",
 		"let stamp=time::from_parts(time::parts(0,\"UTC\").unwrap(),\"UTC\");stamp",
@@ -50,12 +50,12 @@ fn time_and_response_errors_options_and_owned_results() {
 		"web::response(200,\"x\",\"text/plain\",#{\"x\":[]})",
 		"let body=String::from(\"body\");let headers=#{\"x\":[\"v\"]};let response=web::response(200,body,\"text/plain\",headers).unwrap();headers[\"x\"].push(\"later\");(response.body,response.headers[\"x\"],body)",
 	] {
-		let (a, b) = parity_observe(&mut old, &mut new, input);
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		assert_eq!(a["outcome"], "ok", "stock must execute: {input}: {a}");
 		assert_eq!(a, b, "{input}");
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 #[test]
 fn moved_descendants_stop_before_handler_even_in_ignored_fields() {
@@ -81,8 +81,8 @@ fn moved_descendants_stop_before_handler_even_in_ignored_fields() {
 			"web::response",
 		),
 	] {
-		let (mut old, mut new) = contexts();
-		let (a, b) = parity_observe(&mut old, &mut new, input);
+		let (mut vm_session, mut engine_session) = contexts();
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		assert_eq!(a["outcome"], "ok", "{input}: {a}");
 		assert_eq!(b["outcome"], "runtime");
 		let column = input.find(host).unwrap() + 1;
@@ -93,12 +93,13 @@ fn moved_descendants_stop_before_handler_even_in_ignored_fields() {
 			)
 		);
 		assert_eq!(
-			new.eval_rendered("7", &crate::format::Limits::default())
+			engine_session
+				.eval_rendered("7", &crate::format::Limits::default())
 				.unwrap(),
 			Some("7".into())
 		);
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 }
 
@@ -110,14 +111,14 @@ fn wrong_root_is_a_runtime_type_error_not_a_calendar_result() {
 		"time::from_parts(None,\"UTC\")",
 		"struct P{x} time::from_parts(P{x:1},\"UTC\")",
 	] {
-		let (mut old, mut new) = contexts();
-		let (a, b) = parity_observe(&mut old, &mut new, input);
+		let (mut vm_session, mut engine_session) = contexts();
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		assert_eq!(a["outcome"], "runtime", "{input}: {a}");
 		assert_eq!(b["outcome"], "runtime", "{input}: {b}");
 		assert!(a["message"].as_str().unwrap().contains("Expected type"));
 		assert!(b["message"].as_str().unwrap().contains("Expected type"));
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 }
 
@@ -184,34 +185,35 @@ fn process_fixture() {
 #[cfg(unix)]
 fn supervised_child_capture_timeout_and_bytes_refusal() {
 	let dir = Private::new();
-	let (mut old, mut new) = contexts();
+	let (mut vm_session, mut engine_session) = contexts();
 	let input = format!(
 		"let r={}.unwrap();(r.code,text::find(r.stdout,\"fixed stdout\").is_some(),text::find(r.stderr,\"fixed stderr\").is_some(),r.cancelled,r.timed_out)",
 		dir.input("echo", "input:\"fixed stdin\",timeout_ms:3000")
 	);
-	let (a, b) = parity_observe(&mut old, &mut new, &input);
+	let (a, b) = parity_observe(&mut vm_session, &mut engine_session, &input);
 	assert_eq!(a, b, "{a} {b}");
 	assert_eq!(b["value"], "(7, true, true, false, false)");
 	let input = format!(
 		"let r={}.unwrap();(r.timed_out,r.cancelled)",
 		dir.input("timeout", "timeout_ms:100")
 	);
-	let (a, b) = parity_observe(&mut old, &mut new, &input);
+	let (a, b) = parity_observe(&mut vm_session, &mut engine_session, &input);
 	assert_eq!(a, b);
 	assert_eq!(b["value"], "(true, false)");
 	std::fs::remove_file(dir.0.join("pid")).unwrap();
 	let input = dir.input("echo", "input:b\"bytes\",timeout_ms:100");
-	let error = new.eval(&input).unwrap_err();
+	let error = engine_session.eval(&input).unwrap_err();
 	assert!(matches!(error, Failure::Refused(_)));
 	assert!(error.to_string().contains("byte"));
 	assert!(!dir.0.join("pid").exists());
 	assert_eq!(
-		new.eval_rendered("7", &crate::format::Limits::default())
+		engine_session
+			.eval_rendered("7", &crate::format::Limits::default())
 			.unwrap(),
 		Some("7".into())
 	);
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 
 #[test]
@@ -258,7 +260,7 @@ fn isolated_interrupt() {
 	use std::io::Read;
 	use std::time::{Duration, Instant};
 	let dir = Private::new();
-	let (old, mut new) = contexts();
+	let (vm_session, mut engine_session) = contexts();
 	let listener = std::os::unix::net::UnixListener::bind(dir.0.join("ready")).unwrap();
 	listener.set_nonblocking(true).unwrap();
 	let pid = std::process::id();
@@ -292,7 +294,7 @@ fn isolated_interrupt() {
 		let mut byte = [0];
 		let _ = socket.read(&mut byte);
 	});
-	let error = new
+	let error = engine_session
 		.eval(&format!(
 			"let unpublished=1;{}",
 			dir.input("wait", "timeout_ms:5000")
@@ -306,13 +308,14 @@ fn isolated_interrupt() {
 		!std::path::Path::new(&format!("/proc/{child}")).exists(),
 		"child not reaped"
 	);
-	assert!(new.eval("unpublished").is_err());
+	assert!(engine_session.eval("unpublished").is_err());
 	assert_eq!(
-		new.eval_rendered("7", &crate::format::Limits::default())
+		engine_session
+			.eval_rendered("7", &crate::format::Limits::default())
 			.unwrap(),
 		Some("7".into())
 	);
-	let error = new.eval("1/0").unwrap_err();
+	let error = engine_session.eval("1/0").unwrap_err();
 	assert!(
 		matches!(error, Failure::Runtime { .. }),
 		"stale interrupt: {error:?}"
@@ -363,8 +366,8 @@ fn isolated_interrupt() {
 		"interrupt latency after ready signal: {} ns",
 		elapsed.as_nanos()
 	);
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 #[test]
 #[cfg(target_os = "linux")]
@@ -389,7 +392,7 @@ fn real_interrupt_is_terminal_reaped_and_does_not_poison_next_input() {
 
 #[test]
 fn process_parser_and_response_limits_preserve_stock_errors() {
-	let (mut old, mut new) = contexts();
+	let (mut vm_session, mut engine_session) = contexts();
 	for input in [
 		"process::run(\"\",[],#{})",
 		"process::run(\"x\\0\",[],#{})",
@@ -411,7 +414,7 @@ fn process_parser_and_response_limits_preserve_stock_errors() {
 		"process::run(\"missing\",[],#{unknown:||1})",
 		"let large=\"x\";for _ in 0..21 {large=large+large;}web::response(200,large,\"text/plain\",#{})",
 	] {
-		let (a, b) = parity_observe(&mut old, &mut new, input);
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		assert_eq!(a["outcome"], "ok", "{input}: {a}");
 		assert_eq!(a, b, "{input}: {a} {b}");
 		assert!(
@@ -419,8 +422,8 @@ fn process_parser_and_response_limits_preserve_stock_errors() {
 			"test must stop before launch: {input}: {a}"
 		);
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }
 
 #[test]

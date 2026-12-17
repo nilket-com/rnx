@@ -350,7 +350,7 @@ use crate::execution::{
 	region::commit::{self, TileStats},
 };
 
-const OLD: f64 = -0.0;
+const INITIAL_VALUE: f64 = -0.0;
 const LIVE_WIDTH: usize = 1024;
 
 mod multi_fill;
@@ -554,7 +554,7 @@ fn whole_output() {
 		assert_eq!(values, expected);
 		assert_eq!(values[width - 1], ((width - 1) as f64).to_bits());
 		assert_eq!(values[width], (width as f64).to_bits());
-		assert_eq!(values[limit], OLD.to_bits());
+		assert_eq!(values[limit], INITIAL_VALUE.to_bits());
 		assert_eq!(native.tiles.calls, limit.div_ceil(width));
 		assert_eq!(native.tiles.boundaries, native.tiles.calls - 1);
 		assert_eq!(native.tiles.committed_bytes, 8 * limit);
@@ -602,7 +602,7 @@ fn fuel_edges() {
 			let (actual, entry) = native.capture.unwrap();
 			assert_eq!(entry, offered);
 			let paid = offered / 2;
-			let mut expected = vec![OLD.to_bits(); len];
+			let mut expected = vec![INITIAL_VALUE.to_bits(); len];
 			for (i, value) in [
 				(0, -1.0_f64),
 				(width - 1, -2.0),
@@ -657,7 +657,7 @@ fn overflow_retries() {
 					if i < fault {
 						((i as i64 + 1 + bias) as f64).to_bits()
 					} else {
-						OLD.to_bits()
+						INITIAL_VALUE.to_bits()
 					}
 				})
 				.collect();
@@ -696,7 +696,7 @@ fn malformed_live_calls() {
 					if i < hi {
 						(i as f64).to_bits()
 					} else {
-						OLD.to_bits()
+						INITIAL_VALUE.to_bits()
 					}
 				})
 				.collect();

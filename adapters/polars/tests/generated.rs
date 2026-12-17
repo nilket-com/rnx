@@ -104,13 +104,17 @@ fn the_previous_feature_configuration_is_refused() {
 }
 
 fn previous_configuration_is_refused(cfg: &str) {
-	let old = inventories().join(format!("0.55.2-{cfg}/result/inventory.json"));
-	assert!(old.exists(), "missing baseline {}", old.display());
+	let baseline_inventory = inventories().join(format!("0.55.2-{cfg}/result/inventory.json"));
+	assert!(
+		baseline_inventory.exists(),
+		"missing baseline {}",
+		baseline_inventory.display()
+	);
 	let out = Command::new("cargo")
 		.args(["run", "-q", "--locked", "--manifest-path"])
 		.arg(root().join("tools/polars-gen/Cargo.toml"))
 		.arg("--")
-		.arg(old)
+		.arg(baseline_inventory)
 		.arg(root().join("adapters/polars"))
 		.args(["--buckets", BUCKETS, "--release"])
 		.arg(root().join("tools/polars-gen/releases").join(RELEASE_FILE))

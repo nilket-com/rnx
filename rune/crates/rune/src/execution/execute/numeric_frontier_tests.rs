@@ -90,7 +90,7 @@ fn loop_program(call: Call) -> Program {
 	Program::for_diagnostics_test(b.finish().unwrap())
 }
 #[test]
-fn explicit_receiver_copy_preserves_old_value_across_later_write() {
+fn explicit_receiver_copy_preserves_initial_value_across_later_write() {
 	let mut f = super::super::code::Function::new(4, 0).unwrap();
 	let (args_start, args_len) = f.arguments(&[1, 2]).unwrap();
 	for (pc, op) in [

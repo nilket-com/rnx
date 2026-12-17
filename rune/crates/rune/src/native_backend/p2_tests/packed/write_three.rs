@@ -188,7 +188,9 @@ fn leave_sum_live(f: &Function, region: &Region) -> (Code, u32) {
 		.nodes
 		.iter()
 		.find_map(|node| match node.op {
-			NodeOp::Set { new, .. } => Some(region.slots[new as usize]),
+			NodeOp::Set {
+				new: value_slot, ..
+			} => Some(region.slots[value_slot as usize]),
 			_ => None,
 		})
 		.unwrap();
@@ -454,8 +456,8 @@ fn audit_controls(function: &Function, region: &Region) {
 	let isa = lower::shared_isa().unwrap();
 	let map = audit::AccessMap::of(region);
 	let wr = lower::build(region, &isa).unwrap();
-	let old_pair = program(&FUSED.replace("x[j] * y[j] + x[j]", "z[j] + 0.5*x[j]"));
-	let old_read = program(
+	let pair_program = program(&FUSED.replace("x[j] * y[j] + x[j]", "z[j] + 0.5*x[j]"));
+	let read_program = program(
 		r#"
 pub fn main(n) {
 	let s = std::num::Array::from_i64_vec([1,2]);
@@ -498,21 +500,21 @@ pub fn main(n) {
 		.is_none());
 	assert_eq!(rec, before);
 	assert_eq!(dest, [7.0]);
-	for (fixture, is_old_region) in [
-		(&old_pair, Region::writes_pair as fn(&Region) -> bool),
-		(&old_read, |r: &Region| r.reads_three().is_some()),
+	for (fixture, matches_prior_shape) in [
+		(&pair_program, Region::writes_pair as fn(&Region) -> bool),
+		(&read_program, |r: &Region| r.reads_three().is_some()),
 	] {
 		let main = fixture.function(Hash::type_hash(["main"])).unwrap();
 		let regions = analyze(&fixture.code, main).unwrap();
-		let old = regions
+		let prior_region = regions
 			.iter()
-			.find_map(|(_, r)| r.as_ref().ok().filter(|r| is_old_region(r)))
+			.find_map(|(_, r)| r.as_ref().ok().filter(|r| matches_prior_shape(r)))
 			.unwrap();
-		let old_map = audit::AccessMap::of(old);
-		if old.reads_three().is_some() {
+		let prior_map = audit::AccessMap::of(prior_region);
+		if prior_region.reads_three().is_some() {
 			// Both entries take eight arguments. The read-only map rejects the
 			// private short-view scratch address before reaching a wide access.
-			let result = audit::ir(&wr, &old_map);
+			let result = audit::ir(&wr, &prior_map);
 			assert!(
 				matches!(&result, Err(audit::Finding::Opcode(op)) if op == "stack_addr"),
 				"fused IR with three-reader map returned {result:?}\n{}",
@@ -526,19 +528,29 @@ pub fn main(n) {
 			assert!(lower::fused_prefix_limit(writer).is_none());
 			let scalar_ir = lower::build(writer, &isa).unwrap();
 			assert!(audit::ir(&scalar_ir, &audit::AccessMap::of(writer)).is_ok());
-			refuses("scalar writer with three-reader map", &scalar_ir, &old_map);
+			refuses(
+				"scalar writer with three-reader map",
+				&scalar_ir,
+				&prior_map,
+			);
 		} else {
-			refuses("fused IR with pair-writer map", &wr, &old_map);
+			refuses("fused IR with pair-writer map", &wr, &prior_map);
 		}
 		refuses(
 			"foreign IR with fused access map",
-			&lower::build(old, &isa).unwrap(),
+			&lower::build(prior_region, &isa).unwrap(),
 			&map,
 		);
-		let old = lower::compile(old, 0).unwrap();
-		let load = NativeRegion::load(&old).unwrap();
+		let prior_region = lower::compile(prior_region, 0).unwrap();
+		let load = NativeRegion::load(&prior_region).unwrap();
 		assert!(load
-			.call_write_three(&mut vec![0; old.cells()], &mut rec, &mut dest, &x, &y)
+			.call_write_three(
+				&mut vec![0; prior_region.cells()],
+				&mut rec,
+				&mut dest,
+				&x,
+				&y
+			)
 			.is_none());
 		assert_eq!(rec, before);
 		assert_eq!(dest, [7.0]);
@@ -692,7 +704,9 @@ fn malformed(f: &Function, region: &Region) {
 		.nodes
 		.iter()
 		.find_map(|node| match node.op {
-			NodeOp::Set { new, .. } => Some(new),
+			NodeOp::Set {
+				new: value_slot, ..
+			} => Some(value_slot),
 			_ => None,
 		})
 		.unwrap();

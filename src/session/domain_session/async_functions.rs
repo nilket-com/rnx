@@ -156,7 +156,7 @@ fn all_future_value_forms_are_named_and_refused_before_effects() {
 	}
 }
 #[test]
-fn ordinary_await_remedy_is_local_and_old_declarations_survive_both_redefinition_directions() {
+fn ordinary_await_remedy_is_local_and_prior_declarations_survive_both_redefinition_directions() {
 	for (definition, caller, replacement, call, expected, remove_await) in [
 		(
 			"async fn f(){1}",
@@ -239,10 +239,10 @@ fn async_redefinition_and_recursion_use_existing_frames_and_terminal_work_limit(
 }
 #[test]
 fn ordinary_functions_keep_the_legacy_await_diagnostic() {
-	let mut old = Session::new(context()).unwrap();
+	let mut vm_session = Session::new(context()).unwrap();
 	let mut s = session();
 	for source in ["async fn f(){7}", "fn bad(){f().await}"] {
-		let a = old.eval(source);
+		let a = vm_session.eval(source);
 		let b = text(&mut s, source);
 		if let Err(Failure::Compile {
 			message: a,
@@ -262,5 +262,5 @@ fn ordinary_functions_keep_the_legacy_await_diagnostic() {
 		}
 	}
 	s.close().unwrap();
-	old.close().unwrap();
+	vm_session.close().unwrap();
 }

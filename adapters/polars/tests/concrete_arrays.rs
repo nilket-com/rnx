@@ -55,20 +55,20 @@ fn outcomes(setup: &str, calls: &[&str]) -> Vec<String> {
 	}
 }
 
-/// Whether this build is the v2 pin (its catalogue has the v2-only natives).
-fn v2() -> bool {
+/// Whether this build is the v2 pin (its catalog has the v2-only natives).
+fn supports_half_float() -> bool {
 	let has = |k: &str| {
 		rnx_polars::generated::catalogue::CATALOGUE
 			.iter()
 			.any(|(p, _)| *p == k)
 	};
-	let v2 = has("polars::arrow::ArrayRef::as_float16_array");
+	let has_half_float = has("polars::arrow::ArrayRef::as_float16_array");
 	assert_eq!(
-		v2,
+		has_half_float,
 		has("polars::DataType::Decimal"),
 		"pin detection disagrees"
 	);
-	v2
+	has_half_float
 }
 
 fn chunk(series: &str, level: &str) -> String {
@@ -277,7 +277,7 @@ fn every_native_value_and_validity() {
 		("f64", "as_float64_array"),
 	];
 	let mut casts = vec![];
-	if v2() {
+	if supports_half_float() {
 		casts = vec![
 			("Int128", "as_int128_array"),
 			("UInt128", "as_uint128_array"),
@@ -356,7 +356,7 @@ fn wide_integers_are_checked_never_wrapped() {
 		],
 		"u64: one out-of-range element fails the whole vector"
 	);
-	if v2() {
+	if supports_half_float() {
 		assert_eq!(
 			wide(
 				"Int128",
@@ -436,7 +436,7 @@ fn floats_keep_special_values() {
 		&reads,
 	);
 	assert_eq!(f32s, expect(rust.map(|v| v as f32 as f64)));
-	if v2() {
+	if supports_half_float() {
 		let f16s = outcomes(
 			&format!(
 				"{}.as_float16_array()?",

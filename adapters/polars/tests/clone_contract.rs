@@ -157,15 +157,15 @@ fn an_alias_sees_an_in_place_append_and_a_clone_does_not() {
 	// b (the clone) and c (an alias of a) each appended once; a sees c's
 	assert_eq!(v[3], "6 6 6");
 	assert_eq!(v[0], v[2]);
-	let fresh = strings(
+	let unaliased = strings(
 		"pub fn main() { let a = fx::series_i64(); let b = a.clone(); b.append(fx::series_i64()).unwrap(); [polars::oracle_repr(a).unwrap(), `${a.len().unwrap()} ${b.len().unwrap()}`] }",
 	);
 	assert_eq!(
-		fresh[1], "3 6",
+		unaliased[1], "3 6",
 		"the clone's append left the original at three"
 	);
 	assert_eq!(
-		fresh[0],
+		unaliased[0],
 		strings("pub fn main() { [polars::oracle_repr(fx::series_i64()).unwrap()] }")[0]
 	);
 }

@@ -45,8 +45,8 @@ fn the_early_gate_chats_are_generated() {
 	}
 	let dir = std::env::var("RNX_GEN_MODEL").expect("RNX_GEN_MODEL");
 	let g = generate::load_dir(&dir).unwrap();
-	let (chats, max_new) = gate();
-	for ((s, u), &m) in chats.iter().zip(&max_new) {
+	let (chats, token_limits) = gate();
+	for ((s, u), &m) in chats.iter().zip(&token_limits) {
 		let prompt = generate::prompt_ids(&g, s, u).unwrap();
 		let (ids, logits) = generate::full_logits(&g, s, u, m).unwrap();
 		for v in &logits {

@@ -205,7 +205,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn changed_gate_measurement_inputs_require_a_fresh_candidate_capture() -> Result<()> {
+	fn changed_gate_measurement_inputs_require_another_candidate_capture() -> Result<()> {
 		let recipe = json!({
 			"build": ["cargo", "build"],
 			"toolchain": {"rustc": "pinned"},

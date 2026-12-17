@@ -376,7 +376,7 @@ fn plants(r: &crate::execution::region::Region) {
 			reject(name, f)
 		};
 		let params = base.dfg.block_params(hot);
-		let [j, old, count, last, ..] = *params else {
+		let [j, previous_slot, count, last, ..] = *params else {
 			unreachable!()
 		};
 		let min = select(pre, Opcode::Umin);
@@ -431,10 +431,10 @@ fn plants(r: &crate::execution::region::Region) {
 		let mut cur = FuncCursor::new(&mut f).at_inst(final_or);
 		let zero = cur.ins().f64const(0.0);
 		let neutral = cur.ins().select(keep, v(sub), zero);
-		f.replace(final_or).fadd(old, neutral);
+		f.replace(final_or).fadd(previous_slot, neutral);
 		reject("neutral add", f);
 		let mut f = base.clone();
-		f.replace(final_or).select(keep, v(cand), old);
+		f.replace(final_or).select(keep, v(cand), previous_slot);
 		reject("direct float select", f);
 		let mut f = base.clone();
 		let term = f.layout.last_inst(hot).unwrap();

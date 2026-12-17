@@ -222,18 +222,18 @@ fn debug_text_is_polars_own() {
 }
 
 #[test]
-fn sliced_new_and_script_keys_are_refused() {
-	let catalogue = |p: &str| {
+fn sliced_constructor_and_script_keys_are_refused() {
+	let catalog = |p: &str| {
 		rnx_polars::generated::catalogue::CATALOGUE
 			.iter()
 			.any(|(k, _)| *k == p)
 	};
-	assert!(catalogue("polars::GroupBy::count") && catalogue("polars::DataFrame::group_by"));
+	assert!(catalog("polars::GroupBy::count") && catalog("polars::DataFrame::group_by"));
 	for p in [
 		"polars::GroupBy::sliced",
 		"polars::GroupBy::new",
 		"polars::DataFrame::group_by_with_series",
 	] {
-		assert!(!catalogue(p), "{p} must stay refused");
+		assert!(!catalog(p), "{p} must stay refused");
 	}
 }

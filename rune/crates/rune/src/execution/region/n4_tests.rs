@@ -269,7 +269,7 @@ fn n4_invalid_records_and_leases_publish_nothing() {
 			s.close().unwrap();
 		}
 		let before = s.state_for_test();
-		let old = w;
+		let original_window = w;
 		let outcome = rune_alloc::limit::with(if mode == 5 { 0 } else { 1 << 20 }, || {
 			commit::enter_append(
 				&region,
@@ -294,7 +294,7 @@ fn n4_invalid_records_and_leases_publish_nothing() {
 		.call()
 		.unwrap();
 		assert!(outcome.is_err(), "mode{mode}");
-		assert_eq!(w, old, "mode{mode}");
+		assert_eq!(w, original_window, "mode{mode}");
 		assert_eq!(s.state_for_test(), before, "mode{mode}");
 		if let Some(i) = iterator {
 			s.release(i).unwrap();

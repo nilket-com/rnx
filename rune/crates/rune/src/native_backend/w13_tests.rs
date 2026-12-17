@@ -318,7 +318,7 @@ fn w13_branch_edges_define_the_condition_constant() {
 }
 
 /// W3 on the bench kernels: after the mid-end the compare feeds the branch only. No
-/// `uextend` survives (the 0/1 value is never materialised), the listing has no `setl` and
+/// `uextend` survives (the 0/1 value is never materialized), the listing has no `setl` and
 /// one `cmpq` (the duplicate compare is gone). Static listing facts only; no timing.
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source and runs Cranelift")]
@@ -567,14 +567,20 @@ fn check_bytes(text: &str) -> Result<(), String> {
 	check(summary, &loaded)
 }
 
-/// The restricted W13 delta of `new` against `old` (the B1 golden): the same lines in the
+/// The restricted W13 delta of `candidate_report` against `reference_report` (the B1 golden): the same lines in the
 /// same order, every line identical except a region's own code size (COMPILE `ok bytes=N`,
 /// LOADED `code_bytes=N`) and the SUMMARY's `code_bytes`. `mapped_bytes`, every ANALYSIS
 /// line, every COMPILE class, the LOADED set and every other counter must not change (a
 /// size change that crosses a page is refused, not accepted). Both texts must also pass
 /// [`check_bytes`]. Returns (identical lines, the changed lines as `new<TAB>was<TAB>old`).
-pub(super) fn check_w13_delta(old: &str, new: &str) -> Result<(usize, Vec<String>), String> {
-	let (o, n): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+pub(super) fn check_w13_delta(
+	reference_report: &str,
+	candidate_report: &str,
+) -> Result<(usize, Vec<String>), String> {
+	let (o, n): (Vec<&str>, Vec<&str>) = (
+		reference_report.lines().collect(),
+		candidate_report.lines().collect(),
+	);
 	ensure(o.len() == n.len(), || {
 		format!("line count {} -> {}", o.len(), n.len())
 	})?;
@@ -607,8 +613,8 @@ pub(super) fn check_w13_delta(old: &str, new: &str) -> Result<(usize, Vec<String
 		}
 		changed.push(format!("{b}\twas\t{a}"));
 	}
-	check_bytes(old).map_err(|e| format!("old: {e}"))?;
-	check_bytes(new).map_err(|e| format!("new: {e}"))?;
+	check_bytes(reference_report).map_err(|e| format!("old: {e}"))?;
+	check_bytes(candidate_report).map_err(|e| format!("new: {e}"))?;
 	Ok((identical, changed))
 }
 
@@ -654,25 +660,28 @@ fn synthetic(p1: u64, p2a: u64, p2b: u64) -> String {
 /// with its LOADED region and an inconsistent SUMMARY each fail.
 #[test]
 fn w13_golden_comparator_controls() {
-	let old = synthetic(300, 576, 1041);
-	check_bytes(&old).unwrap();
+	let reference_report = synthetic(300, 576, 1041);
+	check_bytes(&reference_report).unwrap();
 	assert_eq!(
-		check_w13_delta(&old, &old).unwrap(),
-		(old.lines().count(), Vec::new())
+		check_w13_delta(&reference_report, &reference_report).unwrap(),
+		(reference_report.lines().count(), Vec::new())
 	);
 
 	// Valid: sizes move within their pages; SUMMARY code_bytes follows.
-	let new = synthetic(290, 600, 1030);
-	let (identical, changed) = check_w13_delta(&old, &new).unwrap();
-	assert_eq!((identical, changed.len()), (old.lines().count() - 8, 8));
+	let candidate_report = synthetic(290, 600, 1030);
+	let (identical, changed) = check_w13_delta(&reference_report, &candidate_report).unwrap();
+	assert_eq!(
+		(identical, changed.len()),
+		(reference_report.lines().count() - 8, 8)
+	);
 
-	let fails = |what: &str, new: String| {
-		let e = check_w13_delta(&old, &new).expect_err(what);
+	let fails = |what: &str, candidate_report: String| {
+		let e = check_w13_delta(&reference_report, &candidate_report).expect_err(what);
 		println!("W13\tcomparator_control\t{what}\trefused\t{e}");
 	};
 	let edit = |from: &str, to: &str| {
-		assert!(old.contains(from), "{from}");
-		old.replacen(from, to, 1)
+		assert!(reference_report.contains(from), "{from}");
+		reference_report.replacen(from, to, 1)
 	};
 	fails(
 		"analysis_fnv",
@@ -716,7 +725,7 @@ fn w13_golden_comparator_controls() {
 		"mapped_bytes",
 		edit("mapped_bytes=4096", "mapped_bytes=8192"),
 	);
-	fails("line_count", format!("{old}PROGRAM\tthree\n"));
+	fails("line_count", format!("{reference_report}PROGRAM\tthree\n"));
 	// COMPILE and LOADED disagree (SUMMARY consistent with LOADED).
 	fails(
 		"compile_vs_loaded",
@@ -728,16 +737,17 @@ fn w13_golden_comparator_controls() {
 	// LOADED and COMPILE agree, SUMMARY code_bytes does not.
 	fails(
 		"summary_code_bytes",
-		old.replacen(
-			"LOADED\tone\tf0\th1\tcode_bytes=300",
-			"LOADED\tone\tf0\th1\tcode_bytes=310",
-			1,
-		)
-		.replacen(
-			"COMPILE\tone\tf0\th1\tok bytes=300",
-			"COMPILE\tone\tf0\th1\tok bytes=310",
-			1,
-		),
+		reference_report
+			.replacen(
+				"LOADED\tone\tf0\th1\tcode_bytes=300",
+				"LOADED\tone\tf0\th1\tcode_bytes=310",
+				1,
+			)
+			.replacen(
+				"COMPILE\tone\tf0\th1\tok bytes=300",
+				"COMPILE\tone\tf0\th1\tok bytes=310",
+				1,
+			),
 	);
 	// A legitimate-looking size change that crosses a page: mapped_bytes moves, refused.
 	fails("page_crossing", synthetic(300, 576, 4100));

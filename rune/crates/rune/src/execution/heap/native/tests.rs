@@ -140,7 +140,7 @@ fn b1_store_range_setter_refusals_mutate_nothing() {
 	);
 	assert_eq!(s.state_for_test(), before);
 
-	// Unreachable `new` at the boundaries (checked on new stores; no panic with overflow
+	// Unreachable `next_value` at the boundaries (checked on new stores; no panic with overflow
 	// checks on).
 	let unreachable_cases: [((i64, i64), i64); 6] = [
 		((0, 10), -1),
@@ -150,25 +150,28 @@ fn b1_store_range_setter_refusals_mutate_nothing() {
 		((0, 0), 1),
 		((i64::MAX - 1, i64::MAX), i64::MIN),
 	];
-	for ((start, end), new) in unreachable_cases {
+	for ((start, end), next_value) in unreachable_cases {
 		let mut s = store();
 		let (_, it) = range_iterator(&mut s, start, end);
 		let before = s.state_for_test();
 		assert!(
-			!range_next_reachable((start, end), new),
-			"{start}..{end} -> {new}"
+			!range_next_reachable((start, end), next_value),
+			"{start}..{end} -> {next_value}"
 		);
 		assert_eq!(
-			s.commit_range_next_for_native(it, (start, end), new),
+			s.commit_range_next_for_native(it, (start, end), next_value),
 			Err(RangeCommitRefused),
-			"{start}..{end} -> {new}"
+			"{start}..{end} -> {next_value}"
 		);
 		assert_eq!(s.state_for_test(), before);
 	}
 
 	// Over (MIN, MAX) every value is reachable: nothing lies outside it.
-	for new in [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX] {
-		assert!(range_next_reachable((i64::MIN, i64::MAX), new), "{new}");
+	for next_value in [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX] {
+		assert!(
+			range_next_reachable((i64::MIN, i64::MAX), next_value),
+			"{next_value}"
+		);
 	}
 
 	// Empty and reversed ranges admit only the unchanged `next`.
@@ -217,13 +220,13 @@ fn b1_store_range_setter_equals_interpreter_advance() {
 			let mut b = store();
 			let (_, ib) = range_iterator(&mut b, start, end);
 			b.retain(ib).unwrap();
-			let new = if start >= end {
+			let next_value = if start >= end {
 				start
 			} else {
 				start + i64::from(k)
 			};
 			assert_eq!(
-				b.commit_range_next_for_native(ib, (start, end), new),
+				b.commit_range_next_for_native(ib, (start, end), next_value),
 				Ok(())
 			);
 
@@ -235,8 +238,8 @@ fn b1_store_range_setter_equals_interpreter_advance() {
 			assert_eq!((a.payload_bytes(), a.live_entries()), (payload, live));
 			assert_eq!((b.payload_bytes(), b.live_entries()), (payload, live));
 			// The alias (strong 2) reads the same `next` in both.
-			assert_eq!(a.range_iterator_for_native(ia), Some((new, end)));
-			assert_eq!(b.range_iterator_for_native(ib), Some((new, end)));
+			assert_eq!(a.range_iterator_for_native(ia), Some((next_value, end)));
+			assert_eq!(b.range_iterator_for_native(ib), Some((next_value, end)));
 		}
 	}
 }

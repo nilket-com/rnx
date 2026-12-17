@@ -65,8 +65,8 @@ fn pair(input: &str, message: &str) -> (Value, Value) {
 }
 pub(super) fn reviewed_moved_pair(a: &Value, b: &Value) -> bool {
 	MOVED.iter().any(|(_, input, message)| {
-		let (old, new) = pair(input, message);
-		*a == old && *b == new
+		let (vm_observation, engine_observation) = pair(input, message);
+		*a == vm_observation && *b == engine_observation
 	})
 }
 pub(crate) const LEAVES: &[(&str, &str)] = &[
@@ -133,12 +133,12 @@ pub(super) fn report() -> Value {
 				"process::run(\"/0275-missing\",[],#{unknown:||1})",
 			),
 		]) {
-		let (mut new, mut old) = super::awaiting::contexts().unwrap();
-		let (a, b) = parity_observe(&mut old, &mut new, input);
+		let (mut engine_session, mut vm_session) = super::awaiting::contexts().unwrap();
+		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		let (class, rule, worse) = super::classify(&a, &b);
 		rows.push(json!({"construct":name,"input":input,"legacy":a,"domain":b,"class":class,"wording_rule":rule,"domain_worse":worse}));
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 	json!(rows)
 }

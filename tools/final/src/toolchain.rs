@@ -137,20 +137,23 @@ mod tests {
 			let changed_base = commit(83)?;
 			let candidate = commit(84)?;
 			let changed_candidate = commit(85)?;
-			let (old, new) = comparison(&root, &base, &candidate, false)?;
+			let (baseline_pin, candidate_pin) = comparison(&root, &base, &candidate, false)?;
 			assert_eq!(
 				comparison(&root, &changed_base, &candidate, false)?,
-				(at_revision(&root, &changed_base)?, new.clone())
+				(at_revision(&root, &changed_base)?, candidate_pin.clone())
 			);
 			assert_eq!(
 				comparison(&root, &base, &changed_candidate, false)?,
-				(old.clone(), at_revision(&root, &changed_candidate)?)
+				(
+					baseline_pin.clone(),
+					at_revision(&root, &changed_candidate)?
+				)
 			);
 			assert_eq!(
 				comparison(&root, &base, &candidate, true)?,
-				(new.clone(), new)
+				(candidate_pin.clone(), candidate_pin)
 			);
-			assert_eq!(at_revision(&root, &base)?, old);
+			assert_eq!(at_revision(&root, &base)?, baseline_pin);
 			assert_eq!(at_revision(&root, &anchor)?, format!("1.{}.0", 81));
 			Ok(())
 		})();

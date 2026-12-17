@@ -17,8 +17,8 @@
 //! - Control 3: Config B lanes, moved target directories inside build area,
 //!   cleanup removal, and toolchain lane separation.
 //! - Control 4: pure-Rust command-owned CPU-seconds accounting with
-//!   overlapping siblings (including cancelled/drained siblings), real
-//!   `child::run` cancelled CPU attribution, controller-written `SCHEDULE.json`
+//!   overlapping siblings (including canceled/drained siblings), real
+//!   `child::run` canceled CPU attribution, controller-written `SCHEDULE.json`
 //!   with nested `CHILDREN.json` and required-`CHILDREN.json` enforcement,
 //!   0406 backward compatibility, and admission invariance.
 //! - Compare control: single-read digest verification and required `discovered`
@@ -57,9 +57,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-struct TempDir(PathBuf);
+struct SandboxDir(PathBuf);
 
-impl TempDir {
+impl SandboxDir {
 	fn new(prefix: &str) -> Self {
 		let path = std::env::temp_dir().join(format!("{prefix}-{}", invocation_id()));
 		fs::create_dir_all(&path).unwrap();
@@ -71,7 +71,7 @@ impl TempDir {
 	}
 }
 
-impl Drop for TempDir {
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.0);
 	}
@@ -293,8 +293,8 @@ fn parse_env_dump(text: &str) -> BTreeMap<String, String> {
 
 #[test]
 fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_lists() {
-	let tmp = TempDir::new("rnx-0407-c1-fixture");
-	let ws = tmp.path().join("ws");
+	let work_dir = SandboxDir::new("rnx-0407-c1-fixture");
+	let ws = work_dir.path().join("ws");
 	let pkg = ws.join("crates/fixture_pkg");
 	fs::create_dir_all(pkg.join("src")).unwrap();
 	fs::create_dir_all(pkg.join("tests")).unwrap();
@@ -376,10 +376,10 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	)
 	.unwrap();
 
-	let target_cargo = tmp.path().join("target-cargo");
-	let target_direct = tmp.path().join("target-direct");
-	let obs_cargo = tmp.path().join("obs-cargo.txt");
-	let obs_direct = tmp.path().join("obs-direct.txt");
+	let target_cargo = work_dir.path().join("target-cargo");
+	let target_direct = work_dir.path().join("target-direct");
+	let obs_cargo = work_dir.path().join("obs-cargo.txt");
+	let obs_direct = work_dir.path().join("obs-direct.txt");
 	let tc_flag = catalogue::cargo_arg();
 	let tc_name = catalogue::stable_toolchain();
 
@@ -482,7 +482,7 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	assert_eq!(built.tests.len(), 1);
 	assert!(built.bins.contains_key("fixture_pkg"));
 
-	let snap = tmp.path().join("bound");
+	let snap = work_dir.path().join("bound");
 	let (bound, snap_bytes) =
 		bind_artifacts(&built, &snap, &target_direct, &target_direct.join("debug")).unwrap();
 	assert!(snap_bytes > 0);
@@ -598,7 +598,7 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 		.unwrap_or_else(|_| PathBuf::from(&minimal_env["HOME"]).join(".rustup"));
 	if real_rustup_home.is_dir() {
 		let real_rustup_canon = fs::canonicalize(&real_rustup_home).unwrap();
-		let linked_parent = tmp.path().join("linked-final-home");
+		let linked_parent = work_dir.path().join("linked-final-home");
 		fs::create_dir_all(&linked_parent).unwrap();
 		let linked_rustup = linked_parent.join(".rustup");
 		std::os::unix::fs::symlink(&real_rustup_canon, &linked_rustup).unwrap();
@@ -607,8 +607,8 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 			"RUSTUP_HOME".into(),
 			linked_rustup.to_string_lossy().into_owned(),
 		);
-		let obs_cargo_sym = tmp.path().join("obs-cargo-symlink.txt");
-		let obs_direct_sym = tmp.path().join("obs-direct-symlink.txt");
+		let obs_cargo_sym = work_dir.path().join("obs-cargo-symlink.txt");
+		let obs_direct_sym = work_dir.path().join("obs-direct-symlink.txt");
 		let cargo_sym_run = Command::new("cargo")
 			.current_dir(&ws)
 			.args([
@@ -681,9 +681,9 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	}
 
 	// --- 3. Exact cwd-only Cargo config search + `config` over `config.toml` ---
-	let runner_a = tmp.path().join("runner-from-config.sh");
-	let runner_b = tmp.path().join("runner-from-toml.sh");
-	let runner_member = tmp.path().join("runner-member-decoy.sh");
+	let runner_a = work_dir.path().join("runner-from-config.sh");
+	let runner_b = work_dir.path().join("runner-from-toml.sh");
+	let runner_member = work_dir.path().join("runner-member-decoy.sh");
 	fs::write(
 		&runner_a,
 		"#!/bin/sh\necho \"FROM_CONFIG\" >> \"$RUNNER_MARKER\"\nexec \"$@\"\n",
@@ -752,8 +752,8 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	};
 	assert_eq!(direct_runner, vec![runner_a.display().to_string()]);
 
-	let marker_cargo = tmp.path().join("runner-marker-cargo.txt");
-	let marker_direct = tmp.path().join("runner-marker-direct.txt");
+	let marker_cargo = work_dir.path().join("runner-marker-cargo.txt");
+	let marker_direct = work_dir.path().join("runner-marker-direct.txt");
 	let cargo_runner_out = Command::new("cargo")
 		.current_dir(&ws)
 		.args([
@@ -817,7 +817,7 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	// --- 4. $CARGO_HOME config discovery & fail-closed fallback policy ---
 	fs::remove_file(ws.join(".cargo/config")).unwrap();
 	fs::remove_file(ws.join(".cargo/config.toml")).unwrap();
-	let fake_cargo_home = tmp.path().join("cargo-home");
+	let fake_cargo_home = work_dir.path().join("cargo-home");
 	fs::create_dir_all(&fake_cargo_home).unwrap();
 	fs::write(
 		fake_cargo_home.join("config.toml"),
@@ -860,12 +860,12 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 
 #[test]
 fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_falls_back() {
-	let tmp = TempDir::new("rnx-0407-c1-cdylib");
+	let work_dir = SandboxDir::new("rnx-0407-c1-cdylib");
 	let tc_flag = catalogue::cargo_arg();
 	let tc_name = catalogue::stable_toolchain();
 
 	// --- Part A: Real compiled `cdylib` loaded via `dlopen` + `dlsym` ---
-	let ws = tmp.path().join("cdylib_ws");
+	let ws = work_dir.path().join("cdylib_ws");
 	let cdylib_pkg = ws.join("crates/fixture_cdylib");
 	let loader_pkg = ws.join("crates/fixture_loader");
 	fs::create_dir_all(cdylib_pkg.join("src")).unwrap();
@@ -931,7 +931,7 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 	)
 	.unwrap();
 
-	let target_dir = tmp.path().join("cdylib-target");
+	let target_dir = work_dir.path().join("cdylib-target");
 	// Build the cdylib first into target/debug so libfixture_cdylib.so is present in profile_dir.
 	let clean_env = current_env();
 	let build_cdylib = Command::new("cargo")
@@ -981,7 +981,7 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 		Some(&target_dir),
 	)
 	.unwrap();
-	let snap = tmp.path().join("cdylib-snap");
+	let snap = work_dir.path().join("cdylib-snap");
 	let (bound, _) = bind_artifacts(&built, &snap, &target_dir, &target_dir.join("debug")).unwrap();
 	assert!(
 		bound[0].bound_libs.contains_key("libfixture_cdylib.so"),
@@ -1043,7 +1043,7 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 	);
 
 	// --- Part B: Build script emitting live target-dir link search path falls back to Cargo ---
-	let bs_ws = tmp.path().join("build_script_ws");
+	let bs_ws = work_dir.path().join("build_script_ws");
 	fs::create_dir_all(bs_ws.join("src")).unwrap();
 	fs::write(
 		bs_ws.join("Cargo.toml"),
@@ -1060,7 +1060,7 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 		"#[test]\nfn bs_passes() {\n\tassert_eq!(1 + 1, 2);\n}\n",
 	)
 	.unwrap();
-	let bs_target = tmp.path().join("bs-target");
+	let bs_target = work_dir.path().join("bs-target");
 	let bs_cmd: Vec<String> = ["cargo", tc_flag, "test", "--offline", "--lib"]
 		.into_iter()
 		.map(String::from)
@@ -1089,7 +1089,7 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 		"expected build-script link-search fallback detection, got: {:?}",
 		bs_built.unsupported_runtime_reason
 	);
-	let bs_out = tmp.path().join("bs-out");
+	let bs_out = work_dir.path().join("bs-out");
 	fs::create_dir_all(&bs_out).unwrap();
 	let mut bs_env = current_env();
 	bs_env.insert(
@@ -1112,14 +1112,14 @@ fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_fall
 
 #[test]
 fn control_1_refuses_stale_wrong_missing_executable_and_early_library_artifact() {
-	let tmp = TempDir::new("rnx-0407-c1-refuse");
-	let fake_target = tmp.path().join("target");
+	let work_dir = SandboxDir::new("rnx-0407-c1-refuse");
+	let fake_target = work_dir.path().join("target");
 	fs::create_dir_all(&fake_target).unwrap();
 	let fake_exe = fake_target.join("fake-test-bin");
 	fs::write(&fake_exe, b"original-binary-bytes").unwrap();
-	let outside_exe = tmp.path().join("outside-bin");
+	let outside_exe = work_dir.path().join("outside-bin");
 	fs::write(&outside_exe, b"outside-bytes").unwrap();
-	let manifest = tmp.path().join("Cargo.toml");
+	let manifest = work_dir.path().join("Cargo.toml");
 	fs::write(&manifest, "[package]\nname='demo'\nversion='0.1.0'\n").unwrap();
 
 	let parsed = ParsedTestCommand::parse(&[
@@ -1201,7 +1201,7 @@ fn control_1_refuses_stale_wrong_missing_executable_and_early_library_artifact()
 	assert!(parse_test_artifacts(&valid_json, &wrong_target, Some(&fake_target)).is_err());
 
 	let built = parse_test_artifacts(&valid_json, &parsed, Some(&fake_target)).unwrap();
-	let snap = tmp.path().join("snap");
+	let snap = work_dir.path().join("snap");
 	let (bound, _) = bind_artifacts(&built, &snap, &fake_target, &fake_target).unwrap();
 	verify_bound_artifact(&bound[0]).unwrap();
 	fs::remove_file(&bound[0].bound_exe).unwrap();
@@ -1215,15 +1215,15 @@ fn control_1_refuses_stale_wrong_missing_executable_and_early_library_artifact()
 
 #[test]
 fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_build_area() {
-	let tmp = TempDir::new("rnx-0407-c1-diag");
+	let work_dir = SandboxDir::new("rnx-0407-c1-diag");
 	let tc_flag = catalogue::cargo_arg();
-	let scratch_tmp = tmp.path().join("scratch-tmpdir");
-	let target_area = tmp.path().join("accounted-target");
-	fs::create_dir_all(&scratch_tmp).unwrap();
+	let child_scratch = work_dir.path().join("scratch-tmpdir");
+	let target_area = work_dir.path().join("accounted-target");
+	fs::create_dir_all(&child_scratch).unwrap();
 	fs::create_dir_all(&target_area).unwrap();
 
 	let make_ws = |name: &str, lib_src: &str| -> PathBuf {
-		let ws = tmp.path().join(name);
+		let ws = work_dir.path().join(name);
 		fs::create_dir_all(ws.join("src")).unwrap();
 		fs::write(
 			ws.join("Cargo.toml"),
@@ -1235,7 +1235,10 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 	};
 
 	let mut base_env = current_env();
-	base_env.insert("TMPDIR".into(), scratch_tmp.to_string_lossy().into_owned());
+	base_env.insert(
+		"TMPDIR".into(),
+		child_scratch.to_string_lossy().into_owned(),
+	);
 	base_env.insert(
 		"CARGO_TARGET_DIR".into(),
 		target_area.to_string_lossy().into_owned(),
@@ -1249,7 +1252,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 		"diag_build_fail",
 		"pub fn broken() -> u32 { \"PLANTED_BUILD_TYPE_ERROR\" }\n",
 	);
-	let out_build_fail = tmp.path().join("out-build-fail");
+	let out_build_fail = work_dir.path().join("out-build-fail");
 	fs::create_dir_all(&out_build_fail).unwrap();
 	let cmd_a: Vec<String> = ["cargo", tc_flag, "test", "--offline", "--lib"]
 		.into_iter()
@@ -1297,7 +1300,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 			"}\n",
 		),
 	);
-	let out_test_fail = tmp.path().join("out-test-fail");
+	let out_test_fail = work_dir.path().join("out-test-fail");
 	fs::create_dir_all(&out_test_fail).unwrap();
 	let cmd_b: Vec<String> = ["cargo", tc_flag, "test", "--offline", "--lib"]
 		.into_iter()
@@ -1341,7 +1344,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 		"diag_accounting_ok",
 		"#[test]\nfn passes_ok() {\n\tassert_eq!(2 + 2, 4);\n}\n",
 	);
-	let out_ok = tmp.path().join("out-accounting-ok");
+	let out_ok = work_dir.path().join("out-accounting-ok");
 	fs::create_dir_all(&out_ok).unwrap();
 	let cmd_c: Vec<String> = ["cargo", tc_flag, "test", "--offline", "--lib"]
 		.into_iter()
@@ -1371,7 +1374,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 		bound_root.display()
 	);
 	assert!(
-		!bound_root.starts_with(&scratch_tmp) && !bound_root.starts_with(&out_ok),
+		!bound_root.starts_with(&child_scratch) && !bound_root.starts_with(&out_ok),
 		"bulk copies must not live in TMPDIR or out/"
 	);
 	assert!(!bound_root.exists(), "bound_root must be removed on exit");
@@ -1389,7 +1392,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 	assert_eq!(acct["remaining_live_copy_bytes"].as_u64().unwrap(), 0);
 
 	// Owned short scratch under TMPDIR must also be completely cleaned up.
-	let remaining_work: Vec<_> = fs::read_dir(&scratch_tmp)
+	let remaining_work: Vec<_> = fs::read_dir(&child_scratch)
 		.unwrap()
 		.flatten()
 		.filter(|e| {
@@ -1406,10 +1409,10 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 
 #[test]
 fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
-	let tmp = TempDir::new("rnx-0407-c1-cargo-cancel");
+	let work_dir = SandboxDir::new("rnx-0407-c1-cargo-cancel");
 	let tc_flag = catalogue::cargo_arg();
 	let capacity = 6;
-	let pool = Pool::create(&tmp.path().join("jobserver.fifo"), capacity).unwrap();
+	let pool = Pool::create(&work_dir.path().join("jobserver.fifo"), capacity).unwrap();
 	let held_tokens = pool.take(2).unwrap().unwrap();
 	let client = Client::from_environment(Some(&pool.flags()), Some("2"))
 		.unwrap()
@@ -1419,7 +1422,7 @@ fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 	let runner = Arc::new(
 		ChildRunner::new(
 			rnx_final_bin(),
-			tmp.path().join("guards"),
+			work_dir.path().join("guards"),
 			Arc::clone(&stopper),
 		)
 		.unwrap(),
@@ -1428,7 +1431,7 @@ fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 	// --- Part A: Cancel a REAL `cargo test --no-run` build while it holds
 	// an extra FIFO token (two parallel build scripts in a workspace; both start
 	// concurrently under MAKEFLAGS so Cargo borrows an extra token from the FIFO!).
-	let ws = tmp.path().join("cancel_ws");
+	let ws = work_dir.path().join("cancel_ws");
 	for name in ["crate_a", "crate_b"] {
 		let d = ws.join(name);
 		fs::create_dir_all(d.join("src")).unwrap();
@@ -1459,9 +1462,9 @@ fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 	)
 	.unwrap();
 
-	let ready_a = tmp.path().join("ready_a");
-	let ready_b = tmp.path().join("ready_b");
-	let target_dir = tmp.path().join("cargo-cancel-target");
+	let ready_a = work_dir.path().join("ready_a");
+	let ready_b = work_dir.path().join("ready_b");
+	let target_dir = work_dir.path().join("cargo-cancel-target");
 	let mut env = current_env();
 	env.insert("MAKEFLAGS".into(), pool.flags());
 	env.insert("CARGO_MAKEFLAGS".into(), pool.flags());
@@ -1478,7 +1481,7 @@ fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 		ready_b.to_string_lossy().into_owned(),
 	);
 
-	let log1 = tmp.path().join("cargo-build.log");
+	let log1 = work_dir.path().join("cargo-build.log");
 	let cargo_finished = Arc::new(AtomicBool::new(false));
 	let mut part_a_failure: Option<String> = None;
 
@@ -1576,7 +1579,7 @@ fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 	assert_eq!(pool.available().unwrap(), capacity);
 
 	// --- Part B: Noncooperative SIGKILL-ed borrower holding a FIFO token ---
-	let stolen_ready = tmp.path().join("stolen.ready");
+	let stolen_ready = work_dir.path().join("stolen.ready");
 	let thief_env = current_env();
 	let mut thief = Command::new(&self_helper_cmd()[0])
 		.args(&self_helper_cmd()[1..])
@@ -1817,15 +1820,15 @@ fn control_1_controller_complete_reconciliation_deficit_surplus_and_incomplete_d
 		}
 	}
 
-	let tmp = TempDir::new("rnx-0407-c1-complete-reconcile");
+	let work_dir = SandboxDir::new("rnx-0407-c1-complete-reconcile");
 	let capacity = 3usize;
 
 	let run_case =
 		|label: &str, mode: Mode, stage_succeeds: bool| -> (Value, Schedule, Option<usize>, bool) {
-			let root = tmp.path().join(format!("{label}-checkout"));
+			let root = work_dir.path().join(format!("{label}-checkout"));
 			fs::create_dir_all(&root).unwrap();
 			let root = root.canonicalize().unwrap();
-			let out = tmp.path().join(label);
+			let out = work_dir.path().join(label);
 			let observed = Arc::new(std::sync::Mutex::new(None));
 			let second_ran = Arc::new(AtomicBool::new(false));
 			let mut env = current_env();
@@ -1979,10 +1982,10 @@ fn control_1_controller_complete_reconciliation_deficit_surplus_and_incomplete_d
 	// 3c. Real guardian forced-drain path (guardian.rs:460-465): a process that
 	// ignores SIGTERM causes a short `drain_deadline` to force-drain and leave
 	// `drain_complete == false` and `verify_all_drained(&groups).is_err()`.
-	let forced_groups = tmp.path().join("forced-groups");
+	let forced_groups = work_dir.path().join("forced-groups");
 	fs::create_dir_all(&forced_groups).unwrap();
-	let forced_ready = tmp.path().join("forced.ready");
-	let forced_log = tmp.path().join("forced.log");
+	let forced_ready = work_dir.path().join("forced.ready");
+	let forced_log = work_dir.path().join("forced.log");
 	let mut forced_env = current_env();
 	forced_env.insert(
 		"RNX_0407_HELPER_MODE".into(),
@@ -2005,7 +2008,7 @@ fn control_1_controller_complete_reconciliation_deficit_surplus_and_incomplete_d
 		&rnx_final_bin(),
 		&forced_groups,
 		&self_helper_cmd(),
-		tmp.path(),
+		work_dir.path(),
 		&env_vec,
 		log_f.try_clone().unwrap(),
 		log_f,
@@ -2053,20 +2056,20 @@ fn control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo()
 		.unwrap()
 		.canonicalize()
 		.unwrap();
-	let tmp = TempDir::new("rnx-0407-c1-ctrl-controls-idle");
-	let groups = tmp.path().join("groups");
+	let work_dir = SandboxDir::new("rnx-0407-c1-ctrl-controls-idle");
+	let groups = work_dir.path().join("groups");
 	fs::create_dir_all(&groups).unwrap();
 
-	// Obtain the real `controller-controls` recipe from the catalogue and run it
+	// Obtain the real `controller-controls` recipe from the catalog and run it
 	// with `RNX_FINAL_GROUPS` pointing at our temporary group registry.
-	let out_dir = tmp.path().join("out");
+	let out_dir = work_dir.path().join("out");
 	fs::create_dir_all(&out_dir).unwrap();
 	let stage_cmd = catalogue::commands(&out_dir, &repo_root)
 		.unwrap()
 		.into_iter()
 		.find(|(name, _)| name == "controller-controls")
 		.map(|(_, cmd)| cmd)
-		.expect("catalogue must define controller-controls");
+		.expect("catalog must define controller-controls");
 	let stage_base = current_env();
 	let output = Command::new(&stage_cmd[0])
 		.args(&stage_cmd[1..])
@@ -2111,7 +2114,7 @@ fn control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo()
 	// Feed the registry left by `controller-controls` through the real idle
 	// predicate with a full FIFO -> must PASS with no event!
 	let capacity = 4usize;
-	let fifo = tmp.path().join("jobserver.fifo");
+	let fifo = work_dir.path().join("jobserver.fifo");
 	let pool = Pool::create(&fifo, capacity).unwrap();
 	let full_res =
 		controller::reconcile_idle_pool(&pool, &groups, "controller-controls", None, 1.0);
@@ -2146,7 +2149,7 @@ fn control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo()
 
 #[test]
 fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
-	let tmp = TempDir::new("rnx-0407-c1-rel-runner");
+	let work_dir = SandboxDir::new("rnx-0407-c1-rel-runner");
 	let tc = catalogue::cargo_arg().trim_start_matches('+');
 	let mut base_env = current_env();
 	let tc_info = ToolchainRuntimeInfo::query(Some(tc), &base_env).unwrap();
@@ -2158,7 +2161,8 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	base_env.remove(&env_runner_key);
 	base_env.insert(
 		"CARGO_HOME".into(),
-		tmp.path()
+		work_dir
+			.path()
 			.join("empty-cargo-home")
 			.to_string_lossy()
 			.into_owned(),
@@ -2166,7 +2170,7 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 
 	// 1. Policy unit matrix: relative runners and multiply-configured runners
 	// fall back to Cargo; bare command names and absolute paths stay Direct.
-	let pol_root = tmp.path().join("policy-check");
+	let pol_root = work_dir.path().join("policy-check");
 	let pol_child = pol_root.join("child");
 	fs::create_dir_all(pol_root.join(".cargo")).unwrap();
 	fs::create_dir_all(pol_child.join(".cargo")).unwrap();
@@ -2252,7 +2256,7 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	// Relative runner via env alone -> FallbackToCargo.
 	let mut env_rel_only = base_env.clone();
 	env_rel_only.insert(env_runner_key, "./tools/runner.sh".into());
-	let empty_dir = tmp.path().join("empty-ws");
+	let empty_dir = work_dir.path().join("empty-ws");
 	fs::create_dir_all(&empty_dir).unwrap();
 	assert!(
 		matches!(
@@ -2266,7 +2270,7 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	// `.cargo/config` defining `runner = ["./tools/runner.sh"]`. Running the
 	// member crate from the workspace root fails if executed verbatim from the
 	// member directory, and succeeds via the Cargo fallback!
-	let ws = tmp.path().join("ws");
+	let ws = work_dir.path().join("ws");
 	let member = ws.join("crates/member_pkg");
 	fs::create_dir_all(ws.join(".cargo")).unwrap();
 	fs::create_dir_all(ws.join("tools")).unwrap();
@@ -2293,7 +2297,7 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	)
 	.unwrap();
 
-	let runner_marker = tmp.path().join("rel-runner-marker.txt");
+	let runner_marker = work_dir.path().join("rel-runner-marker.txt");
 	let runner_path = ws.join("tools/runner.sh");
 	fs::write(
 		&runner_path,
@@ -2315,8 +2319,8 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	)
 	.unwrap();
 
-	let out = tmp.path().join("out");
-	let target_dir = tmp.path().join("target");
+	let out = work_dir.path().join("out");
+	let target_dir = work_dir.path().join("target");
 	fs::create_dir_all(&out).unwrap();
 	let mut run_env = base_env.clone();
 	run_env.insert(
@@ -2369,10 +2373,10 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 
 #[test]
 fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_without_deadlock() {
-	let tmp = TempDir::new("rnx-0407-c2-own-queue");
+	let work_dir = SandboxDir::new("rnx-0407-c2-own-queue");
 	let capacity = 8;
 	let held = 4;
-	let pool = Pool::create(&tmp.path().join("jobserver.fifo"), capacity).unwrap();
+	let pool = Pool::create(&work_dir.path().join("jobserver.fifo"), capacity).unwrap();
 	let stage_tokens = pool.take(held).unwrap().unwrap();
 	let client = Client::from_environment(Some(&pool.flags()), Some(&held.to_string()))
 		.unwrap()
@@ -2490,8 +2494,8 @@ fn control_2_queued_full_width_run_receives_own_slots_under_outside_borrow_witho
 
 #[test]
 fn full_width_run_uses_shared_tokens_while_a_contract_holds_an_own_slot() {
-	let tmp = TempDir::new("rnx-0429-full-width");
-	let pool = Pool::create(&tmp.path().join("jobserver.fifo"), 8).unwrap();
+	let work_dir = SandboxDir::new("rnx-0429-full-width");
+	let pool = Pool::create(&work_dir.path().join("jobserver.fifo"), 8).unwrap();
 	let stage_tokens = pool.take(4).unwrap().unwrap();
 	let client = Client::from_environment(Some(&pool.flags()), Some("4"))
 		.unwrap()
@@ -2523,10 +2527,10 @@ fn full_width_run_uses_shared_tokens_while_a_contract_holds_an_own_slot() {
 
 #[test]
 fn control_2_queued_full_width_cancellation_recovers_pool_and_slots_fully() {
-	let tmp = TempDir::new("rnx-0407-c2-cancel");
+	let work_dir = SandboxDir::new("rnx-0407-c2-cancel");
 	let capacity = 6;
 	let held = 4;
-	let pool = Pool::create(&tmp.path().join("jobserver.fifo"), capacity).unwrap();
+	let pool = Pool::create(&work_dir.path().join("jobserver.fifo"), capacity).unwrap();
 	let stage_tokens = pool.take(held).unwrap().unwrap();
 	let client = Client::from_environment(Some(&pool.flags()), Some(&held.to_string()))
 		.unwrap()
@@ -2551,11 +2555,11 @@ fn control_2_queued_full_width_cancellation_recovers_pool_and_slots_fully() {
 
 		assert!(
 			h_full.join().unwrap().is_err(),
-			"cancelled queued full-width waiter must fail"
+			"canceled queued full-width waiter must fail"
 		);
 		assert!(
 			h_narrow.join().unwrap().is_err(),
-			"cancelled narrow waiter must wake and fail"
+			"canceled narrow waiter must wake and fail"
 		);
 	});
 
@@ -2568,8 +2572,8 @@ fn control_2_queued_full_width_cancellation_recovers_pool_and_slots_fully() {
 
 #[test]
 fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
-	let tmp = TempDir::new("rnx-0407-c2-fallback-contracts");
-	let ws = tmp.path().join("ws");
+	let work_dir = SandboxDir::new("rnx-0407-c2-fallback-contracts");
+	let ws = work_dir.path().join("ws");
 	let crate_dir = ws.join("rune/crates/rune");
 	let manifest_dir = ws.join("rune/tools/xtask/manifests");
 	fs::create_dir_all(crate_dir.join("src")).unwrap();
@@ -2646,8 +2650,8 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 	});
 	atomic_json(&manifest_dir.join("native.json"), &manifest).unwrap();
 
-	let runner_script = tmp.path().join("cfg-fallback-runner.sh");
-	let runner_marker = tmp.path().join("cfg-fallback-marker.txt");
+	let runner_script = work_dir.path().join("cfg-fallback-runner.sh");
+	let runner_marker = work_dir.path().join("cfg-fallback-marker.txt");
 	fs::write(
 		&runner_script,
 		"#!/bin/sh\necho \"CFG_RUNNER_OK\" >> \"$FALLBACK_RUNNER_MARKER\"\nexec \"$@\"\n",
@@ -2682,10 +2686,10 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 	run_git(&["add", "."]);
 	run_git(&["commit", "-q", "-m", "fixture"]);
 
-	let out = tmp.path().join("out");
-	let target_dir = tmp.path().join("target");
-	let contract_root = tmp.path().join("owned-contracts");
-	let owner_dir = tmp.path().join("owned-root-marker");
+	let out = work_dir.path().join("out");
+	let target_dir = work_dir.path().join("target");
+	let contract_root = work_dir.path().join("owned-contracts");
+	let owner_dir = work_dir.path().join("owned-root-marker");
 	fs::create_dir_all(&out).unwrap();
 	fs::create_dir_all(&contract_root).unwrap();
 	fs::create_dir_all(&owner_dir).unwrap();
@@ -2819,8 +2823,8 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	assert_eq!(gate(&finished, &quiet), None);
 
 	// --- Part B: Real handoff execution + absent, altered & failing handoff refusal ---
-	let tmp = TempDir::new("rnx-0407-c2-handoff");
-	let ws = tmp.path().join("ws");
+	let work_dir = SandboxDir::new("rnx-0407-c2-handoff");
+	let ws = work_dir.path().join("ws");
 	let crate_dir = ws.join("rune/crates/rune");
 	let manifest_dir = ws.join("rune/tools/xtask/manifests");
 	fs::create_dir_all(crate_dir.join("src")).unwrap();
@@ -2908,9 +2912,9 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	run_git(&["add", "."]);
 	run_git(&["commit", "-q", "-m", "fixture"]);
 
-	let suite_out = tmp.path().join("final-pass/rune-suite");
-	let suite_contracts_root = tmp.path().join("suite-contracts-bulk");
-	let target_dir = tmp.path().join("target-handoff");
+	let suite_out = work_dir.path().join("final-pass/rune-suite");
+	let suite_contracts_root = work_dir.path().join("suite-contracts-bulk");
+	let target_dir = work_dir.path().join("target-handoff");
 	fs::create_dir_all(&suite_out).unwrap();
 	fs::create_dir_all(&suite_contracts_root).unwrap();
 	let mut suite_env = current_env();
@@ -2968,8 +2972,8 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 
 	// 1. Valid handoff succeeds, keeps rune-suite immutable, runs exclusive case in its own bulk root,
 	//    and matches a legacy single-stage 0406 receipt via compare_native_contracts!
-	let ex_out = tmp.path().join("final-pass/rune-contracts-exclusive");
-	let ex_contracts_root = tmp.path().join("exclusive-contracts-bulk");
+	let ex_out = work_dir.path().join("final-pass/rune-contracts-exclusive");
+	let ex_contracts_root = work_dir.path().join("exclusive-contracts-bulk");
 	fs::create_dir_all(&ex_out).unwrap();
 	fs::create_dir_all(&ex_contracts_root).unwrap();
 	let mut ex_env = current_env();
@@ -3028,7 +3032,7 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	);
 
 	// Legacy 0406 single-stage vs split 0407 comparison must PASS on identical cases.
-	let legacy_final = tmp.path().join("final-0406-legacy");
+	let legacy_final = work_dir.path().join("final-0406-legacy");
 	fs::create_dir_all(legacy_final.join("rune-suite")).unwrap();
 	let mut legacy_contracts = ex_receipt["contracts"].clone();
 	legacy_contracts
@@ -3044,7 +3048,7 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 		&json!({"status": "PASS", "stage": "rune-suite", "contracts": legacy_contracts}),
 	)
 	.unwrap();
-	let cmp = compare_native_contracts(&legacy_final, &tmp.path().join("final-pass")).unwrap();
+	let cmp = compare_native_contracts(&legacy_final, &work_dir.path().join("final-pass")).unwrap();
 	assert_eq!(cmp["status"], "PASS", "{cmp}");
 	assert_eq!(cmp["first_layout"], "single");
 	assert_eq!(cmp["second_layout"], "split");
@@ -3287,7 +3291,7 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 		),
 	] {
 		let exclusive_ran = Arc::new(AtomicBool::new(false));
-		let out = tmp.path().join(format!("final-bad-{label}"));
+		let out = work_dir.path().join(format!("final-bad-{label}"));
 		let settings = Settings {
 			root: ws.clone(),
 			out: out.clone(),
@@ -3458,12 +3462,12 @@ fn control_3_pool_width_fifth_reserve_cap_refuse_and_schedule_observation() {
 		}
 	}
 
-	let tmp = TempDir::new("rnx-0407-c3-width");
-	let root = tmp.path().join("checkout");
+	let work_dir = SandboxDir::new("rnx-0407-c3-width");
+	let root = work_dir.path().join("checkout");
 	fs::create_dir_all(&root).unwrap();
 
 	// 1. Derived > 14 (60 GiB -> 17) on complete scope is capped at 14 and recorded in SCHEDULE.json.
-	let out_cap = tmp.path().join("final-cap");
+	let out_cap = work_dir.path().join("final-cap");
 	let started_cap = Arc::new(AtomicUsize::new(0));
 	let settings_cap = Settings {
 		root: root.clone(),
@@ -3511,7 +3515,7 @@ fn control_3_pool_width_fifth_reserve_cap_refuse_and_schedule_observation() {
 			"MemAvailable",
 		),
 	] {
-		let out_refuse = tmp.path().join(format!("final-refuse-{label}"));
+		let out_refuse = work_dir.path().join(format!("final-refuse-{label}"));
 		let started_refuse = Arc::new(AtomicUsize::new(0));
 		let settings_refuse = Settings {
 			root: root.clone(),
@@ -3547,8 +3551,8 @@ fn control_3_pool_width_fifth_reserve_cap_refuse_and_schedule_observation() {
 
 #[test]
 fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_lane_released() {
-	let tmp = TempDir::new("rnx-0407-c3-debug-first");
-	let ws = tmp.path().join("ws");
+	let work_dir = SandboxDir::new("rnx-0407-c3-debug-first");
+	let ws = work_dir.path().join("ws");
 	let crate_dir = ws.join("rune/crates/rune");
 	let manifest_dir = ws.join("rune/tools/xtask/manifests");
 	fs::create_dir_all(crate_dir.join("src")).unwrap();
@@ -3619,9 +3623,9 @@ fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_
 	run_git(&["add", "."]);
 	run_git(&["commit", "-q", "-m", "fixture"]);
 
-	let out = tmp.path().join("out");
-	let target_dir = tmp.path().join("target");
-	let marker = tmp.path().join("debug-release.marker");
+	let out = work_dir.path().join("out");
+	let target_dir = work_dir.path().join("target");
+	let marker = work_dir.path().join("debug-release.marker");
 	fs::create_dir_all(&out).unwrap();
 	fs::write(&marker, "").unwrap();
 	let mut env = current_env();
@@ -3876,8 +3880,8 @@ fn control_3_config_b_lanes_separate_moved_stages_and_toolchains_and_clean_up() 
 	);
 	assert_eq!(g_engine_image, root_debug);
 
-	let tmp = TempDir::new("rnx-0407-c3-clean");
-	let area = tmp.path().join("source");
+	let work_dir = SandboxDir::new("rnx-0407-c3-clean");
+	let area = work_dir.path().join("source");
 	fs::create_dir_all(area.join("src")).unwrap();
 	fs::write(
 		area.join("Cargo.toml"),
@@ -3933,29 +3937,29 @@ fn control_3_config_b_lanes_separate_moved_stages_and_toolchains_and_clean_up() 
 }
 
 // ============================================================================
-// Control 4: Pure-Rust command-owned CPU accounting (no Python), cancelled
-// sibling + cancelled child::run CPU attribution, controller-written
+// Control 4: Pure-Rust command-owned CPU accounting (no Python), canceled
+// sibling + canceled child::run CPU attribution, controller-written
 // SCHEDULE.json with nested CHILDREN.json and required-CHILDREN.json check,
 // 0406 backward compatibility, and admission invariance.
 // ============================================================================
 
 #[test]
-fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_without_double_count() {
-	let tmp = TempDir::new("rnx-0407-c4-cpu");
-	let groups_inner = tmp.path().join("inner-guards");
+fn control_4_overlap_cpu_accounting_isolates_siblings_including_canceled_without_double_count() {
+	let work_dir = SandboxDir::new("rnx-0407-c4-cpu");
+	let groups_inner = work_dir.path().join("inner-guards");
 	let stopper = Arc::new(Stopper::default());
 	let runner =
 		Arc::new(ChildRunner::new(rnx_final_bin(), groups_inner, Arc::clone(&stopper)).unwrap());
 	let env = current_env();
-	let ready_file = tmp.path().join("c_ready");
+	let ready_file = work_dir.path().join("c_ready");
 
 	let (mut a_cpu, mut b_cpu, mut c_cpu) = (0.0, 0.0, 0.0);
 	std::thread::scope(|s| {
 		let r_a = Arc::clone(&runner);
 		let mut env_a = env.clone();
 		env_a.insert("RNX_0407_HELPER_MODE".into(), "heavy_with_child".into());
-		let log_a = tmp.path().join("a.log");
-		let cwd_a = tmp.path().to_path_buf();
+		let log_a = work_dir.path().join("a.log");
+		let cwd_a = work_dir.path().to_path_buf();
 		let ha = s.spawn(move || {
 			let f = OpenOptions::new()
 				.write(true)
@@ -3984,8 +3988,8 @@ fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_withou
 		let r_b = Arc::clone(&runner);
 		let mut env_b = env.clone();
 		env_b.insert("RNX_0407_HELPER_MODE".into(), "sleep_only".into());
-		let log_b = tmp.path().join("b.log");
-		let cwd_b = tmp.path().to_path_buf();
+		let log_b = work_dir.path().join("b.log");
+		let cwd_b = work_dir.path().to_path_buf();
 		let hb = s.spawn(move || {
 			let f = OpenOptions::new()
 				.write(true)
@@ -4011,7 +4015,7 @@ fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_withou
 			out.cpu_user_seconds
 		});
 
-		let groups_c = tmp.path().join("guard-c");
+		let groups_c = work_dir.path().join("guard-c");
 		fs::create_dir_all(&groups_c).unwrap();
 		let mut env_c = env.clone();
 		env_c.insert("RNX_0407_HELPER_MODE".into(), "burn_then_hang".into());
@@ -4021,7 +4025,7 @@ fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_withou
 		);
 		let env_vec: Vec<(OsString, OsString)> =
 			env_c.iter().map(|(k, v)| (k.into(), v.into())).collect();
-		let log_c = tmp.path().join("c.log");
+		let log_c = work_dir.path().join("c.log");
 		let fc = OpenOptions::new()
 			.write(true)
 			.create_new(true)
@@ -4033,7 +4037,7 @@ fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_withou
 			&rnx_final_bin(),
 			&groups_c,
 			&self_helper_cmd(),
-			tmp.path(),
+			work_dir.path(),
 			&env_vec,
 			fc,
 			ec,
@@ -4067,14 +4071,14 @@ fn control_4_overlap_cpu_accounting_isolates_siblings_including_cancelled_withou
 	);
 	assert!(
 		c_cpu >= 0.30,
-		"cancelled & drained sibling C user CPU too low: {c_cpu}"
+		"canceled & drained sibling C user CPU too low: {c_cpu}"
 	);
 }
 
 #[test]
 fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_children_json() {
-	let tmp = TempDir::new("rnx-0407-c4-ctrl");
-	let root = tmp.path().join("repo");
+	let work_dir = SandboxDir::new("rnx-0407-c4-ctrl");
+	let root = work_dir.path().join("repo");
 	fs::create_dir_all(&root).unwrap();
 	let root = root.canonicalize().unwrap();
 
@@ -4283,7 +4287,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 		"expected CHILDREN.json diagnostic, got: {r_missing}"
 	);
 
-	let git_ws = tmp.path().join("git-ws");
+	let git_ws = work_dir.path().join("git-ws");
 	fs::create_dir_all(git_ws.join("src")).unwrap();
 	let run_git = |args: &[&str]| {
 		let out = Command::new("git")
@@ -4299,7 +4303,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 		assert!(out.status.success(), "{args:?}: {:?}", out.stderr);
 	};
 	run_git(&["init", "-q"]);
-	let cancel_ready = tmp.path().join("child-cancel-ready");
+	let cancel_ready = work_dir.path().join("child-cancel-ready");
 	fs::write(
 		git_ws.join("Cargo.toml"),
 		"[package]\nname = \"cancel_burn\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
@@ -4325,7 +4329,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 	run_git(&["add", "."]);
 	run_git(&["commit", "-q", "-m", "init"]);
 
-	let cancel_target = tmp.path().join("cancel-target");
+	let cancel_target = work_dir.path().join("cancel-target");
 	let pre = Command::new("cargo")
 		.current_dir(&git_ws)
 		.args([catalogue::cargo_arg(), "build", "--offline"])
@@ -4357,7 +4361,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 		stopper_bg.stop();
 	});
 
-	let groups = tmp.path().join("child-cancel-groups");
+	let groups = work_dir.path().join("child-cancel-groups");
 	fs::create_dir_all(&groups).unwrap();
 	let done = child::run(child::Run {
 		command: &[
@@ -4370,9 +4374,9 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 		cwd: &git_ws,
 		root: &git_ws,
 		env: &c_env,
-		log: &tmp.path().join("child-cancel.log"),
+		log: &work_dir.path().join("child-cancel.log"),
 		timeout: Some(Duration::from_secs(30)),
-		directory: &tmp.path().join("child-cancel-dir"),
+		directory: &work_dir.path().join("child-cancel-dir"),
 		groups: &groups,
 		guardian: &rnx_final_bin(),
 		after: None,
@@ -4380,13 +4384,13 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 	})
 	.unwrap();
 	killer.join().unwrap();
-	assert_ne!(done.returncode, 0, "cancelled child must exit nonzero");
-	let cancelled_cpu = done
+	assert_ne!(done.returncode, 0, "canceled child must exit nonzero");
+	let canceled_cpu = done
 		.cpu_user_seconds
-		.expect("cancelled child::run must still report cpu_user_seconds");
+		.expect("canceled child::run must still report cpu_user_seconds");
 	assert!(
-		cancelled_cpu >= 0.15,
-		"cancelled child::run CPU too low: {cancelled_cpu}"
+		canceled_cpu >= 0.15,
+		"canceled child::run CPU too low: {canceled_cpu}"
 	);
 }
 
@@ -4526,8 +4530,8 @@ fn control_4_schedule_backward_compat_validation_and_admission_invariance() {
 
 #[test]
 fn control_5_compare_verifies_rune_suite_log_digest_and_required_discovery() {
-	let tmp = TempDir::new("rnx-0407-c5-compare");
-	let root = tmp.path().join("checkout");
+	let work_dir = SandboxDir::new("rnx-0407-c5-compare");
+	let root = work_dir.path().join("checkout");
 	fs::create_dir_all(&root).unwrap();
 	let root = root.canonicalize().unwrap();
 
@@ -5000,11 +5004,11 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 		}
 	}
 
-	let tmp = TempDir::new("rnx-0407-c5-split-compare");
-	let root = tmp.path().join("checkout");
+	let work_dir = SandboxDir::new("rnx-0407-c5-split-compare");
+	let root = work_dir.path().join("checkout");
 	fs::create_dir_all(&root).unwrap();
 	let run_layout = |label: &str, layout: Layout| -> PathBuf {
-		let out = tmp.path().join(label);
+		let out = work_dir.path().join(label);
 		let r = controller::run(&Settings {
 			root: root.clone(),
 			out: out.clone(),
@@ -5102,7 +5106,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 		let real_c = &real_suite_doc["contracts"];
 		let real_raw_cases = real_c["cases"].as_array().unwrap();
 		assert_eq!(real_raw_cases.len(), 50);
-		let split_real = tmp.path().join("split-from-real-0406");
+		let split_real = work_dir.path().join("split-from-real-0406");
 		fs::create_dir_all(split_real.join("rune-suite")).unwrap();
 		fs::create_dir_all(split_real.join("rune-contracts-exclusive")).unwrap();
 		let shared_real: Vec<Value> = real_raw_cases

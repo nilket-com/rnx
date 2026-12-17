@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-struct Temp(PathBuf);
-impl Drop for Temp {
+struct SandboxDir(PathBuf);
+impl Drop for SandboxDir {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.0);
 	}
@@ -18,7 +18,7 @@ impl Drop for Temp {
 fn build_cargo_keeps_program_output_and_binds_the_actual_target_binary() {
 	let root = std::env::temp_dir().join(format!("rnx-cargo-route-{}", invocation_id()));
 	fs::create_dir(&root).unwrap();
-	let _temp = Temp(root.clone());
+	let _guard = SandboxDir(root.clone());
 	fs::create_dir(root.join("src")).unwrap();
 	fs::write(
 		root.join("Cargo.toml"),

@@ -451,7 +451,7 @@ fn bars_hold_their_width_and_build_caches_are_not_searched() {
 /// empty list, and a failed user manager. Nothing is built or started
 /// beyond the planted process.
 #[test]
-fn the_alias_answers_from_a_fresh_checkout_over_a_scripted_manager() {
+fn the_alias_answers_from_a_clean_checkout_over_a_scripted_manager() {
 	let s = scratch();
 	let root = &s.0;
 	let finals = root.join("finals");

@@ -112,8 +112,8 @@ fn witness_probe() {
 	};
 	validate_ties();
 	let recipe = recipes().into_iter().find(|r| r["name"] == name).unwrap();
-	let mut old = Session::new(context()).unwrap();
-	let mut fresh = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		crate::session::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
@@ -129,16 +129,22 @@ fn witness_probe() {
 			} else {
 				b.as_u64().unwrap() as usize
 			};
-			old.set_budget(budget);
-			parity_budget(&mut fresh, budget);
+			vm_session.set_budget(budget);
+			parity_budget(&mut engine_session, budget);
 			continue;
 		}
 		if let Some(count) = action.get("declarations") {
 			assert_eq!(count, 100); // This is one reviewed expansion, not a formatter evaluator.
 			for i in 0..100 {
 				let text = format!("let n{i:03} = {i};");
-				expected(&parity_old(&mut old, &text), &json!({"outcome":"ok"}));
-				expected(&parity_new(&mut fresh, &text), &json!({"outcome":"ok"}));
+				expected(
+					&parity_old(&mut vm_session, &text),
+					&json!({"outcome":"ok"}),
+				);
+				expected(
+					&parity_new(&mut engine_session, &text),
+					&json!({"outcome":"ok"}),
+				);
 			}
 			continue;
 		}
@@ -175,9 +181,9 @@ fn witness_probe() {
 					"fs::write_new({quoted}, \"once\")?; panic!(\"after external write\");"
 				);
 				let result = if legacy {
-					parity_old(&mut old, &input)
+					parity_old(&mut vm_session, &input)
 				} else {
-					parity_new(&mut fresh, &input)
+					parity_new(&mut engine_session, &input)
 				};
 				assert_eq!(result["outcome"], "runtime", "{result}");
 				assert!(
@@ -194,9 +200,9 @@ fn witness_probe() {
 		let input = action["input"].as_str().unwrap();
 		for _ in 0..action.get("repeat").and_then(Value::as_u64).unwrap_or(1) {
 			println!("__WITNESS_OLD_{index}__");
-			let a = parity_old(&mut old, input);
+			let a = parity_old(&mut vm_session, input);
 			println!("__WITNESS_NEW_{index}__");
-			let b = parity_new(&mut fresh, input);
+			let b = parity_new(&mut engine_session, input);
 			println!("__WITNESS_END_{index}__");
 			expected(&a, &action["expect"]);
 			if let Some(target) = action.get("target") {
@@ -218,12 +224,18 @@ fn witness_probe() {
 		for input in ["let n000 = 0;", "let n099 = 99;", "n000 + n099"] {
 			narrow.eval(input).unwrap();
 		}
-		assert_eq!(old.last_generated().len(), narrow.last_generated().len());
-		assert_eq!(old.last_generated().matches("__rnx_state[").count(), 2);
+		assert_eq!(
+			vm_session.last_generated().len(),
+			narrow.last_generated().len()
+		);
+		assert_eq!(
+			vm_session.last_generated().matches("__rnx_state[").count(),
+			2
+		);
 		narrow.close().unwrap();
 	}
-	old.close().unwrap();
-	fresh.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 	std::fs::remove_dir_all(directory).unwrap();
 	std::fs::write(
 		std::env::var_os("RNX_WITNESS_REPORT").unwrap(),
@@ -264,20 +276,20 @@ pub(super) fn report() -> Vec<Value> {
 				.split_once(&format!("__WITNESS_OLD_{marker}__\n"))
 				.unwrap()
 				.1;
-			let (old, body) = body
+			let (vm_observation, body) = body
 				.split_once(&format!("__WITNESS_NEW_{marker}__\n"))
 				.unwrap();
-			let new = body
+			let engine_observation = body
 				.split_once(&format!("__WITNESS_END_{marker}__\n"))
 				.unwrap()
 				.0;
 			assert_eq!(
-				old,
+				vm_observation,
 				row["expected_stdout"].as_str().unwrap(),
 				"legacy output assertion"
 			);
-			row["legacy"]["stdout"] = old.into();
-			row["domain"]["stdout"] = new.into();
+			row["legacy"]["stdout"] = vm_observation.into();
+			row["domain"]["stdout"] = engine_observation.into();
 			let (class, rule, worse) = classify(&row["legacy"], &row["domain"]);
 			row["class"] = class.into();
 			row["wording_rule"] = json!(rule);

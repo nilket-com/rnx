@@ -362,7 +362,7 @@ mod tests {
 		});
 	}
 	#[test]
-	fn older_fitting_request_cannot_be_starved_by_new_work() {
+	fn older_fitting_request_cannot_be_starved_by_later_work() {
 		let budget = Budget::new(1).unwrap();
 		let held = budget.acquire("existing", 1).unwrap();
 		let order = Mutex::new(Vec::new());

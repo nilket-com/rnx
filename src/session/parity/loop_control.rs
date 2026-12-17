@@ -107,38 +107,38 @@ pub(super) fn report() -> serde_json::Value {
 		),
 		("body_label_while_value", "'w:while true{break 'w 7}"),
 	] {
-		let mut old = Session::new(context()).unwrap();
-		let mut new = DomainSession::for_frontend(
+		let mut vm_session = Session::new(context()).unwrap();
+		let mut engine_session = DomainSession::for_frontend(
 			context(),
 			DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
-		let (legacy, domain) = parity_observe(&mut old, &mut new, input);
+		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, input);
 		let (class, rule, worse) = super::classify(&legacy, &domain);
 		rows.push(serde_json::json!({"construct":name,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":rule,"domain_worse":worse}));
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 	serde_json::json!(rows)
 }
 #[test]
 fn valued_for_is_a_source_error() {
 	use crate::session::domain_session::transcripts::{parity_new, parity_old};
-	let mut old = Session::new(context()).unwrap();
-	let mut new = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)
 	.unwrap();
 	for input in ["for x in [1]{break 7}", "for x in [1]{break 7;}0"] {
-		let a = parity_old(&mut old, input);
-		let b = parity_new(&mut new, input);
+		let a = parity_old(&mut vm_session, input);
+		let b = parity_new(&mut engine_session, input);
 		assert_eq!(b["outcome"], "compile", "{b}");
 		assert!(b.to_string().contains("Can only break with a value"), "{b}");
 		assert_eq!(a, b, "{input}");
 	}
-	old.close().unwrap();
-	new.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 }

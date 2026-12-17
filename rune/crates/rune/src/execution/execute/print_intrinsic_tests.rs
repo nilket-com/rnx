@@ -158,16 +158,16 @@ fn direct_cold_helper_rejects_malformed_operands_before_output() {
 	s.release(v).unwrap();
 }
 #[test]
-fn old_output_is_released_after_the_write_with_no_success_allocation() {
+fn previous_output_is_released_after_the_write_with_no_success_allocation() {
 	let p = program(1);
 	let c = &p.code;
 	let f = c.function(0).unwrap();
 	let mut s = Store::new(Limits::default()).unwrap();
 	let mut e = Executor::new().unwrap();
 	let input = s.string("input").unwrap();
-	let old = s.string("old").unwrap();
+	let previous_output = s.string("old").unwrap();
 	e.slots.try_push(input).unwrap();
-	e.slots.try_push(old).unwrap();
+	e.slots.try_push(previous_output).unwrap();
 	let mut captured = std::vec::Vec::with_capacity(16);
 	captured.clear();
 	e.test_output = Some(captured);

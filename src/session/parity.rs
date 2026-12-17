@@ -116,8 +116,8 @@ impl<'a> Visit<'a> for Extract {
 		visit::visit_expr_call(self, e);
 	}
 	fn visit_expr_for_loop(&mut self, e: &'a syn::ExprForLoop) {
-		let old_reason = self.reason;
-		let old_array = self.array.take();
+		let saved_reason = self.reason;
+		let saved_array = self.array.take();
 		let binding = match (&*e.pat, &*e.expr) {
 			(Pat::Ident(p), Expr::Array(a)) => a
 				.elems
@@ -140,12 +140,12 @@ impl<'a> Visit<'a> for Extract {
 			_ => None,
 		};
 		if binding.is_none() {
-			self.reason = Some(old_reason.unwrap_or("loop"));
+			self.reason = Some(saved_reason.unwrap_or("loop"));
 		}
 		self.array = binding;
 		self.visit_block(&e.body);
-		self.reason = old_reason;
-		self.array = old_array;
+		self.reason = saved_reason;
+		self.array = saved_array;
 	}
 	fn visit_macro(&mut self, m: &'a syn::Macro) {
 		// Assertions wrap many eval calls. Parse their expressions, not string text.
@@ -325,9 +325,9 @@ fn literal_report() -> serde_json::Value {
 		if !sequence.events.is_empty() {
 			sequence_summary.push(serde_json::json!({"sequence":sequence.name,"successful_inputs_before_first_gap":until,"clean_end_to_end":selected.iter().all(|r|matches!(r["class"].as_str(),Some("Equal"|"Wording")))&&sequence.excluded.is_empty()}));
 		}
-		for (_, (old, mut fresh, _)) in sessions {
-			let _ = old.close();
-			let _ = fresh.close();
+		for (_, (vm_session, mut engine_session, _)) in sessions {
+			let _ = vm_session.close();
+			let _ = engine_session.close();
 		}
 		if !defects.is_empty() {
 			break;
@@ -444,19 +444,19 @@ fn constant_report() -> serde_json::Value {
 		),
 		("constant bytes", "const A=b\"ab\"; A"),
 	] {
-		let mut old = Session::new(context()).unwrap();
-		let mut new = DomainSession::for_frontend(
+		let mut vm_session = Session::new(context()).unwrap();
+		let mut engine_session = DomainSession::for_frontend(
 			context(),
 			super::DEFAULT_CEILING,
 			crate::session::remedy::FrontEnd::Terminal,
 		)
 		.unwrap();
-		let (legacy, domain) = parity_observe(&mut old, &mut new, input);
+		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, input);
 		rows.push(
 			serde_json::json!({"construct":construct,"input":input,"legacy":legacy,"domain":domain}),
 		);
-		old.close().unwrap();
-		new.close().unwrap();
+		vm_session.close().unwrap();
+		engine_session.close().unwrap();
 	}
 	if let Some(path) = std::env::var_os("RNX_PARITY_REPORT") {
 		std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
@@ -586,8 +586,8 @@ fn classify(
 			);
 		}
 		if MOVED_JSON_CASES.iter().any(|(_, value, column)| {
-			let (old, new) = moved_json_pair(value, *column);
-			*a == old && *b == new
+			let (vm_observation, engine_observation) = moved_json_pair(value, *column);
+			*a == vm_observation && *b == engine_observation
 		}) {
 			return ("Intentional difference", Some("use-after-move"), false);
 		}
@@ -596,16 +596,19 @@ fn classify(
 	if b["outcome"] == "ok" {
 		return ("Different result", None, false);
 	}
-	let old = a["message"].as_str().unwrap_or("");
-	let new = b["message"].as_str().unwrap_or("");
+	let vm_observation = a["message"].as_str().unwrap_or("");
+	let engine_observation = b["message"].as_str().unwrap_or("");
 	if a["outcome"] == b["outcome"] && a["origin"] == b["origin"] {
-		if new.strip_prefix(old).is_some_and(|r| {
-			r.starts_with("\n  at ") && r.lines().skip(1).all(|l| l.starts_with("  at "))
-		}) {
+		if engine_observation
+			.strip_prefix(vm_observation)
+			.is_some_and(|r| {
+				r.starts_with("\n  at ") && r.lines().skip(1).all(|l| l.starts_with("  at "))
+			}) {
 			return ("Wording", Some("appended-frames"), false);
 		}
-		if old == "no method `missing_method` on `std::i64`"
-			&& new.starts_with("Type `std::i64` has no method named `missing_method`\n  at ")
+		if vm_observation == "no method `missing_method` on `std::i64`"
+			&& engine_observation
+				.starts_with("Type `std::i64` has no method named `missing_method`\n  at ")
 		{
 			return ("Wording", Some("missing-method"), false);
 		}
@@ -656,8 +659,8 @@ fn notebook_probe() {
 	};
 	let notebook: serde_json::Value =
 		serde_json::from_slice(&std::fs::read(name).unwrap()).unwrap();
-	let mut old = Session::new(context()).unwrap();
-	let mut fresh = DomainSession::for_frontend(
+	let mut vm_session = Session::new(context()).unwrap();
+	let mut engine_session = DomainSession::for_frontend(
 		context(),
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Notebook,
@@ -683,9 +686,9 @@ fn notebook_probe() {
 			continue;
 		}
 		println!("__PARITY_OLD_{ordinal}__");
-		let a = parity_old(&mut old, &input);
+		let a = parity_old(&mut vm_session, &input);
 		println!("__PARITY_NEW_{ordinal}__");
-		let b = parity_new(&mut fresh, &input);
+		let b = parity_new(&mut engine_session, &input);
 		println!("__PARITY_END_{ordinal}__");
 		let (class, rule, worse) = classify(&a, &b);
 		rows.push(serde_json::json!({"ordinal":ordinal,"input":input,"legacy":a,"domain":b,"class":class,"wording_rule":rule,"domain_worse":worse}));
@@ -700,8 +703,8 @@ fn notebook_probe() {
 			break;
 		}
 	}
-	old.close().unwrap();
-	fresh.close().unwrap();
+	vm_session.close().unwrap();
+	engine_session.close().unwrap();
 	let report = serde_json::json!({"status":if stop {"STOP"} else {"PASS"},"rows":rows});
 	std::fs::write(
 		std::env::var_os("RNX_PARITY_REPORT").unwrap(),
@@ -720,16 +723,16 @@ pub(crate) fn observe_host(
 		Session,
 		domain_session::{DomainSession, transcripts::parity_observe},
 	};
-	let mut old = Session::new(c)?;
-	let mut fresh = DomainSession::for_frontend(
+	let mut vm_session = Session::new(c)?;
+	let mut engine_session = DomainSession::for_frontend(
 		crate::routing_inventory::session_parity_context()?,
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)?;
-	let (a, b) = parity_observe(&mut old, &mut fresh, input);
+	let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 	let (class, rule, worse) = classify(&a, &b);
-	old.close()?;
-	fresh.close()?;
+	vm_session.close()?;
+	engine_session.close()?;
 	Ok(
 		serde_json::json!({"function":function,"input":input,"legacy":a,"domain":b,"class":class,"wording_rule":rule,"domain_worse":worse}),
 	)
@@ -754,16 +757,16 @@ pub(crate) fn observe_host_value(
 	let mut b = crate::routing_inventory::session_parity_context()?;
 	crate::interchange::install_test_factory(&mut a)?;
 	crate::interchange::install_test_factory(&mut b)?;
-	let mut old = Session::new(a)?;
-	let mut fresh = DomainSession::for_frontend(
+	let mut vm_session = Session::new(a)?;
+	let mut engine_session = DomainSession::for_frontend(
 		b,
 		super::DEFAULT_CEILING,
 		crate::session::remedy::FrontEnd::Terminal,
 	)?;
-	let (legacy, domain) = parity_observe(&mut old, &mut fresh, input);
+	let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, input);
 	let (class, wording_rule, domain_worse) = classify(&legacy, &domain);
-	old.close()?;
-	fresh.close()?;
+	vm_session.close()?;
+	engine_session.close()?;
 	Ok(
 		serde_json::json!({"function":function,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":wording_rule,"domain_worse":domain_worse}),
 	)
@@ -792,7 +795,7 @@ fn host_report() -> serde_json::Value {
 
 fn notebook_reports() -> serde_json::Value {
 	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-	let temporary = std::env::temp_dir().join(format!(
+	let scratch_path = std::env::temp_dir().join(format!(
 		"rnx-parity-{}-{}",
 		std::process::id(),
 		std::time::SystemTime::now()
@@ -800,10 +803,10 @@ fn notebook_reports() -> serde_json::Value {
 			.unwrap()
 			.as_nanos()
 	));
-	std::fs::create_dir(&temporary).unwrap();
+	std::fs::create_dir(&scratch_path).unwrap();
 	let mut reports = Vec::new();
 	for name in ["01_mortgage", "02_orders", "03_report"] {
-		let receipt = temporary.join(format!("{name}.json"));
+		let receipt = scratch_path.join(format!("{name}.json"));
 		let output = std::process::Command::new(std::env::current_exe().unwrap())
 			.args(["--exact", "session::parity::notebook_probe", "--nocapture"])
 			.current_dir(root.join("demos/notebooks"))
@@ -823,19 +826,19 @@ fn notebook_reports() -> serde_json::Value {
 				.split_once(&format!("__PARITY_OLD_{n}__\n"))
 				.unwrap()
 				.1;
-			let (old, rest) = body.split_once(&format!("__PARITY_NEW_{n}__\n")).unwrap();
-			let new = rest.split_once(&format!("__PARITY_END_{n}__\n")).unwrap().0;
-			row["legacy"]["stdout"] = old.into();
-			row["domain"]["stdout"] = new.into();
+			let (vm_observation, rest) = body.split_once(&format!("__PARITY_NEW_{n}__\n")).unwrap();
+			let engine_observation = rest.split_once(&format!("__PARITY_END_{n}__\n")).unwrap().0;
+			row["legacy"]["stdout"] = vm_observation.into();
+			row["domain"]["stdout"] = engine_observation.into();
 			assert_eq!(
-				old, new,
+				vm_observation, engine_observation,
 				"Different result: notebook {name}, cell {n}, stdout"
 			);
 		}
 		assert!(output.status.success(), "notebook STOP {name}: {report}");
 		reports.push(serde_json::json!({"source":format!("demos/notebooks/{name}.ipynb"),"report":report,"observation":"values, diagnostics and per-cell stdout"}));
 	}
-	std::fs::remove_dir_all(temporary).unwrap();
+	std::fs::remove_dir_all(scratch_path).unwrap();
 	serde_json::json!(reports)
 }
 fn ledger() -> serde_json::Value {

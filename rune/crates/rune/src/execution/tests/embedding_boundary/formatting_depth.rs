@@ -8,12 +8,12 @@ fn compare(context: &Context, body: &str, succeeds: bool) {
 // Object's Rust Debug boundary catches semantic depth errors. Its marker
 // contains an engine-owned address, so check each address and compare the
 // surrounding structure while retaining both original strings in failures.
-fn compare_object_text(old: &str, new: &str) {
-	let (mut a, mut b) = (old, new);
+fn compare_object_text(vm_text: &str, engine_text: &str) {
+	let (mut a, mut b) = (vm_text, engine_text);
 	loop {
 		match (a.split_once(" object at 0x"), b.split_once(" object at 0x")) {
 			(Some((ap, ar)), Some((bp, br))) => {
-				assert_eq!(ap, bp, "legacy={old} execution={new}");
+				assert_eq!(ap, bp, "legacy={vm_text} execution={engine_text}");
 				let (aa, at) = ar.split_once(": ").unwrap();
 				let (ba, bt) = br.split_once(": ").unwrap();
 				for address in [aa, ba] {
@@ -23,15 +23,15 @@ fn compare_object_text(old: &str, new: &str) {
 				let marker = "Value is nested too deeply to walk, limit is 64>";
 				assert!(
 					at.starts_with(marker) && bt.starts_with(marker),
-					"legacy={old} execution={new}"
+					"legacy={vm_text} execution={engine_text}"
 				);
 				(a, b) = (at, bt);
 			}
 			(None, None) => {
-				assert_eq!(a, b, "legacy={old} execution={new}");
+				assert_eq!(a, b, "legacy={vm_text} execution={engine_text}");
 				break;
 			}
-			_ => panic!("legacy={old} execution={new}"),
+			_ => panic!("legacy={vm_text} execution={engine_text}"),
 		}
 	}
 }
@@ -42,43 +42,48 @@ fn compare_inner(context: &Context, body: &str, succeeds: bool, object_debug: bo
 		.with_context(context)
 		.build_vm()
 		.unwrap();
-	let old = legacy.call(["main"], ());
+	let vm_result = legacy.call(["main"], ());
 	let program = compile(context, &text);
 	let mut store = Store::new(Limits::default()).unwrap();
 	let mut executor = executor(context);
 	executor.set_format_limits(FormatLimits::permissive());
-	let new = executor
+	let engine_result = executor
 		.prepare(&program, &mut store, main(&program), &[])
 		.unwrap()
 		.invoke(100_000);
 	if succeeds {
-		let old = old.unwrap();
-		let new = new.unwrap();
-		let view = store.root_view(&new, ViewLimits::default()).unwrap();
+		let vm_result = vm_result.unwrap();
+		let engine_result = engine_result.unwrap();
+		let view = store
+			.root_view(&engine_result, ViewLimits::default())
+			.unwrap();
 		let node = view.root().unwrap();
 		let ViewKind::String(text) = node.kind().unwrap() else {
 			panic!("format! did not return a string");
 		};
-		let old = old.borrow_string_ref().unwrap();
+		let vm_result = vm_result.borrow_string_ref().unwrap();
 		if object_debug {
-			compare_object_text(old.as_ref(), text);
+			compare_object_text(vm_result.as_ref(), text);
 		} else {
-			assert_eq!(old.as_ref(), text, "{body}");
+			assert_eq!(vm_result.as_ref(), text, "{body}");
 		}
-		store.root_release(new).unwrap();
+		store.root_release(engine_result).unwrap();
 	} else {
-		let old = old.unwrap_err();
-		let new = new.unwrap_err();
+		let vm_result = vm_result.unwrap_err();
+		let engine_result = engine_result.unwrap_err();
 		assert!(matches!(
-			old.error().kind(),
+			vm_result.error().kind(),
 			crate::runtime::VmErrorKind::MaxValueDepth { max: 64 }
 		));
-		assert_eq!(new.error.kind, ErrorKind::ValueDepth, "{body}");
+		assert_eq!(engine_result.error.kind, ErrorKind::ValueDepth, "{body}");
 		assert_eq!(
-			new.error.detail,
+			engine_result.error.detail,
 			crate::execution::error::Detail::ValueDepth
 		);
-		assert_eq!(old.error().to_string(), new.message(&program).to_string());
+		assert_eq!(
+			vm_result.error().to_string(),
+			engine_result.message(&program).to_string()
+		);
 	}
 	assert!(executor.is_idle());
 	store.close().unwrap();

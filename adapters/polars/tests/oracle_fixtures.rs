@@ -51,7 +51,7 @@ fn outcomes(setup: &str, calls: &[&str]) -> Vec<String> {
 		.unwrap_or_else(|_| panic!("{script}: setup failed"))
 }
 
-fn v2() -> bool {
+fn supports_i128() -> bool {
 	rnx_polars::generated::catalogue::CATALOGUE
 		.iter()
 		.any(|(p, _)| *p == "polars::Series::i128")
@@ -62,7 +62,7 @@ use rnx_polars::generated::fixtures::values;
 
 #[test]
 fn typed_sources_have_their_dtype_values_and_a_null() {
-	if !v2() {
+	if !supports_i128() {
 		// no producer consumes them at 0.55.2; they only need to compile
 		return;
 	}
@@ -125,7 +125,7 @@ fn typed_sources_have_their_dtype_values_and_a_null() {
 
 #[test]
 fn boundary_values_come_from_string_and_float_sources() {
-	if !v2() {
+	if !supports_i128() {
 		return;
 	}
 	// beyond i64: exact in Rust, a checked ConversionError at the script
@@ -186,7 +186,7 @@ fn boundary_values_come_from_string_and_float_sources() {
 
 #[test]
 fn pin_fixtures_hold_valid_values() {
-	if !v2() {
+	if !supports_i128() {
 		// the pin types are not wrapped at 0.55.2 (DslPlan is, and its fixture
 		// is checked below at both pins)
 		return;

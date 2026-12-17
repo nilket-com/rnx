@@ -508,7 +508,7 @@ fn write(path: &Path, text: &str) {
 }
 
 #[test]
-fn a_baseline_with_scaled_setup_refuses_the_old_scorer_policy() {
+fn a_baseline_with_scaled_setup_refuses_the_prior_scorer_policy() {
 	let dir = scratch();
 	let repo = &dir.0;
 	let current: Value =
@@ -815,9 +815,9 @@ fn with_anchor(p: &Value, anchor: &str) -> Value {
 
 // --- The anchor cache. ---
 
-/// The witness's source bundle under `tmp/source`, and its receipt.
-fn source(tmp: &Path, policy: &Value) -> (PathBuf, PathBuf, Value) {
-	let src = tmp.join("source");
+/// The witness's source bundle under `work_dir/source`, and its receipt.
+fn source(work_dir: &Path, policy: &Value) -> (PathBuf, PathBuf, Value) {
+	let src = work_dir.join("source");
 	std::fs::create_dir(&src).unwrap();
 	let binary = src.join("rnx");
 	std::fs::write(&binary, "binary").unwrap();
@@ -894,8 +894,8 @@ fn tree(root: &Path) -> Vec<String> {
 	out.into_iter().map(|(_, line)| line).collect()
 }
 
-fn normalize(value: &Value, tmp: &Path) -> Value {
-	let escaped = serde_json::to_string(&tmp.to_string_lossy()).unwrap();
+fn normalize(value: &Value, work_dir: &Path) -> Value {
+	let escaped = serde_json::to_string(&work_dir.to_string_lossy()).unwrap();
 	let text = serde_json::to_string(value)
 		.unwrap()
 		.replace(&escaped[1..escaped.len() - 1], "<TMP>");
@@ -955,7 +955,7 @@ impl Harness {
 }
 
 struct Steps<'a> {
-	tmp: &'a Path,
+	scratch_root: &'a Path,
 	cache_root: PathBuf,
 	rows: Vec<Value>,
 }
@@ -974,8 +974,8 @@ impl Steps<'_> {
 				.unwrap_or(Value::Null),
 		};
 		self.rows.push(
-			json!({"step": label, "result": normalize(&result, self.tmp),
-			"journal": normalize(&journal, self.tmp), "tree": tree(&self.cache_root)}),
+			json!({"step": label, "result": normalize(&result, self.scratch_root),
+			"journal": normalize(&journal, self.scratch_root), "tree": tree(&self.cache_root)}),
 		);
 		result.get("ok").cloned().unwrap_or(Value::Null)
 	}
@@ -995,7 +995,7 @@ fn the_cache_answers_as_the_published_python() {
 		let s = scratch();
 		let (src, binary, receipt) = source(&s.0, &policy);
 		let mut steps = Steps {
-			tmp: &s.0,
+			scratch_root: &s.0,
 			cache_root: s.0.join("cache"),
 			rows: vec![],
 		};
@@ -1109,14 +1109,14 @@ fn the_cache_answers_as_the_published_python() {
 			let r = outcome(c.publish(receipt, binary, &json!({})).map(|_| true));
 			st.record("publish key1", r, Some(&c));
 			let p = PathBuf::from(c.state["entries"][0]["path"].as_str().unwrap());
-			let old = p.with_file_name("saved");
-			std::fs::rename(&p, &old).unwrap();
+			let saved_path = p.with_file_name("saved");
+			std::fs::rename(&p, &saved_path).unwrap();
 			std::fs::create_dir(&p).unwrap();
 			st.record("replace the entry root", json!({"ok": null}), Some(&c));
 			let r = outcome(lookup(&mut c, "key1"));
 			st.record("lookup key1", r, Some(&c));
 			std::fs::remove_dir(&p).unwrap();
-			std::os::unix::fs::symlink(&old, &p).unwrap();
+			std::os::unix::fs::symlink(&saved_path, &p).unwrap();
 			st.record("link the entry root", json!({"ok": null}), Some(&c));
 			let r = outcome(lookup(&mut c, "key1"));
 			st.record("lookup key1 through the link", r, Some(&c));
@@ -1279,13 +1279,16 @@ fn the_cache_answers_as_the_published_python() {
 	);
 	check(
 		"a parent component in an ownership path",
-		&|tmp, st, _, binary, receipt, h| {
-			let r = outcome(h.open(&tmp.join("missing/../cache")).map(|_| Value::Null));
-			st.record("open through missing/..", r, None);
-			let fresh = tmp.join("fresh/cache");
+		&|work_dir, st, _, binary, receipt, h| {
 			let r = outcome(
-				h.open(&fresh)
-					.map(|_| json!([true, fresh.join("LOCK").exists()])),
+				h.open(&work_dir.join("missing/../cache"))
+					.map(|_| Value::Null),
+			);
+			st.record("open through missing/..", r, None);
+			let empty_cache = work_dir.join("fresh/cache");
+			let r = outcome(
+				h.open(&empty_cache)
+					.map(|_| json!([true, empty_cache.join("LOCK").exists()])),
 			);
 			st.record("open a fresh nonexistent root", r, None);
 			let mut c = h.open(&st.cache_root.clone()).unwrap();
@@ -1314,8 +1317,8 @@ fn the_cache_answers_as_the_published_python() {
 
 #[test]
 fn split_capture_key_refuses_the_whole_map_cache_entry() {
-	let temp = scratch();
-	let (_, binary, mut receipt) = source(&temp.0, &policy());
+	let work_dir = scratch();
+	let (_, binary, mut receipt) = source(&work_dir.0, &policy());
 	let sha = digest(&binary).unwrap();
 	let mut recipe = json!({
 		"cpu": ["test"], "environment": {}, "run_environment": {},
@@ -1329,7 +1332,7 @@ fn split_capture_key_refuses_the_whole_map_cache_entry() {
 	let split_key = key(&recipe);
 	assert_ne!(whole_key, split_key);
 
-	let mut cache = Cache::open(&temp.0.join("cache")).unwrap();
+	let mut cache = Cache::open(&work_dir.0.join("cache")).unwrap();
 	assert_eq!(cache.lookup(&split_key).unwrap(), (None, "absent"));
 	let cached = cache.publish(&receipt, &binary, &json!({})).unwrap();
 	assert_eq!(cache.lookup(&whole_key).unwrap().1, "hit");
@@ -1416,8 +1419,8 @@ fn same_image_at_another_launch_configuration_is_incomparable_before_scoring() {
 #[test]
 fn a_cached_pair_retains_both_files_and_misses_on_either_digest_change() {
 	use rnx_final::fixed_route_stage::contextual_key;
-	let temp = scratch();
-	let d = &temp.0;
+	let work_dir = scratch();
+	let d = &work_dir.0;
 	let runner = d.join("runner");
 	let engine = d.join("shared.so");
 	std::fs::write(&runner, "runner").unwrap();

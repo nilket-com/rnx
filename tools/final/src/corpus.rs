@@ -334,21 +334,21 @@ mod tests {
 		let mut observed = rows[0].clone();
 		observed["legacy"] = observed["auto"].clone();
 		observed["passed"] = json!(true);
-		let old =
+		let saved_receipt =
 			json!({"status": "PASS", "key": key, "key_sha256": key_sha256, "rows": [observed]});
-		assert!(reusable_rows(&old, &key, &key_sha256, &rows));
+		assert!(reusable_rows(&saved_receipt, &key, &key_sha256, &rows));
 		for field in key.as_object().unwrap().keys() {
 			let mut changed = key.clone();
 			changed[field] = json!("changed input");
 			let changed_sha = json!(crate::pyjson::identity(&changed)?);
 			assert!(
-				!reusable_rows(&old, &changed, &changed_sha, &rows),
+				!reusable_rows(&saved_receipt, &changed, &changed_sha, &rows),
 				"{field}"
 			);
 		}
-		let mut old = old;
-		old["rows"][0]["route"] = json!(["unexpected route"]);
-		assert!(!reusable_rows(&old, &key, &key_sha256, &rows));
+		let mut saved_receipt = saved_receipt;
+		saved_receipt["rows"][0]["route"] = json!(["unexpected route"]);
+		assert!(!reusable_rows(&saved_receipt, &key, &key_sha256, &rows));
 		Ok(())
 	}
 }

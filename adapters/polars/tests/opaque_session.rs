@@ -201,16 +201,16 @@ fn csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors() {
 		bad = bad
 	);
 	fs::write(root.join("session.rn"), &input).unwrap();
-	let old = capture(&root, "legacy", &["repl", "--engine=legacy"], &input);
-	let new = capture(&root, "execution", &["repl", "--engine=execution"], &input);
+	let oracle_run = capture(&root, "legacy", &["repl", "--engine=legacy"], &input);
+	let execution_run = capture(&root, "execution", &["repl", "--engine=execution"], &input);
 	assert_eq!(
-		old.stderr,
-		new.stderr,
+		oracle_run.stderr,
+		execution_run.stderr,
 		"{}",
-		String::from_utf8_lossy(&new.stderr)
+		String::from_utf8_lossy(&execution_run.stderr)
 	);
-	let output = transcript(&new.stdout);
-	assert_eq!(transcript(&old.stdout), output);
+	let output = transcript(&execution_run.stdout);
+	assert_eq!(transcript(&oracle_run.stdout), output);
 	assert!(output.starts_with("2\nErr("), "{output}");
 	assert!(output.contains("No such file or directory"), "{output}");
 	assert!(
@@ -218,7 +218,7 @@ fn csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors() {
 		"{output}"
 	);
 	assert!(output.contains("could not parse `nope`"), "{output}");
-	assert!(String::from_utf8_lossy(&new.stderr).contains("No local variable `frame`"));
+	assert!(String::from_utf8_lossy(&execution_run.stderr).contains("No local variable `frame`"));
 
 	let bytes = write("bytes.csv", &vec![b'x'; 1024 * 1024 + 1]);
 	let rows = write(
@@ -258,13 +258,13 @@ fn csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors() {
 		format!("name,amount\n{}", "abcdefghijkl,1\n".repeat(20_000)).as_bytes(),
 	);
 	let load = format!("let first = polars::read_csv({scaled}, {schema})?; first.width()\n");
-	let old = capture(
+	let oracle_run = capture(
 		&root,
 		"scaled-legacy",
 		&["repl", "--engine=legacy"],
 		&format!("{load}:quit\n"),
 	);
-	assert_eq!(transcript(&old.stdout), "2\n");
+	assert_eq!(transcript(&oracle_run.stdout), "2\n");
 	let input = format!(
 		"{load}let second = polars::read_csv({scaled}, {schema})?; second.width()\n:reset\n{load}:quit\n"
 	);

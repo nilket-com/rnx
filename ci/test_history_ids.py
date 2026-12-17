@@ -12,7 +12,7 @@ import history_ids as h
 class HistoryIds(unittest.TestCase):
 	def setUp(self): self.data = h.load()
 
-	def test_old_new_and_namespace(self):
+	def test_prior_and_added_records_and_namespace(self):
 		with patch.object(h, 'git', return_value=''):
 			old, new = h.resolve(self.data, 'rnx', '3fe44bf9', '.')
 			self.assertEqual(new, '48fe3b15f48c92be91f04aa97f1f2f3fc31cf860')
@@ -43,7 +43,7 @@ class HistoryIds(unittest.TestCase):
 			p = Path(tmp)/'map.json'; p.write_text('{"schema":1,"schema":1}')
 			with self.assertRaises(ValueError): h.load(p)
 
-	def test_map_omits_new_records(self):
+	def test_map_omits_added_records(self):
 		with patch.object(h, 'git', return_value=''):
 			with self.assertRaises(ValueError): h.resolve(self.data, 'rnx', 'c909088d0c6933595d42a36f07dd469b5c9d78a5', '.')
 

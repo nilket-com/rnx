@@ -234,7 +234,7 @@ fn environment_overrides_clear_and_remove_without_changing_parent_or_next_child(
 	);
 }
 #[test]
-fn capture_and_deadline_flags_reach_the_new_surface() {
+fn capture_and_deadline_flags_reach_the_execution_surface() {
 	let dir = scratch();
 	for name in ["run", "run_bytes"] {
 		ok(run(

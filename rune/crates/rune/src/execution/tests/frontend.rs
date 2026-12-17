@@ -364,7 +364,7 @@ fn source_vector_lease_conflict_unwinds_before_reuse() {
 	miri,
 	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
 )]
-fn source_named_function_tokens_use_new_frames_only() {
+fn source_named_function_tokens_call_the_named_function() {
 	assert_eq!(
 		run(
 			"fn add(a,b) { a+b } pub fn main() { let f=add; f(20,22) }",
@@ -470,7 +470,7 @@ fn source_assignment_preserves_target_and_rhs_evaluation_order() {
 		Value::I64(52)
 	);
 
-	// A call target is materialised before the RHS and keeps the earlier handle.
+	// A call target is materialized before the RHS and keeps the earlier handle.
 	assert_eq!(
 		run(
 			"fn identity(x) { x } pub fn main() { let a=[1]; let b=[2]; let target=a; identity(target)[0] = { target=b; 42 }; a[0]*10+b[0] }",

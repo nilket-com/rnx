@@ -20,7 +20,7 @@ fn sources(text: &str) -> Result<Sources> {
 pub(super) struct Engines {
 	pub context: Context,
 	stock: Arc<rune::runtime::RuntimeContext>,
-	fresh: rune::host::ExecutionRuntime,
+	execution_runtime: rune::host::ExecutionRuntime,
 	lifecycle: Lifecycle,
 	driver: execute::Runtime,
 	_http: crate::http::State,
@@ -33,7 +33,7 @@ impl Engines {
 		crate::env::install(&mut context, std::sync::Arc::from([]))?;
 		Ok(Self {
 			stock: Arc::try_new(context.runtime()?)?,
-			fresh: context.execution_runtime()?,
+			execution_runtime: context.execution_runtime()?,
 			context,
 			lifecycle,
 			driver: execute::Runtime::new()?,
@@ -105,7 +105,7 @@ impl Engines {
 		let mut store = Store::new(Limits::default()).map_err(opaque_error)?;
 		let mut executor = Executor::new().map_err(opaque_error)?;
 		executor
-			.set_host_runtime(Some(self.fresh.clone()))
+			.set_host_runtime(Some(self.execution_runtime.clone()))
 			.map_err(opaque_error)?;
 		executor.set_native_enabled(native);
 		executor.set_format_limits(FormatLimits::permissive());

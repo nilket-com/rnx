@@ -752,7 +752,7 @@ fn p2b_release_writes_unit_and_commit_writes_value_unit() {
 	assert_eq!(brk.pc, 12);
 
 	// The window holds Value::Unit after commit, whatever scalar r held at entry.
-	for old in [
+	for entry_value in [
 		Value::I64(3),
 		Value::Bool(true),
 		Value::Unit,
@@ -766,7 +766,7 @@ fn p2b_release_writes_unit_and_commit_writes_value_unit() {
 			Value::Unit,
 			Value::Unit,
 			Value::Unit,
-			old,
+			entry_value,
 		];
 		commit::enter(
 			&region,
@@ -779,7 +779,7 @@ fn p2b_release_writes_unit_and_commit_writes_value_unit() {
 		)
 		.unwrap()
 		.unwrap();
-		assert_eq!(w[5], Value::Unit, "{old:?}");
+		assert_eq!(w[5], Value::Unit, "{entry_value:?}");
 	}
 }
 
@@ -982,7 +982,7 @@ fn p2b_released_slot_as_branch_condition_refused_type() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri: compiles Rune source")]
-fn p2b_unit_i64_bool_temp_reuse_uses_dynamic_units_mask() {
+fn p2b_unit_i64_bool_slot_reuse_uses_dynamic_units_mask() {
 	// Listing program 3: `let t = i * 2; if t > 6 { s = s + t; }`; slot 6 is the `s + t`
 	// temporary (Copy source, then Released) on one path and the literal 6 on the other.
 	let program = compile(LISTED[2]);

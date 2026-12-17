@@ -130,8 +130,8 @@ fn direct_parser_matches_legacy_values_numbers_and_error_text_without_legacy_nod
 			panic!("lost text");
 		};
 		let observed = (ok, text.to_owned());
-		let old = legacy(&context, &source);
-		let result = old.borrow_ref::<Result<Value, Value>>().unwrap();
+		let vm_result = legacy(&context, &source);
+		let result = vm_result.borrow_ref::<Result<Value, Value>>().unwrap();
 		let expected = match &*result {
 			Ok(v) => (true, v.borrow_string_ref().unwrap().to_string()),
 			Err(v) => (false, v.borrow_string_ref().unwrap().to_string()),

@@ -3,7 +3,7 @@ prelude!();
 /// A `for` loop over a temporary iterable such as `o.iter()` releases it on
 /// every exit path, so the object it borrows can be written after the loop.
 #[test]
-fn temporary_iterable_is_released_at_loop_exit() {
+fn iterable_expression_is_released_at_loop_exit() {
 	let out: i64 = rune! {
 		let o = #{a: 1};
 		for p in o.iter() {}

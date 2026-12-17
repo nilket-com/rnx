@@ -65,10 +65,10 @@ fn object_index_store_operations_and_order() {
 			let key = s.string(&last).unwrap();
 			s.dynamic_set(v, key, Value::I64(13)).unwrap();
 			assert_eq!(s.dynamic_get(v, key).unwrap(), Value::I64(13));
-			let old = s
+			let previous_result = s
 				.object_method(Method::Insert, &[v, key, Value::I64(17)])
 				.unwrap();
-			assert_eq!(scalar(&mut s, old), Value::I64(13));
+			assert_eq!(scalar(&mut s, previous_result), Value::I64(13));
 			let value = s.object_method(Method::Get, &[v, key]).unwrap();
 			assert_eq!(scalar(&mut s, value), Value::I64(17));
 			s.release(key).unwrap();
@@ -86,18 +86,18 @@ fn object_index_store_operations_and_order() {
 			};
 			let removed = order.remove(at);
 			let key = s.string(&removed).unwrap();
-			let old = s.object_method(Method::Remove, &[v, key]).unwrap();
-			s.release(old).unwrap();
+			let previous_result = s.object_method(Method::Remove, &[v, key]).unwrap();
+			s.release(previous_result).unwrap();
 			assert!(s
 				.host_observe_fields(v)
 				.unwrap()
 				.iter()
 				.map(|(k, _)| k.as_str())
 				.eq(order.iter().map(|s| s.as_str())));
-			let old = s
+			let previous_result = s
 				.object_method(Method::Insert, &[v, key, Value::I64(19)])
 				.unwrap();
-			s.release(old).unwrap();
+			s.release(previous_result).unwrap();
 			order.push(removed);
 			s.release(key).unwrap();
 		}

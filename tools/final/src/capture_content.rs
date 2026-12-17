@@ -164,12 +164,18 @@ mod tests {
 		let payload = Path::new("/var/tmp/rnx-finals-me/run/scratch/owned-fixed-route-payload");
 		let inputs = Path::new("/srv/rnx-final/target/0427/FINAL-v4/gate-inputs/candidate");
 		let directory = payload.join("record/vectors/case");
-		let fresh = config(payload);
-		let mut retained = fresh.clone();
+		let candidate_config = config(payload);
+		let mut retained = candidate_config.clone();
 		retained["binary"] = json!(inputs.join("runner"));
 		retained["engine_binary"] = json!(inputs.join("engine"));
 		retained["installed_binary"] = json!(inputs.join("installed"));
-		let expected = digests(&fresh, &fresh, &directory, &log(11, 10)).unwrap();
+		let expected = digests(
+			&candidate_config,
+			&candidate_config,
+			&directory,
+			&log(11, 10),
+		)
+		.unwrap();
 		assert_eq!(
 			expected,
 			digests(&retained, &retained, &directory, &log(21, 20)).unwrap()
@@ -216,7 +222,7 @@ mod tests {
 	}
 
 	#[test]
-	fn valgrind_projection_keeps_instruction_counts_and_new_diagnostics() {
+	fn valgrind_projection_keeps_instruction_counts_and_added_diagnostics() {
 		let first = stable_log(&log(11, 10)).unwrap();
 		let next = log(21, 20);
 		assert_eq!(first, stable_log(&next).unwrap());

@@ -160,7 +160,7 @@ class CallgrindControllerTests(unittest.TestCase):
         self.assertFalse((out / 'RESULT.json').exists())
         self.assertEqual(json.loads((out / 'FAILURE.json').read_text())['status'], 'FAIL')
 
-    def test_qualifications_require_fresh_proof_and_are_reported(self):
+    def test_qualifications_require_independent_proof_and_are_reported(self):
         qualifications = json.loads((Path(callgrind_controller.__file__).parent / 'qualifications/s8.json').read_text())
         qualifications['candidate_commit'] = 'a' * 40
         proof = {'schema': 1, 'tip_commit': 'b' * 40, 'candidate_commit': 'a' * 40,

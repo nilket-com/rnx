@@ -1,5 +1,5 @@
 //! Pinned, closed module trees keep file admission separate from the single-source census.
-use super::{CensusResult, hash_bytes, write_new};
+use super::{CensusResult, hash_bytes, write_exclusive};
 use rune::ast::Spanned;
 use rune::compile::{self, SourceLoader};
 use rune::execution::{error::Refusal, frontend};
@@ -181,11 +181,11 @@ pub(super) fn run(executable: &Path, out: &Path) -> CensusResult<Value> {
 			.current_dir(out)
 			.stdin(Stdio::null())
 			.output()?;
-		write_new(
+		write_exclusive(
 			&out.join(format!("module-tree-{case}.stdout")),
 			&child.stdout,
 		)?;
-		write_new(
+		write_exclusive(
 			&out.join(format!("module-tree-{case}.stderr")),
 			&child.stderr,
 		)?;

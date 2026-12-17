@@ -100,7 +100,7 @@ fn short_circuit_and_diverging_rhs_never_execute_unreachable_work() {
 }
 
 #[test]
-fn conditional_assignment_temporary_survives_all_exits() {
+fn conditional_assignment_intermediate_survives_all_exits() {
 	for (body, expected) in [
 		("let b=false; b=true && b; b", false),
 		("let b=true; b=false || b; b", true),

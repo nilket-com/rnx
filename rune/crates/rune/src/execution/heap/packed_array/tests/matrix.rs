@@ -529,9 +529,9 @@ fn iterator_malformed() {
 						continue;
 					}
 					crate::native_backend::boundary::SHORT_ITER.set(mode == 0);
-					let old = FAULT.replace((usize::MAX, usize::MAX, mode));
+					let prior_fault = FAULT.replace((usize::MAX, usize::MAX, mode));
 					let err = e.invoke(&p, &mut s, id, &[&arg], 500000).unwrap_err();
-					FAULT.set(old);
+					FAULT.set(prior_fault);
 					assert_eq!(err.error.kind, ErrorKind::Panic);
 					assert!(err.remaining_work.unwrap() > 490000);
 					assert!(err.cleanup_error.is_none() && e.is_idle());

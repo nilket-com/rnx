@@ -53,11 +53,11 @@ fn shown(
 /// dropped receiver, then three negative lengths, then `n - 1`.
 const OPS: &str = "[r.limit(0), r.limit(1), r.limit(n), r.limit(n + 5), r.head(None), r.head(Some(0)), r.head(Some(1)), r.head(Some(n + 5)), r.tail(None), r.tail(Some(0)), r.tail(Some(1)), r.tail(Some(n + 5)), e.head(Some(2)), e.tail(None), e.limit(3), kept, r.limit(-1), r.head(Some(-1)), r.tail(Some(-5)), r.head(Some(n - 1))]";
 
-/// `recv` builds the receiver; `fresh` builds a separate one that is
+/// `recv` builds the receiver; `separate_receiver` builds a separate one that is
 /// dropped before its `tail(2)` result is shown.
 fn rune_rows(
 	recv: &str,
-	fresh: &str,
+	separate_receiver: &str,
 	show: fn(&rune::Value) -> Result<rnx_polars::oracle::Repr, String>,
 ) -> Vec<String> {
 	let v = run(&format!(
@@ -66,7 +66,7 @@ fn rune_rows(
             let r = {recv};
             let n = r.len().unwrap();
             let e = r.limit(0).unwrap();
-            let kept = {{ let tr = {fresh}; tr.tail(Some(2)) }};
+            let kept = {{ let tr = {separate_receiver}; tr.tail(Some(2)) }};
             {OPS}
         }}
     "#

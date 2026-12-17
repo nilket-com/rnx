@@ -1032,13 +1032,13 @@ fn fuel_unselected_regions_keep_r1_machine_bytes() {
 		"census region count against the R1 listing"
 	);
 	let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-	for ((name, line, sel), old) in now.iter().zip(&r1) {
-		let (old_name, old_line) = old.split_once('\t').unwrap();
-		assert_eq!(name, old_name, "census order");
+	for ((name, line, sel), reference_row) in now.iter().zip(&r1) {
+		let (reference_name, reference_line) = reference_row.split_once('\t').unwrap();
+		assert_eq!(name, reference_name, "census order");
 		let kind = |l: &str| l.split(' ').next().unwrap_or("").to_owned();
 		if !sel {
 			assert_eq!(
-				line, old_line,
+				line, reference_line,
 				"{name}: an UNSELECTED region's machine code differs from R1's"
 			);
 			*counts
@@ -1051,16 +1051,16 @@ fn fuel_unselected_regions_keep_r1_machine_bytes() {
 		} else {
 			assert_eq!(
 				kind(line),
-				kind(old_line),
+				kind(reference_line),
 				"{name}: a selected region's outcome kind changed"
 			);
-			let key = match (line.starts_with("ok"), line == old_line) {
+			let key = match (line.starts_with("ok"), line == reference_line) {
 				(true, true) => "selected_unchanged",
 				(true, false) => "selected_changed",
 				(false, _) => "selected_refused_same",
 			};
 			*counts.entry(key).or_default() += 1;
-			println!("FUEL\tcensus_selected\t{name}\tr1={old_line}\tnow={line}");
+			println!("FUEL\tcensus_selected\t{name}\tr1={reference_line}\tnow={line}");
 		}
 	}
 	println!(
@@ -1076,7 +1076,7 @@ fn fuel_unselected_regions_keep_r1_machine_bytes() {
 // ------------------------------------------------------------------- the golden
 
 /// The selection-golden regions FUEL selects, by golden key `program<TAB>fN<TAB>hH`, and the
-/// programs that hold one, computed from each golden program's analysed regions (an actual
+/// programs that hold one, computed from each golden program's analyzed regions (an actual
 /// census, not the golden text).
 fn golden_selected() -> (BTreeSet<String>, BTreeSet<String>) {
 	let (mut regions, mut programs) = (BTreeSet::new(), BTreeSet::new());
@@ -1104,10 +1104,13 @@ fn golden_selected() -> (BTreeSet<String>, BTreeSet<String>) {
 /// every changed COMPILE or LOADED line is a selected region, and every changed SUMMARY
 /// line is a program holding one. Any other changed line is refused. Returns the changed
 /// selected regions.
-pub(super) fn check_fuel_selected_only(old: &str, new: &str) -> Result<BTreeSet<String>, String> {
+pub(super) fn check_fuel_selected_only(
+	reference_report: &str,
+	candidate_report: &str,
+) -> Result<BTreeSet<String>, String> {
 	let (regions, programs) = golden_selected();
 	let mut changed = BTreeSet::new();
-	for (a, b) in old.lines().zip(new.lines()) {
+	for (a, b) in reference_report.lines().zip(candidate_report.lines()) {
 		if a == b {
 			continue;
 		}
@@ -1161,7 +1164,7 @@ fn child_selected_only_controls() {
 		.into_iter()
 		.map(|(name, src)| super::p3a_tests::golden_of(&name, src.code()).0)
 		.collect::<String>();
-	let old = current.as_str();
+	let reference_report = current.as_str();
 	let (regions, programs) = golden_selected();
 	assert!(!regions.is_empty(), "the golden has FUEL-selected regions");
 	let number = |l: &str, marker: &str| -> (usize, usize, u64) {
@@ -1176,8 +1179,10 @@ fn child_selected_only_controls() {
 		format!("{}{}{}", &l[..at], v, &l[end..])
 	};
 	let edit = |pick: &dyn Fn(&str) -> bool, marker: &str| -> Option<String> {
-		let line = old.lines().find(|l| pick(l) && l.contains(marker))?;
-		Some(old.replacen(line, &set(line, marker, number(line, marker).2 + 1), 1))
+		let line = reference_report
+			.lines()
+			.find(|l| pick(l) && l.contains(marker))?;
+		Some(reference_report.replacen(line, &set(line, marker, number(line, marker).2 + 1), 1))
 	};
 	let key = |l: &str| l.split('\t').skip(1).take(3).collect::<Vec<_>>().join("\t");
 	let program = |l: &str| l.split('\t').nth(1).unwrap_or("").to_owned();
@@ -1215,9 +1220,10 @@ fn child_selected_only_controls() {
 			true,
 		),
 	];
-	for (what, new, accepted) in cases {
-		let new = new.unwrap_or_else(|| std::panic!("{what}: no such line"));
-		let result = check_fuel_selected_only(old, &new);
+	for (what, candidate_report, accepted) in cases {
+		let candidate_report =
+			candidate_report.unwrap_or_else(|| std::panic!("{what}: no such line"));
+		let result = check_fuel_selected_only(reference_report, &candidate_report);
 		println!(
 			"FUEL\tselected_only_control\t{what}\t{}",
 			if result.is_ok() {
@@ -1229,7 +1235,7 @@ fn child_selected_only_controls() {
 		assert_eq!(result.is_ok(), accepted, "{what}: {result:?}");
 	}
 
-	let compile = old
+	let compile = reference_report
 		.lines()
 		.find(|l| {
 			l.starts_with("COMPILE\t") && l.contains("\tok bytes=") && regions.contains(&key(l))
@@ -1240,7 +1246,7 @@ fn child_selected_only_controls() {
 	assert!(was < 4096, "{compile}");
 	let crossing = |mapped_follows: bool| -> String {
 		let mut out = String::new();
-		for l in old.lines() {
+		for l in reference_report.lines() {
 			let line = if l.starts_with("COMPILE\t") && key(l) == k {
 				set(l, "\tok bytes=", 4100)
 			} else if l.starts_with("LOADED\t") && key(l) == k {
@@ -1268,12 +1274,13 @@ fn child_selected_only_controls() {
 		("selected_page_crossing", true),
 		("selected_page_crossing_mapped_stale", false),
 	] {
-		let new = crossing(mapped_follows);
+		let candidate_report = crossing(mapped_follows);
 		assert!(
-			check_fuel_selected_only(old, &new).is_ok(),
+			check_fuel_selected_only(reference_report, &candidate_report).is_ok(),
 			"{what}: the selected-only rule alone accepts it"
 		);
-		let e = super::w13_tests::check_w13_delta(old, &new).expect_err(what);
+		let e =
+			super::w13_tests::check_w13_delta(reference_report, &candidate_report).expect_err(what);
 		println!("FUEL\tselected_only_control\t{what}\tsize_only_refused\t{e}");
 	}
 }

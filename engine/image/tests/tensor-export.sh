@@ -5,30 +5,30 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/parity-case.sh"
 linked=$1
 data=$2
-tmp=$3
+scratch_dir=$3
 legacy_file_oracle=$4
-file=$tmp/export.rn
+file=$scratch_dir/export.rn
 start='let frame=polars::read_csv(args[0],[("a","f64"),("b","f64"),("c","f64")])?;'
-printf 'a,b,c\n1.25,-2.5,3.75\n8.5,-9.25,10.125\n' >"$tmp/matrix.csv"
+printf 'a,b,c\n1.25,-2.5,3.75\n8.5,-9.25,10.125\n' >"$scratch_dir/matrix.csv"
 parity() {
 	case_id=$1
 	input=$2
 	expected=$3
 	shift 3
 	old=0
-	"$legacy_file_oracle" run "$file" "$input" >"$tmp/expected" 2>"$tmp/stock.err" || old=$?
+	"$legacy_file_oracle" run "$file" "$input" >"$scratch_dir/expected" 2>"$scratch_dir/stock.err" || old=$?
 	test "$old" = "$expected"
 	for mode in off on; do
 		new=0
-		RNX_TEST_DENSE_CELLS="$tmp/cells" "$linked" run --native="$mode" "$file" "$input" >"$tmp/actual" 2>"$tmp/file.err" || new=$?
+		RNX_TEST_DENSE_CELLS="$scratch_dir/cells" "$linked" run --native="$mode" "$file" "$input" >"$scratch_dir/actual" 2>"$scratch_dir/file.err" || new=$?
 		test "$new" = "$expected"
-		cmp "$tmp/actual" "$tmp/expected"
-		cmp "$tmp/file.err" "$tmp/stock.err"
+		cmp "$scratch_dir/actual" "$scratch_dir/expected"
+		cmp "$scratch_dir/file.err" "$scratch_dir/stock.err"
 		if [ "$#" -gt 0 ]; then
-			test "$(sha256sum <"$tmp/cells" | cut -d' ' -f1)" = "$1"
-			rm -- "$tmp/cells"
+			test "$(sha256sum <"$scratch_dir/cells" | cut -d' ' -f1)" = "$1"
+			rm -- "$scratch_dir/cells"
 		fi
-		parity_case "export-$case_id-$mode" "$old" "$new" "$tmp/actual" "$tmp/file.err"
+		parity_case "export-$case_id-$mode" "$old" "$new" "$scratch_dir/actual" "$scratch_dir/file.err"
 	done
 }
 # Validate the 64 exported f32 bit patterns against the established model oracle.
@@ -49,7 +49,7 @@ for dtype in f32 f64; do
 		f64) bits='400e000000000000 3ff4000000000000 c004000000000000 4024400000000000 4021000000000000 c022800000000000' ;;
 	esac
 	hash=$(printf '%s \n' "$bits" | sha256sum | cut -d' ' -f1)
-	parity "$dtype" "$tmp/matrix.csv" 0 "$hash"
+	parity "$dtype" "$scratch_dir/matrix.csv" 0 "$hash"
 done
 long=$(printf '%0257d' 0)
 for setup in 'scalar|let n=7;' 'empty|let n=[];' 'mixed|let n=["a",7];' 'duplicate|let n=["a","a"];' \
@@ -62,8 +62,8 @@ for setup in 'scalar|let n=7;' 'empty|let n=[];' 'mixed|let n=["a",7];' 'duplica
 		'let d=t.to_dense(n)?; d.shape()'; do
 		printf 'pub fn main(args){%s%s%s println!("before"); %s}\n' "$start" "$matrix" "$setup" "$use" >"$file"
 		case $use in match*) status=0 ;; *) status=1 ;; esac
-		parity "names-$name-$status" "$tmp/matrix.csv" "$status"
-		grep -Fxq before "$tmp/actual"
+		parity "names-$name-$status" "$scratch_dir/matrix.csv" "$status"
+		grep -Fxq before "$scratch_dir/actual"
 	done
 done
 
@@ -71,7 +71,7 @@ done
 start='let f=polars::read_csv(args[0],[("x","f64")])?;let t=candle::Tensor::from_dense(f.to_dense(["x"],"f32")?)?;'
 for op in sqrt recip; do
 	case $op in sqrt) cell=-1 ;; recip) cell=0 ;; esac
-	printf 'x\n%s\n' "$cell" >"$tmp/value.csv"
+	printf 'x\n%s\n' "$cell" >"$scratch_dir/value.csv"
 	for form in caught propagated bad-names; do
 		message='interchange: a non-finite value at row 0, column "x"'
 		case $form in
@@ -80,9 +80,9 @@ for op in sqrt recip; do
 			bad-names) status=1; use='let d=y.to_dense(["x","z"])?;d.shape()'; message='2 names for 1 columns' ;;
 		esac
 		printf 'pub fn main(args){%s let y=t.%s()?;println!("before");%s}\n' "$start" "$op" "$use" >"$file"
-		parity "$op-$form" "$tmp/value.csv" "$status"
-		grep -Fxq before "$tmp/expected"
+		parity "$op-$form" "$scratch_dir/value.csv" "$status"
+		grep -Fxq before "$scratch_dir/expected"
 		case $form in caught) stream=expected ;; *) stream=stock.err ;; esac
-		grep -Fq "$message" "$tmp/$stream"
+		grep -Fq "$message" "$scratch_dir/$stream"
 	done
 done

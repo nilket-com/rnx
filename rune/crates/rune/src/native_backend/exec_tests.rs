@@ -424,7 +424,7 @@ fn alias_square() -> Code {
 
 /// One temporary slot `t` reused across types: `Bool` on iterations with `i < 3`, `I64`
 /// after; its last tag is observable through the return value.
-fn reused_temp() -> Code {
+fn reused_slot() -> Code {
 	// slots: 0 limit, 1 i, 2 c, 3 t, 4 one, 5 three
 	let mut f = Function::new(6, 1).unwrap();
 	lit(&mut f, 1, Value::I64(0), 0); // 0
@@ -618,7 +618,7 @@ pub(super) fn new_cases() -> Vec<Case> {
 		},
 		Case {
 			name: "bool_i64_reused_temp".into(),
-			src: Src::Code(reused_temp()),
+			src: Src::Code(reused_slot()),
 			inputs: ints(&[&[0], &[1], &[2], &[3], &[4], &[7]]),
 			loaded: 1,
 			refused: [0; 3],

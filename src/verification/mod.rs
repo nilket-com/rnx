@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) const COMPILED_PINS: &str =
 	include_str!(concat!(env!("OUT_DIR"), "/verification-source-pins.tsv"));
 
-fn write_new(path: &Path, value: &Value) -> Result<()> {
+fn write_exclusive(path: &Path, value: &Value) -> Result<()> {
 	let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
 	serde_json::to_writer_pretty(&mut file, value)?;
 	file.write_all(b"\n")?;
@@ -27,7 +27,7 @@ fn write_new(path: &Path, value: &Value) -> Result<()> {
 fn controller(path: &str) -> Result<()> {
 	let request: Value = serde_json::from_slice(&fs::read(path)?)?;
 	let output = Path::new(request["out"].as_str().ok_or("missing output root")?);
-	write_new(
+	write_exclusive(
 		&output.join("LAUNCHER-SELF-CHECK.json"),
 		&binding::launcher_self_check()?,
 	)?;
@@ -49,7 +49,7 @@ fn controller(path: &str) -> Result<()> {
 	};
 	let mut results = serde_json::Map::new();
 	if matches!(suite, "census" | "all") {
-		write_new(
+		write_exclusive(
 			&output.join("CENSUS-SELF-CHECK.json"),
 			&census::self_check()?,
 		)?;
@@ -72,12 +72,12 @@ fn controller(path: &str) -> Result<()> {
 			Path::new(request["rnx_root"].as_str().ok_or("missing rnx root")?),
 			Path::new(request["rune_root"].as_str().ok_or("missing Rune root")?),
 		)?;
-		write_new(&output.join("R1B-INVENTORY.json"), &inventory)?;
+		write_exclusive(&output.join("R1B-INVENTORY.json"), &inventory)?;
 		results.insert("embedding_inventory".into(), inventory);
 		results.insert("host_paths".into(), host_paths::run(output)?);
 	}
 	binding::after(&request, &before)?;
-	write_new(
+	write_exclusive(
 		&output.join("RESULT.json"),
 		&json!({
 			"status":"PASS", "suite":suite, "registration":registration,
@@ -115,17 +115,17 @@ pub(crate) fn main() -> Result<()> {
 			if mode == "--child" && suite == "census-exec" =>
 		{
 			let value = census_execution::child(Path::new(input), engine, clock, "")?;
-			write_new(Path::new(output), &value)
+			write_exclusive(Path::new(output), &value)
 		}
 		[mode, suite, input, engine, clock, output, fixture]
 			if mode == "--child" && suite == "census-exec" =>
 		{
 			let value = census_execution::child(Path::new(input), engine, clock, fixture)?;
-			write_new(Path::new(output), &value)
+			write_exclusive(Path::new(output), &value)
 		}
 		[mode, config, output] if mode == "enrollment-child" => {
 			let value = enrollment::child(&[config.clone(), output.clone()])?;
-			write_new(Path::new(output), &value)
+			write_exclusive(Path::new(output), &value)
 		}
 		_ => Err(
 			"explicit verifier role required: --controller, --child census, or enrollment-child"
