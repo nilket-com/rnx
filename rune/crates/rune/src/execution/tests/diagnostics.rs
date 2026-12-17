@@ -318,24 +318,28 @@ fn retained_diagnostics_and_semantic_gaps_are_explicit() {
 		if id == "display" {
 			let legacy_site = std::format!("0:{}:{}", legacy_span.start, legacy_span.end);
 			let site = std::format!("0:{}:{}", at.start, at.end);
-			assert!(super::gap_hunt::d1b_diagnostics::intentional_site_before(
-				"diagnostics",
-				"display",
-				&source,
-				"stock",
-				&legacy_site,
-				"0:0:36",
-			)
-			.is_some());
-			assert!(super::gap_hunt::d1b_diagnostics::intentional_site_before(
-				"diagnostics",
-				"display",
-				&source,
-				"fresh",
-				&site,
-				"0:19:37",
-			)
-			.is_some());
+			assert!(
+				super::gap_hunt::source_site_diagnostics::intentional_site_before(
+					"diagnostics",
+					"display",
+					&source,
+					"stock",
+					&legacy_site,
+					"0:0:36",
+				)
+				.is_some()
+			);
+			assert!(
+				super::gap_hunt::source_site_diagnostics::intentional_site_before(
+					"diagnostics",
+					"display",
+					&source,
+					"fresh",
+					&site,
+					"0:19:37",
+				)
+				.is_some()
+			);
 		}
 		assert_eq!(at.start as usize..at.end as usize, span, "{id}");
 		assert_eq!((at.source, at.revision), (0, 73));

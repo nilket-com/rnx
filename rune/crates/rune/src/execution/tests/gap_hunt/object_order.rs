@@ -34,7 +34,7 @@ fn observed(value: &RuntimeValue) -> Json {
 	out
 }
 fn error(error: &stock::VmError, sources: &Sources) -> Json {
-	super::d1e_diagnostics::stock(error, sources);
+	super::logical_frame_diagnostics::stock(error, sources);
 	let kind = error.error().kind();
 	let class = match kind {
 		crate::runtime::VmErrorKind::Panic { .. } => "Panic".into(),
@@ -51,7 +51,7 @@ fn error(error: &stock::VmError, sources: &Sources) -> Json {
 		.iter()
 		.map(|e| json!({"kind":format!("{:?}",e.kind()),"display":e.to_string()}))
 		.collect::<Vec<_>>();
-	json!({"status":"error","class":class,"kind":format!("{kind:?}"),"display":super::d1c_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
+	json!({"status":"error","class":class,"kind":format!("{kind:?}"),"display":super::display_record_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
 }
 
 #[test]

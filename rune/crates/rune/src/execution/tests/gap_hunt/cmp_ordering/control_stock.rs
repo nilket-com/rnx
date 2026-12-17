@@ -21,8 +21,8 @@ fn diagnostic_stock(label: &str, source: &str, counts: &Json) -> Json {
 	};
 	let stock = semantic_projection(&project_p1(&outcome, counts).unwrap()).unwrap();
 	#[cfg(not(miri))]
-	let stock = super::d1b_diagnostics::intentional_json_before("cmp_ordering", label, source, "stock", &stock);
+	let stock = super::source_site_diagnostics::intentional_json_before("cmp_ordering", label, source, "stock", &stock);
 	#[cfg(miri)]
-	let stock = d1b_diagnostics::intentional_json_before("cmp_ordering", label, source, "stock", &stock);
+	let stock = source_site_diagnostics::intentional_json_before("cmp_ordering", label, source, "stock", &stock);
 	stock
 }

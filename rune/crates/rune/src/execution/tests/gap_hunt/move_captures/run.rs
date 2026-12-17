@@ -59,7 +59,7 @@ fn child(index: usize, row: &Json) -> ! {
 					json!({"status":"value","graph":runtime_graph})
 				}
 				Err(failure) => {
-					super::d1e_diagnostics::execution(&failure, &p, &sources);
+					super::logical_frame_diagnostics::execution(&failure, &p, &sources);
 					cleanup_error = failure.cleanup_error.is_some();
 					let class = match failure.error.kind {
 						ErrorKind::Type => "Type",

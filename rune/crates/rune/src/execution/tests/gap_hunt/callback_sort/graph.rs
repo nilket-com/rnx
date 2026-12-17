@@ -114,7 +114,7 @@ fn graph(store: &mut Store, root: Value) -> Json {
 }
 
 #[test]
-fn c11c_graph_distinguishes_live_vec_from_moved_alias() {
+fn graph_distinguishes_live_vec_from_moved_alias() {
 	use crate::TypeHash;
 	let mut store = Store::new(Limits::default()).unwrap();
 	let value = store.list(Type::Vec, &[Value::I64(7)]).unwrap();

@@ -83,7 +83,7 @@ mod tests {
 	}
 
 	#[test]
-	fn d1e_renderer_bounds_unicode_and_unknown() {
+	fn renderer_bounds_unicode_and_unknown() {
 		let mut sources = Sources::new();
 		let id = sources
 			.insert(crate::Source::new("unicode.rn", "é\nx").unwrap())

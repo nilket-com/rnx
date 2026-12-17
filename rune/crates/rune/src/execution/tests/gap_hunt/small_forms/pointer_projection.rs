@@ -105,7 +105,7 @@ fn project_p1(value: &Json, counts: &Json) -> Result<Json, String> {
 	Ok(result)
 }
 #[test]
-fn p1_controls() {
+fn pointer_projection_masks_addresses_keeps_hashes_and_rejects_invalid_fields() {
 	let a = json!({"observation":{"outcome":{"kind":"ExpectedType { actual: Any(AnyTypeInfo { full_name: 0xabc, hash: 0x55 }) }"}}});
 	let counts = json!({"/observation/outcome/kind":1});
 	let mut b = a.clone();
@@ -119,13 +119,13 @@ fn p1_controls() {
 		project_p1(&a, &counts).unwrap(),
 		project_p1(&b, &counts).unwrap()
 	);
-	for (old, new) in [("hash: 0x55", "hash: 0x56"), ("ExpectedType", "OtherType")] {
+	for (needle, replacement) in [("hash: 0x55", "hash: 0x56"), ("ExpectedType", "OtherType")] {
 		let mut changed = a.clone();
 		changed["observation"]["outcome"]["kind"] = Json::String(
 			a["observation"]["outcome"]["kind"]
 				.as_str()
 				.unwrap()
-				.replace(old, new),
+				.replace(needle, replacement),
 		);
 		assert_ne!(
 			project_p1(&a, &counts).unwrap(),

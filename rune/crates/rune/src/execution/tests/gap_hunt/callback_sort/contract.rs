@@ -23,7 +23,7 @@ fn live_stock_case(index: usize, dir: &Path, counts: &Json) -> (super::live_orac
 	assert_eq!(raw["policy"], policy);
 	assert_eq!(raw["mode"], mode);
 	assert_eq!(raw["fuel"], fuel);
-	raw["observation"]["outcome"] = super::d1c_diagnostics::before(
+	raw["observation"]["outcome"] = super::display_record_diagnostics::before(
 		"callback_sort",
 		label,
 		source,
@@ -34,7 +34,7 @@ fn live_stock_case(index: usize, dir: &Path, counts: &Json) -> (super::live_orac
 	// This progression compares the stock kind display directly; its fresh
 	// public display is translated separately in c11_s7a_runtime_progression.
 	if label != "type/non-vector" {
-		stock["outcome"] = super::d1b_diagnostics::intentional_json_before(
+		stock["outcome"] = super::source_site_diagnostics::intentional_json_before(
 			"callback_sort",
 			label,
 			source,
@@ -152,7 +152,7 @@ fn contract() {
 			assert!(fs::metadata(&result).unwrap().len() <= 64 * 1024 * 1024);
 			// The child archive is already preserved; only a copy is projected.
 			let mut raw: Json = serde_json::from_slice(&fs::read(&result).unwrap()).unwrap();
-			raw["observation"]["outcome"] = super::d1c_diagnostics::before(
+			raw["observation"]["outcome"] = super::display_record_diagnostics::before(
 				"callback_sort",
 				label,
 				source,
@@ -908,7 +908,7 @@ fn c11_expected_depth(depth: usize, historical: bool) -> Json {
 }
 
 #[test]
-fn s6_callback_depth_checks_historical_limits_and_default_progressions() {
+fn callback_depth_checks_historical_limits_and_default_progressions() {
 	let counts = read_json(include_str!("../../callback_sort_p1_counts.json"));
 	for &(label, source, fixture, _, mode, fuel, cancel) in
 		CASES.iter().filter(|row| row.0.starts_with("depth/"))

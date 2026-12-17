@@ -748,8 +748,8 @@ fn type_tests_on_function_and_type_values_are_boolean() {
 	);
 }
 
-#[path = "c11c_stopgap.rs"]
-mod c11c_stopgap;
+#[path = "closure_admissions.rs"]
+mod closure_admissions;
 
 #[test]
 #[cfg_attr(

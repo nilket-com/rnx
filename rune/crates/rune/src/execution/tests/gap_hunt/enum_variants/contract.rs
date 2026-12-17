@@ -232,7 +232,7 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 		} else {
 			let mut d1_expected = d1_enum_expectation(case, expected, "fresh");
 			let mut observed = observed.clone();
-			let d1b_outcome = super::d1b_diagnostics::intentional_json_before(
+			let d1b_outcome = super::source_site_diagnostics::intentional_json_before(
 				"enum_variants",
 				case["label"].as_str().unwrap(),
 				case["source"].as_str().unwrap(),
@@ -240,7 +240,7 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 				&observed["outcome"],
 			);
 			observed["outcome"] = d1b_outcome;
-			if let Some(sites) = super::d1b_diagnostics::intentional_sites_before(
+			if let Some(sites) = super::source_site_diagnostics::intentional_sites_before(
 				"enum_variants",
 				case["label"].as_str().unwrap(),
 				case["source"].as_str().unwrap(),

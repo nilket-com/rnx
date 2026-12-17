@@ -51,7 +51,7 @@ fn c11_retained_frame_shape_d1b(
 		frozen_site["end"].as_u64().ok_or("stock site end")?
 	);
 	if actual_site != frozen {
-		if super::d1b_diagnostics::matches_intentional_site(
+		if super::source_site_diagnostics::matches_intentional_site(
 			"callback_sort",
 			label,
 			source,

@@ -126,7 +126,7 @@ fn c10_pointer_control() -> Json {
 	raw
 }
 #[test]
-fn p1_rejects_wrong_row_path_count_context_and_nonpointer_drift() {
+fn pointer_projection_rejects_wrong_row_path_count_context_and_nonpointer_drift() {
 	let raw = c10_pointer_control();
 	let portable = c10_project(&raw, 123).unwrap();
 	let expected = c10_common(&c10_live_stock("argument/wrong-type")).unwrap();

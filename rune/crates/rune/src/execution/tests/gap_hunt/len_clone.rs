@@ -290,7 +290,7 @@ fn stock_expected(
 		&run.record,
 	);
 	if family == "len_clone" {
-		run.record = super::d1b_diagnostics::intentional_record_before(
+		run.record = super::source_site_diagnostics::intentional_record_before(
 			family,
 			label,
 			source,
@@ -332,7 +332,7 @@ fn contract() {
 			"fresh",
 			&run.record,
 		);
-		run.record = super::d1b_diagnostics::intentional_record_before(
+		run.record = super::source_site_diagnostics::intentional_record_before(
 			"len_clone",
 			label,
 			source,

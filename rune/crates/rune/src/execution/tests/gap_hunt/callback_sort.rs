@@ -33,7 +33,7 @@ fn error_projection(error: &stock::VmError) -> Json {
 		let inst=at.unit.debug_info().unwrap().instruction_at(at.ip).unwrap();let range=inst.span.range();
 		json!({"source":inst.source_id.into_index(),"start":range.start,"end":range.end,"frames":format!("{:?}",at.frames)})
 	}).collect::<Vec<_>>();
-	json!({"status":"error","class":class,"kind":format!("{kind:?}"),"typed":typed_kind(kind),"display":super::d1c_diagnostics::runtime_error_display(error),"chain":chain,"sites":sites,"raw":format!("{error:?}")})
+	json!({"status":"error","class":class,"kind":format!("{kind:?}"),"typed":typed_kind(kind),"display":super::display_record_diagnostics::runtime_error_display(error),"chain":chain,"sites":sites,"raw":format!("{error:?}")})
 }
 fn legacy_observe(source: &str, fixture_name: &str, mode: &str, fuel: usize) -> Json {
 	reset_tape();
@@ -71,7 +71,7 @@ fn legacy_observe(source: &str, fixture_name: &str, mode: &str, fuel: usize) -> 
 	let outcome = match result {
 		Ok(value) => json!({"status":"value","graph":runtime_graph(&value)}),
 		Err(e) => {
-			super::d1e_diagnostics::stock(&e, &sources);
+			super::logical_frame_diagnostics::stock(&e, &sources);
 			error_projection(&e)
 		}
 	};
@@ -126,4 +126,4 @@ include!("callback_sort/contract.rs");
 
 include!("callback_sort/retained_enforce.rs");
 
-include!("callback_sort/s7a_runtime_progression.rs");
+include!("callback_sort/runtime_refusal_progression.rs");

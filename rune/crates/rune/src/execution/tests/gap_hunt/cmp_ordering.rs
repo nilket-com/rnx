@@ -32,9 +32,9 @@ fn child() {
 	std::process::exit(0);
 }
 
-include!("cmp_ordering/p1.rs");
+include!("cmp_ordering/pointer_projection.rs");
 include!("cmp_ordering/pins.rs");
-include!("cmp_ordering/p1_controls.rs");
+include!("cmp_ordering/pointer_projection_controls.rs");
 include!("cmp_ordering/observe.rs");
 include!("cmp_ordering/contract.rs");
 

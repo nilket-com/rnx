@@ -748,11 +748,11 @@ file::impl Assembly	rust.method	new_label	new	1
 file::impl Context	rust.method	image_stock_surface	stock	1
 file::impl Context::install_construct	rust.binding	old	old	1
 file::impl Context::install_type_info	rust.binding	old	old	1
-@	rune/crates/rune/src/compile/context/numeric_tests.rs
-file	rust.fn	file_unary_names_only_reopen_for_plain_files_with_stock_certificates	stock	1
-@	rune/crates/rune/src/compile/context/r1b_inventory/held_iterators.rs
+@	rune/crates/rune/src/compile/context/embedding_inventory/held_iterators.rs
 file::TerminalCase	rust.field	stock_release_value	stock	1
 file::compare	rust.binding	stock	stock	1
+@	rune/crates/rune/src/compile/context/numeric_tests.rs
+file	rust.fn	file_unary_names_only_reopen_for_plain_files_with_stock_certificates	stock	1
 @	rune/crates/rune/src/compile/mod.rs
 file	rust.ItemMod	v2	v2	1
 @	rune/crates/rune/src/compile/unit_builder.rs
@@ -1217,7 +1217,7 @@ file::resource_valid	rust.parameter	stock	stock	1
 file::c11_enforce_diagnostic	rust.parameter	stock	stock	1
 file::c11_retained_frame_shape_d1b	rust.parameter	stock	stock	1
 file::stale_closure_refusals_are_preserved_and_reclassified	rust.binding	_stock	stock	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/s7a_runtime_progression.rs
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/runtime_refusal_progression.rs
 file::c11_s7a_runtime_progression	rust.parameter	live_stock	stock	1
 file::s7a_non_vector_progression_rejects_identity_effect_and_error_drift	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/captures.rs
@@ -1235,7 +1235,7 @@ file	rust.fn	diagnostic_stock	stock	1
 file::diagnostic_stock	rust.binding	stock	stock	3
 @	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/observe.rs
 file::struct_rtti	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/p1_controls.rs
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/pointer_projection_controls.rs
 file::p1_frozen_rows_and_adversarial_controls	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/retained.rs
 file::c9_retained_borrow_pin_rejects_every_other_semantic_drift	rust.binding	bad_stock	stock	1
@@ -1272,8 +1272,6 @@ file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/contract_rows.rs
 file::impl RowContext::observations	rust.parameter	legacy	legacy	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/d1e_diagnostics.rs
-file	rust.fn	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/deferred_index.rs
 file	rust.fn	legacy_observe	legacy	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/deferred_index/contract.rs
@@ -1334,6 +1332,18 @@ file::contract	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/field_iter.rs
 file	rust.fn	legacy_probe	legacy	1
 file::contract	rust.binding	stock	stock	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/format_provider_admission.rs
+file	rust.fn	legacy_alias	legacy	1
+file	rust.fn	legacy_ingress	legacy	1
+file::formatter_key_alias_and_foreign_root_gaps_close_before_execution	rust.binding	stock	stock	1
+file::frozen_diagnostic_and_dynamic_formatting_ingresses_close	rust.binding	stock_observation	stock	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/format_provider_runtime.rs
+file	rust.fn	assert_stock_observation	stock	1
+file	rust.fn	legacy_observe	legacy	1
+file	rust.fn	legacy_s7a_collect	legacy	1
+file	rust.fn	legacy_s7a_contract	legacy	1
+file	rust.fn	legacy_typed	legacy	1
+file::s7a_contract	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/format_specs.rs
 file	rust.fn	legacy_observe	legacy	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/format_specs/contract.rs
@@ -1408,6 +1418,8 @@ file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	stock_expected	stock	1
 file::contract	rust.binding	stock	stock	1
 file::global_contract	rust.binding	stock	stock	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/logical_frame_diagnostics.rs
+file	rust.fn	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/loop_binders.rs
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
@@ -1526,40 +1538,6 @@ file::contract_cases	rust.binding	stock	stock	1
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/s7a_format_providers.rs
-file	rust.fn	legacy_alias	legacy	1
-file	rust.fn	legacy_ingress	legacy	1
-file::formatter_key_alias_and_foreign_root_gaps_close_before_execution	rust.binding	stock	stock	1
-file::frozen_diagnostic_and_dynamic_formatting_ingresses_close	rust.binding	stock_observation	stock	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/s7a_runtime.rs
-file	rust.fn	assert_stock_observation	stock	1
-file	rust.fn	legacy_observe	legacy	1
-file	rust.fn	legacy_s7a_collect	legacy	1
-file	rust.fn	legacy_s7a_contract	legacy	1
-file	rust.fn	legacy_typed	legacy	1
-file::s7a_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/s8_tuple.rs
-file	rust.fn	legacy_float_hash_and_bad_format_have_compile_time_refusals	legacy	1
-file	rust.fn	nested_nan_cmp_preserves_stock_diagnostic	stock	1
-file	rust.fn	structural_cmp_depth_and_cycle_match_live_stock	stock	1
-file	rust.fn	unit_and_tuple_audit_matches_live_stock_or_declared_refusal	stock	1
-file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	fresh	fresh	1
-file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	stock	stock	1
-file::equivalent_error	rust.parameter	fresh	fresh	1
-file::equivalent_error	rust.parameter	stock	stock	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	fresh	fresh	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock	stock	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock_class	stock	1
-file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	fresh	fresh	1
-file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	stock	stock	1
-file::shared_error_class_examples_run_live_on_both_engines	rust.binding	fresh	fresh	1
-file::shared_error_class_examples_run_live_on_both_engines	rust.binding	fresh_class	fresh	1
-file::shared_error_class_examples_run_live_on_both_engines	rust.binding	stock	stock	1
-file::shared_error_class_examples_run_live_on_both_engines	rust.binding	stock_class	stock	1
-file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	fresh	fresh	1
-file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	stock	stock	1
-file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	fresh	fresh	1
-file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods.rs
 file	rust.fn	legacy_observe	legacy	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods/contract.rs
@@ -1584,9 +1562,6 @@ file::contract	rust.binding	stock_stdout	stock	1
 file::contract	rust.binding	stock_subject	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/error.rs
 file::struct_rtti	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/p1.rs
-file::p1_controls	rust.binding	new	new	1
-file::p1_controls	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/retained.rs
 file::c12_enforce_diagnostics	rust.binding	stock	stock	1
 file::c12_reconcile_leaf	rust.binding	fresh_sites	fresh	1
@@ -1631,6 +1606,28 @@ file::contract	rust.binding	stock	stock	1
 file::compare	rust.parameter	stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/tuple_and_unit.rs
+file	rust.fn	legacy_float_hash_and_bad_format_have_compile_time_refusals	legacy	1
+file	rust.fn	nested_nan_cmp_preserves_stock_diagnostic	stock	1
+file	rust.fn	structural_cmp_depth_and_cycle_match_live_stock	stock	1
+file	rust.fn	unit_and_tuple_audit_matches_live_stock_or_declared_refusal	stock	1
+file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	fresh	fresh	1
+file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	stock	stock	1
+file::equivalent_error	rust.parameter	fresh	fresh	1
+file::equivalent_error	rust.parameter	stock	stock	1
+file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	fresh	fresh	1
+file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock	stock	1
+file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock_class	stock	1
+file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	fresh	fresh	1
+file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	stock	stock	1
+file::shared_error_class_examples_run_live_on_both_engines	rust.binding	fresh	fresh	1
+file::shared_error_class_examples_run_live_on_both_engines	rust.binding	fresh_class	fresh	1
+file::shared_error_class_examples_run_live_on_both_engines	rust.binding	stock	stock	1
+file::shared_error_class_examples_run_live_on_both_engines	rust.binding	stock_class	stock	1
+file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	fresh	fresh	1
+file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	stock	stock	1
+file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	fresh	fresh	1
+file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/tuple_let.rs
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	legacy_observe_with_warnings	legacy	1

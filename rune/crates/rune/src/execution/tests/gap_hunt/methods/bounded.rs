@@ -60,7 +60,7 @@ fn c13_live_expected(
 	let label = case["label"].as_str().unwrap();
 	let source = case["source"].as_str().unwrap();
 	let mut observation = stock.observation["observation"].clone();
-	observation["outcome"] = super::d1c_diagnostics::d1d_before(
+	observation["outcome"] = super::display_record_diagnostics::d1d_before(
 		"methods",
 		label,
 		source,
@@ -164,7 +164,7 @@ fn contract() {
 			"C13 child STOP {i}"
 		);
 		let mut actual: Json = serde_json::from_slice(&fs::read(&result).unwrap()).unwrap();
-		actual["observation"]["outcome"] = super::d1c_diagnostics::d1d_before("methods", case["label"].as_str().unwrap(), case["source"].as_str().unwrap(), "fresh", &actual["observation"]["outcome"]);
+		actual["observation"]["outcome"] = super::display_record_diagnostics::d1d_before("methods", case["label"].as_str().unwrap(), case["source"].as_str().unwrap(), "fresh", &actual["observation"]["outcome"]);
 		compare(case, &live_expected, &actual);
         assert_eq!(c13_stdout_body(&stdout), c13_stdout_body(&stock_stdout), "C13 stdout {i}");
         assert_eq!(stderr, stock_stderr, "C13 stderr {i}");

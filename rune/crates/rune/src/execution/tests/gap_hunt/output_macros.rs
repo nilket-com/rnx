@@ -549,7 +549,7 @@ fn contract() {
 					(case.source.find("println!(\"{}\",n)").unwrap(), 16)
 				};
 				let expected_site = format!("0:{start}:{}", start + len);
-				let intentional = super::d1b_diagnostics::intentional_site_before(
+				let intentional = super::source_site_diagnostics::intentional_site_before(
 					"output_macros",
 					&case.label,
 					&case.source,

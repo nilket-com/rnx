@@ -50,7 +50,7 @@ fn legacy_observe_with_warnings(source: &str, mode: &str) -> Json {
 				}
 			}
 			Err(e) => {
-				super::d1e_diagnostics::stock(&e, &sources);
+				super::logical_frame_diagnostics::stock(&e, &sources);
 				// Capture metadata directly inside the crate, no parsing Display/Debug.
 				let kind = e.error().kind();
 				let class = match kind {
@@ -67,7 +67,7 @@ fn legacy_observe_with_warnings(source: &str, mode: &str) -> Json {
 				let range = inst.span.range();
 				json!({"source":inst.source_id.into_index(),"start":range.start,"end":range.end,"frames":format!("{:?}",at.frames)})
 			}).collect::<Vec<_>>();
-				json!({"status":"error","class":class,"kind":format!("{kind:?}"),"display":super::d1c_diagnostics::runtime_error_display(&e),"chain":chain,"sites":sites,"raw":format!("{e:?}")})
+				json!({"status":"error","class":class,"kind":format!("{kind:?}"),"display":super::display_record_diagnostics::runtime_error_display(&e),"chain":chain,"sites":sites,"raw":format!("{e:?}")})
 			}
 		}
 	})();

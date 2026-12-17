@@ -53,7 +53,7 @@ fn intentional_expectation(label: &str) -> (Json, Json) {
 /// The compared stock projection of `source`, observed in process.
 #[cfg(not(miri))]
 fn legacy_projection(label: &str, source: &str, mode: &str) -> Json {
-	project(&super::d1c_diagnostics::before(
+	project(&super::display_record_diagnostics::before(
 		"tuple_let",
 		label,
 		source,

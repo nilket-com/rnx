@@ -41,7 +41,7 @@ fn error(error: &stock::VmError) -> Json {
 		.iter()
 		.map(|e| json!({"kind":format!("{:?}",e.kind()),"display":e.to_string()}))
 		.collect::<Vec<_>>();
-	json!({"status":"error","missing":missing,"kind":format!("{kind:?}"),"display":super::d1c_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
+	json!({"status":"error","missing":missing,"kind":format!("{kind:?}"),"display":super::display_record_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
 }
 
 /// Observe `row` (case `index`) on the stock VM in this process.
@@ -150,7 +150,7 @@ fn expected_stock(case: &Json, raw: &Json) -> Json {
 	}
 	assert_eq!(raw["source_hex"], hex(source.as_bytes()));
 	let mut raw = raw.clone();
-	raw["observation"]["outcome"] = super::d1c_diagnostics::before(
+	raw["observation"]["outcome"] = super::display_record_diagnostics::before(
 		"text_pipeline",
 		label,
 		source,

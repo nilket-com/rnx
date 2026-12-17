@@ -285,7 +285,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 45900,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -294,7 +294,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"d1b_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1b_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/source_site_diagnostics.rs"
       },
       "max_bytes": 65582,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -303,7 +303,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"d1c_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/display_record_diagnostics.rs"
       },
       "max_bytes": 48757,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -312,7 +312,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"d1c_record_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/display_record_diagnostics.rs"
       },
       "max_bytes": 127946,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -326,7 +326,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "let doc: Json = serde_json::from_str(include_str!(\"d1d_numeric_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/display_record_diagnostics.rs"
       },
       "max_bytes": 35693,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -335,7 +335,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"d1e_intentional_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1e_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/logical_frame_diagnostics.rs"
       },
       "max_bytes": 59811,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -380,7 +380,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 398884,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -407,7 +407,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 57131,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -425,7 +425,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/move_captures/disposition.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 18458,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -461,7 +461,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 65304,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -506,7 +506,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 460004,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -533,7 +533,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 30143,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -560,7 +560,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 236344,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -624,7 +624,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 41780,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -642,7 +642,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/move_captures/disposition.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 44102,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -678,7 +678,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 216820,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -696,7 +696,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 25937,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -732,7 +732,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 128047,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -768,7 +768,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 41464,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -795,7 +795,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 97149,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -813,7 +813,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"s7a_runtime.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/gap_hunt/s7a_runtime.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/format_provider_runtime.rs"
       },
       "max_bytes": 20755,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -885,7 +885,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 324388,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -912,7 +912,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 87123,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -939,7 +939,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 57218,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -966,7 +966,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 67932,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
@@ -1011,7 +1011,7 @@
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
       "max_bytes": 847904,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."

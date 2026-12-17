@@ -19,7 +19,7 @@ fn compile_refusal(source: &str) -> core::result::Result<Option<Refusal>, ErrorK
 }
 
 #[test]
-fn p0_seed_admissions_follow_verified_root_dispositions() {
+fn seed_admissions_follow_verified_root_dispositions() {
 	let rows: Vec<Json> = serde_json::from_str(include_str!("c11c_stopgap/seeds.json")).unwrap();
 	let root: Json =
 		serde_json::from_str(include_str!("gap_hunt/move_captures/disposition.json")).unwrap();
@@ -42,7 +42,7 @@ fn p0_seed_admissions_follow_verified_root_dispositions() {
 }
 
 #[test]
-fn c11b_move_admissions_restored_after_root_proof() {
+fn move_admissions_restored_after_root_proof() {
 	let rows: Vec<Json> =
 		serde_json::from_str(include_str!("gap_hunt/captures/cases.json")).unwrap();
 	let frozen: Json =

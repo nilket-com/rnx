@@ -1,7 +1,7 @@
 //! `rune-suite` and its native contract cases in Rust (ADR 0289), against
 //! the Python stage programs they replace at the record's witness
 //! revision: the recipes and twins, each case's children, environment and
-//! row, the manifest and catalogue verdicts, the build, and the receipt;
+//! row, the manifest and catalog verdicts, the build, and the receipt;
 //! then the token, process-group and parser controls.
 #[path = "common/native_cases.rs"]
 mod native_cases;
@@ -211,9 +211,7 @@ fn rune_suite_runs_its_recipes_and_twins_as_the_witness_ran_them() {
 		&mut trace,
 	)
 	.unwrap();
-	assert_eq!(Value::Array(trace.calls), want["calls"]);
-	// Only the discovered selector belongs to the live tree. Keep the
-	// published fixture and the command and outcome assertions intact.
+	// Adjust only the optimized discovered name on the witness side.
 	let schema = rnx_final::module_paths::rows().unwrap();
 	let layout =
 		rnx_final::module_paths::Layout::read(&root(), rnx_final::module_paths::REPO).unwrap();
@@ -231,7 +229,70 @@ fn rune_suite_runs_its_recipes_and_twins_as_the_witness_ran_them() {
 		.collect::<Vec<_>>();
 	let [hit] = hits.try_into().expect("one discovered witness");
 	*hit = json!(key.replacen(schema[0][0], layout.roots[0], 1));
-	assert_eq!(Value::Array(rows), want["rows"]);
+	// The published recipe predates the embedding inventory rename. Pin
+	// its three live arguments independently of the manifest. Mask them
+	// while checking the rest of both traces, including object keys.
+	const LIVE: &str = "compile::context::embedding_inventory";
+	const HISTORICAL: &str = "compile::context::r1b_inventory";
+	const SLOTS: [&str; 3] = [
+		"/calls/10/command/11",
+		"/calls/11/command/11",
+		"/rows/5/command/11",
+	];
+	let check = |mut pair: Value| {
+		for path in SLOTS {
+			let slot = pair.pointer_mut(path).ok_or("slot")?;
+			if slot.as_str() != Some(LIVE) {
+				return Err("slot");
+			}
+			*slot = Value::Null;
+		}
+		let rest = pair.to_string();
+		if rest.contains(LIVE) || rest.contains(HISTORICAL) {
+			return Err("occurrences");
+		}
+		for path in SLOTS {
+			*pair.pointer_mut(path).unwrap() = json!(HISTORICAL);
+		}
+		if pair["calls"] != want["calls"] || pair["rows"] != want["rows"] {
+			return Err("full equality");
+		}
+		Ok(())
+	};
+	let live = json!({"calls": trace.calls, "rows": rows});
+	assert_eq!(check(live.clone()), Ok(()));
+	let refuse = |fault: &str, reason, inject: fn(&mut Value)| {
+		let mut pair = live.clone();
+		inject(&mut pair);
+		assert_eq!(check(pair), Err(reason), "{fault}");
+	};
+	refuse("stale", "slot", |p| {
+		p["calls"][10]["command"][11] = json!(HISTORICAL)
+	});
+	refuse("missing", "slot", |p| {
+		p["rows"][5]["command"].as_array_mut().unwrap().pop();
+	});
+	refuse("partial", "slot", |p| {
+		p["calls"][11]["command"][11] = json!("compile::context::embedding")
+	});
+	refuse("duplicate", "occurrences", |p| {
+		p["calls"][10]["command"]
+			.as_array_mut()
+			.unwrap()
+			.insert(12, json!(LIVE));
+	});
+	refuse("misplaced", "slot", |p| {
+		p["rows"][5]["command"].as_array_mut().unwrap().swap(10, 11);
+	});
+	refuse("extra", "occurrences", |p| {
+		p["calls"][0]["command"]
+			.as_array_mut()
+			.unwrap()
+			.push(json!(HISTORICAL));
+	});
+	refuse("unrelated drift", "full equality", |p| {
+		p["calls"][11]["command"][13] = json!("--test-threads=3")
+	});
 	// Aggregate counts can look healthy even when the witness was skipped,
 	// or a different binary ran after discovery.
 	let case = "execution::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
@@ -568,11 +629,11 @@ fn every_planted_case_runs_as_the_witness_ran_it() {
 }
 
 #[test]
-fn the_manifest_and_catalogue_verdicts_match_the_witness() {
+fn the_manifest_and_catalog_verdicts_match_the_witness() {
 	use rnx_final::selection::{NATIVE_MANIFEST, catalogue_check, native_manifest};
 	let want = fixture("native-catalogue", &[]);
 	// The Python witness covered its own selector inventory. The live
-	// catalogue below has a separate control for the ADR 0429 shadow split.
+	// catalog below has a separate control for the ADR 0429 shadow split.
 	let archived = scratch();
 	let manifest = archived.0.join(NATIVE_MANIFEST);
 	let source = rnx_final::child::git_command()
@@ -695,7 +756,7 @@ fn the_manifest_and_catalogue_verdicts_match_the_witness() {
 }
 
 #[test]
-fn the_live_catalogue_binds_every_shadow_part_to_one_aggregate() {
+fn the_live_catalog_binds_every_shadow_part_to_one_aggregate() {
 	use rnx_final::selection::catalogue_check;
 	let root = root();
 	let manifest = rnx_final::selection::native_manifest(&root).unwrap();
@@ -703,10 +764,10 @@ fn the_live_catalogue_binds_every_shadow_part_to_one_aggregate() {
 	assert_eq!(cases.len(), 57);
 	let mut rows = native_cases::passing_rows(cases);
 
-	let catalogue = catalogue_check(&manifest, &rows).unwrap();
-	assert_eq!(catalogue["shadow"]["name"], "shadow");
-	assert_eq!(catalogue["shadow"]["status"], "PASS");
-	assert_eq!(catalogue["shadow"]["parts"].as_array().unwrap().len(), 8);
+	let catalog = catalogue_check(&manifest, &rows).unwrap();
+	assert_eq!(catalog["shadow"]["name"], "shadow");
+	assert_eq!(catalog["shadow"]["status"], "PASS");
+	assert_eq!(catalog["shadow"]["parts"].as_array().unwrap().len(), 8);
 
 	let mut missing = rows.clone();
 	let row = missing

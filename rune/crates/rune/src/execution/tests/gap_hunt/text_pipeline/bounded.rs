@@ -47,7 +47,7 @@ fn contract() {
 					&fresh.observation,
 				);
 				let mut actual = fresh.observation;
-				actual["observation"]["outcome"] = super::d1c_diagnostics::before(
+				actual["observation"]["outcome"] = super::display_record_diagnostics::before(
 					"text_pipeline",
 					label,
 					source,

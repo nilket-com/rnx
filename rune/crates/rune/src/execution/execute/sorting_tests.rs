@@ -215,7 +215,7 @@ pub fn c11_reuse(){c11::mark("reuse");7}"########;
 		.unwrap();
 	println!(
 		"\nC11_DEPTH_METADATA {}",
-		super::super::code::c11_depth_metadata(&p)
+		super::super::code::sort_callback_depth_metadata(&p)
 	);
 	let helper = super::super::lower::sorting::function(at()).unwrap();
 	assert_eq!(helper.slots, 25);

@@ -104,12 +104,12 @@ mod cmp_ordering_pins {
 	include!("gap_hunt/cmp_ordering/fixture.rs");
 	include!("gap_hunt/cmp_ordering/stock_observer.rs");
 	include!("gap_hunt/cmp_ordering/control_stock.rs");
-	mod d1b_diagnostics {
-		include!("gap_hunt/d1b_diagnostics.rs");
+	mod source_site_diagnostics {
+		include!("gap_hunt/source_site_diagnostics.rs");
 	}
-	include!("gap_hunt/cmp_ordering/p1.rs");
+	include!("gap_hunt/cmp_ordering/pointer_projection.rs");
 	include!("gap_hunt/cmp_ordering/pins.rs");
-	include!("gap_hunt/cmp_ordering/p1_controls.rs");
+	include!("gap_hunt/cmp_ordering/pointer_projection_controls.rs");
 	include!("gap_hunt/cmp_ordering/retained.rs");
 	include!("gap_hunt/cmp_ordering/site_enforce.rs");
 }

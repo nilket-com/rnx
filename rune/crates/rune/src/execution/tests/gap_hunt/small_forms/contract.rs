@@ -228,7 +228,7 @@ fn contract() {
 					hex(case["source"].as_str().unwrap().as_bytes())
 				);
 				let source = case["source"].as_str().unwrap();
-				stock["observation"]["outcome"] = super::d1c_diagnostics::before(
+				stock["observation"]["outcome"] = super::display_record_diagnostics::before(
 					"small_forms",
 					case["label"].as_str().unwrap(),
 					source,
@@ -253,7 +253,7 @@ fn contract() {
 				expected["stock"] = portable;
 				c12_with_admission(i, &mut expected);
 				let (mut actual, stdout, stderr) = c12_launch("fresh", i, &dir.join("fresh"));
-				actual["observation"]["outcome"] = super::d1c_diagnostics::before(
+				actual["observation"]["outcome"] = super::display_record_diagnostics::before(
 					"small_forms",
 					actual["label"].as_str().unwrap(),
 					source,

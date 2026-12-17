@@ -7,7 +7,7 @@ fn failure(
 	sources: &Sources,
 ) -> Json {
 	use crate::execution::detail::Detail;
-	super::d1e_diagnostics::execution(failure, program, sources);
+	super::logical_frame_diagnostics::execution(failure, program, sources);
 	let kind = match failure.error.detail {
 		Detail::NotCallable { found } => stock::VmErrorKind::UnsupportedCallFn {
 			actual: super::small_forms::type_info(found, program).unwrap(),

@@ -91,7 +91,7 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 		&actual["observation"],
 	);
 	let mut d1b_observed = d1_observed.clone();
-	d1b_observed["outcome"] = super::d1b_diagnostics::intentional_json_before(
+	d1b_observed["outcome"] = super::source_site_diagnostics::intentional_json_before(
 		"constructors",
 		case["label"].as_str().unwrap(),
 		case["source"].as_str().unwrap(),
@@ -99,7 +99,7 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 		&d1_observed["outcome"],
 	);
 	let observed = &d1b_observed;
-	if let Some(sites) = super::d1b_diagnostics::intentional_sites_before(
+	if let Some(sites) = super::source_site_diagnostics::intentional_sites_before(
 		"constructors",
 		case["label"].as_str().unwrap(),
 		case["source"].as_str().unwrap(),

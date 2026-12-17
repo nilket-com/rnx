@@ -480,7 +480,7 @@ fn unrelated_native_formatters_preserve_builtin_formatting() {
 }
 
 #[cfg(test)]
-mod s7b2_entry_controls {
+mod effective_key_controls {
 	use super::*;
 	use crate::execution::{
 		frontend::Program,

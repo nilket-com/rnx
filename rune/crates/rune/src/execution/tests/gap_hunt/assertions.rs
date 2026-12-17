@@ -277,7 +277,7 @@ fn stock_row(
 	} else {
 		String::new()
 	};
-	let site = match super::d1b_diagnostics::intentional_sites_before(
+	let site = match super::source_site_diagnostics::intentional_sites_before(
 		"assertions",
 		label,
 		source,
@@ -286,7 +286,7 @@ fn stock_row(
 		Some(before) => {
 			let before = &before[0];
 			let before = format!("{}:{}:{}", before["source"], before["start"], before["end"]);
-			super::d1b_diagnostics::intentional_site_before(
+			super::source_site_diagnostics::intentional_site_before(
 				"assertions",
 				label,
 				source,

@@ -2413,7 +2413,7 @@ static_assertions::assert_impl_all!(Context: Send, Sync);
 mod numeric_tests;
 
 #[cfg(all(test, feature = "execution"))]
-mod c11_sort_certificates {
+mod sort_certificates {
 	use super::*;
 	#[test]
 	#[cfg_attr(miri, ignore = "default-module Context; native certificate control")]
@@ -2453,7 +2453,7 @@ mod c11_sort_certificates {
 }
 
 #[cfg(all(test, feature = "execution"))]
-mod c12_iter_certificates {
+mod iter_certificates {
 	use super::*;
 	use crate::function::iter::Name;
 
@@ -2531,7 +2531,7 @@ impl Context {
 }
 
 #[cfg(all(test, feature = "execution"))]
-mod c18b3c_vec_constructor_certificates {
+mod vec_constructor_certificates {
 	use super::*;
 
 	#[test]
@@ -2675,7 +2675,7 @@ mod formatter_epoch_tests {
 }
 
 #[cfg(all(test, feature = "execution", feature = "doc", not(miri)))]
-mod r1b_inventory;
+mod embedding_inventory;
 
 #[cfg(all(test, feature = "execution"))]
 #[test]

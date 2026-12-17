@@ -1621,7 +1621,7 @@ mod logical_frame_tests {
 	}
 
 	#[test]
-	fn d1e_unresolved_window_retains_each_frame() {
+	fn unresolved_window_retains_each_frame() {
 		let mut error = VmError::panic("unresolved");
 		error.inner.stacktrace.push(VmErrorLocation {
 			unit: Arc::try_new(Unit::default()).unwrap(),

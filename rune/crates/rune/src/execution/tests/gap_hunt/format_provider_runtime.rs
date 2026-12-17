@@ -105,7 +105,7 @@ fn legacy_observe(source: &str, mode: &str) -> Json {
 			json!({"status":"value","type":"String","bytes_hex":hex(string.as_bytes()),"bytes":string.len()})
 		}
 		Err(e) => {
-			super::d1e_diagnostics::stock(&e, &sources);
+			super::logical_frame_diagnostics::stock(&e, &sources);
 			// Capture metadata directly inside the crate, no parsing Display/Debug.
 			let kind = e.error().kind();
 			let class = runtime_error_class(kind);
@@ -179,7 +179,7 @@ fn observe(source: &str, mode: &str) -> (Json, Json) {
 					observation
 				}
 				Err(failure) => {
-					super::d1e_diagnostics::execution(&failure, &program, &sources);
+					super::logical_frame_diagnostics::execution(&failure, &program, &sources);
 					no_cleanup_error = failure.cleanup_error.is_none();
 					// Closed map: these are the only three exact frozen runtime classes,
 					// plus the explicitly retained resource class. Unknown remains raw.

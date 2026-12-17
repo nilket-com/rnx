@@ -1743,7 +1743,7 @@ mod spec_tests {
 	}
 
 	#[test]
-	fn d1e_formatter_argument_requires_moved_native_debug_receiver() {
+	fn formatter_argument_requires_moved_native_debug_receiver() {
 		use crate::execution::error::{Detail, MovedAccess};
 		let mut store = Store::new(Limits {
 			entries: 8,

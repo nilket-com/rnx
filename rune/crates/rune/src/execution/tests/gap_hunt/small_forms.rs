@@ -82,7 +82,7 @@ fn legacy_c12_error(error: &stock::VmError) -> Json {
 		.iter()
 		.map(|e| json!({"kind":format!("{:?}",e.kind()),"display":e.to_string()}))
 		.collect::<Vec<_>>();
-	json!({"status":"error","class":runtime_error_class(kind),"kind":format!("{kind:?}"),"display":super::d1c_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
+	json!({"status":"error","class":runtime_error_class(kind),"kind":format!("{kind:?}"),"display":super::display_record_diagnostics::runtime_error_display(error),"sites":sites,"chain":chain,"raw":format!("{error:?}")})
 }
 fn c12_cleanup(name: &str, v: &RuntimeValue) -> Json {
 	if name != "cycle" {
@@ -221,7 +221,7 @@ fn observer_controls() {
 	C12_TAPE.with(|t| t.borrow_mut().clear());
 }
 
-include!("small_forms/p1.rs");
+include!("small_forms/pointer_projection.rs");
 include!("small_forms/frozen.rs");
 
 include!("small_forms/graph.rs");

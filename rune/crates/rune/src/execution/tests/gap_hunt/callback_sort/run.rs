@@ -191,7 +191,7 @@ fn observe_with_limits(
 		Ok(program) => {
 			ledger = slot_ledger(program);
 			if fixture_name.starts_with("depth/") {
-				depth_metadata = crate::execution::code::c11_depth_metadata(program);
+				depth_metadata = crate::execution::code::sort_callback_depth_metadata(program);
 			}
 			let a = store.export(v);
 			let b = store.export(state); // borrowed Root stamps, no new owners
@@ -219,7 +219,7 @@ fn observe_with_limits(
 					json!({"status":"value","graph":g})
 				}
 				Err(f) => {
-					super::d1e_diagnostics::execution(&f, program, &sources);
+					super::logical_frame_diagnostics::execution(&f, program, &sources);
 					typed_failure = Some(format!("{:?}", f.error.kind));
 					cleanup_error = f.cleanup_error.as_ref().map(|e| format!("{e:?}"));
 					actual_failure = json!({"failure":format!("{f:?}"),"typed_kind":format!("{:?}",f.error.kind),"typed_detail":format!("{:?}",f.error.detail),"call_chain":f.call_chain.iter().map(|at|json!({"source":at.source,"start":at.start,"end":at.end})).collect::<Vec<_>>()});

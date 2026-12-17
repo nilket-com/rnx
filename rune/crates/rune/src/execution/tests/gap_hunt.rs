@@ -31,15 +31,15 @@ use std::{
 };
 
 mod contract_rows;
-#[path = "gap_hunt/s8_tuple.rs"]
-mod s8_tuple;
+#[path = "gap_hunt/tuple_and_unit.rs"]
+mod tuple_and_unit;
 use contract_rows::ContractRows;
 
-pub(super) mod d1b_diagnostics;
-mod d1c_diagnostics;
-mod d1e_diagnostics;
+mod display_record_diagnostics;
 #[cfg(target_os = "linux")]
 mod live_oracle;
+mod logical_frame_diagnostics;
+pub(super) mod source_site_diagnostics;
 
 pub(super) fn contract_completed(engine: &str, rows: usize) {
 	println!("\nCONTRACT ENGINE {engine}");
@@ -409,7 +409,7 @@ fn observe_with_context(
 					let result = PathBuf::from(std::env::var_os("GAP_RESULT").unwrap());
 					fs::write(result.with_extension("site"), site).unwrap();
 				}
-				let message = d1c_diagnostics::runtime_error_display(&e);
+				let message = display_record_diagnostics::runtime_error_display(&e);
 				if matches!(
 					e.error().kind(),
 					crate::runtime::VmErrorKind::AccessError { .. }
@@ -703,8 +703,11 @@ fn launch(
 	fs::write(out.join(format!("{id}.{engine}.out")), &stdout).unwrap();
 	fs::write(out.join(format!("{id}.{engine}.err")), &stderr).unwrap();
 	fs::write(out.join(format!("{id}.{engine}.result")), &record).unwrap();
-	let record =
-		d1c_diagnostics::record_before(&fs::read_to_string(path).unwrap(), engine, &record);
+	let record = display_record_diagnostics::record_before(
+		&fs::read_to_string(path).unwrap(),
+		engine,
+		&record,
+	);
 	Run {
 		record,
 		stdout,
@@ -1973,7 +1976,7 @@ mod dynamic_methods;
 mod legacy_unit_receipts;
 
 #[cfg(all(feature = "sha2", feature = "serde"))]
-mod s7a_runtime;
+mod format_provider_runtime;
 
 #[cfg(all(feature = "sha2", feature = "serde"))]
-mod s7a_format_providers;
+mod format_provider_admission;

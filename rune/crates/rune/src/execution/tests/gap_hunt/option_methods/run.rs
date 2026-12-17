@@ -42,7 +42,7 @@ fn failure(
 	program: &frontend::Program,
 	sources: &Sources,
 ) -> Json {
-	super::d1e_diagnostics::execution(failure, program, sources);
+	super::logical_frame_diagnostics::execution(failure, program, sources);
 	use crate::execution::{detail::Detail, error::ErrorKind};
 	let error = &failure.error;
 	let kind = if error.kind == ErrorKind::Panic && error.detail == Detail::PanicMessage {

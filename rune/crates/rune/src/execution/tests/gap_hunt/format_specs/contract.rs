@@ -113,7 +113,7 @@ fn contract() {
 			assert!(labels.insert(label));
 			let folder = out.join(format!("{i:03}"));
 			let stock = launch("stock", i, &folder.join("stock"));
-			let expected = super::d1b_diagnostics::intentional_json_before(
+			let expected = super::source_site_diagnostics::intentional_json_before(
 				"format_specs",
 				label,
 				source,
@@ -142,7 +142,7 @@ fn contract() {
 			match policy {
 				"Exact" => {
 					let projected = project(outcome);
-					let projected = super::d1b_diagnostics::intentional_json_before(
+					let projected = super::source_site_diagnostics::intentional_json_before(
 						"format_specs",
 						label,
 						source,
@@ -150,7 +150,7 @@ fn contract() {
 						&projected,
 					);
 					let mut expected = expected;
-					if let Some(sites) = super::d1b_diagnostics::intentional_sites_before(
+					if let Some(sites) = super::source_site_diagnostics::intentional_sites_before(
 						"format_specs",
 						label,
 						source,
@@ -251,7 +251,7 @@ fn launch(engine: &str, index: usize, folder: &Path) -> super::live_oracle::Run 
 	);
 	let actual = &mut run.observation;
 	actual["outcome"] =
-		super::d1c_diagnostics::before("format_specs", label, source, engine, &actual["outcome"]);
+		super::display_record_diagnostics::before("format_specs", label, source, engine, &actual["outcome"]);
 	assert_eq!(actual["schema"], 1);
 	assert_eq!(actual["index"], index);
 	assert_eq!(actual["label"], label);

@@ -268,7 +268,7 @@ fn run_contract(engine: &str) {
 		assert!(!stop && status.success() && !exceeded.load(Ordering::Relaxed));
 		assert!(fs::metadata(&result).unwrap().len() <= REPLAY_CAP as u64);
 		let mut e: Json = serde_json::from_slice(&fs::read(&result).unwrap()).unwrap();
-		e["observation"]["outcome"] = super::d1c_diagnostics::d1d_before(
+		e["observation"]["outcome"] = super::display_record_diagnostics::d1d_before(
 			"cmp_ordering",
 			label,
 			source,
@@ -294,7 +294,7 @@ fn run_contract(engine: &str) {
 				observed["reuse"]["value"]["payload"],
 				json!({"type":"I64","value":"7"})
 			);
-			let outcome = super::d1c_diagnostics::d1d_before(
+			let outcome = super::display_record_diagnostics::d1d_before(
 				"cmp_ordering",
 				label,
 				source,
@@ -368,7 +368,7 @@ fn run_contract(engine: &str) {
 				archived_dispositions[*label]["fresh_expectation"]
 			);
 			assert_eq!(admission["disposition"], "Exact");
-			let stock_projection = super::d1b_diagnostics::intentional_json_before(
+			let stock_projection = super::source_site_diagnostics::intentional_json_before(
 				"cmp_ordering",
 				label,
 				source,
@@ -447,7 +447,7 @@ fn compare_envelope(
 		return Err("manifest drift".into());
 	}
 	let live_expected = if dispositions[label]["policy"] == "Exact" {
-		super::d1b_diagnostics::intentional_json_before(
+		super::source_site_diagnostics::intentional_json_before(
 			"cmp_ordering",
 			label,
 			source,
@@ -513,7 +513,7 @@ fn compare_envelope(
 			if label == "access/leased-parent-mutate" {
 				compare_c9_retained(label, source, outcome, expected, &counts[label])
 			} else if compare_p1(
-				&super::d1b_diagnostics::intentional_json_before(
+				&super::source_site_diagnostics::intentional_json_before(
 					"cmp_ordering",
 					label,
 					source,

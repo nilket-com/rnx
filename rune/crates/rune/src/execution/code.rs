@@ -4098,7 +4098,7 @@ mod template_lowering_tests {
 mod template_layout_tests {
 	use super::*;
 	#[test]
-	fn c5_metadata_preserves_runtime_layouts() {
+	fn metadata_preserves_runtime_layouts() {
 		let sizes = [
 			core::mem::size_of::<Function>(),
 			core::mem::size_of::<Code>(),
@@ -4115,7 +4115,9 @@ mod template_layout_tests {
 }
 
 #[cfg(test)]
-pub(crate) fn c11_depth_metadata(program: &super::frontend::Program) -> serde_json::Value {
+pub(crate) fn sort_callback_depth_metadata(
+	program: &super::frontend::Program,
+) -> serde_json::Value {
 	use serde_json::json;
 	let main = program.function(crate::Hash::type_hash(["main"])).unwrap();
 	let compare = program

@@ -72,7 +72,7 @@ pub(super) fn failure(
 	program: &frontend::Program,
 	sources: &Sources,
 ) -> Json {
-	super::d1e_diagnostics::execution(failure, program, sources);
+	super::logical_frame_diagnostics::execution(failure, program, sources);
 	use crate::execution::{detail::Detail, error::ErrorKind};
 	let error = &failure.error;
 	if error.kind == ErrorKind::FrameCapacity {

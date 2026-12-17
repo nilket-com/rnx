@@ -43,7 +43,7 @@ fn failure(
 	program: &frontend::Program,
 	sources: &Sources,
 ) -> Json {
-	super::d1e_diagnostics::execution(failure, program, sources);
+	super::logical_frame_diagnostics::execution(failure, program, sources);
 	let kind = type_value_kind(&failure.error, program)
 		.or_else(|| super::small_forms::primary_kind(&failure.error, program))
 		.unwrap_or_else(|| panic!("unmapped C16h failure: {failure:?}"));

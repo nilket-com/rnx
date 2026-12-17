@@ -312,7 +312,7 @@ fn launch(engine: &str, index: usize, folder: &Path) -> super::live_oracle::Run 
 	);
 	let e = &mut run.observation;
 	e["outcome"] =
-		super::d1c_diagnostics::before("deferred_index", label, source, engine, &e["outcome"]);
+		super::display_record_diagnostics::before("deferred_index", label, source, engine, &e["outcome"]);
 	let keys = [
 		"schema",
 		"engine",

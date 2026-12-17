@@ -27,7 +27,7 @@
       "name": "embedding-inventory-doc",
       "features": "fmt,workspace,execution,capture-io,disable-io,sha2,doc,languageserver",
       "passed": 4,
-      "selector": "compile::context::r1b_inventory"
+      "selector": "compile::context::embedding_inventory"
     }
   ],
   "clippy_features": [
@@ -521,7 +521,7 @@
     },
     {
       "name": "migration",
-      "selector": "execution::tests::frontend::c11c_stopgap",
+      "selector": "execution::tests::frontend::closure_admissions",
       "rows": null,
       "ignored": false,
       "exact": false,
