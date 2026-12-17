@@ -3,11 +3,11 @@
 //! External integration test of the execution core: it uses only the public API, as a host
 //! would.
 
-use rune::experimental_core::error::{Error, ErrorKind, Refusal};
-use rune::experimental_core::execute::Executor;
-use rune::experimental_core::frontend::{self, Program};
-use rune::experimental_core::heap::{Limits, Store};
-use rune::experimental_core::value::{Scalar, Type};
+use rune::execution::error::{Error, ErrorKind, Refusal};
+use rune::execution::execute::Executor;
+use rune::execution::frontend::{self, Program};
+use rune::execution::heap::{Limits, Store};
+use rune::execution::value::{Scalar, Type};
 use rune::{Context, Diagnostics, Hash, Module, Source, Sources};
 
 fn compile(context: &Context, text: &str) -> Result<Program, Error> {

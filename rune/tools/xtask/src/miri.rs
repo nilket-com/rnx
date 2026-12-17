@@ -1,5 +1,6 @@
 //! Bounded, exact-selection Miri execution from committed inputs.
 use crate::common::{self, Context, Result};
+use crate::module_paths;
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -87,7 +88,26 @@ fn validate_coverage(m: &Manifest) -> Result<()> {
 	Ok(())
 }
 fn manifest(ctx: &Context) -> Result<Manifest> {
-	let m: Manifest = serde_json::from_str(MANIFEST)?;
+	validate_manifest(&ctx.repo, serde_json::from_str(MANIFEST)?)
+}
+
+fn retired_paths(key: &str) -> Result<[String; 2]> {
+	let [original, mapped] = module_paths::rows().map_err(anyhow::Error::msg)?[0];
+	let prefix = module_paths::EXPORT;
+	let Some(suffix) = key.strip_prefix(&format!("{prefix}/{original}/")) else {
+		anyhow::bail!("invalid retired fixture path: {key}");
+	};
+	ensure!(
+		!suffix.contains('\\')
+			&& suffix
+				.split('/')
+				.all(|part| !matches!(part, "" | "." | "..")),
+		"invalid retired fixture path: {key}"
+	);
+	Ok([key.to_owned(), format!("{prefix}/{mapped}/{suffix}")])
+}
+
+fn validate_manifest(repo: &Path, m: Manifest) -> Result<Manifest> {
 	validate_coverage(&m)?;
 	ensure!(
 		m.helpers.len() == 98 && m.coverage.len() == 78,
@@ -109,7 +129,7 @@ fn manifest(ctx: &Context) -> Result<Manifest> {
 		);
 		ensure!(h.first_bound > 0, "zero first bound");
 		ensure!(
-			common::hash_file(&relative(&ctx.repo, &h.fixture_source)?)? == h.fixture_sha256,
+			common::hash_file(&relative(repo, &h.fixture_source)?)? == h.fixture_sha256,
 			"fixture changed: {}",
 			h.fixture_source
 		);
@@ -129,10 +149,15 @@ fn manifest(ctx: &Context) -> Result<Manifest> {
 	}
 	ensure!(covered == names, "Miri row omitted from witness coverage");
 	for retired in &m.retired {
-		ensure!(
-			!relative(&ctx.repo, retired)?.exists(),
-			"retired fixture resurrected: {retired}"
-		);
+		for key in retired_paths(retired)? {
+			relative(repo, &key)?;
+			ensure!(
+				module_paths::disk(repo, &key)
+					.map_err(anyhow::Error::msg)?
+					.is_none(),
+				"retired fixture resurrected: {key}"
+			);
+		}
 	}
 	Ok(m)
 }
@@ -201,10 +226,10 @@ fn pass(stdout: &str, stderr: &str, selector: &str) -> Result<()> {
 		"Miri must pass exactly one test"
 	);
 	let marker = match selector {
-		"experimental_core::tests::patterns_safety::vec_local_host_shapes_moved_values_and_reuse" => {
+		"execution::tests::patterns_safety::vec_local_host_shapes_moved_values_and_reuse" => {
 			Some("C16a Vec local Miri rows 12")
 		}
-		"experimental_core::tests::patterns_safety::loop_binders_control_flow_failures_and_reuse" => {
+		"execution::tests::patterns_safety::loop_binders_control_flow_failures_and_reuse" => {
 			Some("C16b loop Miri rows 24")
 		}
 		_ => None,
@@ -429,6 +454,68 @@ pub fn finish(state: &Prepared, rows: &[Value], lanes: usize) -> Result<Value> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	fn check_retired(side: usize) -> Result<()> {
+		let root =
+			std::env::temp_dir().join(format!("rune-miri-retired-{}-{side}", std::process::id()));
+		fs::create_dir(&root)?;
+		let fixture = || -> Result<Manifest> {
+			let mut m: Manifest = serde_json::from_str(MANIFEST)?;
+			for helper in &mut m.helpers {
+				helper.fixture_source = "fixture.rs".into();
+				helper.fixture_sha256 = common::hash_bytes(b"fixture");
+			}
+			Ok(m)
+		};
+		fs::write(root.join("fixture.rs"), b"fixture")?;
+		let clean = validate_manifest(&root, fixture()?)?;
+		assert_eq!(clean.retired.len(), 2);
+		let pair = module_paths::rows().map_err(anyhow::Error::msg)?[0];
+		for retired in clean.retired {
+			let key = retired.replacen(pair[0], pair[side], 1);
+			let path = root.join(&key);
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(&path, b"{}")?;
+			let mut corrupt = fixture()?;
+			corrupt.helpers.last_mut().unwrap().fixture_sha256.clear();
+			assert_eq!(
+				validate_manifest(&root, corrupt).err().unwrap().to_string(),
+				"fixture changed: fixture.rs"
+			);
+			assert_eq!(
+				validate_manifest(&root, fixture()?)
+					.err()
+					.unwrap()
+					.to_string(),
+				format!("retired fixture resurrected: {key}")
+			);
+			fs::remove_file(path)?;
+			validate_manifest(&root, fixture()?)?;
+		}
+		fs::remove_dir_all(root)?;
+		Ok(())
+	}
+
+	#[test]
+	fn retired_source_paths_stay_absent() -> Result<()> {
+		check_retired(0)
+	}
+
+	#[test]
+	fn retired_destination_paths_stay_absent() -> Result<()> {
+		check_retired(1)
+	}
+
+	#[test]
+	fn retired_keys_must_be_relative_module_paths() {
+		let prefix = module_paths::EXPORT;
+		let module = module_paths::rows().unwrap()[0][0];
+		for suffix in ["", "../x", "./x", "x//y", "/x", "x\\y"] {
+			assert!(retired_paths(&format!("{prefix}/{module}/{suffix}")).is_err());
+		}
+		assert!(retired_paths(&format!("/{prefix}/{module}/x")).is_err());
+		assert!(retired_paths(&format!("{prefix}/{module}_extra/x")).is_err());
+	}
+
 	#[test]
 	fn missing_duplicate_and_omitted_rows_fail_coverage() {
 		let mut value: Value = serde_json::from_str(MANIFEST).unwrap();
@@ -462,24 +549,22 @@ mod tests {
 	fn special_markers_require_exact_adjacent_pass_lines() {
 		for (selector, marker) in [
 			(
-				"experimental_core::tests::patterns_safety::vec_local_host_shapes_moved_values_and_reuse",
+				"execution::tests::patterns_safety::vec_local_host_shapes_moved_values_and_reuse",
 				"C16a Vec local Miri rows 12",
 			),
 			(
-				"experimental_core::tests::patterns_safety::loop_binders_control_flow_failures_and_reuse",
+				"execution::tests::patterns_safety::loop_binders_control_flow_failures_and_reuse",
 				"C16b loop Miri rows 24",
 			),
 		] {
 			let summary =
 				"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
-			assert!(
-				pass(
-					&format!("test {selector} ... {marker}\nok\n{summary}"),
-					"",
-					selector
-				)
-				.is_ok()
-			);
+			assert!(pass(
+				&format!("test {selector} ... {marker}\nok\n{summary}"),
+				"",
+				selector
+			)
+			.is_ok());
 			for wrong in [
 				format!("test {selector} ... ok\n{marker}\n{summary}"),
 				format!("test {selector} ... {marker}\n{summary}"),

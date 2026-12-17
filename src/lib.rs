@@ -743,7 +743,7 @@ fn serve<const FILE_ORACLE: bool>(
 			feature = "project-handoff",
 			feature = "engine-image"
 		)))]
-		let pair_modules: Option<rune::experimental_core::domain::file::FileModules> = None;
+		let pair_modules: Option<rune::execution::domain::file::FileModules> = None;
 		#[cfg(all(
 			target_os = "linux",
 			feature = "project-handoff",

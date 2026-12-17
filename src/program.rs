@@ -336,7 +336,7 @@ mod tests {
 		fresh_sources.insert(entry.try_clone().unwrap()).unwrap();
 		let context = Context::with_default_modules().unwrap();
 		loader.record_module_reads();
-		let fresh = rune::experimental_core::frontend::compile_file_with_loader(
+		let fresh = rune::execution::frontend::compile_file_with_loader(
 			&mut fresh_sources,
 			&context,
 			&mut Diagnostics::new(),
@@ -345,7 +345,7 @@ mod tests {
 		);
 		assert_eq!(
 			fresh.err().unwrap().refusal,
-			Some(rune::experimental_core::error::Refusal::ByteStr)
+			Some(rune::execution::error::Refusal::ByteStr)
 		);
 		assert_eq!(loader.opens, 2);
 		let remaining = loader.remaining;
@@ -386,7 +386,7 @@ mod tests {
 
 	#[test]
 	fn discovered_sources_share_the_frontend_count_name_and_byte_bounds() {
-		use rune::experimental_core::{error::Refusal, frontend};
+		use rune::execution::{error::Refusal, frontend};
 
 		struct Dependency(Source);
 		impl SourceLoader for Dependency {

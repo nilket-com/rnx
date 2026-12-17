@@ -48,7 +48,7 @@ pub fn run(ctx: &Context, binary: &Path) -> Result<Value> {
 			fs::create_dir(&dir)?;
 			let observation = dir.join("observation.json");
 			let trace = dir.join("logical.json");
-			let selector = format!("experimental_core::tests::gap_hunt::{family}::child");
+			let selector = format!("execution::tests::gap_hunt::{family}::child");
 			super::selected(ctx, binary, &label, &selector, true, true)?;
 			let mut cmd = Command::new("/usr/bin/prlimit");
 			cmd.arg("--core=0")
@@ -148,17 +148,15 @@ mod tests {
 	use super::*;
 	#[test]
 	fn process_exit_body_may_follow_test_start_on_same_line() {
-		let text = "\nrunning 1 test\ntest experimental_core::tests::gap_hunt::tuple_let::child ... example\n";
-		assert!(exiting_child_started(
-			text,
-			"experimental_core::tests::gap_hunt::tuple_let::child"
-		)
-		.is_ok());
-		assert!(exiting_child_started(
-			text,
-			"experimental_core::tests::gap_hunt::tuple_let::child_suffix"
-		)
-		.is_err());
+		let text =
+			"\nrunning 1 test\ntest execution::tests::gap_hunt::tuple_let::child ... example\n";
+		assert!(
+			exiting_child_started(text, "execution::tests::gap_hunt::tuple_let::child").is_ok()
+		);
+		assert!(
+			exiting_child_started(text, "execution::tests::gap_hunt::tuple_let::child_suffix")
+				.is_err()
+		);
 	}
 
 	#[test]

@@ -1,5 +1,5 @@
 use super::*;
-use rune::experimental_core::error::ErrorKind;
+use rune::execution::error::ErrorKind;
 
 fn kernel(source: &str, inputs: &[ColumnType], output: ColumnType) -> Kernel {
 	Kernel::prepare(source, "map", inputs, output, Limits::default()).unwrap()

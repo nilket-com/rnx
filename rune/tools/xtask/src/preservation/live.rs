@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
 type ChildObservation = (String, Vec<u8>, Vec<u8>, Option<Value>, Value);
 
-const CHILD: &str = "experimental_core::tests::gap_hunt::child";
+const CHILD: &str = "execution::tests::gap_hunt::child";
 
 fn phase(record: &str) -> Result<[&str; 5]> {
 	let fields: Vec<_> = record.split('\t').collect();

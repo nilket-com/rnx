@@ -1,6 +1,6 @@
 use super::*;
-use rune::experimental_core::domain::file::{FileOutcome, FileProgram, Installer};
-use rune::experimental_core::heap::ViewKind;
+use rune::execution::domain::file::{FileOutcome, FileProgram, Installer};
+use rune::execution::heap::ViewKind;
 use std::sync::Mutex;
 
 #[derive(Any)]

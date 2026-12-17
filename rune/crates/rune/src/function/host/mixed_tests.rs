@@ -1,6 +1,6 @@
 //! ADR0275: sealed positions, owned outputs, and simultaneous packet lifetimes.
 use super::*;
-use crate::experimental_core::{
+use crate::execution::{
 	execute::Executor,
 	frontend,
 	heap::{Limits, Store},
@@ -13,7 +13,7 @@ use std::sync::{
 	atomic::{AtomicUsize, Ordering},
 	Arc,
 };
-fn compile(c: &Context, s: &str) -> crate::experimental_core::error::Result<frontend::Program> {
+fn compile(c: &Context, s: &str) -> crate::execution::error::Result<frontend::Program> {
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(s).unwrap()).unwrap();
 	frontend::compile(&mut sources, c, &mut Diagnostics::new(), 1)
@@ -91,7 +91,7 @@ fn mixed_dynamic_output_requires_a_certificate_before_effects() {
 	let error = compile(&c, "pub fn main(){bad(#{},\"x\")}").err().unwrap();
 	assert_eq!(
 		error.refusal,
-		Some(crate::experimental_core::error::Refusal::Native)
+		Some(crate::execution::error::Refusal::Native)
 	);
 }
 
@@ -120,7 +120,7 @@ fn second_packet_overflow_runs_no_handler_and_unwinds_first_packet() {
 		.unwrap_err();
 	assert_eq!(
 		error.error.kind,
-		crate::experimental_core::error::ErrorKind::StoreCapacity
+		crate::execution::error::ErrorKind::StoreCapacity
 	);
 	assert_eq!(error.error.operation, "owned host input bytes");
 	assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -130,7 +130,7 @@ fn second_packet_overflow_runs_no_handler_and_unwinds_first_packet() {
 fn diagnostic_metadata_outlives_the_input_store() {
 	let mut store = Store::new(Limits::default()).unwrap();
 	let root = store
-		.root_list(crate::experimental_core::value::Type::Vec, &[])
+		.root_list(crate::execution::value::Type::Vec, &[])
 		.unwrap();
 	let input = OwnedTreeInput::from_value(store.owned_host_input(root.value).unwrap()).unwrap();
 	store.root_release(root).unwrap();
@@ -150,14 +150,10 @@ fn diagnostic_metadata_outlives_the_input_store() {
 fn unsupported_leaf_contains_no_payload_or_child() {
 	let mut store = Store::new(Limits::default()).unwrap();
 	let value = store
-		.root_list(crate::experimental_core::value::Type::Vec, &[])
+		.root_list(crate::execution::value::Type::Vec, &[])
 		.unwrap();
 	let result = store
-		.root_variant(
-			crate::experimental_core::value::Type::Result,
-			true,
-			Some(&value),
-		)
+		.root_variant(crate::execution::value::Type::Result, true, Some(&value))
 		.unwrap();
 	store.root_invalidate(&value).unwrap();
 	let packet = OwnedTreeInput::from_value(store.owned_host_input(result.value).unwrap()).unwrap();

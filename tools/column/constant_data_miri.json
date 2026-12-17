@@ -5,7 +5,7 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "experimental_core::tests::frontend::source_constant_data_materializes_fresh_and_releases",
+      "name": "execution::tests::frontend::source_constant_data_materializes_fresh_and_releases",
       "ignored": true,
       "timeout_seconds": 3600
     }

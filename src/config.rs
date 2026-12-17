@@ -215,14 +215,14 @@ mod execution;
 
 enum ConfigNode<'v, 's> {
 	Legacy(Value),
-	Execution(rune::experimental_core::heap::ValueView<'v, 's>),
+	Execution(rune::execution::heap::ValueView<'v, 's>),
 }
 impl<'v, 's> ConfigNode<'v, 's> {
 	fn string<T>(&self, parse: impl FnOnce(&str) -> Option<T>) -> Option<T> {
 		match self {
 			Self::Legacy(value) => value.borrow_string_ref().ok().and_then(|s| parse(&s)),
 			Self::Execution(node) => match node.kind().ok()? {
-				rune::experimental_core::heap::ViewKind::String(text) => parse(text),
+				rune::execution::heap::ViewKind::String(text) => parse(text),
 				_ => None,
 			},
 		}
@@ -231,9 +231,9 @@ impl<'v, 's> ConfigNode<'v, 's> {
 		match self {
 			Self::Legacy(value) => value.as_bool().ok(),
 			Self::Execution(node) => match node.kind().ok()? {
-				rune::experimental_core::heap::ViewKind::Scalar(
-					rune::experimental_core::value::Scalar::Bool(value),
-				) => Some(value),
+				rune::execution::heap::ViewKind::Scalar(rune::execution::value::Scalar::Bool(
+					value,
+				)) => Some(value),
 				_ => None,
 			},
 		}
@@ -247,7 +247,7 @@ impl<'v, 's> ConfigNode<'v, 's> {
 				.map(|(key, value)| (key.to_string(), Self::Legacy(value.clone())))
 				.collect::<Vec<_>>(),
 			Self::Execution(node) => {
-				let rune::experimental_core::heap::ViewKind::Object { len } =
+				let rune::execution::heap::ViewKind::Object { len } =
 					node.kind().map_err(|_| ())?
 				else {
 					return Err(());

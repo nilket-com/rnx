@@ -5,7 +5,7 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "experimental_core::execute::host_bridge::minimal_tests::string_input_owned_rejection_identity_and_effect_once",
+      "name": "execution::execute::host_bridge::minimal_tests::string_input_owned_rejection_identity_and_effect_once",
       "ignored": false,
       "timeout_seconds": 600
     },
@@ -20,7 +20,7 @@
       "timeout_seconds": 600
     },
     {
-      "name": "experimental_core::execute::host_bridge::minimal_tests::string_input_failure_cleanup_before_and_after_host_entry",
+      "name": "execution::execute::host_bridge::minimal_tests::string_input_failure_cleanup_before_and_after_host_entry",
       "ignored": false,
       "timeout_seconds": 600
     }

@@ -1,7 +1,7 @@
 //! A consuming host document, carried once across the existing host ABI.
 #![allow(missing_docs)]
 use crate as rune;
-use crate::experimental_core::{error, heap::Store, value::Value};
+use crate::execution::{error, heap::Store, value::Value};
 use std::sync::Mutex;
 
 /// A host-owned tree, never a graph of legacy runtime values. Iterators consume

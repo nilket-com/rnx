@@ -450,17 +450,17 @@ mod budget_tests {
 /// Fresh one-shot eval outcome. Only the internal soft limit is resumable.
 #[allow(clippy::large_enum_variant)] // Preserve the inline engine Failure without another allocation.
 pub(crate) enum FreshOutcome {
-	Complete(rune::experimental_core::value::Root),
+	Complete(rune::execution::value::Root),
 	Budget,
 	Interrupted,
-	Failed(rune::experimental_core::execute::Failure),
+	Failed(rune::execution::execute::Failure),
 }
 
 pub(crate) fn slice_fresh(
-	prepared: rune::experimental_core::execute::PreparedInvocation<'_>,
+	prepared: rune::execution::execute::PreparedInvocation<'_>,
 	total: usize,
 ) -> FreshOutcome {
-	use rune::experimental_core::{error::ErrorKind, execute::SliceOutcome};
+	use rune::execution::{error::ErrorKind, execute::SliceOutcome};
 	let mut invocation = match prepared.start_sliced(total) {
 		Ok(invocation) => invocation,
 		Err(error) => return FreshOutcome::Failed(error),

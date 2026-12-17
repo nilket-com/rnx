@@ -1,7 +1,7 @@
 //! Sticky interactive engine choice shared by terminal and notebook sessions.
 use super::{Failure, Session, domain_session::DomainSession};
 pub(crate) use crate::dep_wire::EngineChoice;
-use rune::experimental_core::heap::Limits;
+use rune::execution::heap::Limits;
 
 fn store_limits(setting: Option<&std::ffi::OsStr>) -> crate::Result<Limits> {
 	let mut limits = super::execution_store_limits();

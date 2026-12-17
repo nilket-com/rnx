@@ -26,9 +26,9 @@ def main():
 			subprocess.run([sys.executable,'-B',str(ROOT/'ci/preflight.py')],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True)
 		base=['cargo',stable_arg(),'test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib']
 		if a.scope in ('development','behavior'):
-			commands=[('domain',base+['experimental_core::domain::tests','--','--nocapture'])]
+			commands=[('domain',base+['execution::domain::tests','--','--nocapture'])]
 			if a.scope=='behavior':
-				commands += [('token-and-executor',base+['experimental_core::execute','--','--nocapture']),
+				commands += [('token-and-executor',base+['execution::execute','--','--nocapture']),
 					('eval-cli',['cargo',stable_arg(),'test','--locked','--test','eval_sliced','--','--nocapture']),
 					('session-witness',['cargo',stable_arg(),'test','--locked','-p','rnx','--lib','routing_inventory::retained_function_crosses_programs_with_session_wiring_pending','--','--nocapture'])]
 		else:

@@ -1,6 +1,6 @@
 //! Primary observations at the script boundary. A process exit has no returned diagnostic.
-use rune::experimental_core::error::{Detail, ErrorClass, ErrorKind, ErrorProjection};
-use rune::experimental_core::{execute::Failure, frontend::Program};
+use rune::execution::error::{Detail, ErrorClass, ErrorKind, ErrorProjection};
+use rune::execution::{execute::Failure, frontend::Program};
 use rune::runtime::VmError;
 use serde::{Deserialize, Serialize};
 

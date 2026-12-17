@@ -10,7 +10,7 @@ pub(super) struct Locations<'a> {
 
 pub(super) fn run(
 	domain: &mut ProgramDomain,
-	key: &rune::experimental_core::domain::ProgramKey,
+	key: &rune::execution::domain::ProgramKey,
 	entry: u32,
 	restored: &DomainRoot,
 	budget: usize,
@@ -39,8 +39,7 @@ pub(super) fn run(
 				if crate::execute::host_wait_interrupted() {
 					return Err(Failure::Interrupted);
 				}
-				if f.failure.error.kind == rune::experimental_core::error::ErrorKind::FuelExhausted
-				{
+				if f.failure.error.kind == rune::execution::error::ErrorKind::FuelExhausted {
 					return Err(Failure::Budget(budget));
 				}
 				let origin = f
@@ -474,7 +473,7 @@ mod http_tests {
 	fn explicit_embedding_snapshot_budget_fails_by_name_before_a_request() {
 		let (mut fresh, old) = contexts();
 		fresh.domain = ProgramDomain::new(
-			rune::experimental_core::heap::Limits {
+			rune::execution::heap::Limits {
 				bytes: 20000,
 				..Default::default()
 			},

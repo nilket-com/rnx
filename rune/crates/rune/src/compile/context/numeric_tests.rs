@@ -1,7 +1,7 @@
 //! C6 Context certification controls. Compiles source; invokes no handler or VM.
 use super::*;
 use crate as rune;
-use crate::experimental_core::{code::Op, error::Refusal, frontend};
+use crate::execution::{code::Op, error::Refusal, frontend};
 use crate::function::numeric::{Call, Method, Pair};
 use crate::{Diagnostics, Source, Sources};
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -538,7 +538,7 @@ fn cmp_missing_receivers_close_on_names_and_protocols() {
 	ignore = "compiles standard Context/source; pure runtime comparison helpers run under Miri"
 )]
 fn cmp_custom_vec_names_and_protocols_stay_open_and_compare_at_runtime() {
-	use crate::experimental_core::{
+	use crate::execution::{
 		heap::{Limits, Store},
 		value::{Type, Value},
 	};

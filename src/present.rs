@@ -172,9 +172,8 @@ pub fn html_allowed(html: &str) -> bool {
 }
 
 type Presenter = Box<dyn Fn(&Value, &mut Output) -> Result<(), String>>;
-type ExecutionPresenter = Box<
-	dyn Fn(&rune::experimental_core::heap::ValueView<'_, '_>, &mut Output) -> Result<(), String>,
->;
+type ExecutionPresenter =
+	Box<dyn Fn(&rune::execution::heap::ValueView<'_, '_>, &mut Output) -> Result<(), String>>;
 
 /// Presenters keyed by native type hash, owned by one serving context.
 #[derive(Default)]
@@ -221,7 +220,7 @@ impl Presenters {
 	/// The same registered callback, under the Store's borrowed native guard.
 	pub(crate) fn present_execution(
 		&self,
-		value: &rune::experimental_core::heap::ValueView<'_, '_>,
+		value: &rune::execution::heap::ValueView<'_, '_>,
 		limit: usize,
 	) -> Option<Result<String, String>> {
 		let hash = value.host_type_hash().ok()?;

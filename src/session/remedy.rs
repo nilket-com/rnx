@@ -200,7 +200,7 @@ mod tests {
 			),
 		] {
 			let context = crate::routing_inventory::session_parity_context().unwrap();
-			let mut domain = rune::experimental_core::domain::ProgramDomain::new(
+			let mut domain = rune::execution::domain::ProgramDomain::new(
 				Default::default(),
 				Default::default(),
 				context.execution_runtime().unwrap(),
@@ -250,7 +250,7 @@ mod tests {
 			("fn f(){7} async fn g(){f().await}", false, true),
 		] {
 			let context = crate::routing_inventory::session_parity_context().unwrap();
-			let mut domain = rune::experimental_core::domain::ProgramDomain::new(
+			let mut domain = rune::execution::domain::ProgramDomain::new(
 				Default::default(),
 				Default::default(),
 				context.execution_runtime().unwrap(),

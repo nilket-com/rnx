@@ -1,6 +1,6 @@
 //! Drive the sealed public file main with the file lifecycle and result policy.
 use super::*;
-use rune::experimental_core::domain::{
+use rune::execution::domain::{
 	StartError,
 	file::{CheckedMain, FileOutcome},
 };
@@ -95,7 +95,7 @@ pub(super) fn run(
 }
 
 pub(crate) fn render_outcome(
-	file: &rune::experimental_core::domain::file::FileRun,
+	file: &rune::execution::domain::file::FileRun,
 	outcome: FileOutcome,
 	budget: usize,
 	debug: bool,
@@ -160,9 +160,9 @@ pub(crate) fn render_outcome(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rune::experimental_core::domain::file::{FileModules, FileProgram, Installer};
-	use rune::experimental_core::heap::ViewKind;
-	use rune::experimental_core::value::Scalar;
+	use rune::execution::domain::file::{FileModules, FileProgram, Installer};
+	use rune::execution::heap::ViewKind;
+	use rune::execution::value::Scalar;
 
 	#[derive(rune::Any)]
 	struct Count(i64);
@@ -199,7 +199,7 @@ mod tests {
 		context: &Context,
 		modules: &FileModules,
 		text: &str,
-	) -> rune::experimental_core::error::Result<FileProgram> {
+	) -> rune::execution::error::Result<FileProgram> {
 		let mut sources = Sources::new();
 		sources.insert(rune::Source::memory(text).unwrap()).unwrap();
 		modules.compile(

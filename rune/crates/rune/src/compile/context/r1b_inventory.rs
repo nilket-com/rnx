@@ -1,7 +1,7 @@
 //! Test-only registry policy. Sources are witnesses, never saved observations.
 use super::*;
 use crate::compile::meta::{AssociatedKind, Kind, Signature};
-use crate::experimental_core::{error::Refusal, frontend};
+use crate::execution::{error::Refusal, frontend};
 use crate::{Diagnostics, Source, Sources, TypeHash};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};

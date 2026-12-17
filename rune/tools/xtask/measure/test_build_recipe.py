@@ -30,7 +30,42 @@ class RecipeTests(unittest.TestCase):
 		source_export._git(self.repo, 'commit', '-qm', 'fixture')
 		self.export = source_export.export(self.repo, 'HEAD', self.root / 'export')
 
+	def _check_imports(self):
+		reader = build_recipe.callgrind
+		template = (build_recipe.HARNESS / 'src/main.rs').read_bytes().decode()
+		here = reader.export_root(Path(__file__).resolve().parents[4]).name
+		roots = reader.MODULES[0]
+		def spelling(name):
+			return template.replace(f'use rune::{here}::', f'use rune::{name}::')
+		for side, layout in enumerate(roots):
+			controller = self.root / layout
+			src = controller / reader.REPO
+			for pair in reader.MODULES[:2]:
+				(src / pair[side]).mkdir(parents=True)
+			(src / reader.MODULES[2][side]).touch()
+			text = spelling(layout)
+			canonical = build_recipe._canonical_harness(text, controller)
+			self.assertEqual(canonical, spelling(roots[0]))
+			for target in roots:
+				self.assertEqual(reader.render(canonical, target, 'harness'), spelling(target))
+			line = f'use rune::{layout}::frontend;\n'
+			for malformed in (
+				spelling(roots[1-side]),
+				text.replace(line, line.replace(layout, roots[1-side])),
+				text.replace(line, ''), text + line, text.replace(line, line * 2),
+				text.replace(line, line.replace('frontend;', 'frontend as other;')),
+				text.replace(line, line.replace('::frontend', '::\nfrontend')),
+				text.replace(line, line.replace('\n', '\r\n')),
+				text + f'use rune::{{{layout}::frontend}};\n',
+			):
+				with self.assertRaisesRegex(ValueError, 'import block'):
+					build_recipe._canonical_harness(malformed, controller)
+			(src / roots[1-side]).mkdir()
+			with self.assertRaisesRegex(ValueError, 'ambiguous-root'):
+				build_recipe._canonical_harness(text, controller)
+
 	def test_profiles_preserve_common_recipe(self):
+		self._check_imports()
 		manifests = []
 		for profile in ('cgu1', 'cgu16'):
 			out = self.root / profile

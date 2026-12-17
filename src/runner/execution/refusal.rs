@@ -2,7 +2,7 @@
 //! terminal diagnostic. Stock and other installed routes keep their oracle.
 use super::*;
 use crate::engine::Options;
-use rune::experimental_core::{
+use rune::execution::{
 	error::{Error, Refusal},
 	frontend::SourceRecord,
 };

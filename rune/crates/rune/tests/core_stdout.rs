@@ -16,10 +16,10 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rune::experimental_core::execute::Executor;
-use rune::experimental_core::frontend;
-use rune::experimental_core::heap::{Limits, Store};
-use rune::experimental_core::value::Scalar;
+use rune::execution::execute::Executor;
+use rune::execution::frontend;
+use rune::execution::heap::{Limits, Store};
+use rune::execution::value::Scalar;
 use rune::{Context, Diagnostics, Hash, Source, Sources};
 
 const CHILD: &str = "RUNE_CORE_STDOUT_CHILD";

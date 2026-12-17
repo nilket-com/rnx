@@ -41,7 +41,7 @@ fn equivalence() {
 }
 
 fn checked(text: &str, expected: &str) {
-	use crate::experimental_core::{
+	use crate::execution::{
 		execute::Executor,
 		frontend,
 		heap::{Limits, Store},

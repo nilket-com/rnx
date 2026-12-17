@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import tomllib
 
@@ -19,6 +20,21 @@ def _harness_inputs():
 			raise ValueError(f'invalid harness input: {name}')
 		result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
 	return result
+
+
+def _canonical_harness(template, controller):
+	layout = callgrind.export_root(controller).name
+	canonical = callgrind.MODULES[0][0]
+	names = ('execute::Executor', 'frontend', 'heap::{Limits, Store}', 'value::Scalar')
+	block = ''.join(f'use rune::{layout}::{name};\n' for name in names)
+	header = block + 'use rune::{Context, Diagnostics, Hash, Source, Sources};\n'
+	# Allow only the leading crate docs and the known Rune imports.
+	lines = template.splitlines(keepends=True)
+	start = next((i for i, line in enumerate(lines) if not line.startswith('//!')), len(lines))
+	body = ''.join(lines[start:])
+	if not body.startswith(header) or re.search(r'\brune\b', body[len(header):]):
+		raise ValueError('unexpected Rune import block for controller layout')
+	return ''.join(lines[:start]) + block.replace(f'::{layout}::', f'::{canonical}::') + body[len(block):]
 
 
 def engine_root(source):
@@ -76,8 +92,9 @@ def prepare(source, commit, profile, out, *, source_alias=None):
 	(out / 'Cargo.toml').write_text(manifest)
 	shutil.copyfile(HARNESS / 'Cargo.lock', out / 'Cargo.lock')
 	layout = callgrind.export_root(source).name
-	template = (HARNESS / 'src/main.rs').read_text()
-	rendered = callgrind.render(template, layout, 'harness')
+	template = (HARNESS / 'src/main.rs').read_bytes().decode('utf-8')
+	canonical = _canonical_harness(template, Path(__file__).resolve().parents[4])
+	rendered = callgrind.render(canonical, layout, 'harness')
 	(out / 'src/main.rs').write_text(rendered)
 	if source_export.verify(source, commit) != before or _harness_inputs() != harness_before:
 		raise ValueError('source or harness changed while preparing the recipe')

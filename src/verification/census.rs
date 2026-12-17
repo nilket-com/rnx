@@ -225,7 +225,7 @@ pub(super) fn child(args: &[String]) -> CensusResult<Value> {
 			.insert(rune::Source::new("h0.rn", &source).unwrap())
 			.unwrap();
 		let mut fresh_diagnostics = rune::Diagnostics::new();
-		let fresh = rune::experimental_core::frontend::compile_file(
+		let fresh = rune::execution::frontend::compile_file(
 			&mut fresh_sources,
 			&context,
 			&mut fresh_diagnostics,

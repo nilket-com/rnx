@@ -321,7 +321,7 @@ type Check<T> = std::result::Result<T, String>;
 const VM: &[(&str, &str)] = &[
 	("src/runner.rs", "file::legacy_file"),
 	(
-		"rune/crates/rune/src/experimental_core/tests/differential.rs",
+		"rune/crates/rune/src/execution/tests/differential.rs",
 		"file::legacy_encode",
 	),
 ];
@@ -656,4 +656,22 @@ pub fn check(data: &str) -> Check<()> {
 			_ => return Err("bad naming stream".into()),
 		}
 	}
+}
+
+#[test]
+fn differential_vm_owner_follows_the_module() {
+	let path = "rune/crates/rune/src/execution/tests/differential.rs";
+	let owner = "file::legacy_encode";
+	let check = |file: &str, scope: &str| {
+		let key = [file, scope, "rust.binding", "legacy_buffer", "legacy"].map(String::from);
+		let entry =
+			format!("{file}\t{scope}\trust.binding\tlegacy_buffer\tlegacy\t1\tvm\tdifferential\n");
+		check_entries(Debt::from([(key, 1)]), &entry, VM)
+	};
+	check(path, owner).unwrap();
+	assert_eq!(check("src/runner.rs", owner).unwrap_err(), "unlisted-owner");
+	assert_eq!(
+		check(path, "file::legacy_file").unwrap_err(),
+		"unlisted-owner"
+	);
 }

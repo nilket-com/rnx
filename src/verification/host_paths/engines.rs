@@ -2,7 +2,7 @@
 //! instruction allowance belong to one invocation.
 use super::{Result, outcome::Outcome};
 use crate::{execute, lifecycle::Lifecycle};
-use rune::experimental_core::{
+use rune::execution::{
 	execute::Executor,
 	frontend::{self, FileEntry, Program},
 	heap::{FormatLimits, Limits, Store},

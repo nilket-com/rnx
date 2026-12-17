@@ -15,8 +15,8 @@ fn legacy(source: &str) {
 }
 
 #[cfg(feature = "execution")]
-fn execution(source: &str, refused: Option<crate::experimental_core::error::Refusal>) {
-	use crate::experimental_core::{
+fn execution(source: &str, refused: Option<crate::execution::error::Refusal>) {
+	use crate::execution::{
 		execute::Executor,
 		frontend,
 		heap::{Limits, Store},
@@ -29,10 +29,7 @@ fn execution(source: &str, refused: Option<crate::experimental_core::error::Refu
 	let result = frontend::compile(&mut sources, &context, &mut diagnostics, 0);
 	if let Some(expected) = refused {
 		let error = result.err().expect("expected admission refusal");
-		assert_eq!(
-			error.kind,
-			crate::experimental_core::error::ErrorKind::Unsupported
-		);
+		assert_eq!(error.kind, crate::execution::error::ErrorKind::Unsupported);
 		assert_eq!(error.refusal, Some(expected));
 		return;
 	}
@@ -68,7 +65,7 @@ fn legacy_bytes() {
 fn execution_bytes_refused() {
 	execution(
 		r#"pub fn main(){b"".len()==0}"#,
-		Some(crate::experimental_core::error::Refusal::ByteStr),
+		Some(crate::execution::error::Refusal::ByteStr),
 	);
 }
 const POINTER: &str = r#"pub fn main(){format!("{:p}",0)=="0x0" && format!("{:p}",1)=="0x1" && format!("{:p}",4660)=="0x1234" && format!("{:p}",9223372036854775807)=="0x7fffffffffffffff" && format!("{:p}",-1)=="0xffffffffffffffff"}"#;
@@ -82,7 +79,7 @@ fn legacy_pointer_padding() {
 fn execution_pointer_padding_refused() {
 	execution(
 		POINTER_PADDING,
-		Some(crate::experimental_core::error::Refusal::FormatSpec),
+		Some(crate::execution::error::Refusal::FormatSpec),
 	);
 }
 
@@ -93,8 +90,5 @@ fn legacy_pointer_format() {
 #[test]
 #[cfg(feature = "execution")]
 fn execution_pointer_format_refused() {
-	execution(
-		POINTER,
-		Some(crate::experimental_core::error::Refusal::FormatSpec),
-	);
+	execution(POINTER, Some(crate::execution::error::Refusal::FormatSpec));
 }

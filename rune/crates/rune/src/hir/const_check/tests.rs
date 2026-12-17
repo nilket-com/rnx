@@ -11,8 +11,7 @@ fn compile(context: &Context, source: &str, execution: bool) -> Option<(String, 
 	sources.insert(Source::memory(source).unwrap()).unwrap();
 	let mut diagnostics = Diagnostics::new();
 	let ok = if execution {
-		crate::experimental_core::frontend::compile(&mut sources, context, &mut diagnostics, 0)
-			.is_ok()
+		crate::execution::frontend::compile(&mut sources, context, &mut diagnostics, 0).is_ok()
 	} else {
 		crate::prepare(&mut sources)
 			.with_context(context)

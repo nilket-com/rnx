@@ -15,7 +15,7 @@ pub(crate) fn backing(value: &polars::prelude::SortMultipleOptions) -> usize {
 mod tests {
 	use super::*;
 	use crate::rune;
-	use rune::experimental_core::domain::file::{FileOutcome, FileProgram, Installer};
+	use rune::execution::domain::file::{FileOutcome, FileProgram, Installer};
 	use std::sync::{Arc, Mutex};
 
 	#[test]

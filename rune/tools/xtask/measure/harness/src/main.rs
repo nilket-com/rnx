@@ -28,10 +28,10 @@
 //!
 //! Build: one source, one Cargo.lock, one profile; `p2-on` with `--features native`
 //! (rune's `fresh-core-native`), `p2-off` without. See ../build.sh.
-use rune::experimental_core::execute::Executor;
-use rune::experimental_core::frontend;
-use rune::experimental_core::heap::{Limits, Store};
-use rune::experimental_core::value::Scalar;
+use rune::execution::execute::Executor;
+use rune::execution::frontend;
+use rune::execution::heap::{Limits, Store};
+use rune::execution::value::Scalar;
 use rune::{Context, Diagnostics, Hash, Source, Sources};
 use std::io::Write;
 use std::time::Instant;

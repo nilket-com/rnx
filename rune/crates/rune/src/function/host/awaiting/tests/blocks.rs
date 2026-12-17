@@ -1,20 +1,16 @@
 //! Ownership controls for the directly awaited block boundary, also run by Miri.
 use super::*;
-use crate::experimental_core::{domain::DomainRoot, error::ErrorKind, execute::ExecutorLimits};
+use crate::execution::{domain::DomainRoot, error::ErrorKind, execute::ExecutorLimits};
 
 #[test]
 fn non_session_blocks_keep_the_existing_refusal_without_a_session_only_remedy() {
 	let (c, calls) = fixture();
 	for source in ["pub fn main(){async{7}}", "pub fn main(){async move{7}}"] {
 		let mut diagnostics = Diagnostics::new();
-		let error = crate::experimental_core::frontend::compile(
-			&mut sources(source),
-			&c,
-			&mut diagnostics,
-			0,
-		)
-		.err()
-		.unwrap();
+		let error =
+			crate::execution::frontend::compile(&mut sources(source), &c, &mut diagnostics, 0)
+				.err()
+				.unwrap();
 		assert_eq!(error.refusal, Some(Refusal::AsyncBlock));
 		assert!(!diagnostics.diagnostics().iter().any(|d| {
 			let crate::diagnostics::Diagnostic::Fatal(f) = d else {
@@ -112,7 +108,7 @@ fn block_stack_child() {
 
 fn complete(
 	d: &mut ProgramDomain,
-	key: &crate::experimental_core::domain::ProgramKey,
+	key: &crate::execution::domain::ProgramKey,
 	arg: &DomainRoot,
 ) -> DomainRoot {
 	let entry = d.entry(key, Hash::type_hash(["main"])).unwrap();

@@ -1,5 +1,5 @@
 use super::*;
-use rune::experimental_core::{
+use rune::execution::{
 	execute::{Executor, PrepareError},
 	frontend,
 	heap::{FormatLimits, Limits, Store, ViewLimits},
@@ -19,7 +19,7 @@ pub(super) fn evaluate(
 	let program = match frontend::compile(&mut sources, context, &mut rune::Diagnostics::new(), 1)
 		.and_then(|program| {
 			if let Some(refusal) = crate::engine::legacy_alias_entry_refusal(&program, wrapped) {
-				return Err(rune::experimental_core::error::Error::refused(refusal));
+				return Err(rune::execution::error::Error::refused(refusal));
 			}
 			Ok(program)
 		}) {
@@ -67,14 +67,13 @@ pub(super) fn evaluate(
 		};
 		options.selected("execution", None);
 		let root = prepared.invoke(BUDGET).map_err(|error| {
-			let message =
-				if error.error.kind == rune::experimental_core::error::ErrorKind::FuelExhausted {
-					// rnx owns this template; the live dual-engine config test
-					// catches linked legacy presentation drift.
-					"Exhausted the budget it was given".to_owned()
-				} else {
-					error.message(&program).to_string()
-				};
+			let message = if error.error.kind == rune::execution::error::ErrorKind::FuelExhausted {
+				// rnx owns this template; the live dual-engine config test
+				// catches linked legacy presentation drift.
+				"Exhausted the budget it was given".to_owned()
+			} else {
+				error.message(&program).to_string()
+			};
 			format!("cannot evaluate config (budget {BUDGET} work units): {message}")
 		})?;
 		let settings = (|| {

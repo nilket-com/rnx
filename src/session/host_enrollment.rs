@@ -192,14 +192,10 @@ fn compiler_reports_resolved_host_for_imported_and_aliased_calls() {
 			.insert(rune::Source::memory(source).unwrap())
 			.unwrap();
 		let mut diagnostics = rune::Diagnostics::new();
-		let error =
-			rune::experimental_core::frontend::compile(&mut sources, &context, &mut diagnostics, 1)
-				.err()
-				.unwrap();
-		assert_eq!(
-			error.refusal,
-			Some(rune::experimental_core::error::Refusal::Native)
-		);
+		let error = rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 1)
+			.err()
+			.unwrap();
+		assert_eq!(error.refusal, Some(rune::execution::error::Refusal::Native));
 		let host = diagnostics
 			.diagnostics()
 			.iter()

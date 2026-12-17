@@ -71,7 +71,7 @@ mod tests {
 	mod blocks;
 	mod script;
 	use super::*;
-	use crate::experimental_core::{
+	use crate::execution::{
 		domain::{CrossOutcome, ProgramDomain},
 		error::Refusal,
 		value::Scalar,
@@ -169,7 +169,7 @@ mod tests {
 				Refusal::AsyncFunction,
 			),
 		] {
-			let e = crate::experimental_core::frontend::compile(
+			let e = crate::execution::frontend::compile(
 				&mut sources(s),
 				&c,
 				&mut Diagnostics::new(),

@@ -1,6 +1,6 @@
 use crate::ast::Spanned;
 use crate::diagnostics::Diagnostic;
-use crate::experimental_core::frontend;
+use crate::execution::frontend;
 use crate::{Context, Diagnostics, Source, Sources};
 use std::string::{String, ToString};
 use std::vec::Vec;
@@ -259,8 +259,8 @@ fn policy_inputs_have_no_saved_compile_warning_entries() {
 			_ => {}
 		}
 	}
-	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-		.join("src/experimental_core/tests/gap_hunt");
+	let root =
+		std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/execution/tests/gap_hunt");
 	let mut folders = vec![root];
 	let mut checked = 0;
 	while let Some(folder) = folders.pop() {
@@ -281,8 +281,8 @@ fn policy_inputs_have_no_saved_compile_warning_entries() {
 		}
 	}
 	assert!(checked > 0);
-	let fixture_path = std::path::Path::new("src/experimental_core/tests/miri_fixtures.rs");
-	for literal in include_str!("../../experimental_core/tests/miri_fixtures.rs")
+	let fixture_path = std::path::Path::new("src/execution/tests/miri_fixtures.rs");
+	for literal in include_str!("../../execution/tests/miri_fixtures.rs")
 		.split("r########\"")
 		.skip(1)
 	{

@@ -10,7 +10,7 @@ use std::string::{String, ToString};
 use std::time::{Duration, Instant};
 use std::vec::Vec;
 
-use crate::experimental_core::{
+use crate::execution::{
 	error::ErrorKind,
 	execute::Executor,
 	frontend,

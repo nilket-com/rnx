@@ -257,6 +257,64 @@ fn stock_command(source: &Path) -> Command {
 		.env("RNX_EXPORT_DRIVER", "installed-v1");
 	c
 }
+// The same controller builds both sides of the move. The submitted
+// manifest has already passed inputs::load in its own strict path order.
+fn approve_roles(source: &Path, submitted: &[u8]) -> Result<()> {
+	use crate::module_paths::{REPO, disk, resolve, rows};
+	let layout = resolve(REPO, |path| disk(source, path)).map_err(anyhow::Error::msg)?;
+	let map = rows().map_err(anyhow::Error::msg)?;
+	let embedded = include_bytes!("../../identity/inputs.tsv");
+	if layout.roots == map.map(|row| row[1]) {
+		ensure!(submitted == embedded, "unapproved roles");
+	} else {
+		ensure!(
+			project_paths(submitted, map)? == embedded,
+			"unapproved roles"
+		);
+	}
+	Ok(())
+}
+
+// Change only the typed component immediately below the crate source.
+// Sorting is necessary because the renamed components cross other paths.
+fn project_paths(data: &[u8], map: [[&str; 2]; 3]) -> Result<Vec<u8>> {
+	use crate::module_paths::REPO;
+	let prefix = format!("{REPO}/");
+	let mut rows = BTreeMap::new();
+	for line in std::str::from_utf8(data)?.lines() {
+		let (fields, path) = line.rsplit_once('\t').context("missing path")?;
+		let mut target = path.to_owned();
+		if let Some(key) = path.strip_prefix(&prefix) {
+			let (head, tail) = key.split_once('/').unwrap_or((key, ""));
+			for (index, [from, to]) in map.iter().enumerate() {
+				ensure!(head != *to, "mixed manifest");
+				if head == *from {
+					ensure!(
+						if index == 2 {
+							key == head
+						} else {
+							!tail.is_empty()
+						},
+						"wrong path kind"
+					);
+					target = format!("{prefix}{to}{}", &key[head.len()..]);
+					break;
+				}
+			}
+		}
+		ensure!(
+			rows.insert(target, fields).is_none(),
+			"duplicate projected path"
+		);
+	}
+	let mut out = Vec::new();
+	for (path, fields) in rows {
+		use std::io::Write;
+		writeln!(out, "{fields}\t{path}")?;
+	}
+	Ok(out)
+}
+
 fn compile(
 	repo: &Path,
 	oid: &str,
@@ -286,10 +344,7 @@ fn compile(
 		Some(p) => anyhow::Error::new(Fault("preflight", "schema".into(), p.into())),
 		None => anyhow::Error::msg(s),
 	})?;
-	ensure!(
-		fs::read(source.join(inputs::MANIFEST))? == include_bytes!("../../identity/inputs.tsv"),
-		"unapproved roles"
-	);
+	approve_roles(source, &fs::read(source.join(inputs::MANIFEST))?)?;
 	let settings = options()?;
 	let mut receipt = projection(&files, &settings)?;
 	ensure!(
@@ -584,6 +639,99 @@ pub(crate) fn verify_build(repo: &Path, oid: &str, build: &Value) -> Result<Valu
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn manifest_approval_follows_export_layout() -> Result<()> {
+		use crate::module_paths::{REPO, rows};
+		let map = rows().map_err(anyhow::Error::msg)?;
+		let embedded = include_str!("../../identity/inputs.tsv");
+		let inverse = project_paths(embedded.as_bytes(), map.map(|[a, b]| [b, a]))?;
+		let original = std::str::from_utf8(&inverse)?;
+		let root = Private::create(&std::env::temp_dir())?;
+		let src = root.0.join(REPO);
+		fs::create_dir_all(&src)?;
+		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
+		let swap = |text: &str| {
+			let mut lines: Vec<_> = text.split_inclusive('\n').collect();
+			lines.swap(0, 1);
+			lines.concat()
+		};
+		for [a, _] in &map[..2] {
+			fs::create_dir(src.join(a))?;
+		}
+		let leaf = src.join(map[2][0]);
+		assert!(approve(original).is_err());
+		fs::create_dir(&leaf)?;
+		assert!(approve(original).is_err());
+		fs::remove_dir(&leaf)?;
+		fs::write(&leaf, [])?;
+		approve(original)?;
+		assert!(approve(embedded).is_err());
+		for (a, b) in [
+			("Cargo.lock", "Cargo.lockX"),
+			("REH\t", "RE\t"),
+			("\trecipe\t", "\tsource\t"),
+			("100644", "100755"),
+		] {
+			let changed = original.replacen(a, b, 1);
+			assert_ne!(changed, original);
+			assert!(approve(&changed).is_err());
+		}
+		assert!(approve(original.split_once('\n').unwrap().1).is_err());
+		assert!(approve(&format!("{original}R\tsource\t100644\tzzzz.rs\n")).is_err());
+		assert!(approve(&format!("{original}{original}")).is_err());
+		let sibling = format!("R\tsource\t100644\t{REPO}/{}_extra/mod.rs\n", map[0][0]);
+		assert_eq!(project_paths(sibling.as_bytes(), map)?, sibling.as_bytes());
+		let mut collision = map;
+		collision[1][1] = collision[0][1];
+		let pair = format!(
+			"R\tsource\t100644\t{REPO}/{}/mod.rs\nR\tsource\t100644\t{REPO}/{}/mod.rs\n",
+			map[0][0], map[1][0]
+		);
+		assert_eq!(
+			project_paths(pair.as_bytes(), collision)
+				.unwrap_err()
+				.to_string(),
+			"duplicate projected path"
+		);
+
+		// The schema must refuse a shuffled input even when projecting
+		// it would produce the approved bytes.
+		let manifest = root.0.join(inputs::MANIFEST);
+		fs::create_dir_all(manifest.parent().unwrap())?;
+		fs::write(root.0.join("Cargo.toml"), [])?;
+		let shuffled = swap(original);
+		assert_eq!(
+			project_paths(shuffled.as_bytes(), map)?,
+			embedded.as_bytes()
+		);
+		fs::write(&manifest, shuffled)?;
+		assert!(
+			inputs::load(&root.0, false)
+				.err()
+				.unwrap()
+				.starts_with("schema: ")
+		);
+		fs::write(&manifest, original.trim_end())?;
+		assert_eq!(
+			inputs::load(&root.0, false).err().unwrap(),
+			"invalid manifest terminator"
+		);
+
+		fs::create_dir(src.join(map[0][1]))?;
+		assert!(approve(original).is_err());
+		fs::remove_dir(src.join(map[0][0]))?;
+		assert!(approve(original).is_err());
+		for [a, b] in &map[1..] {
+			fs::rename(src.join(a), src.join(b))?;
+		}
+		approve(embedded)?;
+		assert!(approve(original).is_err());
+		assert!(approve(&swap(embedded)).is_err());
+		fs::create_dir_all(root.0.join(crate::module_paths::EXPORT))?;
+		assert!(approve(embedded).is_err());
+		Ok(())
+	}
 
 	#[test]
 	fn digest_is_sha256_including_partial_blocks() {

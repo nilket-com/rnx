@@ -8,13 +8,13 @@
 // boxing it would introduce another allocation on the error path.
 #![allow(clippy::result_large_err)]
 
-use rune::experimental_core::{column as core, execute::Failure, frontend::Program};
+use rune::execution::{column as core, execute::Failure, frontend::Program};
 use rune::runtime::{RuntimeContext, VmError};
 use rune::sync::Arc;
 use rune::{Hash, Sources, Unit};
 
 pub use core::{BitSlice, ColumnRefusal, ColumnSlice, ColumnType, ColumnValues};
-pub use rune::experimental_core::{execute::ExecutorLimits, heap::Limits};
+pub use rune::execution::{execute::ExecutorLimits, heap::Limits};
 
 mod prepare;
 mod scalar;
@@ -83,7 +83,7 @@ pub enum Cause {
 	Canceled,
 	Compile(String),
 	Core(Failure),
-	CoreSetup(rune::experimental_core::error::Error),
+	CoreSetup(rune::execution::error::Error),
 	Stock(VmError),
 }
 

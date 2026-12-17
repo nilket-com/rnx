@@ -2,7 +2,7 @@
 mod awfy;
 mod build_command;
 mod common;
-#[path = "../../../crates/rune/src/experimental_core/d1_message.rs"]
+#[path = "../../../crates/rune/src/execution/d1_message.rs"]
 mod d1_message;
 mod hosts;
 mod measure_checks;

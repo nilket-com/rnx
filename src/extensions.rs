@@ -113,8 +113,8 @@ impl Extensions {
 		self,
 		context: &mut Context,
 		lifecycle: &crate::lifecycle::Lifecycle,
-	) -> Result<rune::experimental_core::domain::file::FileModules, String> {
-		let mut installer = rune::experimental_core::domain::file::Installer::new(context);
+	) -> Result<rune::execution::domain::file::FileModules, String> {
+		let mut installer = rune::execution::domain::file::Installer::new(context);
 		self.install_by(lifecycle, |module| installer.install(module))?;
 		installer
 			.finish()

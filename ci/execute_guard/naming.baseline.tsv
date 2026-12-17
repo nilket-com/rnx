@@ -861,16 +861,7 @@ file	rust.fn	warning_families_match_live_legacy	legacy	1
 file::compare	rust.binding	legacy	legacy	1
 @	rune/crates/rune/src/doc/build/type_.rs
 file::associated_for_hash	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_column_primitives.rs
-file	path.file	experimental_column_primitives	experimental	1
-@	rune/crates/rune/src/experimental_core/arithmetic.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/arithmetic/binary_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/array_iter.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/code.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/code.rs
 file	rust.ItemConst	VEC_NEW	new	1
 file::Op::FieldSetMut	rust.field	new	new	1
 file::Op::Push	rust.field	new	new	1
@@ -889,327 +880,132 @@ file::tuple_update_tests::tuple_update_layout_charge_flags_and_each_fuel_cut_mat
 file::tuple_update_tests::tuple_update_layout_charge_flags_and_each_fuel_cut_match_the_old_lowering	rust.binding	old	old	1
 file::validate_operands	rust.binding	new	new	6
 file::validate_tuple_updates	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/code/async_callbacks.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/code/call_arity.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/code/escape.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/code/escape.rs
 file::intrinsic_may_escape	rust.binding	VEC_NEW	new	1
-@	rune/crates/rune/src/experimental_core/code/generators.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/code/literal_bytes.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/code/missing_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/code/missing_methods.rs
 file::impl Builder::record_method	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/code/ready_select.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/boolean.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/drivers.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/f64_plan.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/flat.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/lease.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/masked.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/masked_float.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/column/masked_float.rs
 file::tests::masked_write_only_parity_limits_and_cancellation	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/column/mod.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/operands.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/plan.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/column/plan.rs
 file::prepare	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/experimental_core/column/predicate.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/column/tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/column/tests.rs
 file::explicit_reuse_bits_capacity_and_failure	rust.binding	fresh	fresh	1
 file::explicit_reuse_spare_capacity_cannot_force_replay	rust.binding	fresh	fresh	1
-@	rune/crates/rune/src/experimental_core/constant_loops.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/constant_loops.rs
 file::assign	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/constant_patterns.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/constants.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/d1_message.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/d1_message.rs
 file::d1_missing_method_message	rust.parameter	fresh	fresh	1
 file::d1_missing_method_message	rust.parameter	stock	stock	1
 file::tests::only_the_named_missing_method_rewrite_is_accepted	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/detail.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/detail.rs
 file::iteration_hash_tests	rust.fn	builtin_receiver_hashes_match_stock_values	stock	1
 file::iteration_hash_tests::builtin_receiver_hashes_match_stock_values	rust.binding	stock	stock	1
 file::tests	rust.fn	iterator_names_match_stock_types_and_classify_validated_payloads	stock	1
-@	rune/crates/rune/src/experimental_core/domain.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/domain.rs
 file::impl ProgramDomain::get	rust.binding	temporary	temporary	1
 file::tests	rust.fn	context_epochs_fail_closed_but_old_snapshot_stays_compatible	old	1
 file::tests	rust.fn	domain_brand_and_recycled_generation_reject_old_handles	old	1
 file::tests::domain_brand_and_recycled_generation_reject_old_handles	rust.binding	fresh	fresh	1
-@	rune/crates/rune/src/experimental_core/domain/admission_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/domain/admission_tests.rs
 file	rust.fn	callback_from_an_older_member_records_new_struct_before_next_entry	new	1
-@	rune/crates/rune/src/experimental_core/domain/file.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/domain/file/pair_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/domain/file/pair_tests.rs
 file	rust.fn	file_pair_reads_both_inputs_and_keeps_the_new_result	new	1
-@	rune/crates/rune/src/experimental_core/domain/file/value_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/error.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/error_class.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/error_class.rs
 file::tests	rust.fn	every_fresh_kind_has_explicit_fail_closed_projection	fresh	1
 file::tests	rust.fn	every_reviewed_legacy_variant_projects_to_its_class	legacy	1
-@	rune/crates/rune/src/experimental_core/execute.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute.rs
 file::enrich_error	rust.binding	new	new	1
 file::impl Executor::invoke_args	rust.binding	new	new	6
 file::impl Executor::put	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/execute/assertion_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/binary_peek_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/call_value_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/cross.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/d1c_controls.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/diagnostic_locations.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/entry_authority_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/field_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/growth_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/growth_tests.rs
 file	rust.fn	configured_depth_exceeds_old_limit_and_warmed_scalar_calls_allocate_nothing	old	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/host_bridge.rs
 file	rust.alias	stock	stock	1
 file::tests	rust.fn	failed_install_publishes_no_new_certificate	new	1
 file::tests	rust.fn	matching_function_pointer_in_new_handler_allocation_is_rejected	new	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge/dynamic.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/host_bridge/dynamic.rs
 file::impl Budget::reserve	rust.binding	old	old	1
 file::impl Plan::build	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge/dynamic_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge/fault_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge/minimal_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/host_bridge/shared_producer.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/i64_fast_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/iter_terminals.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/lazy_callsite_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/leave_fast_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/leave_fast_tests.rs
 file	rust.fn	d13_base_beyond_len_and_missing_frame_keep_the_old_outcome	old	1
 file	rust.fn	d13_closed_store_uses_the_old_loop	old	1
 file	rust.fn	d13_heap_anywhere_in_the_window_uses_the_old_loop	old	1
 file	rust.fn	d13_queued_work_uses_the_old_loop	old	1
 file	rust.fn	old_leave	old	1
-@	rune/crates/rune/src/experimental_core/execute/literal_bytes.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/missing_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/number_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/numeric.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/numeric_frontier_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/numeric_frontier_tests.rs
 file	rust.fn	explicit_receiver_copy_preserves_old_value_across_later_write	old	1
-@	rune/crates/rune/src/experimental_core/execute/numeric_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/object_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/packed_array.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/parse_number_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/parse_number_tests.rs
 file	rust.fn	numeric_parse_requires_known_string_and_stock_target	stock	1
-@	rune/crates/rune/src/experimental_core/execute/print_intrinsic_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/print_intrinsic_tests.rs
 file	rust.fn	old_output_is_released_after_the_write_with_no_success_allocation	old	1
 file::old_output_is_released_after_the_write_with_no_success_allocation	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/execute/scalar_release_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/sliced.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/sliced.rs
 file::impl Executor::resume_sliced	rust.binding	new	new	6
-@	rune/crates/rune/src/experimental_core/execute/small_forms.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/small_forms_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/sorting.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/sorting_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/sorting_tests.rs
 file	rust.fn	named_and_noncapturing_closures_lower_without_legacy_assembly	legacy	1
-@	rune/crates/rune/src/experimental_core/execute/template_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/text_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/unit_retain_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/variant_intrinsic_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/execute/variant_intrinsic_tests.rs
 file	rust.fn	bool_put_releases_old_output_without_allocation_including_argument_alias	old	1
 file::bool_put_releases_old_output_without_allocation_including_argument_alias	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/execute/variant_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/vec_constructors.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/execute/vec_resize.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/format_spec.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/format_spec.rs
 file::impl Spec	rust.method	legacy	legacy	1
 file::tests	rust.fn	legacy_defaults_and_precision_zero_round_trip	legacy	1
-@	rune/crates/rune/src/experimental_core/frontend.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/byte_returns.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/call_arity_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/collection_get_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/collection_get_tests.rs
 file	rust.fn	collection_get_all_four_providers_and_all_six_ranges_match_stock	stock	1
 file	rust.fn	collection_get_field_element_and_shared_aliases_match_stock	stock	1
 file::both_i64	rust.binding	stock	stock	1
 file::collection_get_missing_method_still_evaluates_both_operands_once	rust.binding	stock_log	stock	1
 file::collection_get_missing_providers_are_run_time_errors_not_refusals	rust.binding	stock	stock	2
-@	rune/crates/rune/src/experimental_core/frontend/field_receiver_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/field_receiver_group_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/field_receiver_progressions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/field_receiver_self_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/field_receiver_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/field_receiver_tests.rs
 file	rust.fn	field_receiver_group_stock_is_frozen	stock	1
 file	rust.fn	field_receiver_self_stock_is_frozen	stock	1
 file	rust.fn	field_receiver_stock_is_frozen	stock	1
 file	rust.fn	grouped_stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/frame_budget_c11_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/frame_budget_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/frame_budget_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/frame_budget_tests.rs
 file	rust.fn	frame_budget_stock_child	stock	1
 file::frame_budget_defaults_match_values_and_named_callback_policy	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/host_callable_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/host_callable_tests.rs
 file::iterator_callback_conversion_reports_the_native_argument_index	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/iter_adapter_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/iter_adapter_tests.rs
 file	rust.fn	held_iterator_methods_compare_with_stock_on_dynamic_receivers	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/iter_terminal_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/missing_method_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/native_dispatch_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/native_dispatch_tests.rs
 file	rust.fn	legacy_contract	legacy	1
 file	rust.fn	native_string_function_argument_errors_match_stock	stock	1
 file::native_string_argument_case	rust.binding	legacy_span	legacy	1
 file::native_string_argument_case	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/number_method_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/numeric_script_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/opaque.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_builtin_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_exclusions_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_prediction_overlay.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_protocol_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs
 file	rust.fn	proven_receiver_exclusions_stock_is_frozen	stock	1
 file	rust.fn	proven_receiver_protocol_stock_is_frozen	stock	1
 file	rust.fn	proven_receiver_stock_oracle_is_frozen	stock	1
 file	rust.fn	proven_receiver_test_builtin_macro_stock_is_frozen	stock	1
 file	rust.fn	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/receiver_domain_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/receiver_domain_tests.rs
 file	rust.fn	legacy_i64	legacy	1
 file	rust.fn	mixed_default_context_receivers_match_live_stock	stock	1
 file::ordinary_nominal_roots_can_cross_programs_with_the_same_published_shape	rust.binding	legacy_input	legacy	1
 file::receiver_dependent_arity_preserves_receiver_and_argument_effects	rust.binding	stock	stock	2
-@	rune/crates/rune/src/experimental_core/frontend/receiver_proofs.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/receiver_proofs.rs
 file::impl Proofs::resolve	rust.binding	old	old	1
 file::impl Proofs::resolve	rust.binding	old_used	old	1
-@	rune/crates/rune/src/experimental_core/frontend/receiver_proofs/fields.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/receiver_proofs/fields.rs
 file::impl Proofs::field_graph	rust.parameter	old	old	1
-@	rune/crates/rune/src/experimental_core/frontend/self_receiver_collision.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/self_receiver_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/self_receiver_families.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/self_receiver_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/self_receiver_tests.rs
 file	rust.fn	self_receiver_native_families_preserve_m3_lowering_or_match_stock	stock	1
 file	rust.fn	self_receiver_stock_oracles	stock	1
 file::self_receiver_native_families_preserve_m3_lowering_or_match_stock	rust.binding	legacy	legacy	1
-@	rune/crates/rune/src/experimental_core/frontend/store_budget_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/store_budget_progressions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/store_budget_string_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/store_budget_string_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/store_budget_string_tests.rs
 file	rust.fn	host_string_matches_stock_under_the_default_store_budget	stock	1
 file	rust.fn	host_string_stock_and_source_are_frozen	stock	1
 file	rust.fn	stock	stock	1
 file	rust.fn	store_budget_freeze_host_string_stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/store_budget_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/store_budget_tests.rs
 file	rust.fn	default_store_matches_stock_beyond_both_historical_limits	stock	1
 file	rust.fn	stock	stock	1
 file	rust.fn	store_budget_freeze_stock	stock	1
 file	rust.fn	store_budget_sources_and_stock_are_frozen	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/string_builder_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/string_builder_tests.rs
 file::self_append_and_unproved_receiver_calls_use_the_actual_receiver	rust.binding	stock	stock	1
 file::unproved_reserve_can_dispatch_when_no_other_receiver_provides_it	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/vec_constructor_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/vec_constructor_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/vec_constructor_tests.rs
 file	rust.fn	vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence	stock	1
 file	rust.fn	vec_constructor_errors_match_stock_messages	stock	1
 file	rust.fn	vec_constructors_match_stock_and_release_every_reservation	stock	1
@@ -1217,20 +1013,15 @@ file::vec_constructor_capacity_contract_matches_stock_or_declares_allocator_dive
 file::vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence	rust.binding	stock	stock	1
 file::vec_constructor_errors_match_stock_messages	rust.binding	stock	stock	1
 file::vec_constructors_match_stock_and_release_every_reservation	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/vec_resize_contract.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/frontend/vec_resize_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/vec_resize_tests.rs
 file	rust.fn	legacy_observation	legacy	1
 file	rust.fn	vec_resize_freeze_stock_oracle	stock	1
 file	rust.fn	vec_resize_stock_oracle_is_frozen	stock	1
 file::vec_resize_moved_heap_fills_refuse_before_execution	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/frontend/vector_sort_and_held.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/frontend/vector_sort_and_held.rs
 file	rust.fn	held_char_and_string_fragments_retain_the_stock_capacity	stock	1
 file::held_char_and_string_fragments_retain_the_stock_capacity	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/heap.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap.rs
 file::impl Store::field_get_mut	rust.binding	old	old	2
 file::impl Store::field_set_mut	rust.binding	old	old	1
 file::impl Store::field_set_mut	rust.parameter	new	new	1
@@ -1241,47 +1032,19 @@ file::impl Store::reserve_work	rust.parameter	new_edges	new	1
 file::impl Store::set	rust.binding	old	old	2
 file::impl Store::set	rust.parameter	new	new	1
 file::impl Store::set_field	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/admission.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/admission/census_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/allocation_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/boxed_iterator.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/children_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/cloning.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/cloning.rs
 file::impl Store::clone_frame	rust.binding	old	old	1
 file::tests	rust.fn	one_budget_covers_frames_children_and_new_payloads	new	1
-@	rune/crates/rune/src/experimental_core/heap/collection_get.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/comparison.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/default_limits_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/field_iter_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/formatting.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/formatting.rs
 file::impl Sink < 'a >::reserve	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/growth.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/growth.rs
 file::impl Growth::peak	rust.parameter	old_capacity	old	1
-@	rune/crates/rune/src/experimental_core/heap/growth_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/growth_tests.rs
 file::replacements_track_actual_edges_including_aliases_and_self_references	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/host_value.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/host_value_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/hot.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/hot.rs
 file::impl Store::commit_range_next_for_native	rust.parameter	new	new	1
 file::impl Store::iterator_next	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/indexing.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/indexing.rs
 file::impl Store::dynamic_get	rust.binding	old	old	2
 file::impl Store::dynamic_set	rust.parameter	new	new	1
 file::impl Store::object_dynamic_get	rust.binding	old	old	1
@@ -1296,69 +1059,38 @@ file::impl Store::tuple_set	rust.parameter	new	new	1
 file::impl Store::tuple_set_mut	rust.binding	old	old	2
 file::impl Store::tuple_set_mut	rust.parameter	new	new	1
 file::impl Store::tuple_struct_get	rust.binding	old	old	2
-@	rune/crates/rune/src/experimental_core/heap/iter_adapter_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/iter_adapter_tests.rs
 file	rust.fn	filter_map_results_and_into_iter_copy_stock_conversions	stock	1
-@	rune/crates/rune/src/experimental_core/heap/iter_terminal_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/iter_terminal_tests.rs
 file	rust.fn	folds_keep_the_seed_type_and_copy_stock_failures	stock	1
-@	rune/crates/rune/src/experimental_core/heap/iter_terminals.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/literal_bytes.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/literal_bytes/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/literal_bytes/tests/returns.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/method_cmp.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/native.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/native.rs
 file::impl Store::commit_snapshot_for_native	rust.binding	new	new	2
 file::range_next_reachable	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/native/tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/native/tests.rs
 file::b1_store_range_setter_equals_interpreter_advance	rust.binding	new	new	1
 file::b1_store_range_setter_refusals_mutate_nothing	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/heap/native_append.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/native_float.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/native_float.rs
 file::impl Store::commit_float_snapshot	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/heap/native_float_append.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/native_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/native_methods.rs
 file::impl Snapshot::prepare	rust.binding	old	old	1
 file::impl Snapshot::publish	rust.binding	new_fields	new	1
 file::impl Snapshot::publish	rust.binding	old_fields	old	1
-@	rune/crates/rune/src/experimental_core/heap/native_tagged.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/nominal_clone_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/nominal_clone_tests.rs
 file::runtime_nominal_copy_preserves_rtti_child_aliases_and_borrow_failure_after_unit_drop	rust.alias	StockVec	stock	1
-@	rune/crates/rune/src/experimental_core/heap/number_method_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/number_method_tests.rs
 file	rust.fn	failures_copy_stock_conversion_and_change_nothing	stock	1
-@	rune/crates/rune/src/experimental_core/heap/number_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/object_index.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/object_index.rs
 file::Insert::Branch	rust.field	old	old	1
 file::impl Index::undo	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/object_index_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/object_index_tests.rs
 file::object_index_store_operations_and_order	rust.binding	old	old	3
-@	rune/crates/rune/src/experimental_core/heap/object_method_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/object_method_tests.rs
 file::remove_shift_removes_and_insert_appends	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/object_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/object_methods.rs
 file::impl Store::insert_field	rust.binding	old	old	1
 file::impl Store::insert_field	rust.parameter	new	new	1
 file::impl Store::remove_field	rust.binding	old	old	2
-@	rune/crates/rune/src/experimental_core/heap/object_storage.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/object_storage.rs
 file::impl Store::object_field_set_mut	rust.binding	old	old	1
 file::impl Store::object_field_set_mut	rust.parameter	new	new	1
 file::impl Store::object_insert	rust.binding	old	old	1
@@ -1366,80 +1098,41 @@ file::impl Store::object_insert	rust.binding	old_index_bytes	old	1
 file::impl Store::object_insert	rust.parameter	new	new	1
 file::impl Store::object_set_key	rust.binding	old	old	1
 file::impl Store::object_set_key	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/opaque.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/opaque_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/opaque_tests.rs
 file::stale_opaque_metadata_cannot_name_a_released_or_reused_slot	rust.binding	new	new	1
 file::stale_opaque_metadata_cannot_name_a_released_or_reused_slot	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/owned_input.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/owned_input.rs
 file::impl Budget::room	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/owned_output.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/owned_output.rs
 file::impl Builder < '_ >::owner_room	rust.binding	old	old	1
 file::impl Builder < '_ >::push_frame	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/owned_output/tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/owned_output/tests.rs
 file::balanced	rust.binding	fresh	fresh	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/parallel.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/reductions.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/packed_array/reductions.rs
 file	rust.alias	Stock	stock	1
 file	rust.fn	stock	stock	1
 file	rust.fn	stock_array	stock	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/sum_if.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/tests/matrix.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/packed_array/tests/matrix.rs
 file::iterator_malformed	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/tests/matrix/filtered_0451.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/packed_array/tests/matrix/fuel.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/parse_number.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/prepare_boundary_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/programs.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/range_iterator_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/ranges.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/ranges.rs
 file::impl Store::set_other_range_field	rust.binding	old	old	1
 file::impl Store::set_other_range_field	rust.parameter	new	new	1
 file::impl Store::set_range_field	rust.binding	old	old	1
 file::impl Store::set_range_field	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/retain_inline_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/retain_inline_tests.rs
 file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	new	new	1
 file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	new_h	new	1
 file::d9_stale_retain_refused_before_and_after_slot_reuse	rust.binding	old_h	old	1
-@	rune/crates/rune/src/experimental_core/heap/roots.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/roots.rs
 file::impl Store::root_push	rust.binding	new	new	1
 file::impl Store::root_push	rust.parameter	new	new	1
 file::impl Store::root_set	rust.binding	new	new	1
 file::impl Store::root_set	rust.parameter	new	new	1
 file::impl Store::root_set_field	rust.binding	new	new	1
 file::impl Store::root_set_field	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/heap/scalar_release_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/sorting.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/sorting_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/string_builder.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/string_builder.rs
 file::impl Store::string_builder	rust.binding	New	new	1
-@	rune/crates/rune/src/experimental_core/heap/taking.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/taking.rs
 file::impl Store::take_capture	rust.binding	new	new	1
 file::impl Store::take_capture	rust.binding	old	old	1
 file::tests::failed_take_lease_or_capacity_preserves_original	rust.binding	old	old	1
@@ -1449,287 +1142,78 @@ file::tests::self_edge_stays_an_alias_of_the_moved_original	rust.binding	new	new
 file::tests::self_edge_stays_an_alias_of_the_moved_original	rust.binding	old	old	1
 file::tests::take_invalidates_aliases_and_transfers_children_without_retain	rust.binding	new	new	1
 file::tests::take_invalidates_aliases_and_transfers_children_without_retain	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/text_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/text_pipeline.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/text_pipeline.rs
 file::impl Store::pipeline_append	rust.binding	new_len	new	1
-@	rune/crates/rune/src/experimental_core/heap/variant_method_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/variant_method_tests.rs
 file	rust.fn	panic_texts_match_stock	stock	1
-@	rune/crates/rune/src/experimental_core/heap/variant_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/vec_constructors.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/heap/vec_resize.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/heap/vec_resize.rs
 file::impl Store::resize_inline	rust.parameter	new_len	new	1
 file::impl Store::vec_resize	rust.binding	new_len	new	1
 file::impl Store::vec_resize	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/heap/view.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/hir_walk.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/lower.rs
 file::impl Lower < 'a , 'hir >::compound_assign	rust.binding	old	old	2
 file::impl Lower < 'a , 'hir >::write_field	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/lower/adapter_escape.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/array_iter.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/async_blocks.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/dynamic_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/generators.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/lower/generators.rs
 file::impl Lower < '_ , 'hir >::write_tuple_slot	rust.parameter	new	new	1
-@	rune/crates/rune/src/experimental_core/lower/held_await.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/host_callables.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/iter_terminals.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/literal_bytes.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/missing_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/number_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/lower/number_methods.rs
 file::impl Lower < '_ , '_ >::number_receiver	rust.alias	Old	old	1
-@	rune/crates/rune/src/experimental_core/lower/object_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/packed_array.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/parse_number.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/patterns.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/result_callbacks.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/self_receiver.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/small_forms.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/sorting.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/static_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/string_builder.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/text_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/text_pipeline.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/variant_methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/vec_constructors.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/lower/vec_resize.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/mod.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/nominal.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/nominal.rs
 file::tests	rust.fn	concurrent_publication_keeps_old_entries_readable	old	1
 file::tests::batch_boundaries_are_atomic_and_deduplicated	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/nominal/construction_micro.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/nominal/receiver_domain_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/provenance.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/receiver_domain.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/abi.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/b1_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/budget.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/budget.rs
 file::tests	rust.fn	budget_charges_before_allocating_and_counts_old_and_new_during_growth	new	1
 file::tests	rust.fn	budget_charges_before_allocating_and_counts_old_and_new_during_growth	old	1
-@	rune/crates/rune/src/experimental_core/region/cache.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/cache.rs
 file::capture_live_write_destination	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/cache/methods.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/cache/miri_fallback_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/cache/recursion.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/commit.rs
 file::IterCommit	rust.field	new	new	1
 file::apply	rust.binding	old	old	1
 file::tests	rust.fn	p2b_validate_is_pure_and_rechecks_old_values	old	1
 file::validate_mode	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/commit/append.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/b1_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/counts.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/counts/schedule.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/commit/counts/schedule.rs
 file::run	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/commit/counts/schedule/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/fill.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/fill/modular.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/fill/modular/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/r1_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/read_three.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/staged_tiles.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/writers.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/commit/writers/schedule.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/commit/writers/schedule.rs
 file::execute	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/commit/writers/schedule/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/method_fields.lua
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/method_fields.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/method_vector.lua
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/method_vector.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/n2_sieve.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/n3_shared_rows.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/recursive_mixed.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/recursive_tail.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/vec_append_million_bool.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/vec_append_million_i64.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/vec_iter_bool.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/fixtures/vec_iter_i64.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/hook.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/length.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/mod.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/mod.rs
 file::NodeOp::Push	rust.field	new	new	1
 file::NodeOp::Set	rust.field	new	new	1
 file::check_parts	rust.binding	new	new	2
 file::footprint	rust.binding	new	new	2
 file::impl FunctionContext < 'f , 'b >::analyze_header	rust.binding	new	new	9
 file::impl FunctionContext < 'f , 'b >::float_element_refusal	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/region/n1_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/n1_tests.rs
 file	rust.fn	n1_new_copy_guard_and_cancel_refuse_before_runner_or_mutation	new	1
-@	rune/crates/rune/src/experimental_core/region/n2_tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/n3_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/n3_tests.rs
 file::n3_none_preserves_output_and_invalid_exit_rolls_back_cursor	rust.binding	old_window	old	1
-@	rune/crates/rune/src/experimental_core/region/n4_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/n4_tests.rs
 file::n4_invalid_records_and_leases_publish_nothing	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/p2b_tests.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/p2b_tests.rs
 file	rust.fn	p2b_unit_i64_bool_temp_reuse_uses_dynamic_units_mask	temp	1
 file::p2b_release_writes_unit_and_commit_writes_value_unit	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/region/pair.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/read_three.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/recursion/methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/recursion/methods.rs
 file::analyze	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/region/recursion/methods/compact.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/recursion/methods/compact.rs
 file::slots	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/region/recursion/methods/entry.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/recursion/mod.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/recursion/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/simulate.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/simulate.rs
 file::run	rust.binding	new	new	3
-@	rune/crates/rune/src/experimental_core/region/tests.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/region/write_pair.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/write_pair.rs
 file::impl FunctionContext < '_ , '_ >::prove_write_pair	rust.binding	new	new	1
 file::packed_store	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/region/write_pair/carried.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/write_pair/carried.rs
 file::prove	rust.binding	new	new	2
-@	rune/crates/rune/src/experimental_core/region/write_pair/fill.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/region/write_pair/fill.rs
 file::impl FunctionContext < '_ , '_ >::prove_fill	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/tests/allocation_path.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/boundary_internal.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/boundary_internal.rs
 file::moved	rust.fn	new_store	new	1
-@	rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/c11c_stopgap.rs
 file::c11b_move_admissions_restored_after_root_proof	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/c11c_stopgap/seeds.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_digest.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_inputs.tsv
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_p1_counts.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_raw_bindings.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_refusal_spans.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_refusals.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_resource_anchors.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_resources.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/callback_sort_retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_impl_disclosures.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_inputs.tsv
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_p1_counts.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_p1_ruling.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/cmp_ordering_retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/compile_diagnostics.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/constant_structure.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/constant_structure.rs
 file	rust.fn	new_forms_share_limits_and_preserve_cycle_detection	new	1
 file::constant_functions_materialize_and_return	rust.binding	stock	stock	1
 file::constant_local_failure_drops_partial_values	rust.binding	stock	stock	1
 file::option_fields_materialize_independently	rust.binding	stock	stock	1
 file::selection_blocks_and_branches_materialize_independently	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/diagnostics.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/diagnostics.rs
 file	rust.fn	comparison_type_values_use_stock_hash_order_including_nominals	stock	1
 file	rust.fn	field_compound_leased_nonrecords_and_string_alias_match_stock	stock	1
 file	rust.fn	iteration_nominal_and_function_hashes_match_lowered_stock_values	stock	1
@@ -1761,32 +1245,12 @@ file::retained_diagnostics_and_semantic_gaps_are_explicit	rust.binding	legacy_sp
 file::retained_diagnostics_and_semantic_gaps_are_explicit	rust.binding	legacy_text	legacy	1
 file::retained_diagnostics_and_semantic_gaps_are_explicit	rust.binding	stock	stock	3
 file::vector_dynamic_set_borrows_before_converting_the_index	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/differential.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/differential.rs
 file	rust.fn	legacy_encode	legacy	1
 file::run	rust.binding	got_stock	stock	1
 file::run	rust.binding	legacy_w	legacy	1
 file::run	rust.binding	stock_effects	stock	1
-@	rune/crates/rune/src/experimental_core/tests/differential/PROVENANCE.txt
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/differential_cases.tsv
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/programs/addendum.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/programs/objfmt.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/programs/operators.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/programs/rebind.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/differential/programs/supplement.rn
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/dispatch_state.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/dynamic_host_arity.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/embedding_boundary.rs
 file	rust.fn	budget_edges_complete_whenever_legacy_completes_including_callbacks	legacy	1
 file	rust.fn	script_formatting_policy_matches_live_legacy_beyond_old_default_limits	legacy	1
 file	rust.fn	script_formatting_policy_matches_live_legacy_beyond_old_default_limits	old	1
@@ -1796,39 +1260,24 @@ file::budget_edges_complete_whenever_legacy_completes_including_callbacks	rust.b
 file::budget_edges_complete_whenever_legacy_completes_including_callbacks	rust.binding	new_remaining	new	1
 file::budget_edges_complete_whenever_legacy_completes_including_callbacks	rust.binding	old	old	4
 file::script_formatting_policy_matches_live_legacy_beyond_old_default_limits	rust.binding	legacy	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary/budget_edges.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/embedding_boundary/budget_edges.rs
 file::live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes	rust.binding	legacy	legacy	1
 file::live_budget_edges_obey_all_four_classes_and_two_way_progress_prefixes	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary/formatting_depth.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/embedding_boundary/formatting_depth.rs
 file	rust.fn	permissive_templates_match_legacy_depth_for_every_container_and_scalar_leaf	legacy	1
 file::compare_inner	rust.binding	legacy	legacy	1
 file::compare_inner	rust.binding	new	new	3
 file::compare_inner	rust.binding	old	old	4
 file::compare_object_text	rust.parameter	new	new	1
 file::compare_object_text	rust.parameter	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary/metering.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary/native_policy.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/embedding_boundary/result_shapes.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/executor.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/formatting.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/formatting.rs
 file	rust.fn	sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	stock	1
 file::sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/frontend.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/frontend.rs
 file	rust.fn	construction_refuses_format_but_admits_constant_indexing_and_stock_closure	stock	1
 file	rust.fn	source_constant_data_materializes_fresh_and_releases	fresh	1
 file	rust.fn	source_named_function_tokens_use_new_frames_only	new	1
-@	rune/crates/rune/src/experimental_core/tests/gap_corpus.tsv
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt.rs
 file	rust.ItemMod	legacy_unit_receipts	legacy	1
 file	rust.fn	l1_fresh_detail	fresh	1
 file	rust.fn	l1_stock_detail	stock	1
@@ -1843,32 +1292,16 @@ file::corpus	rust.binding	stock	stock	1
 file::index_contract	rust.binding	stock	stock	1
 file::panic_class_alias_preserves_exact_message_stream_kind_and_phase_checks	rust.binding	stock	stock	1
 file::warning_comparisons_keep_multiplicity_and_nonwarning_diagnostics	rust.binding	legacy	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/assertions.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/assertions.rs
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	stock_row	stock	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/byte_strings.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort.rs
 file	rust.fn	legacy_observe	legacy	1
 file::legacy_observe	rust.binding	legacy_context	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/check_contract.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/contract.rs
 file	rust.fn	c11_control_stock	stock	1
 file	rust.fn	live_stock_case	stock	1
 file::c11_c5_primary	rust.parameter	stock	stock	1
@@ -1894,99 +1327,48 @@ file::compare_row	rust.parameter	live_stock	stock	1
 file::contract	rust.binding	live_stock	stock	1
 file::contract	rust.binding	stock_run	stock	1
 file::live_stock_case	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/controls.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/error.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/error.rs
 file::struct_rtti	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/fixture.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/fixture.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_context	legacy	1
 file::legacy_context	rust.binding	legacy_context	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/frozen_controls.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/frozen_controls.rs
 file::p1_digest_and_semantic_drift_are_rejected	rust.binding	stock	stock	1
 file::resource_and_refusal_constraints_reject_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/projection.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/projection.rs
 file::resource_completion_live	rust.parameter	stock	stock	1
 file::resource_valid	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/retained_enforce.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/retained_enforce.rs
 file::c11_enforce_diagnostic	rust.parameter	stock	stock	1
 file::c11_retained_frame_shape_d1b	rust.parameter	stock	stock	1
 file::stale_closure_refusals_are_preserved_and_reclassified	rust.binding	_stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/s7a_runtime_progression.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/s7a_runtime_progression.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/s7a_runtime_progression.rs
 file::c11_s7a_runtime_progression	rust.parameter	live_stock	stock	1
 file::s7a_non_vector_progression_rejects_identity_effect_and_error_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/stale_refusal_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/captures.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/captures.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/captures/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/captures/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/captures/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/c13_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/c17c_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/contract.rs
 file::compare_envelope	rust.parameter	stock	stock	1
 file::d1_live_cmp_expectation	rust.parameter	stock	stock	1
 file::run_contract	rust.binding	live_stock	stock	1
 file::run_contract	rust.binding	stock	stock	2
 file::run_contract	rust.binding	stock_projection	stock	1
 file::run_contract	rust.binding	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/control_stock.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/control_stock.rs
 file	path.file	control_stock	stock	1
 file	rust.fn	diagnostic_stock	stock	1
 file::diagnostic_stock	rust.binding	stock	stock	3
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/d1_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/observe.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/observe.rs
 file::struct_rtti	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/p1.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/p1_controls.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/p1_controls.rs
 file::p1_frozen_rows_and_adversarial_controls	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/pins.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/retained.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/retained.rs
 file::c9_retained_borrow_pin_rejects_every_other_semantic_drift	rust.binding	bad_stock	stock	1
 file::c9_retained_borrow_pin_rejects_every_other_semantic_drift	rust.binding	stock	stock	1
 file::miri_c9_retained_borrow_pin_rejects_every_other_semantic_drift	rust.binding	bad_stock	stock	1
 file::miri_c9_retained_borrow_pin_rejects_every_other_semantic_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/site_enforce.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/site_enforce.rs
 file::c9_frozen_diagnostics_reject_unlisted_sites_frames_and_callers	rust.binding	bad_stock	stock	1
 file::c9_frozen_diagnostics_reject_unlisted_sites_frames_and_callers	rust.binding	stock	stock	1
 file::compare_c9_diagnostic_retained	rust.binding	fresh_sites	fresh	1
@@ -1999,104 +1381,39 @@ file::miri_c9_diagnostic_frame	rust.binding	bad_stock	stock	1
 file::miri_c9_diagnostic_frame	rust.binding	stock	stock	1
 file::miri_c9_diagnostic_site	rust.binding	bad_stock	stock	1
 file::miri_c9_diagnostic_site	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/stale_refusal_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/stock_observer.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/stock_observer.rs
 file	path.file	stock_observer	stock	1
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/constructors.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	expected_stock	stock	1
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	stock_projection	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/README.md
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/bounded.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/constructors/bounded.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/c15b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/c16f_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/constructors/contract.rs
 file::compare	rust.parameter	stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/p1.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/contract_rows.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/contract_rows.rs
 file::impl RowContext::observations	rust.parameter	legacy	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/contracts.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1b_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1b_diagnostics.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_debug_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_record_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1d_intentional_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1d_numeric_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1e_diagnostics.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/d1e_diagnostics.rs
 file	rust.fn	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/d1e_intentional_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/deferred_index.rs
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/deferred_index/contract.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/observe.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/retained.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/deferred_index/retained.rs
 file::miri_retained_chain	rust.binding	stock	stock	1
 file::miri_retained_display	rust.binding	stock	stock	1
 file::miri_retained_frame	rust.binding	stock	stock	1
 file::retained_matches	rust.parameter	stock	stock	1
 file::retained_pins_reject_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host.rs
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/contract.rs
 file	rust.ItemConst	C10_FRESH_EXPECTATIONS	fresh	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	legacy_warnings	legacy	1
@@ -2104,176 +1421,69 @@ file::contract	rust.binding	stock	stock	1
 file::contract	rust.binding	stock_common	stock	1
 file::contract	rust.binding	stock_stderr	stock	1
 file::contract	rust.binding	stock_stdout	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/contract_controls.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/contract_controls.rs
 file	rust.fn	c10_live_stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/controls.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/digest.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/fixture.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/fixture.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_context	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/fresh_expectations.json
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/fresh_expectations.json
 file	path.file	fresh_expectations	fresh	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/observe.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/projection.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/c17f_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/c18b3a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/c18b3b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/c18b3e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/contract.rs
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/s6_progressions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/supplement.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/supplement.rs
 file	rust.fn	legacy_supplement	legacy	1
 file::host_returned_context_type_reaches_dispatch_only_through_the_boundary	rust.binding	stock	stock	1
 file::plain_recursion_meets_the_frame_limit_like_dispatch	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/enum_variants.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	expected_stock	stock	1
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	stock_projection	stock	1
 file::context_variants_are_refused_before_effects	rust.binding	legacy_sources	legacy	1
 file::same_variant_compares_across_tuple_and_named_programs	rust.binding	legacy_values	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/README.md
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/bounded.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/enum_variants/bounded.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/c16e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/c16f_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/c16h_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/enum_variants/contract.rs
 file::compare	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/d1_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/p1.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/expression_calls.rs
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/c16f_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/c17a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/disposition.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/field_iter.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/field_iter.rs
 file	rust.fn	legacy_probe	legacy	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/format_specs.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/format_specs.rs
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/format_specs/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/format_specs/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/format_specs/contract.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
 file::d1e_moved_parent_chain_allowance_is_retired	rust.binding	fresh	fresh	1
 file::d1e_moved_parent_chain_allowance_is_retired	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/format_specs/d1e_intentional_chain.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/function_values.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::context	rust.binding	old_module	old	1
 file::run_contract	rust.binding	fresh	fresh	1
 file::run_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/c16h_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/function_values/contract.rs
 file::c16h_admission	rust.parameter	stock	stock	1
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/host_bridge.rs
 file	rust.fn	legacy_error_metadata	legacy	1
 file	rust.fn	legacy_precedence_supplement	legacy	1
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	legacy_replay	legacy	1
 file	rust.fn	stock_row	stock	1
 file::Case	rust.field	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/host_bridge/contract.rs
 file	rust.fn	native_argument_failure_matches_stock_kind_message_site_and_effects	stock	1
 file	rust.fn	retained_unit_arity_is_one_label_source_and_stock_schema	stock	1
 file::contract	rust.binding	stock	stock	1
@@ -2282,190 +1492,66 @@ file::native_argument_failure_matches_stock_kind_message_site_and_effects	rust.b
 file::native_argument_failure_matches_stock_kind_message_site_and_effects	rust.binding	legacy_error	legacy	1
 file::native_argument_failure_matches_stock_kind_message_site_and_effects	rust.binding	legacy_sources	legacy	1
 file::native_argument_failure_matches_stock_kind_message_site_and_effects	rust.binding	legacy_tape	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/fixture.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/host_bridge/fixture.rs
 file	rust.fn	legacy_context	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/identity.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0336_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0337_method_refusals.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0344_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/contract.rs
 file::callback_frames	rust.parameter	stock	stock	1
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_receivers.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::run_contract	rust.binding	fresh	fresh	1
 file::run_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/0344_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/c17d_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_receivers/contract.rs
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/release_cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/0345_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/contract.rs
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/labeled_blocks.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/labeled_blocks.rs
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/labeled_blocks/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/legacy_unit_receipts.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/legacy_unit_receipts.rs
 file	path.file	legacy_unit_receipts	legacy	1
 file	rust.fn	legacy_unit_child	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/len_clone.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/len_clone.rs
 file	rust.fn	legacy_global_probe	legacy	1
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	stock_expected	stock	1
 file::contract	rust.binding	stock	stock	1
 file::global_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/live_oracle.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_binders.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/loop_binders.rs
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_binders/c16e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_binders/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_iterator.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/loop_iterator.rs
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_iterator/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/after.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/all_consumers.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/before.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/intentional.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/methods.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/bounded.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/methods/bounded.rs
 file::c13_live_expected	rust.binding	stock	stock	1
 file::contract	rust.binding	stock_stderr	stock	1
 file::contract	rust.binding	stock_stdout	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c14_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c15_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c15b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c17a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c17b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/c18b1_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/contract.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/d1_diagnostics.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/numeric_parse_admission.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/move_captures.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_context	legacy	1
 file::child_driver	rust.binding	legacy_context	legacy	1
@@ -2473,10 +1559,7 @@ file::legacy_context	rust.binding	legacy_context	legacy	1
 file::oracle_case_bindings	rust.binding	old	old	1
 file::run_contract_cases	rust.binding	fresh	fresh	1
 file::run_contract_cases	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/move_captures/contract.rs
 file::verify_function_copy_record	rust.binding	fresh	fresh	1
 file::verify_function_copy_record	rust.binding	old	old	1
 file::verify_function_copy_record	rust.parameter	stock	stock	1
@@ -2487,165 +1570,47 @@ file::verify_record	rust.binding	old	old	1
 file::verify_record	rust.binding	old_rendered	old	1
 file::verify_record	rust.binding	old_text	old	1
 file::verify_record	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/disposition.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/function_tokens_cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/function_tokens_disposition.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/nominal_clone.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/nominal_clone.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/nominal_clone/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/0337_method_refusals.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/0344_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods/contract.rs
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_keys.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::run_contract	rust.binding	fresh	fresh	1
 file::run_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/0344_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/0345_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_keys/contract.rs
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/0277_get_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/0344_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_methods/contract.rs
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/supplement_cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/supplement_freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_order.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::run_contract	rust.binding	fresh	fresh	1
 file::run_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/c17b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/c17d_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/object_order/contract.rs
 file::admitted	rust.binding	without_old_results	old	1
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/o1b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/option_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/c17b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/c18b3a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/option_methods/contract.rs
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/output_macros.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/output_macros.rs
 file	rust.ItemStruct	StockRow	stock	1
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	stock_rows	stock	1
@@ -2660,8 +1625,7 @@ file::debug_supplement	rust.binding	stock	stock	1
 file::debug_supplement	rust.binding	stock_ids	stock	1
 file::debug_supplement	rust.binding	stock_shape	stock	1
 file::direct_print_supplement	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/patterns.rs
 file	rust.ItemStruct	StockRun	stock	1
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	legacy_supplement2_probe	legacy	1
@@ -2674,16 +1638,7 @@ file::inventory	rust.binding	stock_record	stock	1
 file::inventory	rust.binding	stock_site	stock	1
 file::inventory	rust.binding	stock_stderr	stock	1
 file::inventory	rust.binding	stock_stdout	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns/c15_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns/c15b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns/c16e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns/c17a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/patterns/result_supplement.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/patterns/result_supplement.rs
 file	rust.fn	legacy_probe	legacy	1
 file	rust.fn	legacy_replay	legacy	1
 file::contract	rust.binding	old	old	1
@@ -2691,46 +1646,25 @@ file::contract	rust.binding	stock	stock	1
 file::matrix_labels_are_unique_and_disjoint_from_c3	rust.binding	old	old	1
 file::replay	rust.binding	new	new	1
 file::replay	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/range_index.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/range_index.rs
 file::contract_cases	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/remaining_patterns.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/remaining_patterns.rs
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/remaining_patterns/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/runtime_error_class.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_compile_controls.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_format_ingresses.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_format_key_gaps.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_format_providers.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_format_providers.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/s7a_format_providers.rs
 file	rust.fn	legacy_alias	legacy	1
 file	rust.fn	legacy_ingress	legacy	1
 file::formatter_key_alias_and_foreign_root_gaps_close_before_execution	rust.binding	stock	stock	1
 file::frozen_diagnostic_and_dynamic_formatting_ingresses_close	rust.binding	stock_observation	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_runtime.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_runtime.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/s7a_runtime.rs
 file	rust.fn	assert_stock_observation	stock	1
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	legacy_s7a_collect	legacy	1
 file	rust.fn	legacy_s7a_contract	legacy	1
 file	rust.fn	legacy_typed	legacy	1
 file::s7a_contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s7b1_host_outputs.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/s8_tuple.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/s8_tuple.rs
 file	rust.fn	legacy_float_hash_and_bad_format_have_compile_time_refusals	legacy	1
 file	rust.fn	nested_nan_cmp_preserves_stock_diagnostic	stock	1
 file	rust.fn	structural_cmp_depth_and_cycle_match_live_stock	stock	1
@@ -2752,66 +1686,34 @@ file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	fresh	fresh	1
 file::structural_cmp_depth_and_cycle_match_live_stock	rust.binding	stock	stock	1
 file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	fresh	fresh	1
 file::unit_and_tuple_audit_matches_live_stock_or_declared_refusal	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods.rs
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods/contract.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods/frame_policy.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods/frame_policy.rs
 file::retained_frame_matches	rust.binding	stock	stock	1
 file::retained_frame_matches	rust.parameter	stock	stock	1
 file::retained_frame_rule_rejects_drift_and_extra_callers	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods/observe.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods_supplement.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods_supplement.rs
 file	rust.fn	legacy_observe	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods_supplement/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/scalar_methods_supplement/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/scalar_methods_supplement/contract.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_c12_error	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/README.md
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/contract.rs
 file::contract	rust.binding	stock	stock	1
 file::contract	rust.binding	stock_stderr	stock	1
 file::contract	rust.binding	stock_stdout	stock	1
 file::contract	rust.binding	stock_subject	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/error.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/error.rs
 file::struct_rtti	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/frozen.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/p1.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/p1.rs
 file::p1_controls	rust.binding	new	new	1
 file::p1_controls	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/p1_counts.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/policies.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/retained.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/small_forms/retained.rs
 file::c12_enforce_diagnostics	rust.binding	stock	stock	1
 file::c12_reconcile_leaf	rust.binding	fresh_sites	fresh	1
 file::c12_reconcile_leaf	rust.binding	legacy	legacy	1
@@ -2820,496 +1722,112 @@ file::c12_reconcile_leaf	rust.parameter	fresh	fresh	1
 file::c12_reconcile_leaf	rust.parameter	stock	stock	1
 file::retained_pins_and_negative_controls	rust.binding	fresh	fresh	1
 file::retained_pins_and_negative_controls	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/static_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c17f_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b1_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3d_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/static_methods/contract.rs
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/s6_progressions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/shadow.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/static_methods/shadow.rs
 file	rust.fn	legacy_shadow	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_methods.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	expected_stock	stock	1
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	stock_projection	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/README.md
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/bounded.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_methods/bounded.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/c14b_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/c18b3a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_methods/contract.rs
 file::compare	rust.parameter	stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/p1.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/receiver_policy.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	expected_stock	stock	1
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	stock_projection	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/README.md
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/bounded.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline/bounded.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/c17d_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline/contract.rs
 file::compare	rust.parameter	stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/fixture.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/p1.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/runtime_graph.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/tuple_let.rs
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	legacy_observe_with_warnings	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/c16e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/cases.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/tuple_let/contract.rs
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/observe.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/policy.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/tuple_let/policy.rs
 file	rust.fn	legacy_projection	legacy	1
 file	rust.fn	miri_fixtures_match_live_stock	stock	1
 file::check_intentional	rust.parameter	stock	stock	1
 file::intentional_rulings_reject_drift	rust.binding	stock	stock	2
 file::miri_fixtures_match_live_stock	rust.binding	stock	stock	1
 file::miri_intentional_rulings_reject_drift	rust.binding	stock	stock	2
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/tuple_let/retained.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/tuple_let/retained.rs
 file::retained_expected	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/type_values.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/0345_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/c17e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/type_values/contract.rs
 file::verify_case	rust.parameter	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/vec_local.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/vec_local.rs
 file	rust.fn	legacy_observe	legacy	1
 file	rust.fn	legacy_observe_with_warnings	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/vec_local/c16e_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/vec_local/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/vec_local/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity.rs
 file	rust.alias	stock	stock	1
 file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/0279_contract_updates.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/0337_method_refusals.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/0347_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/c18a_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/c18b1_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/c18b3c_admissions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/cases.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/contract.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/contract.rs
 file	rust.ItemConst	STOCK_DEFECTS	stock	1
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/dispositions.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/freeze.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/run.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/generators.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/io_policy.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/len_clone_stock.md
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/len_clone_stock.md
 file	path.file	len_clone_stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/loop_control.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/loop_control_listing.txt
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/lowering_shape.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/macro_certification.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/macro_certification.rs
 file	rust.fn	legacy_build_uses_the_replacing_custom_macro	legacy	1
 file	rust.fn	nan_assertion_operands_work_without_admitting_new_source_constants	new	1
 file::certified_string_constructor_copies_and_checks_its_argument	rust.binding	stock	stock	2
 file::nan_assertion_operands_work_without_admitting_new_source_constants	rust.binding	stock	stock	1
 file::source_std_spelling_never_intercepts_the_certified_crate_function	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/match_receivers.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/method_diagnostics_controls.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/method_diagnostics_controls.rs
 file	rust.alias	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/miri_fixtures.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/mod.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/name_projection.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/patterns_safety.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/patterns_safety.rs
 file::pc_locations	rust.binding	new	new	1
 file::pc_locations	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_core/tests/predecode.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/predecode.rs
 file	rust.fn	cache_preparation_refuses_the_old_charge_scratch_only_budget	old	1
 file::same	rust.binding	a_new	new	4
 file::same	rust.binding	b_new	new	4
-@	rune/crates/rune/src/experimental_core/tests/result_callbacks.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/result_callbacks.rs
 file::result_callback_ownership_contract	rust.binding	legacy	legacy	1
-@	rune/crates/rune/src/experimental_core/tests/semantics.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/store_integrity.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/store_integrity.rs
 file	rust.fn	refused_vector_growth_does_not_retain_new_edge_or_publish_it	new	1
 file	rust.fn	vector_growth_retain_failure_leaves_old_buffer_and_charge	old	1
-@	rune/crates/rune/src/experimental_core/tests/strict_conditions.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/strict_conditions.rs
 file::both_engines_agree_on_strict_conditions_locations_and_effects	rust.binding	legacy_w	legacy	1
 file::both_engines_agree_on_strict_conditions_locations_and_effects	rust.binding	stock	stock	1
 file::both_engines_preserve_short_circuit_and_single_rhs_evaluation	rust.binding	legacy_w	legacy	1
 file::both_engines_preserve_short_circuit_and_single_rhs_evaluation	rust.binding	stock	stock	1
 file::no_else_is_unit_and_effect_occurs_once	rust.binding	legacy_w	legacy	1
 file::no_else_is_unit_and_effect_occurs_once	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/struct_names.rs
-file	path.directory	experimental_core	experimental	1
+@	rune/crates/rune/src/execution/tests/struct_names.rs
 file	rust.fn	names_layout_snapshots_and_nested_debug_match_stock	stock	1
 file::cross_program_identity_keeps_each_values_fields_and_early_return	rust.binding	stock	stock	1
 file::names_layout_snapshots_and_nested_debug_match_stock	rust.binding	legacy_source	legacy	1
 file::names_layout_snapshots_and_nested_debug_match_stock	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_core/tests/tuple_let_retained.json
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/tests/values.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_core/value.rs
-file	path.directory	experimental_core	experimental	1
-@	rune/crates/rune/src/experimental_native/audit.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/axpy.rs
-file	path.directory	experimental_native	experimental	1
-file::Row	rust.field	old	old	1
-file::plants	rust.binding	new	new	1
-file::plants	rust.binding	old	old	1
-file::plants	rust.binding	old_address	old	1
-file::plants	rust.binding	old_value	old	1
-file::prove	rust.binding	old	old	2
-@	rune/crates/rune/src/experimental_native/audit/count_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/dot_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/fill.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/filtered_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/independent.rs
-file	path.directory	experimental_native	experimental	1
-file::impl Proof::derive	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_native/audit/independent/plants.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/listing.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/listing/tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/selection.rs
-file	path.directory	experimental_native	experimental	1
-file::expression	rust.binding	old	old	1
-file::prove	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/audit/sum_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/vector_writer.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/audit/vector_writer/pair_listing.rs
-file	path.directory	experimental_native	experimental	1
-file::impl Trace < 'a >::visit	rust.binding	new	new	1
-file::plants	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/experimental_native/audit/writer_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/b1_tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/boundary.rs
-file	path.directory	experimental_native	experimental	1
-file::impl IterCode < '_ >::collect	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/boundary/count_kernel.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/boundary/fill_kernel.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/boundary/fill_kernel/proof.rs
-file	path.directory	experimental_native	experimental	1
-file::prove	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_native/boundary/sum_if.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/boundary/sum_if/tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/exec_tests.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.fn	child_new_cases	new	1
-file	rust.fn	new_cases	new	1
-file	rust.fn	p1_native_differential_new_cases	new	1
-file	rust.fn	reused_temp	temp	1
-@	rune/crates/rune/src/experimental_native/fixtures/r1_region_bytes.txt
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/fuel_tests.rs
-file	path.directory	experimental_native	experimental	1
-file::check_fuel_selected_only	rust.parameter	new	new	1
-file::check_fuel_selected_only	rust.parameter	old	old	1
-file::child_selected_only_controls	rust.binding	new	new	3
-file::child_selected_only_controls	rust.binding	old	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_line	old	1
-file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_name	old	1
-@	rune/crates/rune/src/experimental_native/iterator.rs
-file	path.directory	experimental_native	experimental	1
-file::capture	rust.binding	temp	temp	1
-file::hoist	rust.binding	old	old	2
-@	rune/crates/rune/src/experimental_native/iterator/proof.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/lower.rs
-file	path.directory	experimental_native	experimental	1
-file::build	rust.binding	new	new	3
-@	rune/crates/rune/src/experimental_native/lower/carried_prefix.rs
-file	path.directory	experimental_native	experimental	1
-file::analyze	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_native/lower/count_prefix.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.ItemConst	TEMP	temp	1
-@	rune/crates/rune/src/experimental_native/lower/counts.rs
-file	path.directory	experimental_native	experimental	1
-file::impl Cursor < '_ >	rust.method	temp	temp	1
-@	rune/crates/rune/src/experimental_native/lower/dot_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/lower/filtered_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/lower/fused_prefix.rs
-file	path.directory	experimental_native	experimental	1
-file::analyze	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_native/lower/pair_hoist.rs
-file	path.directory	experimental_native	experimental	1
-file::apply	rust.binding	new_value	new	1
-@	rune/crates/rune/src/experimental_native/lower/recursion.rs
-file	path.directory	experimental_native	experimental	1
-file::build	rust.binding	new	new	2
-file::build	rust.binding	old	old	3
-@	rune/crates/rune/src/experimental_native/lower/selection.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.fn	require_temp	temp	1
-file::emit	rust.binding	new	new	1
-file::emit	rust.binding	old	old	5
-@	rune/crates/rune/src/experimental_native/lower/sum_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/lower/writer_prefix.rs
-file	path.directory	experimental_native	experimental	1
-file::analyze	rust.binding	new	new	1
-@	rune/crates/rune/src/experimental_native/mod.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/float.rs
-file	path.directory	experimental_native	experimental	1
-file::differential	rust.binding	old	old	2
-@	rune/crates/rune/src/experimental_native/p2_tests/packed.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/bitmap.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/bool_length.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/condition_length.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/condition_pair.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/count_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/counts.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/dot_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/filtered_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/index_fill.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.ItemConst	OLD	old	1
-file	rust.fn	legacy_fill	legacy	1
-file::benchmark_pass	rust.parameter	legacy	legacy	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/index_fill/multi_fill.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.fn	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/index_fill/multi_fill/modular.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/integer_negation.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/negation.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/read_three.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/selection.rs
-file	path.directory	experimental_native	experimental	1
-file::plants	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/sum_prefix.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/two_vectors.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_pair.rs
-file	path.directory	experimental_native	experimental	1
-file::audit_controls	rust.binding	old	old	1
-file::invariant_coefficient_fixture	rust.binding	temp	temp	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_pair/vector_controls.rs
-file	path.directory	experimental_native	experimental	1
-file::check	rust.binding	old	old	1
-file::impl Case < '_ >::run	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_three.rs
-file	path.directory	experimental_native	experimental	1
-file::audit_controls	rust.binding	is_old_region	old	1
-file::audit_controls	rust.binding	old	old	2
-file::audit_controls	rust.binding	old_map	old	1
-file::audit_controls	rust.binding	old_pair	old	1
-file::audit_controls	rust.binding	old_read	old	1
-file::leave_sum_live	rust.binding	new	new	1
-file::malformed	rust.binding	new	new	1
-file::short_operands	rust.binding	stock	stock	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_three/vector_controls.rs
-file	path.directory	experimental_native	experimental	1
-file::check	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_tiles.rs
-file	path.directory	experimental_native	experimental	1
-file::child_packed_write_tile_threshold	rust.binding	new_store	new	1
-file::child_packed_write_tile_threshold	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_tiles/independent.rs
-file	path.directory	experimental_native	experimental	1
-file	rust.fn	new_store	new	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_tiles/multicore.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_tiles/wide.rs
-file	path.directory	experimental_native	experimental	1
-file::routes	rust.binding	old	old	1
-@	rune/crates/rune/src/experimental_native/p2_tests/packed/write_tiles/wide/pairs.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p2b_tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/p3a_tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/r1_tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/tests.rs
-file	path.directory	experimental_native	experimental	1
-@	rune/crates/rune/src/experimental_native/w13_tests.rs
-file	path.directory	experimental_native	experimental	1
-file::check_w13_delta	rust.parameter	new	new	1
-file::check_w13_delta	rust.parameter	old	old	1
-file::w13_golden_comparator_controls	rust.binding	new	new	2
-file::w13_golden_comparator_controls	rust.binding	old	old	1
 @	rune/crates/rune/src/fmt/output.rs
 file::impl Buffer	rust.method	new	new	1
 file::impl Source	rust.method	new	new	1
@@ -3351,10 +1869,6 @@ file::dead_forms_report_the_same_error_and_span	rust.binding	legacy	legacy	1
 file::impl Indexer < '_ , '_ >	rust.method	insert_new_item	new	1
 @	rune/crates/rune/src/languageserver/envelope.rs
 file	rust.ItemStruct	V2	v2	1
-@	rune/crates/rune/src/lib.rs
-file	rust.ItemMod	experimental_column_primitives	experimental	1
-file	rust.ItemMod	experimental_core	experimental	1
-file	rust.ItemMod	experimental_native	experimental	1
 @	rune/crates/rune/src/module/module.rs
 file::impl Module	rust.method	inner_new	new	1
 file::impl Module::host_function_await	rust.parameter	legacy	legacy	1
@@ -3410,6 +1924,101 @@ file	rust.fn	string_new	new	1
 @	rune/crates/rune/src/modules/vec.rs
 file	rust.fn	vec_new	new	1
 file::resize	rust.parameter	new_len	new	1
+@	rune/crates/rune/src/native_backend/audit/axpy.rs
+file::Row	rust.field	old	old	1
+file::plants	rust.binding	new	new	1
+file::plants	rust.binding	old	old	1
+file::plants	rust.binding	old_address	old	1
+file::plants	rust.binding	old_value	old	1
+file::prove	rust.binding	old	old	2
+@	rune/crates/rune/src/native_backend/audit/independent.rs
+file::impl Proof::derive	rust.binding	new	new	1
+@	rune/crates/rune/src/native_backend/audit/selection.rs
+file::expression	rust.binding	old	old	1
+file::prove	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/audit/vector_writer/pair_listing.rs
+file::impl Trace < 'a >::visit	rust.binding	new	new	1
+file::plants	rust.binding	temporary	temporary	1
+@	rune/crates/rune/src/native_backend/boundary.rs
+file::impl IterCode < '_ >::collect	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/boundary/fill_kernel/proof.rs
+file::prove	rust.binding	new	new	1
+@	rune/crates/rune/src/native_backend/exec_tests.rs
+file	rust.fn	child_new_cases	new	1
+file	rust.fn	new_cases	new	1
+file	rust.fn	p1_native_differential_new_cases	new	1
+file	rust.fn	reused_temp	temp	1
+@	rune/crates/rune/src/native_backend/fuel_tests.rs
+file::check_fuel_selected_only	rust.parameter	new	new	1
+file::check_fuel_selected_only	rust.parameter	old	old	1
+file::child_selected_only_controls	rust.binding	new	new	3
+file::child_selected_only_controls	rust.binding	old	old	1
+file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old	old	1
+file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_line	old	1
+file::fuel_unselected_regions_keep_r1_machine_bytes	rust.binding	old_name	old	1
+@	rune/crates/rune/src/native_backend/iterator.rs
+file::capture	rust.binding	temp	temp	1
+file::hoist	rust.binding	old	old	2
+@	rune/crates/rune/src/native_backend/lower.rs
+file::build	rust.binding	new	new	3
+@	rune/crates/rune/src/native_backend/lower/carried_prefix.rs
+file::analyze	rust.binding	new	new	1
+@	rune/crates/rune/src/native_backend/lower/count_prefix.rs
+file	rust.ItemConst	TEMP	temp	1
+@	rune/crates/rune/src/native_backend/lower/counts.rs
+file::impl Cursor < '_ >	rust.method	temp	temp	1
+@	rune/crates/rune/src/native_backend/lower/fused_prefix.rs
+file::analyze	rust.binding	new	new	1
+@	rune/crates/rune/src/native_backend/lower/pair_hoist.rs
+file::apply	rust.binding	new_value	new	1
+@	rune/crates/rune/src/native_backend/lower/recursion.rs
+file::build	rust.binding	new	new	2
+file::build	rust.binding	old	old	3
+@	rune/crates/rune/src/native_backend/lower/selection.rs
+file	rust.fn	require_temp	temp	1
+file::emit	rust.binding	new	new	1
+file::emit	rust.binding	old	old	5
+@	rune/crates/rune/src/native_backend/lower/writer_prefix.rs
+file::analyze	rust.binding	new	new	1
+@	rune/crates/rune/src/native_backend/p2_tests/float.rs
+file::differential	rust.binding	old	old	2
+@	rune/crates/rune/src/native_backend/p2_tests/packed/index_fill.rs
+file	rust.ItemConst	OLD	old	1
+file	rust.fn	legacy_fill	legacy	1
+file::benchmark_pass	rust.parameter	legacy	legacy	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/index_fill/multi_fill.rs
+file	rust.fn	old	old	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/selection.rs
+file::plants	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_pair.rs
+file::audit_controls	rust.binding	old	old	1
+file::invariant_coefficient_fixture	rust.binding	temp	temp	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_pair/vector_controls.rs
+file::check	rust.binding	old	old	1
+file::impl Case < '_ >::run	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_three.rs
+file::audit_controls	rust.binding	is_old_region	old	1
+file::audit_controls	rust.binding	old	old	2
+file::audit_controls	rust.binding	old_map	old	1
+file::audit_controls	rust.binding	old_pair	old	1
+file::audit_controls	rust.binding	old_read	old	1
+file::leave_sum_live	rust.binding	new	new	1
+file::malformed	rust.binding	new	new	1
+file::short_operands	rust.binding	stock	stock	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_three/vector_controls.rs
+file::check	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles.rs
+file::child_packed_write_tile_threshold	rust.binding	new_store	new	1
+file::child_packed_write_tile_threshold	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles/independent.rs
+file	rust.fn	new_store	new	1
+@	rune/crates/rune/src/native_backend/p2_tests/packed/write_tiles/wide.rs
+file::routes	rust.binding	old	old	1
+@	rune/crates/rune/src/native_backend/w13_tests.rs
+file::check_w13_delta	rust.parameter	new	new	1
+file::check_w13_delta	rust.parameter	old	old	1
+file::w13_golden_comparator_controls	rust.binding	new	new	2
+file::w13_golden_comparator_controls	rust.binding	old	old	1
 @	rune/crates/rune/src/packed_array/reduce/parallel.rs
 file::impl Lease < 'a >::take	rust.binding	old	old	1
 @	rune/crates/rune/src/query/query.rs
@@ -8742,9 +7351,6 @@ file::a_resume_archives_the_prior_result_and_rechecks_artifacts	rust.binding	old
 @	tools/final/tests/clean_run.rs
 file	rust.ItemStruct	Temp	temp	1
 file::shell	rust.binding	tmp	tmp	1
-@	tools/final/tests/contracts.rs
-file	rust.ItemMod	experimental_core	experimental	1
-file::experimental_core::tests::gap_hunt::handoff_fixture	rust.binding	tmp	tmp	1
 @	tools/final/tests/dormant_drift.rs
 file	rust.ItemStruct	TempDir	temp	1
 file::control5_reviewed_proof_pin_and_codex_bin_derive_refused	rust.binding	new_s	new	1

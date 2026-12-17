@@ -192,8 +192,7 @@ pub fn wait(mut command: std::process::Command, limit: Duration) -> Result<i32> 
 }
 
 pub(crate) fn optimized_core_passed(names: &[String], output: &str) -> Result<u64> {
-	const CASE: &str =
-		"experimental_core::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
+	const CASE: &str = "execution::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
 	// Subprocess tests also emit libtest summaries. Only the outer run
 	// accounts for the unfiltered library discovered by this command.
 	static TOTALS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {

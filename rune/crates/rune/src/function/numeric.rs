@@ -297,7 +297,7 @@ impl Call {
 		Self::ProtocolCmp,
 	];
 	pub(crate) const fn id(self) -> u32 {
-		crate::experimental_core::code::FIRST_INTRINSIC_ID + 0x80 + self as u32
+		crate::execution::code::FIRST_INTRINSIC_ID + 0x80 + self as u32
 	}
 	pub(crate) fn from_id(id: u32) -> Option<Self> {
 		Self::ALL.into_iter().find(|c| c.id() == id)

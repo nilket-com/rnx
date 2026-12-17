@@ -426,7 +426,7 @@ fn process_parser_and_response_limits_preserve_stock_errors() {
 #[test]
 #[cfg(all(feature = "allocation-peak", feature = "count-allocations"))]
 fn simultaneous_packets_near_individual_bounds() {
-	use rune::experimental_core::{
+	use rune::execution::{
 		execute::Executor,
 		frontend,
 		heap::{Limits, Store},

@@ -181,7 +181,7 @@ impl Module {
 			}
 		}
 		self.file_readers
-			.try_push(crate::experimental_core::domain::file::Reader {
+			.try_push(crate::execution::domain::file::Reader {
 				hash: key,
 				original: original.clone(),
 				session: inactive.clone(),
@@ -463,7 +463,7 @@ impl Module {
 		)?;
 		self.opaque.factories.try_insert(key, native)?;
 		self.file_readers
-			.try_push(crate::experimental_core::domain::file::Reader {
+			.try_push(crate::execution::domain::file::Reader {
 				hash: key,
 				original: original.clone(),
 				session: inactive,
@@ -677,7 +677,7 @@ impl Module {
 			});
 		};
 		self.file_readers
-			.try_push(crate::experimental_core::domain::file::Reader {
+			.try_push(crate::execution::domain::file::Reader {
 				hash: item.hash,
 				original: function.handler.clone(),
 				session: alternate.handler.clone(),
@@ -999,7 +999,7 @@ impl Module {
 			self.opaque.file_unary.try_insert(key, file.clone())?;
 		}
 		self.file_readers
-			.try_push(crate::experimental_core::domain::file::Reader {
+			.try_push(crate::execution::domain::file::Reader {
 				hash: key,
 				original,
 				session: inactive,

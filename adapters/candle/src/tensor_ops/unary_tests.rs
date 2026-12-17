@@ -1,6 +1,6 @@
 use super::*;
 use crate::dense_credit::tensor_bytes;
-use rune::experimental_core::domain::file::{FileOutcome, FileProgram, Installer};
+use rune::execution::domain::file::{FileOutcome, FileProgram, Installer};
 use std::sync::{Arc, Mutex};
 
 fn input(dtype: DType) -> CTensor {

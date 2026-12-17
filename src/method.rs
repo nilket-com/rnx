@@ -46,8 +46,8 @@ pub fn named(error: &VmError, source: &str) -> Option<String> {
 }
 
 pub(crate) fn named_execution(
-	error: &rune::experimental_core::execute::Failure,
-	program: &rune::experimental_core::frontend::Program,
+	error: &rune::execution::execute::Failure,
+	program: &rune::execution::frontend::Program,
 ) -> Option<String> {
 	let missing = error.missing_instance_function()?;
 	// Source identity comes from the typed fault, not a candidate entry file.

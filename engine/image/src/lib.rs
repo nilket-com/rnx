@@ -65,7 +65,7 @@ fn context() -> Result<rnx::rune::Context, rnx::rune::ContextError> {
 		host.host_function("apply", dispatch)?;
 		context.install(host)?;
 	}
-	rnx::rune::experimental_core::domain::file::initialize_image_thread();
+	rnx::rune::execution::domain::file::initialize_image_thread();
 	Ok(context)
 }
 

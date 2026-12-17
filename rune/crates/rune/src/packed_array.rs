@@ -128,7 +128,7 @@ impl Array {
 			let mut v = Vec::new();
 			v.try_reserve_exact(n)?;
 			#[cfg(feature = "execution")]
-			crate::experimental_column_primitives::advise_huge_capacity(&mut v);
+			crate::column_primitives::advise_huge_capacity(&mut v);
 			Ok(v)
 		}
 		let values = match kind {
@@ -404,7 +404,7 @@ pub(crate) mod reduction_reference;
 impl Array {
 	pub(crate) fn iter_write(
 		&mut self,
-		code: crate::experimental_native::boundary::IterCode<'_>,
+		code: crate::native_backend::boundary::IterCode<'_>,
 		x: &[f64],
 		y: &[f64],
 		c: &[f64; 8],

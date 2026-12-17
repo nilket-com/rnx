@@ -1,6 +1,6 @@
 //! Small ownership and frame-frontier controls, also run under Miri.
 use super::*;
-use crate::experimental_core::{error::ErrorKind, execute::ExecutorLimits};
+use crate::execution::{error::ErrorKind, execute::ExecutorLimits};
 
 #[cfg(all(debug_assertions, not(miri)))]
 #[test]

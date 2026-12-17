@@ -1,4 +1,4 @@
-use rune::experimental_core::{
+use rune::execution::{
 	column::{
 		BitSlice, Column, ColumnChunk, ColumnOptions, ColumnOutcome, ColumnSlice, ColumnType,
 		ColumnValues, PreparedColumn,

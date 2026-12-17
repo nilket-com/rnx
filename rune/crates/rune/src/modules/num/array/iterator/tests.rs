@@ -123,7 +123,7 @@ fn refused(text: &str) {
 	{
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(text).unwrap()).unwrap();
-		let Err(e) = crate::experimental_core::frontend::compile_file(
+		let Err(e) = crate::execution::frontend::compile_file(
 			&mut sources,
 			&Context::with_default_modules().unwrap(),
 			&mut crate::Diagnostics::new(),
@@ -165,7 +165,7 @@ fn check(body: &str, expected: Result<f64, &str>, trace: &[f64]) {
 		.chain(include_str!("guards.tsv").lines())
 		.any(|l| l.rsplit_once('\t').unwrap().1 == body)
 	{
-		use crate::experimental_core::{
+		use crate::execution::{
 			execute::Executor,
 			frontend,
 			heap::{Limits, Store},
@@ -377,7 +377,7 @@ fn direct_and_nested_calls() {
 #[cfg(feature = "execution")]
 #[test]
 fn unrelated_methods_keep_their_dispatch() {
-	use crate::experimental_core::{
+	use crate::execution::{
 		execute::Executor,
 		frontend,
 		heap::{Limits, Store},

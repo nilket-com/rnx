@@ -265,14 +265,14 @@ pub mod query;
 pub mod runtime;
 
 #[cfg(feature = "execution")]
-pub(crate) mod experimental_column_primitives;
+pub(crate) mod column_primitives;
 /// Opt-in new execution core (feature `execution`); unstable, no semver promise.
 #[cfg(feature = "execution")]
-pub mod experimental_core;
+pub mod execution;
 /// Cranelift backend for execution loop regions: lowering, audit and the sealed unsafe
 /// boundary (called only through the execution core's thread-local region cache).
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
-pub(crate) mod experimental_native;
+pub(crate) mod native_backend;
 #[doc(inline)]
 pub use self::runtime::{
 	from_const_value, from_value, to_const_value, to_value, FromConstValue, FromValue, Mut, Ref,

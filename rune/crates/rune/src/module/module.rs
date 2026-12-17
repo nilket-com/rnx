@@ -54,7 +54,7 @@ enum Name {
 pub struct Module {
 	/// Candidates consumed only by the checked-file installer.
 	#[cfg(feature = "execution")]
-	pub(crate) file_readers: Vec<crate::experimental_core::domain::file::Reader>,
+	pub(crate) file_readers: Vec<crate::execution::domain::file::Reader>,
 	#[cfg(feature = "execution")]
 	pub(crate) opaque: crate::function::host::opaque::State,
 	/// Uniqueness checks.

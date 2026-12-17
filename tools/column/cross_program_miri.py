@@ -47,8 +47,8 @@ def run(out):
 	# shared with the explicit-inventory runner used by new records.
 	from miri_exact import run as exact_run
 	m = json.loads((ROOT / 'rune/tools/xtask/manifests/miri.json').read_text())
-	names = ['experimental_core::domain::tests::' + n for n in DOMAIN]
-	names += ['experimental_core::execute::sliced::sliced_tests::' + n for n in SLICED]
+	names = ['execution::domain::tests::' + n for n in DOMAIN]
+	names += ['execution::execute::sliced::sliced_tests::' + n for n in SLICED]
 	inventory = dict(schema=1, toolchain=m['toolchain'], features=m['features'],
 		miriflags='-Zmiri-strict-provenance', tests=[dict(name=n, ignored=False, timeout_seconds=10800) for n in names])
 	return exact_run(ROOT, 'rune', inventory, ROOT/'target/miri-exact-cache')

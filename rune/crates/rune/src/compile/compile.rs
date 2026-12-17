@@ -31,9 +31,7 @@ pub(crate) fn compile(
 	args: &[String],
 	statics: &Statics,
 	unit_storage: &mut dyn UnitEncoder,
-	#[cfg(feature = "execution")] mut collector: Option<
-		&mut crate::experimental_core::frontend::Collector,
-	>,
+	#[cfg(feature = "execution")] mut collector: Option<&mut crate::execution::frontend::Collector>,
 ) -> alloc::Result<()> {
 	// Shared id generator.
 	let gen = Gen::new();
@@ -144,7 +142,7 @@ struct CompileBuildEntry<'a, 'arena> {
 	options: &'a Options,
 	q: Query<'a, 'arena>,
 	#[cfg(feature = "execution")]
-	collector: Option<&'a mut crate::experimental_core::frontend::Collector>,
+	collector: Option<&'a mut crate::execution::frontend::Collector>,
 }
 
 impl<'arena> CompileBuildEntry<'_, 'arena> {
@@ -309,7 +307,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 
 				#[cfg(feature = "execution")]
 				if let Some(collector) = self.collector.as_deref_mut() {
-					use crate::experimental_core::frontend::SecondaryPolicy;
+					use crate::execution::frontend::SecondaryPolicy;
 					let mut secondary = Vec::new();
 					let mut closures = Vec::new();
 					for build in &secondary_builds {
@@ -328,7 +326,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 									}
 								} else {
 									SecondaryPolicy::Refused(
-										crate::experimental_core::error::Refusal::CallClosure,
+										crate::execution::error::Refusal::CallClosure,
 									)
 								}
 							}
@@ -339,7 +337,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 									continue;
 								}
 								SecondaryPolicy::Refused(
-									crate::experimental_core::error::Refusal::AsyncBlock,
+									crate::execution::error::Refusal::AsyncBlock,
 								)
 							}
 						};
@@ -427,10 +425,10 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						}
 					}
 					if async_function && !admits_async {
-						let operation = crate::experimental_core::error::Refusal::AsyncFunction;
+						let operation = crate::execution::error::Refusal::AsyncFunction;
 						collector.record_failure(
-							crate::experimental_core::error::Error::refused(operation).at(
-								crate::experimental_core::error::Location {
+							crate::execution::error::Error::refused(operation).at(
+								crate::execution::error::Location {
 									source: location.source_id.into_index() as u32,
 									revision: collector.revision(),
 									start: span.span().start.0,
@@ -447,9 +445,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						.lower(
 							hash,
 							if file_async {
-								crate::experimental_core::frontend::BodyKind::FileAsync {
-									root_main,
-								}
+								crate::execution::frontend::BodyKind::FileAsync { root_main }
 							} else if collector.allows_checked_file_main()
 								&& matches!(f.call, crate::runtime::Call::Immediate)
 								&& f.impl_item.is_none()
@@ -457,9 +453,9 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								&& file_main
 								&& public_entry
 							{
-								crate::experimental_core::frontend::BodyKind::PublicFileMain
+								crate::execution::frontend::BodyKind::PublicFileMain
 							} else {
-								crate::experimental_core::frontend::BodyKind::Function
+								crate::execution::frontend::BodyKind::Function
 							},
 							type_hash,
 							location.source_id.into_index() as u32,
@@ -533,7 +529,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								collector
 									.lower(
 										self.q.pool.item_type_hash(build.item_meta.item),
-										crate::experimental_core::frontend::BodyKind::Closure {
+										crate::execution::frontend::BodyKind::Closure {
 											owner: hash,
 										},
 										None,
@@ -556,13 +552,13 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						&& !self.q.inner.generators.contains_key(&hash)
 					{
 						let operation = if async_function {
-							crate::experimental_core::error::Refusal::AsyncFunction
+							crate::execution::error::Refusal::AsyncFunction
 						} else {
-							crate::experimental_core::error::Refusal::GeneratorFunction
+							crate::execution::error::Refusal::GeneratorFunction
 						};
 						let at = span.span();
-						let error = crate::experimental_core::error::Error::refused(operation).at(
-							crate::experimental_core::error::Location {
+						let error = crate::execution::error::Error::refused(operation).at(
+							crate::execution::error::Location {
 								source: location.source_id.into_index() as u32,
 								revision: collector.revision(),
 								start: at.start.0,

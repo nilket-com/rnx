@@ -281,7 +281,7 @@ pub(crate) enum Intrinsic {
 }
 
 impl Intrinsic {
-	const FIRST_ID: u32 = crate::experimental_core::code::FIRST_INTRINSIC_ID + 0xd0;
+	const FIRST_ID: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0xd0;
 
 	pub(crate) const ALL: [Self; 19] = [
 		Self::AdapterCount,

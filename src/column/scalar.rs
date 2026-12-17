@@ -1,5 +1,5 @@
 use super::*;
-use rune::experimental_core::{execute::Executor, heap::Store, value::Scalar as Value};
+use rune::execution::{execute::Executor, heap::Store, value::Scalar as Value};
 use rune::runtime::TypeHash;
 use rune::{Value as StockValue, Vm};
 use views::{Cursor, filled};

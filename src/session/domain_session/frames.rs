@@ -1,6 +1,6 @@
 //! Map only user-source segments. Generated wrapper locations are omitted.
 use super::*;
-use rune::experimental_core::domain::CrossFailure;
+use rune::execution::domain::CrossFailure;
 use std::fmt::{self, Write};
 
 const FRAME_LIMIT: usize = 32;

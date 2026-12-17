@@ -2,7 +2,7 @@
 mod owned_scratch;
 use super::*;
 use owned_scratch::Scratch;
-use rune::experimental_core::{
+use rune::execution::{
 	domain::{CrossOutcome, DomainRoot, ProgramDomain},
 	error::ErrorKind,
 	heap::Limits,
@@ -116,8 +116,7 @@ fn loaded_frame_charges_the_data_and_releases_the_allowance() {
 			)
 			.unwrap();
 			let answer = domain.get(&envelope, 1).unwrap();
-			let Some(rune::experimental_core::value::Scalar::I64(bytes)) =
-				domain.scalar(&answer).unwrap()
+			let Some(rune::execution::value::Scalar::I64(bytes)) = domain.scalar(&answer).unwrap()
 			else {
 				panic!("unexpected allowance probe value");
 			};

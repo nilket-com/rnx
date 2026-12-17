@@ -1,16 +1,13 @@
 //! Output certificates are declarations, never inferred from output samples.
 use super::*;
-use crate::experimental_core::{
+use crate::execution::{
 	error::Refusal,
 	execute::Executor,
 	frontend,
 	heap::{Limits, Store},
 };
 use crate::{Context, Diagnostics, Module, Source, Sources};
-fn compile(
-	context: &Context,
-	source: &str,
-) -> crate::experimental_core::error::Result<frontend::Program> {
+fn compile(context: &Context, source: &str) -> crate::execution::error::Result<frontend::Program> {
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(source).unwrap()).unwrap();
 	frontend::compile(&mut sources, context, &mut Diagnostics::new(), 1)
@@ -147,7 +144,7 @@ fn certified_dynamic_and_typed_outputs_remain_exact() {
 			100,
 		)
 		.unwrap();
-	assert_eq!(root.value, crate::experimental_core::value::Value::I64(16));
+	assert_eq!(root.value, crate::execution::value::Value::I64(16));
 	store.root_release(root).unwrap();
 	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	assert!(compile(&context, "pub fn main(){json()}").is_ok());
@@ -269,10 +266,7 @@ fn concrete_owned_outputs_require_certificates_and_release_imports() {
 				1000,
 			)
 			.unwrap();
-		assert_eq!(
-			root.value,
-			crate::experimental_core::value::Value::Bool(true)
-		);
+		assert_eq!(root.value, crate::execution::value::Value::Bool(true));
 		store.root_release(root).unwrap();
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}

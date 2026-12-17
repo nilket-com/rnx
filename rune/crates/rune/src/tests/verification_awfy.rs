@@ -1,5 +1,5 @@
 //! Test-only child for the versioned AWFY verifier. Real default stdio stays installed.
-use crate::experimental_core::{
+use crate::execution::{
 	execute::{Executor, ExecutorLimits},
 	frontend,
 	heap::{Limits, Store},

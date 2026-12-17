@@ -1,7 +1,7 @@
 //! Build-time refusal metadata from the same adapter installations that the
 //! package selects. The independently built stock oracle compares the full
 //! joined table (active and inactive) in the adapter integration controls.
-use rnx::rune::{Context, Module, experimental_core::domain::file::Installer};
+use rnx::rune::{Context, Module, execution::domain::file::Installer};
 use std::io::{self, Write};
 
 fn header() -> Result<(), Box<dyn std::error::Error>> {

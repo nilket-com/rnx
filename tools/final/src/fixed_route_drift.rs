@@ -282,7 +282,7 @@ pub fn build_guard_from_revision(root: &Path, candidate: &str) -> Result<BuiltGu
 
 /// Collect ancestor and sibling `.rs` module files under `src/` so the AST
 /// checker can verify exact parent-module `#[cfg(test)]` edges and `pub use`
-/// re-exports (e.g. `experimental_core/error.rs` re-exporting `detail::TypeName`).
+/// re-exports (e.g. `execution/error.rs` re-exporting `detail::TypeName`).
 fn ancestor_module_dirs(rel_path: &str) -> Vec<String> {
 	let src_idx = if rel_path.starts_with("src/") {
 		Some(0)

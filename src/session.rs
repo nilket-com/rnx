@@ -21,8 +21,8 @@ pub const BUDGET: usize = 2_000_000_000;
 pub const DEFAULT_CEILING: usize = 512 * 1024 * 1024;
 const DEFAULT_STORE_BYTES: usize = 512 * 1024 * 1024;
 
-fn execution_store_limits() -> rune::experimental_core::heap::Limits {
-	rune::experimental_core::heap::Limits {
+fn execution_store_limits() -> rune::execution::heap::Limits {
+	rune::execution::heap::Limits {
 		bytes: DEFAULT_STORE_BYTES,
 		..Default::default()
 	}

@@ -23,9 +23,9 @@
 	not(miri)
 ))]
 mod heap {
-	use rune::experimental_core::execute::Executor;
-	use rune::experimental_core::frontend::{self, Program};
-	use rune::experimental_core::heap::{Limits, Store};
+	use rune::execution::execute::Executor;
+	use rune::execution::frontend::{self, Program};
+	use rune::execution::heap::{Limits, Store};
 	use rune::{Context, Diagnostics, Hash, Source, Sources};
 	use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
 	use std::alloc::System;
@@ -39,7 +39,7 @@ mod heap {
 	/// Regions of the measured program (64 loop functions, one region each).
 	const REGIONS: i64 = 64;
 
-	/// `MODULE_RESERVE_BYTES` of `experimental_core::region::cache` (crate-private), the
+	/// `MODULE_RESERVE_BYTES` of `execution::region::cache` (crate-private), the
 	/// estimate this measurement checks for this one configuration.
 	const MODULE_RESERVE_BYTES: i64 = 4096;
 

@@ -1,6 +1,6 @@
 //! Persistent execution session. No legacy values cross this boundary.
 use super::*;
-use rune::experimental_core::{
+use rune::execution::{
 	domain::{CrossOutcome, DomainRoot, ProgramDomain},
 	heap::{Limits, ViewKind, ViewLimits},
 	value::Scalar,
@@ -309,7 +309,7 @@ impl DomainSession {
 			}
 			if matches!(
 				value.kind().map_err(|e| fault(format!("{e:?}")))?,
-				ViewKind::Opaque(rune::experimental_core::value::Type::Host(_))
+				ViewKind::Opaque(rune::execution::value::Type::Host(_))
 			) {
 				return crate::format::execution::checked_host_display(&value, limits.total_bytes)
 					.map(Some)
@@ -504,7 +504,7 @@ impl DomainSession {
 		let key = match compiled {
 			Ok(k) => k,
 			Err(e) => {
-				use rune::experimental_core::error::Refusal;
+				use rune::execution::error::Refusal;
 				let first = diagnostics.diagnostics().iter().find_map(|d| match d {
 					rune::diagnostics::Diagnostic::Fatal(f) => f
 						.as_compile_error()
@@ -679,7 +679,7 @@ impl DomainSession {
 				run()?
 			};
 			{
-				let view_fault = |e: rune::experimental_core::error::Error| fault(format!("{e:?}"));
+				let view_fault = |e: rune::execution::error::Error| fault(format!("{e:?}"));
 				let view = self
 					.domain
 					.view(
@@ -753,8 +753,8 @@ impl DomainSession {
 		}
 	}
 }
-fn refused_construct(refusal: rune::experimental_core::error::Refusal) -> &'static str {
-	use rune::experimental_core::error::Refusal::*;
+fn refused_construct(refusal: rune::execution::error::Refusal) -> &'static str {
+	use rune::execution::error::Refusal::*;
 	match refusal {
 		OpaqueEntry => "host values outside a checked session entry",
 		OpaqueDebug => "debug formatting of a host value",
@@ -839,7 +839,7 @@ mod tests {
 	use super::*;
 	#[test]
 	fn every_refusal_has_truthful_async_classification() {
-		use rune::experimental_core::error::Refusal::*;
+		use rune::execution::error::Refusal::*;
 		for refusal in [
 			Arity,
 			Assignment,
@@ -1570,7 +1570,7 @@ mod opaque_tests {
 			)
 			.unwrap();
 		assert!(
-			rune::experimental_core::frontend::compile(
+			rune::execution::frontend::compile(
 				&mut sources,
 				&ctx,
 				&mut rune::Diagnostics::new(),
@@ -1694,7 +1694,7 @@ mod opaque_tests {
 			)
 			.unwrap();
 		assert!(
-			rune::experimental_core::frontend::compile(
+			rune::execution::frontend::compile(
 				&mut sources,
 				&context,
 				&mut rune::Diagnostics::new(),

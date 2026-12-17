@@ -26,9 +26,9 @@ impl Default for Options {
 impl Options {
 	pub fn refused(
 		self,
-		why: rune::experimental_core::error::Refusal,
+		why: rune::execution::error::Refusal,
 		reason: &'static str,
-		location: Option<rune::experimental_core::error::Location>,
+		location: Option<rune::execution::error::Location>,
 	) {
 		#[cfg(feature = "engine-image")]
 		crate::image_file::route_event("legacy_refusal", Some(why.name()), Some(reason), location);
@@ -85,9 +85,9 @@ pub(crate) fn requires_loader(text: &str) -> bool {
 /// Temporary admission boundary until Rune exposes re-exported entry functions
 /// on Program. Delete this wrapper when the corresponding backlog item lands.
 pub(crate) fn legacy_alias_entry_refusal(
-	program: &rune::experimental_core::frontend::Program,
+	program: &rune::execution::frontend::Program,
 	text: &str,
-) -> Option<rune::experimental_core::error::Refusal> {
+) -> Option<rune::execution::error::Refusal> {
 	legacy_alias_entry_refusal_using(program, || {
 		let Ok(file) =
 			rune::parse::parse_all::<rune::ast::File>(text, rune::SourceId::new(0), false)
@@ -101,13 +101,13 @@ pub(crate) fn legacy_alias_entry_refusal(
 }
 
 fn legacy_alias_entry_refusal_using(
-	program: &rune::experimental_core::frontend::Program,
+	program: &rune::execution::frontend::Program,
 	inspect_root_imports: impl FnOnce() -> bool,
-) -> Option<rune::experimental_core::error::Refusal> {
+) -> Option<rune::execution::error::Refusal> {
 	if program.function(rune::Hash::type_hash(["main"])).is_some() {
 		return None;
 	}
-	inspect_root_imports().then_some(rune::experimental_core::error::Refusal::Import)
+	inspect_root_imports().then_some(rune::execution::error::Refusal::Import)
 }
 
 fn legacy_import_exposes_main(path: &rune::ast::ItemUsePath, text: &str) -> bool {
@@ -134,7 +134,7 @@ pub(crate) fn startup(
 	context: &rune::Context,
 	lifecycle: &crate::lifecycle::Lifecycle,
 ) -> Result<(), String> {
-	use rune::experimental_core::{
+	use rune::execution::{
 		execute::Executor,
 		frontend,
 		heap::{FormatLimits, Limits, Store},
@@ -190,11 +190,11 @@ pub(crate) fn startup(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	fn compile(text: &str) -> (rune::experimental_core::frontend::Program, rune::Sources) {
+	fn compile(text: &str) -> (rune::execution::frontend::Program, rune::Sources) {
 		let context = rune::Context::with_default_modules().unwrap();
 		let mut sources = rune::Sources::new();
 		sources.insert(rune::Source::memory(text).unwrap()).unwrap();
-		let program = rune::experimental_core::frontend::compile(
+		let program = rune::execution::frontend::compile(
 			&mut sources,
 			&context,
 			&mut rune::Diagnostics::new(),
@@ -242,7 +242,7 @@ mod tests {
 			let (program, _) = compile(source);
 			assert_eq!(
 				legacy_alias_entry_refusal(&program, source),
-				Some(rune::experimental_core::error::Refusal::Import),
+				Some(rune::execution::error::Refusal::Import),
 				"{source}"
 			);
 		}

@@ -148,7 +148,7 @@ pub(crate) fn format_template(
 	let source = cx.item_meta.location.source_id;
 	with_stream_expr(cx, stream, span, |q, exprs, expr| {
 		hir::const_check::validate(q.inner, exprs, hir::const_check::Root::Expr(expr))?;
-		let value = crate::experimental_core::constants::eval(source, q.inner, exprs, expr)?;
+		let value = crate::execution::constants::eval(source, q.inner, exprs, expr)?;
 		let crate::runtime::ConstNodeKind::String(text) = value.kind() else {
 			return Err(compile::Error::msg(span, "expected a string template"));
 		};

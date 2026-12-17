@@ -2,7 +2,7 @@
 //! `None` to the caller; every invoked outcome returns its terminal exit status.
 use super::*;
 use rune::alloc::prelude::TryClone;
-use rune::experimental_core::{
+use rune::execution::{
 	error::{ErrorKind, Location},
 	execute::{Executor, Failure, PrepareError},
 	frontend::{self, FileEntry, Program},
@@ -13,7 +13,7 @@ use rune::experimental_core::{
 mod awaiting;
 pub(crate) mod checked;
 mod refusal;
-use rune::experimental_core::domain::file::{FileModules, FileProgram};
+use rune::execution::domain::file::{FileModules, FileProgram};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
@@ -198,7 +198,7 @@ fn invoke(
 	lifecycle: &crate::lifecycle::Lifecycle,
 ) -> Option<i32> {
 	let args = [argv];
-	use rune::experimental_core::execute::{PreparedByteFile, PreparedInvocation};
+	use rune::execution::execute::{PreparedByteFile, PreparedInvocation};
 	enum Prepared<'a> {
 		Ordinary(PreparedInvocation<'a>),
 		Bytes(PreparedByteFile<'a>),
@@ -367,7 +367,7 @@ fn show(store: &Store, root: &Root, fields: &Fields, debug: bool) -> Result<i32,
 	show_view(view, fields, debug)
 }
 fn show_view(
-	view: rune::experimental_core::heap::RootView<'_>,
+	view: rune::execution::heap::RootView<'_>,
 	fields: &Fields,
 	debug: bool,
 ) -> Result<i32, String> {

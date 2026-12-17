@@ -70,12 +70,12 @@ def main():
 		run("fmt", ["cargo", TOOLCHAIN, "fmt", "--all", "--", "--check"])
 		run("dependencies", ["python3", "-B", str(HERE / "dependencies.py")])
 		# Tests exercise every public safe wrapper; no --extern links are allowed.
-		run("isolated-primitives-build", ["rustc", TOOLCHAIN, "--edition=2021", "--test", "-Dwarnings", "crates/rune/src/experimental_column_primitives.rs", "-o", str(out / "primitive-tests")])
+		run("isolated-primitives-build", ["rustc", TOOLCHAIN, "--edition=2021", "--test", "-Dwarnings", "crates/rune/src/column_primitives.rs", "-o", str(out / "primitive-tests")])
 		run("isolated-primitives", [str(out / "primitive-tests")])
 		run("clippy", ["cargo", TOOLCHAIN, "clippy", "--locked", "-p", "rune", "--all-features", "--lib", "--tests", "--", "-D", "warnings"])
 		if args.ck2:
 			run("clippy-xtask", ["cargo", TOOLCHAIN, "clippy", "--locked", "-p", "xtask", "--all-targets", "--", "-D", "warnings"])
-		run("column-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "experimental_core::column"])
+		run("column-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "execution::column"])
 		if args.budget:
 			run("budget-tests", ["cargo", TOOLCHAIN, "test", "--locked", "-p", "rune", "--all-features", "--lib", "runtime::budget::tests"])
 		if args.budget_halt:

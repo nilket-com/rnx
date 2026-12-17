@@ -129,7 +129,7 @@ fn map(kernel: &mut ColumnKernel, inputs: Value) -> Result<Result<Series, String
 		Err(super::Error::Scalar(error)) => {
 			let exhausted = match &error.cause {
 				Cause::Core(failure) => {
-					failure.error.kind == rune::experimental_core::error::ErrorKind::FuelExhausted
+					failure.error.kind == rune::execution::error::ErrorKind::FuelExhausted
 				}
 				Cause::Stock(error) => error.is_budget_exhausted(),
 				_ => false,
@@ -212,7 +212,7 @@ fn map_reusing(
 		Err(super::Error::Scalar(error)) => {
 			let exhausted = match &error.cause {
 				Cause::Core(failure) => {
-					failure.error.kind == rune::experimental_core::error::ErrorKind::FuelExhausted
+					failure.error.kind == rune::execution::error::ErrorKind::FuelExhausted
 				}
 				Cause::Stock(error) => error.is_budget_exhausted(),
 				_ => false,

@@ -3,7 +3,7 @@
 mod inventory;
 use rnx::rune::{
 	Context, Diagnostics, Module, Source, Sources, compile::NoopSourceLoader,
-	experimental_core::domain::file::Installer,
+	execution::domain::file::Installer,
 };
 use std::error::Error;
 fn main() -> Result<(), Box<dyn Error>> {

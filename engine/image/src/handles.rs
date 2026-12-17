@@ -2,7 +2,7 @@
 use super::provider;
 pub use super::provider::Provider;
 use rnx::rune;
-use rune::experimental_core::{
+use rune::execution::{
 	domain::{
 		StartError,
 		file::{CheckedMain, FileModules, FileOutcome, FileProgram, FileRun, Installer},
@@ -238,7 +238,7 @@ impl Request {
 			}
 
 			let files = installer.finish().map_err(failed)?;
-			rune::experimental_core::domain::file::initialize_image_thread();
+			rune::execution::domain::file::initialize_image_thread();
 			let token = registry.reserve(root)?;
 			registry.0[token.slot].object = Some(Object::Context(Box::new(Sealed {
 				#[cfg(feature = "image-controls")]
@@ -468,7 +468,7 @@ pub unsafe fn dispatch(p: *const Request, version: u32) -> i32 {
 		if let Some(p) = effects {
 			// The caller retains this storage until CLOSE has returned.
 			let counter = &unsafe { p.as_ref() }.host_bytes;
-			return rune::experimental_core::heap::count_image_host_debits(counter, || {
+			return rune::execution::heap::count_image_host_debits(counter, || {
 				r.execute(&mut registry.0, &mut out)
 			});
 		}

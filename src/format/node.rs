@@ -1,7 +1,7 @@
 //! Read-only value adapters. They expose shape first; children are copied or
 //! borrowed only after the shared renderer admits descent.
 use super::*;
-use rune::experimental_core::{
+use rune::execution::{
 	error::TypeName,
 	heap::{NominalShape, ValueIdentity, ValueView, ViewKind},
 	value::{Scalar, Type},
@@ -59,7 +59,7 @@ fn scalar<'a>(value: Scalar) -> Shape<'a> {
 	};
 	Shape::Token(text, Some(style))
 }
-fn error(error: rune::experimental_core::error::Error) -> String {
+fn error(error: rune::execution::error::Error) -> String {
 	format!("{}: {:?}", error.operation, error.kind)
 }
 

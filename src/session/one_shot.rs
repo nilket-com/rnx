@@ -1,6 +1,6 @@
 //! One-shot fresh evaluation. No persistent state or runtime fallback.
 use super::*;
-use rune::experimental_core::{
+use rune::execution::{
 	execute::{Executor, PrepareError},
 	frontend,
 	heap::{FormatLimits, Store, ViewKind, ViewLimits},
@@ -15,8 +15,7 @@ pub(crate) struct FreshValue {
 impl FreshValue {
 	/// Render the wrapper's result without converting it through stock Value.
 	pub(crate) fn show(&self, fields: &crate::declared::Fields) -> std::result::Result<(), String> {
-		let fault =
-			|e: rune::experimental_core::error::Error| format!("{}: {:?}", e.operation, e.kind);
+		let fault = |e: rune::execution::error::Error| format!("{}: {:?}", e.operation, e.kind);
 		let view = self
 			.store
 			.root_view(

@@ -5,7 +5,7 @@
 //! (`experimental/0184-dev/tests/repeat_entry.rs`); its two real-output tests are rewritten
 //! as the in-crate `io_policy` cap test and `core_stdout.rs`.
 
-use rune::experimental_core::{
+use rune::execution::{
 	error::ErrorKind,
 	execute::{Executor, Failure},
 	frontend::{self, Program},
@@ -326,7 +326,7 @@ fn a_returned_alias_of_an_input_leaves_the_callers_ownership_intact() {
 	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
 )]
 fn a_foreign_argument_is_refused_before_any_argument_is_retained() {
-	use rune::experimental_core::value::{Scalar, Type};
+	use rune::execution::value::{Scalar, Type};
 	let program = compile("pub fn main(a, b) { a.len() as i64 }");
 	let mut store = new_store(4);
 	let mut executor = Executor::new().unwrap();

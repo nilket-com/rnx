@@ -137,9 +137,9 @@ methods! {
 }
 
 /// First id of the method intrinsics for receivers only known at run time.
-const METHOD_BASE: u32 = crate::experimental_core::code::FIRST_INTRINSIC_ID + 0xa8;
+const METHOD_BASE: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0xa8;
 /// First id of the provider intrinsics, one per [`PAIRS`] entry.
-const PAIR_BASE: u32 = crate::experimental_core::code::FIRST_INTRINSIC_ID + 0x04;
+const PAIR_BASE: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0x04;
 
 /// The type a provider converts an operand to, as its stock `FromValue` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -624,9 +624,9 @@ mod tests {
 		}
 		assert_eq!(Pair::from_item(Hash::EMPTY), None);
 		assert_eq!(Method::from_hash(Hash::ident("abs")), None);
-		assert!(PAIRS[55].id() < crate::experimental_core::code::FIRST_INTRINSIC_ID + 0x40);
+		assert!(PAIRS[55].id() < crate::execution::code::FIRST_INTRINSIC_ID + 0x40);
 		let last = Method::ALL.len() as u32 - 1;
-		assert!(METHOD_BASE + last < crate::experimental_core::code::FIRST_INTRINSIC_ID + 0xff);
+		assert!(METHOD_BASE + last < crate::execution::code::FIRST_INTRINSIC_ID + 0xff);
 		assert_eq!(Method::Max.dynamic_id(), None);
 		assert_eq!(Method::FromI64.dynamic_id(), None);
 		assert_eq!(

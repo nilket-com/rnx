@@ -5,42 +5,42 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_store_operations_and_order",
+      "name": "execution::heap::object_index_tests::object_index_store_operations_and_order",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_key_length_bound_and_teeth",
+      "name": "execution::heap::object_index_tests::object_index_key_length_bound_and_teeth",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_prefix_nul_utf8_and_removal_permutations",
+      "name": "execution::heap::object_index_tests::object_index_prefix_nul_utf8_and_removal_permutations",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_allocation_and_budget_failure_is_atomic",
+      "name": "execution::heap::object_index_tests::object_index_allocation_and_budget_failure_is_atomic",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_constructor_failure_retains_nothing",
+      "name": "execution::heap::object_index_tests::object_index_constructor_failure_retains_nothing",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_growth_work_is_linear",
+      "name": "execution::heap::object_index_tests::object_index_growth_work_is_linear",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_duplicate_invariant_and_capacity_precedence",
+      "name": "execution::heap::object_index_tests::object_index_duplicate_invariant_and_capacity_precedence",
       "ignored": false,
       "timeout_seconds": 1200
     },
     {
-      "name": "experimental_core::heap::object_index_tests::object_index_full_capacity_failure_and_undo",
+      "name": "execution::heap::object_index_tests::object_index_full_capacity_failure_and_undo",
       "ignored": false,
       "timeout_seconds": 1200
     }

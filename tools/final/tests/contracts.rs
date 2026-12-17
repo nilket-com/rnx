@@ -125,7 +125,7 @@ impl Invoke for Suite {
 			.is_some_and(|a| a == "emit,workspace,fmt,execution,native-code")
 		{
 			const CASE: &str =
-				"experimental_core::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
+				"execution::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
 			if listing {
 				format!("{CASE}: test\nmodule::ignored: test\n")
 			} else if let Some(output) = &self.optimized_output {
@@ -234,7 +234,7 @@ fn rune_suite_runs_its_recipes_and_twins_as_the_witness_ran_them() {
 	assert_eq!(Value::Array(rows), want["rows"]);
 	// Aggregate counts can look healthy even when the witness was skipped,
 	// or a different binary ran after discovery.
-	let case = "experimental_core::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
+	let case = "execution::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse";
 	for (line, count) in [("ignored", 1), ("ok", 2)] {
 		let bad = s.0.join(format!("optimized-{line}"));
 		std::fs::create_dir(&bad).unwrap();
@@ -1555,7 +1555,7 @@ fn build_with_target_reuses_suite_target_and_rejects_mismatched_features() {
 }
 
 /// Driven through the normal manifest-case entry point in the parent test.
-mod experimental_core {
+mod execution {
 	mod tests {
 		mod gap_hunt {
 			#[test]
@@ -1563,11 +1563,11 @@ mod experimental_core {
 			fn handoff_fixture() {
 				use std::path::PathBuf;
 				let cwd = std::env::current_dir().unwrap();
-				let tmp = std::env::temp_dir();
-				assert_eq!(tmp, cwd.join("child-tmp"));
+				let scratch = std::env::temp_dir();
+				assert_eq!(scratch, cwd.join("child-tmp"));
 				let fs = std::process::Command::new("/usr/bin/stat")
 					.args(["-f", "-c", "%T %S %b"])
-					.arg(&tmp)
+					.arg(&scratch)
 					.output()
 					.unwrap();
 				assert!(fs.status.success());
@@ -1578,11 +1578,11 @@ mod experimental_core {
 					fields[1].parse::<u64>().unwrap() * fields[2].parse::<u64>().unwrap(),
 					128 << 20
 				);
-				std::fs::write(tmp.join("result"), b"child observation").unwrap();
+				std::fs::write(scratch.join("result"), b"child observation").unwrap();
 				let gap = PathBuf::from(std::env::var_os("GAP_OUT").unwrap());
 				assert_eq!(gap, cwd.join("gap-out"));
 				std::fs::create_dir(&gap).unwrap();
-				std::fs::copy(tmp.join("result"), gap.join("00000.stock.result")).unwrap();
+				std::fs::copy(scratch.join("result"), gap.join("00000.stock.result")).unwrap();
 				let differences = PathBuf::from(std::env::var_os("RNX_CONTRACT_DIFFS").unwrap());
 				assert_eq!(differences, cwd.join("DIFFERENCES.json"));
 				std::fs::write(differences, br#"{"rows_checked":1,"differences":[]}"#).unwrap();
@@ -1611,7 +1611,7 @@ fn final_gap_handoff() {
 		("TMPDIR".into(), s.0.display().to_string()),
 	]);
 	for (name, status) in [("success", "PASS"), ("failure", "FAIL")] {
-		let manifest = json!({"name":name, "selector":"experimental_core::tests::gap_hunt::handoff_fixture", "rows":1, "exact":true, "ignored":true, "timeout":60});
+		let manifest = json!({"name":name, "selector":"execution::tests::gap_hunt::handoff_fixture", "rows":1, "exact":true, "ignored":true, "timeout":60});
 		let case = s.0.join(name);
 		let row =
 			contracts::run_case(&manifest, &binary, &receipt, &root(), &s.0, &env, &live).unwrap();

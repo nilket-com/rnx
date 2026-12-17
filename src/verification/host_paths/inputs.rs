@@ -3,7 +3,7 @@ use super::Result;
 use std::collections::BTreeMap;
 
 pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
-	let source = include_str!("../../../rune/crates/rune/src/experimental_core/detail.rs");
+	let source = include_str!("../../../rune/crates/rune/src/execution/detail.rs");
 	let types = syn::parse_file(source)?
 		.items
 		.into_iter()

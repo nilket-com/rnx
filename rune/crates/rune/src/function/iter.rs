@@ -216,7 +216,7 @@ const AUXILIARY: [Hash; 9] = [
 /// Receivers a new value can have at runtime. A foreign registration of a certified name on one
 /// of these would change what new owes, so it closes that name. Unrepresentable receivers
 /// (`HashMap`, generators, external types) never reach new and cannot close it.
-/// The list mirrors `experimental_core::detail::TypeName::builtin_hash` plus the C12 range
+/// The list mirrors `execution::detail::TypeName::builtin_hash` plus the C12 range
 /// identities; a new new value kind must be added here.
 pub(crate) fn representable(container: Hash) -> bool {
 	const OTHERS: [Hash; 22] = [

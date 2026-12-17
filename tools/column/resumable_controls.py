@@ -23,11 +23,11 @@ def main():
 		identity=child_result.source(ROOT)
 		env=dict(os.environ,CARGO_BUILD_JOBS='4',CARGO_INCREMENTAL='0')
 		if a.scope=='behavior':
-			commands=[('token-and-executor',['cargo',stable_arg(),'test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib','experimental_core::execute','--','--nocapture']),('eval-cli',['cargo',stable_arg(),'test','--locked','--test','eval_sliced','--','--nocapture'])]
+			commands=[('token-and-executor',['cargo',stable_arg(),'test','--locked','-p','rune','--profile','engine-dev','--features','native-code,fmt,workspace','--lib','execution::execute','--','--nocapture']),('eval-cli',['cargo',stable_arg(),'test','--locked','--test','eval_sliced','--','--nocapture'])]
 		else:
 			m=json.loads((ROOT/'rune/tools/xtask/manifests/miri.json').read_text())
 			env['MIRIFLAGS']='-Zmiri-strict-provenance'
-			commands=[('miri-sliced',['cargo','+'+m['toolchain'],'miri','test','--locked','-p','rune','--profile','engine-dev','--features',m['features'],'--lib','experimental_core::execute::sliced::sliced_tests','--','--nocapture'])]
+			commands=[('miri-sliced',['cargo','+'+m['toolchain'],'miri','test','--locked','-p','rune','--profile','engine-dev','--features',m['features'],'--lib','execution::execute::sliced::sliced_tests','--','--nocapture'])]
 		r.update(source=identity,head=child_result.head(ROOT),environment=child_result.environment(env),commands=commands)
 		for name,cmd in commands:
 			assert child_result.source(ROOT)==identity,'source changed'

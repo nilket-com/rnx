@@ -1,5 +1,5 @@
 //! Versioned real-registration enrollment observer and isolated controller.
-use rune::experimental_core::{
+use rune::execution::{
 	execute::Executor,
 	frontend,
 	heap::{Limits, Store},
@@ -273,7 +273,7 @@ fn stock_error(e: &rune::runtime::VmError, output: &Path) -> Json {
 	let Some((primary, captures, arg)) = classification else {
 		return json!({"status":"classifier_reject","message":display,"chain":chain});
 	};
-	let rune::experimental_core::error::ErrorProjection::Class(class) = e.error_class() else {
+	let rune::execution::error::ErrorProjection::Class(class) = e.error_class() else {
 		return json!({"status":"classifier_reject","message":display,"chain":chain});
 	};
 	let mut sites = Vec::new();
@@ -293,11 +293,11 @@ fn stock_error(e: &rune::runtime::VmError, output: &Path) -> Json {
 	json!({"status":"error", "class":format!("{class:?}"),"primary":primary,"arg":arg,"message":display,"captures":captures,"site":sites[0],"frames":[]})
 }
 fn fresh_error(
-	f: &rune::experimental_core::execute::Failure,
+	f: &rune::execution::execute::Failure,
 	program: &frontend::Program,
 	output: &Path,
 ) -> Json {
-	use rune::experimental_core::error::{Detail, ErrorKind as K, HostCause as H};
+	use rune::execution::error::{Detail, ErrorKind as K, HostCause as H};
 	write(
 		&output.with_extension("raw-error.json"),
 		&json!({"engine":"fresh","error":format!("{:?}",f.error),"host":format!("{:?}",f.host_message),"cleanup":format!("{:?}",f.cleanup_error),"frames":format!("{:?}",f.call_chain)}),
@@ -335,8 +335,8 @@ fn fresh_error(
 		.map(|s| json!({"source":s.source,"start":s.start,"end":s.end}));
 	let message = f.message(program).to_string();
 	let class = match f.error.error_class() {
-		rune::experimental_core::error::ErrorProjection::Class(class) => format!("{class:?}"),
-		rune::experimental_core::error::ErrorProjection::EngineOnly
+		rune::execution::error::ErrorProjection::Class(class) => format!("{class:?}"),
+		rune::execution::error::ErrorProjection::EngineOnly
 			if matches!(primary, "StoreCapacity" | "InvalidCode") =>
 		{
 			"EngineOnly".to_owned()

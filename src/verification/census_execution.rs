@@ -1,5 +1,5 @@
 //! Live stock/fresh execution for census entries with declared safe inputs.
-use rune::experimental_core::{
+use rune::execution::{
 	error::{Detail, ErrorKind, ErrorOrigin, ErrorProjection, d1_missing_method_message},
 	execute::Executor,
 	frontend,

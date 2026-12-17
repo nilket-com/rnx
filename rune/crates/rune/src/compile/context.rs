@@ -41,7 +41,7 @@ const SORT_ITEM: Hash = crate::hash_in!(crate, ::std::vec::Vec::sort_by);
 // The host importer rejects Any-backed primitive scalars before enrollment.
 #[cfg(feature = "execution")]
 pub(crate) fn formats_key(hash: Hash) -> bool {
-	use crate::experimental_core::error::TypeName::*;
+	use crate::execution::error::TypeName::*;
 	[
 		Unit,
 		Ordering,
@@ -387,7 +387,7 @@ pub struct Context {
 	#[cfg(feature = "execution")]
 	pub(crate) opaque: crate::function::host::opaque::State,
 	#[cfg(feature = "execution")]
-	pub(crate) execution_epoch: crate::experimental_core::provenance::State,
+	pub(crate) execution_epoch: crate::execution::provenance::State,
 	/// Unique modules installed in the context.
 	unique: HashSet<&'static str>,
 	/// Whether or not to include the prelude when constructing a new unit.
@@ -1383,7 +1383,7 @@ impl Context {
 		let Some(cert) = self.format_snapshot() else {
 			return true;
 		};
-		!cert.modified(crate::experimental_core::code::VEC_SORT)
+		!cert.modified(crate::execution::code::VEC_SORT)
 			&& self
 				.types()
 				.chain(crate::function::methods::RECEIVERS.iter().copied())

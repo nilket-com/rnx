@@ -20,7 +20,7 @@ def commands(scope, out):
 		return [
 			('session', cargo + ['--lib', 'session::', '--', '--test-threads=4']),
 			('inspection', cargo + ['--lib', 'inspect::', '--', '--test-threads=4']),
-			('domain', cargo + ['-p', 'rune', '--profile', 'engine-dev', '--lib', '--features', 'fmt,workspace,execution', 'experimental_core::domain::tests::record_fields', '--', '--test-threads=4']),
+			('domain', cargo + ['-p', 'rune', '--profile', 'engine-dev', '--lib', '--features', 'fmt,workspace,execution', 'execution::domain::tests::record_fields', '--', '--test-threads=4']),
 			('repl-cli', cargo + ['--test', 'repl_execution', '--', '--test-threads=4']),
 			('inventory', cargo + ['--features', 'project-sources', '--lib', 'routing_inventory', '--', '--test-threads=4']),
 		]

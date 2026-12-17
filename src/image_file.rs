@@ -129,8 +129,8 @@ pub fn checked_sources(path: &Path) -> Result<(Sources, impl rune::compile::Sour
 /// Render a checked terminal result once, through the CLI's own source and
 /// value formatters. REPORT can copy the retained diagnostic without effects.
 pub fn checked_result(
-	file: &rune::experimental_core::domain::file::FileRun,
-	outcome: rune::experimental_core::domain::file::FileOutcome,
+	file: &rune::execution::domain::file::FileRun,
+	outcome: rune::execution::domain::file::FileOutcome,
 	budget: usize,
 ) -> (i32, Diagnostic) {
 	REPORT.set(Some(Diagnostic {
@@ -171,7 +171,7 @@ pub fn product_file(
 		let arguments = crate::file_arguments(&mut context, args)?;
 		#[cfg(feature = "image-effect-controls")]
 		let paired = provider.is_some();
-		let mut installer = rune::experimental_core::domain::file::Installer::new(&mut context);
+		let mut installer = rune::execution::domain::file::Installer::new(&mut context);
 		for module in provider.into_iter().flatten() {
 			installer.install(module)?;
 		}
@@ -198,7 +198,7 @@ pub fn product_file(
 				.into());
 			}
 		}
-		rune::experimental_core::domain::file::initialize_image_thread();
+		rune::execution::domain::file::initialize_image_thread();
 		host::running_a_script();
 		let mut loader = Loader::new();
 		let Some(sources) = runner::file_sources(&mut loader, path) else {
@@ -235,7 +235,7 @@ pub(crate) fn route_event(
 	route: &str,
 	category: Option<&str>,
 	reason: Option<&str>,
-	location: Option<rune::experimental_core::error::Location>,
+	location: Option<rune::execution::error::Location>,
 ) {
 	let observer = ROUTE_OBSERVER.get();
 	if observer.is_none() {
@@ -259,7 +259,7 @@ pub fn installed_file(observer: Option<RouteObserver>) -> crate::Result<()> {
 	}
 	ROUTE_OBSERVER.set(observer);
 	let _restore = Restore;
-	rune::experimental_core::domain::file::initialize_image_thread();
+	rune::execution::domain::file::initialize_image_thread();
 	crate::main_inner::<false>(crate::Extensions::none(), false, None, true)
 }
 
@@ -285,13 +285,13 @@ mod project {
 
 	pub(crate) fn install_pair(
 		context: &mut Context,
-	) -> crate::Result<Option<rune::experimental_core::domain::file::FileModules>> {
+	) -> crate::Result<Option<rune::execution::domain::file::FileModules>> {
 		let Some(modules) =
 			PAIR.with_borrow_mut(|slot| slot.as_mut().and_then(|pair| pair.modules.take()))
 		else {
 			return Ok(None);
 		};
-		let mut installer = rune::experimental_core::domain::file::Installer::new(context);
+		let mut installer = rune::execution::domain::file::Installer::new(context);
 		for module in modules {
 			installer.install(module)?;
 		}

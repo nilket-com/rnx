@@ -472,7 +472,7 @@ fn insert_binding(scope: &mut BTreeMap<String, Binding>, name: String, ty: Canon
 }
 
 /// Collect `pub use` re-exports of types from known module sources (e.g.
-/// `experimental_core/error.rs` re-exporting `super::detail::TypeName`).
+/// `execution/error.rs` re-exporting `super::detail::TypeName`).
 fn collect_reexports(
 	crate_root: &str,
 	module: &[String],

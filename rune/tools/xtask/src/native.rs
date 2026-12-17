@@ -388,11 +388,8 @@ fn native(ctx: &Context, m: &Manifest) -> Result<Value> {
 	let rows = crate::scheduler::map(&m.libraries, ctx.jobs, |l| library(ctx, l))?;
 	let mut docs = Vec::new();
 	for (label, selector) in [
-		(
-			"prepared-borrows",
-			"experimental_core::execute::PreparedInvocation",
-		),
-		("view-borrows", "experimental_core::heap::view::RootView"),
+		("prepared-borrows", "execution::execute::PreparedInvocation"),
+		("view-borrows", "execution::heap::view::RootView"),
 	] {
 		docs.push(borrow_doc(ctx, label, selector)?);
 	}
@@ -608,8 +605,8 @@ pub fn run_task(ctx: &Context, task: &crate::tasks::Task) -> Result<Value> {
 		),
 		"doc" => {
 			let selector = match task.key.as_str() {
-				"prepared-borrows" => "experimental_core::execute::PreparedInvocation",
-				"view-borrows" => "experimental_core::heap::view::RootView",
+				"prepared-borrows" => "execution::execute::PreparedInvocation",
+				"view-borrows" => "execution::heap::view::RootView",
 				_ => bail!("unknown borrow-doc task"),
 			};
 			borrow_doc(ctx, &task.key, selector)
@@ -659,7 +656,7 @@ mod tests {
 
 	#[test]
 	fn contract_bundle_summary_and_outer_selection_are_preserved() {
-		let selector = "experimental_core::tests::gap_hunt::contracts::all_frozen_contracts";
+		let selector = "execution::tests::gap_hunt::contracts::all_frozen_contracts";
 		let text = format!(
 			"running 1 test\ntest {selector} ... PASS sample\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
 		);

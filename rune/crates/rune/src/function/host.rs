@@ -668,12 +668,12 @@ impl TryClone for InstalledAlternate {
 /// The compiling twin differs only in the runtime supplied to the setter.
 /// ```
 /// let c = rune::Context::new();
-/// let mut e = rune::experimental_core::execute::Executor::new().unwrap();
+/// let mut e = rune::execution::execute::Executor::new().unwrap();
 /// e.set_host_runtime(Some(c.execution_runtime().unwrap())).unwrap();
 /// ```
 /// ```compile_fail,E0308
 /// let c = rune::Context::new();
-/// let mut e = rune::experimental_core::execute::Executor::new().unwrap();
+/// let mut e = rune::execution::execute::Executor::new().unwrap();
 /// e.set_host_runtime(Some(rune::sync::Arc::try_new(c.runtime().unwrap()).unwrap())).unwrap();
 /// ```
 #[derive(Clone)]

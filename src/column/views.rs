@@ -1,5 +1,5 @@
 use super::*;
-use rune::experimental_core::value::Scalar;
+use rune::execution::value::Scalar;
 
 /// Physical values and a separately offset validity mask.
 #[derive(Clone, Copy, Debug)]

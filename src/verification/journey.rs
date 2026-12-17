@@ -1,6 +1,6 @@
 //! Fixed protocol fixture for the unchanged journey, never a notebook implementation.
 use super::Result;
-use rune::experimental_core::{
+use rune::execution::{
 	heap::Store,
 	value::{Root, Type},
 };

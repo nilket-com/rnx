@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use rune::experimental_core::{
+use rune::execution::{
 	execute::{Failure, PreparedInvocation, SliceOutcome},
 	value::Root,
 };
@@ -45,7 +45,7 @@ fn drive(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rune::experimental_core::{
+	use rune::execution::{
 		error::{ErrorKind, Refusal},
 		execute::{Executor, ExecutorLimits},
 		frontend,
@@ -324,7 +324,7 @@ mod tests {
 				.unwrap();
 			assert!(matches!(
 				failure,
-				rune::experimental_core::execute::PrepareError::Refused(Refusal::Entry)
+				rune::execution::execute::PrepareError::Refused(Refusal::Entry)
 			));
 			store.root_release(value).unwrap();
 		}

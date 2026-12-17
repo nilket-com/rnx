@@ -5,7 +5,7 @@
 //! Moved from the D21 dev crate (`experimental/0184-dev/tests/boundary.rs`); the
 //! layout, hand-built-code and interner tests are in-crate (`tests/boundary_internal.rs`).
 
-use rune::experimental_core::{
+use rune::execution::{
 	error::ErrorKind,
 	execute::Executor,
 	frontend::{self, Program},
@@ -146,7 +146,7 @@ fn every_root_operand_position_is_owner_checked() {
 	let (mut a, mut b, la, lb) = pair();
 	let before = (counters(&a), counters(&b));
 	let foreign = |r: Result<(), ErrorKind>| assert_eq!(r, Err(ErrorKind::InvalidHandle));
-	let kind = |e: rune::experimental_core::error::Error| e.kind;
+	let kind = |e: rune::execution::error::Error| e.kind;
 
 	// Scalars are branded too: a foreign scalar root is refused, never read.
 	let one_b = b.root_i64(1);

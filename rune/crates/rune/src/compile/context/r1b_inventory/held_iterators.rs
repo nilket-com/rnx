@@ -1,7 +1,7 @@
 //! Join installed trait implementations and method specializations to the
 //! execution receiver universe. Compile the same held call against both VMs.
 use super::*;
-use crate::experimental_core::{
+use crate::execution::{
 	execute::Executor,
 	heap::{Limits, Store},
 };

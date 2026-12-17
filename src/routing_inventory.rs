@@ -2,9 +2,7 @@
 #![deny(clippy::all)]
 mod syntax;
 mod weights;
-use rune::experimental_core::{
-	error::Refusal, execute::Executor, frontend, heap::Store, value::Type,
-};
+use rune::execution::{error::Refusal, execute::Executor, frontend, heap::Store, value::Type};
 use rune::{Context, Diagnostics, Hash, Source, Sources, TypeHash};
 use serde_json::{Value as Json, json};
 use std::{
@@ -330,7 +328,7 @@ fn sources(text: &str) -> Sources {
 fn compile(
 	c: &Context,
 	text: &str,
-) -> std::result::Result<frontend::Program, rune::experimental_core::error::Error> {
+) -> std::result::Result<frontend::Program, rune::execution::error::Error> {
 	frontend::compile(&mut sources(text), c, &mut Diagnostics::new(), 1)
 }
 fn host_inventory(root: &Path) -> Result<Json> {
@@ -470,7 +468,7 @@ fn host_inventory(root: &Path) -> Result<Json> {
 						"{}",
 						p.path
 					);
-					let mut domain = rune::experimental_core::domain::ProgramDomain::new(
+					let mut domain = rune::execution::domain::ProgramDomain::new(
 						Default::default(),
 						Default::default(),
 						c.execution_runtime()?,
@@ -1034,10 +1032,10 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 		&'a frontend::Program,
 		&'a mut Store,
 		u32,
-		&'a [&'a rune::experimental_core::value::Root],
+		&'a [&'a rune::execution::value::Root],
 	) -> std::result::Result<
-		rune::experimental_core::execute::PreparedInvocation<'a>,
-		rune::experimental_core::execute::PrepareError,
+		rune::execution::execute::PreparedInvocation<'a>,
+		rune::execution::execute::PrepareError,
 	>;
 	let _: PrepareEntry = Executor::prepare;
 	Ok(

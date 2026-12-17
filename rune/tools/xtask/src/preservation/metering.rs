@@ -6,7 +6,7 @@ use anyhow::ensure;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs};
 
-const CHILD: &str = "experimental_core::tests::embedding_boundary::metering::child";
+const CHILD: &str = "execution::tests::embedding_boundary::metering::child";
 
 fn classify(legacy: &Value, execution: &Value) -> Result<&'static str> {
 	fn phase(v: &Value) -> &str {

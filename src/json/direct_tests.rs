@@ -1,7 +1,7 @@
 //! Same installed API through both runtimes, including a legacy-construction
 //! counter with a positive legacy control. No production routing fallback.
 use super::*;
-use rune::experimental_core::{
+use rune::execution::{
 	execute::Executor,
 	frontend,
 	heap::{Limits, Store, ViewKind, ViewLimits},

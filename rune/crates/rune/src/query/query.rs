@@ -64,7 +64,7 @@ pub(crate) struct QueryInner<'arena> {
 	#[cfg(feature = "execution")]
 	pub(crate) file_streams: bool,
 	#[cfg(feature = "execution")]
-	pub(crate) constant_work: crate::experimental_core::constants::Work,
+	pub(crate) constant_work: crate::execution::constants::Work,
 	/// Monotonic script-associated numeric-name collision mask, set while indexing.
 	#[cfg(feature = "execution")]
 	pub(crate) numeric_script: u8,
@@ -1163,13 +1163,10 @@ impl<'a, 'arena> Query<'a, 'arena> {
 				Entry::Call(_) => {}
 			}
 			return match entry {
-				Entry::Expr(exprs, expr) => crate::experimental_core::constants::eval(
-					location.source_id,
-					self.inner,
-					exprs,
-					expr,
-				),
-				Entry::Block(exprs, block) => crate::experimental_core::constants::eval_block(
+				Entry::Expr(exprs, expr) => {
+					crate::execution::constants::eval(location.source_id, self.inner, exprs, expr)
+				}
+				Entry::Block(exprs, block) => crate::execution::constants::eval_block(
 					location.source_id,
 					self.inner,
 					exprs,

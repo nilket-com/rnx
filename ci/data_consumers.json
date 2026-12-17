@@ -172,855 +172,855 @@
       "max_bytes": 76180,
       "reason": "ADR 0240 conservative retention: Documentation/UI asset; keep attribution, not benchmark evidence."
     },
-    "rune/crates/rune/src/experimental_core/frontend/field_receiver_contract.json": {
+    "rune/crates/rune/src/execution/frontend/field_receiver_contract.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"field_receiver_contract.json\")).unwrap()",
-        "path": "rune/crates/rune/src/experimental_core/frontend/field_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/field_receiver_tests.rs"
       },
       "max_bytes": 32920,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/frontend/frame_budget_contract.json": {
+    "rune/crates/rune/src/execution/frontend/frame_budget_contract.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let data: Json = serde_json::from_str(include_str!(\"frame_budget_contract.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/frame_budget_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/frame_budget_tests.rs"
       },
       "max_bytes": 25589,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/frontend/proven_receiver_contract.json": {
+    "rune/crates/rune/src/execution/frontend/proven_receiver_contract.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"proven_receiver_contract.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 34864,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/frontend/vec_resize_contract.json": {
+    "rune/crates/rune/src/execution/frontend/vec_resize_contract.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let original: Json = serde_json::from_str(include_str!(\"vec_resize_contract.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/store_budget_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/store_budget_tests.rs"
       },
       "max_bytes": 27951,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/callback_sort_dispositions.json": {
+    "rune/crates/rune/src/execution/tests/callback_sort_dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let dispositions = read_json(include_str!(\"../../callback_sort_dispositions.json\"));",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/contract.rs"
       },
       "max_bytes": 39041,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/callback_sort_inputs.tsv": {
+    "rune/crates/rune/src/execution/tests/callback_sort_inputs.tsv": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const INPUTS: &str = include_str!(\"../../callback_sort_inputs.tsv\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/callback_sort/frozen_controls.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/callback_sort/frozen_controls.rs"
       },
       "max_bytes": 45789,
       "reason": "Confirmed include_str regression/benchmark input; keep bytes until generator equivalence is demonstrated."
     },
-    "rune/crates/rune/src/experimental_core/tests/callback_sort_raw_bindings.json": {
+    "rune/crates/rune/src/execution/tests/callback_sort_raw_bindings.json": {
       "class": "reviewed-retention",
       "max_bytes": 50853,
       "reason": "ADR 0240 conservative retention: Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/callback_sort_retained.json": {
+    "rune/crates/rune/src/execution/tests/callback_sort_retained.json": {
       "class": "reviewed-retention",
       "max_bytes": 482455,
       "reason": "ADR 0240 conservative retention: Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/cmp_ordering_dispositions.json": {
+    "rune/crates/rune/src/execution/tests/cmp_ordering_dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../../cmp_ordering_dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/contract.rs"
       },
       "max_bytes": 70858,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/cmp_ordering_inputs.tsv": {
+    "rune/crates/rune/src/execution/tests/cmp_ordering_inputs.tsv": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let frozen = include_str!(\"../../cmp_ordering_inputs.tsv\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/cmp_ordering/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/cmp_ordering/contract.rs"
       },
       "max_bytes": 60684,
       "reason": "Confirmed include_str regression/benchmark input; keep bytes until generator equivalence is demonstrated."
     },
-    "rune/crates/rune/src/experimental_core/tests/differential/differential_cases.tsv": {
+    "rune/crates/rune/src/execution/tests/differential/differential_cases.tsv": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const CASES: &str = include_str!(\"differential/differential_cases.tsv\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/differential.rs"
+        "path": "rune/crates/rune/src/execution/tests/differential.rs"
       },
       "max_bytes": 37144,
       "reason": "Confirmed include_str regression/benchmark input; keep bytes until generator equivalence is demonstrated."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/byte_strings/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 36956,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/constructors/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 53083,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/constructors/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/constructors/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 45900,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1b_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1b_diagnostics.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"d1b_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1b_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1b_diagnostics.rs"
       },
       "max_bytes": 65582,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"d1c_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
       },
       "max_bytes": 48757,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_record_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1c_record_diagnostics.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"d1c_record_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
       },
       "max_bytes": 127946,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1d_intentional_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1d_intentional_diagnostics.json": {
       "class": "reviewed-retention",
       "max_bytes": 17389,
       "reason": "ADR 0240 conservative retention: Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1d_numeric_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1d_numeric_diagnostics.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let doc: Json = serde_json::from_str(include_str!(\"d1d_numeric_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1c_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1c_diagnostics.rs"
       },
       "max_bytes": 35693,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1e_intentional_diagnostics.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/d1e_intentional_diagnostics.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"d1e_intentional_diagnostics.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/d1e_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/d1e_diagnostics.rs"
       },
       "max_bytes": 59811,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/retained.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/deferred_index/retained.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "PINS.get_or_init(|| serde_json::from_str(include_str!(\"retained.json\")).unwrap())",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/deferred_index/retained.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/deferred_index/retained.rs"
       },
       "max_bytes": 22726,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/fresh_expectations.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/fresh_expectations.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const C10_FRESH_EXPECTATIONS: &str = include_str!(\"fresh_expectations.json\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/contract.rs"
       },
       "max_bytes": 40305,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/c18b3e_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/c18b3e_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"c18b3e_admissions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/contract.rs"
       },
       "max_bytes": 17771,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 156910,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 398884,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/s6_progressions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/s6_progressions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"s6_progressions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/contract.rs"
       },
       "max_bytes": 707441,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/enum_variants/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 69718,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/enum_variants/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/enum_variants/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 57131,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/expression_calls/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 29101,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/expression_calls/disposition.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/expression_calls/disposition.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/move_captures/disposition.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 18458,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/0279_contract_updates.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/function_values/0279_contract_updates.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0279_contract_updates.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/function_values/contract.rs"
       },
       "max_bytes": 57344,
       "reason": "ADR 0279 source-bound current rules for 25 function-value rows; the contract verifies the complete replaced disposition and full named HostNotEnrolled diagnostic. Historical observations remain unchanged."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/function_values/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/function_values/contract.rs"
       },
       "reason": "The function_values contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 34308
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/function_values/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 43216,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/function_values/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/function_values/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 65304,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/host_bridge/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/host_bridge/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 27649,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0337_method_refusals.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/0337_method_refusals.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0337_method_refusals.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/contract.rs"
       },
       "max_bytes": 32516,
       "reason": "The iterator adapter contract checks the prior and current refusal diagnostics for each affected source."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/contract.rs"
       },
       "max_bytes": 46553,
       "reason": "The iterator adapter contract compares newly admitted callbacks with live stock and checks the two inherited script function copy differences."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 468629,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 460004,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_adapters/freeze.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/freeze.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let freeze: Json = serde_json::from_str(include_str!(\"byte_strings/freeze.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/byte_strings.rs"
       },
       "max_bytes": 17251,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_receivers/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 21795,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_receivers/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_receivers/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 30143,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/contract.rs"
       },
       "reason": "The iter_terminals contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 1636
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 218967,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 236344,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/iter_terminals/freeze.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/iter_terminals/freeze.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let freeze: Json = serde_json::from_str(include_str!(\"byte_strings/freeze.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/byte_strings.rs"
       },
       "max_bytes": 18109,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/labeled_blocks/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/labeled_blocks/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 24308,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/loop_binders/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/loop_binders/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 27664,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/after.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics/after.json": {
       "class": "reviewed-retention",
       "max_bytes": 50622,
       "reason": "ADR 0240 conservative retention: Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/all_consumers.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics/all_consumers.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"method_diagnostics/all_consumers.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics.rs"
       },
       "max_bytes": 303617,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/method_diagnostics/before.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics/before.json": {
       "class": "reviewed-retention",
       "max_bytes": 52393,
       "reason": "ADR 0240 conservative retention: Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 32704,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 41780,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/move_captures/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 24146,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/move_captures/disposition.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/move_captures/disposition.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/move_captures/disposition.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 44102,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/nominal_clone/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/nominal_clone/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 34614,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods/contract.rs"
       },
       "reason": "The numeric_methods contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 4926
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 143081,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/numeric_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/numeric_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 216820,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_keys/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 26502,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_keys/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_keys/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 25937,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/0277_get_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/0277_get_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0277_get_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/contract.rs"
       },
       "max_bytes": 47192,
       "reason": "ADR 0277 live Object-method admissions and inherited diagnostic overlay consumed by the complete 242-row contract."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/contract.rs"
       },
       "reason": "The object_methods contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 4521
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 73679,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 128047,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods/supplement_cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_methods/supplement_cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const SUPPLEMENT: &str = include_str!(\"object_methods/supplement_cases.json\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_methods.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/object_methods.rs"
       },
       "max_bytes": 20466,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/c17b_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_order/c17b_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let c17b: Json = serde_json::from_str(include_str!(\"c17b_admissions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/methods/contract.rs"
       },
       "max_bytes": 29433,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_order/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 29925,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/object_order/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/object_order/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 41464,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/option_methods/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/option_methods/contract.rs"
       },
       "reason": "The option_methods contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 4044
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/option_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 61253,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/option_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/option_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 97149,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/remaining_patterns/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/remaining_patterns/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 31187,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_runtime.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/s7a_runtime.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let document: Json = serde_json::from_str(include_str!(\"s7a_runtime.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/s7a_runtime.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/s7a_runtime.rs"
       },
       "max_bytes": 20755,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/s7b1_host_outputs.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/s7b1_host_outputs.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../s7b1_host_outputs.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_host/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_host/contract.rs"
       },
       "max_bytes": 57409,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/small_forms/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 35645,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/policies.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/small_forms/policies.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const C12_POLICIES: &str = include_str!(\"policies.json\");",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/small_forms/frozen.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/small_forms/frozen.rs"
       },
       "max_bytes": 29257,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b1_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/c18b1_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let c18b1: Json = serde_json::from_str(include_str!(\"c18b1_admissions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/methods/contract.rs"
       },
       "max_bytes": 338628,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3d_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/c18b3d_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"c18b3d_admissions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/contract.rs"
       },
       "max_bytes": 97516,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/c18b3e_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/c18b3e_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"c18b3e_admissions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/contract.rs"
       },
       "max_bytes": 29593,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 239826,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 324388,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/static_methods/s6_progressions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/static_methods/s6_progressions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"s6_progressions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/dynamic_methods/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/dynamic_methods/contract.rs"
       },
       "max_bytes": 716514,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_methods/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 74048,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_methods/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 87123,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_methods/freeze.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_methods/freeze.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let freeze: Json = serde_json::from_str(include_str!(\"byte_strings/freeze.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/byte_strings.rs"
       },
       "max_bytes": 43869,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 65650,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 57218,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/text_pipeline/freeze.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/text_pipeline/freeze.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let freeze: Json = serde_json::from_str(include_str!(\"byte_strings/freeze.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/byte_strings.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/byte_strings.rs"
       },
       "max_bytes": 35039,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/type_values/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 48775,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/type_values/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/type_values/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 67932,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/vec_local/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/vec_local/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 19394,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/0347_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/0347_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "include_str!(\"0347_admissions.json\")",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/contract.rs"
       },
       "reason": "The wrong_arity contract verifies ADR 0347 changes against the previous disposition and live stock.",
       "max_bytes": 79147
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/c18b3c_admissions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/c18b3c_admissions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "let rule = &super::object_order::admitted(include_str!(\"c18b3c_admissions.json\"), rule);",
-        "path": "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/contract.rs"
+        "path": "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/contract.rs"
       },
       "max_bytes": 20982,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/cases.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/cases.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"../tests/gap_hunt/numeric_methods/cases.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/frontend/proven_receiver_tests.rs"
+        "path": "rune/crates/rune/src/execution/frontend/proven_receiver_tests.rs"
       },
       "max_bytes": 147045,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_core/tests/gap_hunt/wrong_arity/dispositions.json": {
+    "rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/dispositions.json": {
       "class": "live-fixture",
       "consumer": {
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
-        "path": "rune/crates/rune/src/experimental_core/tests/c11c_stopgap.rs"
+        "path": "rune/crates/rune/src/execution/tests/c11c_stopgap.rs"
       },
       "max_bytes": 847904,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
-    "rune/crates/rune/src/experimental_native/fixtures/r1_region_bytes.txt": {
+    "rune/crates/rune/src/native_backend/fixtures/r1_region_bytes.txt": {
       "class": "live-fixture",
       "consumer": {
         "expression": "const R1_BYTES: &str = include_str!(\"fixtures/r1_region_bytes.txt\");",
-        "path": "rune/crates/rune/src/experimental_native/fuel_tests.rs"
+        "path": "rune/crates/rune/src/native_backend/fuel_tests.rs"
       },
       "max_bytes": 21716,
       "reason": "Confirmed include_str regression/benchmark input; keep bytes until generator equivalence is demonstrated."
@@ -1169,31 +1169,6 @@
       },
       "max_bytes": 29665,
       "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440 and 0448 source transitions, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
-    },
-    "tools/final/module-matrix/consumers.tsv": {
-      "class": "source-configuration",
-      "max_bytes": 203461,
-      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
-    },
-    "tools/final/module-matrix/data.tsv": {
-      "class": "source-configuration",
-      "max_bytes": 20391,
-      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
-    },
-    "tools/final/module-matrix/move.tsv": {
-      "class": "source-configuration",
-      "max_bytes": 171721,
-      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
-    },
-    "tools/final/module-matrix/pins.tsv": {
-      "class": "source-configuration",
-      "max_bytes": 77504,
-      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
-    },
-    "tools/final/module-matrix/selectors.tsv": {
-      "class": "source-configuration",
-      "max_bytes": 107161,
-      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
     },
     "tools/final/CONTROLS.txt": {
       "class": "source-configuration",

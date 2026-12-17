@@ -1,6 +1,6 @@
 //! Borrow the execution heap while using the existing output policy and tokens.
 use super::*;
-use rune::experimental_core::heap::{ValueView, ViewKind};
+use rune::execution::heap::{ValueView, ViewKind};
 
 pub(crate) fn render(
 	node: ValueView<'_, '_>,
@@ -67,7 +67,7 @@ fn document_with(
 /// A propagated error is the whole entry result, outside the session tuple.
 pub(crate) fn entry_error<'v, 's>(
 	root: &ValueView<'v, 's>,
-) -> rune::experimental_core::error::Result<Option<ValueView<'v, 's>>> {
+) -> rune::execution::error::Result<Option<ValueView<'v, 's>>> {
 	if matches!(root.kind()?, ViewKind::Result { ok: false }) {
 		Ok(Some(root.child(0)?))
 	} else {
@@ -81,10 +81,10 @@ pub(crate) fn entry_error_text(
 	payload: ValueView<'_, '_>,
 	fields: &Fields,
 ) -> Result<String, String> {
-	let fault = |e: rune::experimental_core::error::Error| format!("{e:?}");
+	let fault = |e: rune::execution::error::Error| format!("{e:?}");
 	if matches!(
 		payload.kind().map_err(fault)?,
-		ViewKind::Opaque(rune::experimental_core::value::Type::Host(_))
+		ViewKind::Opaque(rune::execution::value::Type::Host(_))
 	) {
 		return checked_host_display(&payload, Limits::preview().total_bytes);
 	}
@@ -129,7 +129,7 @@ pub(crate) fn error_text(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use rune::experimental_core::{
+	use rune::execution::{
 		execute::Executor,
 		frontend,
 		heap::{FormatLimits, Limits as HeapLimits, Store, ViewLimits},

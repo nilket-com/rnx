@@ -5,7 +5,7 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "experimental_core::execute::host_bridge::minimal_tests::aborting_scalar_return_cleanup_and_recovery",
+      "name": "execution::execute::host_bridge::minimal_tests::aborting_scalar_return_cleanup_and_recovery",
       "ignored": false,
       "timeout_seconds": 600
     }

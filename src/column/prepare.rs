@@ -106,35 +106,32 @@ fn compile(
 		}
 	}
 	let mut diagnostics = Diagnostics::new();
-	let refusal = match rune::experimental_core::frontend::compile(
-		&mut sources,
-		&context,
-		&mut diagnostics,
-		0,
-	) {
-		Ok(program) => {
-			if let Some(function) = program.function(hash) {
-				match core::PreparedColumn::prepare(&program, function, inputs, output, limits) {
-					Ok(prepared) => {
-						let charge = prepared.row_charge();
-						return Ok((
-							Scalar::Core {
-								program,
-								function,
-								charge,
-							},
-							Some(prepared),
-							None,
-						));
+	let refusal =
+		match rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 0) {
+			Ok(program) => {
+				if let Some(function) = program.function(hash) {
+					match core::PreparedColumn::prepare(&program, function, inputs, output, limits)
+					{
+						Ok(prepared) => {
+							let charge = prepared.row_charge();
+							return Ok((
+								Scalar::Core {
+									program,
+									function,
+									charge,
+								},
+								Some(prepared),
+								None,
+							));
+						}
+						Err(reason) => reason,
 					}
-					Err(reason) => reason,
+				} else {
+					ColumnRefusal::Unsupported
 				}
-			} else {
-				ColumnRefusal::Unsupported
 			}
-		}
-		Err(_) => ColumnRefusal::Unsupported,
-	};
+			Err(_) => ColumnRefusal::Unsupported,
+		};
 	Ok((
 		Scalar::Stock {
 			runtime,

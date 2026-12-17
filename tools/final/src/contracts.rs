@@ -699,7 +699,7 @@ pub fn run_case(
 		}
 		let storage = env
 			.get("RNX_FINAL_STORAGE_SAMPLE")
-			.filter(|_| selector.starts_with("experimental_core::tests::gap_hunt::"));
+			.filter(|_| selector.starts_with("execution::tests::gap_hunt::"));
 		if let Some(path) = storage {
 			case_env.insert("RNX_FINAL_STORAGE_SAMPLE".into(), path.clone());
 			case_env.insert(
@@ -753,7 +753,7 @@ pub fn run_case(
 		};
 		let execution = if env.contains_key("RNX_FINAL")
 			&& !truthy(&c["sandbox"])
-			&& selector.starts_with("experimental_core::tests::gap_hunt::")
+			&& selector.starts_with("execution::tests::gap_hunt::")
 		{
 			run_gap_case(p, call)
 		} else {

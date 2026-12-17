@@ -2,7 +2,7 @@
 use super::{CensusResult, hash_bytes, write_new};
 use rune::ast::Spanned;
 use rune::compile::{self, SourceLoader};
-use rune::experimental_core::{error::Refusal, frontend};
+use rune::execution::{error::Refusal, frontend};
 use rune::{Item, Source, SourceId, Sources};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

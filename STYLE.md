@@ -38,9 +38,9 @@ Don't rotate synonyms for variety: a new word reads as a new concept.
 | --- | --- | --- |
 | compile | The front end that parses, resolves and checks Rune programs. | (none) |
 | runtime | The values, host functions and errors shared by both engines. | (none) |
-| execution engine | Admission, refusal, the heap and the executor in `rune::experimental_core`. This public module remains unstable. | engine generation labels (experimental, fresh, new core) |
-| native backend | The execution engine's code generator in `experimental_native`. Use the full term. Rune also calls Rust host functions native functions. | native (alone), JIT (for the whole backend) |
-| column primitives | The precompiled column kernels in `experimental_column_primitives`. | (none) |
+| execution engine | Admission, refusal, the heap and the executor in `rune::execution`. This public module remains unstable. | engine generation labels (experimental, fresh, new core) |
+| native backend | The execution engine's code generator in `native_backend`. Use the full term. Rune also calls Rust host functions native functions. | native (alone), JIT (for the whole backend) |
+| column primitives | The precompiled column kernels in `column_primitives`. | (none) |
 | legacy VM | The bytecode interpreter and its fallback routes, scheduled for retirement. | stock VM, old engine |
 | built-in CLI | The rnx executable without extensions. | stock (for the CLI) |
 | admit / admission | The execution engine compiles and runs a construct. | support, enable |

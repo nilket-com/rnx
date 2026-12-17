@@ -257,7 +257,7 @@ pub fn report_error(value: &Value, fields: Option<&Fields>) {
 pub(crate) struct FileContext<'a> {
 	pub(crate) context: &'a Context,
 	pub(crate) lifecycle: &'a crate::lifecycle::Lifecycle,
-	pub(crate) modules: Option<&'a rune::experimental_core::domain::file::FileModules>,
+	pub(crate) modules: Option<&'a rune::execution::domain::file::FileModules>,
 }
 
 pub(crate) fn file_sources(loader: &mut Loader, path: &str) -> Option<Sources> {

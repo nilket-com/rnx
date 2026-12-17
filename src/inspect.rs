@@ -123,7 +123,7 @@ impl<'a> Budget<'a> {
 	fn domain_value_line(
 		&mut self,
 		prefix: &str,
-		value: &rune::experimental_core::domain::DomainRoot,
+		value: &rune::execution::domain::DomainRoot,
 		session: &crate::session::domain_session::DomainSession,
 	) -> bool {
 		let (text, spans) = session

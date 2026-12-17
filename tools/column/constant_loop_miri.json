@@ -5,262 +5,262 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_00",
+      "name": "execution::constants::function_tests::constant_loop_00",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_01",
+      "name": "execution::constants::function_tests::constant_loop_01",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_02",
+      "name": "execution::constants::function_tests::constant_loop_02",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_03",
+      "name": "execution::constants::function_tests::constant_loop_03",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_04",
+      "name": "execution::constants::function_tests::constant_loop_04",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_05",
+      "name": "execution::constants::function_tests::constant_loop_05",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_06",
+      "name": "execution::constants::function_tests::constant_loop_06",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_07",
+      "name": "execution::constants::function_tests::constant_loop_07",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_08",
+      "name": "execution::constants::function_tests::constant_loop_08",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_10",
+      "name": "execution::constants::function_tests::constant_loop_10",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_11",
+      "name": "execution::constants::function_tests::constant_loop_11",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_12",
+      "name": "execution::constants::function_tests::constant_loop_12",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_13",
+      "name": "execution::constants::function_tests::constant_loop_13",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_14",
+      "name": "execution::constants::function_tests::constant_loop_14",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_15",
+      "name": "execution::constants::function_tests::constant_loop_15",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_16",
+      "name": "execution::constants::function_tests::constant_loop_16",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_17",
+      "name": "execution::constants::function_tests::constant_loop_17",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_19",
+      "name": "execution::constants::function_tests::constant_loop_19",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_20",
+      "name": "execution::constants::function_tests::constant_loop_20",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_21",
+      "name": "execution::constants::function_tests::constant_loop_21",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_22",
+      "name": "execution::constants::function_tests::constant_loop_22",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_23",
+      "name": "execution::constants::function_tests::constant_loop_23",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_24",
+      "name": "execution::constants::function_tests::constant_loop_24",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_25",
+      "name": "execution::constants::function_tests::constant_loop_25",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_26",
+      "name": "execution::constants::function_tests::constant_loop_26",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_27",
+      "name": "execution::constants::function_tests::constant_loop_27",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_28",
+      "name": "execution::constants::function_tests::constant_loop_28",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_29",
+      "name": "execution::constants::function_tests::constant_loop_29",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_return",
+      "name": "execution::constants::function_tests::constant_loop_return",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_argument_control",
+      "name": "execution::constants::function_tests::constant_loop_argument_control",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_cross_call_refused",
+      "name": "execution::constants::function_tests::constant_loop_cross_call_refused",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_part_assignment_refused",
+      "name": "execution::constants::function_tests::constant_loop_part_assignment_refused",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_pattern_failure",
+      "name": "execution::constants::function_tests::constant_loop_pattern_failure",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_signed_max",
+      "name": "execution::constants::function_tests::constant_loop_open_signed_max",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_signed_second",
+      "name": "execution::constants::function_tests::constant_loop_open_signed_second",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_unsigned_max",
+      "name": "execution::constants::function_tests::constant_loop_open_unsigned_max",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_unsigned_second",
+      "name": "execution::constants::function_tests::constant_loop_open_unsigned_second",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_char_max",
+      "name": "execution::constants::function_tests::constant_loop_open_char_max",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_char_second",
+      "name": "execution::constants::function_tests::constant_loop_open_char_second",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_signed_before",
+      "name": "execution::constants::function_tests::constant_loop_open_signed_before",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_unsigned_before",
+      "name": "execution::constants::function_tests::constant_loop_open_unsigned_before",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_open_char_before",
+      "name": "execution::constants::function_tests::constant_loop_open_char_before",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_inclusive_unsigned_max",
+      "name": "execution::constants::function_tests::constant_loop_inclusive_unsigned_max",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_inclusive_char_max",
+      "name": "execution::constants::function_tests::constant_loop_inclusive_char_max",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_reassign_iterable",
+      "name": "execution::constants::function_tests::constant_loop_reassign_iterable",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_assign_shadow",
+      "name": "execution::constants::function_tests::constant_loop_assign_shadow",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_condition_break",
+      "name": "execution::constants::function_tests::constant_loop_condition_break",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_condition_continue",
+      "name": "execution::constants::function_tests::constant_loop_condition_continue",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_let_break",
+      "name": "execution::constants::function_tests::constant_loop_let_break",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_let_continue",
+      "name": "execution::constants::function_tests::constant_loop_let_continue",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_object_first_refused",
+      "name": "execution::constants::function_tests::constant_loop_object_first_refused",
       "ignored": false,
       "timeout_seconds": 1800
     },
     {
-      "name": "experimental_core::constants::function_tests::constant_loop_object_all_refused",
+      "name": "execution::constants::function_tests::constant_loop_object_all_refused",
       "ignored": false,
       "timeout_seconds": 1800
     }

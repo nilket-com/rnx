@@ -94,7 +94,12 @@ class RenderFixtures(unittest.TestCase):
                 self.assertEqual(expected, actual)
                 self.assertEqual(control_proof.callgrind.binding(actual.encode()),
                                  dict(bytes=len(expected.encode()), sha256=hashlib.sha256(expected.encode()).hexdigest()))
-                self.assertIn(source, template if kind == 'harness' else control_proof._MAIN)
+                if kind == 'harness':
+                    controller = Path(__file__).resolve().parents[4]
+                    layout = control_proof.callgrind.export_root(controller).name
+                    self.assertIn(control_proof.callgrind.render(source, layout, kind), template)
+                else:
+                    self.assertIn(source, control_proof._MAIN)
                 records[root, kind] = hashlib.sha256(expected.encode()).hexdigest()
         for kind in ('probe', 'harness'):
             self.assertNotEqual(records['experimental_core', kind], records['execution', kind])

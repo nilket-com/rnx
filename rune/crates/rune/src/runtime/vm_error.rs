@@ -412,10 +412,7 @@ pub struct VmErrorLocation {
 	/// All lower call frames before the unwind trigger point
 	pub frames: rust_alloc::vec::Vec<CallFrame>,
 	#[cfg(feature = "execution")]
-	pub(crate) origin: Option<(
-		crate::experimental_core::error::ErrorOrigin,
-		Option<&'static str>,
-	)>,
+	pub(crate) origin: Option<(crate::execution::error::ErrorOrigin, Option<&'static str>)>,
 }
 
 impl fmt::Debug for VmErrorLocation {
@@ -1522,7 +1519,7 @@ mod logical_frame_tests {
 	#[test]
 	#[cfg(feature = "execution")]
 	fn origin_snapshot_checks_binding_and_hash_at_capture() {
-		use crate::experimental_core::error::ErrorOrigin;
+		use crate::execution::error::ErrorOrigin;
 		let context = crate::Context::with_default_modules().unwrap();
 		let mut sources = crate::Sources::new();
 		sources
@@ -1642,7 +1639,7 @@ mod logical_frame_tests {
 		#[cfg(feature = "execution")]
 		assert_eq!(
 			error.origin(),
-			crate::experimental_core::error::ErrorOrigin::Unknown
+			crate::execution::error::ErrorOrigin::Unknown
 		);
 		assert_eq!(frames.len(), 3);
 		assert!(frames.iter().all(|frame| frame.location.is_none()));

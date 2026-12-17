@@ -1,5 +1,5 @@
-use rune::experimental_core::heap::{Limits, Store};
-use rune::experimental_core::value::Type;
+use rune::execution::heap::{Limits, Store};
+use rune::execution::value::Type;
 
 fn main() {
 	println!("type\tlength\tpayload_bytes\tbookkeeping_bytes\tlive_entries");
