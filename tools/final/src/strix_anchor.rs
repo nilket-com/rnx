@@ -111,6 +111,7 @@ pub(crate) fn approved_runtime(
 	expected: &Value,
 	policy: &Value,
 	on_strix: bool,
+	standalone: bool,
 ) -> Result<Option<(Value, Value)>> {
 	let approval = read(&root.join(NANO_APPROVAL))?;
 	if approval.get("previous_capture_key").is_none() {
@@ -121,6 +122,13 @@ pub(crate) fn approved_runtime(
 	ensure!(
 		nano_packet["previous_capture_key"] == previous["capture_key"],
 		"nano source anchor changed"
+	);
+	ensure!(
+		!on_strix
+			|| expected["tooling"]
+				.get("ci/execute_guard/module-map.tsv")
+				.is_none(),
+		"unqualified strix recipe"
 	);
 	let capture = if on_strix {
 		let strix_approval = read(&root.join(APPROVAL))?;
@@ -147,7 +155,7 @@ pub(crate) fn approved_runtime(
 				&& fresh["recipe"]["tooling"]["nm"] == tool["nm_sha256"],
 			"wrong nano tool capture"
 		);
-		fresh
+		crate::recipe_anchor::verify(area, root, policy, expected, &fresh, standalone)?
 	};
 	let recipe = &capture["recipe"];
 	ensure!(
@@ -163,7 +171,7 @@ pub(crate) fn approved_runtime(
 	Ok(Some((capture, build)))
 }
 
-fn tool_area(
+pub(crate) fn tool_area(
 	area: &Path,
 	pins: &Value,
 	approval: &Value,
@@ -205,7 +213,7 @@ fn inputs_match(reference: &Value, measured: &Value) -> Result<()> {
 
 type Case<'a> = (&'a str, &'a str, u64);
 
-fn cases(capture: &Value) -> Result<BTreeMap<Case<'_>, &Value>> {
+pub(crate) fn cases(capture: &Value) -> Result<BTreeMap<Case<'_>, &Value>> {
 	let mut result = BTreeMap::new();
 	for row in capture["records"]
 		.as_array()

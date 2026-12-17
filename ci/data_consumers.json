@@ -38,6 +38,16 @@
       "max_bytes": 1048576,
       "reason": "Reviewed data consumer and retention policy, not captured data."
     },
+    "ci/execute_guard/naming.baseline.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 799999,
+      "reason": "ADR 0453 baseline read from each first-parent Git tree by ci/preflight.py naming_stream and checked by execute_guard."
+    },
+    "ci/execute_guard/naming.exceptions.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 799999,
+      "reason": "ADR 0453 exceptions read from each first-parent Git tree by ci/preflight.py naming_stream and checked by execute_guard."
+    },
     "ci/history_map.json": {
       "class": "source-configuration",
       "max_bytes": 1048576,
@@ -1159,6 +1169,31 @@
       },
       "max_bytes": 29665,
       "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440 and 0448 source transitions, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
+    },
+    "tools/final/module-matrix/consumers.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 203461,
+      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
+    },
+    "tools/final/module-matrix/data.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 20391,
+      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
+    },
+    "tools/final/module-matrix/move.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 171721,
+      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
+    },
+    "tools/final/module-matrix/pins.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 77504,
+      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
+    },
+    "tools/final/module-matrix/selectors.tsv": {
+      "class": "source-configuration",
+      "max_bytes": 107161,
+      "reason": "ADR 0453 reviewed rehearsal inputs consumed by tools/final/examples/module_rehearsal.rs."
     },
     "tools/final/CONTROLS.txt": {
       "class": "source-configuration",

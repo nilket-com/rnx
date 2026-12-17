@@ -30,20 +30,32 @@ If a word isn't in the table, use Merriam-Webster's first spelling.
 
 ## 2. One name per concept
 
-Pick the established term and keep it. Don't rotate synonyms for variety: a new word reads as a new concept. Current terms:
+Use one term for each layer. Name an item for the work it does.
+
+Don't rotate synonyms for variety: a new word reads as a new concept.
 
 | Term | Meaning | Don't say |
-|---|---|---|
-| execution engine | Rune's opt-in execution engine (`experimental_core`) | engine generation labels |
-| stock VM | the reference Rune VM | old engine, legacy VM (until removal) |
-| admit / admission | the execution engine compiles and runs a construct | support, enable |
-| refuse / refusal | the execution engine declines at compile time | reject, fail, bail |
-| oracle | frozen stock observations a record is checked against | baseline (that word is for measurements) |
-| record | one numbered unit of work (plan + impl) | ticket, task, PR |
-| gate | a required check with a pass/fail rule | test step, CI |
-| counter2 | the instruction/cycle workload measurement | benchmark (alone) |
+| --- | --- | --- |
+| compile | The front end that parses, resolves and checks Rune programs. | (none) |
+| runtime | The values, host functions and errors shared by both engines. | (none) |
+| execution engine | Admission, refusal, the heap and the executor in `rune::experimental_core`. This public module remains unstable. | engine generation labels (experimental, fresh, new core) |
+| native backend | The execution engine's code generator in `experimental_native`. Use the full term. Rune also calls Rust host functions native functions. | native (alone), JIT (for the whole backend) |
+| column primitives | The precompiled column kernels in `experimental_column_primitives`. | (none) |
+| legacy VM | The bytecode interpreter and its fallback routes, scheduled for retirement. | stock VM, old engine |
+| built-in CLI | The rnx executable without extensions. | stock (for the CLI) |
+| admit / admission | The execution engine compiles and runs a construct. | support, enable |
+| refuse / refusal | The execution engine declines a construct at compile time. | reject, fail, bail |
+| oracle | Frozen observations used to check a record. | baseline (that word is for measurements) |
+| record | A numbered plan and its implementation. | ticket, task, PR |
+| gate | A required check with a pass or fail rule. | test step, CI |
+| counter2 | The workload measurement of instructions and cycles. | benchmark (alone) |
 
-Add a term here before introducing it.
+The Rune crate's `execution` and `native-code` features are opt-in.
+Keep existing VM-bound names, including `stock`, until that code retires.
+Never call shared runtime code legacy. Keep existing public spellings
+until their own transition. Avoid generation labels in new names.
+Document each exception in the naming guard. Add a term here before
+introducing it.
 
 ## 3. Plain technical prose
 
@@ -56,5 +68,17 @@ Add a term here before introducing it.
 
 ## 4. Commit subjects
 
-- The format is unchanged: `plan: rnx NNNN …` / `impl: rnx NNNN …` for rnx, `CNN oracle: …` / `CNN: …` for the Rune fork. Subject line only: no body, no trailers.
-- Imperative, lower case after the prefix, American spelling, and no trailing period.
+Use `plan: adr NNNN title` followed by `impl: adr NNNN title` with the
+same four-digit number. The plan changes exactly its paired ADR and
+implementation documents. Within plans/, the implementation edits only
+its own record's documents. Use `fix: title` only between closed records.
+A fix has one parent, carries no ADR number and changes neither plans
+tree.
+
+Use the required author and committer identity and sign each commit.
+Write one printable ASCII subject line with no body or trailers. Start
+the title with a lowercase letter or digit. Omit parentheses and the
+cut, E-series and numbered project labels barred by `ci/commit_subjects.py`.
+
+By style, repeat the plan title in the implementation subject.
+State the outcome in lowercase American English with no trailing period.

@@ -1,5 +1,6 @@
 """ADR 0236: fail-closed complete-executor instance and instruction identity gate."""
 import argparse
+from cli_symbols import role_lines, modules
 import json
 from pathlib import Path
 import re
@@ -16,7 +17,7 @@ NEW = ('SlicedInvocation', 'SliceOutcome', 'start_sliced', 'resume_sliced',
 
 def symbols(binary):
  rows = {}
- for line in subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True).splitlines():
+ for line in role_lines(subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True), 3):
   parts = line.split(maxsplit=3)
   if len(parts) != 4 or parts[2] not in {'t','T','w','W'}: continue
   name = parts[3]

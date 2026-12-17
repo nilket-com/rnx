@@ -1,5 +1,6 @@
 """Narrow, fail-closed per-record qualification of S8 callgrind findings."""
 import re
+import callgrind
 
 CONTROL = '<rune::experimental_core::execute::Executor>::invoke_args::{closure#0}'
 NATIVE_CONTROL = '<rune::experimental_core::execute::Executor>::invoke_args::<false>::{closure#0}'
@@ -51,6 +52,7 @@ def validate(qualifications, proof):
 def controls_qualified(profiles, controls):
     """The reviewed finding permits only nonpositive control deltas in one symbol."""
     for name, samples in profiles.items():
+        samples = {k: callgrind.by_role(v) for k,v in samples.items()}
         if controls[name]['core'] > 0 or controls[name]['whole'] > 0:
             return False
         names = set().union(*(sample['functions'] for sample in samples.values()))

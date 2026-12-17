@@ -76,7 +76,7 @@ def verify_cached(record, committed, role, identity):
 	for number, cost in enumerate(record["costs"], 1):
 		part = case / f"map.callgrind.{number}"
 		assert digest(part) == cost["sha256"]
-		data = callgrind.parse(part)
+		data = callgrind.by_role(callgrind.parse(part))
 		assert data["total_Ir"] == cost["Ir"] and cost["Ir_per_row"] == cost["Ir"] / rows
 		def total(fragment):
 			return sum(v["self_Ir"] for k, v in data["functions"].items() if fragment in k)
@@ -190,7 +190,7 @@ def main():
 							assert len(parts) == 2
 							costs = []
 							for part in parts:
-								data = callgrind.parse(part)
+								data = callgrind.by_role(callgrind.parse(part))
 								def cost(fragment):
 									return sum(v["self_Ir"] for k, v in data["functions"].items() if fragment in k)
 								assert cost("rnx_polars::column::apply_joined") > 0

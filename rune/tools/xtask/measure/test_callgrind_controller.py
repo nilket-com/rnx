@@ -68,6 +68,8 @@ class CallgrindControllerTests(unittest.TestCase):
             binary.write_text('binary')
             hot = source / 'crates/rune/src/experimental_core/heap/hot.rs'
             hot.parent.mkdir(parents=True)
+            (hot.parents[2] / 'experimental_native').mkdir()
+            (hot.parents[2] / 'experimental_column_primitives.rs').touch()
             hot.write_text('source')
             build.write_text(json.dumps({'source': {'source': str(source)}}))
             self.roles[name] = {'name': name, 'role': role, 'profile': profile, 'native': mode == 'on',

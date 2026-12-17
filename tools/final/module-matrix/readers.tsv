@@ -1,0 +1,86 @@
+id	file	lines	class	role	PC	CR	RR	AR
+R2	ci/execute_guard/src/dormant.rs	475	live	Re-export example only. Update its example with the move.	R text	R text	R text	NA outside fixed-route contract
+R3	ci/execute_guard/src/main.rs	682	dual	Resolve engine source root for syntax checks on each tree.	R source	R source	R source	NA outside fixed-route contract
+R4	rune/tools/xtask/column/ck1.py	73,78	live	Build isolated primitives and exercise the current column suite.	R probe	R probe	R probe	NA outside fixed-route contract
+R5	rune/tools/xtask/column/cli_capture.py	84,197	dual	Require positive column run cost in both readiness and capture.	R polars-cost	R polars-cost	R polars-cost	NA outside fixed-route contract
+R6	rune/tools/xtask/column/probe/src/main.rs	1	live	Compile the probe against its matching checkout.	R probe	R probe	R probe	NA outside fixed-route contract
+R7	rune/tools/xtask/measure/callgrind.py	73,83	dual	Sum core and backend cost and compare per-function changes.	R profile	R profile	R profile	R parse only (NA other roles outside contract)
+R8	rune/tools/xtask/measure/callgrind_capture.py	41	dual	Resolve heap/hot.rs in exported source.	R template	R template	R template	NA outside fixed-route contract
+R9	rune/tools/xtask/measure/callgrind_controller.py	206	dual	Resolve hot source in each measured build.	R template	R template	R template	NA outside fixed-route contract
+R10	rune/tools/xtask/measure/callgrind_guard.py	21	dual	Identify iterator_next self branch in disassembly.	R profile	R profile	R profile	NA outside fixed-route contract
+R11	rune/tools/xtask/measure/callgrind_rules.py	14,15,16,17,41,44,175,221	dual	Iterator, range swap, cold closure and native return roles plus all in-scope routines.	R profile	R profile	R profile	NA outside fixed-route contract
+R12	rune/tools/xtask/measure/control_proof.py	33,90,136,149	dual	Use matching frontend import in injected probe and locate source in each role export.	R template	R template	R template	NA outside fixed-route contract
+R13	rune/tools/xtask/measure/harness/src/main.rs	31,32,33,34	dual	Per-export imports for executor, frontend, heap and value. build_recipe.py:77 copies one template across source revisions.	R template	R template	R template	NA outside fixed-route contract
+R14	rune/tools/xtask/measure/n5_qualification.py	16,17,76	dual	Exact invoke and cache checkout plus full core/backend set.	R profile	R profile	R profile	NA outside fixed-route contract
+R15	rune/tools/xtask/measure/qualification_policy.py	4,5,6,58	dual	Control closures, dynamic_get and in-scope work by binary.	R profile	R profile	R profile	NA outside fixed-route contract
+R16	rune/tools/xtask/measure/test_append_diagnostic.py	12	dual	Synthetic append_diagnostic control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R17	rune/tools/xtask/measure/test_call_diagnostic.py	12	dual	Synthetic call_diagnostic control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R18	rune/tools/xtask/measure/test_callgrind.py	53,54,57,58,64,65	dual	Synthetic callgrind control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R19	rune/tools/xtask/measure/test_callgrind_cell.py	24,36,46,50	dual	Synthetic callgrind_cell control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R20	rune/tools/xtask/measure/test_callgrind_controller.py	19,69	dual	Synthetic callgrind_controller control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R21	rune/tools/xtask/measure/test_callgrind_n1_cold.py	11,14,15	dual	Synthetic callgrind_n1_cold control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R22	rune/tools/xtask/measure/test_callgrind_packet.py	46	dual	Synthetic callgrind_packet control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R23	rune/tools/xtask/measure/test_callgrind_rules.py	12,82	dual	Synthetic callgrind_rules control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R24	rune/tools/xtask/measure/test_callgrind_trend.py	34	dual	Synthetic callgrind_trend control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R25	rune/tools/xtask/measure/test_control_proof.py	21,49	dual	Synthetic control_proof control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R26	rune/tools/xtask/measure/test_n5_qualification.py	11,41,74,75,94	dual	Synthetic n5_qualification control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R27	rune/tools/xtask/measure/test_qualification_policy.py	63,72,75,76,86,96,97	dual	Synthetic qualification_policy control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R28	rune/tools/xtask/src/layout.gdb	5,6	dual	Look up all probe and variant names including Option and Result arguments.	R layout	R layout	R layout	NA outside fixed-route contract
+R29	rune/tools/xtask/src/main.rs	5	live	Compile relative d1_message.rs module path with xtask.	R source	R source	R source	NA outside fixed-route contract
+R30	rune/tools/xtask/src/miri.rs	204,207,465,469	live	Select current patterns_safety cases with their special handling and tests. Preserve fixture hashes.	R test	R test	R test	NA outside fixed-route contract
+R31	rune/tools/xtask/src/native.rs	393,395,611,612,662	live	Current prepared/view borrow doctests and contract control witness.	R test	R test	R test	NA outside fixed-route contract
+R32	rune/tools/xtask/src/native_layout.rs	36,37,38,39,40,41,42,43,44,45,46,47,58,69,83,88,107,108,109,110,111,112	dual	Read observed sizes, offsets and discriminants including nested type keys.	R layout	R layout	R layout	NA outside fixed-route contract
+R33	rune/tools/xtask/src/native_witness.rs	51,151,154,159	live	Build child selector and test its exact start line and suffix rejection.	R test	R test	R test	NA outside fixed-route contract
+R34	rune/tools/xtask/src/preservation/live.rs	11	live	Current gap hunt child.	R test	R test	R test	NA outside fixed-route contract
+R35	rune/tools/xtask/src/preservation/metering.rs	9	live	Current metering child.	R test	R test	R test	NA outside fixed-route contract
+R36	tools/column/cli_symbols.py	36,37,48	dual	One prepared entry and seven invoke_args closures including cache program types. Raw names unique.	R phase+polars	R phase+polars	R phase+polars	R phase only (NA other roles outside contract)
+R37	tools/column/cross_program_controls.py	29,31	live	Current domain and executor suite filters.	R test	R test	R test	NA outside fixed-route contract
+R38	tools/column/cross_program_miri.py	50,51	live	Exact domain and sliced inventories. Reads Miri toolchain and features only.	R test	R test	R test	NA outside fixed-route contract
+R39	tools/column/executor_identity.py	12,23,35	dual	Match engine routines and wrapper. Retain exclusions and mandatory invoke_args.	R executor	R executor	R executor	R executor
+R40	tools/column/fixed_route_vectors.py	200,204	dual	Find prepared invocation address and read execute.rs at the binary source revision.	R phase	R phase	R phase	R phase
+R41	tools/column/i64_compare_identity.py	13,14,15	dual	Compare predicate bodies and source lines in primitives and predicate.rs. Preserve location checks at 123–150.	R polars	R polars	R polars	NA outside fixed-route contract
+R42	tools/column/i64_compare_instances.py	8,11	dual	Predicate adapters and prepare instance counts.	R polars	R polars	R polars	NA outside fixed-route contract
+R43	tools/column/ir_pool.py	96	dual	Positive measured cost across column run family.	R polars-cost	R polars-cost	R polars-cost	R environment only (NA other roles outside contract)
+R44	tools/column/masked_float_identity.py	9,103	dual	SIMD float routines and primitives source location comparison at 103–122.	R polars	R polars	R polars	NA outside fixed-route contract
+R45	tools/column/masked_float_instances.py	8	dual	Exact masked_float sibling with nested cancellation type.	R polars	R polars	R polars	NA outside fixed-route contract
+R46	tools/column/old_path.py	52,119	dual	Prepared invocation boundary and absence of frontend compilation inside interval.	R interval	R interval	R interval	NA outside fixed-route contract
+R47	tools/column/portable_vectors.py	2	dual	Driver and scalar comparison replacement roles.	R portable	R portable	R portable	NA outside fixed-route contract
+R48	tools/column/predicate_shape.py	8	dual	Predicate family shape and executed coverage.	R polars	R polars	R polars	NA outside fixed-route contract
+R49	tools/column/preparation_rule.py	8,9,11	dual	Plan and prepared column prepare and filled allocation roles.	R polars	R polars	R polars	NA outside fixed-route contract
+R50	tools/column/repl_session_controls.py	23	live	Current domain test filter.	R test	R test	R test	NA outside fixed-route contract
+R51	tools/column/resumable_controls.py	26,30	live	Current executor and Miri sliced filters.	R test	R test	R test	NA outside fixed-route contract
+R52	tools/column/reuse_instances.py	20,34,35,36,61	dual	Column family multiplicities, flat output drop glue and allowed reuse roles.	R polars	R polars	R polars	NA outside fixed-route contract
+R53	tools/column/simd_shape.py	11,88,105	dual	SIMD, count and fill groups on binaries of the appropriate era.	R shapes	R shapes	R shapes	NA outside fixed-route contract
+R54	tools/column/test_executor_identity.py	8,9,13,22	dual	Synthetic executor_identity control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R55	tools/column/test_f64_plan_vectors.py	8,9,10	dual	Synthetic f64_plan_vectors control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R56	tools/column/test_masked_float_instances.py	8,14	dual	Synthetic masked_float_instances control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R57	tools/column/test_predicate_shape.py	13	dual	Synthetic predicate_shape control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R58	tools/column/test_predicate_vectors.py	15	dual	Synthetic predicate_vectors control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R59	tools/column/test_reuse_instances.py	7,10,13,17,18,19,20,26	dual	Synthetic reuse_instances control. Retain old inputs and exercise the moved spelling independently.	R fixture	R fixture	R fixture	NA outside fixed-route contract
+R60	tools/final/src/contracts.rs	702,756	live	Gap-hunt prefix selects storage sampling and specialized execution. Verify both dispatches.	R test	R test	R test	NA outside fixed-route contract
+R61	tools/final/src/fixed_route_drift.rs	285	live	Re-export example only. Update with move.	R text	R text	R text	NA outside fixed-route contract
+R62	tools/final/src/fixed_route_phases.rs	205	dual	Match executor closure phase prefix before aggregating.	R phase	R phase	R phase	R phase
+R63	tools/final/src/stage.rs	196	live	Current optimized F64 plan exact test.	R test	R test	R test	NA outside fixed-route contract
+R64	tools/final/tests/contracts.rs	128,218,1539,1595	dual	Current suite and handoff fixture names move together. Compare translated command to frozen recipe without changing witness.	R test+fixture	R test+fixture	R test+fixture	NA outside fixed-route contract
+I2	ci/data_hygiene.py	24-47,71	live	Manifest loader and path lookup for consumers. Move keys and values in the live registry.	R source	R source	R source	NA outside fixed-route contract
+I3	tools/identity/inputs.rs	6,82-129,342	live	Manifest paths and framed role hashes. A move changes identity.	R source	R source	R source	NA outside fixed-route contract
+I4	tools/final/src/export.rs	290,489	live	Compiled and on-disk input manifest must agree.	R source	R source	R source	NA outside fixed-route contract
+I5	tools/final/src/fixed_route.rs	206-250,366-402,444-488	dual	Check unchanged selector keys and transitions. Resolve paths per revision for git show at 487.	R policy	R policy	R policy	R policy
+I6	tools/final/src/gate_inputs.rs	80-90,146-176,215-256	dual	Bind full and measurement policy, source, recipe and approved predecessor. No path substitution in a signed digest.	R policy	R policy	R policy	R policy
+I7	tools/final/src/fixed_route_stage.rs	20-28,283-292	dual	Digest all measurement dependencies, including the map.	R policy	R policy	R policy	R policy
+I8	tools/final/src/selection.rs	652	live	Current native test manifest consumers follow updated selectors.	R test	R test	R test	NA outside fixed-route contract
+I9	tools/final/src/catalogue.rs	1212	live	Select current native registry.	R test	R test	R test	NA outside fixed-route contract
+I10	rune/tools/xtask/measure/build_recipe.py	23-25,45-53,77-83	dual	Template is copied by the running controller for both exports. Bind imports to source layout before digesting derived harness.	R template	R template	R template	NA outside fixed-route contract
+I11	rune/tools/xtask/supplemental/run.py	118-125,135-142	dual	Frozen supplemental subset and exact names compared to present libtest discovery.	R test	R test	R test	NA outside fixed-route contract
+I12	tools/column/miri_exact.py	23-37	live	Build exact inventory from current input names.	R test	R test	R test	NA outside fixed-route contract
+I13	rune/crates/rune/src/experimental_core/tests/gap_hunt.rs	49,850-865	dual	Keep fork identity canonical. Translate only lookup of the five frozen TSV paths when the module moves.	R gap	R gap	R gap	NA outside fixed-route contract
+I14	tools/column/score_0215.py	5	dual	0215 constants	R archive	R archive	R archive	NA outside fixed-route contract
+I15	tools/column/boolean_pins.py	5	dual	0220 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I16	tools/column/f64_plan_pins.py	5	dual	0221 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I17	tools/column/f64_output_pins.py	5	dual	0222 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I18	tools/column/predicate_pins.py	5	dual	0223 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I19	tools/column/packed_equality.py	11	dual	0226 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I20	tools/column/huge_page_vectors.py	9	dual	0227 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I21	tools/column/reuse_vectors.py	7	dual	0228 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I22	tools/column/masked_float_vectors.py	7,43-44	dual	0229 pins	R archive	R archive	R archive	NA outside fixed-route contract
+I23	tools/column/i64_compare_pins.py	6	dual	0233 pins	R archive	R archive	R archive	NA outside fixed-route contract

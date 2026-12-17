@@ -197,12 +197,13 @@ try:
    assert args.native_phases and sha(owner)==b['measured']['engine']['sha256']
   raw=subprocess.check_output(['nm','--defined-only',owner],text=True).splitlines()
   dem=subprocess.check_output(['nm','-C','--defined-only',owner],text=True).splitlines()
-  a=[s.split()[0] for s in dem if s.endswith(' <rune::experimental_core::execute::PreparedInvocation>::invoke')];assert len(a)==1
+  roots,lookup=callgrind.revision(root,b['source_commit'])
+  a=[s.split()[0] for s in dem if s.endswith(f' <rune::{roots[0]}::execute::PreparedInvocation>::invoke')];assert len(a)==1
   names=[s.split()[-1] for s in raw if s.split()[0]==a[0]];assert len(names)==1
   entries[role]=names[0]
   if args.native_phases:
-   src=subprocess.check_output(['git','show',b['source_commit']+':rune/crates/rune/src/experimental_core/execute.rs'],cwd=root,text=True)
-   phase_entry,phase_symbols[role]=invocation_phase_symbols(owner,src)
+   src=subprocess.check_output(['git','show',b['source_commit']+':'+lookup('rune/crates/rune/src/experimental_core/execute.rs')],cwd=root,text=True)
+   phase_entry,phase_symbols[role]=invocation_phase_symbols(owner,src,roots[0])
    assert phase_entry==entries[role]
    if 'engine_binary' in b:
     runner_names={line.split()[-1] for line in subprocess.check_output(['nm','--defined-only',b['binary']],text=True).splitlines() if line.split()}

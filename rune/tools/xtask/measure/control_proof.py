@@ -11,6 +11,7 @@ import build_recipe
 import cargo_cache
 import milestone_registry
 import source_export
+import callgrind
 
 # This instrumentation is added only to disposable verified exports. It exposes
 # no API in the committed Rune source or the measured binary.
@@ -87,11 +88,16 @@ def _role(repo, role, kernels, root):
         raise ValueError('control proof compiler differs from the measured build')
     cache = Path(receipt['registry']['root']).resolve(strict=True)
     cache_before = cargo_cache.verify(run / 'harness/Cargo.lock', cache)
-    frontend = source / 'crates/rune/src/experimental_core/frontend.rs'
+    frontend = callgrind.export_root(source) / 'frontend.rs'
     original_frontend = frontend.read_bytes()
     with frontend.open('a', encoding='utf-8') as stream:
         stream.write(_METHOD)
-    (run / 'harness/src/main.rs').write_text(_MAIN)
+    probe = callgrind.render(_MAIN, frontend.parent.name, 'probe').encode()
+    main = run / 'harness/src/main.rs'
+    main.write_bytes(probe)
+    proof = dict(module=frontend.parent.name, map_sha256=callgrind.MAP_DIGEST,
+                 probe=callgrind.binding(probe), patch=callgrind.binding(_METHOD.encode()))
+    (run / 'probe.json').write_text(json.dumps(proof, sort_keys=True))
     kernel_pins = {}
     for name in ('control_is', 'control_branch'):
         original = Path(kernels) / (name + '.rn')
@@ -113,7 +119,7 @@ def _role(repo, role, kernels, root):
         raise ValueError('control proof dependency cache changed')
     if any(_pin(Path(kernels) / (name + '.rn')) != value for name, value in kernel_pins.items()):
         raise ValueError('control proof input changed')
-    if frontend.read_bytes() != original_frontend + _METHOD.encode():
+    if main.read_bytes() != probe or frontend.read_bytes() != original_frontend + _METHOD.encode():
         raise ValueError('control proof instrumentation changed')
     frontend.write_bytes(original_frontend)
     source_export.verify_signed(repo, source, commit)
@@ -133,7 +139,7 @@ def prove(repo, roles, kernels):
     for label, role in (('tip', tip), ('candidate', candidate)):
         receipt = json.loads(Path(role['build']['path']).read_text())
         source_export.verify_signed(repo, receipt['source']['source'], role['commit'])
-        source = Path(receipt['source']['source']) / 'crates/rune/src/experimental_core'
+        source = callgrind.export_root(receipt['source']['source'])
         before[label] = {name: (source / name).read_bytes() for name in ('heap/indexing.rs', 'execute.rs')}
     if before['tip'] != before['candidate']:
         raise ValueError('qualified indexing or invocation source differs between signed commits')
@@ -146,7 +152,7 @@ def prove(repo, roles, kernels):
     for label, role in (('tip', tip), ('candidate', candidate)):
         receipt = json.loads(Path(role['build']['path']).read_text())
         source_export.verify_signed(repo, receipt['source']['source'], role['commit'])
-        source = Path(receipt['source']['source']) / 'crates/rune/src/experimental_core'
+        source = callgrind.export_root(receipt['source']['source'])
         if any((source / name).read_bytes() != data for name, data in before[label].items()):
             raise ValueError('qualified source changed during proof')
     return {'schema': 1, 'tip_commit': tip['commit'], 'candidate_commit': candidate['commit'],

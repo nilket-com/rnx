@@ -133,3 +133,63 @@ class DataHygiene(unittest.TestCase):
 		files['c.json']=data
 		self.assertTrue(self.check_data(files,exemptions=exempt))
 		self.assertFalse(self.check_data({'a.rs':data,'b.rs':data}))
+
+
+# Source snippets are data. Parse the declared language without executing them.
+DECLARATIONS = [
+	('code.py', 'async def runStock(): pass', 'stock'),
+	('code.py', 'class HTTPCompatReader: pass', 'compat'),
+	('code.py', 'if ready:\n    a, fresh_copy = pair', 'fresh'),
+	('code.py', 'from api import Reader as LegacyReader', 'legacy'),
+	('code.py', 'from api import LegacyReader\ndef f():\n    old = api.fresh()', 'PASS'),
+	('code.py', 'items = [old for old in source]', 'PASS'),
+	('job.sh', 'function compatibility_tmp { :; }', 'tmp'),
+	('job.sh', 'old_runner() { :; }', 'old'),
+	('job.sh', 'TEMP_DIR=path', 'temp'),
+	('job.sh', 'export DATA=1 RNX_SHIM_MODE=2', 'shim'),
+	('job.sh', "cat <<'TEXT'\nexport OLD=1\nTEXT\n# function shim", 'PASS'),
+	('job.sh', "run() { local old=1; echo 'fresh=1'; }", 'PASS'),
+	('tools/final/rnx-jobs', '#!/bin/sh\nexport FRESH_OUTPUT', 'fresh'),
+	('api.h', '#define ENGINE_V2(x) (x)', 'v2'),
+	('api.h', 'enum Mode { RUN_STOCK = 1 };', 'stock'),
+	('api.h', 'typedef void (*LegacyHandler)(int);', 'legacy'),
+	('api.h', 'extern int\nexperimental_run(int x);', 'experimental'),
+	('api.h', '/* int old; */\n#define RUN(x) legacy_call(x)', 'PASS'),
+	('Cargo.toml', '[package]\nname = "fresh-crate"', 'fresh'),
+	('Cargo.toml', '[[bin]]\nname = "worker-v3"', 'v3'),
+	('Cargo.toml', '[features]\n"compat-mode" = []', 'compat'),
+	('Cargo.toml', '[features]\nfast = ["legacy/fast"]', 'PASS'),
+]
+
+
+class DeclarationFixtures(unittest.TestCase):
+	def test_sources_are_distinct_and_well_formed(self):
+		import ast
+		import tomllib
+		self.assertEqual(len({(p, s) for p, s, _ in DECLARATIONS}), 22)
+		for path, source, component in DECLARATIONS:
+			with self.subTest(path=path, source=source):
+				if path.endswith('.py'):
+					ast.parse(source)
+				elif path.endswith('.toml'):
+					tomllib.loads(source)
+				elif path.endswith('.sh') or path.endswith('rnx-jobs'):
+					subprocess.run(['bash', '-n'], input=source + '\n', text=True, check=True)
+				if component != 'PASS':
+					self.assertIn(component, source.lower())
+
+	def test_non_rust_extractor(self):
+		import re
+		from preflight import declarations
+		for path, source, component in DECLARATIONS:
+			names = [name.lower() for _, _, name, _ in declarations(path, source)]
+			if component == 'PASS':
+				self.assertFalse(any(re.search(r'legacy|stock|fresh|old|shim', name) for name in names))
+			else:
+				self.assertTrue(any(component in name for name in names), (path, source, names))
+
+	def test_shell_assignments_with_expansions(self):
+		from preflight import shell_names
+		source = 'tmp=$(mktemp -d) old=$(realpath -- "$1") nested=$(echo $(pwd) && echo x)\n'
+		source += 'a=${var:-two words}; stock=$(mktemp -d) run\n'
+		self.assertEqual([name for _, _, name, _ in shell_names(source)], ['tmp', 'old', 'nested', 'a'])

@@ -1,5 +1,6 @@
 """ADR 0233 protected kernels: exact instructions and resolved relocation targets."""
 import argparse
+from cli_symbols import role_lines, modules
 import difflib
 import hashlib
 import json
@@ -21,7 +22,7 @@ def selected(name):
 
 def extract(binary, elf):
 	result = {}
-	for line in subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True).splitlines():
+	for line in role_lines(subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True), 3):
 		p = line.split(maxsplit=3)
 		if len(p) != 4 or p[2] not in {'t', 'T', 'w', 'W'} or not selected(p[3]):
 			continue
@@ -55,7 +56,49 @@ def address_comment(asm):
 	return None
 
 
-def resolve(symbol, elf):
+def comparison_constant(data, address, width):
+	"""Require one file-backed read-only data section in a matching read-only load."""
+	phoff, shoff = struct.unpack_from('<QQ', data, 32)
+	phsize, phnum, shsize, shnum = struct.unpack_from('<HHHH', data, 54)
+	if phsize != 56 or shsize != 64:
+		raise ValueError('unexpected ELF header sizes')
+	loads, sections = [], []
+	end = address + width
+	for i in range(phnum):
+		kind, flags, off, addr, _, size, memory, _ = struct.unpack_from('<IIQQQQQQ', data, phoff+i*phsize)
+		if kind != 1 or addr >= end or addr+memory <= address:
+			continue
+		if flags != 4 or size > memory or not addr <= address < end <= addr+size:
+			raise ValueError('expected a read-only file-backed load')
+		loads.append(off + address - addr)
+	for i in range(shnum):
+		_, kind, flags, addr, off, size = struct.unpack_from('<IIQQQQ', data, shoff+i*shsize)
+		if not flags & 2 or addr >= end or addr+size <= address:
+			continue
+		if kind != 1 or flags & 5 or not addr <= address < end <= addr+size:
+			raise ValueError('expected a read-only data section')
+		sections.append(off + address - addr)
+	if len(loads) != 1 or loads != sections or loads[0]+width > len(data):
+		raise ValueError('ambiguous or missing read-only target')
+	return data[loads[0]:loads[0]+width]
+
+
+def comparison_operand(instruction, address, raw, addr, elf):
+	"""R41 only. Legacy SSE memory source and XMM destination, disp32 relative to next PC."""
+	m = re.fullmatch(r'(movd|por|pandn)\s+(-?0x[0-9a-f]+)\(%rip\),%xmm([0-9]|1[0-5])', instruction)
+	if not m:
+		raise ValueError('unexpected comparison operand')
+	opcode, width = {'movd': (0x6e, 4), 'por': (0xeb, 16), 'pandn': (0xdf, 16)}[m[1]]
+	disp, reg = int(m[2], 16), int(m[3])
+	prefix = b'\x66' + (b'\x44' if reg >= 8 else b'')
+	expected = prefix + bytes((0x0f, opcode, 0x05 | ((reg & 7) << 3))) + struct.pack('<i', disp)
+	if raw != expected or address + len(raw) + disp != addr:
+		raise ValueError('comparison encoding or target mismatch')
+	data = comparison_constant(elf.data, addr, width)
+	return dict(data=data.hex())
+
+
+def resolve(symbol, elf, *, comparison=False):
 	rows = []
 	parsed = [m for line in symbol['disassembly'].splitlines()
 		if (m := re.match(r'^\s*([0-9a-f]+):\s*((?:[0-9a-f]{2} )+)\s*\t(.+)$', line))]
@@ -75,6 +118,8 @@ def resolve(symbol, elf):
 					assert re.search(r',%[xy]mm\d+$', instruction), 'expected vector load'
 					size = 32 if '%ymm' in instruction else 16
 					target = dict(data=elf.read(addr, size).hex())
+				elif comparison and op in {'movd', 'por', 'pandn'}:
+					target = comparison_operand(instruction, address, raw, addr, elf)
 				elif op in {'vbroadcastsd', 'vbroadcastss'}:
 					target = dict(data=elf.read(addr, 8 if op.endswith('sd') else 4).hex())
 				elif op == 'call':
@@ -120,8 +165,9 @@ def compare(before, after):
 
 
 def evaluate(binaries, revisions):
-	sources = [{p: subprocess.check_output(['git', 'show', rev + ':' + p], text=True).splitlines()
-		for p in SOURCES} for rev in revisions]
+	lookups = [modules.revision(Path.cwd(),rev)[1] for rev in revisions]
+	sources = [{p: subprocess.check_output(['git', 'show', rev + ':' + lookup(p)], text=True).splitlines()
+		for p in SOURCES} for rev,lookup in zip(revisions,lookups,strict=True)]
 	mappings = {}
 	for p in SOURCES:
 		mapping = {}
@@ -134,13 +180,14 @@ def evaluate(binaries, revisions):
 		elf = Elf(binary)
 		symbols = extract(binary, elf)
 		raw.append(symbols)
-		current = {n: resolve(s, elf) for n, s in symbols.items()}
+		current = {n: resolve(s, elf, comparison=n.startswith(PREFIX + 'comparisons::<'))
+			for n, s in symbols.items()}
 		for name, rows in current.items():
 			for row in rows:
 				loc = row['target'].get('location')
 				if loc is None:
 					continue
-				paths = [p for p in SOURCES if loc['file'].endswith('/' + p) or loc['file'] == p]
+				paths = [p for p in SOURCES if loc['file'].endswith('/' + lookups[side](p)) or loc['file'] == lookups[side](p)]
 				assert len(paths) == 1, ('unexpected panic source', loc)
 				p = paths[0]
 				line = loc['line']

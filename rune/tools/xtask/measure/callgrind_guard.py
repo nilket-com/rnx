@@ -8,13 +8,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import callgrind_rules
+import callgrind
 
 ITER = callgrind_rules.ITER
 
 
 def normalize(text):
     result = []
-    for line in text.splitlines():
+    for line in callgrind.role_names(text.splitlines()):
         match = re.match(r'\s*([0-9a-f]+):\s+(.*)', line)
         if not match:
             continue
@@ -44,7 +45,7 @@ def disassemble(binary):
     binary = str(Path(binary).resolve(strict=True))
     result = subprocess.run(['/usr/bin/nm', '-S', '--defined-only', '-C', binary],
                             capture_output=True, text=True, check=True)
-    matches = [line.split(maxsplit=3) for line in result.stdout.splitlines()
+    matches = [line.split(maxsplit=3) for line in callgrind.role_names(result.stdout.splitlines())
                if len(line.split(maxsplit=3)) == 4 and line.split(maxsplit=3)[-1] == ITER]
     if len(matches) != 1:
         raise ValueError('iterator symbol is missing or ambiguous')
@@ -66,7 +67,7 @@ def prove(tip_source, candidate_source, tip_binary, candidate_binary, candidate_
         raise ValueError('iterator source differs')
     if not compare_instructions(disassemble(paths[2]), disassemble(paths[3])):
         raise ValueError('iterator disassembly differs from the reviewed guard toggle')
-    iterator = candidate_profile['functions'].get(ITER, {})
+    iterator = callgrind.by_role(candidate_profile)['functions'].get(ITER, {})
     count, cost = iterator.get('calls', 0) or 0, iterator.get('self_Ir', 0) or 0
     if type(count) is not int or type(cost) is not int or count < 0 or cost < 0 or (count and cost > 49 * count):
         raise ValueError('iterator per-advance cost exceeds its limit')

@@ -38,7 +38,7 @@ def verify(out, *, roles, host, inputs, code):
         for role in ('tip', 'candidate'):
             entry = roles[f'{role}-cgu1-{mode}']
             build = json.loads(Path(entry['build']['path']).read_bytes())
-            source = Path(build['source']['source']) / 'crates/rune/src/experimental_core/heap/hot.rs'
+            source = callgrind.export_root(build['source']['source']) / 'heap/hot.rs'
             for kind, original in (('source', source), ('binary', Path(entry['binary']['path']))):
                 if _pin(out / 'cgu1' / guard[role + '_' + kind])['sha256'] != _pin(original)['sha256']:
                     raise ValueError('callgrind guard input differs from its build')

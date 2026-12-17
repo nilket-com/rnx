@@ -1,5 +1,8 @@
 //! rnx's final: selection, concurrent stages under one budget, receipts,
 //! release and revalidation.
+#[path = "../../../ci/execute_guard/src/module_paths.rs"]
+pub mod module_paths;
+pub mod recipe_anchor;
 mod strix_anchor;
 
 pub mod bootstrap;

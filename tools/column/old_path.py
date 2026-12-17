@@ -52,7 +52,7 @@ def symbols(binary, policy):
 		if policy == 'legacy' else [('execution','<rune::experimental_core::execute::PreparedInvocation>::invoke')]
 	)
 	for key,name in boundaries:
-		addresses=[line.split()[0] for line in demangled if line.endswith(' '+name)]
+		addresses=[line.split()[0] for line in callgrind.role_names(demangled) if line.endswith(' '+name)]
 		assert len(addresses)==1,(key,addresses)
 		names=[line.split()[-1] for line in raw if line.split()[0]==addresses[0]]
 		assert len(names)==1,(key,names)
@@ -115,7 +115,7 @@ try:
 					parts=sorted(case.glob('map.callgrind.*'));assert len(parts)==1,case
 					profile=callgrind.parse(parts[0])
 					proof=require_workload(profile,kind,n)
-					for name,counts in profile['functions'].items():
+					for name,counts in callgrind.by_role(profile)['functions'].items():
 						if 'experimental_core::frontend::compile' in name:assert counts['self_Ir']==0,'compilation entered interval'
 					costs[(n,role)]=profile['total_Ir']
 					row={'kind':kind,'policy':policy,'n':n,'role':role,'interval':'outer '+route+' invocation; legacy armed only after drive_async entry; nested callbacks included across threads','Ir':profile['total_Ir'],'workload_proof':proof,'profile_sha256':sha(parts[0]),'direct':direct,'profile_execution':profiled,'gdb':json.loads((case/'GDB.json').read_text()),'profile':str(parts[0])}

@@ -27,5 +27,30 @@ class Instances(unittest.TestCase):
 			self.assertEqual(evaluate(a, b)['status'], 'FAIL')
 
 
+def instance_cases():
+	def emit(root, count):
+		role = f'rune::{root}::column::run::predicate::arithmetic::<f64>'
+		return ''.join(f'{addr:04x} T {role}\n' for addr in range(1, count + 1))
+	for root in ('experimental_core', 'execution'):
+		yield emit('experimental_core', 2), emit(root, 2), 'PASS'
+		yield emit('experimental_core', 2), emit(root, 1), 'missing-instance'
+		yield emit('experimental_core', 2), emit(root, 3), 'extra-instance'
+		yield emit('experimental_core', 2), '', 'empty-inventory'
+
+
+class FamilyFixtures(unittest.TestCase):
+	def test_multiple_addresses_retain_distinct_instances(self):
+		for left, right, outcome in instance_cases():
+			self.assertEqual(list(inventory(left).values()), [2])
+			if not right:
+				self.assertFalse(inventory(right))
+			else:
+				count = {'PASS': 2, 'missing-instance': 1, 'extra-instance': 3}[outcome]
+				self.assertEqual(list(inventory(right).values()), [count])
+				delta = evaluate(inventory(left), inventory(right))
+				self.assertEqual(bool(delta['removed']), count < 2)
+				self.assertEqual(bool(delta['duplicate_instances']), count > 2)
+
+
 if __name__ == '__main__':
 	unittest.main()

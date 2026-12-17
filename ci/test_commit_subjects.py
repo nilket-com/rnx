@@ -433,5 +433,19 @@ class Integration(unittest.TestCase):
 		self.assertLess(preflight.lineno, admission.lineno)
 
 
+class Style(unittest.TestCase):
+	def test_shared_terminology_and_commit_policy(self):
+		root = Path(__file__).resolve().parents[1]
+		def sections(path):
+			text = path.read_bytes()
+			return text[text.index(b'## 2.'):text.index(b'## 3.')], text[text.index(b'## 4.'):]
+		terms, subjects = sections(root / 'STYLE.md')
+		self.assertEqual((terms, subjects), sections(root / 'rune/STYLE.md'))
+		for word in (b'legacy VM', b'runtime', b'native backend', b'execution engine'):
+			self.assertIn(word, terms)
+		for word in (b'plan: adr NNNN', b'impl: adr NNNN', b'fix: title', b'By style'):
+			self.assertIn(word, subjects)
+
+
 if __name__ == "__main__":
 	unittest.main()

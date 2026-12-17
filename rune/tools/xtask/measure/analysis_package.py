@@ -41,6 +41,8 @@ def inspect(package, protocol):
         raise ValueError('analysis specification changed during declaration')
     code_pin = input_closure.create(CODE_ROOT, files)
     orchestrator_pin = input_closure.create(CODE_ROOT, ['analysis_package.py', 'analysis_sandbox.py', 'analysis_runtime.py', 'input_closure.py'])
+    if 'callgrind.py' in files:
+        orchestrator_pin['module_map'] = hashlib.sha256((CODE_ROOT.parents[3] / 'ci/execute_guard/module-map.tsv').read_bytes()).hexdigest()
     return {'schema': 1, 'protocol': protocol, 'entry': entry,
             'package': package_pin, 'code': code_pin, 'orchestrator': orchestrator_pin,
             'runtime': analysis_runtime.discover()}

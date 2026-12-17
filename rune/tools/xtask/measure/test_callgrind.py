@@ -70,5 +70,41 @@ class CallgrindTests(unittest.TestCase):
             callgrind.compare_cost(dict(tip, total_Ir=0), candidate)
 
 
+def workload_cases():
+    for root in ('experimental_core', 'execution'):
+        for worker, a, b, forbidden, expected in (
+                (3, 4, 5, 0, 'PASS'), (3, 0, 9, 0, 'PASS'),
+                (0, 4, 5, 0, 'zero-worker'), (3, 0, 0, 0, 'zero-workload'),
+                (3, 4, 5, 1, 'forbidden-cost')):
+            rows = [('rnx_polars::column::apply_joined', worker),
+                    (f'rune::{root}::column::run::first', a),
+                    (f'rune::{root}::column::run::second', b),
+                    ('rnx::column::prepare::compile', forbidden),
+                    ('rnx::runner::execution::other', 31)]
+            text = 'positions: instr line\nevents: Ir\n'
+            for i, (symbol, cost) in enumerate(rows, 1):
+                text += f'fn=({i}) {symbol}\n0x{i} 1 {cost}\n'
+            yield root, text + f'summary: {sum(n for _, n in rows)}\n', a + b, expected
+
+
+class WorkloadFixtures(unittest.TestCase):
+    def test_two_positive_rows_or_one_keep_the_same_sum(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'profile'
+            for root, profile, amount, expected in workload_cases():
+                path.write_text(profile)
+                parsed = callgrind.parse(path)
+                self.assertEqual(len(parsed['functions']), 5)
+                if expected == 'PASS':
+                    callgrind.workload(parsed)
+                else:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        callgrind.workload(parsed)
+                if root in callgrind.MODULES[0]:
+                    self.assertEqual(callgrind.core_total(parsed), amount)
+                if expected == 'PASS':
+                    self.assertEqual((parsed['total_Ir'], amount), (43, 9))
+
+
 if __name__ == '__main__':
     unittest.main()

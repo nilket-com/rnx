@@ -1,5 +1,24 @@
 """Exact plain-map boundaries, excluding the consuming reuse sibling."""
 import subprocess
+import sys
+from pathlib import Path
+
+MEASURE = Path(__file__).resolve().parents[2] / 'rune/tools/xtask/measure'
+sys.path.insert(0, str(MEASURE))
+try:
+	import callgrind as modules
+finally:
+	sys.path.pop(0)
+if Path(modules.__file__).resolve() != MEASURE / 'callgrind.py':
+	raise ImportError('unexpected measurement controller')
+
+
+def role_lines(text, column=2, root=None):
+	rows = [line.split(maxsplit=column) for line in text.splitlines()]
+	symbols = [r[-1] for r in rows if len(r) == column+1]
+	keys = iter(modules.role_names(symbols, root))
+	return [' '.join([*r[:-1], next(keys)]) if len(r)==column+1 else ' '.join(r) for r in rows]
+
 
 
 def symbols(binary):
@@ -24,7 +43,7 @@ def symbols(binary):
 
 
 
-def invocation_phase_symbols(binary, source):
+def invocation_phase_symbols(binary, source, root=None):
 	"""Identify the prepared entry and the seven executor bodies in the paired ELF."""
 	body = source.split("\n\tfn invoke_args<")
 	if len(body) != 2:
@@ -53,16 +72,16 @@ def invocation_phase_symbols(binary, source):
 		if len(fields) == 3:
 			names.setdefault(fields[0], []).append(fields[2])
 	demangled = subprocess.check_output(["nm", "-C", "--defined-only", str(binary)], text=True)
+	rows = [fields for line in demangled.splitlines() if len(fields := line.split(maxsplit=2)) == 3]
+	keys = modules.role_names([row[2] for row in rows], root)
 	found = {}
-	for line in demangled.splitlines():
-		fields = line.split(maxsplit=2)
-		if len(fields) != 3:
-			continue
-		addr, _, name = fields
-		if name == entry or (name.startswith(owner + "::<") and name.endswith(">::{closure#0}")):
-			if name in found or len(names.get(addr, [])) != 1:
-				raise ValueError("ambiguous invocation symbol: " + name)
-			found[name] = names[addr][0]
-	if set(found) != expected | {entry} or len(set(found.values())) != len(found):
-		raise ValueError("unreviewed invocation specialization set")
-	return found.pop(entry), found
+	for (addr, _, name), key in zip(rows, keys, strict=True):
+		if key == entry or (key.startswith(owner + "::<") and key.endswith(">::{closure#0}")):
+			if key in found or len(names.get(addr, [])) != 1 or key not in expected | {entry}:
+				raise ValueError("ambiguous-role")
+			found[key] = name, names[addr][0]
+	if set(found) != expected | {entry}:
+		raise ValueError("missing-role")
+	if len({raw for _, raw in found.values()}) != len(found):
+		raise ValueError("ambiguous-role")
+	return found.pop(entry)[1], dict(found.values())

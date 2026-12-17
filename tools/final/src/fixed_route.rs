@@ -27,7 +27,7 @@ pub fn bound_verdict(value: &Value) -> Option<&str> {
 #[path = "fixed_route_drift.rs"]
 pub mod drift;
 #[path = "fixed_route_phases.rs"]
-mod phases;
+pub mod phases;
 #[path = "fixed_route_setup.rs"]
 pub mod setup;
 #[path = "fixed_route_toolchain_shift.rs"]
@@ -403,6 +403,44 @@ fn declared_source_transitions<'a>(
 	Ok(active)
 }
 
+fn selector_blob(root: &Path, rev: &str, key: &str) -> Result<Vec<u8>> {
+	use crate::module_paths::{EXPORT, REPO, resolve};
+	let Some(leaf) = key.strip_prefix(&format!("{REPO}/")) else {
+		return git(root, &["show", &format!("{rev}:{key}")]);
+	};
+	if !crate::module_paths::rows()
+		.map_err(anyhow::Error::msg)?
+		.iter()
+		.flatten()
+		.any(|s| leaf.starts_with(s))
+	{
+		return git(root, &["show", &format!("{rev}:{key}")]);
+	}
+	let listing = git_text(root, &["ls-tree", "-rzt", rev, "--", REPO, EXPORT])?;
+	let mut files = std::collections::BTreeMap::new();
+	for record in listing.split_terminator('\0') {
+		let (meta, path) = record.split_once('\t').context("bad tree")?;
+		let mode = meta.split_whitespace().next().context("bad mode")?;
+		anyhow::ensure!(files.insert(path, mode).is_none(), "duplicate tree entry");
+	}
+	let layout = resolve(REPO, |path| match files.get(path) {
+		None => Ok(None),
+		Some(&"040000") => Ok(Some(true)),
+		Some(&"100644" | &"100755") => Ok(Some(false)),
+		_ => Err("invalid-path"),
+	})
+	.map_err(anyhow::Error::msg)?;
+	let actual = format!(
+		"{REPO}/{}",
+		layout.translate(leaf, false).map_err(anyhow::Error::msg)?
+	);
+	anyhow::ensure!(
+		matches!(files.get(actual.as_str()), Some(&"100644" | &"100755")),
+		"missing-leaf"
+	);
+	git(root, &["show", &format!("{rev}:{actual}")])
+}
+
 /// Compare canonical item text and record each explicitly declared transition.
 /// The inventoried items and numerical limits are bound to the baseline.
 pub fn source_condition(
@@ -484,7 +522,7 @@ pub fn source_condition(
 			}
 			let mut values = Vec::new();
 			for rev in [baseline, candidate] {
-				let blob = git(root, &["show", &format!("{rev}:{}", field("file"))])?;
+				let blob = selector_blob(root, rev, &field("file"))?;
 				let path = temp.join("source.rs");
 				std::fs::write(&path, blob)?;
 				let mut command = vec![

@@ -3,7 +3,7 @@
   "a cache hit": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -405,7 +405,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -513,7 +513,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -630,7 +630,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -1289,7 +1289,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -1406,7 +1406,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -3445,7 +3445,7 @@
   "a failing child stage": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -3829,7 +3829,7 @@
    ],
    "receipt": {
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -3856,7 +3856,7 @@
   "a legacy anchor migrated": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -4258,7 +4258,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "migrated"
      },
@@ -4366,7 +4366,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -4483,7 +4483,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -5142,7 +5142,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -5259,7 +5259,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -7276,7 +7276,7 @@
   "a legacy anchor that fails": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -7954,7 +7954,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "error_class": "ValueError",
       "status": "failed"
@@ -8063,7 +8063,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -8180,7 +8180,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -8839,7 +8839,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -8956,7 +8956,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -10973,7 +10973,7 @@
   "a miss captured and published": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -11651,7 +11651,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -11759,7 +11759,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -11876,7 +11876,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -12535,7 +12535,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -12652,7 +12652,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -14698,7 +14698,7 @@
   "an identity observation continues": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -15376,7 +15376,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -15484,7 +15484,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -15601,7 +15601,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -16260,7 +16260,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -16377,7 +16377,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -18394,7 +18394,7 @@
   "an identity tool error": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -18795,7 +18795,7 @@
    ],
    "receipt": {
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -18816,7 +18816,7 @@
   "anchor only": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -19177,7 +19177,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -19299,7 +19299,7 @@
       "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
      },
      "tooling": {
-      "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+      "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
       "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
       "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
       "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -19321,7 +19321,7 @@
   "the source changes during the gate": {
    "cache": [
     {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "state": "complete"
     }
    ],
@@ -19999,7 +19999,7 @@
    "receipt": {
     "anchor": "<OUT>/ANCHOR-EVIDENCE.json",
     "anchor_cache": {
-     "key": "0990919958346b93fd8fcd0583496418ad8f55150cd48a7bf62aea74da0277de",
+     "key": "59ddec6433ef092c2f305612e8b9071822935726f8faf6193b51c86790f2fd05",
      "legacy_import": {
       "status": "none"
      },
@@ -20107,7 +20107,7 @@
       "<OUT>/record/vectors/baseline/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "0c38c5cc871cbee0401f2a30a430d84c62cbb7039cd5efb38812ae0ef28681af",
-     "capture_key": "8668866809d0b596c4c826b903e13f64ddb56063e69d7309e780c4cdd37f57f2",
+     "capture_key": "4bdf0095c9d9eb0cd3528e7971441202cd1a614d17ab72867b54f8ea56007a6d",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -20224,7 +20224,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
@@ -20883,7 +20883,7 @@
       "<OUT>/record/vectors/candidate/vec_iter_i64-on-5/program.stdout": "619bfcc55e06bc18e727be0d9d68d0d629afa2d912b137dc6a44dd30d1e70c2b"
      },
      "binary_sha256": "533b58e2b4131e282662b8c2627fbc333a2083eb0abc267b5133f1cc1ebee2ec",
-     "capture_key": "e4c98d4897ba4954c2a8f1a5e7592db4ca23838c5eb912f19115825bdd37f1b8",
+     "capture_key": "db884604fe269ea340ae2013164adf226c987ba8a7404d73cabbe1e923d9e229",
      "policy_sha256": "c94b533c97dd0505617b644cdc79b39ec80190a3517deebdf1e8c7e61df25672",
      "recipe": {
       "build": [
@@ -21000,7 +21000,7 @@
        "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
       },
       "tooling": {
-       "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+       "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
        "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
        "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
        "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",

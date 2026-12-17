@@ -202,11 +202,7 @@ pub(super) fn validate_row(row: &Value, policy: &Value) -> Result<()> {
 			&& boundary["thread"]
 				.as_array()
 				.is_some_and(|t| t.len() == 3 && t.iter().all(Value::is_u64))
-			&& symbol.starts_with("<rune::experimental_core::execute::Executor>::invoke_args::<")
-			&& symbol.ends_with(">::{closure#0}")
-			&& parts["execution"]["accounting"]["rnx_functions"][symbol]
-				.as_u64()
-				.is_some_and(|n| n > 0),
+			&& split_cost(symbol, &parts["execution"]["accounting"]["rnx_functions"]).is_ok(),
 		"invalid invocation boundary evidence"
 	);
 	Ok(())
@@ -505,6 +501,26 @@ pub(super) fn score_row(
 	whole["whole_level_scored"] = json!(whole_level_scored);
 	whole["pass_all"] = json!(passed);
 	Ok(())
+}
+
+pub fn split_cost(symbol: &str, table: &Value) -> Result<u64, &'static str> {
+	let roots = crate::module_paths::rows()?[0];
+	let side = roots
+		.iter()
+		.position(|r| {
+			symbol.starts_with(&format!("<rune::{r}::execute::Executor>::invoke_args::<"))
+		})
+		.ok_or("incorrect-split")?;
+	if !symbol.ends_with(">::{closure#0}")
+		|| symbol.contains(&format!("rune::{}::", roots[1 - side]))
+	{
+		return Err("incorrect-split");
+	}
+	let cost = table[symbol].as_u64().ok_or("incorrect-split")?;
+	if cost == 0 {
+		return Err("zero-split");
+	}
+	Ok(cost)
 }
 
 #[cfg(test)]

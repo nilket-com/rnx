@@ -89,7 +89,7 @@ def verify(record, directory, role, identity):
 	assert len(parts) == 2
 	costs = []
 	for part in parts:
-		data = c.callgrind.parse(part)
+		data = c.callgrind.by_role(c.callgrind.parse(part))
 		def cost(fragment):
 			return sum(v["self_Ir"] for k, v in data["functions"].items() if fragment in k)
 		assert cost("rnx_polars::column::apply_joined") > 0

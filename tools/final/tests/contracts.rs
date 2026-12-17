@@ -178,7 +178,7 @@ fn rune_suite_runs_its_recipes_and_twins_as_the_witness_ran_them() {
 	let s = scratch();
 	let out = s.0.join("out");
 	std::fs::create_dir(&out).unwrap();
-	let want = fixture(
+	let mut want = fixture(
 		"rune-suite-recipes",
 		&[
 			("<ROOT>", &root().to_string_lossy()),
@@ -212,6 +212,25 @@ fn rune_suite_runs_its_recipes_and_twins_as_the_witness_ran_them() {
 	)
 	.unwrap();
 	assert_eq!(Value::Array(trace.calls), want["calls"]);
+	// Only the discovered selector belongs to the live tree. Keep the
+	// published fixture and the command and outcome assertions intact.
+	let schema = rnx_final::module_paths::rows().unwrap();
+	let layout =
+		rnx_final::module_paths::Layout::read(&root(), rnx_final::module_paths::REPO).unwrap();
+	let key = format!(
+		"{}::column::tests::f64_plan_bitwise_chunks_masks_and_output_reuse",
+		schema[0][0]
+	);
+	let hits = want["rows"]
+		.as_array_mut()
+		.unwrap()
+		.iter_mut()
+		.filter_map(|row| row.get_mut("discovered")?.as_array_mut())
+		.flatten()
+		.filter(|s| s.as_str() == Some(&key))
+		.collect::<Vec<_>>();
+	let [hit] = hits.try_into().expect("one discovered witness");
+	*hit = json!(key.replacen(schema[0][0], layout.roots[0], 1));
 	assert_eq!(Value::Array(rows), want["rows"]);
 	// Aggregate counts can look healthy even when the witness was skipped,
 	// or a different binary ran after discovery.
@@ -1606,5 +1625,70 @@ fn final_gap_handoff() {
 			digest(&case.join("DIFFERENCES.json")).unwrap()
 		);
 		assert!(!case.join("child-tmp").exists());
+	}
+}
+
+mod module_selectors {
+	use serde_json::Value;
+
+	fn cases() -> Vec<(String, Vec<String>, &'static str)> {
+		let mut rows = Vec::new();
+		for root in ["experimental_core", "execution"] {
+			let exact = format!("{root}::tests::gap_hunt::contracts::all_frozen_contracts");
+			let suffix = format!("{exact}_extra");
+			let other = if root == "experimental_core" {
+				"execution"
+			} else {
+				"experimental_core"
+			};
+			for (list, result) in [
+				(vec![exact.clone(), suffix.clone()], "PASS"),
+				(vec![], "empty-selector"),
+				(vec![suffix], "empty-selector"),
+				(vec![exact.clone(), exact.clone()], "duplicate-selector"),
+				(vec![exact.replacen(root, other, 1)], "stale-live"),
+			] {
+				rows.push((exact.clone(), list, result));
+			}
+		}
+		rows
+	}
+
+	#[test]
+	fn filters_do_not_change_case_identity() {
+		let data =
+			std::fs::read(super::root().join("rune/tools/xtask/manifests/native.json")).unwrap();
+		let manifest: Value = serde_json::from_slice(&data).unwrap();
+		let cases = manifest["cases"].as_array().unwrap();
+		for family in ["ranges", "range_iterator_tests", "children_tests"] {
+			let id = format!("range-experimental_core-heap-{family}-");
+			let matches: Vec<_> = cases.iter().filter(|case| case["name"] == id).collect();
+			assert_eq!(matches.len(), 1);
+			let selector = matches[0]["selector"].as_str().unwrap();
+			let root = manifest["contract_bundle"]["selector"]
+				.as_str()
+				.unwrap()
+				.split("::")
+				.next()
+				.unwrap();
+			assert!(matches!(root, "experimental_core" | "execution"));
+			assert_eq!(selector, format!("{root}::heap::{family}::"));
+		}
+	}
+
+	#[test]
+	fn only_one_exact_start_qualifies() {
+		for (key, list, outcome) in cases() {
+			assert_eq!(
+				rnx_final::module_paths::select(&key, &list)
+					.err()
+					.unwrap_or("PASS"),
+				outcome
+			);
+			assert_eq!(
+				list.iter().filter(|s| **s == key).count() == 1,
+				outcome == "PASS"
+			);
+		}
 	}
 }

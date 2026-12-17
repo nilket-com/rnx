@@ -70,6 +70,7 @@ def assess(tip, candidate, reference, *, invocations, iterations, controls, guar
 
 def _assess(tip, candidate, reference, *, invocations, iterations, controls, guard, allow_residue, allow_control_growth,
 			qualification=None, control_qualified=False, cell=None, native_returns=None):
+	tip, candidate = callgrind.by_role(tip), callgrind.by_role(candidate)
 	if type(invocations) is not int or invocations <= 0:
 		raise ValueError('positive invocation count required')
 	if iterations is not None and (type(iterations) is not int or iterations < 0):
@@ -165,7 +166,7 @@ def _assess_phase(cells, *, controls, invocations, allow_control_growth,
 		deltas = []
 		for cell in cells.values():
 			tip, candidate = cell['tip'], cell['candidate']
-			before, after = tip['functions'], candidate['functions']
+			before, after = callgrind.role_table(tip['functions']), callgrind.role_table(candidate['functions'])
 			core = callgrind.core_total(tip)
 			if core <= 0 or Fraction(callgrind.core_total(candidate) - core, core) > Fraction(1, 10000):
 				raise ValueError('residue core growth exceeds its bound')
@@ -207,6 +208,7 @@ def assess_controls(profiles, guard=None):
 	for control, data in profiles.items():
 		if not isinstance(data, dict) or set(data) != set(names):
 			raise ValueError('control needs four profiles')
+		data = {k: callgrind.by_role(v) for k,v in data.items()}
 		delta = lambda fn: fn(data['candidate100']) - fn(data['candidate0']) - fn(data['tip100']) + fn(data['tip0'])
 		result[control] = {'core': delta(callgrind.core_total), 'whole': delta(lambda x: x['total_Ir'])}
 		if result[control]['core'] > 0:

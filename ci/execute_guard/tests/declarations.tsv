@@ -1,0 +1,51 @@
+id	path	source	expected
+type	src/lib.rs	struct LegacyReader;	legacy
+binding	src/lib.rs	fn check() { let fresh_audit_copy = (); }	fresh
+camel	src/lib.rs	fn runStock() {}	stock
+version	src/lib.rs	fn engine_v2() {}	v2
+flag	src/lib.rs	const ARG: &str = "--experimental-mode";	experimental
+variable	src/lib.rs	const KEY: &str = "RNX_NEW_ENGINE";	new
+storage	src/lib.rs	fn f() { let temporary_dir = (); }	temporary
+raw	src/lib.rs	fn r#old() {}	old
+acronym	src/lib.rs	struct HTTPCompatReader;	compat
+digits	src/lib.rs	struct Parser2Shim;	shim
+field	src/lib.rs	struct Item { tmp: usize }	tmp
+variant	src/lib.rs	enum Item { Fresh }	fresh
+parameter	src/lib.rs	fn f(temp: usize) {}	temp
+pattern	src/lib.rs	fn f() { let Item { old } = item; }	old
+alias	src/lib.rs	use api::{Reader as LegacyReader};	legacy
+extern	src/lib.rs	extern crate data as compat;	compat
+module	src/lib.rs	mod experimental_api;	experimental
+cfg	src/lib.rs	#[cfg(any())] mod legacy_api {}	legacy
+macro	src/lib.rs	declare! { struct StockReader; }	stock
+macro-block	src/lib.rs	fn f() { scope! { let old = 1; } }	old
+link	src/lib.rs	unsafe extern "C" { #[link_name = "read_v2"] fn read(); }	v2
+export	src/lib.rs	#[unsafe(export_name = "read_v3")] fn read() {}	v3
+env-prefix	src/lib.rs	const KEY: &str = r"RUNE_STOCK_RUN";	stock
+env-var	src/lib.rs	fn f() { std::env::var("DATA_FRESH"); }	fresh
+env-os	src/lib.rs	fn f() { env::var_os("DATA_LEGACY"); }	legacy
+env-set	src/lib.rs	fn f() { command.env("DATA_TMP", "text"); }	tmp
+env-ufcs	src/lib.rs	fn f() { Command::env(&mut command, "DATA_NEW", "data"); }	new
+env-macro	src/lib.rs	const KEY: &str = env!("DATA_OLD");	old
+env-opt	src/lib.rs	const KEY: Option<&str> = option_env!("DATA_TEMP");	temp
+ctor-tag	src/lib.rs	impl Data { fn new_legacy() -> Self { todo!() } }	legacy
+ctor-gen	src/lib.rs	impl Data { fn new_v2() -> Self { todo!() } }	v2
+ctor-repeat	src/lib.rs	impl Data { fn new_new() -> Self { todo!() } }	new
+ctor-free	src/lib.rs	fn new() -> Data { todo!() }	new
+ctor-method	src/lib.rs	impl Data { fn new(&self) -> Self { todo!() } }	new
+ctor-alias	src/lib.rs	type Alias = Data; impl Data { fn new() -> Alias { todo!() } }	new
+ctor-result	src/lib.rs	impl Data { fn new() -> Result<Other, Self> { todo!() } }	new
+ctor-nested	src/lib.rs	impl Data { fn new() -> Result<Option<Self>, Error> { todo!() } }	new
+file	data/fresh-case.txt	ordinary data	fresh
+directory	src/old/data.rs	struct Item;	old
+ctor	src/lib.rs	impl Data { fn new() -> Self { todo!() } }	PASS
+ctor-type	src/lib.rs	impl Data { fn new_with_capacity(n: usize) -> Data { todo!() } }	PASS
+ctor-option	src/lib.rs	impl Data { fn new_checked() -> core::option::Option<Data> { None } }	PASS
+ctor-typed	src/lib.rs	impl Data { fn new_checked() -> Result<Self, Error> { todo!() } }	PASS
+calls	src/lib.rs	fn f() { let _ = Vec::new(); let _ = Vec::new(); Foo::new(); }	PASS
+imports	src/lib.rs	use api::{LegacyReader, old}; use api::fresh as current;	PASS
+references	src/lib.rs	fn f(a: api::LegacyReader) { a.fresh(); read(a.old); api::stock::run(); }	PASS
+tokens	src/lib.rs	fn f() { inspect!(old, legacy, Fresh, api::new); }	PASS
+substring	src/lib.rs	fn refresh_census() { let newton = (); }	PASS
+prose	src/lib.rs	/// experimental stock\nfn f() { /* new */ read("temporary_dir"); }	PASS
+values	src/lib.rs	fn f() { command.env("KEY", "DATA_NEW"); read("--3-old"); }	PASS

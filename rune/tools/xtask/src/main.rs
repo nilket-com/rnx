@@ -8,6 +8,8 @@ mod hosts;
 mod measure_checks;
 mod measure_command;
 mod miri;
+#[path = "../../../../ci/execute_guard/src/module_paths.rs"]
+pub mod module_paths;
 mod native;
 mod preservation;
 mod record_command;

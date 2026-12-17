@@ -1,4 +1,5 @@
 """ADR 0213: narrow reviewed preparation constant; never a per-row allowance."""
+from cli_symbols import modules
 import hashlib
 import json
 
@@ -36,6 +37,7 @@ def check(samples, baseline, candidate):
 		if sample["kind"] != kind or sample["layout"] != layout:
 			raise ValueError("unreviewed path")
 		a, b = sample["baseline"], sample["candidate"]
+		a,b = modules.by_role(a), modules.by_role(b)
 		vector = tuple(b["functions"].get(f, 0) - a["functions"].get(f, 0) for f in FUNCTIONS)
 		allowance = sum(vector)
 		if allowance > sum(expected):

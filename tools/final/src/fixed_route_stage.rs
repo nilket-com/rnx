@@ -286,6 +286,11 @@ fn recipe_for(
 			"tools/column/ir_pool.py",
 			"tools/column/old_path_gdb.py",
 			"rune/tools/xtask/measure/callgrind.py",
+			"ci/execute_guard/module-map.tsv",
+			"tools/column/ir_resources.py",
+			"tools/column/child_result.py",
+			"rune/tools/xtask/supplemental/memory_resources.py",
+			"rune/tools/xtask/supplemental/receipts.py",
 		] {
 			tooling.insert(p.into(), json!(digest(&root.join(p))?));
 		}
@@ -1269,6 +1274,19 @@ pub fn gate(o: &Options, root: &Path, env: &Environment, host: &mut dyn Host) ->
 	let result = Value::Object(r);
 	crate::producer::publish(&retained.join("RESULT.json"), &result, env)?;
 	let status = result["status"].as_str().unwrap_or("FAIL");
+	if o.refresh_runtime_anchor
+		&& status == "PASS"
+		&& let Err(error) = crate::recipe_anchor::prepare(
+			Path::new(env.get("RNX_FINAL_GATE_AREA").context("missing area")?),
+			root,
+			&retained,
+		) {
+		let mut failure = result.clone();
+		failure["status"] = json!("FAIL");
+		failure["error"] = json!(format!("{error:#}"));
+		atomic_json(&retained.join("RESULT.json"), &failure)?;
+		return Err(error);
+	}
 	println!("{status} {}", retained.join("RESULT.json").display());
 	Ok(if status == "PASS" { 0 } else { 1 })
 }
@@ -1456,9 +1474,11 @@ fn run_gate(
 		anyhow::ensure!(split, "runtime anchor recapture needs a split gate");
 		let area = shared.context("runtime anchor recapture needs the publication area")?;
 		let on_strix = crate::strix_anchor::on_strix()?;
-		let name = if on_strix { "strix" } else { "nano" };
+
 		anyhow::ensure!(
-			retained == crate::strix_anchor::runtime_directory(area, &policy, name)?,
+			!on_strix
+				&& std::fs::read_to_string("/proc/sys/kernel/hostname")?.trim() == "nano"
+				&& retained == crate::recipe_anchor::directory(area, &policy, &anchor_recipe)?,
 			"runtime anchor recapture needs the host's runtime anchor directory"
 		);
 		let (publication, previous, input) =
@@ -1668,8 +1688,17 @@ fn run_gate(
 	let approved = if split {
 		let area = shared.context("approved anchor capture unavailable: no publication area")?;
 		let on_strix = crate::strix_anchor::on_strix()?;
-		let approved =
-			crate::strix_anchor::approved_runtime(area, root, &anchor_recipe, &policy, on_strix);
+		if standalone {
+			r.insert("publication_eligible".into(), json!(false));
+		}
+		let approved = crate::strix_anchor::approved_runtime(
+			area,
+			root,
+			&anchor_recipe,
+			&policy,
+			on_strix,
+			standalone,
+		);
 		Some(
 			approved
 				.and_then(|refreshed| match refreshed {

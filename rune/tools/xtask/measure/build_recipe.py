@@ -6,6 +6,7 @@ import shutil
 import tomllib
 
 import source_export
+import callgrind
 
 HARNESS = Path(__file__).resolve().parent / 'harness'
 
@@ -74,7 +75,10 @@ def prepare(source, commit, profile, out, *, source_alias=None):
 	(out / 'src').mkdir()
 	(out / 'Cargo.toml').write_text(manifest)
 	shutil.copyfile(HARNESS / 'Cargo.lock', out / 'Cargo.lock')
-	shutil.copyfile(HARNESS / 'src' / 'main.rs', out / 'src' / 'main.rs')
+	layout = callgrind.export_root(source).name
+	template = (HARNESS / 'src/main.rs').read_text()
+	rendered = callgrind.render(template, layout, 'harness')
+	(out / 'src/main.rs').write_text(rendered)
 	if source_export.verify(source, commit) != before or _harness_inputs() != harness_before:
 		raise ValueError('source or harness changed while preparing the recipe')
 	files = {}
@@ -85,7 +89,7 @@ def prepare(source, commit, profile, out, *, source_alias=None):
 			   'source_alias': str(source_alias) if source_alias is not None else None,
 			   'commit': commit, 'tree': before['tree'], 'execution_feature': execution_feature,
 			   'native_feature': native_feature, 'harness_inputs': harness_before,
-			   'files': files}
+			   'files': files, 'module': layout, 'map_sha256': callgrind.MAP_DIGEST}
 	with (out / 'RECIPE.json').open('x', encoding='utf-8') as stream:
 		json.dump(receipt, stream, indent=2, sort_keys=True)
 		stream.write('\n')

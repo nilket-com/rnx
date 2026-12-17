@@ -1,5 +1,6 @@
 """ADR 0228: forbid duplicate column instances and new hot helpers from the reuse entry."""
 import argparse
+from cli_symbols import role_lines
 from collections import Counter
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ ALLOWED = ('::allocate_batch_reusing', '::execute_reusing', '::attempt_reusing')
 
 def inventory(text):
 	result = Counter()
-	for line in text.splitlines():
+	for line in role_lines(text):
 		parts = line.split(maxsplit=2)
 		if len(parts) != 3 or parts[1] not in {'t', 'T', 'w', 'W'}:
 			continue

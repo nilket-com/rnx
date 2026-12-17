@@ -21,7 +21,12 @@ class RecipeTests(unittest.TestCase):
 		source_export._git(self.repo, 'config', 'user.name', 'Test')
 		source_export._git(self.repo, 'config', 'user.email', 'test@example.invalid')
 		(self.repo / 'crates' / 'rune' / 'Cargo.toml').write_text('[package]\nname="rune"\nversion="0.0.0"\n[features]\nexecution=[]\nnative-code=[]\n')
-		source_export._git(self.repo, 'add', 'crates/rune/Cargo.toml')
+		src = self.repo / 'crates/rune/src'
+		for name in ('experimental_core', 'experimental_native'):
+			(src / name).mkdir(parents=True)
+			(src / name / 'mod.rs').touch()
+		(src / 'experimental_column_primitives.rs').touch()
+		source_export._git(self.repo, 'add', 'crates/rune')
 		source_export._git(self.repo, 'commit', '-qm', 'fixture')
 		self.export = source_export.export(self.repo, 'HEAD', self.root / 'export')
 

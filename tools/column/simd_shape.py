@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fail closed when protected SIMD instruction shapes change before capture."""
+from cli_symbols import modules
 import argparse
 import hashlib
 import json
@@ -11,13 +12,19 @@ NAMES = ('add_constant', 'fused', 'add_pair', 'zero_null')
 PREFIX = 'rune::experimental_column_primitives::simd::'
 
 
-def shapes(text, names=NAMES, prefix=PREFIX):
+def shape_key(symbol, prefix):
+	if prefix == COUNT_PREFIX and symbol.startswith('<' + prefix + 'Kernel>::'):
+		return prefix + 'Kernel::' + symbol.split('>::', 1)[1]
+	return symbol
+
+
+def shapes(text, names=NAMES, prefix=PREFIX, root=None):
 	functions = {}
 	current = None
-	for line in text.splitlines():
+	for line in modules.role_names(text.splitlines(), root):
 		header = re.match(r'^([0-9a-f]+) <(.+)>:$', line)
 		if header:
-			current = header[2]
+			current = shape_key(header[2], prefix)
 			if not any(current == prefix + name or re.fullmatch(re.escape(prefix + name) + r'::h[0-9a-f]+', current) for name in names):
 				current = None
 				continue
@@ -58,17 +65,24 @@ def compare(a, b, names=NAMES):
 	return {name: {'equal': a[name] == b[name], 'baseline_instructions': len(a[name]), 'candidate_instructions': len(b[name])} for name in names}
 
 
-def binary_shapes(binary, names=NAMES, prefix=PREFIX):
-	# Resolve nm aliases by address/extent; objdump may choose any alias label.
-	entries = {}
-	for line in subprocess.check_output(['nm', '-S', '-C', str(binary)], text=True).splitlines():
-		parts = line.split(maxsplit=3)
-		if len(parts) == 4 and prefix == COUNT_PREFIX:
-			parts[3] = parts[3].replace('<' + prefix + 'Kernel>::', prefix + 'Kernel::')
-		if len(parts) == 4 and parts[3] in {prefix + name for name in names}:
-			if parts[3] in entries:
-				raise ValueError('ambiguous protected symbol: ' + parts[3])
-			entries[parts[3]] = (int(parts[0], 16), int(parts[1], 16))
+def binary_shapes(binary, names=NAMES, prefix=PREFIX, root=None):
+	# Validate the entire inventory before selecting by role. Keep the real
+	# spelling for objdump, which may print another alias at the same address.
+	text = subprocess.check_output(['nm', '-S', '-C', str(binary)], text=True)
+	rows = [parts for line in text.splitlines() if len(parts := line.split(maxsplit=3)) == 4]
+	keys = modules.role_names([row[3] for row in rows], root)
+	wanted = {prefix + name for name in names}
+	entries, labels = {}, {}
+	for (address, size, _, symbol), key in zip(rows, keys, strict=True):
+		role = shape_key(key, prefix)
+		if role not in wanted:
+			continue
+		if role in entries:
+			raise ValueError('ambiguous protected symbol: ' + role)
+		entries[role] = (int(address, 16), int(size, 16))
+		labels[role] = symbol
+	if missing := wanted - entries.keys():
+		raise ValueError('missing-role: ' + min(missing))
 	if prefix == FILL_PREFIX:
 		fill_extents(entries)
 	chunks = []
@@ -80,9 +94,9 @@ def binary_shapes(binary, names=NAMES, prefix=PREFIX):
 			'--start-address=' + hex(address), '--stop-address=' + hex(address + size), str(binary)], text=True)
 		lines = text.splitlines()
 		start = next(i for i, line in enumerate(lines) if line.startswith(f'{address:016x} <'))
-		lines[start] = f'{address:016x} <{prefix + name}>:'
+		lines[start] = f'{address:016x} <{labels[prefix + name]}>:'
 		chunks.append('\n'.join(lines[start:]))
-	return shapes('\n'.join(chunks), names, prefix)
+	return shapes('\n'.join(chunks), names, prefix, root)
 
 
 COUNT_PREFIX = 'rune::experimental_native::boundary::count_kernel::'

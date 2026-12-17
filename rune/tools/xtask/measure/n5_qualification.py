@@ -72,7 +72,7 @@ def vm_key(name):
 
 def core_functions(profile):
 	result = {}
-	for name, row in profile['functions'].items():
+	for name, row in callgrind.by_role(profile)['functions'].items():
 		if 'experimental_core::' in name or 'experimental_native::' in name:
 			key = vm_key(name)
 			value = result.setdefault(key, dict(self_Ir=0, calls=0))
@@ -109,6 +109,7 @@ def qualify_short(profiles, cell, proof):
 
 
 def qualify(tip, candidate, cell, proof):
+	tip, candidate = callgrind.by_role(tip), callgrind.by_role(candidate)
 	"""Prepare a core-only view; stock whole/control bounds retain RAW costs."""
 	checked_policy(); validate_binding(proof)
 	if cell.startswith('off/'):

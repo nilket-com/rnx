@@ -1,0 +1,7 @@
+id	source	owner	kind	spelling	component	category	reason
+upstream	fn new_from_index() {}	file	rust.fn	new_from_index	new	upstream	Polars Series API
+decoder	fn decode_v2() {}	file	rust.fn	decode_v2	v2	format	On-disk store format v2
+cleanup	struct Temporary; impl Drop for Temporary { fn drop(&mut self) { cleanup(); } }	file	rust.ItemStruct	Temporary	temporary	storage	Drop releases scratch storage
+cargo	struct Artifact { fresh: bool }	file::Artifact	rust.field	fresh	fresh	upstream	Cargo compiler-artifact JSON field
+vm	fn interpret() { let legacy = (); }	file::interpret	rust.binding	legacy	legacy	vm	Fixture bytecode interpreter
+states	fn update(old: Value, current: Value) {}	file::update	rust.parameter	old	old	states	Before update old and after update current

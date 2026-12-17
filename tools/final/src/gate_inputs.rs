@@ -363,10 +363,93 @@ pub fn discard(out: &Path) -> Result<()> {
 	Ok(())
 }
 
+/// Authenticate the introducing implementation even on its documentation successor.
+pub(crate) fn signed_approval(root: &Path, path: &str) -> Result<()> {
+	let git = |args: &[&str]| -> Result<Vec<u8>> {
+		let output = crate::child::git_command()
+			.current_dir(root)
+			.arg("--no-replace-objects")
+			.args(args)
+			.output()?;
+		ensure!(
+			output.status.success(),
+			"approval Git verification failed {args:?}"
+		);
+		Ok(output.stdout)
+	};
+	let id = String::from_utf8(git(&[
+		"log",
+		"--first-parent",
+		"-1",
+		"--format=%H",
+		"HEAD",
+		"--",
+		path,
+	])?)?;
+	let id = id.trim();
+	ensure!(id.len() == 40, "missing recipe implementation");
+	let commit = git(&["cat-file", "commit", id])?;
+	ensure!(
+		commit
+			.split(|b| *b == b'\n')
+			.take_while(|line| !line.is_empty())
+			.any(|line| line == b"gpgsig -----BEGIN SSH SIGNATURE-----"),
+		"missing SSH signature"
+	);
+	ensure!(
+		git(&["show", "-s", "--format=%P", id])?.trim_ascii()
+			== b"1d7ed76c3af89767aadbc94adf39c45ca010a00d",
+		"wrong approval parent"
+	);
+	git(&["verify-commit", id])?;
+	git(&["merge-base", "--is-ancestor", id, "HEAD"])?;
+	ensure!(
+		git(&["show", "-s", "--format=%s", id])?.starts_with(b"impl: adr 0453 ")
+			&& git(&["show", &format!("{id}:{path}")])? == fs::read(root.join(path))?,
+		"wrong signed recipe blob"
+	);
+	Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::receipt::invocation_id;
+
+	#[test]
+	fn unsigned_recipe_is_never_an_approval() -> Result<()> {
+		let root = std::env::temp_dir().join(format!("recipe-{}", invocation_id()));
+		fs::create_dir(&root)?;
+		let git = |args: &[&str]| -> Result<()> {
+			let out = crate::child::git_command()
+				.current_dir(&root)
+				.args([
+					"-c",
+					"user.name=Fixture",
+					"-c",
+					"user.email=test@example.invalid",
+					"-c",
+					"core.hooksPath=/dev/null",
+				])
+				.args(args)
+				.output()?;
+			ensure!(out.status.success(), "fixture Git failed");
+			Ok(())
+		};
+		git(&["init", "-q"])?;
+		fs::write(root.join("approval.json"), b"{}")?;
+		git(&["add", "approval.json"])?;
+		git(&[
+			"commit",
+			"--no-gpg-sign",
+			"-qm",
+			"impl: adr 0453 planted approval",
+		])?;
+		let refusal = signed_approval(&root, "approval.json").unwrap_err();
+		fs::remove_dir_all(root)?;
+		assert_eq!(refusal.to_string(), "missing SSH signature");
+		Ok(())
+	}
 
 	#[test]
 	fn reuse_requires_the_published_source_recipe_policy_and_each_image() {

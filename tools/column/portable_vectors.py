@@ -1,4 +1,5 @@
 """ADR 0233 portable diagnostic: exact redistribution, six fixed Ir per map."""
+from cli_symbols import modules
 PREFIX = 'rune::experimental_core::column::run::predicate::'
 DRIVER = PREFIX + 'run::<&mut column_force::never_canceled>'
 OLD = PREFIX + 'numeric_comparison'
@@ -10,6 +11,7 @@ PAIR = {
 
 
 def check(before, after, rows, temperature):
+	before, after = modules.role_table(before), modules.role_table(after)
 	if rows not in (4096, 65536) or temperature not in ('first', 'warm'):
 		raise ValueError('unreviewed portable case')
 	blocks = rows // 1024

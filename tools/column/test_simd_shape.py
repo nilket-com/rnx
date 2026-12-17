@@ -7,6 +7,41 @@ def fixture(base=4096, op='vpaddq'):
 
 
 class ShapeTests(unittest.TestCase):
+	def test_binary_inventory_resolves_before_selecting(self):
+		from unittest.mock import patch
+		from simd_shape import binary_shapes, modules, COUNT_PREFIX, COUNT_NAMES, FILL_PREFIX, FILL_NAMES
+		roots = modules.MODULES[0]
+
+		def mapped(symbol):
+			for a, b in modules.MODULES:
+				symbol = symbol.replace(a.removesuffix('.rs'), b.removesuffix('.rs'))
+			return symbol
+
+		def read(prefix, names, symbols, target, root=None):
+			inventory = ''.join(f'{4096 + i * 32:x} 10 t {sym}\n' for i, sym in enumerate(symbols))
+			bodies = [f'{addr:016x} <alias>:\n {addr:x}: call 3000 <{target}>\n {addr+4:x}: ret'
+				for addr in range(4096, 4096 + 32 * len(names), 32)]
+			with patch('simd_shape.subprocess.check_output', side_effect=[inventory, *bodies]):
+				return binary_shapes('fixture', names, prefix, root)
+
+		for prefix, names in [(PREFIX, NAMES), (COUNT_PREFIX, COUNT_NAMES), (FILL_PREFIX, FILL_NAMES)]:
+			canonical = ['<' + prefix + 'Kernel>::' + name.split('::')[1]
+				if name.startswith('Kernel::') else prefix + name for name in names]
+			moved = list(map(mapped, canonical))
+			before = read(prefix, names, canonical, canonical[0], roots[0])
+			self.assertEqual(before, read(prefix, names, moved, moved[0], roots[1]))
+			self.assertEqual(before, read(prefix, names, moved, moved[0]))
+			with self.assertRaisesRegex(ValueError, 'source-mismatch'):
+				read(prefix, names, moved, moved[0], roots[0])
+			with self.assertRaisesRegex(ValueError, 'role-collision'):
+				read(prefix, names, canonical + moved, moved[0])
+			with self.assertRaisesRegex(ValueError, 'mixed-roots'):
+				read(prefix, names, moved, canonical[0])
+			with self.assertRaisesRegex(ValueError, 'ambiguous protected symbol'):
+				read(prefix, names, moved + moved, moved[0])
+			with self.assertRaisesRegex(ValueError, 'missing-role'):
+				read(prefix, names, moved[1:], moved[0])
+
 	def test_fill_controls(self):
 		from simd_shape import FILL_PREFIX, FILL_NAMES, BASELINE, PACKED, fill_extents, fill_check
 		entries = {FILL_PREFIX + name: (i * 64, 32) for i, name in enumerate(FILL_NAMES)}

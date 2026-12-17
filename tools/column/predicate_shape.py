@@ -1,4 +1,5 @@
 """Pin reviewed executed predicate shapes; relocations alone may differ."""
+from cli_symbols import modules
 import hashlib
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ PREFIX = 'rune::experimental_core::column::run::predicate::'
 
 def normalize(assembly):
 	rows = []
-	for line in assembly.splitlines():
+	for line in modules.role_names(assembly.splitlines()):
 		m = re.match(r'^\s*([0-9a-f]+):\s+([a-z][a-z0-9.]*)\s*(.*?)\s*$', line)
 		if m: rows.append((int(m[1], 16), m[2], m[3]))
 	if not rows: raise ValueError('empty disassembly')
@@ -33,6 +34,7 @@ def check(shape, snapshot):
 	for f in shape['functions']:
 		if f['name'] in functions: raise ValueError('duplicate shape')
 		functions[f['name']] = f
+	functions = modules.role_table(functions)
 	failures = []
 	for name, expected in snapshot['functions'].items():
 		f = functions.get(name)
@@ -58,7 +60,7 @@ def executed(records, shape, snapshot):
 	for record in records:
 		if record['role'] != 'candidate': continue
 		for cost in record['costs']:
-			hits.update(name for name, (ir, calls) in vector(cost).items()
+			hits.update(name for name, (ir, calls) in modules.role_table(vector(cost)).items()
 				if name.startswith(PREFIX) and ('::comparisons::' in name or '::arithmetic::' in name) and (ir or calls))
 	unknown = hits - snapshot['functions'].keys()
 	if unknown or not hits:

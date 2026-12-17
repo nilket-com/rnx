@@ -6,8 +6,14 @@ use std::{fs, process::Command};
 
 pub fn run(ctx: &Context) -> Result<Value> {
 	let binary = ctx.test_binary()?;
+	let layout = crate::module_paths::Layout::read(
+		ctx.repo.parent().context("missing checkout")?,
+		crate::module_paths::REPO,
+	)
+	.map_err(anyhow::Error::msg)?;
 	let script = ctx.repo.join("tools/xtask/src/layout.gdb");
 	let mut cmd = Command::new("/usr/bin/gdb");
+	cmd.env("RNX_LAYOUT_MODULE", layout.roots[0]);
 	cmd.args(["-batch", "-nx", "-x"]).arg(&script).arg(&binary);
 	let r = ctx.checked("layout-gdb", &mut cmd, 900)?;
 	let text = fs::read_to_string(r.stdout)?;
@@ -20,7 +26,17 @@ pub fn run(ctx: &Context) -> Result<Value> {
 		"expected exactly one GDB layout observation"
 	);
 	let actual: Value = serde_json::from_str(lines[0])?;
-	check_layout_invariants(&actual)?;
+	let prefix = format!("rune::{}::", layout.roots[0]);
+	let mut roles = actual.clone();
+	for suite in ["layout_probe", "layout_variants"] {
+		let table = roles[suite].as_object_mut().context("missing probes")?;
+		for (key, row) in std::mem::take(table) {
+			ensure!(key.contains(&prefix), "wrong module layout");
+			let role = key.replace(&prefix, "rune::experimental_core::");
+			ensure!(table.insert(role, row).is_none(), "role-collision");
+		}
+	}
+	check_layout_invariants(&roles)?;
 	for kind in ["layout_probe", "layout_variants"] {
 		write_json(&ctx.out.join(format!("{kind}.json")), &actual[kind])?;
 	}

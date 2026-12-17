@@ -1,5 +1,7 @@
 //! Cheap standalone preflight: no Rune or rnx dependency or runtime build.
 mod dormant;
+pub mod module_paths;
+mod naming;
 use quote::ToTokens;
 use syn::{
 	visit::{self, Visit},
@@ -221,7 +223,7 @@ impl VisitMut for CrossHooks {
 				self.error = Some("cross CallValue hook drift".into());
 				return;
 			}
-			a.body = Box::new(syn::parse_str(COMPLETE_CALL).unwrap());
+			*a.body = syn::parse_str(COMPLETE_CALL).unwrap();
 			return;
 		}
 		visit_mut::visit_arm_mut(self, a);
@@ -431,7 +433,7 @@ fn guard(fixed: &str, sliced: &str) -> Result<(), String> {
 		&tokens(&ar.cleanup[0]),
 		&tokens(&cleanup.block),
 	)?;
-	init.expr = Box::new(syn::parse_str("CLEANUP").unwrap());
+	*init.expr = syn::parse_str("CLEANUP").unwrap();
 	require(tokens(&cb) == expected, "terminal conversion hook changed")?;
 	let fail = method(&b, "sliced_failure")?;
 	let mut blocks = FindCleanup::default();
@@ -616,6 +618,18 @@ fn inventory_item(source: &str, kind: &str, receiver: &str, name: &str) -> Resul
 }
 fn main() {
 	let args: Vec<_> = std::env::args().collect();
+	if args.get(1).is_some_and(|x| x == "--naming")
+		|| args.get(2).is_some_and(|x| x == "--preflight")
+	{
+		let data = std::io::read_to_string(std::io::stdin()).unwrap();
+		if let Err(e) = naming::check(&data) {
+			eprintln!("{e}");
+			std::process::exit(1)
+		}
+		if args.len() == 2 {
+			return;
+		}
+	}
 	if args.get(1).is_some_and(|s| s == "--dormant-structural") {
 		assert_eq!(args.len(), 3, "--dormant-structural SPEC_DIR");
 		let dir = std::path::Path::new(&args[2]);
@@ -679,7 +693,9 @@ fn main() {
 		return;
 	}
 	let root = std::env::args().nth(1).expect("repository root required");
-	let base = std::path::Path::new(&root).join("rune/crates/rune/src/experimental_core");
+	let path = std::path::Path::new(&root);
+	let layout = module_paths::Layout::read(path, module_paths::REPO).unwrap();
+	let base = path.join(module_paths::REPO).join(layout.roots[0]);
 	let a = std::fs::read_to_string(base.join("execute.rs")).unwrap();
 	let b = std::fs::read_to_string(base.join("execute/sliced.rs")).unwrap();
 	match guard(&a, &b).and_then(|_| mutation_controls(&a, &b)) {

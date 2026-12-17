@@ -200,7 +200,12 @@ fn a_route_must_be_declared_by_its_entry_point() {
 	let run = format!("{SUPPLEMENTAL}/run.py");
 	let copy = |edit: &dyn Fn(&str, String) -> String| -> PathBuf {
 		let root = std::env::temp_dir().join(format!("rnx-final-routes-{}", invocation_id()));
-		for file in [PREFLIGHT, MEASURE_CHECKS, run.as_str()] {
+		for file in [
+			PREFLIGHT,
+			MEASURE_CHECKS,
+			run.as_str(),
+			"ci/execute_guard/module-map.tsv",
+		] {
 			let target = root.join(file);
 			std::fs::create_dir_all(target.parent().unwrap()).unwrap();
 			let text = std::fs::read_to_string(real.join(file)).unwrap();

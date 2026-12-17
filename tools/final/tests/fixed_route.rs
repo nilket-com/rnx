@@ -1565,3 +1565,116 @@ fn reused_anchor_accepts_declaration_and_band_changes_and_refuses_measurement_ch
 	bad_policy["meter"]["tick_ns"] = json!(999);
 	assert!(fr::score(&base, &candidate, Some(&anchor), &bad_policy).is_err());
 }
+
+mod module_paths {
+	use std::fs;
+	use std::path::Path;
+
+	const ORIGIN: [&str; 3] = [
+		"experimental_core",
+		"experimental_native",
+		"experimental_column_primitives.rs",
+	];
+	const MOVED: [&str; 3] = ["execution", "native_backend", "column_primitives.rs"];
+	const KEY: &str = "experimental_core/execute.rs";
+
+	fn materialize(dir: &Path, roots: [&str; 3]) {
+		for (root, leaf) in [(roots[0], "execute.rs"), (roots[1], "audit.rs")] {
+			fs::create_dir_all(dir.join(root)).unwrap();
+			fs::write(dir.join(root).join(leaf), b"source").unwrap();
+		}
+		fs::write(dir.join(roots[2]), b"primitives").unwrap();
+	}
+
+	// Each invocation gets a fresh namespace. The callback receives the export,
+	// its namespace, the live/frozen discriminator, the input and the expectation.
+	fn plants(mut inspect: impl FnMut(&Path, &str, bool, &str, &str)) {
+		for prefix in ["rune/crates/rune/src", "crates/rune/src"] {
+			for roots in [ORIGIN, MOVED] {
+				let base = std::env::temp_dir().join(rnx_final::receipt::invocation_id());
+				fs::create_dir(&base).unwrap();
+				let dir = base.join(prefix);
+				materialize(&dir, roots);
+				for (i, leaf) in ["/execute.rs", "/audit.rs", ""].iter().enumerate() {
+					let expected = format!("{}{leaf}", roots[i]);
+					let key = format!("{}{leaf}", ORIGIN[i]);
+					inspect(&base, prefix, false, &key, &expected);
+					inspect(&base, prefix, true, &expected, &expected);
+				}
+				let alternate = if roots == MOVED { ORIGIN } else { MOVED };
+				let wrong = format!("{}/execute.rs", alternate[0]);
+				inspect(&base, prefix, true, &wrong, "stale-live");
+				for key in [
+					"experimental_core_extra/execute.rs",
+					"experimental_column_primitives.rs.bak",
+					"experimental_core/../execute.rs",
+				] {
+					inspect(&base, prefix, false, key, "invalid-path");
+				}
+				let second = if prefix.starts_with("rune/") {
+					"crates/rune/src"
+				} else {
+					"rune/crates/rune/src"
+				};
+				materialize(&base.join(second), roots);
+				inspect(&base, prefix, false, KEY, "wrong-namespace");
+				fs::remove_dir_all(base.join(second)).unwrap();
+				fs::remove_file(dir.join(roots[0]).join("execute.rs")).unwrap();
+				inspect(&base, prefix, false, KEY, "missing-leaf");
+				materialize(&dir, roots);
+				for i in 0..3 {
+					let a = dir.join(roots[i]);
+					let b = dir.join(alternate[i]);
+					fs::rename(&a, &b).unwrap();
+					inspect(&base, prefix, false, KEY, "mixed-roots");
+					let parked = base.join("parked");
+					fs::rename(&b, &parked).unwrap();
+					inspect(&base, prefix, false, KEY, "missing-root");
+					materialize(&dir, roots);
+					fs::rename(&parked, &b).unwrap();
+					inspect(&base, prefix, false, KEY, "ambiguous-root");
+					fs::rename(&b, &parked).unwrap();
+					if parked.is_dir() {
+						fs::remove_dir_all(parked).unwrap()
+					} else {
+						fs::remove_file(parked).unwrap()
+					}
+				}
+				fs::remove_dir_all(base).unwrap();
+			}
+		}
+	}
+
+	#[test]
+	fn planted_paths_exist_in_both_namespaces() {
+		let mut total = 0;
+		let mut present = 0;
+		plants(|base, prefix, live, key, expected| {
+			let actual = rnx_final::module_paths::Layout::file(base, prefix, key, live);
+			assert_eq!(actual.as_deref().unwrap_or_else(|e| *e), expected);
+			total += 1;
+			if expected.contains('/') || expected.ends_with(".rs") {
+				assert!(base.join(prefix).join(expected).is_file());
+				present += 1;
+			}
+		});
+		assert_eq!((total, present), (84, 24));
+	}
+
+	#[test]
+	fn frozen_gap_corpus_has_an_independent_byte_pin() {
+		use sha2::{Digest, Sha256};
+		let expected = "b4873354f13bc31d03b1a2c0a098af08617b9e0e76bc0814db43a47d4dfe74fe";
+		let dir = super::root().join("rune/crates/rune/src");
+		let files: Vec<_> = [ORIGIN, MOVED]
+			.map(|roots| dir.join(roots[0]).join("tests/gap_corpus.tsv"))
+			.into_iter()
+			.filter(|f| f.is_file())
+			.collect();
+		assert_eq!(files.len(), 1);
+		let mut bytes = fs::read(&files[0]).unwrap();
+		assert_eq!(rnx_final::pyjson::hex(&Sha256::digest(&bytes)), expected);
+		bytes.push(b' ');
+		assert_ne!(rnx_final::pyjson::hex(&Sha256::digest(&bytes)), expected);
+	}
+}

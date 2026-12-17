@@ -152,7 +152,7 @@
    "ok": "f3823601de07705995aaf670c509b11aa333bba02fc5b2ecc26a30da09cc5d68"
   },
   "capture_key: the planted recipe": {
-   "ok": "8320226da89fb48ee0fc9d11221eeddbfda45ac87830e9400432e18f2c40f4a8"
+   "ok": "bde84aacd8d5c378d55a5d57f0dda60217c0226324d9b764ab8ae4ed9003ff08"
   },
   "capture_key: valgrind changed": {
    "ok": "04ea42d125a21a32dbc294e6c6999d48eddff7e902da012c720311e5a6160d1d"
@@ -317,7 +317,7 @@
      "rustc": "ac6da5eae5865720b786669232e6736ab2e7e6cb5a1b784e55e4f5cfaea61d72"
     },
     "tooling": {
-     "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+     "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
      "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
      "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
      "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",

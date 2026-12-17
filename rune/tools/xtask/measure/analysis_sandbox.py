@@ -70,6 +70,8 @@ def run(package_root, package_manifest, code_root, code_manifest, entry, *, time
             command += ['--ro-bind', source, target]
     _mount(command, package, package_manifest, '/inputs')
     _mount(command, code, code_manifest, '/tool')
+    if any(item['path'] == 'callgrind.py' for item in code_manifest['files']):
+        command += ['--ro-bind', str(Path(__file__).resolve().parents[4] / 'ci/execute_guard/module-map.tsv'), '/tool/module-map.tsv']
     with tempfile.TemporaryDirectory(prefix='rune-analysis-proof-') as temp:
         proof_path = None
         proof_bytes = None

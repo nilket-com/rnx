@@ -8,6 +8,17 @@ from reuse_instances import evaluate as original, inventory
 SIBLING = 'rune::experimental_core::column::run::masked_float::run::<&mut rnx_polars::column::script::never_canceled>'
 
 
+MASKED = (
+	SIBLING,
+	'<rune::experimental_core::column::run::PreparedToken>::invoke::<&mut rnx_polars::column::script::never_canceled>',
+	'<rune::experimental_column_primitives::NumericOutput<f64>>::masked_block',
+	'masked_float.rs', 'run',
+	'53803274e01ac6723492775786c3743a2b8f6edb697245b1d0b5ecdeb64a5154',
+	((34, 2), (36, 3), (39, 4), (52, 16), (52, 44), (59, 50), (65, 47),
+	 (72, 54), (72, 65), (73, 5), (75, 14), (76, 14), (85, 29)),
+)
+
+
 def evaluate(before, after):
 	raw = original(before, after)
 	filtered = after.copy()

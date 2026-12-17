@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 sys.path.append(str(Path(__file__).resolve().parents[4] / "tools/column"))
 import child_result
+from cli_symbols import modules
 import shutil
 import subprocess
 import traceback
@@ -120,7 +121,11 @@ def selection(manifest, prepared):
 	seen = set()
 	for subset in manifest['subsets']:
 		all_names = prepared[subset['feature']]['inventory']
-		selected = [n for n in all_names if (n == subset['selector'] if subset['exact'] else subset['selector'] in n)]
+		roles = modules.role_names(['rune::' + n for n in all_names])
+		actual = {k.removeprefix('rune::'):v for k,v in zip(roles,all_names,strict=True)}
+		if len(actual)!=len(all_names):
+			raise ValueError('duplicate-selector')
+		selected = [n for n in actual if (n == subset['selector'] if subset['exact'] else subset['selector'] in n)]
 		if sorted(selected) != sorted(subset['inventory']):
 			raise ValueError('manifest differs from live subset inventory: ' + subset['name'])
 		for index, names in enumerate(validate(selected, subset['shards'])):
@@ -128,7 +133,7 @@ def selection(manifest, prepared):
 				raise ValueError('overlapping supplemental subsets')
 			seen.update(names)
 			jobs.append(dict(name=f"{subset['name']}-{index:03d}", subset=subset['name'],
-				feature=subset['feature'], names=names, ignored=[n for n in names if n in subset['ignored']], timeout=subset['timeout_seconds']))
+				feature=subset['feature'], names=[actual[n] for n in names], ignored=[actual[n] for n in names if n in subset['ignored']], timeout=subset['timeout_seconds']))
 	return jobs
 
 

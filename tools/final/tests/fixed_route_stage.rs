@@ -22,6 +22,7 @@ fn root() -> PathBuf {
 // under the original schema-1 recipe in both witnesses. ADR 0338 updates
 // the paired builder digest for its verified baseline input. ADR 0346
 // updates the loader accounting and capture hashes and their derived keys.
+// ADR 0453 updates only the vector reader digest and its four derived keys.
 fn witness(name: &str) -> Value {
 	fn current_build_tool(value: &mut Value, digest: &str) {
 		match value {
@@ -1074,6 +1075,11 @@ fn fixed_route_records_the_three_revision_pins_before_missing_anchor_stops_it() 
 		"tools/column/ir_pool.py",
 		"tools/column/old_path_gdb.py",
 		"rune/tools/xtask/measure/callgrind.py",
+		"ci/execute_guard/module-map.tsv",
+		"tools/column/ir_resources.py",
+		"tools/column/child_result.py",
+		"rune/tools/xtask/supplemental/memory_resources.py",
+		"rune/tools/xtask/supplemental/receipts.py",
 	] {
 		let path = checkout.join(rel);
 		std::fs::create_dir_all(path.parent().unwrap())?;
@@ -1408,4 +1414,87 @@ fn live_dispatch_has_no_numbered_record_comparisons() {
 			);
 		}
 	}
+}
+
+mod module_phases {
+	use serde_json::{Value, json};
+
+	fn rows() -> Vec<(String, Value, &'static str)> {
+		let mut cases = Vec::new();
+		for root in ["experimental_core", "execution"] {
+			let split = format!(
+				"<rune::{root}::execute::Executor>::invoke_args::<true, false, true, true, rune::{root}::region::cache::methods::MethodProgram>::{{closure#0}}"
+			);
+			let other = split.replace("true, false", "true, true");
+			for (key, count, result) in [
+				(&split, 9, "PASS"),
+				(&other, 9, "incorrect-split"),
+				(&split, 0, "zero-split"),
+			] {
+				let functions = json!({(key): count, "unrelated": 12-count});
+				cases.push((split.clone(), functions, result));
+			}
+		}
+		cases
+	}
+
+	#[test]
+	fn changed_split_preserves_total_cost() {
+		for (symbol, functions, result) in rows() {
+			assert_eq!(
+				rnx_final::fixed_route::phases::split_cost(&symbol, &functions)
+					.err()
+					.unwrap_or("PASS"),
+				result
+			);
+			let sum: u64 = functions
+				.as_object()
+				.unwrap()
+				.values()
+				.map(|n| n.as_u64().unwrap())
+				.sum();
+			assert_eq!(sum, 12);
+			assert_eq!(
+				functions[&symbol].as_u64().is_some_and(|n| n > 0),
+				result == "PASS"
+			);
+		}
+	}
+}
+
+#[test]
+fn module_recipe_rejects_changed_inputs_and_offsetting_costs() -> anyhow::Result<()> {
+	use rnx_final::recipe_anchor::{directory, projection, same_lane};
+	let a = json!({"rnx_functions":{"a":4,"b":5},"other_functions":{"lib":1},"dynamic_functions":{},"total_Ir":10});
+	same_lane(&a, &a)?;
+	for field in ["rnx_functions", "other_functions", "dynamic_functions"] {
+		let mut b = a.clone();
+		b[field]["a"] = json!(5);
+		b[field]["b"] = json!(4);
+		assert!(same_lane(&a, &b).is_err());
+	}
+	let policy = json!({"installed_setup":{"outer_reference":{"host_inputs":{"tool":"nano"}}}});
+	let before = json!({"cpu":"nano","environment":{},"run_environment":{},"valgrind":"pin","fixtures":{},"policy":{"schema":2},"tooling":{"nm":"pin"},"build":[],"toolchain":{}});
+	let mut after = before.clone();
+	let map = "ci/execute_guard/module-map.tsv";
+	after["tooling"][map] = json!("a".repeat(64));
+	let receipt = projection(&before, &after)?;
+	let path = |r| directory(std::path::Path::new("area"), &policy, r);
+	assert_ne!(path(&after)?, path(&before)?);
+	assert!(path(&after)?.starts_with(
+		std::path::Path::new("area/tool-recipes").join(receipt["slot"].as_str().unwrap())
+	));
+	assert!(projection(&before, &before).is_err());
+	for key in ["cpu", "environment", "policy", "build", "toolchain"] {
+		let mut changed = after.clone();
+		changed[key] = json!("different");
+		assert!(projection(&before, &changed).is_err());
+	}
+	let mut altered = after.clone();
+	altered["tooling"]["nm"] = json!("b".repeat(64));
+	assert!(projection(&before, &altered).is_err());
+	altered = after.clone();
+	altered["tooling"][map] = json!("c".repeat(64));
+	assert_ne!(projection(&before, &altered)?, receipt);
+	Ok(())
 }

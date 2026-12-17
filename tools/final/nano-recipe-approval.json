@@ -1,0 +1,198 @@
+{
+  "anchor": "48fe3b15f48c92be91f04aa97f1f2f3fc31cf860",
+  "anchor_sha256": "0e1119571d80609085faf1501d0d0dee0e95693ffe0e2f22c90ecb8fb3f4d629",
+  "build_sha256": "9b69797d298367a761bd1b493411e33b09b9d88d4649f6c3ed9c1fea9d5c3d24",
+  "capture_key": "3871a44796075d1bea555161ea5a73fe277398ae83c0b156d65fbfbe1878e3b9",
+  "diff": {
+    "ci/execute_guard/module-map.tsv": [
+      null,
+      "2eb14753231e2a55061fb37332629b527d1a0baf0647d7e2919d28ad88f36242"
+    ],
+    "rune/tools/xtask/measure/callgrind.py": [
+      "11fc0224812cba96610b1a3864e19944ddd221cf18ee76cb40ed8172a72491f3",
+      "4ee1c75739c853c308c28dc8f61910d48706acee603c59383e3dbc919ee7140c"
+    ],
+    "rune/tools/xtask/supplemental/memory_resources.py": [
+      null,
+      "0c31ce79370d1442de192bbfcb71c2d91002d2af0424822748768f9af471acc9"
+    ],
+    "rune/tools/xtask/supplemental/receipts.py": [
+      null,
+      "1686d2233cf9cd35efe614537da2d9afeb5aeb87d4ca1c2e617ef9f218586633"
+    ],
+    "tools/column/child_result.py": [
+      null,
+      "b0dc6c571b397b63a15e4d0d809c32a204f14a9c5028a3e329c83d464180b8e3"
+    ],
+    "tools/column/cli_symbols.py": [
+      "5c5b5509af190c2ea724b436d9c675d3072fab433298dc0dbecd3c6024f48245",
+      "e0ded23e9579e10250dbdca51bef66a6c37fb9089eb196c2fb63b3afb31b598f"
+    ],
+    "tools/column/fixed_route_vectors.py": [
+      "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+      "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d"
+    ],
+    "tools/column/ir_pool.py": [
+      "7b224dcd0961e9afa229206383ca9a60a75a84f115cf0c92ed85a992c7367005",
+      "010d0d96720c6a3fb58410bb5dd5cb67cd21fd3b914ecd06eca5af405ff3d195"
+    ],
+    "tools/column/ir_resources.py": [
+      null,
+      "ab14eaf47b36a9947384673532faacf3531f4f70350ca1c13c73fd83e3464797"
+    ]
+  },
+  "equality_sha256": "c69199c03a03021f99aba482b61f3b3ddeacc5d2514d5479ae40b33f7c2fefd3",
+  "host": "nano",
+  "host_inputs_sha256": "01a8babc4652803648185a5db7286ae40d385cd7b8b9b24e841ee7dcde680dab",
+  "launch_sha256": "677c52747db31183181b58421b848752fcbd66d3b53fd21438d63842a6c94479",
+  "map_sha256": "2eb14753231e2a55061fb37332629b527d1a0baf0647d7e2919d28ad88f36242",
+  "measured_sha256": "fce61ca369e325131cc96513a65c8a442f73084e4cca131e1209654719bbd853",
+  "previous_approval_sha256": "248bef85eb26a9047114ef00101673958595202ca76ba33e50e83c5d8e6d70fe",
+  "previous_capture_key": "7b51e998f8954555918b6e086241e2288a5a5cef9d02f3b665fc9fbcbf08cbcc",
+  "previous_runtime_receipt_sha256": "d86796c7b72fb70042d3682c9ac81bd243fe91116f254e85b39daca5e274c4f1",
+  "previous_slot": "9ab003874d0b025dbc767526fc4bfba77a2016b5a6ca922eeb75dca91573403d",
+  "prior_tooling": {
+    "bwrap": "523da3e7399044be5163aee6f57a77a6bef7454376e28f0a0627920bae1b76b6",
+    "callgrind": "75600930a53ee2b6c5a58304f82a9758ee9713cd18756ad10202134b3174d9ea",
+    "gdb": "e5272927fc1b40345748dfa4133ec2a50caeb5f209a44099dd2c48679911c59c",
+    "nm": "9ab003874d0b025dbc767526fc4bfba77a2016b5a6ca922eeb75dca91573403d",
+    "python": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41",
+    "rune/tools/xtask/measure/callgrind.py": "11fc0224812cba96610b1a3864e19944ddd221cf18ee76cb40ed8172a72491f3",
+    "tools/column/cli_symbols.py": "5c5b5509af190c2ea724b436d9c675d3072fab433298dc0dbecd3c6024f48245",
+    "tools/column/fixed_route_vectors.py": "1999f488934e190e1caee970e8ae2ad5712a645a5def28b178108838bb7958d2",
+    "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
+    "tools/column/ir_pool.py": "7b224dcd0961e9afa229206383ca9a60a75a84f115cf0c92ed85a992c7367005",
+    "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
+    "tools/column/old_path_gdb.py": "f740b2c26745cbc3da2aa3a83254d782168939eff8ec2d84736092c246a9d189",
+    "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
+    "vgdb": "3c118e6fbefcc1ac11b3efcd1dbbe630cbd4ee0867aad300452238bdb3c43d24"
+  },
+  "publication": "22dd824947738fd06afbe2ea45982d9427ef1140",
+  "recipe": {
+    "cpu": [
+      "vendor_id\t: GenuineIntel",
+      "model name\t: Intel(R) Core(TM) i7-14700",
+      "flags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq tme rdpid movdiri movdir64b fsrm md_clear serialize pconfig arch_lbr ibt flush_l1d arch_capabilities"
+    ],
+    "environment": {
+      "keys": [
+        "GLIBC_TUNABLES",
+        "LC_ALL",
+        "PYTHONDONTWRITEBYTECODE"
+      ],
+      "sha256": "6b3d1bf123c8cadc01da8bd5ee7c7bab199ada9a523abddb9f462126ce3f73f4"
+    },
+    "fixtures": {
+      "awfy_permute.rn": "4557115a87b3ed5cfa197e9116c8b10a33cb32dd54c55879f22e0e071837278b",
+      "awfy_sieve.rn": "3009ca902eb160cec9ac37a620697d1368a227157413fcd30e2804a33d3a1aa7",
+      "fib.rn": "fe516bca9de5a2b1f00959a0cdcb5750084e11302e8cd33e4e2d01cdbd3bf994",
+      "loops.rn": "1cc7aec340af3575588eb944fec65b724080aa2f882512b5bed2cd65961d4d0b",
+      "numeric_calls.rn": "d73584ece532ecca5bb1d2e57543f4966ee84f11dba0ba5bd5e2a9310370c7f6",
+      "shared_rows.rn": "6c4ee251a8b68fe2c796efa2f2606e684e5a723f83e837872740211fcd64a7f2",
+      "vec_iter_bool.rn": "898336e853827eda0db403e110fbda4091ccdb7c4e3e235132885a5618f28487",
+      "vec_iter_i64.rn": "ccf573adb779dc3879d4581ed72105a56ef96ceabfffc168585bbb2a3b6d137f"
+    },
+    "policy": {
+      "anchor": "48fe3b15f48c92be91f04aa97f1f2f3fc31cf860",
+      "kernels": [
+        "fib",
+        "loops",
+        "numeric_calls",
+        "shared_rows",
+        "awfy_sieve",
+        "awfy_permute",
+        "vec_iter_i64",
+        "vec_iter_bool"
+      ],
+      "launch_sha256": {
+        "off": "ef81a5fe6771d12ff7aa164afd36f4ee99b303eaf3156917e93148aad2fddc6f",
+        "on": "ff6adceee4b8ec6e662c4cffee159283f92aa81bb0008012bebdf609f76c4332"
+      },
+      "meter": {
+        "epoch_ns": 1000000000000,
+        "hash_keys": [
+          0,
+          0
+        ],
+        "tick_ns": 1000,
+        "version": 1
+      },
+      "modes": [
+        "off",
+        "on"
+      ],
+      "outer_host_inputs": {
+        "guest_pid": 2,
+        "libraries": {
+          "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": "8ca1a184ad6a9326fa2a9aca9b21e78ee73b74eaf2970ee92131e17b1ba531df",
+          "/usr/lib/x86_64-linux-gnu/libc.so.6": "84039e504775f21108120293af37094656c586ae974c9b9b13aae26463e4a476",
+          "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": "e898b75d98406c52d1297317440c172d435f2f2d8edfe0cc067681a990923343",
+          "/usr/lib/x86_64-linux-gnu/libm.so.6": "5b6e6e88a31ee02d3b4587bdfe7a116a4cb21b941b1b3af09d03ff59b2212cb0"
+        },
+        "loader_cache_sha256": "fc9c96003541290b37f6552c1ae493e4a3246631a8c37e09ea096f27a8dabc5a",
+        "preload_absent": true,
+        "vgpreload_sha256": "9e3027121551eabfca14b67f9587a7d7497666db50a93700eb73a86700755ad1"
+      },
+      "schema": 2,
+      "sizes": [
+        1,
+        5
+      ]
+    },
+    "run_environment": {
+      "GLIBC_TUNABLES": "glibc.malloc.arena_max=1:glibc.malloc.mmap_threshold=131072:glibc.malloc.trim_threshold=131072:glibc.malloc.top_pad=0:glibc.malloc.perturb=0",
+      "HOME": "/tmp",
+      "LC_ALL": "C",
+      "PATH": "/usr/local/bin:/usr/bin:/bin",
+      "POLARS_MAX_THREADS": "1",
+      "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "tooling": {
+      "bwrap": "523da3e7399044be5163aee6f57a77a6bef7454376e28f0a0627920bae1b76b6",
+      "callgrind": "75600930a53ee2b6c5a58304f82a9758ee9713cd18756ad10202134b3174d9ea",
+      "ci/execute_guard/module-map.tsv": "2eb14753231e2a55061fb37332629b527d1a0baf0647d7e2919d28ad88f36242",
+      "gdb": "e5272927fc1b40345748dfa4133ec2a50caeb5f209a44099dd2c48679911c59c",
+      "nm": "9ab003874d0b025dbc767526fc4bfba77a2016b5a6ca922eeb75dca91573403d",
+      "python": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41",
+      "rune/tools/xtask/measure/callgrind.py": "4ee1c75739c853c308c28dc8f61910d48706acee603c59383e3dbc919ee7140c",
+      "rune/tools/xtask/supplemental/memory_resources.py": "0c31ce79370d1442de192bbfcb71c2d91002d2af0424822748768f9af471acc9",
+      "rune/tools/xtask/supplemental/receipts.py": "1686d2233cf9cd35efe614537da2d9afeb5aeb87d4ca1c2e617ef9f218586633",
+      "tools/column/child_result.py": "b0dc6c571b397b63a15e4d0d809c32a204f14a9c5028a3e329c83d464180b8e3",
+      "tools/column/cli_symbols.py": "e0ded23e9579e10250dbdca51bef66a6c37fb9089eb196c2fb63b3afb31b598f",
+      "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
+      "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
+      "tools/column/ir_pool.py": "010d0d96720c6a3fb58410bb5dd5cb67cd21fd3b914ecd06eca5af405ff3d195",
+      "tools/column/ir_resources.py": "ab14eaf47b36a9947384673532faacf3531f4f70350ca1c13c73fd83e3464797",
+      "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
+      "tools/column/old_path_gdb.py": "f740b2c26745cbc3da2aa3a83254d782168939eff8ec2d84736092c246a9d189",
+      "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
+      "vgdb": "3c118e6fbefcc1ac11b3efcd1dbbe630cbd4ee0867aad300452238bdb3c43d24"
+    },
+    "valgrind": "d6eb263bb594742d9b7e94f10fdd4de2c410a9d891414a8246f19a94971f1a3c"
+  },
+  "runtime_receipt_sha256": "383642632e0d96e7048b4e3c256772b2b3c77c720e4389df40f80e6ddcc072bf",
+  "schema": "nano-tool-recipe-v1",
+  "slot": "88ab499e999a0822aea9334e512593d03eb773a8307fb2ea4555bcbfb7bee878",
+  "toolchain_sha256": "dcc9eefb962560133d19ee1c85335765098a9804376b89b78d4852f9c883f0cf",
+  "tooling": {
+    "bwrap": "523da3e7399044be5163aee6f57a77a6bef7454376e28f0a0627920bae1b76b6",
+    "callgrind": "75600930a53ee2b6c5a58304f82a9758ee9713cd18756ad10202134b3174d9ea",
+    "ci/execute_guard/module-map.tsv": "2eb14753231e2a55061fb37332629b527d1a0baf0647d7e2919d28ad88f36242",
+    "gdb": "e5272927fc1b40345748dfa4133ec2a50caeb5f209a44099dd2c48679911c59c",
+    "nm": "9ab003874d0b025dbc767526fc4bfba77a2016b5a6ca922eeb75dca91573403d",
+    "python": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41",
+    "rune/tools/xtask/measure/callgrind.py": "4ee1c75739c853c308c28dc8f61910d48706acee603c59383e3dbc919ee7140c",
+    "rune/tools/xtask/supplemental/memory_resources.py": "0c31ce79370d1442de192bbfcb71c2d91002d2af0424822748768f9af471acc9",
+    "rune/tools/xtask/supplemental/receipts.py": "1686d2233cf9cd35efe614537da2d9afeb5aeb87d4ca1c2e617ef9f218586633",
+    "tools/column/child_result.py": "b0dc6c571b397b63a15e4d0d809c32a204f14a9c5028a3e329c83d464180b8e3",
+    "tools/column/cli_symbols.py": "e0ded23e9579e10250dbdca51bef66a6c37fb9089eb196c2fb63b3afb31b598f",
+    "tools/column/fixed_route_vectors.py": "2dbfb93d0e7fa9b109998e2d73f991fff19abce4babfb846dbbe4393d117612d",
+    "tools/column/ir_accounting.py": "22a6fdda089c35aeed2ab83fd77d6ab205ea17340f7970486b681fef335b0496",
+    "tools/column/ir_pool.py": "010d0d96720c6a3fb58410bb5dd5cb67cd21fd3b914ecd06eca5af405ff3d195",
+    "tools/column/ir_resources.py": "ab14eaf47b36a9947384673532faacf3531f4f70350ca1c13c73fd83e3464797",
+    "tools/column/old_path_child.py": "76c6fde57b74fc5b62db90c2d3ee8fa63529819ffa024c0ca0d323a06a90eb12",
+    "tools/column/old_path_gdb.py": "f740b2c26745cbc3da2aa3a83254d782168939eff8ec2d84736092c246a9d189",
+    "tools/column/old_path_programs.py": "8f2820d55df7d0a7acb33a44ac8e82d3e62314b875f43107ef4a39f0d1ecd219",
+    "vgdb": "3c118e6fbefcc1ac11b3efcd1dbbe630cbd4ee0867aad300452238bdb3c43d24"
+  }
+}

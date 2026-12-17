@@ -1,5 +1,6 @@
 """Compare initialized F64 SIMD symbol bytes, with verbatim disassembly on mismatch."""
 import argparse
+from cli_symbols import role_lines, modules
 import hashlib
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ def selected(name):
 
 def extract(binary):
 	symbols = {}
-	for line in subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True).splitlines():
+	for line in role_lines(subprocess.check_output(['nm', '-S', '-C', '--defined-only', str(binary)], text=True), 3):
 		p = line.split(maxsplit=3)
 		if len(p) != 4 or p[2] not in ('t', 'T', 'w', 'W') or not selected(p[3]):
 			continue
@@ -101,8 +102,9 @@ def resolved_evaluate(before, after, baseline, candidate, baseline_source, candi
 	import difflib
 	from elf_targets import Elf
 	path = 'rune/crates/rune/src/experimental_column_primitives.rs'
-	sources = [subprocess.check_output(['git', 'show', rev + ':' + path], text=True).splitlines()
-		for rev in (baseline_source, candidate_source)]
+	paths = [modules.revision(Path.cwd(),rev)[1](path) for rev in (baseline_source,candidate_source)]
+	sources = [subprocess.check_output(['git', 'show', rev + ':' + actual], text=True).splitlines()
+		for rev,actual in zip((baseline_source,candidate_source),paths,strict=True)]
 	mapping = {}
 	for block in difflib.SequenceMatcher(a=sources[0], b=sources[1], autojunk=False).get_matching_blocks():
 		for i in range(block.size): mapping[block.b+i+1] = block.a+i+1
@@ -115,7 +117,7 @@ def resolved_evaluate(before, after, baseline, candidate, baseline_source, candi
 			for row in rows:
 				location = (row['target'] or {}).get('location')
 				if location:
-					assert location['file'].endswith('/' + path), 'unexpected panic file'
+					assert location['file'].endswith('/' + paths[side]), 'unexpected panic file'
 					line = location['line']
 					assert 1 <= line <= len(sources[side])
 					mapped = mapping[line] if side else line

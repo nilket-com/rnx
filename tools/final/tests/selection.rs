@@ -198,3 +198,8 @@ fn python_source(root: &Path) -> Value {
 	);
 	serde_json::from_slice(&output.stdout).unwrap()
 }
+
+#[test]
+fn module_rehearsal_is_never_publication_evidence() {
+	assert!(!rnx_final::evidence::publication_eligible("module-rehearsal").unwrap_or(false));
+}
