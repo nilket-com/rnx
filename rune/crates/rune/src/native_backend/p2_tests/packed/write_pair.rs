@@ -1130,7 +1130,7 @@ fn axpy_regions(mut inspect: impl FnMut(&str, &Region)) {
 }
 
 #[test]
-fn adr0435_axpy_listings() {
+fn axpy_pair_listings() {
 	let out = std::env::var_os("RNX_0435_LISTINGS").map(std::path::PathBuf::from);
 	axpy_regions(|name, region| {
 		let listing = lower::diagnose_machine_only(region).unwrap();
@@ -1147,7 +1147,7 @@ fn adr0435_axpy_listings() {
 }
 
 #[test]
-fn adr0435_axpy_plants() {
+fn axpy_audit_rejects_corrupted_listings() {
 	axpy_regions(|name, region| {
 		crate::native_backend::audit::vector_writer_plants(region, name);
 		let (bytes, _, listing) = lower::diagnose_isa(region, false).unwrap();

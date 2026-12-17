@@ -202,7 +202,7 @@ pub(crate) fn values() -> String {
 }
 
 #[test]
-fn source_positions_0451() {
+fn rejected_rows_keep_their_source_positions() {
 	for (x, op, expected, kept) in [
 		(
 			&[9007199254740992., 0., 1., 1.][..],
@@ -233,7 +233,7 @@ fn source_positions_0451() {
 
 #[test]
 #[cfg_attr(miri, ignore = "stock closure matrix")]
-fn appended_stage_0451() {
+fn appended_mask_matches_explicit_map_and_sum() {
 	for op in OPS {
 		for rev in [false, true] {
 			let pred = predicate(op, rev, "t");
@@ -274,8 +274,8 @@ pub(crate) fn mixed() -> String {
 pub(crate) mod freeze;
 
 #[test]
-#[cfg_attr(miri, ignore = "full ADR 0451 reference tables")]
-fn reference_tables_0451() {
+#[cfg_attr(miri, ignore = "full sum_if reference tables")]
+fn sum_if_matches_frozen_reference_tables() {
 	for (name, data) in [
 		("values", values()),
 		("mixed", mixed()),
@@ -313,7 +313,7 @@ fn reference_tables_0451() {
 }
 
 #[test]
-fn plants_0451() {
+fn predicate_faults_change_reference_results() {
 	for line in freeze::EVIDENCE.lines().skip(6) {
 		let fields = line.split('\t').collect::<Vec<_>>();
 		let [plant, inputs, op, threshold, want, flag] = fields.as_slice() else {

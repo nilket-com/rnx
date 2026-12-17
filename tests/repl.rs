@@ -302,7 +302,7 @@ fn gate_2_history_survives_and_state_does_not() {
 }
 
 #[test]
-fn gate_5_a_waited_child_is_cancelled_and_the_next_input_runs() {
+fn gate_5_a_waited_child_is_canceled_and_the_next_input_runs() {
 	let history = history_file("child");
 	let mut t = Terminal::spawn(&history);
 	t.prompt();
@@ -373,7 +373,7 @@ fn gate_5_interrupt_semantics_in_a_process_of_their_own() {
 // Completion (record 0003). List mode: the first Tab inserts the common
 // prefix of the candidates, a second Tab lists them.
 #[test]
-fn gate_0003_completion_in_the_terminal() {
+fn completion_in_the_terminal() {
 	let history = history_file("completion");
 	let effect = history.parent().unwrap().join("effect");
 	let quoted = serde_json::to_string(&effect.to_string_lossy()).unwrap();
@@ -468,7 +468,7 @@ fn gate_0003_completion_in_the_terminal() {
 
 // :vars and :help (record 0004) at the terminal.
 #[test]
-fn gate_0004_vars_and_help_in_the_terminal() {
+fn vars_and_help_in_the_terminal() {
 	let history = history_file("inspect");
 	let mut t = Terminal::spawn(&history);
 	t.prompt();
@@ -577,8 +577,8 @@ fn source_bytes(t: &mut Terminal) -> usize {
 }
 
 #[test]
-fn gate_0005_the_ceiling_latches_and_a_reset_that_cannot_recover_says_so() {
-	// A ceiling of one byte: every sample is at or above it, so the behaviour
+fn the_ceiling_latches_and_a_reset_that_cannot_recover_says_so() {
+	// A ceiling of one byte: every sample is at or above it, so the behavior
 	// under the ceiling is deterministic and owes nothing to what the process
 	// happens to have allocated.
 	let history = history_file("ceiling");
@@ -613,7 +613,7 @@ fn gate_0005_the_ceiling_latches_and_a_reset_that_cannot_recover_says_so() {
 }
 
 #[test]
-fn gate_0005_memory_names_what_the_figure_is_and_is_not() {
+fn memory_describes_what_live_bytes_measure() {
 	let history = history_file("report");
 	let mut t = Terminal::spawn(&history);
 	t.prompt();
@@ -631,7 +631,7 @@ fn gate_0005_memory_names_what_the_figure_is_and_is_not() {
 }
 
 #[test]
-fn gate_0005_the_figure_moves_with_the_payload_against_a_control() {
+fn live_bytes_track_payload_size_against_a_control() {
 	// Two arms in one session: the same input shape without the payload, then
 	// with it. An arbitrary before and after would prove nothing, since
 	// unrelated allocations can be freed in between.
@@ -675,7 +675,7 @@ fn gate_0005_the_figure_moves_with_the_payload_against_a_control() {
 }
 
 #[test]
-fn gate_0005_an_input_past_the_ceiling_is_not_interrupted() {
+fn an_input_past_the_ceiling_is_not_interrupted() {
 	// Not a hard limit: the input that crosses the ceiling completes, and the
 	// refusal arrives at the next one.
 	let history = history_file("nothard");
@@ -712,7 +712,7 @@ fn gate_0005_an_input_past_the_ceiling_is_not_interrupted() {
 }
 
 #[test]
-fn gate_0005_a_self_referential_value_is_not_reclaimed_by_a_reset() {
+fn a_self_referential_value_is_not_reclaimed_by_a_reset() {
 	// Rune's values are reference counted with no cycle collector, so a value
 	// that holds itself keeps its payload alive past `:reset`. The gate
 	// measures that rather than assuming it either way.
@@ -763,7 +763,7 @@ fn gate_0005_a_self_referential_value_is_not_reclaimed_by_a_reset() {
 }
 
 #[test]
-fn gate_0005_a_failed_input_that_grew_shared_state_still_charges() {
+fn a_failed_input_that_grew_shared_state_still_charges() {
 	// The first release record's rule, on the measured figure: an input that
 	// grows an already retained value and then fails has still grown it, and
 	// the sample after the failure charges it.
@@ -804,7 +804,7 @@ fn gate_0005_a_failed_input_that_grew_shared_state_still_charges() {
 // (record 0010), because a helper a person cannot find at the prompt is
 // not finished.
 #[test]
-fn gate_0010_the_text_helpers_can_be_found_at_the_prompt() {
+fn the_text_helpers_can_be_found_at_the_prompt() {
 	let history = history_file("text");
 	let mut t = Terminal::spawn(&history);
 	t.prompt();
@@ -845,7 +845,7 @@ fn gate_0010_the_text_helpers_can_be_found_at_the_prompt() {
 }
 
 #[test]
-fn gate_0012_standard_input_is_refused_at_the_prompt_and_the_prompt_survives() {
+fn standard_input_is_refused_at_the_prompt_and_the_prompt_survives() {
 	// In a session the line editor owns the terminal. Reading standard input
 	// would take the characters the person is typing, so it is refused, and
 	// the refusal must not cost the session its prompt.
@@ -875,7 +875,7 @@ fn gate_0012_standard_input_is_refused_at_the_prompt_and_the_prompt_survives() {
 }
 
 #[test]
-fn gate_0013_the_exit_status_is_refused_at_the_prompt_and_the_prompt_survives() {
+fn the_exit_status_is_refused_at_the_prompt_and_the_prompt_survives() {
 	// `process::exit` at a prompt would end the person's session, and `:quit`
 	// already does that deliberately.
 	let history = history_file("exit");
@@ -913,7 +913,7 @@ fn gate_0013_the_exit_status_is_refused_at_the_prompt_and_the_prompt_survives() 
 /// These byte-level hooks run in cargo test; the separate emulator probe
 /// continues to assert full screen contents and cursor positions.
 #[test]
-fn gate_0039_prompt_edits_and_cancellation_carry_balanced_styles() {
+fn prompt_edits_and_cancellation_carry_balanced_styles() {
 	fn expect_raw(t: &mut Terminal, start: usize, fragment: &str) {
 		let deadline = Instant::now() + Duration::from_secs(10);
 		loop {
@@ -972,7 +972,7 @@ fn gate_0039_prompt_edits_and_cancellation_carry_balanced_styles() {
 }
 
 #[test]
-fn gate_0040_numbers_follow_admission_and_not_editor_or_command_activity() {
+fn numbers_follow_admission_and_not_editor_or_command_activity() {
 	fn prompt(t: &mut Terminal, number: usize) {
 		t.prompt();
 		assert!(
@@ -1066,7 +1066,7 @@ fn gate_0040_numbers_follow_admission_and_not_editor_or_command_activity() {
 
 #[test]
 #[cfg(feature = "count-allocations")]
-fn gate_0040_a_ceiling_refusal_spends_no_number() {
+fn a_ceiling_refusal_spends_no_number() {
 	let history = history_file("numbering_ceiling");
 	let mut t = Terminal::spawn_with(&history, &[("RNX_MEMORY_CEILING", "1"), ("NO_COLOR", "1")]);
 	t.prompt();
@@ -1087,7 +1087,7 @@ fn gate_0040_a_ceiling_refusal_spends_no_number() {
 }
 
 #[test]
-fn gate_0045_a_result_marker_is_blue_with_the_same_dim_frame() {
+fn a_result_marker_is_blue_with_the_same_dim_frame() {
 	let history = history_file("numbering_styles");
 	let mut t = Terminal::spawn_with(&history, &[("NO_COLOR", "")]);
 	t.prompt();
@@ -1112,7 +1112,7 @@ fn gate_0045_a_result_marker_is_blue_with_the_same_dim_frame() {
 }
 
 #[test]
-fn gate_0042_clear_and_title_follow_the_real_session_lifetime() {
+fn clear_and_title_follow_the_real_session_lifetime() {
 	for exit in [":quit\r", ":q\r", "\x04"] {
 		let history = history_file("title");
 		let mut t = Terminal::spawn_args(&history, &[], &["--color=never", "--no-splash", "repl"]);
@@ -1149,7 +1149,7 @@ fn gate_0042_clear_and_title_follow_the_real_session_lifetime() {
 	}
 }
 #[test]
-fn gate_0042_run_restores_titles_before_explicit_exits() {
+fn run_restores_titles_before_explicit_exits() {
 	for source in [
 		"pub fn main(_) { 42 }",
 		"pub fn main(_) { panic!(\"oops\") }",
@@ -1174,7 +1174,7 @@ fn gate_0042_run_restores_titles_before_explicit_exits() {
 }
 
 #[test]
-fn gate_0043_saved_palette_reaches_input_prompt_result_and_error() {
+fn saved_palette_reaches_input_prompt_result_and_error() {
 	let history = history_file("palette");
 	let config = history.with_extension("rn");
 	std::fs::write(&config,"#{splash:false,palette:#{keyword:\"#123456\",number:\"#112233\",prompt_number:\"#abcdef\",error:\"#445566\",comment:\"bright-black\"}}").unwrap();
@@ -1210,7 +1210,7 @@ fn gate_0043_saved_palette_reaches_input_prompt_result_and_error() {
 }
 
 #[test]
-fn gate_0045_input_output_and_frame_are_independently_configurable() {
+fn input_output_and_frame_are_independently_configurable() {
 	let history = history_file("three_marker_roles");
 	let config = history.with_extension("rn");
 	std::fs::write(
@@ -1300,7 +1300,7 @@ fn editing_ctrl_c_preserves_a_started_http_request() {
 /// presentation; everything the record leaves alone stays as it was.
 #[test]
 #[cfg(feature = "test-support")]
-fn gate_0068_a_presented_value_at_the_prompt() {
+fn the_prompt_displays_a_presented_value() {
 	let history = history_file("presentation");
 	let mut t = Terminal::spawn_with(&history, &[("NO_COLOR", "1")]);
 	t.prompt();

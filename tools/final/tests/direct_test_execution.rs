@@ -114,7 +114,7 @@ fn self_helper_cmd() -> Vec<String> {
 			.to_string_lossy()
 			.into_owned(),
 		"--exact".into(),
-		"adr_0407_process_helper".into(),
+		"direct_execution_process_helper".into(),
 		"--ignored".into(),
 		"--nocapture".into(),
 	]
@@ -143,8 +143,8 @@ fn burn_user_cpu(seconds: f64) {
 
 /// Pure-Rust self-re-exec helper used by Controls 1 and 4 (zero Python).
 #[test]
-#[ignore = "helper invoked via self-re-exec by ADR 0407 controls"]
-fn adr_0407_process_helper() {
+#[ignore = "helper invoked via self-re-exec by direct execution controls"]
+fn direct_execution_process_helper() {
 	let mode = std::env::var("RNX_0407_HELPER_MODE").unwrap_or_default();
 	match mode.as_str() {
 		"burn_child" => {
@@ -4752,11 +4752,11 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 
 	#[derive(Clone, Copy)]
 	enum Layout {
-		Single0406,
-		Split0407,
-		Split0407ChangedExclusive,
-		Split0407MissingCase,
-		Split0407ExtraField,
+		SingleStage,
+		SplitStage,
+		SplitChangedExclusive,
+		SplitMissingCase,
+		SplitExtraField,
 	}
 
 	struct SplitCompareHooks {
@@ -4785,7 +4785,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 			_: &Environment,
 		) -> Result<Value> {
 			let stages = match self.layout {
-				Layout::Single0406 => json!([[
+				Layout::SingleStage => json!([[
 					"rune-suite",
 					[
 						"rnx-final",
@@ -4867,7 +4867,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 					)?;
 					let log_sha = digest(&log_path)?;
 					let contracts = match self.layout {
-						Layout::Single0406 => json!({
+						Layout::SingleStage => json!({
 							"status": "PASS",
 							"manifest_sha256": self.manifest_sha,
 							"source": "s",
@@ -4896,7 +4896,7 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 						"artifacts": {log_path.to_string_lossy(): log_sha},
 						"contracts": contracts,
 					});
-					if matches!(self.layout, Layout::Split0407ExtraField) {
+					if matches!(self.layout, Layout::SplitExtraField) {
 						semantic["unexpected_extra_field"] = json!(true);
 					}
 					let receipt = suite_dir.join("RESULT.json");
@@ -4942,14 +4942,14 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 					let ex_dir = out.join("rune-contracts-exclusive");
 					fs::create_dir_all(&ex_dir)?;
 					let mut cases = self.all_rows.clone();
-					if matches!(self.layout, Layout::Split0407ChangedExclusive) {
+					if matches!(self.layout, Layout::SplitChangedExclusive) {
 						let ex_row = cases
 							.iter_mut()
 							.find(|c| c["name"] == "wrong_arity-fresh")
 							.unwrap();
 						ex_row["passed"] = json!(0);
 						ex_row["status"] = json!("FAIL");
-					} else if matches!(self.layout, Layout::Split0407MissingCase) {
+					} else if matches!(self.layout, Layout::SplitMissingCase) {
 						cases.retain(|c| c["name"] != "wrong_arity-fresh");
 					}
 					let semantic = json!({
@@ -5033,12 +5033,12 @@ fn control_5_compare_routes_split_and_single_native_contracts_and_keeps_same_lay
 		out
 	};
 
-	let single = run_layout("final-0406", Layout::Single0406);
-	let split_a = run_layout("final-0407-a", Layout::Split0407);
-	let split_b = run_layout("final-0407-b", Layout::Split0407);
-	let split_changed = run_layout("final-0407-changed", Layout::Split0407ChangedExclusive);
-	let split_missing = run_layout("final-0407-missing", Layout::Split0407MissingCase);
-	let split_extra = run_layout("final-0407-extra", Layout::Split0407ExtraField);
+	let single = run_layout("final-0406", Layout::SingleStage);
+	let split_a = run_layout("final-0407-a", Layout::SplitStage);
+	let split_b = run_layout("final-0407-b", Layout::SplitStage);
+	let split_changed = run_layout("final-0407-changed", Layout::SplitChangedExclusive);
+	let split_missing = run_layout("final-0407-missing", Layout::SplitMissingCase);
+	let split_extra = run_layout("final-0407-extra", Layout::SplitExtraField);
 
 	// 1. Committed `compare::compare` passes for 0406 single vs 0407 split on all 57 ordered cases.
 	let ok_cross = compare(&single, &split_a, None).unwrap();

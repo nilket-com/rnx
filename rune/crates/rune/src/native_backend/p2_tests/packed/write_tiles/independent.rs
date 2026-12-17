@@ -45,13 +45,13 @@ const CASES: &[(&str, &str)] = &[
 
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
-fn packed_oracle_0450() {
-	run_child("packed::write_tiles::independent::oracle_0450");
+fn run_independent_writer_oracle() {
+	run_child("packed::write_tiles::independent::independent_writer_oracle");
 }
 
 #[test]
 #[ignore = "checked and generated writer worker"]
-fn oracle_0450() {
+fn independent_writer_oracle() {
 	require_child();
 	with_array_parallelism(NonZeroUsize::MIN, || {
 		for &(name, body) in CASES {
@@ -315,7 +315,7 @@ fn sweep(name: &str, f: &Function, r: Option<&Region>) {
 	let native = compiled.as_ref().map(|c| NativeRegion::load(c).unwrap());
 	if let (Some(r), Some(native)) = (r, &native) {
 		if matches!(name, "one" | "two" | "sum" | "fused") {
-			guards_0450(name, f, r, native);
+			check_writer_guards(name, f, r, native);
 			if matches!(name, "one" | "two") {
 				guards(f, r, native);
 				let mut t = Fixture::new(f, r);
@@ -601,7 +601,7 @@ fn cancellations(name: &str, code: &Code) {
 	}
 }
 
-fn guards_0450(name: &str, f: &Function, r: &Region, native: &NativeRegion) {
+fn check_writer_guards(name: &str, f: &Function, r: &Region, native: &NativeRegion) {
 	for idx in 1..=if r.writes_three() { 3 } else { 2 } {
 		let t = Fixture::new(f, r);
 		let owner = t.store.export(t.window[idx]);

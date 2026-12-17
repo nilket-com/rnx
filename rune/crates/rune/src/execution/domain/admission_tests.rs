@@ -141,7 +141,7 @@ fn deep_formatter_refusal_keeps_lease_and_untouched_arguments() {
 }
 
 #[test]
-fn callback_from_an_older_member_records_new_struct_before_next_entry() {
+fn callback_result_struct_is_registered_before_the_next_entry() {
 	let (c, _) = context();
 	let mut d = domain(&c);
 	let maker = compile(&mut d, &c, "struct S {n} pub fn main(){||S{n:7}}");

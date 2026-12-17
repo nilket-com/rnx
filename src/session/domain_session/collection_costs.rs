@@ -90,7 +90,7 @@ pub(super) fn measure(mut phases: impl FnMut(bool) -> serde_json::Value) -> serd
 }
 
 #[test]
-#[ignore = "explicit 0268 large held-data input measurement"]
+#[ignore = "explicit large held-data input measurement"]
 fn input_costs_with_large_held_data() {
 	eprintln!(
 		"COLLECTION-COSTS-JSON {}",
@@ -163,7 +163,7 @@ pub(super) fn measure_common(
 	serde_json::json!({"rows":rows,"elements":5000000,"profile":"engine-dev"})
 }
 #[test]
-#[ignore = "explicit 0268 common input cost matrix"]
+#[ignore = "explicit common input cost matrix"]
 fn common_input_costs_with_large_held_data() {
 	eprintln!(
 		"COLLECTION-COMMON-JSON {}",

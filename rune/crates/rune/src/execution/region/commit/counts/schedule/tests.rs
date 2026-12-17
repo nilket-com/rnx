@@ -14,7 +14,7 @@ fn output(n: i64) -> Output {
 	}
 }
 #[test]
-fn count_0446_join() {
+fn count_workers_join_after_spawn_failure() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	let (_, hit, total) = run(9, 4, None, 0, |lo, _| Some(output(i64::from(lo == 0)))).unwrap();
 	assert_eq!(total, 1);
@@ -62,7 +62,7 @@ fn count_0446_join() {
 }
 #[test]
 #[cfg(not(miri))]
-fn count_0446_budget() {
+fn counts_share_the_worker_budget() {
 	use crate::packed_array::reduce::{dispatch, parallel::with_array_parallelism};
 	use core::num::NonZeroUsize;
 	use std::{boxed::Box, sync::Barrier, vec};
@@ -160,7 +160,7 @@ fn count_0446_budget() {
 
 #[test]
 #[cfg(all(not(miri), panic = "unwind"))]
-fn count_0446_order() {
+fn last_hit_follows_source_order() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	testing::using(
 		Settings {

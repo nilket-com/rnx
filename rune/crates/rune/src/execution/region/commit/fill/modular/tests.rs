@@ -3,7 +3,7 @@ use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use parallel::testing::{self, Settings};
 
 #[test]
-fn fill_queue_0449() {
+fn fill_queue_covers_tail_rows_after_spawn_failure() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	LOWER.set(true);
 	for width in [7, 16384] {
@@ -52,7 +52,7 @@ fn fill_queue_0449() {
 
 #[test]
 #[cfg(not(miri))]
-fn fill_limit_0449() {
+fn fills_respect_worker_limits() {
 	use core::num::NonZeroUsize;
 	use parallel::with_array_parallelism;
 	static FREE: AtomicUsize = AtomicUsize::new(7);
@@ -120,7 +120,7 @@ fn fill_limit_0449() {
 
 #[test]
 #[cfg(not(miri))]
-fn fill_reverse_0449() {
+fn fill_tiles_can_finish_out_of_order() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	for (n, width) in [(65usize, 7), (65537, 16384)] {
 		let (a, b) = fill_kernel::samples();

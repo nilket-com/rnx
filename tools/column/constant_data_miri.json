@@ -5,7 +5,7 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "execution::tests::frontend::source_constant_data_materializes_fresh_and_releases",
+      "name": "execution::tests::frontend::materialized_constants_are_independent_and_release_their_storage",
       "ignored": true,
       "timeout_seconds": 3600
     }

@@ -5,7 +5,7 @@ use crate::modules::num::array::iterator::tests::sum_if::{
 
 #[test]
 #[cfg(not(miri))]
-fn leaves_0451() {
+fn portable_and_avx_leaves_match_at_offsets_and_tails() {
 	for (op, name) in [
 		Comparison::Lt,
 		Comparison::Le,
@@ -45,7 +45,7 @@ fn leaves_0451() {
 }
 
 #[test]
-fn plants_0451() {
+fn leaf_faults_change_sum_or_match_flag() {
 	use crate::modules::num::array::iterator::tests::sum_if::freeze::EVIDENCE;
 	for line in EVIDENCE.lines().skip(6) {
 		let mut cols = line.split('\t');

@@ -81,8 +81,8 @@ fn bits(x: f64) -> String {
 }
 
 #[test]
-#[ignore = "full 0440 feasibility matrix"]
-fn reduction_matrix_0440() {
+#[ignore = "full sum and dot reference matrix"]
+fn sum_and_dot_match_the_full_reference_matrix() {
 	matrix(true)
 }
 
@@ -242,7 +242,7 @@ fn reason(method: &str, kind: &str) -> &'static str {
 }
 
 #[test]
-fn reduction_fuel_0440() {
+fn reductions_charge_fuel_and_observe_cancellation() {
 	let sum = fixture(ARRAY_SUM);
 	let dot = fixture(ARRAY_DOT);
 	let check = |method: &str,
@@ -389,7 +389,7 @@ fn reduction_fuel_0440() {
 }
 
 #[test]
-fn reduction_errors_0440() {
+fn invalid_reductions_release_storage() {
 	for (receiver, other, failure) in [
 		("1", "", "receiver-kind"),
 		("true", "", "receiver-kind"),
@@ -453,7 +453,7 @@ fn reduction_errors_0440() {
 }
 
 #[test]
-fn reduction_source_0440() {
+fn sum_and_dot_from_source() {
 	for (body, expected) in [
 		("x.sum()", 0.0_f64),
 		("x.dot(y)", 0.0),

@@ -7,7 +7,7 @@ fn session() -> DomainSession {
 }
 
 #[test]
-#[ignore = "explicit 0268 ten-thousand-input native release-bound control"]
+#[ignore = "explicit ten-thousand-input native release-bound control"]
 fn ten_thousand_rebindings_keep_one_defining_program() {
 	let mut session = session();
 	for value in 0..10_000 {

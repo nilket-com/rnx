@@ -377,7 +377,7 @@ fn a_killed_driver_has_its_registered_producer_drained() {
 }
 
 #[test]
-fn fresh_targets_and_a_target_override_are_refused() {
+fn preexisting_targets_and_a_target_override_are_refused() {
 	let (f, _owner) = Fixture::new();
 	std::fs::create_dir(f.root.join("target")).unwrap();
 	let empty = rnx_final::failure::Environment::new();

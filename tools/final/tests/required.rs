@@ -109,7 +109,7 @@ fn empty_discovery_and_execution_are_refused() {
 }
 
 #[test]
-fn the_root_manifest_keeps_all_new_packages_and_an_unknown_one_fails_closed() {
+fn the_root_manifest_selects_all_registered_packages_and_rejects_unknown_ones() {
 	let nodes: Graph = package_checks()
 		.into_iter()
 		.map(|(m, _, _)| (m.to_string(), vec![]))
@@ -293,7 +293,7 @@ fn graph_selection_is_closed_under_quality_and_a_removed_owner() {
 }
 
 #[test]
-fn new_quality_commands_are_canonical_and_formats_precede_compilation() {
+fn lints_use_the_baseline_and_format_checks_precede_compilation() {
 	let names: Vec<String> = commands(Path::new("output"), &root())
 		.unwrap()
 		.into_iter()

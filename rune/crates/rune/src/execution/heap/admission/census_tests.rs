@@ -282,7 +282,7 @@ fn tuple_struct_first_census_allocation_failure_is_visible() {
 // selected program's certificate denies. Measure the same v.len() before and
 // after constructing and dropping such a value in that exact Store.
 #[test]
-#[ignore = "explicit 0269 large-vector residual admission measurement"]
+#[ignore = "explicit large-vector residual admission measurement"]
 fn dead_type_fallback_costs() {
 	use crate as rune;
 	use crate::execution::{execute::Executor, frontend, value::Scalar};

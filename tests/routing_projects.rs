@@ -74,7 +74,7 @@ fn fingerprints(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
-#[ignore = "0197 explicit fresh gate: builds a generated assembly with the locked Rune pin"]
+#[ignore = "builds a generated assembly with the locked Rune pin"]
 fn actual_project_cli_routes_overrides_and_generated_assemblies_without_rebuilding() {
 	let nonce = SystemTime::now()
 		.duration_since(UNIX_EPOCH)

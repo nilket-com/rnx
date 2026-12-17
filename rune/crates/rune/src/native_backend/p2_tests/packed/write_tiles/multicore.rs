@@ -6,14 +6,14 @@ static FREE: AtomicUsize = AtomicUsize::new(7);
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
 fn packed_multicore_writers() {
-	for worker in ["parallel_writer_0445", "failures_0445", "poison_0445"] {
+	for worker in ["writer_matrix", "writer_faults", "writer_poison"] {
 		run_child(&format!("packed::write_tiles::multicore::{worker}"));
 	}
 }
 
 #[test]
 #[ignore = "native writer comparison worker"]
-fn parallel_writer_0445() {
+fn writer_matrix() {
 	require_child();
 	use std::hash::Hasher;
 	for (name, body) in [
@@ -218,8 +218,8 @@ fn parallel_writer_0445() {
 }
 
 #[test]
-#[ignore = "0445 native failure controls"]
-fn failures_0445() {
+#[ignore = "native writer failure controls"]
+fn writer_faults() {
 	require_child();
 	use crate::packed_array::reduce::parallel::with_array_parallelism;
 	use core::num::NonZeroUsize;
@@ -386,7 +386,7 @@ fn failures_0445() {
 }
 #[test]
 #[ignore = "isolated cache poison"]
-fn poison_0445() {
+fn writer_poison() {
 	require_child();
 	for body in [AXPY, FUSED, independent::ONE, independent::TWO] {
 		let p = program(&format!(
@@ -458,13 +458,13 @@ fn poison_0445() {
 
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
-fn packed_admission_0450() {
-	run_child("packed::write_tiles::multicore::admission_0450");
+fn run_parallel_admission_controls() {
+	run_child("packed::write_tiles::multicore::parallel_admission");
 }
 
 #[test]
 #[ignore = "isolated parallel admission controls"]
-fn admission_0450() {
+fn parallel_admission() {
 	require_child();
 	static EMPTY: AtomicUsize = AtomicUsize::new(0);
 	for body in [independent::ONE, independent::TWO] {

@@ -3,7 +3,7 @@ use crate::execution::{array_iter::Comparison, heap::packed_array::sum_if::fast}
 use crate::modules::num::array::iterator::tests::sum_if as oracle;
 
 #[test]
-fn sum_if_0451_join() {
+fn worker_slots_return_after_spawn_failure() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	let mut x = std::vec![-1.;65537];
 	x[32768] = -0.;
@@ -313,8 +313,8 @@ fn fuel_edges() {
 
 #[test]
 #[cfg(not(miri))]
-#[ignore = "Full 0451 frozen budget matrix including every interior chunk boundary"]
-fn fuel_full_0451() {
+#[ignore = "Full frozen sum_if budget matrix including every interior chunk boundary"]
+fn fuel_at_every_chunk_boundary() {
 	budgets(true)
 }
 

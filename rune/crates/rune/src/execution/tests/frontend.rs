@@ -756,7 +756,7 @@ mod c11c_stopgap;
 	miri,
 	ignore = "Miri: source frontend; run via the exact constant inventory"
 )]
-fn source_constant_data_materializes_fresh_and_releases() {
+fn materialized_constants_are_independent_and_release_their_storage() {
 	assert_eq!(
 		run(
 			r#"

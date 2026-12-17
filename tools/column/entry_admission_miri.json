@@ -75,7 +75,7 @@
       "timeout_seconds": 1800
     },
     {
-      "name": "execution::domain::admission_tests::callback_from_an_older_member_records_new_struct_before_next_entry",
+      "name": "execution::domain::admission_tests::callback_result_struct_is_registered_before_the_next_entry",
       "ignored": false,
       "timeout_seconds": 1800
     },

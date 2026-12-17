@@ -93,7 +93,7 @@ fn check(s: Settings, n: usize, expected: usize) {
 }
 
 #[test]
-fn parallel_0444_join() {
+fn reduction_workers_join_and_release_slots() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	let s = Settings {
 		force: true,
@@ -108,7 +108,7 @@ fn parallel_0444_join() {
 
 #[test]
 #[cfg(not(miri))]
-fn parallel_0444_failures() {
+fn reductions_fall_back_when_workers_are_unavailable() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	let s = Settings {
 		width: Some(8),
@@ -150,7 +150,7 @@ fn parallel_0444_failures() {
 }
 
 #[test]
-fn parallel_0444_merge() {
+fn grouped_merge_preserves_the_reduction_tree() {
 	for (c, expected) in [
 		(32768, (8, 4096)),
 		(32769, (16, 2049)),
@@ -191,7 +191,7 @@ fn parallel_0444_merge() {
 
 #[test]
 #[cfg(not(miri))]
-fn parallel_0444_concurrent() {
+fn concurrent_reductions_share_worker_slots() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	let a: &'static Barrier = Box::leak(Box::new(Barrier::new(2)));
 	let b: &'static Barrier = Box::leak(Box::new(Barrier::new(2)));
@@ -234,7 +234,7 @@ fn parallel_0444_concurrent() {
 }
 
 #[test]
-fn iterator_miri_0448_mapped() {
+fn mapped_reductions_release_slots_on_failure() {
 	static SLOTS: AtomicUsize = AtomicUsize::new(7);
 	let x = vec![1.; 32769];
 	for (width, failures, panic) in [

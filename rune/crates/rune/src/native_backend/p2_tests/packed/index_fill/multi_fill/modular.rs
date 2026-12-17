@@ -10,13 +10,13 @@ const SHARED: &str =
 
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
-fn packed_modular_0449() {
-	run_child("packed::index_fill::multi_fill::modular::oracle_0449");
+fn run_modular_fill_oracle() {
+	run_child("packed::index_fill::multi_fill::modular::modular_fill_oracle");
 }
 
 #[test]
 #[ignore = "native modular fill worker"]
-fn oracle_0449() {
+fn modular_fill_oracle() {
 	require_child();
 	PORTABLE.set(std::env::var_os("FILL_0449_PORTABLE").is_some());
 	shapes();
@@ -546,13 +546,13 @@ fn charges() {
 
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code in a child process")]
-fn packed_failures_0449() {
-	run_child("packed::index_fill::multi_fill::modular::failures_0449");
+fn run_modular_fill_failures() {
+	run_child("packed::index_fill::multi_fill::modular::modular_fill_failures");
 }
 
 #[test]
 #[ignore = "isolated failure controls"]
-fn failures_0449() {
+fn modular_fill_failures() {
 	require_child();
 	use crate::packed_array::reduce::parallel::testing::{self, Settings};
 	use commit::fill::modular::{FAULT, LOWER, WIDTH};

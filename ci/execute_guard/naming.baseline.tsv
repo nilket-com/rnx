@@ -838,8 +838,6 @@ file::impl ProgramDomain::get	rust.binding	temporary	temporary	1
 file::tests	rust.fn	context_epochs_fail_closed_but_old_snapshot_stays_compatible	old	1
 file::tests	rust.fn	domain_brand_and_recycled_generation_reject_old_handles	old	1
 file::tests::domain_brand_and_recycled_generation_reject_old_handles	rust.binding	fresh	fresh	1
-@	rune/crates/rune/src/execution/domain/admission_tests.rs
-file	rust.fn	callback_from_an_older_member_records_new_struct_before_next_entry	new	1
 @	rune/crates/rune/src/execution/error_class.rs
 file::tests	rust.fn	every_fresh_kind_has_explicit_fail_closed_projection	fresh	1
 file::tests	rust.fn	every_reviewed_legacy_variant_projects_to_its_class	legacy	1
@@ -1157,7 +1155,6 @@ file	rust.fn	sorted_objects_match_stock_debug_for_all_permutations_and_unicode_k
 file::sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/frontend.rs
 file	rust.fn	construction_refuses_format_but_admits_constant_indexing_and_stock_closure	stock	1
-file	rust.fn	source_constant_data_materializes_fresh_and_releases	fresh	1
 @	rune/crates/rune/src/execution/tests/gap_hunt.rs
 file	rust.ItemMod	legacy_unit_receipts	legacy	1
 file	rust.fn	l1_fresh_detail	fresh	1
@@ -1786,7 +1783,7 @@ file::impl Skip::next	rust.binding	old_n	old	1
 file	rust.fn	stock	stock	1
 @	rune/crates/rune/src/modules/num/array/iterator/tests/sum_if.rs
 file	rust.fn	stock_cases_0451	stock	1
-@	rune/crates/rune/src/modules/num/array/iterator/tests/terminal_0451.rs
+@	rune/crates/rune/src/modules/num/array/iterator/tests/sum_if_terminal.rs
 file	rust.fn	stock_values	stock	1
 @	rune/crates/rune/src/modules/string.rs
 file	rust.fn	string_new	new	1
@@ -6868,13 +6865,12 @@ file::differences	rust.binding	new	new	2
 file::differences	rust.binding	old	old	2
 @	tools/final/src/two_phase.rs
 file::finalize_stage	rust.binding	tmp	tmp	1
-@	tools/final/tests/adr_0407_controls.rs
+@	tools/final/tests/direct_test_execution.rs
 file	rust.fn	control_4_schedule_backward_compat_validation_and_admission_invariance	compat	1
 file::control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs	rust.binding	legacy_contracts	legacy	1
 file::control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs	rust.binding	legacy_final	legacy	1
 file::control_4_schedule_backward_compat_validation_and_admission_invariance	rust.binding	legacy_0406	legacy	1
 @	tools/final/tests/evidence.rs
-file	rust.fn	fresh_targets_and_a_target_override_are_refused	fresh	1
 file::impl Fixture	rust.method	new	new	1
 @	tools/final/tests/fixed_route_stage.rs
 file	rust.fn	legacy	legacy	1
@@ -6884,9 +6880,6 @@ file::the_recipe_identities_answer_as_the_published_python	rust.binding	legacy	l
 @	tools/final/tests/programs.rs
 file::impl CliRun for Answers::run	rust.binding	legacy	legacy	1
 file::impl CliRun for Answers::run	rust.binding	stock	stock	1
-@	tools/final/tests/required.rs
-file	rust.fn	new_quality_commands_are_canonical_and_formats_precede_compilation	new	1
-file	rust.fn	the_root_manifest_keeps_all_new_packages_and_an_unknown_one_fails_closed	new	1
 @	tools/identity/inputs.rs
 file	rust.fn	stock	stock	1
 @	tools/polars-gen/src/emit/callable.rs

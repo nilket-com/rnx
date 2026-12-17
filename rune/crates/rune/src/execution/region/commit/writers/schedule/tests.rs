@@ -6,7 +6,7 @@ use crate::packed_array::reduce::parallel::{
 use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 #[test]
-fn writer_0445_join() {
+fn axpy_and_fused_workers_join_after_spawn_failure() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	for failures in [0, 2] {
 		for fused in [false, true] {
@@ -46,7 +46,7 @@ fn writer_0445_join() {
 
 #[test]
 #[cfg(not(miri))]
-fn writer_0445_budget() {
+fn writers_share_the_worker_budget() {
 	use crate::packed_array::reduce::{dispatch, parallel::with_array_parallelism};
 	use core::num::NonZeroUsize;
 	use std::{boxed::Box, sync::Barrier, vec};
@@ -150,7 +150,7 @@ fn writer_0445_budget() {
 
 #[test]
 #[cfg(all(not(miri), panic = "unwind"))]
-fn writer_0445_order() {
+fn writer_errors_follow_source_order() {
 	let mut state = Outcome::<usize>::default();
 	let mut dst = [0.; 3];
 	execute(&mut state, (1, &mut dst), 3, 27, &|_, _| Err(()));
@@ -186,7 +186,7 @@ fn writer_0445_order() {
 }
 
 #[test]
-fn writer_0450_join() {
+fn independent_writers_join_after_spawn_failure() {
 	static FREE: AtomicUsize = AtomicUsize::new(7);
 	for failures in [0, 2] {
 		for paired in [false, true] {

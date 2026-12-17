@@ -422,7 +422,7 @@ fn extra_guards() {
 }
 
 #[test]
-fn iterator_miri_0448() {
+fn iterator_ownership_and_callback_errors() {
 	let a = array(&[-0., 1., 2.]);
 	let make = || __rune_fn__iter(a.clone().into_shared::<Array>().unwrap()).unwrap();
 	let copy = __rune_fn__collect(make()).unwrap();
@@ -467,4 +467,4 @@ pub(crate) mod sum_if;
 	target_os = "linux",
 	not(miri)
 ))]
-mod terminal_0451;
+mod sum_if_terminal;

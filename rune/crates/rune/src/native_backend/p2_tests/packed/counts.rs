@@ -24,20 +24,20 @@ fn settings() -> Settings {
 }
 #[test]
 #[cfg_attr(miri, ignore = "executes generated code")]
-fn packed_counts_0446() {
+fn run_packed_count_controls() {
 	for worker in [
-		"matrix_0446",
-		"poison_0446",
-		"executor_0446",
-		"portable_0447",
-		"serial_0447",
+		"count_matrix",
+		"count_cache_poison",
+		"count_executor",
+		"portable_counts",
+		"serial_count_budget",
 	] {
 		run_child(&format!("packed::counts::{worker}"));
 	}
 }
 #[test]
 #[ignore = "native comparison count worker"]
-fn matrix_0446() {
+fn count_matrix() {
 	require_child();
 	for float in [false, true] {
 		for shape in 0..4 {
@@ -368,16 +368,16 @@ fn matrix_0446() {
 }
 #[test]
 #[ignore = "generated count controls in a child"]
-fn portable_0447() {
+fn portable_counts() {
 	require_child();
 	counts::PORTABLE.set(true);
-	matrix_0446();
-	poison_0446();
-	executor_0446();
+	count_matrix();
+	count_cache_poison();
+	count_executor();
 }
 #[test]
 #[ignore = "count budget controls in a child"]
-fn serial_0447() {
+fn serial_count_budget() {
 	require_child();
 	use crate::packed_array::reduce::{dispatch, parallel::with_array_parallelism};
 	use core::num::NonZeroUsize;
@@ -443,7 +443,7 @@ fn serial_0447() {
 }
 #[test]
 #[ignore = "native comparison count failure worker"]
-fn poison_0446() {
+fn count_cache_poison() {
 	require_child();
 	let p = program("pub fn main(n){let x=std::num::Array::filled(n,1);let c=0;let j=0;while j<n{if x[j]<2{c+=1;}j+=1;}c}");
 	let main = p.function(Hash::type_hash(["main"])).unwrap();
@@ -532,7 +532,7 @@ fn poison_0446() {
 }
 #[test]
 #[ignore = "native comparison count executor worker"]
-fn executor_0446() {
+fn count_executor() {
 	require_child();
 	counts::WIDTH.set(4);
 	for body in [

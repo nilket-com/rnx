@@ -100,7 +100,7 @@ fn all_measurement_fixtures_produce_the_expected_values() {
 }
 
 #[test]
-#[ignore = "explicit 0269 large integer/struct admission measurement"]
+#[ignore = "explicit large integer/struct admission measurement"]
 fn entry_costs() {
 	eprintln!("ENTRY-COSTS-JSON {}", measure(|_| serde_json::Value::Null));
 }

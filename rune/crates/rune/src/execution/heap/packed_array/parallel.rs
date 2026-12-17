@@ -18,7 +18,7 @@ fn setup() -> (Vm, Executor, Store) {
 
 #[test]
 #[cfg(not(miri))]
-fn parallel_0444_engines() {
+fn parallel_reductions_match_across_engines_and_fuel_limits() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	let n = 8 * 32768 + 1;
 	let (mut vm, mut e, mut s) = setup();
@@ -116,7 +116,7 @@ fn parallel_0444_engines() {
 
 #[test]
 #[ignore = "full parallel reduction matrix"]
-fn parallel_0444_matrix() {
+fn parallel_sum_and_dot_match_across_widths_and_aliases() {
 	static AVAILABLE: AtomicUsize = AtomicUsize::new(7);
 	let (mut vm, mut e, mut s) = setup();
 	let sum = fixture(ARRAY_SUM);
