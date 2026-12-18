@@ -58,7 +58,7 @@ fn outcomes(setup: &str, calls: &[&str]) -> Vec<String> {
 /// Whether this build is the v2 pin (its catalog has the v2-only natives).
 fn supports_half_float() -> bool {
 	let has = |k: &str| {
-		rnx_polars::generated::catalogue::CATALOGUE
+		rnx_polars::generated::catalog::CATALOG
 			.iter()
 			.any(|(p, _)| *p == k)
 	};
@@ -458,7 +458,7 @@ fn struct_fields_are_owned_arrays() {
 	// record 0125: at 0.55.2 too, now that `json` resolves `dtype-struct`
 	// (record 0120 found no StructArray inventory row at 0.55.2)
 	assert!(
-		rnx_polars::generated::catalogue::CATALOGUE
+		rnx_polars::generated::catalog::CATALOG
 			.iter()
 			.any(|(p, _)| *p == "polars::arrow::ArrayRef::as_struct_array")
 	);
@@ -515,7 +515,7 @@ fn constructors_and_dtype_arguments_are_not_bound() {
 	// review of 0120: a dtype argument or a static length is the write side
 	// (record 0121); none of these is a script binding at either pin
 	let has = |k: &str| {
-		rnx_polars::generated::catalogue::CATALOGUE
+		rnx_polars::generated::catalog::CATALOG
 			.iter()
 			.any(|(p, _)| *p == k)
 	};

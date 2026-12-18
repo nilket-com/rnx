@@ -229,7 +229,7 @@ pub(crate) fn emit_free(world: &World, out: &mut Emitted, c: &Callable) {
 	out.registrations
 		.push(format!("m.function_meta({ident})?;"));
 	let rune = format!("polars::{name}");
-	out.catalogue.push((
+	out.catalog.push((
 		rune.clone(),
 		if doc.is_empty() {
 			summary.clone()

@@ -2188,7 +2188,7 @@ pub fn run_rune_suite(
 	child_env: &Environment,
 ) -> Result<RuneSuiteOutcome> {
 	let root = fs::canonicalize(root)?;
-	let commands = crate::catalogue::recipes("rune-suite", &root)?;
+	let commands = crate::catalog::recipes("rune-suite", &root)?;
 	ensure!(!commands.is_empty(), "empty rune-suite recipe");
 	let guardian_exe = fs::canonicalize("/proc/self/exe")?;
 	run_suite_engine(
@@ -2452,7 +2452,7 @@ fn run_rune_suite_inner(
 	// Query toolchain runtime info and workspace package metadata under a 1-slot lease.
 	let (toolchain_info, pkg_metadata) = {
 		let meta_lease = lease_pool.acquire(1)?;
-		let tc = ToolchainRuntimeInfo::query(Some(crate::catalogue::stable_toolchain()), child_env);
+		let tc = ToolchainRuntimeInfo::query(Some(crate::catalog::stable_toolchain()), child_env);
 		let mut manifests = BTreeSet::new();
 		for cmd in commands {
 			if let Ok(parsed) = ParsedTestCommand::parse(cmd) {
@@ -2465,7 +2465,7 @@ fn run_rune_suite_inner(
 				if manifest_path.is_file() {
 					let map = load_workspace_metadata(
 						&manifest_path,
-						Some(crate::catalogue::stable_toolchain()),
+						Some(crate::catalog::stable_toolchain()),
 						child_env,
 					)?;
 					all_meta.extend(map);
@@ -2744,7 +2744,7 @@ fn run_rune_suite_inner(
 			let output = String::from_utf8_lossy(&fs::read(&test_log)?).into_owned();
 			let passed = if parsed.is_doc {
 				let passed = executed(&output)?;
-				let twins = crate::catalogue::TWINS
+				let twins = crate::catalog::TWINS
 					.iter()
 					.find(|(s, _)| Some(*s) == cmd.last().map(String::as_str))
 					.map(|(_, n)| *n);
@@ -2756,7 +2756,7 @@ fn run_rune_suite_inner(
 				passed
 			} else if cmd
 				.last()
-				.is_some_and(|s| s == crate::catalogue::OPTIMIZED_CORE_FEATURES)
+				.is_some_and(|s| s == crate::catalog::OPTIMIZED_CORE_FEATURES)
 			{
 				stage::optimized_core_passed(&names, &output)?
 			} else {
@@ -3127,7 +3127,7 @@ fn run_rune_suite_inner(
 			"seconds": setup.contract_started.elapsed().as_secs_f64(),
 		});
 		let check_res = if has_exclusive {
-			contracts::shared_catalogue_check(
+			contracts::shared_catalog_check(
 				&setup.manifest,
 				contract_receipt["cases"]
 					.as_array()
@@ -3135,7 +3135,7 @@ fn run_rune_suite_inner(
 					.unwrap_or_default(),
 			)
 		} else {
-			contracts::catalogue_check(
+			contracts::catalog_check(
 				&setup.manifest,
 				contract_receipt["cases"]
 					.as_array()
@@ -3144,8 +3144,8 @@ fn run_rune_suite_inner(
 			)
 		};
 		match check_res {
-			Ok(catalogue) => {
-				contract_receipt["catalogue"] = catalogue;
+			Ok(catalog) => {
+				contract_receipt["catalogue"] = catalog;
 				contract_receipt["status"] = json!("PASS");
 			}
 			Err(error) => contract_receipt["error"] = json!(child::message(&error)),
@@ -3298,7 +3298,7 @@ fn run_bound_test_task(
 			passed += if parsed
 				.original
 				.last()
-				.is_some_and(|s| s == crate::catalogue::OPTIMIZED_CORE_FEATURES)
+				.is_some_and(|s| s == crate::catalog::OPTIMIZED_CORE_FEATURES)
 			{
 				stage::optimized_core_passed(&discovered_names, &test_text)?
 			} else {

@@ -793,7 +793,7 @@ pub(crate) fn cli(args: Vec<OsString>) -> Result<(), String> {
 		if args.len() != 1 {
 			return Err("adapters takes no arguments".into());
 		}
-		print!("{}", crate::catalogue::listing());
+		print!("{}", crate::catalog::listing());
 		return Ok(());
 	}
 	if args.first().and_then(|s| s.to_str()) == Some("add") {
@@ -811,7 +811,7 @@ pub(crate) fn cli(args: Vec<OsString>) -> Result<(), String> {
 			}
 			n += 1;
 		}
-		let entries = crate::catalogue::select(&names)?;
+		let entries = crate::catalog::select(&names)?;
 		let manifest = manifest.ok_or("--manifest is required; no upward search")?;
 		commands::install_signals()?;
 		return Project::open(&manifest)?.add(&entries);

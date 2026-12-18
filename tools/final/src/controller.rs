@@ -1,6 +1,6 @@
 //! The final: live validation of every selected stage, durable acceptance,
 //! then named-root release.
-use crate::catalogue::{self, Bulk};
+use crate::catalog::{self, Bulk};
 use crate::child::{self, Stopper, value_error};
 use crate::evidence::{self, Owners, publication_eligible};
 use crate::failure::{self, ERROR_CAP, Environment, FINAL_CAP, bounded, sanitize};
@@ -484,7 +484,7 @@ pub fn fresh_violation(root: &Path, fresh: bool, environment: &Environment) -> O
 		return Some("final refuses CARGO_TARGET_DIR override".into());
 	}
 	if fresh {
-		for manifest in catalogue::MANIFESTS {
+		for manifest in catalog::MANIFESTS {
 			if root
 				.join(manifest)
 				.parent()
@@ -857,7 +857,7 @@ fn stage_environment(
 			.to_string_lossy()
 			.into_owned(),
 	);
-	for kind in catalogue::bulk_roots(name) {
+	for kind in catalog::bulk_roots(name) {
 		let (key, path) = match kind {
 			Bulk::Baseline => (
 				"RNX_FINAL_BASELINE_ROOT",
@@ -1216,7 +1216,7 @@ pub(crate) fn bulk_demand(name: &str, private_build: bool, routed: bool) -> [u64
 	let mut checkout = 0;
 	let mut output = 0;
 	let mut scratch = 0;
-	for kind in catalogue::bulk_roots(name) {
+	for kind in catalog::bulk_roots(name) {
 		let bytes = scheduler::bulk_bytes(kind);
 		match kind {
 			Bulk::Cross => checkout += bytes,
@@ -3815,7 +3815,7 @@ pub fn successor(settings: &Settings, prior: &Path) -> Result<Value> {
 	})?;
 	let mut r = json!({
 		"status": "FAIL", "candidate": candidate, "prior": prior.to_string_lossy(), "prior_candidate": earlier["candidate"],
-		"prior_result_sha256": digest(&prior.join("RESULT.json"))?, "changed": changed, "reran": catalogue::READS_PLANS, "plans_final": plans_final.to_string_lossy(),
+		"prior_result_sha256": digest(&prior.join("RESULT.json"))?, "changed": changed, "reran": catalog::READS_PLANS, "plans_final": plans_final.to_string_lossy(),
 	});
 	if docs["status"] == "PASS" {
 		r["plans_final_result_sha256"] = json!(digest(&plans_final.join("RESULT.json"))?);

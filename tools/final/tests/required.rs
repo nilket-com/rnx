@@ -1,5 +1,5 @@
 //! Ports of the Python required-stage controls (test_required_stages.py).
-use rnx_final::catalogue::{
+use rnx_final::catalog::{
 	Bulk, Graph, affected, bulk_roots, commands, formats, lints, package_checks, packages, quality,
 	recipes, required,
 };

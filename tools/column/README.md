@@ -36,7 +36,7 @@ launcher needs its own record and an end-to-end check on that host.
 `child_result.validate_remote` still validates the historical remote finals.
 
 The stage list belongs to the Rust final controller
-(`tools/final/src/catalogue.rs`). All selected Clippy checks precede tests and
+(`tools/final/src/catalog.rs`). All selected Clippy checks precede tests and
 release builds; any failure stops admission. A final starts from its entry,
 inside its own systemd unit:
 

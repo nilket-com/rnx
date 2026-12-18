@@ -8,7 +8,7 @@ mod strix_anchor;
 pub mod bootstrap;
 pub mod build_targets;
 mod capture_content;
-pub mod catalogue;
+pub mod catalog;
 pub mod checkpoint;
 pub mod child;
 pub mod clean;

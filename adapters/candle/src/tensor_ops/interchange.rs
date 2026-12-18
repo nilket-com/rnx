@@ -1072,7 +1072,7 @@ pub(super) fn build(m: &mut rnx::rune::Module) -> Result<(), rnx::rune::ContextE
 	Ok(())
 }
 
-pub(super) fn catalogue() -> Vec<(String, &'static str)> {
+pub(super) fn catalog() -> Vec<(String, &'static str)> {
 	vec![
 		(
 			"candle::Tensor::read_npy".into(),

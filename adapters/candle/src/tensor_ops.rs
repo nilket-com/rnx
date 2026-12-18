@@ -1240,7 +1240,7 @@ pub(crate) fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, Conte
 	composition::build(m)?;
 	interchange::build(m)?;
 	signal::build(m)?;
-	let mut catalogue = vec![
+	let mut catalog = vec![
 		(
 			"candle::Tensor::from_vec".into(),
 			"from_vec(values, shape, dtype) -> Result<Tensor>: dtype \"f32\" | \"f64\" | \"i64\" | \"u32\" | \"u8\"; strict ranges",
@@ -1294,9 +1294,9 @@ pub(crate) fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, Conte
 			"softmax(t, dim), log_softmax(t, dim), softmax_last_dim(t) -> Result<Tensor>",
 		),
 	];
-	catalogue.extend(interchange::catalogue());
-	catalogue.extend(signal::catalogue());
-	Ok(catalogue)
+	catalog.extend(interchange::catalog());
+	catalog.extend(signal::catalog());
+	Ok(catalog)
 }
 
 #[cfg(test)]

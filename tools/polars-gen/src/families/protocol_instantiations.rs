@@ -185,7 +185,7 @@ fn display(world: &World, out: &mut Emitted, r: &ProtocolInstantiation) {
 	out.registrations
 		.push(format!("m.function_meta({ident})?;"));
 	// a protocol has no help path of its own (as the protocol family's
-	// bindings): no catalogue entry
+	// bindings): no catalog entry
 }
 
 /// Record 0123: the rows refuse what they must.

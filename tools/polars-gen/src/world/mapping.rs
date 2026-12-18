@@ -89,7 +89,7 @@ pub(crate) struct Arg {
 	/// `?` inside means the wrapper is fallible.
 	pub(crate) conv: String,
 	pub(crate) fallible: bool,
-	/// What the catalogue says the script passes.
+	/// What the catalog says the script passes.
 	pub(crate) doc: String,
 	/// Statements to run before the call (owned temporaries a borrow needs).
 	pub(crate) pre: Vec<String>,

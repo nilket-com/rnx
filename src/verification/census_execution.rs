@@ -1,6 +1,6 @@
 //! Live stock/fresh execution for census entries with declared safe inputs.
 use rune::execution::{
-	error::{Detail, ErrorKind, ErrorOrigin, ErrorProjection, d1_missing_method_message},
+	error::{Detail, ErrorKind, ErrorOrigin, ErrorProjection, is_missing_method_wording_change},
 	execute::Executor,
 	frontend,
 	heap::{Limits, Store},
@@ -752,7 +752,7 @@ fn equivalent(vm_row: &Value, engine_row: &Value) -> bool {
 		(Some(a), Some(b)) if a == b => true,
 		(Some(a), Some(b)) => {
 			vm_outcome.get("class") == Some(&json!("TypeMismatch"))
-				&& d1_missing_method_message(a, b)
+				&& is_missing_method_wording_change(a, b)
 		}
 		_ => false,
 	}

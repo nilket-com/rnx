@@ -246,7 +246,7 @@ fn a_fix_has_its_own_baseline_and_revalidatable_final() {
 fn conservative_paths_and_both_rename_sides() {
 	let g = Gates::new();
 	for name in ["src/new.rs", "tests/a.rs"] {
-		let required: BTreeSet<String> = rnx_final::catalogue::required(&[name.into()], None, None)
+		let required: BTreeSet<String> = rnx_final::catalog::required(&[name.into()], None, None)
 			.unwrap()
 			.into_iter()
 			.collect();
@@ -257,10 +257,10 @@ fn conservative_paths_and_both_rename_sides() {
 		);
 	}
 	assert_eq!(
-		rnx_final::catalogue::required(&["tools/column/foo.py".into()], None, None).unwrap(),
+		rnx_final::catalog::required(&["tools/column/foo.py".into()], None, None).unwrap(),
 		["commit-discipline", "controller-controls", "python-list"]
 	);
-	assert!(rnx_final::catalogue::required(&["Cargo.toml".into()], None, None).is_err());
+	assert!(rnx_final::catalog::required(&["Cargo.toml".into()], None, None).is_err());
 	std::fs::rename(g.0.join("src/a.rs"), g.0.join("renamed.rs")).unwrap();
 	g.commit("impl: adr 9999 controls");
 	let record = selection::record(&g.0, "HEAD").unwrap();
@@ -397,7 +397,7 @@ fn a_consumer_selection_closes_over_its_producers() {
 			< names.iter().position(|n| n == "polars-suite")
 	);
 	let commands: Vec<(String, Vec<String>)> =
-		rnx_final::catalogue::commands(&g.runs(), &g.0).unwrap();
+		rnx_final::catalog::commands(&g.runs(), &g.0).unwrap();
 	let closed =
 		close_prerequisites(&commands, ["production-cli-controls".to_string()].into()).unwrap();
 	assert!(closed.contains("production-cli-build"));
@@ -430,10 +430,10 @@ fn the_docs_scope_selects_only_the_stages_that_read_plans() {
 			.as_array()
 			.unwrap()
 			.len()
-			> rnx_final::catalogue::READS_PLANS.len()
+			> rnx_final::catalog::READS_PLANS.len()
 	);
 	let docs = g.select(None, "docs").unwrap();
-	assert_eq!(stage_names(&docs), rnx_final::catalogue::READS_PLANS);
+	assert_eq!(stage_names(&docs), rnx_final::catalog::READS_PLANS);
 	assert_eq!(docs["publication_eligible"], false);
 	g.check(&docs).unwrap();
 }
@@ -457,12 +457,12 @@ fn required_complete_and_explicit_scopes() {
 		(json!(false), json!(true))
 	);
 	let complete = g.select(None, "complete").unwrap();
-	let catalogue: Vec<Value> = rnx_final::catalogue::commands(&g.runs(), &g.0)
+	let catalog: Vec<Value> = rnx_final::catalog::commands(&g.runs(), &g.0)
 		.unwrap()
 		.into_iter()
 		.map(|(n, c)| json!([n, c]))
 		.collect();
-	assert_eq!(complete["stages"], json!(catalogue));
+	assert_eq!(complete["stages"], json!(catalog));
 	for value in [&required, &explicit, &complete] {
 		g.check(value).unwrap();
 	}
@@ -506,7 +506,7 @@ fn bulk_assignments_cover_producer_calls() {
 		.join("../..")
 		.canonicalize()
 		.unwrap();
-	let commands = rnx_final::catalogue::commands(&root.join("target/unused"), &root).unwrap();
+	let commands = rnx_final::catalog::commands(&root.join("target/unused"), &root).unwrap();
 	let assigned = regex::Regex::new(r#"assigned_root\(\s*'(RNX_FINAL_[A-Z_]+)'"#).unwrap();
 	for (name, command) in &commands {
 		let Some(script) = command.iter().find(|a| a.ends_with(".py")) else {
@@ -517,11 +517,11 @@ fn bulk_assignments_cover_producer_calls() {
 			.captures_iter(&text)
 			.map(|c| c[1].to_owned())
 			.collect();
-		let bulk = rnx_final::catalogue::bulk_roots(name);
+		let bulk = rnx_final::catalog::bulk_roots(name);
 		for variable in variables {
 			let kind = match variable.as_str() {
-				"RNX_FINAL_BASELINE_ROOT" => rnx_final::catalogue::Bulk::Baseline,
-				"RNX_FINAL_FIXED_ROOT" => rnx_final::catalogue::Bulk::Fixed,
+				"RNX_FINAL_BASELINE_ROOT" => rnx_final::catalog::Bulk::Baseline,
+				"RNX_FINAL_FIXED_ROOT" => rnx_final::catalog::Bulk::Fixed,
 				_ => continue,
 			};
 			assert!(
@@ -531,10 +531,10 @@ fn bulk_assignments_cover_producer_calls() {
 		}
 	}
 	assert!(
-		rnx_final::catalogue::bulk_roots("generated-projects")
-			.contains(&rnx_final::catalogue::Bulk::Project)
+		rnx_final::catalog::bulk_roots("generated-projects")
+			.contains(&rnx_final::catalog::Bulk::Project)
 	);
-	assert!(rnx_final::catalogue::bulk_roots("cross").contains(&rnx_final::catalogue::Bulk::Cross));
+	assert!(rnx_final::catalog::bulk_roots("cross").contains(&rnx_final::catalog::Bulk::Cross));
 }
 
 #[test]
@@ -587,8 +587,7 @@ fn every_stage_that_must_be_a_producer_runs_one() {
 		.join("../..")
 		.canonicalize()
 		.unwrap();
-	for (name, command) in
-		rnx_final::catalogue::commands(&root.join("target/unused"), &root).unwrap()
+	for (name, command) in rnx_final::catalog::commands(&root.join("target/unused"), &root).unwrap()
 	{
 		if selection::requires_producer(&name) {
 			let kind = rnx_final::child::contract(&command, &root, &root).unwrap();
@@ -602,7 +601,7 @@ fn every_stage_that_must_be_a_producer_runs_one() {
 	// at run time, classifies each Python-run one as a producer too; the
 	// Rust stage modes run under the Rust protocol alone.
 	let required: Vec<serde_json::Value> =
-		rnx_final::catalogue::commands(&root.join("target/unused"), &root)
+		rnx_final::catalog::commands(&root.join("target/unused"), &root)
 			.unwrap()
 			.into_iter()
 			.filter(|(name, command)| selection::requires_producer(name) && command[0] == "python3")
@@ -655,7 +654,7 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 	);
 	let manifest: Value = serde_json::from_str(&text).unwrap();
 	let cases = native_cases::passing_rows(manifest["cases"].as_array().unwrap());
-	let catalogue = selection::catalogue_check(&manifest, &cases).unwrap();
+	let catalog = selection::catalog_check(&manifest, &cases).unwrap();
 	let receipt = std::env::temp_dir().join(format!("rnx-final-suite-{}.json", invocation_id()));
 	let evidence: Map<String, Value> = names.iter().map(|n| (n.clone(), json!({}))).collect();
 	for missing in [false, true] {
@@ -666,7 +665,7 @@ fn the_finalizer_checks_native_contracts_and_the_stages_after_them() {
 		};
 		std::fs::write(
 			&receipt,
-			json!({"contracts": {"manifest_sha256": rnx_final::receipt::digest(&g.0.join(selection::NATIVE_MANIFEST)).unwrap(), "cases": shown, "catalogue": catalogue}}).to_string(),
+			json!({"contracts": {"manifest_sha256": rnx_final::receipt::digest(&g.0.join(selection::NATIVE_MANIFEST)).unwrap(), "cases": shown, "catalogue": catalog}}).to_string(),
 		)
 		.unwrap();
 		let rows: Mutex<Vec<Value>> = Mutex::new(

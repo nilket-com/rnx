@@ -4,12 +4,12 @@
 //! nothing. Refusals before execution carry a [`Refusal`] category; run-time errors carry
 //! an [`ErrorKind`], optional owned [`Detail`], and, when known, a source [`Location`].
 
-pub use super::d1_message::d1_missing_method_message;
 pub use super::detail::{
 	AdmittedMethod, BinarySymbol, Detail, FieldRef, HostCause, HostDynamicReason, IntTarget,
 	IntValue, Message, MovedAccess, TypeName, UnarySymbol,
 };
 pub use super::error_class::{ErrorClass, ErrorOrigin, ErrorProjection, HostClass};
+pub use super::missing_method_wording::is_missing_method_wording_change;
 
 /// The class of an error.
 ///

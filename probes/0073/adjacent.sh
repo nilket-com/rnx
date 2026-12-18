@@ -45,6 +45,6 @@ print(f"| same path, status changed | {sum(1 for p in same if ka[p]['status']!=k
 print(f"| same path, same signature and status | {sum(1 for p in same if ka[p]['status']==kb[p]['status'] and ka[p].get('signature')==kb[p].get('signature'))} |")
 print("| 0.54.4 statuses | " + ", ".join(f"{k} {v}" for k,v in sorted(collections.Counter(e['status'] for e in b['entries']).items())) + " |")
 PY
-for f in functions.rs types.rs catalogue.rs; do
+for f in functions.rs types.rs catalog.rs; do
   if cmp -s "$root/adapters/polars/src/generated/$f" "$scratch/polars/src/generated/$f"; then echo "$f: identical"; else echo "$f: differs ($(diff "$root/adapters/polars/src/generated/$f" "$scratch/polars/src/generated/$f" | grep -c '^[<>]') changed lines)"; fi
 done

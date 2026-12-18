@@ -224,7 +224,7 @@ fn debug_text_is_polars_own() {
 #[test]
 fn sliced_constructor_and_script_keys_are_refused() {
 	let catalog = |p: &str| {
-		rnx_polars::generated::catalogue::CATALOGUE
+		rnx_polars::generated::catalog::CATALOG
 			.iter()
 			.any(|(k, _)| *k == p)
 	};

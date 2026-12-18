@@ -1,6 +1,6 @@
 //! A single manifest replacement; no lock, receipt, build or cache publication.
 use super::{Project, commands, err, fault};
-use crate::{catalogue, input};
+use crate::{catalog, input};
 use std::{
 	fs::{self, File, Metadata, OpenOptions},
 	io::{Read, Write},
@@ -131,9 +131,9 @@ pub(super) fn shell_word(path: &Path) -> Result<String, String> {
 	Ok(format!("'{}'", s.replace('\'', "'\\''")))
 }
 impl Project {
-	pub(super) fn add(&self, entries: &[catalogue::Entry]) -> Result<(), String> {
+	pub(super) fn add(&self, entries: &[catalog::Entry]) -> Result<(), String> {
 		let original = Snapshot::read(&self.manifest)?;
-		let candidate = catalogue::author(original.bytes.clone(), &self.base, entries)
+		let candidate = catalog::author(original.bytes.clone(), &self.base, entries)
 			.map_err(|e| format!("manifest {}: {e}", self.manifest.display()))?;
 		let word = shell_word(&self.manifest)?;
 		if !candidate.added.is_empty() {

@@ -1197,7 +1197,7 @@ fn every_selected_stage_is_declared_and_resolved() {
 		.canonicalize()
 		.unwrap();
 	let targets = Targets::new(&root);
-	let commands = rnx_final::catalogue::commands(&root.join("target/unused"), &root).unwrap();
+	let commands = rnx_final::catalog::commands(&root.join("target/unused"), &root).unwrap();
 	let plan: BTreeMap<String, Resources> = commands
 		.iter()
 		.map(|(n, c)| {
@@ -1314,7 +1314,7 @@ fn python_suites_and_the_screen_get_no_jobserver() {
 		.canonicalize()
 		.unwrap();
 	let commands: BTreeMap<String, Vec<String>> =
-		rnx_final::catalogue::commands(&root.join("target/unused"), &root)
+		rnx_final::catalog::commands(&root.join("target/unused"), &root)
 			.unwrap()
 			.into_iter()
 			.collect();

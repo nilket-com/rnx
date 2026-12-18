@@ -1,6 +1,6 @@
 //! Cargo targets shared by stages within one disposable run.
 use crate::receipt::{atomic_json, digest};
-use crate::{catalogue, failure::Environment, pyjson, scheduler, stage};
+use crate::{catalog, failure::Environment, pyjson, scheduler, stage};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -133,7 +133,7 @@ pub fn sharing_group(
 	};
 	let mut group = directory;
 	if let Some(tc) = scheduler::toolchain(cmd)
-		&& tc != catalogue::stable_toolchain()
+		&& tc != catalog::stable_toolchain()
 	{
 		ensure!(
 			!tc.contains('/') && !tc.contains('\\') && tc != "." && tc != "..",
@@ -171,7 +171,7 @@ fn declarations(
 		declarations.push((
 			[
 				"cargo",
-				catalogue::cargo_arg(),
+				catalog::cargo_arg(),
 				"build",
 				"--locked",
 				"--manifest-path",
@@ -203,12 +203,12 @@ fn declarations(
 					.map(|cmd| (cmd, false)),
 			),
 			Some("suite") => {
-				for cmd in catalogue::recipes(name, root)?
+				for cmd in catalog::recipes(name, root)?
 					.into_iter()
 					.filter(|c| writer(c))
 				{
 					if scheduler::cargo_verb(&cmd) == "clippy"
-						&& catalogue::bulk_roots(name).contains(&catalogue::Bulk::Baseline)
+						&& catalog::bulk_roots(name).contains(&catalog::Bulk::Baseline)
 					{
 						let mut published = cmd.clone();
 						if name == crate::toolchain::NO_STD_LINT {
@@ -275,7 +275,7 @@ impl BuildTargets {
 			baseline,
 			&base,
 			root.join("target/build-recipes"),
-			catalogue::commands(out, root)?,
+			catalog::commands(out, root)?,
 			false,
 		)
 	}
@@ -284,7 +284,7 @@ impl BuildTargets {
 		root: &Path,
 		out: &Path,
 		baseline: &str,
-		stages: Vec<catalogue::Stage>,
+		stages: Vec<catalog::Stage>,
 	) -> Result<Self> {
 		let base = root.join("target/final-development/builds");
 		fs::create_dir_all(&base)?;
@@ -307,7 +307,7 @@ impl BuildTargets {
 		baseline: &str,
 		base: &Path,
 		stage_dir: PathBuf,
-		stages: Vec<catalogue::Stage>,
+		stages: Vec<catalog::Stage>,
 		development: bool,
 	) -> Result<Self> {
 		let memory = (!development
@@ -655,7 +655,7 @@ mod tests {
 		let stage = "lint-package-no-std";
 		let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
 		let root = root.as_path();
-		let declared = catalogue::recipes(stage, root)?.remove(0);
+		let declared = catalog::recipes(stage, root)?.remove(0);
 		let stage_command = ["rnx-final", "stage", "suite"].map(String::from);
 		assert_eq!(declared[1], "+nightly-2026-09-01");
 		assert_eq!(

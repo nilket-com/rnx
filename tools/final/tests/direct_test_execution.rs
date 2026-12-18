@@ -29,7 +29,7 @@ mod common;
 use anyhow::Result;
 use job_budget::fifo::{Client, Pool};
 use rnx_final::build_targets::{self, BuildTargets, Route};
-use rnx_final::catalogue;
+use rnx_final::catalog;
 use rnx_final::child::{self, Done, Stopper, discovered};
 use rnx_final::compare::{compare, compare_native_contracts, verified_rune_suite_ignored};
 use rnx_final::controller::{self, Hooks, SCORED_POOL_WIDTH, Settings, StageCall};
@@ -380,8 +380,8 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 	let target_direct = work_dir.path().join("target-direct");
 	let obs_cargo = work_dir.path().join("obs-cargo.txt");
 	let obs_direct = work_dir.path().join("obs-direct.txt");
-	let tc_flag = catalogue::cargo_arg();
-	let tc_name = catalogue::stable_toolchain();
+	let tc_flag = catalog::cargo_arg();
+	let tc_name = catalog::stable_toolchain();
 
 	// Minimal clean base environment (matching `env -i HOME PATH`).
 	let mut minimal_env = Environment::new();
@@ -861,8 +861,8 @@ fn control_1_cargo_versus_direct_fixture_matches_full_runtime_environment_and_li
 #[test]
 fn control_1_real_loaded_cdylib_survives_inplace_overwrite_and_build_script_falls_back() {
 	let work_dir = SandboxDir::new("rnx-0407-c1-cdylib");
-	let tc_flag = catalogue::cargo_arg();
-	let tc_name = catalogue::stable_toolchain();
+	let tc_flag = catalog::cargo_arg();
+	let tc_name = catalog::stable_toolchain();
 
 	// --- Part A: Real compiled `cdylib` loaded via `dlopen` + `dlsym` ---
 	let ws = work_dir.path().join("cdylib_ws");
@@ -1216,7 +1216,7 @@ fn control_1_refuses_stale_wrong_missing_executable_and_early_library_artifact()
 #[test]
 fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_build_area() {
 	let work_dir = SandboxDir::new("rnx-0407-c1-diag");
-	let tc_flag = catalogue::cargo_arg();
+	let tc_flag = catalog::cargo_arg();
 	let child_scratch = work_dir.path().join("scratch-tmpdir");
 	let target_area = work_dir.path().join("accounted-target");
 	fs::create_dir_all(&child_scratch).unwrap();
@@ -1410,7 +1410,7 @@ fn control_1_production_failure_diagnostics_survive_and_copies_use_accounted_bui
 #[test]
 fn control_1_real_cargo_cancellation_and_noncooperative_fifo_reconciliation() {
 	let work_dir = SandboxDir::new("rnx-0407-c1-cargo-cancel");
-	let tc_flag = catalogue::cargo_arg();
+	let tc_flag = catalog::cargo_arg();
 	let capacity = 6;
 	let pool = Pool::create(&work_dir.path().join("jobserver.fifo"), capacity).unwrap();
 	let held_tokens = pool.take(2).unwrap().unwrap();
@@ -2064,7 +2064,7 @@ fn control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo()
 	// with `RNX_FINAL_GROUPS` pointing at our temporary group registry.
 	let out_dir = work_dir.path().join("out");
 	fs::create_dir_all(&out_dir).unwrap();
-	let stage_cmd = catalogue::commands(&out_dir, &repo_root)
+	let stage_cmd = catalog::commands(&out_dir, &repo_root)
 		.unwrap()
 		.into_iter()
 		.find(|(name, _)| name == "controller-controls")
@@ -2150,7 +2150,7 @@ fn control_1_controller_controls_registry_passes_idle_predicate_with_full_fifo()
 #[test]
 fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 	let work_dir = SandboxDir::new("rnx-0407-c1-rel-runner");
-	let tc = catalogue::cargo_arg().trim_start_matches('+');
+	let tc = catalog::cargo_arg().trim_start_matches('+');
 	let mut base_env = current_env();
 	let tc_info = ToolchainRuntimeInfo::query(Some(tc), &base_env).unwrap();
 	let triple = &tc_info.host;
@@ -2337,7 +2337,7 @@ fn control_1_relative_and_multiple_runners_fall_back_to_cargo() {
 
 	let cmd: Vec<String> = [
 		"cargo",
-		catalogue::cargo_arg(),
+		catalog::cargo_arg(),
 		"test",
 		"--offline",
 		"-p",
@@ -2673,7 +2673,7 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 	// Cargo.lock during the build (which `child::source` would flag as source drift).
 	let lock_out = Command::new("cargo")
 		.current_dir(&ws)
-		.args([catalogue::cargo_arg(), "generate-lockfile", "--offline"])
+		.args([catalog::cargo_arg(), "generate-lockfile", "--offline"])
 		.env_clear()
 		.envs(&current_env())
 		.output()
@@ -2715,7 +2715,7 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 
 	let cmd: Vec<String> = [
 		"cargo",
-		catalogue::cargo_arg(),
+		catalog::cargo_arg(),
 		"test",
 		"--offline",
 		"--profile",
@@ -2780,7 +2780,7 @@ fn control_2_cargo_fallback_preserves_contract_producer_and_runs_contracts() {
 fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	let root = repo_root();
 	let out_probe = Path::new("/tmp/rnx-0407-sched-probe");
-	let all_stages = catalogue::commands(out_probe, &root).unwrap();
+	let all_stages = catalog::commands(out_probe, &root).unwrap();
 	let targets = Targets::new(&root);
 	let index = |name: &str| all_stages.iter().position(|(n, _)| n == name).unwrap();
 	let ex_idx = index("rune-contracts-exclusive");
@@ -2903,7 +2903,7 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	atomic_json(&manifest_dir.join("native.json"), &manifest).unwrap();
 	let lock_out = Command::new("cargo")
 		.current_dir(&ws)
-		.args([catalogue::cargo_arg(), "generate-lockfile", "--offline"])
+		.args([catalog::cargo_arg(), "generate-lockfile", "--offline"])
 		.env_clear()
 		.envs(&current_env())
 		.output()
@@ -2928,7 +2928,7 @@ fn control_2_exclusive_stage_waits_for_quiet_and_refuses_bad_handoffs() {
 	);
 	let cmd: Vec<String> = [
 		"cargo",
-		catalogue::cargo_arg(),
+		catalog::cargo_arg(),
 		"test",
 		"--offline",
 		"--profile",
@@ -3614,7 +3614,7 @@ fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_
 	atomic_json(&manifest_dir.join("native.json"), &manifest).unwrap();
 	let lock_out = Command::new("cargo")
 		.current_dir(&ws)
-		.args([catalogue::cargo_arg(), "generate-lockfile", "--offline"])
+		.args([catalog::cargo_arg(), "generate-lockfile", "--offline"])
 		.env_clear()
 		.envs(&current_env())
 		.output()
@@ -3643,7 +3643,7 @@ fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_
 		// cmd-0: root debug build (no --profile engine-dev)
 		[
 			"cargo",
-			catalogue::cargo_arg(),
+			catalog::cargo_arg(),
 			"test",
 			"--offline",
 			"-p",
@@ -3659,7 +3659,7 @@ fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_
 		// cmd-1: engine-dev build (contract producer)
 		[
 			"cargo",
-			catalogue::cargo_arg(),
+			catalog::cargo_arg(),
 			"test",
 			"--offline",
 			"--profile",
@@ -3737,7 +3737,7 @@ fn control_3_rune_suite_debug_first_blocks_engine_dev_and_contracts_until_debug_
 fn control_3_config_b_lanes_separate_moved_stages_and_toolchains_and_clean_up() {
 	let root = repo_root();
 	let targets = Targets::new(&root);
-	let tc_flag = catalogue::cargo_arg();
+	let tc_flag = catalog::cargo_arg();
 
 	let group = |stage: &str, cmd: &[&str]| -> PathBuf {
 		let argv: Vec<String> = cmd.iter().map(|s| s.to_string()).collect();
@@ -4332,7 +4332,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 	let cancel_target = work_dir.path().join("cancel-target");
 	let pre = Command::new("cargo")
 		.current_dir(&git_ws)
-		.args([catalogue::cargo_arg(), "build", "--offline"])
+		.args([catalog::cargo_arg(), "build", "--offline"])
 		.env_clear()
 		.envs(&current_env())
 		.env("CARGO_TARGET_DIR", &cancel_target)
@@ -4366,7 +4366,7 @@ fn control_4_controller_schedule_records_nested_children_cpu_and_enforces_childr
 	let done = child::run(child::Run {
 		command: &[
 			"cargo".into(),
-			catalogue::cargo_arg().into(),
+			catalog::cargo_arg().into(),
 			"run".into(),
 			"--offline".into(),
 			"--quiet".into(),

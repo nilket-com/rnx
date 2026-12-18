@@ -34,7 +34,7 @@ fn run(script: &str) -> Result<rune::Value, String> {
 }
 
 fn has(path: &str) -> bool {
-	rnx_polars::generated::catalogue::CATALOGUE
+	rnx_polars::generated::catalog::CATALOG
 		.iter()
 		.any(|(p, _)| *p == path)
 }

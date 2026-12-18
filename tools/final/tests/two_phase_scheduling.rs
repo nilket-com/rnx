@@ -20,7 +20,7 @@ mod common;
 use anyhow::Result;
 use job_budget::fifo::Client;
 use rnx_final::build_targets;
-use rnx_final::catalogue;
+use rnx_final::catalog;
 use rnx_final::child;
 use rnx_final::compare;
 use rnx_final::controller::{self, Hooks, Settings, StageCall};
@@ -292,7 +292,7 @@ fn run_fixture_controller(
 fn cargo_test_cmd(extra: &[&str]) -> Vec<String> {
 	let mut cmd = vec![
 		"cargo".to_owned(),
-		catalogue::cargo_arg().to_owned(),
+		catalog::cargo_arg().to_owned(),
 		"test".to_owned(),
 		"--offline".to_owned(),
 	];
@@ -883,7 +883,7 @@ fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 	let root = repo_root();
 	let targets = Targets::new(&root);
 	let out = SandboxDir::new("rnx-0409-c3-lanes");
-	let commands = catalogue::commands(out.path(), &root).unwrap();
+	let commands = catalog::commands(out.path(), &root).unwrap();
 	let sibling = Path::new("target/examples-benches-debug/debug");
 	let root_debug = Path::new("target/debug");
 	let baseline_debug = Path::new("baseline/target/debug");
@@ -904,7 +904,7 @@ fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 		{
 			vec![args.clone()]
 		} else if args.get(2).map(String::as_str) == Some("suite") {
-			catalogue::recipes(stage, &root).unwrap()
+			catalog::recipes(stage, &root).unwrap()
 		} else {
 			vec![]
 		};
@@ -1066,7 +1066,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 
 	let root = repo_root();
 	let out = SandboxDir::new("rnx-0409-c4-order");
-	let stages = catalogue::commands(out.path(), &root).unwrap();
+	let stages = catalog::commands(out.path(), &root).unwrap();
 	let names: Vec<String> = stages.iter().map(|(n, _)| n.clone()).collect();
 	assert_eq!(names.len(), 113);
 
@@ -1088,7 +1088,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 				);
 			}
 		} else if cmd.get(2).map(String::as_str) == Some("suite") {
-			for recipe in catalogue::recipes(stage_name, &root).unwrap() {
+			for recipe in catalog::recipes(stage_name, &root).unwrap() {
 				if matches!(scheduler::cargo_verb(&recipe), "fetch" | "fmt" | "metadata") {
 					continue;
 				}
@@ -1099,7 +1099,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 						.into_owned(),
 				);
 				if scheduler::cargo_verb(&recipe) == "clippy"
-					&& catalogue::bulk_roots(stage_name).contains(&catalogue::Bulk::Baseline)
+					&& catalog::bulk_roots(stage_name).contains(&catalog::Bulk::Baseline)
 				{
 					routed.insert(
 						build_targets::sharing_group(&root, &targets, stage_name, &recipe, true)
@@ -1149,7 +1149,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 
 		// 3. Every prerequisite appears strictly earlier.
 		for (n, _) in subset {
-			for pre in catalogue::prerequisites(n) {
+			for pre in catalog::prerequisites(n) {
 				if let Some(&pre_pos) = pos_in_order.get(pre) {
 					assert!(
 						pre_pos < pos_in_order[n.as_str()],

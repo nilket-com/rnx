@@ -202,7 +202,7 @@ fn classify(
 				if s[3] == f[3] {
 					return Ok("equal-reviewed-error".into());
 				}
-				if crate::d1_message::d1_missing_method_message(
+				if crate::missing_method_wording::is_missing_method_wording_change(
 					&decode_hex(s[3])?,
 					&decode_hex(f[3])?,
 				) {

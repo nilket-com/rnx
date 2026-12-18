@@ -522,7 +522,7 @@ pub(crate) fn dtype_owners_self_test() {
 			from_names: Default::default(),
 			functions: String::new(),
 			registrations: vec![],
-			catalogue: vec![],
+			catalog: vec![],
 			consuming: vec![],
 			entries: vec![],
 			taken: Default::default(),

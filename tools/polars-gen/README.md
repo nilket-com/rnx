@@ -401,7 +401,7 @@ and how a re-entry refusal propagates. Vector parameters borrow the Rune
 container and its elements through `support::borrow_vec` and
 `support::borrow_element`; the caller can use both afterwards.
 
-Writes `adapters/polars/src/generated/` (types, functions, catalogue,
+Writes `adapters/polars/src/generated/` (types, functions, catalog,
 fixtures), `adapters/polars/tests/generated_oracle.rs` and
 `adapters/polars/surface.json`, the accounting of every eligible callable
 as generated, adapted, unsupported with a reason, or out of scope.

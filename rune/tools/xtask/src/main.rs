@@ -2,12 +2,12 @@
 mod awfy;
 mod build_command;
 mod common;
-#[path = "../../../crates/rune/src/execution/d1_message.rs"]
-mod d1_message;
 mod hosts;
 mod measure_checks;
 mod measure_command;
 mod miri;
+#[path = "../../../crates/rune/src/execution/missing_method_wording.rs"]
+mod missing_method_wording;
 #[path = "../../../../ci/execute_guard/src/module_paths.rs"]
 pub mod module_paths;
 mod native;

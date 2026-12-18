@@ -5,7 +5,7 @@
 //! starts once every earlier stage that shares one of them has finished, so
 //! builds into one directory keep selection order and never wait on Cargo's
 //! lock; and once its declared producers have passed.
-use crate::catalogue::{self, Bulk, Command};
+use crate::catalog::{self, Bulk, Command};
 use crate::child::value_error;
 use anyhow::{Context as _, Result};
 use job_budget::fifo::Pool;
@@ -44,10 +44,7 @@ pub fn bulk_bytes(kind: Bulk) -> u64 {
 }
 
 pub fn declared_bulk(name: &str) -> u64 {
-	catalogue::bulk_roots(name)
-		.into_iter()
-		.map(bulk_bytes)
-		.sum()
+	catalog::bulk_roots(name).into_iter().map(bulk_bytes).sum()
 }
 
 /// Wrapper stages by script: what each builds beyond the manifests it names.
@@ -284,7 +281,7 @@ pub fn resources(
 				.context("suite stage without --stage")?
 				+ 1];
 			let mut all = Resources::new();
-			for recipe in catalogue::recipes(stage, root)? {
+			for recipe in catalog::recipes(stage, root)? {
 				all.extend(cargo(&recipe)?);
 			}
 			Ok(all)
@@ -344,7 +341,7 @@ pub fn weight(_name: &str, command: &[String], root: &Path) -> Result<usize> {
 				+ 1];
 			// The stage runs every test recipe with --test-threads=4.
 			Ok(
-				if catalogue::recipes(stage, root)?
+				if catalog::recipes(stage, root)?
 					.iter()
 					.any(|r| r.iter().any(|a| a == "test"))
 				{
@@ -500,9 +497,9 @@ pub fn frozen_admission_order_sha256() -> String {
 	crate::pyjson::hex(&<sha2::Sha256 as sha2::Digest>::digest(joined.as_bytes()))
 }
 
-/// Selection and receipts keep catalogue order. Admission uses the frozen
+/// Selection and receipts keep catalog order. Admission uses the frozen
 /// ADR 0409 order with fixed-route moved after rune-suite.
-/// Synthetic test selections containing non-catalogue
+/// Synthetic test selections containing non-catalog
 /// names keep input order with `rune-suite` moved first after any FIRST/ALONE
 /// prefix so synthetic unit controls remain deterministic.
 pub fn admission_order(names: &[String]) -> Vec<usize> {
@@ -615,7 +612,7 @@ pub fn producers(stages: &[(String, Command)]) -> Vec<Vec<usize>> {
 	stages
 		.iter()
 		.map(|(name, _)| {
-			catalogue::prerequisites(name)
+			catalog::prerequisites(name)
 				.iter()
 				.filter_map(|p| order.get(p).copied())
 				.collect()
@@ -783,7 +780,7 @@ mod witness {
 			.canonicalize()
 			.unwrap();
 		let out = std::env::temp_dir().join("rnx-final-witness/FINAL-x");
-		let stages = catalogue::commands(&out, &root).unwrap();
+		let stages = catalog::commands(&out, &root).unwrap();
 		let expected = crate::witness::expected(
 			"scheduling",
 			&[

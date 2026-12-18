@@ -4,7 +4,7 @@
 //! cases) and `rnx-final stage clippy [--adapter] --out DIR` (the
 //! comparison `clippy.py` ran). Each publishes its receipt through the
 //! producer protocol, inside the final's guardian, jobserver and limits.
-use crate::catalogue::{self, Command};
+use crate::catalog::{self, Command};
 use crate::child::{discovered, executed, value_error};
 use crate::failure::Environment;
 use crate::producer::{assigned_root, publish};
@@ -230,12 +230,12 @@ pub fn suite(
 	env: &Environment,
 	run: &mut dyn Invoke,
 ) -> Result<Vec<Value>> {
-	let commands = catalogue::recipes(stage, root)?;
+	let commands = catalog::recipes(stage, root)?;
 	if commands.is_empty() {
 		bail!(value_error("empty recipe"));
 	}
-	let formats: Vec<String> = catalogue::formats().into_iter().map(|(n, _)| n).collect();
-	let packages: Vec<&str> = catalogue::package_checks()
+	let formats: Vec<String> = catalog::formats().into_iter().map(|(n, _)| n).collect();
+	let packages: Vec<&str> = catalog::package_checks()
 		.into_iter()
 		.map(|(_, n, _)| n)
 		.collect();
@@ -275,7 +275,7 @@ pub fn suite(
 			let passed = if stage == "rune-suite"
 				&& command
 					.last()
-					.is_some_and(|s| s == catalogue::OPTIMIZED_CORE_FEATURES)
+					.is_some_and(|s| s == catalog::OPTIMIZED_CORE_FEATURES)
 			{
 				optimized_core_passed(&names, &output)?
 			} else {
@@ -283,7 +283,7 @@ pub fn suite(
 			};
 			// An API boundary runs exactly its twins, every one passing.
 			if stage == "rune-suite" && command.iter().any(|a| a == "--doc") {
-				let twins = catalogue::TWINS
+				let twins = catalog::TWINS
 					.iter()
 					.find(|(s, _)| Some(*s) == command.last().map(String::as_str))
 					.map(|(_, n)| *n);

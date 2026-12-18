@@ -3,7 +3,7 @@
 //!
 //!   polars-gen <inventory.json> <adapter-dir> [--check] [--buckets mechanical,conversion,option_struct]
 //!
-//! Writes <adapter-dir>/src/generated/{types.rs,functions.rs,mod.rs,catalogue.rs}
+//! Writes <adapter-dir>/src/generated/{types.rs,functions.rs,mod.rs,catalog.rs}
 //! and <adapter-dir>/surface.json. With --check, writes to a temporary
 //! directory and exits nonzero if anything differs from what is committed.
 mod census;
@@ -180,7 +180,7 @@ fn main() {
 		let problems = freeze::check(
 			&frozen,
 			&out.entries,
-			&out.catalogue,
+			&out.catalog,
 			&release.families.frozen_widenings,
 		);
 		if !problems.is_empty() {

@@ -196,7 +196,7 @@ fn a_route_must_be_declared_by_its_entry_point() {
 		.join("../..")
 		.canonicalize()
 		.unwrap();
-	let commands = rnx_final::catalogue::commands(&real.join("target/unused"), &real).unwrap();
+	let commands = rnx_final::catalog::commands(&real.join("target/unused"), &real).unwrap();
 	let run = format!("{SUPPLEMENTAL}/run.py");
 	let copy = |edit: &dyn Fn(&str, String) -> String| -> PathBuf {
 		let root = std::env::temp_dir().join(format!("rnx-final-routes-{}", invocation_id()));
@@ -373,14 +373,14 @@ fn discovery_ignores_python_path_and_site_setup() {
 /// or the path only among the stage's own arguments, each breaks it.
 #[test]
 fn a_rust_stage_route_holds_only_through_its_declared_children() {
-	use rnx_final::catalogue::Command;
+	use rnx_final::catalog::Command;
 	use rnx_final::routes::Entrypoints;
 	let real = Path::new(env!("CARGO_MANIFEST_DIR"))
 		.join("../..")
 		.canonicalize()
 		.unwrap();
 	let (path, route) = ("tests/test_jupyter_execution.py", "final jupyter-kernel");
-	let commands = rnx_final::catalogue::commands(&real.join("target/unused"), &real).unwrap();
+	let commands = rnx_final::catalog::commands(&real.join("target/unused"), &real).unwrap();
 	let holds = |commands: Vec<(String, Command)>, children: fn(&[String]) -> Vec<Command>| {
 		let mut e = Entrypoints::load_with(&real, commands, false).unwrap();
 		e.children = children;

@@ -93,7 +93,7 @@ pub(crate) fn emit_struct_extras(world: &World, out: &mut Emitted, buckets: &[&s
 					writeln!(out.functions, "/// Field `{fname}` of `{canonical}`.\n#[rune::function(instance, path = {fid})]\nfn {ident}(this: &{}) -> {ret_ty} {{ let __r = this.0.{fname}.clone(); {body} }}", w.rust).unwrap();
 					out.registrations
 						.push(format!("m.function_meta({ident})?;"));
-					out.catalogue.push((
+					out.catalog.push((
 						format!("{}::{fid}", rune_path(w)),
 						format!("{fid}() -> {}: field", r.doc),
 					));
@@ -131,7 +131,7 @@ pub(crate) fn emit_struct_extras(world: &World, out: &mut Emitted, buckets: &[&s
 					writeln!(out.functions, "/// Set field `{fname}` of `{canonical}`, returning the updated value.\n#[rune::function(instance, path = with_{fid})]\nfn {ident}(this: &{}, v: {}) -> {ret_ty} {{ let mut __o = this.0.clone(); __o.{fname} = {}; {body} }}", w.rust, a.rust_ty, a.conv).unwrap();
 					out.registrations
 						.push(format!("m.function_meta({ident})?;"));
-					out.catalogue.push((
+					out.catalog.push((
 						format!("{}::with_{fid}", rune_path(w)),
 						format!("with_{fid}(v: {}) -> {}: field setter", a.doc, w.rune_name),
 					));
@@ -160,7 +160,7 @@ pub(crate) fn emit_struct_extras(world: &World, out: &mut Emitted, buckets: &[&s
 					writeln!(out.functions, "/// Variant `{vname}` of `{canonical}`.\n#[rune::function(free, path = {0}::{vid})]\nfn {ident}() -> {0} {{ {0}(<{1}>::{vname}) }}", w.rust, w.spell).unwrap();
 					out.registrations
 						.push(format!("m.function_meta({ident})?;"));
-					out.catalogue.push((
+					out.catalog.push((
 						format!("{}::{vid}", rune_path(w)),
 						format!("{vid}() -> {}: variant", w.rune_name),
 					));
@@ -218,7 +218,7 @@ pub(crate) fn emit_struct_extras(world: &World, out: &mut Emitted, buckets: &[&s
 					writeln!(out.functions, "/// Variant `{vname}` of `{canonical}`.\n#[rune::function(free, path = {0}::{vid})]\nfn {ident}({1}) -> {ret_ty} {{ {body} }}", w.rust, sig.join(", ")).unwrap();
 					out.registrations
 						.push(format!("m.function_meta({ident})?;"));
-					out.catalogue.push((
+					out.catalog.push((
 						format!("{}::{vid}", rune_path(w)),
 						format!(
 							"{vid}({}) -> {}: variant constructor",

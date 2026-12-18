@@ -18,7 +18,7 @@
 //!   occupancy and blocker-partitioned idle gaps, and last required stage.
 
 use crate::build_targets;
-use crate::catalogue;
+use crate::catalog;
 use crate::child::{self, Done, Stopper, discovered, executed, value_error};
 use crate::failure::Environment;
 use crate::guardian;
@@ -1430,7 +1430,7 @@ fn initialize_stage_state(params: BuildParams) -> Result<StageState> {
 		StageFlavor::Direct => (params.command.clone(), None),
 		StageFlavor::Suite => {
 			let out_dir = suite_out_dir(&params.command, &root)?;
-			let recipes = catalogue::recipes(&params.name, &root)?;
+			let recipes = catalog::recipes(&params.name, &root)?;
 			ensure!(
 				recipes.len() == 1,
 				"two-phase suite stage {} expected 1 recipe, found {}",

@@ -249,7 +249,7 @@ pub(crate) struct Emitted {
 	pub(crate) from_names: BTreeMap<String, String>,
 	pub(crate) functions: String,
 	pub(crate) registrations: Vec<String>,
-	pub(crate) catalogue: Vec<(String, String)>,
+	pub(crate) catalog: Vec<(String, String)>,
 	/// Record 0141: the Rune paths whose binding takes its receiver by
 	/// value (a non-Clone owner moved out of the Rune value).
 	pub(crate) consuming: Vec<String>,

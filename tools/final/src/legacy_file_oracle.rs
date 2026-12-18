@@ -1,5 +1,5 @@
 //! Declared Cargo producers for the test-owned file comparators.
-use crate::catalogue::{Command, Stage, cargo_arg};
+use crate::catalog::{Command, Stage, cargo_arg};
 
 pub const STOCK: &str = "file-oracle-stock-build";
 pub const POLARS: &str = "file-oracle-polars-build";

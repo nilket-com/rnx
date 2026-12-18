@@ -825,10 +825,6 @@ file::tests::masked_write_only_parity_limits_and_cancellation	rust.binding	old	o
 file::prepare	rust.binding	temporary	temporary	1
 @	rune/crates/rune/src/execution/constant_loops.rs
 file::assign	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/d1_message.rs
-file::d1_missing_method_message	rust.parameter	fresh	fresh	1
-file::d1_missing_method_message	rust.parameter	stock	stock	1
-file::tests::only_the_named_missing_method_rewrite_is_accepted	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/detail.rs
 file::iteration_hash_tests	rust.fn	builtin_receiver_hashes_match_stock_values	stock	1
 file::iteration_hash_tests::builtin_receiver_hashes_match_stock_values	rust.binding	stock	stock	1
@@ -1053,6 +1049,8 @@ file::impl Lower < 'a , 'hir >::write_field	rust.parameter	new	new	1
 file::impl Lower < '_ , 'hir >::write_tuple_slot	rust.parameter	new	new	1
 @	rune/crates/rune/src/execution/lower/number_methods.rs
 file::impl Lower < '_ , '_ >::number_receiver	rust.alias	Old	old	1
+@	rune/crates/rune/src/execution/missing_method_wording.rs
+file::tests::only_the_named_missing_method_rewrite_is_accepted	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/nominal.rs
 file::tests	rust.fn	concurrent_publication_keeps_old_entries_readable	old	1
 file::tests::batch_boundaries_are_atomic_and_deduplicated	rust.binding	old	old	1
@@ -6902,7 +6900,7 @@ file	rust.ItemMod	new_identity	new	1
 file	rust.fn	write_new	new	1
 file::acquire	rust.binding	temporary	temporary	1
 file::shared_build_tests	rust.fn	temp	temp	1
-@	tools/project/src/catalogue.rs
+@	tools/project/src/catalog.rs
 file::author	rust.binding	old	old	1
 file::author_git	rust.binding	old	old	1
 file::shared_build_tests::git_authoring_writes_the_declaration_and_keeps_existing_choices	rust.binding	old	old	1

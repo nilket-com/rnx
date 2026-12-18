@@ -13,13 +13,13 @@ pub(crate) struct Frozen {
 	pub(crate) key: String,
 	pub(crate) id: String,
 	pub(crate) rune: String,
-	/// The binding's catalogue summary (its argument and return shapes), when
+	/// The binding's catalog summary (its argument and return shapes), when
 	/// it has one; protocol bindings name their protocol in the path instead.
 	#[serde(default)]
 	pub(crate) summary: Option<String>,
 }
 
-/// Record 0123: a frozen binding whose catalogue contract widens, listed
+/// Record 0123: a frozen binding whose catalog contract widens, listed
 /// exactly (its Rune path, the frozen summary and the new one).
 #[derive(serde::Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -37,11 +37,11 @@ pub(crate) struct Widening {
 pub(crate) fn check(
 	frozen: &[Frozen],
 	entries: &[Entry],
-	catalogue: &[(String, String)],
+	catalog: &[(String, String)],
 	widenings: &[Widening],
 ) -> Vec<String> {
 	let mut used = std::collections::BTreeSet::new();
-	let summaries: BTreeMap<&str, &str> = catalogue
+	let summaries: BTreeMap<&str, &str> = catalog
 		.iter()
 		.map(|(r, s)| (r.as_str(), s.as_str()))
 		.collect();

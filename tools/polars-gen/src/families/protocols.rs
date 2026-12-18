@@ -211,7 +211,7 @@ pub(crate) fn protocols_self_test() {
 		from_names: BTreeMap::new(),
 		functions: String::new(),
 		registrations: vec![],
-		catalogue: vec![],
+		catalog: vec![],
 		consuming: vec![],
 		entries: vec![],
 		taken: BTreeMap::new(),

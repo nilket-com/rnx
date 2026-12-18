@@ -204,7 +204,7 @@ change an already-running session.
 
 ## Add a known adapter
 
-The tool ships a small catalogue of adapter declarations:
+The tool ships a small catalog of adapter declarations:
 
 ```text
 $ rnx project adapters
@@ -242,12 +242,12 @@ preview in a session or notebook (the adapter's exported `present` function
 registers it; the wrapper calls `.present(name, ...)` beside the builder call).
 The field is optional and defaults to false; an existing declaration keeps its
 choice, and enabling it changes the generated wrapper, so the project relocks
-and builds once. Relative paths stay relative, absolute paths stay absolute. No catalogue selector remains in your
-manifest or lock, so future catalogue changes cannot reinterpret it. Moving a
+and builds once. Relative paths stay relative, absolute paths stay absolute. No catalog selector remains in your
+manifest or lock, so future catalog changes cannot reinterpret it. Moving a
 relative source layout still requires relocking its canonical build identity.
 
 For a Git runtime (`[runtime] git = …, rev = …`, the form `:dep` writes), add
-also writes `shared_build = true` for both catalogue adapters: the
+also writes `shared_build = true` for both catalog adapters: the
 maintainers' statement that nothing in the adapter's dependency graph reads
 retained build output at runtime, so the assembly may compile in the shared
 build directory (record 0069). An assembly shares only when its runtime and
@@ -572,7 +572,7 @@ are in rnx-bench/probes/project-workflow. No tool implementation module is publi
 ## Requesting adapters from a live session
 
 A session opened through this tool retains its project association. Type
-`:dep polars postgres` to request catalogue adapters: the tool adds, locks,
+`:dep polars postgres` to request catalog adapters: the tool adds, locks,
 builds or attaches, and checks actual startup before replacement, printing
 nothing unless it fails (record 0070). `:depv polars postgres` is the same
 preparation shown in full: the description of the change, a confirmation,

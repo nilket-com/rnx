@@ -52,7 +52,7 @@ fn outcomes(setup: &str, calls: &[&str]) -> Vec<String> {
 }
 
 fn supports_i128() -> bool {
-	rnx_polars::generated::catalogue::CATALOGUE
+	rnx_polars::generated::catalog::CATALOG
 		.iter()
 		.any(|(p, _)| *p == "polars::Series::i128")
 }

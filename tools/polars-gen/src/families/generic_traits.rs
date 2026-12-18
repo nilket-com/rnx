@@ -463,7 +463,7 @@ pub(crate) fn emit_trait_dispatch(
 	// every arm emitted by the ordinary path, into a scratch output; any
 	// refusal refuses the whole receiver with that arm's reason
 	let mut texts: Vec<ArmText> = Vec::new();
-	// the first arm's entry, catalogue lines and consuming paths
+	// the first arm's entry, catalog lines and consuming paths
 	type FirstArm = (crate::emit::Entry, Vec<(String, String)>, Vec<String>);
 	let mut first: Option<FirstArm> = None;
 	let mut fn_index = out.fn_index;
@@ -473,7 +473,7 @@ pub(crate) fn emit_trait_dispatch(
 			from_names: out.from_names.clone(),
 			functions: String::new(),
 			registrations: vec![],
-			catalogue: vec![],
+			catalog: vec![],
 			consuming: vec![],
 			entries: vec![],
 			taken: out.taken.clone(),
@@ -514,11 +514,11 @@ pub(crate) fn emit_trait_dispatch(
 				.iter()
 				.find(|(key, _)| !out.taken.contains_key(*key))
 				.map(|(key, v)| (key.clone(), v.clone(), ident.clone()));
-			first = Some((e, s.catalogue, s.consuming));
+			first = Some((e, s.catalog, s.consuming));
 		}
 		texts.push(t);
 	}
-	let (Some((mut entry, catalogue, consuming)), Some((key, took, ident))) = (first, key_taken)
+	let (Some((mut entry, catalog, consuming)), Some((key, took, ident))) = (first, key_taken)
 	else {
 		return refuse(out, "the first arm took no name".into());
 	};
@@ -593,7 +593,7 @@ pub(crate) fn emit_trait_dispatch(
 	out.functions.push_str(&functions);
 	out.registrations
 		.push(format!("m.function_meta({ident})?;"));
-	out.catalogue.extend(catalogue);
+	out.catalog.extend(catalog);
 	out.consuming.extend(consuming);
 	out.taken.insert(key, took);
 	out.fn_index = fn_index;
@@ -795,7 +795,7 @@ pub(crate) fn generic_traits_self_test() {
 			from_names: BTreeMap::new(),
 			functions: String::new(),
 			registrations: vec![],
-			catalogue: vec![],
+			catalog: vec![],
 			consuming: vec![],
 			entries: vec![],
 			taken: BTreeMap::new(),

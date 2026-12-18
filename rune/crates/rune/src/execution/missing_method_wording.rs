@@ -1,16 +1,16 @@
 //! Reviewed diagnostic wording relation; semantic identity is checked separately.
 
-/// Recognize the D1 missing-method wording change for the same receiver name.
+/// Recognize the missing-method wording change for the same receiver name.
 /// This does not establish semantic equality: compare class, origin, site,
 /// missing-method hashes, arguments and effects independently.
-pub fn d1_missing_method_message(stock: &str, fresh: &str) -> bool {
-	let Some(receiver) = stock
+pub fn is_missing_method_wording_change(generic_message: &str, named_message: &str) -> bool {
+	let Some(receiver) = generic_message
 		.strip_prefix("Type `")
 		.and_then(|s| s.strip_suffix("` has no matching method"))
 	else {
 		return false;
 	};
-	let Some((other, method)) = fresh
+	let Some((other, method)) = named_message
 		.strip_prefix("Type `")
 		.and_then(|s| s.strip_suffix('`'))
 		.and_then(|s| s.split_once("` has no method named `"))
@@ -31,7 +31,7 @@ mod tests {
 	#[test]
 	fn only_the_named_missing_method_rewrite_is_accepted() {
 		let old = "Type `std::i64` has no matching method";
-		assert!(d1_missing_method_message(
+		assert!(is_missing_method_wording_change(
 			old,
 			"Type `std::i64` has no method named `len`"
 		));
@@ -42,9 +42,9 @@ mod tests {
 			"Type `std::i64` has no method named `len!`",
 			old,
 		] {
-			assert!(!d1_missing_method_message(old, bad), "{bad}");
+			assert!(!is_missing_method_wording_change(old, bad), "{bad}");
 		}
-		assert!(!d1_missing_method_message(
+		assert!(!is_missing_method_wording_change(
 			"not a missing method",
 			"Type `std::i64` has no method named `len`"
 		));

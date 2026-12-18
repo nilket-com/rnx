@@ -1,6 +1,6 @@
 //! Static closure checks, not a Cargo resolver or a Rust/build-script sandbox.
 use super::storage::err;
-use crate::{catalogue, fingerprint, input};
+use crate::{catalog, fingerprint, input};
 use std::{
 	collections::BTreeSet,
 	path::{Component, Path, PathBuf},
@@ -129,10 +129,10 @@ pub(super) fn validate(root: &Path, tree: &fingerprint::Tree) -> Result<(), Stri
 		"format=1\n[application]\nentry=\"src/main.rs\"\n[runtime]\npath={}\n",
 		toml::Value::String(root.to_str().ok_or("non-Unicode runtime path")?.into())
 	);
-	catalogue::author(
+	catalog::author(
 		raw.into_bytes(),
 		root,
-		&catalogue::select(&["polars".into(), "postgres".into()])?,
+		&catalog::select(&["polars".into(), "postgres".into()])?,
 	)?;
 	Ok(())
 }

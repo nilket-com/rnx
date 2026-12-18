@@ -257,18 +257,83 @@ fn stock_command(source: &Path) -> Command {
 		.env("RNX_EXPORT_DRIVER", "installed-v1");
 	c
 }
-// The same controller builds both sides of the move. The submitted
-// manifest has already passed inputs::load in its own strict path order.
+const PROJECT_BEFORE: &str = "tools/project/src/catalogue.rs";
+const PROJECT_AFTER: &str = "tools/project/src/catalog.rs";
+const WORDING_BEFORE: &str = "d1_message.rs";
+const WORDING_AFTER: &str = "missing_method_wording.rs";
+
+fn wording_path(core: &str, leaf: &str) -> String {
+	format!("{}/{core}/{leaf}", crate::module_paths::REPO)
+}
+
+// Only derive expectations from the controller. Never sort a submission.
+fn before_pair(embedded: &str, core: &str) -> Result<Vec<u8>> {
+	let mut rows = BTreeMap::new();
+	for line in embedded.lines() {
+		let (fields, path) = line.rsplit_once('\t').context("missing path")?;
+		ensure!(
+			rows.insert(path, fields).is_none(),
+			"duplicate embedded path"
+		);
+	}
+	let prior = wording_path(core, WORDING_BEFORE);
+	let current = wording_path(core, WORDING_AFTER);
+	for (from, to) in [
+		(current.as_str(), prior.as_str()),
+		(PROJECT_AFTER, PROJECT_BEFORE),
+	] {
+		let fields = rows.remove(from).context("missing embedded path")?;
+		ensure!(
+			rows.insert(to, fields).is_none(),
+			"duplicate projected path"
+		);
+	}
+	let mut out = Vec::new();
+	for (path, fields) in rows {
+		use std::io::Write;
+		writeln!(out, "{fields}\t{path}")?;
+	}
+	Ok(out)
+}
+
+// Both names must be checked, including links at an otherwise absent path.
+fn uses_prior_name(source: &Path, prior: &str, current: &str) -> Result<bool> {
+	let kind = |p| crate::module_paths::disk(source, p).map_err(anyhow::Error::msg);
+	match (kind(prior)?, kind(current)?) {
+		(Some(false), None) => Ok(true),
+		(None, Some(false)) => Ok(false),
+		_ => bail!("invalid export path pair"),
+	}
+}
+
+// inputs::load has already checked the submitted manifest in its own path order.
 fn approve_roles(source: &Path, submitted: &[u8]) -> Result<()> {
 	use crate::module_paths::{REPO, disk, resolve, rows};
 	let layout = resolve(REPO, |path| disk(source, path)).map_err(anyhow::Error::msg)?;
 	let map = rows().map_err(anyhow::Error::msg)?;
+	let core = layout.roots[0];
+	let prior = uses_prior_name(source, PROJECT_BEFORE, PROJECT_AFTER)?;
+	ensure!(
+		prior
+			== uses_prior_name(
+				source,
+				&wording_path(core, WORDING_BEFORE),
+				&wording_path(core, WORDING_AFTER)
+			)?,
+		"mixed export paths"
+	);
 	let embedded = include_bytes!("../../identity/inputs.tsv");
-	if layout.roots == map.map(|row| row[1]) {
-		ensure!(submitted == embedded, "unapproved roles");
+	if prior {
+		let middle = before_pair(std::str::from_utf8(embedded)?, map[0][1])?;
+		let expected = if core == map[0][0] {
+			project_paths(&middle, map.map(|[a, b]| [b, a]))?
+		} else {
+			middle
+		};
+		ensure!(submitted == expected, "unapproved roles");
 	} else {
 		ensure!(
-			project_paths(submitted, map)? == embedded,
+			core == map[0][1] && submitted == embedded,
 			"unapproved roles"
 		);
 	}
@@ -645,12 +710,28 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let embedded = include_str!("../../identity/inputs.tsv");
-		let inverse = project_paths(embedded.as_bytes(), map.map(|[a, b]| [b, a]))?;
+		let middle_bytes = before_pair(embedded, map[0][1])?;
+		let middle = std::str::from_utf8(&middle_bytes)?;
+		let inverse = project_paths(&middle_bytes, map.map(|[a, b]| [b, a]))?;
 		let original = std::str::from_utf8(&inverse)?;
 		let root = Private::create(&std::env::temp_dir())?;
 		let src = root.0.join(REPO);
 		fs::create_dir_all(&src)?;
 		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
+		let only = |expected: &str| -> Result<()> {
+			approve(expected)?;
+			for other in [embedded, middle, original] {
+				if other != expected {
+					assert!(approve(other).is_err());
+				}
+			}
+			Ok(())
+		};
+		let project = root.0.join(PROJECT_BEFORE);
+		let catalog = root.0.join(PROJECT_AFTER);
+		fs::create_dir_all(project.parent().unwrap())?;
+		fs::write(&project, [])?;
+		let first = src.join(map[0][0]);
 		let swap = |text: &str| {
 			let mut lines: Vec<_> = text.split_inclusive('\n').collect();
 			lines.swap(0, 1);
@@ -659,13 +740,23 @@ mod tests {
 		for [a, _] in &map[..2] {
 			fs::create_dir(src.join(a))?;
 		}
+		fs::write(first.join(WORDING_BEFORE), [])?;
 		let leaf = src.join(map[2][0]);
 		assert!(approve(original).is_err());
 		fs::create_dir(&leaf)?;
 		assert!(approve(original).is_err());
 		fs::remove_dir(&leaf)?;
 		fs::write(&leaf, [])?;
-		approve(original)?;
+		only(original)?;
+		// The earliest roots cannot be combined with the current pair.
+		fs::rename(&project, &catalog)?;
+		fs::rename(first.join(WORDING_BEFORE), first.join(WORDING_AFTER))?;
+		let impossible = project_paths(embedded.as_bytes(), map.map(|[a, b]| [b, a]))?;
+		assert!(approve(std::str::from_utf8(&impossible)?).is_err());
+		assert!(approve(embedded).is_err());
+		fs::rename(first.join(WORDING_AFTER), first.join(WORDING_BEFORE))?;
+		fs::rename(&catalog, &project)?;
+		only(original)?;
 		assert!(approve(embedded).is_err());
 		for (a, b) in [
 			("Cargo.lock", "Cargo.lockX"),
@@ -701,10 +792,7 @@ mod tests {
 		fs::create_dir_all(manifest.parent().unwrap())?;
 		fs::write(root.0.join("Cargo.toml"), [])?;
 		let shuffled = swap(original);
-		assert_eq!(
-			project_paths(shuffled.as_bytes(), map)?,
-			embedded.as_bytes()
-		);
+		assert_eq!(project_paths(shuffled.as_bytes(), map)?, middle.as_bytes());
 		fs::write(&manifest, shuffled)?;
 		assert!(
 			inputs::load(&root.0, false)
@@ -718,15 +806,82 @@ mod tests {
 			"invalid manifest terminator"
 		);
 
-		fs::create_dir(src.join(map[0][1]))?;
+		let core = src.join(map[0][1]);
+		fs::create_dir(&core)?;
+		let generic = core.join(WORDING_BEFORE);
+		let wording = core.join(WORDING_AFTER);
+		fs::write(&generic, [])?;
 		assert!(approve(original).is_err());
-		fs::remove_dir(src.join(map[0][0]))?;
+		fs::remove_file(first.join(WORDING_BEFORE))?;
+		fs::remove_dir(&first)?;
 		assert!(approve(original).is_err());
 		for [a, b] in &map[1..] {
 			fs::rename(src.join(a), src.join(b))?;
 		}
-		approve(embedded)?;
-		assert!(approve(original).is_err());
+		only(middle)?;
+		use std::os::unix::fs::symlink;
+		let prior_path = wording_path(map[0][1], WORDING_BEFORE);
+		let current_path = wording_path(map[0][1], WORDING_AFTER);
+		for (from, to) in [
+			(PROJECT_BEFORE, PROJECT_AFTER),
+			(prior_path.as_str(), current_path.as_str()),
+		] {
+			// Give each partial move a correctly sorted manifest of its own.
+			let partial = middle.replace(from, to);
+			let mut lines: Vec<_> = partial.lines().collect();
+			lines.sort_by_key(|line| line.rsplit_once('\t').unwrap().1);
+			let partial = lines.join("\n") + "\n";
+			assert_ne!(partial, middle);
+			assert_ne!(partial, embedded);
+			assert!(approve(&partial).is_err());
+			let a = root.0.join(from);
+			let b = root.0.join(to);
+			fs::rename(&a, &b)?;
+			for text in [middle, embedded, &partial] {
+				assert!(approve(text).is_err());
+			}
+			fs::rename(&b, &a)?;
+			only(middle)?;
+			fs::write(&b, [])?;
+			assert!(approve(middle).is_err());
+			fs::remove_file(&b)?;
+			only(middle)?;
+			symlink("missing-target", &b)?;
+			assert!(approve(middle).is_err());
+			fs::remove_file(&b)?;
+			only(middle)?;
+			fs::remove_file(&a)?;
+			assert!(approve(middle).is_err());
+			fs::create_dir(&a)?;
+			assert!(approve(middle).is_err());
+			fs::remove_dir(&a)?;
+			symlink(root.0.join("Cargo.toml"), &a)?;
+			assert!(approve(middle).is_err());
+			fs::remove_file(&a)?;
+			fs::write(&a, [])?;
+			only(middle)?;
+			assert!(approve(&middle.replace(from, &format!("{from}x"))).is_err());
+		}
+		let dir = project.parent().unwrap();
+		let saved = dir.with_file_name("saved");
+		fs::rename(dir, &saved)?;
+		symlink(&saved, dir)?;
+		assert!(approve(middle).is_err());
+		fs::remove_file(dir)?;
+		fs::rename(saved, dir)?;
+		only(middle)?;
+		fs::rename(&generic, &wording)?;
+		fs::rename(&project, &catalog)?;
+		only(embedded)?;
+		assert!(before_pair(middle, map[0][1]).is_err());
+		assert!(before_pair(&format!("{embedded}{embedded}"), map[0][1]).is_err());
+		assert!(
+			before_pair(
+				&format!("{embedded}R\tsource\t100644\t{PROJECT_BEFORE}\n"),
+				map[0][1]
+			)
+			.is_err()
+		);
 		assert!(approve(&swap(embedded)).is_err());
 		fs::create_dir_all(root.0.join(crate::module_paths::EXPORT))?;
 		assert!(approve(embedded).is_err());

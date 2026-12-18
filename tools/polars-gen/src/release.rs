@@ -138,7 +138,7 @@ pub(crate) struct FamilyTables {
 	/// Record 0123: value-protocol impls on generic heads, bound onto a listed wrapper.
 	#[serde(default)]
 	pub(crate) protocol_instantiations: Vec<crate::families::protocol_instantiations::ProtocolInstantiation>,
-	/// Record 0123: frozen bindings whose catalogue contract widens, each exact.
+	/// Record 0123: frozen bindings whose catalog contract widens, each exact.
 	#[serde(default)]
 	pub(crate) frozen_widenings: Vec<crate::freeze::Widening>,
 	/// Record 0092: family-census methods whose one scalar function generic

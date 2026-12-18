@@ -1,12 +1,12 @@
 //! The entry points a Python test's route names, read from their active
 //! declarations: preflight's unittest commands, the measurement suite's
-//! `TESTS` list, the supplemental workflow's discovery, the catalogue's
+//! `TESTS` list, the supplemental workflow's discovery, the catalog's
 //! stages, a stage script's command lists, and a Rust stage mode's
 //! declared children. Comments are removed first,
 //! so a commented-out call is no declaration; any other form is not
 //! recognized. Each `TESTS` count is held to the cases unittest discovers
 //! in that file, found once for the whole family.
-use crate::catalogue::{self, Stage};
+use crate::catalog::{self, Stage};
 use anyhow::{Context as _, Result};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,7 +32,7 @@ pub struct Entrypoints {
 	pub supplemental: Option<String>,
 	/// The children a Rust stage mode declares, as `stage::declared_children`
 	/// gives them; a control substitutes a planted declaration.
-	pub children: fn(&[String]) -> Vec<catalogue::Command>,
+	pub children: fn(&[String]) -> Vec<catalog::Command>,
 }
 
 /// Python source without its comments: whole-line and trailing `#`
@@ -100,11 +100,11 @@ impl Entrypoints {
 	/// Read every entry point under `root`; discover the `TESTS` files'
 	/// cases only when `measure` is set.
 	pub fn load(root: &Path, measure: bool) -> Result<Self> {
-		let commands = catalogue::commands(&root.join("target/unused"), root)?;
+		let commands = catalog::commands(&root.join("target/unused"), root)?;
 		Self::load_with(root, commands, measure)
 	}
 
-	/// `load` with the catalogue given, as a control plants entry points.
+	/// `load` with the catalog given, as a control plants entry points.
 	pub fn load_with(root: &Path, commands: Vec<Stage>, measure: bool) -> Result<Self> {
 		let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_default();
 		let preflight = PREFLIGHT_RUN

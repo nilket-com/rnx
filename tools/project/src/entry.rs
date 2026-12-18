@@ -67,7 +67,7 @@ pub(crate) fn recovery_for_engine(
 impl Coordinates {
 	pub(crate) fn override_help(self) -> String {
 		let path = Path::new(self.source_hint);
-		let usable = path.is_absolute() && crate::catalogue::supported_runtime(path);
+		let usable = path.is_absolute() && crate::catalog::supported_runtime(path);
 		let (p, label) = if usable {
 			(
 				path,

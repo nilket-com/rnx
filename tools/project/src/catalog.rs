@@ -1,4 +1,4 @@
-//! The shipped catalogue authors ordinary native tables, never resolves builds.
+//! The shipped catalog authors ordinary native tables, never resolves builds.
 use crate::input;
 use crate::manifest::{Hook, Manifest, Native};
 use std::{
@@ -263,7 +263,7 @@ fn author_git(raw: Vec<u8>, base: &Path, entries: &[Entry]) -> Result<Candidate,
 			let mut comparison = old.clone();
 			let mut expected = n.clone();
 			// An existing declaration keeps its own presentation choice; the
-			// catalogue never rewrites it (record 0068).
+			// catalog never rewrites it (record 0068).
 			expected.presentation = old.presentation;
 			expected.shared_build = old.shared_build;
 			if let (Some(a), Some(b)) = (&old.path, &n.path) {
@@ -335,7 +335,7 @@ mod shared_build_tests {
 	use super::*;
 	const GIT: &str = "format = 2\n[application]\nentry = \"main.rn\"\n[runtime]\ngit = \"https://example.invalid/rnx\"\nrev = \"0123456789abcdef0123456789abcdef01234567\"\n";
 	/// Record 0069: a newly authored Git declaration carries the maintainers'
-	/// `shared_build = true` for every catalogue adapter; an existing
+	/// `shared_build = true` for every catalog adapter; an existing
 	/// declaration without it is left alone, and one with it is accepted.
 	#[test]
 	fn git_authoring_writes_the_declaration_and_keeps_existing_choices() {

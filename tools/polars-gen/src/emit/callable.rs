@@ -969,7 +969,7 @@ pub(crate) fn emit_method_with(
 	if consumes {
 		out.consuming.push(rune.clone());
 	}
-	out.catalogue.push((
+	out.catalog.push((
 		rune.clone(),
 		if doc.is_empty() {
 			summary.clone()

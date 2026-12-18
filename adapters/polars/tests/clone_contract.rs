@@ -78,7 +78,7 @@ fn the_four_value_types_are_never_consumed() {
 
 #[test]
 fn every_consuming_receiver_is_marked_and_nothing_else_is() {
-	use rnx_polars::generated::catalogue::{CATALOGUE, CONSUMING};
+	use rnx_polars::generated::catalog::{CATALOG, CONSUMING};
 	assert_eq!(CONSUMING.len(), 131, "one path per by-value binding");
 	// the same methods as the census's by-value bindings
 	let source = include_str!("../src/generated/functions.rs");
@@ -107,7 +107,7 @@ fn every_consuming_receiver_is_marked_and_nothing_else_is() {
 		"sorted for the binary search"
 	);
 	for (k, marked) in CONSUMING {
-		let (_, text) = CATALOGUE
+		let (_, text) = CATALOG
 			.iter()
 			.find(|(c, _)| c == k)
 			.expect("a catalog entry");

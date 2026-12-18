@@ -24,7 +24,7 @@ pub(crate) fn generate(
 		from_names: plan_from_names(&inv),
 		functions: String::new(),
 		registrations: vec![],
-		catalogue: vec![],
+		catalog: vec![],
 		consuming: vec![],
 		entries: vec![],
 		taken: BTreeMap::new(),

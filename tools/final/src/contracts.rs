@@ -1,14 +1,14 @@
 //! `rune-suite`'s native contract cases (ADR 0289), as `native_contracts.py`
 //! ran them: every case the native manifest declares, ignored ones
 //! included, against one Rune test binary built from this checkout, each
-//! with only its declared fixture environment, and the catalogue held to
+//! with only its declared fixture environment, and the catalog held to
 //! the manifest by the finalizer's own check.
 use crate::child::{self, value_error};
 use crate::failure::{Environment, truthy};
 use crate::owned::Owned;
 use crate::receipt::{atomic_json, digest};
 use crate::selection::native_manifest;
-pub use crate::selection::{NATIVE_MANIFEST, catalogue_check};
+pub use crate::selection::{NATIVE_MANIFEST, catalog_check};
 use anyhow::{Context as _, Result, bail};
 use job_budget::fifo::{Client, Slots};
 use regex::Regex;
@@ -1029,12 +1029,12 @@ pub fn run_with_target(
 	}
 	let mut r = json!({"status": "FAIL", "manifest_sha256": digest(&root.join(NATIVE_MANIFEST))?, "source": source,
 		"binary_sha256": digest(&binary)?, "cases": rows, "seconds": started.elapsed().as_secs_f64()});
-	match catalogue_check(
+	match catalog_check(
 		&m,
 		r["cases"].as_array().map(Vec::as_slice).unwrap_or_default(),
 	) {
-		Ok(catalogue) => {
-			r["catalogue"] = catalogue;
+		Ok(catalog) => {
+			r["catalogue"] = catalog;
 			r["status"] = json!("PASS");
 		}
 		Err(error) => r["error"] = json!(child::message(&error)),
@@ -1044,8 +1044,8 @@ pub fn run_with_target(
 }
 
 /// Validate the shared (non-exclusive) subset of `manifest` cases using the
-/// exact same per-case verification rules as [`catalogue_check`].
-pub fn shared_catalogue_check(manifest: &Value, shared_rows: &[Value]) -> Result<Value> {
+/// exact same per-case verification rules as [`catalog_check`].
+pub fn shared_catalog_check(manifest: &Value, shared_rows: &[Value]) -> Result<Value> {
 	let shared_cases: Vec<Value> = manifest["cases"]
 		.as_array()
 		.cloned()
@@ -1055,7 +1055,7 @@ pub fn shared_catalogue_check(manifest: &Value, shared_rows: &[Value]) -> Result
 		.collect();
 	let mut filtered = manifest.clone();
 	filtered["cases"] = Value::Array(shared_cases);
-	catalogue_check(&filtered, shared_rows)
+	catalog_check(&filtered, shared_rows)
 }
 
 /// Execute the manifest's exclusive native contract case(s) in the standalone
@@ -1218,7 +1218,7 @@ pub fn run_exclusive_from_handoff(
 		.get("cases")
 		.and_then(Value::as_array)
 		.ok_or_else(|| value_error("handoff CONTRACTS.json missing cases array"))?;
-	let checked = shared_catalogue_check(&manifest, shared_rows)?;
+	let checked = shared_catalog_check(&manifest, shared_rows)?;
 	crate::selection::verify_shadow(&handoff_contracts, &checked)?;
 
 	let shared_by_name: std::collections::BTreeMap<&str, Value> = shared_rows
@@ -1288,12 +1288,12 @@ pub fn run_exclusive_from_handoff(
 		"cases": combined_rows,
 		"seconds": started.elapsed().as_secs_f64(),
 	});
-	match catalogue_check(
+	match catalog_check(
 		&manifest,
 		r["cases"].as_array().map(Vec::as_slice).unwrap_or_default(),
 	) {
-		Ok(catalogue) => {
-			r["catalogue"] = catalogue;
+		Ok(catalog) => {
+			r["catalogue"] = catalog;
 			r["status"] = json!("PASS");
 		}
 		Err(error) => r["error"] = json!(child::message(&error)),

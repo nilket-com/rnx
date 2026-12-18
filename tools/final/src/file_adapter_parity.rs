@@ -617,7 +617,7 @@ mod tests {
 			"tools/identity/inputs.rs",
 		] {
 			assert!(
-				crate::catalogue::required(&[path.into()], None, None)
+				crate::catalog::required(&[path.into()], None, None)
 					.unwrap()
 					.iter()
 					.any(|s| s == NAME),
@@ -630,14 +630,14 @@ mod tests {
 			"adapters/postgres/src/lib.rs",
 		] {
 			assert!(
-				!crate::catalogue::required(&[path.into()], None, None)
+				!crate::catalog::required(&[path.into()], None, None)
 					.unwrap()
 					.iter()
 					.any(|s| s == NAME),
 				"{path}"
 			);
 		}
-		let graph = crate::catalogue::Graph::from([
+		let graph = crate::catalog::Graph::from([
 			(
 				"engine/image/Cargo.toml".into(),
 				vec!["tools/project/Cargo.toml".into()],
@@ -649,7 +649,7 @@ mod tests {
 			[Default::default(), graph],
 		] {
 			assert!(
-				crate::catalogue::required(&["tools/project/Cargo.lock".into()], Some(&pair), None)
+				crate::catalog::required(&["tools/project/Cargo.lock".into()], Some(&pair), None)
 					.unwrap()
 					.iter()
 					.any(|s| s == NAME)

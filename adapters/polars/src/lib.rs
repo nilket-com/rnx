@@ -495,7 +495,7 @@ pub fn build(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String
 		generated::functions::install(m).map_err(err)?;
 	}
 
-	let mut catalogue = vec![
+	let mut catalog = vec![
 		(
 			"polars::DataFrame::preview".into(),
 			"preview() -> Result<String>: dimensions and bounded data; 10 rows, 8 columns, 80 scalars per name/cell, 8192 bytes",
@@ -558,31 +558,31 @@ pub fn build(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String
 		),
 	];
 	#[cfg(feature = "generated")]
-	catalogue.push((
+	catalog.push((
 		"polars::Series::clone".into(),
 		"clone() -> Series: an independent series; data shared copy-on-write, so in-place methods on either side never change the other",
 	));
 	#[cfg(feature = "generated")]
-	catalogue.extend([
+	catalog.extend([
 		("polars::column_kernel".into(), "column_kernel(source, entry, inputs, output) -> Result<ColumnKernel>: prepare a named Rune function with one to three exact i64/f64/bool inputs and one output; preparation does not execute it"),
 		("polars::ColumnKernel::explain".into(), "explain() -> String: signature, null policy, scalar engine, primitive availability and preparation refusal"),
 		("polars::ColumnKernel::map".into(), "map([series, ...]) -> Result<Series>: equal-length exact i64/f64/bool columns, null-in/null-out without row work; borrows inputs, returns owned output; finite enclosing stock-VM budget required, fuel exhaustion halts the script"),
 		("polars::ColumnKernel::last_path".into(), "last_path() -> String: stable path, completed, rows, valid_rows, attempts, replays, refusal fields separated by '; '; format and values documented in the adapter README"),
 	]);
 	#[cfg(feature = "generated")]
-	catalogue.extend(
-		generated::catalogue::CATALOGUE
+	catalog.extend(
+		generated::catalog::CATALOG
 			.iter()
 			.map(|(k, v)| (k.to_string(), consuming_text(k).unwrap_or(v))),
 	);
-	Ok(catalogue)
+	Ok(catalog)
 }
 
-/// Record 0141: a by-value receiver's marked catalogue text (generated,
+/// Record 0141: a by-value receiver's marked catalog text (generated,
 /// sorted by path); `None` for every other path.
 #[cfg(feature = "generated")]
 fn consuming_text(path: &str) -> Option<&'static str> {
-	let marked = generated::catalogue::CONSUMING;
+	let marked = generated::catalog::CONSUMING;
 	marked
 		.binary_search_by(|(k, _)| (*k).cmp(path))
 		.ok()
@@ -641,10 +641,10 @@ mod clone_identity {
 	}
 
 	#[test]
-	fn catalogue_names_the_clones() {
+	fn catalog_names_the_clones() {
 		let mut m = Module::with_crate("polars").unwrap();
-		let catalogue = build(&mut m).unwrap();
-		let clones: Vec<&str> = catalogue
+		let catalog = build(&mut m).unwrap();
+		let clones: Vec<&str> = catalog
 			.iter()
 			.map(|(k, _)| k.as_str())
 			.filter(|k| k.ends_with("::clone"))

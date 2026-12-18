@@ -48,7 +48,7 @@ impl rustyline::Prompt for NumberedPrompt {
 
 /// The session's commands and their one-line descriptions, which are what
 /// `:help` shows: the description lives with the command, not in a second
-/// catalogue.
+/// catalog.
 pub const COMMANDS: [(&str, &str); 10] = [
 	(
 		":dep",

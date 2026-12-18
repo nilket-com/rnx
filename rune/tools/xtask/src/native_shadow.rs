@@ -34,7 +34,7 @@ pub fn aggregate<'a>(
 		declared.len() == parts.len()
 			&& declared.into_iter().collect::<BTreeSet<_>>()
 				== parts.keys().map(String::as_str).collect(),
-		"shadow part catalogue differs"
+		"shadow part catalog differs"
 	);
 
 	let mut names = BTreeSet::new();

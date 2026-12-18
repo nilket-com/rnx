@@ -177,7 +177,7 @@ fn every_converted_suite_stage_runs_as_the_witness_ran_it() {
 	let stages = want["stages"].as_object().unwrap();
 	assert_eq!(stages.len(), 53);
 	// Exactly the catalog's Rust suite stages, by name.
-	let catalog: Vec<String> = rnx_final::catalogue::commands(&root.join("target/unused"), &root)
+	let catalog: Vec<String> = rnx_final::catalog::commands(&root.join("target/unused"), &root)
 		.unwrap()
 		.into_iter()
 		.filter(|(n, c)| {
@@ -405,7 +405,7 @@ fn the_probe_needs_its_header_and_its_format_check_does_not() {
 fn every_registered_package_recipe_propagates_a_failed_build() {
 	let s = scratch();
 	let env = environment(&s.0.join("valgrind"));
-	for (_, name, _) in rnx_final::catalogue::package_checks() {
+	for (_, name, _) in rnx_final::catalog::package_checks() {
 		let out = s.0.join(format!("out-{name}"));
 		std::fs::create_dir(&out).unwrap();
 		let mut trace = Trace {

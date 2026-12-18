@@ -411,7 +411,7 @@ pub fn quality(manifest: &str) -> Result<Quality> {
 	}
 	packages().remove(manifest).with_context(|| {
 		format!(
-			"package {manifest}: declare its test/check, format and lint recipes in tools/final/src/catalogue.rs"
+			"package {manifest}: declare its test/check, format and lint recipes in tools/final/src/catalog.rs"
 		)
 	})
 }
@@ -884,7 +884,7 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 	Ok(steps)
 }
 
-/// Select the final's format and lint recipes directly from its catalogue.
+/// Select the final's format and lint recipes directly from its catalog.
 pub fn quality_stages(commands: &[Stage], root: &Path) -> Result<Vec<String>> {
 	let mut names = Vec::new();
 	for (name, command) in commands {
@@ -1418,7 +1418,7 @@ mod witness {
 
 	#[test]
 	fn required_stages_match_the_witness() {
-		let fixture = expected("required", &[("<RECIPES>", "tools/final/src/catalogue.rs")]);
+		let fixture = expected("required", &[("<RECIPES>", "tools/final/src/catalog.rs")]);
 		let graph: Graph = serde_json::from_value(fixture["graph"].clone()).unwrap();
 		let cases = fixture["cases"].as_array().unwrap();
 		assert_eq!(cases.len(), 30);
@@ -1441,10 +1441,10 @@ mod witness {
 		);
 	}
 
-	/// The fresh catalogue keeps the inherited gates and orders the early
+	/// The fresh catalog keeps the inherited gates and orders the early
 	/// lints first (formerly a Python control of `accept.commands`).
 	#[test]
-	fn the_catalogue_keeps_inherited_gates_and_early_lints() {
+	fn the_catalog_keeps_inherited_gates_and_early_lints() {
 		let steps = commands(Path::new("/unused/acceptance"), &root()).unwrap();
 		let names: Vec<&str> = steps.iter().map(|(n, _)| n.as_str()).collect();
 		let index = |n: &str| {

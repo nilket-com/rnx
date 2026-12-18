@@ -287,7 +287,6 @@ RE	source	100644	rune/crates/rune/src/execution/column/run.rs
 RE	source	100644	rune/crates/rune/src/execution/constant_loops.rs
 RE	source	100644	rune/crates/rune/src/execution/constant_patterns.rs
 RE	source	100644	rune/crates/rune/src/execution/constants.rs
-RE	source	100644	rune/crates/rune/src/execution/d1_message.rs
 RE	source	100644	rune/crates/rune/src/execution/detail.rs
 RE	source	100644	rune/crates/rune/src/execution/domain.rs
 RE	source	100644	rune/crates/rune/src/execution/domain/file.rs
@@ -389,6 +388,7 @@ RE	source	100644	rune/crates/rune/src/execution/lower/text_pipeline.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/variant_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/vec_constructors.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/vec_resize.rs
+RE	source	100644	rune/crates/rune/src/execution/missing_method_wording.rs
 RE	source	100644	rune/crates/rune/src/execution/mod.rs
 RE	source	100644	rune/crates/rune/src/execution/nominal.rs
 RE	source	100644	rune/crates/rune/src/execution/provenance.rs
@@ -765,7 +765,7 @@ R	source	100644	tools/project/src/assembly.rs
 R	source	100644	tools/project/src/cache_entry.rs
 R	source	100644	tools/project/src/cache_identity.rs
 R	source	100644	tools/project/src/cache_storage.rs
-R	source	100644	tools/project/src/catalogue.rs
+R	source	100644	tools/project/src/catalog.rs
 R	source	100644	tools/project/src/commands.rs
 R	source	100644	tools/project/src/dep_wire.rs
 R	source	100644	tools/project/src/entry.rs

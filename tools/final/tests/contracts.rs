@@ -137,7 +137,7 @@ impl Invoke for Suite {
 			}
 		} else if run.iter().any(|a| a == "--doc") {
 			let selector = run.last().unwrap();
-			let n = rnx_final::catalogue::TWINS
+			let n = rnx_final::catalog::TWINS
 				.iter()
 				.find(|(s, _)| s == selector)
 				.unwrap()
@@ -630,7 +630,7 @@ fn every_planted_case_runs_as_the_witness_ran_it() {
 
 #[test]
 fn the_manifest_and_catalog_verdicts_match_the_witness() {
-	use rnx_final::selection::{NATIVE_MANIFEST, catalogue_check, native_manifest};
+	use rnx_final::selection::{NATIVE_MANIFEST, catalog_check, native_manifest};
 	let want = fixture("native-catalogue", &[]);
 	// The Python witness covered its own selector inventory. The live
 	// catalog below has a separate control for the ADR 0429 shadow split.
@@ -697,7 +697,7 @@ fn the_manifest_and_catalog_verdicts_match_the_witness() {
 	let cases = real["cases"].as_array().unwrap().clone();
 	let rows = native_cases::passing_rows(&cases);
 	let verdict = |m: &Value, rs: &[Value]| -> Value {
-		catalogue_check(m, rs)
+		catalog_check(m, rs)
 			.unwrap_or_else(|e| json!(format!("ValueError: {}", rnx_final::child::message(&e))))
 	};
 	let truthy = |c: &Value| rnx_final::failure::truthy(&c["ignored"]);
@@ -757,14 +757,14 @@ fn the_manifest_and_catalog_verdicts_match_the_witness() {
 
 #[test]
 fn the_live_catalog_binds_every_shadow_part_to_one_aggregate() {
-	use rnx_final::selection::catalogue_check;
+	use rnx_final::selection::catalog_check;
 	let root = root();
 	let manifest = rnx_final::selection::native_manifest(&root).unwrap();
 	let cases = manifest["cases"].as_array().unwrap();
 	assert_eq!(cases.len(), 57);
 	let mut rows = native_cases::passing_rows(cases);
 
-	let catalog = catalogue_check(&manifest, &rows).unwrap();
+	let catalog = catalog_check(&manifest, &rows).unwrap();
 	assert_eq!(catalog["shadow"]["name"], "shadow");
 	assert_eq!(catalog["shadow"]["status"], "PASS");
 	assert_eq!(catalog["shadow"]["parts"].as_array().unwrap().len(), 8);
@@ -775,7 +775,7 @@ fn the_live_catalog_binds_every_shadow_part_to_one_aggregate() {
 		.find(|row| row["name"] == "shadow-0")
 		.unwrap();
 	row["shadow_inputs"].as_array_mut().unwrap().pop();
-	let error = catalogue_check(&manifest, &missing).unwrap_err();
+	let error = catalog_check(&manifest, &missing).unwrap_err();
 	assert!(
 		error
 			.to_string()
@@ -789,7 +789,7 @@ fn the_live_catalog_binds_every_shadow_part_to_one_aggregate() {
 			}
 		}
 	}
-	let error = catalogue_check(&manifest, &rows).unwrap_err();
+	let error = catalog_check(&manifest, &rows).unwrap_err();
 	assert!(error.to_string().contains("shadow admitted 0 programs"));
 }
 
@@ -1379,7 +1379,7 @@ fn a_case_without_its_differences_list_fails_and_the_rest_run() {
 fn all_writes_including_a_later_debug_recipe_precede_release() {
 	let s = scratch();
 	let root = root();
-	let commands = rnx_final::catalogue::recipes("rune-suite", &root).unwrap();
+	let commands = rnx_final::catalog::recipes("rune-suite", &root).unwrap();
 	for last in [0, 3] {
 		let out = s.0.join(last.to_string());
 		std::fs::create_dir(&out).unwrap();

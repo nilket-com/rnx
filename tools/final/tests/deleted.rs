@@ -160,8 +160,7 @@ fn a_planted_reference_is_found() {
 fn every_stage_script_exists() {
 	let root = root();
 	let files = tracked(&root);
-	for (name, command) in
-		rnx_final::catalogue::commands(&root.join("target/unused"), &root).unwrap()
+	for (name, command) in rnx_final::catalog::commands(&root.join("target/unused"), &root).unwrap()
 	{
 		// A unittest discovery pattern is not a file.
 		for arg in command

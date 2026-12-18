@@ -4,7 +4,7 @@
 //! uses the same recipes without adding the record's required stages.
 mod common;
 use common::witness::{WITNESS, expected};
-use rnx_final::{catalogue, selection};
+use rnx_final::{catalog, selection};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -66,7 +66,7 @@ fn selections_match_the_witness() {
 		let mut want = case["expected"].clone();
 		want["source"] = json!(source);
 		if scope == "explicit" {
-			let commands = rnx_final::catalogue::commands(&out, &root).unwrap();
+			let commands = rnx_final::catalog::commands(&out, &root).unwrap();
 			let requested = names.as_ref().unwrap().iter().cloned().collect();
 			let stages = selection::close_prerequisites(&commands, requested).unwrap();
 			want["record"]["required"] = json!([]);
@@ -125,7 +125,7 @@ fn selections_match_the_witness() {
 	assert_eq!(published.len(), 113);
 	assert_eq!(complete_names, published);
 
-	let commands = catalogue::commands(&out, &root).unwrap();
+	let commands = catalog::commands(&out, &root).unwrap();
 	let formats_and_lints = commands
 		.iter()
 		.filter(|(name, command)| {
@@ -140,7 +140,7 @@ fn selections_match_the_witness() {
 				return true;
 			}
 			command.get(2).is_some_and(|mode| mode == "suite")
-				&& catalogue::recipes(name, &root).unwrap().iter().any(|args| {
+				&& catalog::recipes(name, &root).unwrap().iter().any(|args| {
 					args.first().is_some_and(|program| program == "cargo")
 						&& args
 							.iter()

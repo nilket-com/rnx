@@ -1,6 +1,6 @@
 //! Private describe/prepare protocol. No public CLI spelling and no Rune execution.
 use super::*;
-use crate::{catalogue, dep_wire as protocol};
+use crate::{catalog, dep_wire as protocol};
 use std::io::Read;
 pub(super) const CARRIER: &str = "RNX_INTERNAL_SESSION_V1";
 fn text(p: &Path) -> Result<String, String> {
@@ -159,8 +159,8 @@ fn validate_association(
 struct Description {
 	manifest: PathBuf,
 	original: Vec<u8>,
-	candidate: catalogue::Candidate,
-	entries: Vec<catalogue::Entry>,
+	candidate: catalog::Candidate,
+	entries: Vec<catalog::Entry>,
 	scratch: bool,
 	offline: bool,
 	/// Record 0070: the session asked for quiet preparation (field 7).
@@ -297,7 +297,7 @@ fn describe(request: &protocol::Fields, proposed: Option<&Path>) -> Result<Descr
 		.transpose()?;
 	let quiet = mode(request)?;
 	super::startup::flags(request.get(&6).map(String::as_str).unwrap_or(""))?;
-	let entries = catalogue::select(&request[&1].lines().map(str::to_owned).collect::<Vec<_>>())?;
+	let entries = catalog::select(&request[&1].lines().map(str::to_owned).collect::<Vec<_>>())?;
 	let offline = match request[&5].as_str() {
 		"offline" => true,
 		"online" => false,
@@ -374,7 +374,7 @@ fn describe(request: &protocol::Fields, proposed: Option<&Path>) -> Result<Descr
 		let raw = input::read(&p.manifest, input::MANIFEST_LIMIT)?;
 		(p.manifest, raw)
 	};
-	let candidate = catalogue::author(original.clone(), manifest.parent().unwrap(), &entries)?;
+	let candidate = catalog::author(original.clone(), manifest.parent().unwrap(), &entries)?;
 	Ok(Description {
 		manifest,
 		original,

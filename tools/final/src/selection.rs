@@ -1,6 +1,6 @@
 //! Record-bound selection: which stages a final runs, checked again
 //! before each stage and at finalization.
-use crate::catalogue::{self, Graph};
+use crate::catalog::{self, Graph};
 use crate::child::{self, value_error};
 use crate::evidence::publication_eligible;
 use crate::pyjson;
@@ -246,13 +246,13 @@ pub(crate) fn record_for_scope(
 		return Err(value_error("fix changes a protected plan path"));
 	}
 	let required = if compute_required {
-		let graphs = if catalogue::graph_change(&paths) {
+		let graphs = if catalog::graph_change(&paths) {
 			Some(vec![graph(root, &baseline)?, graph(root, &candidate)?])
 		} else {
 			None
 		};
 		let manifests = package_manifests(root, &[&baseline, &candidate])?;
-		catalogue::required(&paths, graphs.as_deref(), Some(&manifests))?
+		catalog::required(&paths, graphs.as_deref(), Some(&manifests))?
 	} else {
 		vec![]
 	};
@@ -308,7 +308,7 @@ pub fn policy_digest_at(source: &Path) -> Result<String> {
 
 /// Add every declared producer of a selected stage, transitively.
 pub fn close_prerequisites(
-	commands: &[catalogue::Stage],
+	commands: &[catalog::Stage],
 	selected: BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
 	let order: BTreeMap<&str, usize> = commands
@@ -323,7 +323,7 @@ pub fn close_prerequisites(
 		let Some(&position) = order.get(consumer.as_str()) else {
 			return Err(value_error(&format!("missing stage: {consumer}")));
 		};
-		for producer in catalogue::prerequisites(&consumer) {
+		for producer in catalog::prerequisites(&consumer) {
 			let Some(&at) = order.get(producer) else {
 				return Err(value_error(&format!(
 					"{consumer}: missing producer {producer}"
@@ -423,7 +423,7 @@ pub fn select(
 ) -> Result<Value> {
 	let root = std::fs::canonicalize(root)?;
 	let out = lexical(out);
-	let commands = catalogue::commands(&out, &root)?;
+	let commands = catalog::commands(&out, &root)?;
 	let scope = scope.unwrap_or(if names.is_none() {
 		"complete"
 	} else {
@@ -438,11 +438,8 @@ pub fn select(
 	let names: Vec<String> = match scope {
 		"complete" => commands.iter().map(|(n, _)| n.clone()).collect(),
 		"required" => vec![],
-		"quality" => catalogue::quality_stages(&commands, &root)?,
-		"docs" => catalogue::READS_PLANS
-			.iter()
-			.map(|s| s.to_string())
-			.collect(),
+		"quality" => catalog::quality_stages(&commands, &root)?,
+		"docs" => catalog::READS_PLANS.iter().map(|s| s.to_string()).collect(),
 		_ => names.map(<[String]>::to_vec).unwrap_or_default(),
 	};
 	let unique: BTreeSet<String> = names.iter().cloned().collect();
@@ -630,8 +627,8 @@ fn recheck_selection_inner(
 /// The stages whose evidence must be their own program's bound receipt,
 /// not only an exit status.
 pub fn requires_producer(name: &str) -> bool {
-	catalogue::formats().iter().any(|(f, _)| f == name)
-		|| catalogue::lints().iter().any(|(l, _)| l == name)
+	catalog::formats().iter().any(|(f, _)| f == name)
+		|| catalog::lints().iter().any(|(l, _)| l == name)
 		|| [
 			"file-adapter-parity",
 			"polars-inventories",
@@ -682,7 +679,7 @@ pub fn native_manifest(root: &Path) -> Result<Value> {
 }
 
 /// A successful suite cannot conceal a missing or differently selected case.
-pub fn catalogue_check(m: &Value, rows: &[Value]) -> Result<Value> {
+pub fn catalog_check(m: &Value, rows: &[Value]) -> Result<Value> {
 	let expected: BTreeMap<String, &Value> = m["cases"]
 		.as_array()
 		.into_iter()
@@ -742,13 +739,13 @@ pub fn catalogue_check(m: &Value, rows: &[Value]) -> Result<Value> {
 		.filter(|c| crate::failure::truthy(&c["ignored"]))
 		.map(|c| c["selector"].to_string())
 		.collect();
-	let mut catalogue = json!({"status": "PASS", "cases": rows.len(), "selectors": selectors.len(), "ignored_selectors": ignored.len()});
+	let mut catalog = json!({"status": "PASS", "cases": rows.len(), "selectors": selectors.len(), "ignored_selectors": ignored.len()});
 	if let Some(shadow) =
 		crate::native_shadow::aggregate(expected.keys().map(String::as_str), rows)?
 	{
-		catalogue["shadow"] = shadow;
+		catalog["shadow"] = shadow;
 	}
-	Ok(catalogue)
+	Ok(catalog)
 }
 
 pub(crate) fn verify_shadow(receipt: &Value, checked: &Value) -> Result<()> {
@@ -883,7 +880,7 @@ fn finalize_inner(
 			if names.contains("rune-contracts-exclusive") {
 				if is_shared_handoff {
 					let checked =
-						crate::contracts::shared_catalogue_check(&native_manifest(root)?, cases)?;
+						crate::contracts::shared_catalog_check(&native_manifest(root)?, cases)?;
 					verify_shadow(contracts, &checked)?;
 				}
 			} else if is_shared_handoff {
@@ -892,7 +889,7 @@ fn finalize_inner(
 				));
 			} else {
 				// Legacy 0406 single-stage receipt holds all 50 cases on rune-suite.
-				let checked = catalogue_check(&native_manifest(root)?, cases)?;
+				let checked = catalog_check(&native_manifest(root)?, cases)?;
 				verify_shadow(contracts, &checked)?;
 			}
 		}
@@ -906,7 +903,7 @@ fn finalize_inner(
 			{
 				return Err(value_error("native contract manifest changed"));
 			}
-			let checked = catalogue_check(
+			let checked = catalog_check(
 				&native_manifest(root)?,
 				contracts["cases"]
 					.as_array()

@@ -334,7 +334,7 @@ pub(crate) fn emit_downcasts(world: &World, out: &mut crate::emit::Emitted) {
 		.unwrap();
 		out.registrations
 			.push(format!("m.function_meta({ident})?;"));
-		out.catalogue.push((
+		out.catalog.push((
 			rune,
 			format!(
 				"{summary}: the array as a {}, or a ConversionError naming its Arrow dtype",
