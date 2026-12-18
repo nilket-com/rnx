@@ -21,9 +21,10 @@ use serde::{Deserialize, Serialize};
 use crate as rune;
 use crate::alloc::prelude::*;
 use crate::alloc::{self, Box, String, Vec};
-use crate::hash;
+use crate::hash::{self, ToTypeHash};
 use crate::runtime::{
-	Address, Call, ConstValue, ConstValueBuf, DebugInfo, Inst, Rtti, StaticString,
+	Address, Call, ConstValue, ConstValueBuf, DebugInfo, Inst, Rtti, StaticString, VmError,
+	VmErrorKind,
 };
 use crate::sync::Arc;
 use crate::Hash;
@@ -247,6 +248,42 @@ impl<S> Unit<S> {
 		self.logic.functions.get(hash)
 	}
 
+	/// Check whether this unit has a function at `hash` that accepts `count` arguments.
+	///
+	/// Uses the entry rules of [`Vm::execute`](crate::runtime::Vm::execute)
+	/// without running the function or pushing arguments. An async function
+	/// is a valid entry. A struct constructor is not.
+	///
+	/// # Errors
+	///
+	/// Returns the same entry error as passing the hash to the VM if the
+	/// hash is absent, names a constructor, or has the wrong argument count.
+	pub fn validate_entrypoint(&self, hash: Hash, count: usize) -> Result<(), VmError> {
+		self.entry_offset(hash, count)?;
+		Ok(())
+	}
+
+	#[inline]
+	pub(super) fn entry_offset(
+		&self,
+		name: impl ToTypeHash,
+		count: usize,
+	) -> Result<usize, VmErrorKind> {
+		let hash = name.to_type_hash();
+		match self.function(&hash) {
+			// External callers can resume any calling convention.
+			Some(UnitFn::Offset { offset, args, .. }) => {
+				check_args(count, *args)?;
+				Ok(*offset)
+			}
+			Some(_) => Err(VmErrorKind::MissingFunction { hash }),
+			None => Err(match name.to_item()? {
+				Some(item) => VmErrorKind::MissingEntry { hash, item },
+				None => VmErrorKind::MissingEntryHash { hash },
+			}),
+		}
+	}
+
 	/// Lookup a constant from the unit.
 	#[inline]
 	pub(crate) fn constant(&self, hash: &Hash) -> Option<&ConstValue> {
@@ -315,6 +352,18 @@ where
 	pub(crate) fn iter_instructions(&self) -> impl Iterator<Item = (usize, Inst)> + '_ {
 		self.logic.storage.iter()
 	}
+}
+
+#[inline(always)]
+pub(super) fn check_args(args: usize, expected: usize) -> Result<(), VmErrorKind> {
+	if args != expected {
+		return Err(VmErrorKind::BadArgumentCount {
+			actual: args,
+			expected,
+		});
+	}
+
+	Ok(())
 }
 
 /// The kind and necessary information on registered functions.

@@ -82,6 +82,104 @@ fn script_handle_reports_preparation_and_no_unexecuted_path() {
 
 #[test]
 fn script_signature_errors_are_explicit_and_preparation_runs_no_body() {
+	let pair = "pub fn first(x) { x + 1 } pub fn second(x) { x + 2 }";
+	let trap = "pub fn map(x) { panic(\"must not execute\") }";
+	for (source, entry, count, expected) in [
+		("pub fn map(x) { x + 1 }", "map", 1, Ok((true, 2128))),
+		("pub fn map(x, y) { x * 2 + y }", "map", 2, Ok((true, 2279))),
+		(
+			"pub fn map(x, y, z) { x + y + z }",
+			"map",
+			3,
+			Ok((true, 2274)),
+		),
+		(
+			"pub fn map(x) { if x < 0 { -x } else { x } }",
+			"map",
+			1,
+			Ok((false, 482465)),
+		),
+		(
+			"pub fn map(x, y) { if x < 0 { y } else { x } }",
+			"map",
+			2,
+			Ok((false, 482484)),
+		),
+		(
+			"pub fn map(x, y, z) { if x < 0 { y } else { z } }",
+			"map",
+			3,
+			Ok((false, 482504)),
+		),
+		(trap, "map", 1, Ok((false, 480661))),
+		(
+			"pub async fn map(x) { x + 1 }",
+			"map",
+			1,
+			Ok((false, 480551)),
+		),
+		(pair, "first", 1, Ok((true, 2477))),
+		(pair, "second", 1, Ok((true, 2477))),
+		(
+			"pub fn map(x,y) { panic(\"must not execute\") }",
+			"map",
+			1,
+			Err("BadArgumentCount { actual: 1, expected: 2 }"),
+		),
+		(
+			trap,
+			"map",
+			2,
+			Err("BadArgumentCount { actual: 2, expected: 1 }"),
+		),
+		(
+			trap,
+			"absent",
+			1,
+			Err("MissingEntryHash { hash: 0xdfd2589323d9615a }"),
+		),
+		(
+			"pub struct Empty; pub fn touch() { Empty }",
+			"Empty",
+			1,
+			Err("MissingFunction { hash: 0xbe99a65e822eda7e }"),
+		),
+		(
+			"pub struct Pair(a, b); pub fn touch() { Pair(1,2) }",
+			"Pair",
+			2,
+			Err("MissingFunction { hash: 0x553a2e103789166e }"),
+		),
+	] {
+		let types = vec!["i64"; count];
+		let observed = script(&format!(
+			r#"
+			pub fn main() {{
+				match polars::column_kernel({source:?}, {entry:?}, {types:?}, "i64") {{
+					Ok(k) => `${{k.explain()}} | ${{k.last_path()}}`,
+					Err(e) => e,
+				}}
+			}}
+		"#
+		));
+		let text = match expected {
+			Ok((prepared, bytes)) => {
+				let inputs = vec![ColumnType::I64; count];
+				let route = if prepared {
+					"scalar=execution-engine; primitives=portable/runtime-avx2; refusal=None; row_charge=Some(1)"
+				} else {
+					"scalar=stock-vm; primitives=none; refusal=Some(Unsupported); row_charge=None"
+				};
+				format!(
+					"inputs={inputs:?}; output=I64; null-in=null-out; {route}; retained_bytes={bytes} | path=none; completed=false; rows=0; valid_rows=0; attempts=0; replays=0; refusal=None"
+				)
+			}
+			Err(kind) => format!(
+				"column: Stock(VmError {{ error: VmErrorAt {{ kind: {kind} }}, chain: [], stacktrace: [] }})"
+			),
+		};
+		assert_eq!(observed, text, "{entry} with {count} inputs");
+	}
 	let result = script(
 		r#"
 		pub fn main() {

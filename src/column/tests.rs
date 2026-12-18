@@ -337,16 +337,107 @@ fn empty_and_all_null_batches_charge_nothing() {
 
 #[test]
 fn preparation_validates_arity_without_executing_body() {
-	assert!(
-		Kernel::prepare(
+	let pair = "pub fn first(x) { x + 1 } pub fn second(x) { x + 2 }";
+	let trap = "pub fn map(x) { panic(\"must not execute\") }";
+	for (source, entry, count, expected) in [
+		("pub fn map(x) { x + 1 }", "map", 1, Ok(true)),
+		("pub fn map(x, y) { x * 2 + y }", "map", 2, Ok(true)),
+		("pub fn map(x, y, z) { x + y + z }", "map", 3, Ok(true)),
+		(
+			"pub fn map(x) { if x < 0 { -x } else { x } }",
+			"map",
+			1,
+			Ok(false),
+		),
+		(
+			"pub fn map(x, y) { if x < 0 { y } else { x } }",
+			"map",
+			2,
+			Ok(false),
+		),
+		(
+			"pub fn map(x, y, z) { if x < 0 { y } else { z } }",
+			"map",
+			3,
+			Ok(false),
+		),
+		(trap, "map", 1, Ok(false)),
+		("pub async fn map(x) { x + 1 }", "map", 1, Ok(false)),
+		(pair, "first", 1, Ok(true)),
+		(pair, "second", 1, Ok(true)),
+		(
 			"pub fn map(x,y) { panic(\"must not execute\") }",
 			"map",
-			&[ColumnType::I64],
+			1,
+			Err("BadArgumentCount { actual: 1, expected: 2 }"),
+		),
+		(
+			trap,
+			"map",
+			2,
+			Err("BadArgumentCount { actual: 2, expected: 1 }"),
+		),
+		(
+			trap,
+			"absent",
+			1,
+			Err("MissingEntryHash { hash: 0xdfd2589323d9615a }"),
+		),
+		(
+			"pub struct Empty; pub fn touch() { Empty }",
+			"Empty",
+			1,
+			Err("MissingFunction { hash: 0xbe99a65e822eda7e }"),
+		),
+		(
+			"pub struct Pair(a, b); pub fn touch() { Pair(1,2) }",
+			"Pair",
+			2,
+			Err("MissingFunction { hash: 0x553a2e103789166e }"),
+		),
+	] {
+		let result = Kernel::prepare(
+			source,
+			entry,
+			&[ColumnType::I64; 3][..count],
 			ColumnType::I64,
-			Limits::default()
-		)
-		.is_err()
-	);
+			Limits::default(),
+		);
+		match expected {
+			Ok(prepared) => {
+				let k = result.unwrap();
+				assert_eq!(k.prepared.is_some(), prepared);
+				assert_eq!(matches!(k.scalar, Scalar::Core { .. }), prepared);
+				assert_eq!(k.refusal, (!prepared).then_some(ColumnRefusal::Unsupported));
+				assert_eq!(k.row_charge(), prepared.then_some(1));
+			}
+			Err(kind) => {
+				let Err(error) = result else {
+					panic!("accepted {entry} with {count} inputs")
+				};
+				assert_eq!((error.row, error.remaining_work), (None, 0));
+				let Cause::Stock(vm) = &error.cause else {
+					panic!("{error}")
+				};
+				assert!(vm.chain().is_empty() && vm.stacktrace().is_empty());
+				// Rune's emit feature adds the frame index to VmErrorAt.
+				let at = format!("{:?}", vm.error());
+				let index = if at.starts_with("VmErrorAt { index:") {
+					"index: 0, "
+				} else {
+					""
+				};
+				let primary = format!("VmErrorAt {{ {index}kind: {kind} }}");
+				assert_eq!(at, primary);
+				assert_eq!(
+					error.to_string(),
+					format!(
+						"column: Stock(VmError {{ error: {primary}, chain: [], stacktrace: [] }})"
+					)
+				);
+			}
+		}
+	}
 	assert!(
 		Kernel::prepare(
 			"pub fn map(x) { x }",

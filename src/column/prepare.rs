@@ -1,5 +1,5 @@
 use super::*;
-use rune::{Context, Diagnostics, Source, SourceId, Vm};
+use rune::{Context, Diagnostics, Source, SourceId};
 
 impl Kernel {
 	/// Compile a named, synchronous function through Rune's ordinary frontend.
@@ -88,23 +88,8 @@ fn compile(
 	let unit = Arc::try_new(unit).map_err(diagnostic)?;
 	let runtime = Arc::try_new(context.runtime().map_err(diagnostic)?).map_err(diagnostic)?;
 	let hash = Hash::type_hash([entry]);
-	// execute performs entry/arity setup only. Dropping its execution without
-	// resuming cannot run a source instruction or an effect.
-	{
-		let mut vm = Vm::new(runtime.clone(), unit.clone());
-		match inputs.len() {
-			1 => {
-				vm.execute(hash, (0i64,)).map_err(Cause::Stock)?;
-			}
-			2 => {
-				vm.execute(hash, (0i64, 0i64)).map_err(Cause::Stock)?;
-			}
-			3 => {
-				vm.execute(hash, (0i64, 0i64, 0i64)).map_err(Cause::Stock)?;
-			}
-			_ => unreachable!(),
-		}
-	}
+	unit.validate_entrypoint(hash, inputs.len())
+		.map_err(Cause::Stock)?;
 	let mut diagnostics = Diagnostics::new();
 	let refusal =
 		match rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 0) {

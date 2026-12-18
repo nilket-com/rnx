@@ -5,17 +5,17 @@
     {
       "name": "execution-serde",
       "features": "fmt,workspace,execution,capture-io,disable-io,sha2,serde",
-      "passed": 2073
+      "passed": 2074
     },
     {
       "name": "legacy",
       "features": "fmt,workspace",
-      "passed": 649
+      "passed": 650
     },
     {
       "name": "native",
       "features": "fmt,workspace,native-code,capture-io,disable-io,sha2",
-      "passed": 2431
+      "passed": 2432
     },
     {
       "name": "warning-doc",

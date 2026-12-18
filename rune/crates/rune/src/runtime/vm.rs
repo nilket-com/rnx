@@ -14,6 +14,7 @@ use crate::ItemBuf;
 mod ops;
 use self::ops::*;
 
+use super::unit::check_args;
 use super::{
 	budget, hint_capacity, inst, Address, AnySequence, Args, Awaited, BorrowMut, Bytes, Call,
 	ControlFlow, DynArgs, DynGuardedArgs, Format, FormatSpec, Formatter, FromValue, Function,
@@ -577,38 +578,12 @@ impl Vm {
 		value
 	}
 
-	/// Update the instruction pointer to match the function matching the given
-	/// name and check that the number of argument matches.
+	/// Reset the machine only after the entry and argument count are valid.
 	fn set_entrypoint<N>(&mut self, name: N, count: usize) -> Result<(), VmErrorKind>
 	where
 		N: ToTypeHash,
 	{
-		let hash = name.to_type_hash();
-
-		let Some(info) = self.unit.function(&hash) else {
-			return Err(if let Some(item) = name.to_item()? {
-				VmErrorKind::MissingEntry { hash, item }
-			} else {
-				VmErrorKind::MissingEntryHash { hash }
-			});
-		};
-
-		let offset = match info {
-			// NB: we ignore the calling convention.
-			// everything is just async when called externally.
-			UnitFn::Offset {
-				offset,
-				args: expected,
-				..
-			} => {
-				check_args(count, *expected)?;
-				*offset
-			}
-			_ => {
-				return Err(VmErrorKind::MissingFunction { hash });
-			}
-		};
-
+		let offset = self.unit.entry_offset(name, count)?;
 		self.ip = offset;
 		self.dismantle_clear();
 		self.call_frames.clear();
@@ -3675,19 +3650,6 @@ impl Drop for ClearStack<'_> {
 	}
 }
 
-/// Check that arguments matches expected or raise the appropriate error.
-#[inline(always)]
-fn check_args(args: usize, expected: usize) -> Result<(), VmErrorKind> {
-	if args != expected {
-		return Err(VmErrorKind::BadArgumentCount {
-			actual: args,
-			expected,
-		});
-	}
-
-	Ok(())
-}
-
 enum TargetFallback {
 	Value(Value, Value),
 	Field(Value, Hash, usize, Value),
@@ -3894,5 +3856,154 @@ fn try_object_like_index_get_mut<'a>(
 			}
 			_ => Ok(None),
 		},
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn entry_validation_preserves_failure_state_and_resets_on_success() {
+	use crate::{Context, Source, Sources};
+	use VmErrorKind::{BadArgumentCount, MissingEntry, MissingEntryHash, MissingFunction};
+
+	fn check<N: ToTypeHash + Copy>(
+		vm: &mut Vm,
+		name: N,
+		count: usize,
+		expected: &Result<usize, VmErrorKind>,
+	) {
+		vm.ip = 11;
+		vm.stack.push(Value::from(31i64)).unwrap();
+		vm.push_call_frame(17, Address::ZERO, 0, Isolated::Isolated, Output::discard())
+			.unwrap();
+		vm.stack.push(Value::from(42i64)).unwrap();
+		assert_eq!(&vm.unit.entry_offset(name, count), expected);
+		let result = vm.set_entrypoint(name, count);
+		match expected {
+			Ok(offset) => {
+				result.unwrap();
+				assert_eq!(vm.ip, *offset);
+				assert_eq!((vm.stack.top(), vm.stack.len()), (0, 0));
+				assert!(vm.call_frames.is_empty());
+			}
+			Err(error) => {
+				assert_eq!(&result.unwrap_err(), error);
+				assert_eq!(vm.ip, 17);
+				assert_eq!((vm.stack.top(), vm.stack.len()), (1, 2));
+				assert_eq!(vm.stack.at(Address::ZERO).as_integer::<i64>().unwrap(), 42);
+				let [frame] = vm.call_frames.as_slice() else {
+					panic!("expected one frame")
+				};
+				assert_eq!((frame.ip, frame.top), (11, 0));
+				assert!(matches!(frame.isolated, Isolated::Isolated));
+				assert_eq!(frame.out, Output::discard());
+				vm.stack.pop_stack_top(frame.top, &mut vm.worklist);
+				assert_eq!(vm.stack.at(Address::ZERO).as_integer::<i64>().unwrap(), 31);
+				vm.dismantle_clear();
+				vm.call_frames.clear();
+			}
+		}
+	}
+
+	let context = Context::with_default_modules().unwrap();
+	let runtime = Arc::try_new(context.runtime().unwrap()).unwrap();
+	let pair = "pub fn first(x) { x + 1 } pub fn second(x) { x + 2 }";
+	let empty = "pub struct Empty; pub fn touch() { Empty }";
+	let trap = "pub fn map(x) { panic(\"must not execute\") }";
+	let absent = Hash::new(0xdfd2589323d9615a);
+	let empty_hash = Hash::new(0xbe99a65e822eda7e);
+	// These results come from execute before the first resume.
+	for (source, name, count, expected) in [
+		("pub fn map(x) { x + 1 }", "map", 1, Ok(0)),
+		("pub fn map(x, y) { x * 2 + y }", "map", 2, Ok(0)),
+		("pub fn map(x, y, z) { x + y + z }", "map", 3, Ok(0)),
+		(
+			"pub fn map(x) { if x < 0 { -x } else { x } }",
+			"map",
+			1,
+			Ok(0),
+		),
+		(
+			"pub fn map(x, y) { if x < 0 { y } else { x } }",
+			"map",
+			2,
+			Ok(0),
+		),
+		(
+			"pub fn map(x, y, z) { if x < 0 { y } else { z } }",
+			"map",
+			3,
+			Ok(0),
+		),
+		(trap, "map", 1, Ok(0)),
+		("pub async fn map(x) { x + 1 }", "map", 1, Ok(0)),
+		(pair, "first", 1, Ok(0)),
+		(pair, "second", 1, Ok(4)),
+		(
+			"pub fn map(x,y) { panic(\"must not execute\") }",
+			"map",
+			1,
+			Err(BadArgumentCount {
+				actual: 1,
+				expected: 2,
+			}),
+		),
+		(
+			trap,
+			"map",
+			2,
+			Err(BadArgumentCount {
+				actual: 2,
+				expected: 1,
+			}),
+		),
+		(trap, "absent", 1, Err(MissingEntryHash { hash: absent })),
+		(empty, "Empty", 0, Err(MissingFunction { hash: empty_hash })),
+		(empty, "Empty", 1, Err(MissingFunction { hash: empty_hash })),
+		(
+			"pub struct Pair(a, b); pub fn touch() { Pair(1,2) }",
+			"Pair",
+			2,
+			Err(MissingFunction {
+				hash: Hash::new(0x553a2e103789166e),
+			}),
+		),
+	] {
+		let mut sources = Sources::new();
+		sources
+			.insert(Source::new("column.rn", source).unwrap())
+			.unwrap();
+		let unit = crate::prepare(&mut sources)
+			.with_context(&context)
+			.build()
+			.unwrap();
+		let hash = Hash::type_hash([name]);
+		#[cfg(rune_byte_code)]
+		let expected = if name == "second" {
+			let mut ip = 0;
+			for _ in 0..4 {
+				ip += unit.instruction_at(ip).unwrap().unwrap().1;
+			}
+			Ok(ip)
+		} else {
+			expected
+		};
+		let result = alloc::limit::with(0, || unit.validate_entrypoint(hash, count)).call();
+		assert_eq!(
+			result.map_err(VmError::into_kind).as_ref().map(|_| ()),
+			expected.as_ref().map(|_| ())
+		);
+		let mut vm = Vm::new(runtime.clone(), Arc::try_new(unit).unwrap());
+		check(&mut vm, hash, count, &expected);
+		let named = if name == "absent" {
+			let failure = alloc::limit::with(0, || vm.unit.entry_offset([name], count)).call();
+			assert!(matches!(failure, Err(VmErrorKind::AllocError { .. })));
+			Err(MissingEntry {
+				item: ItemBuf::with_item(["absent"]).unwrap(),
+				hash: absent,
+			})
+		} else {
+			expected
+		};
+		check(&mut vm, [name], count, &named);
 	}
 }

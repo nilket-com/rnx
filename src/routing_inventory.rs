@@ -691,14 +691,6 @@ fn entries() -> Vec<Entry> {
 	use Route::*;
 	vec![
 		Entry {
-			name: "column-preparation-validation",
-			route: Blocked,
-			file: "src/column/prepare.rs",
-			owner: "compile",
-			call: "CALL Vm::new",
-			needs: "stock entry/arity validation without resuming or executing the function body",
-		},
-		Entry {
 			name: "column-stock-scalar-fallback",
 			route: Blocked,
 			file: "src/column/scalar.rs",
@@ -875,6 +867,11 @@ fn policy_rows(root: &Path) -> Result<Json> {
 		rows.push(json!({"path":e.name,"verdict":verdict,"source_file":e.file,"source_owner":e.owner,"requires":e.needs,"current_route":if matches!(e.route,Route::Blocked){"legacy"}else{"execution with pre-effect selection"}}));
 	}
 	for (file, owner, call) in [
+		(
+			"src/column/prepare.rs",
+			"compile",
+			"METHOD validate_entrypoint",
+		),
 		("src/runner.rs", "run_loaded", "METHOD record_module_reads"),
 		("src/runner.rs", "run_loaded", "METHOD replay_module_reads"),
 		("src/runner/execution.rs", "attempt", "CALL checked::run"),
@@ -926,7 +923,6 @@ fn policy_rows(root: &Path) -> Result<Json> {
 	// adding a file or alias cannot silently inherit a one-shot verdict.
 	let constructors = syntax::vm_constructors(root)?;
 	let allowed: BTreeSet<_> = [
-		("src/column/prepare.rs", "compile"),
 		("src/column/scalar.rs", "new"),
 		("src/config.rs", "evaluate_selected"),
 		("src/lib.rs", "call"),
