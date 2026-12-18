@@ -389,3 +389,16 @@ fn reuse_aliases_are_never_written() {
 	);
 	assert_eq!(y.f64().unwrap().cont_slice().unwrap(), &[10.0, 20.0, 30.0]);
 }
+
+// Compile the standalone measurement modules in the ordinary integration suite.
+use rnx::rune;
+#[path = "../../../tools/column/morsels.rs"]
+pub mod measurement;
+#[path = "../../../tools/column/morsel_checks.rs"]
+pub mod morsel_checks;
+#[path = "../../../tools/column/morsel_probe.rs"]
+pub mod morsel_probe;
+#[path = "column/morsels.rs"]
+pub mod morsels;
+#[path = "../../../tools/column/observe_morsels.rs"]
+pub mod observe_morsels;
