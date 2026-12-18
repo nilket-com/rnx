@@ -1046,7 +1046,7 @@ impl Context {
 	/// Include Dense: changing its backing must preserve its Rune identity.
 	#[doc(hidden)]
 	#[cfg(feature = "image-effect-controls")]
-	pub fn image_stock_surface(&self) -> std::vec::Vec<std::string::String> {
+	pub fn image_builtin_surface(&self) -> std::vec::Vec<std::string::String> {
 		let adapter_namespace = |path: &str| {
 			["::polars", "::candle"]
 				.iter()

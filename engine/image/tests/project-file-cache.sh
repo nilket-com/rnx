@@ -1,7 +1,7 @@
 #!/bin/sh
-# Supply the stock CLI, empty generated app and paired generated app in that order.
+# Supply the built-in CLI, empty generated app and paired generated app in that order.
 set -eu
-stock=$(realpath -- "$1")
+builtin=$(realpath -- "$1")
 empty=$(realpath -- "$2")
 pair=$(realpath -- "$3")
 scratch_dir=$(mktemp -d)
@@ -12,7 +12,7 @@ run() {
 	"$1" run "$scratch_dir/main.rn" >"$scratch_dir/out"
 	printf '42\n' | cmp - "$scratch_dir/out"
 }
-run "$stock"
+run "$builtin"
 run "$empty"
 run "$pair"
 root=$XDG_CACHE_HOME/rnx-file-images
@@ -22,7 +22,7 @@ members() {
 members >"$scratch_dir/cold"
 test "$(wc -l <"$scratch_dir/cold")" -eq 6
 run "$empty"
-run "$stock"
+run "$builtin"
 run "$pair"
 members >"$scratch_dir/warm"
 cmp "$scratch_dir/cold" "$scratch_dir/warm"

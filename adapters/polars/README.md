@@ -2,7 +2,7 @@
 
 A small synchronous Polars extension, staged through record 0058. Gate 2 covers
 CSV and Parquet; gate 3 adds bounded preview. Project/notebook integration
-is exercised by gate 4; the timing gate is recorded below; Linux regression results and platform limits follow. It is an independent workspace and does not add Polars to stock rnx.
+is exercised by gate 4; the timing gate is recorded below; Linux regression results and platform limits follow. It is an independent workspace and does not add Polars to the built-in CLI.
 
 The Polars feature set is `lazy`, `csv`, `parquet` and, since record 0081,
 the four narrow integer dtypes `dtype-i8`, `dtype-i16`, `dtype-u8` and

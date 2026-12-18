@@ -2,9 +2,9 @@
 
 A standalone Linux application assembled through `rnx::server`, behind rnx's
 `server-runtime` feature. This is its own Cargo workspace, lockfile and executable;
-stock rnx does not acquire a listener, PostgreSQL driver or server command.
+the built-in CLI does not acquire a listener, PostgreSQL driver or server command.
 Record 0056 gate 4 extracts the measured server from record 0054 and is
-accepted. The separate-client example journey and matched stock-rnx comparison
+accepted. The separate-client example journey and matched built-in CLI comparison
 are recorded in gates 5 and 6. Reproduction is in rnx-bench
 `probes/server-acceptance/`.
 

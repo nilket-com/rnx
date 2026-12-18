@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: project-scalar-methods.sh STOCK_MANAGER EMPTY_OUTPUT_DIR MINILM_MODEL_DIR LEGACY_FILE_ORACLE
+# Usage: project-scalar-methods.sh BUILTIN_MANAGER EMPTY_OUTPUT_DIR MINILM_MODEL_DIR LEGACY_FILE_ORACLE
 set -eu
 manager=$(realpath -- "$1")
 out=$(realpath -m -- "$2")
@@ -89,12 +89,12 @@ compare() {
 			shapes|wrong-type|overflow)
 				code=0
 				"$manager" run --native="$native" --debug-engine "$entry" "$@" \
-					>"$dir/stock-$native.out" 2>"$dir/stock-$native.route" || code=$?
+					>"$dir/builtin-$native.out" 2>"$dir/builtin-$native.route" || code=$?
 				test "$code" = "$expected"
-				grep -Fxq "rnx: engine=execution native-requested=$native" "$dir/stock-$native.route"
-				sed '/^rnx: engine=execution native-requested=/d' "$dir/stock-$native.route" >"$dir/stock-$native.err"
-				cmp "$legacy.out" "$dir/stock-$native.out"
-				cmp "$legacy.err" "$dir/stock-$native.err"
+				grep -Fxq "rnx: engine=execution native-requested=$native" "$dir/builtin-$native.route"
+				sed '/^rnx: engine=execution native-requested=/d' "$dir/builtin-$native.route" >"$dir/builtin-$native.err"
+				cmp "$legacy.out" "$dir/builtin-$native.out"
+				cmp "$legacy.err" "$dir/builtin-$native.err"
 				;;
 		esac
 		for via in manager direct; do

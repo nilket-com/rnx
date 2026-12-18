@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pre-sign control for the stock release export. Keep the three actual shipped
+# Pre-sign control for the release export of the built-in CLI. Keep the three actual shipped
 # files and their measurements. Each Cargo target belongs to one cold build.
 set -euo pipefail
 repo=$(realpath "$1")
@@ -98,8 +98,16 @@ fixture_commit "$out/plant" 'change only the rune readme'
 build "$out/docs-export" "$out/plant" "$(git -C "$out/plant" rev-parse HEAD)" docs
 for member in engine helper rnx; do cmp "$out/a/$member" "$out/docs/$member"; done
 git -C "$out/plant" checkout -q --detach "$rev"
-sed -i '/^		unsafe { rnx_installed_start(argc, argv) }$/i\		eprintln!("0331 image behavior control");' "$out/plant/engine/image/src/stock.rs"
-git -C "$out/plant" add engine/image/src/stock.rs
+entry_source=engine/image/src/builtin.rs
+prior=engine/image/src/stock.rs
+if [[ ! -e "$out/plant/$entry_source" && ! -L "$out/plant/$entry_source" ]]; then
+	entry_source=$prior
+else
+	[[ ! -e "$out/plant/$prior" && ! -L "$out/plant/$prior" ]] || exit 1
+fi
+[[ -f "$out/plant/$entry_source" && ! -L "$out/plant/$entry_source" ]] || exit 1
+sed -i '/^		unsafe { rnx_installed_start(argc, argv) }$/i\		eprintln!("0331 image behavior control");' "$out/plant/$entry_source"
+git -C "$out/plant" add "$entry_source"
 fixture_commit "$out/plant" 'plant observable image behavior'
 build "$out/planted-export" "$out/plant" "$(git -C "$out/plant" rev-parse HEAD)" plant-result
 grep -Fxq '0331 image behavior control' "$out/plant-result/stderr"

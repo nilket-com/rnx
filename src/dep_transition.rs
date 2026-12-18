@@ -261,9 +261,9 @@ mod unix {
 		}
 		let association = std::env::var("RNX_INTERNAL_SESSION_V1").unwrap_or_default();
 		let installed = INSTALLED.with(|v| v.borrow().join("\n"));
-		#[cfg(feature = "stock-management")]
-		let self_manager = rnx_project::is_stock_runner();
-		#[cfg(not(feature = "stock-management"))]
+		#[cfg(feature = "builtin-cli")]
+		let self_manager = rnx_project::is_builtin_runner();
+		#[cfg(not(feature = "builtin-cli"))]
 		let self_manager = false;
 		let (tool, capability) = if !association.is_empty() {
 			(PathBuf::from(&wire::capsule(&association)?[&2]), false)

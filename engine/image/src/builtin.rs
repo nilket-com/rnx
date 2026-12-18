@@ -1,4 +1,4 @@
-//! Startup-linked stock CLI entry. No callback or borrowed engine value escapes.
+//! Startup-linked built-in CLI entry. No callback or borrowed engine value escapes.
 use super::{CALL, FAILED, INVALID, Scope};
 use std::{
 	ffi::{CStr, c_char},

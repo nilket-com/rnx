@@ -296,7 +296,7 @@ pub(super) fn main(args: &[String], extensions: Extensions) -> crate::Result<()>
 	}
 	let options = options::Options::parse(args)?;
 	if !extensions.names().is_empty() {
-		return Err(format!("serve does not support executables with extensions yet ({}): builders are one-shot; use stock rnx serve. Adapter-enabled serving needs repeatable thread-safe factories", extensions.names().join(", ")).into());
+		return Err(format!("serve does not support executables with extensions yet ({}): builders are one-shot; use rnx serve from the built-in CLI. Adapter-enabled serving needs repeatable thread-safe factories", extensions.names().join(", ")).into());
 	}
 	let logger = log::Logger::new(log::stderr()?, options.request_logs)?;
 	let result = (|| {
@@ -342,12 +342,12 @@ pub(super) fn main(args: &[String], extensions: Extensions) -> crate::Result<()>
 mod tests {
 	use super::*;
 	#[test]
-	fn stock_only_refusal_precedes_opening_the_source_or_building_extensions() {
+	fn builtin_only_refusal_precedes_opening_the_source_or_building_extensions() {
 		let e = Extensions::none().with("fixture", |_| panic!("builder must not run"));
 		let err = main(&["does-not-exist.rn".into()], e)
 			.unwrap_err()
 			.to_string();
 		assert!(err.contains("extensions yet (fixture)"));
-		assert!(err.contains("stock rnx serve"));
+		assert!(err.contains("rnx serve from the built-in CLI"));
 	}
 }

@@ -1,6 +1,6 @@
 //! Explicit end-to-end gate: the real management CLI, an executable override,
 //! and a genuinely generated assembly. No mode change may relock or rebuild.
-#![cfg(all(unix, feature = "stock-management", feature = "project-sources"))]
+#![cfg(all(unix, feature = "builtin-cli", feature = "project-sources"))]
 #[path = "support/legacy_file_oracle.rs"]
 mod file_oracle;
 #[path = "support/final_output.rs"]

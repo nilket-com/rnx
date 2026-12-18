@@ -2,11 +2,11 @@
 #![cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
 mod adapter_inputs;
 mod adapters;
+mod builtin;
 mod handles;
 mod provider;
 #[path = "../provider_abi.rs"]
 mod provider_abi;
-mod stock;
 use rnx::image_file::{self, Outcome};
 use std::{
 	cell::Cell,

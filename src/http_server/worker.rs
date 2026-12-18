@@ -464,7 +464,7 @@ mod measurements {
 	use std::time::Duration;
 	#[test]
 	#[ignore = "retained release measurement; run without concurrent builds or load"]
-	fn stock_slot_pool_startup_cost() {
+	fn builtin_slot_pool_startup_cost() {
 		let program = Program::compile_source(
 			"<pool-cost>",
 			"pub fn main(r) { #{status:200,headers:#{},body:\"okay\"} }",

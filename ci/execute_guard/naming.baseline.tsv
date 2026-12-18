@@ -2,7 +2,6 @@
 file::example	cargo.name	legacy_file_oracle_stock	legacy	1
 file::example	cargo.name	legacy_file_oracle_stock	stock	1
 file::features	cargo.feature	legacy-file-oracle	legacy	1
-file::features	cargo.feature	stock-management	stock	1
 @	adapters/candle/Cargo.toml
 file::example	cargo.name	legacy_file_oracle_candle	legacy	1
 file::features	cargo.feature	legacy-file-oracle	legacy	1
@@ -298,8 +297,6 @@ file::features	cargo.feature	legacy-file-oracle	legacy	1
 file	rust.fn	one_shot_routing_matches_legacy_and_never_retries_a_terminal_failure	legacy	1
 @	adapters/postgres/tests/fixtures/legacy_file_oracle.rs
 file	path.file	legacy_file_oracle	legacy	1
-@	build.rs
-file::main	rust.env	CARGO_FEATURE_STOCK_MANAGEMENT	stock	1
 @	ci/execute_guard/src/dormant.rs
 file	rust.fn	is_new_variant_pat	new	1
 file	rust.fn	path_is_new_variant	new	1
@@ -337,16 +334,7 @@ file	header.typedef	rnx_route_observer_v5	v5	1
 file::Created	rust.field	temporary	temporary	1
 @	engine/image/src/adapters.rs
 file::Native	rust.trait-method	new	new	1
-@	engine/image/src/lib.rs
-file	rust.ItemMod	stock	stock	1
-file	rust.fn	rnx_engine_adapters_open_observed_v1	v1	1
-file	rust.fn	rnx_engine_adapters_v3	v3	1
-file	rust.fn	rnx_engine_handles_v2	v2	1
-file	rust.fn	rnx_engine_run_file_v1	v1	1
-@	engine/image/src/provider.rs
-file::Created	rust.field	temporary	temporary	1
-@	engine/image/src/stock.rs
-file	path.file	stock	stock	1
+@	engine/image/src/builtin.rs
 file	rust.ItemStruct	StockRequest	stock	1
 file	rust.fn	rnx_engine_provider_file_v4	v4	1
 file	rust.fn	rnx_engine_stock_file_v4	stock	1
@@ -354,6 +342,13 @@ file	rust.fn	rnx_engine_stock_file_v4	v4	1
 file::installed	rust.fn	rnx_engine_project_cli_v1	v1	1
 file::installed	rust.fn	rnx_engine_stock_cli_v5	stock	1
 file::installed	rust.fn	rnx_engine_stock_cli_v5	v5	1
+@	engine/image/src/lib.rs
+file	rust.fn	rnx_engine_adapters_open_observed_v1	v1	1
+file	rust.fn	rnx_engine_adapters_v3	v3	1
+file	rust.fn	rnx_engine_handles_v2	v2	1
+file	rust.fn	rnx_engine_run_file_v1	v1	1
+@	engine/image/src/provider.rs
+file::Created	rust.field	temporary	temporary	1
 @	engine/image/tests/file-adapters.sh
 file	shell.module	legacy_file_oracle	legacy	2
 file	shell.module	stock	stock	1
@@ -365,26 +360,17 @@ file	shell.module	legacy_file_oracle	legacy	1
 file	shell.module	stock	stock	1
 @	engine/image/tests/project-continuation.sh
 file	shell.module	legacy_file_oracle	legacy	1
-@	engine/image/tests/project-file-cache.sh
-file	shell.module	stock	stock	1
 @	engine/image/tests/project-scalar-methods.sh
 file	shell.module	legacy_file_oracle	legacy	1
 @	engine/image/tests/sort-options.sh
 file	shell.module	legacy_file_oracle	legacy	1
 file	shell.module	stock	stock	1
-@	engine/image/tests/stock-file.sh
-file	path.file	stock-file	stock	1
-file	shell.module	stock	stock	1
-@	engine/image/tests/stock.c
-file	path.file	stock	stock	1
 @	engine/image/tests/tensor-export.sh
 file	shell.module	legacy_file_oracle	legacy	1
 @	engine/launcher/installed/build-export.sh
 file	shell.export	RNX_EXPORT_TMP	tmp	1
 @	engine/launcher/registration.sh
 file	shell.module	tmp	tmp	1
-@	engine/launcher/tests/packages.sh
-file	shell.module	stock	stock	1
 @	jupyter/src/engine.rs
 file::Engine	rust.Variant	Legacy	legacy	1
 @	jupyter/src/install.rs
@@ -745,7 +731,6 @@ file::impl ColorStream	rust.method	new	new	1
 @	rune/crates/rune/src/compile/assembly.rs
 file::impl Assembly	rust.method	new_label	new	1
 @	rune/crates/rune/src/compile/context.rs
-file::impl Context	rust.method	image_stock_surface	stock	1
 file::impl Context::install_construct	rust.binding	old	old	1
 file::impl Context::install_type_info	rust.binding	old	old	1
 @	rune/crates/rune/src/compile/context/embedding_inventory/held_iterators.rs
@@ -6453,17 +6438,10 @@ file::install	rust.binding	fresh_scope	fresh	2
 file::install	rust.binding	fresh_state	fresh	2
 file::install	rust.binding	legacy_scope	legacy	2
 file::install	rust.binding	legacy_state	legacy	2
-@	src/http_server/mod.rs
-file::tests	rust.fn	stock_only_refusal_precedes_opening_the_source_or_building_extensions	stock	1
 @	src/http_server/routes.rs
 file::impl Routes::decode	rust.binding	new_text	new	2
 file::impl Routes::decode	rust.binding	old	old	1
 file::tests	rust.fn	legacy_is_absent_and_startup_errors_are_source_attributed	legacy	1
-@	src/http_server/worker.rs
-file::measurements	rust.fn	stock_slot_pool_startup_cost	stock	1
-@	src/image_file.rs
-file	rust.ItemStatic	STOCK_STREAM	stock	1
-file::product_file	rust.binding	stock	stock	1
 @	src/installed_file.rs
 file	rust.ItemStruct	Temporary	temporary	1
 file	rust.fn	temporary_name	temporary	1
@@ -6482,14 +6460,8 @@ file	rust.fn	zero_legacy_nodes	legacy	1
 file	rust.ItemConst	LEGACY_KERNEL_DISPLAY_NAME	legacy	1
 @	src/lib.rs
 file	rust.fn	main_with_legacy_file_oracle	legacy	1
-file::install_core_with_dense	rust.parameter	stock_dense	stock	1
 file::main_inner	rust.cli	--engine=legacy	legacy	1
-file::serve	rust.binding	stock_dense	stock	2
 file::serve	rust.cli	--engine=legacy	legacy	2
-file::serving_context	rust.parameter	stock_dense	stock	1
-@	src/main.rs
-file	rust.ItemMod	stock_bundle	stock	1
-file::stock_bundle	rust.ItemStruct	Stock	stock	1
 @	src/memory.rs
 file::impl Counter::reallocated	rust.parameter	new	new	1
 file::impl Counter::reallocated	rust.parameter	old	old	1
@@ -6711,8 +6683,6 @@ file	path.file	legacy_file_oracle	legacy	1
 file::fixture	rust.env	RNX_TEST_LEGACY_FILE_ORACLE	legacy	1
 @	tests/worker_execution.rs
 file::frontend_options_are_validated_before_control_endpoints_open	rust.cli	--engine=legacy	legacy	1
-@	tools/build_identity.rs
-file::emit	rust.env	CARGO_FEATURE_STOCK_MANAGEMENT	stock	1
 @	tools/column/OLD_PATH_0206.json
 file	path.file	OLD_PATH_0206	old	1
 @	tools/column/boolean_capture.py
@@ -6773,8 +6743,6 @@ file::replay	rust.binding	old	old	2
 file::reusable_rows	rust.parameter	old	old	1
 @	tools/final/src/evidence.rs
 file::lock	rust.parameter	create_new	new	1
-@	tools/final/src/export.rs
-file	rust.fn	stock_command	stock	1
 @	tools/final/src/export_carry.rs
 file::Policy	rust.field	new	new	1
 file::Policy	rust.field	old	old	1
@@ -6867,8 +6835,6 @@ file::the_recipe_identities_answer_as_the_published_python	rust.binding	legacy	l
 @	tools/final/tests/programs.rs
 file::impl CliRun for Answers::run	rust.binding	legacy	legacy	1
 file::impl CliRun for Answers::run	rust.binding	stock	stock	1
-@	tools/identity/inputs.rs
-file	rust.fn	stock	stock	1
 @	tools/polars-gen/src/emit/callable.rs
 file::emit_method_with	rust.binding	shim	shim	1
 @	tools/polars-gen/src/families/concrete_arrays.rs
@@ -6910,12 +6876,6 @@ file::run_inner	rust.env	RNX_INTERNAL_SESSION_V1	v1	1
 file::EngineChoice	rust.Variant	Legacy	legacy	1
 file::impl EngineChoice::argument	rust.cli	--engine=legacy	legacy	1
 @	tools/project/src/entry.rs
-file	rust.ItemStatic	STOCK	stock	1
-file	rust.ItemStatic	STOCK_RUNNER	stock	1
-file	rust.fn	dispatch_stock	stock	1
-file	rust.fn	is_stock_runner	stock	1
-file	rust.fn	mark_stock_runner	stock	1
-file	rust.fn	stock	stock	1
 file::tests::recovery_session_preserves_engine_without_changing_build_commands	rust.binding	new	new	1
 file::tests::recovery_session_preserves_engine_without_changing_build_commands	rust.binding	old	old	1
 @	tools/project/src/fingerprint.rs

@@ -218,7 +218,7 @@ pub fn features(role: char) -> Vec<String> {
 	];
 	match role {
 		'R' => local.extend([
-			"rnx=count-allocations,default,http-server,server-runtime,stock-management",
+			"rnx=builtin-cli,count-allocations,default,http-server,server-runtime",
 			"rnx-project=",
 			"rune=alloc,anyhow,execution,fmt,native-code,serde,std",
 		]),
@@ -234,7 +234,7 @@ pub fn features(role: char) -> Vec<String> {
 	local.into_iter().map(str::to_owned).collect()
 }
 
-pub fn stock() -> Result<Fields> {
+pub fn builtin() -> Result<Fields> {
 	let mut fields = Fields::from([
 		("profile".into(), "installed-v1".into()),
 		("target".into(), TRIPLE.into()),

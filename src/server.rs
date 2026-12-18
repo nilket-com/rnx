@@ -194,7 +194,7 @@ impl Program {
 		owner.close()?;
 		built
 	}
-	/// Compiled Rune function metadata for the stock HTTP host; never executes the item.
+	/// Compiled Rune function metadata for the HTTP host of the built-in CLI; never executes the item.
 	#[cfg(feature = "http-server")]
 	pub(crate) fn http_function(&self, name: &str) -> Result<Option<usize>, Failure> {
 		let hash = rune::Hash::type_hash(name.split("::").collect::<Vec<_>>().as_slice());

@@ -117,9 +117,9 @@ fn tools() -> Result<inputs::Fields> {
 	result.insert("cc-linker".into(), digest(Path::new(&path))?);
 	Ok(result)
 }
-fn options() -> Result<Value> {
+fn options(layout: ExportLayout) -> Result<Value> {
 	Ok(
-		json!({"fields":inputs::stock().map_err(anyhow::Error::msg)?,"features":{"R":inputs::features('R'),"E":inputs::features('E'),"H":inputs::features('H')},"provenance":{"tools":tools()?}}),
+		json!({"fields":inputs::builtin().map_err(anyhow::Error::msg)?,"features":{"R":layout.features('R')?,"E":inputs::features('E'),"H":inputs::features('H')},"provenance":{"tools":tools()?}}),
 	)
 }
 fn projection(files: &[inputs::File], options: &Value) -> Result<Value> {
@@ -233,7 +233,7 @@ fn home() -> Result<PathBuf> {
 		None => PathBuf::from(std::env::var_os("HOME").context("HOME")?).join(".cargo"),
 	})
 }
-fn stock_command(source: &Path) -> Command {
+fn builtin_command(source: &Path) -> Command {
 	let mut c = Command::new("sh");
 	c.current_dir(source).env_clear();
 	for k in [
@@ -266,22 +266,78 @@ fn wording_path(core: &str, leaf: &str) -> String {
 	format!("{}/{core}/{leaf}", crate::module_paths::REPO)
 }
 
+const IMAGE_BEFORE: &str = "engine/image/src/stock.rs";
+const IMAGE_AFTER: &str = "engine/image/src/builtin.rs";
+const FEATURES_BEFORE: &str =
+	"rnx=count-allocations,default,http-server,server-runtime,stock-management";
+const FEATURES_AFTER: &str = "rnx=builtin-cli,count-allocations,default,http-server,server-runtime";
+const WATCHER_BEFORE: &str = "cargo:rerun-if-env-changed=CARGO_FEATURE_STOCK_MANAGEMENT";
+const WATCHER_AFTER: &str = "cargo:rerun-if-env-changed=CARGO_FEATURE_BUILTIN_CLI";
+
+// A historical layout undoes a prefix of these steps, newest first.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+	Builtin,
+	CatalogAndWording,
+	ModuleRoots,
+}
+
+const STEPS: [Step; 3] = [Step::Builtin, Step::CatalogAndWording, Step::ModuleRoots];
+
+#[derive(Clone, Copy)]
+struct ExportLayout {
+	undone: usize,
+}
+
+impl ExportLayout {
+	const CURRENT: Self = Self { undone: 0 };
+
+	fn prior_cli(self) -> bool {
+		STEPS[..self.undone].contains(&Step::Builtin)
+	}
+
+	fn features(self, role: char) -> Result<Vec<String>> {
+		let mut rows = inputs::features(role);
+		if role == 'R' && self.prior_cli() {
+			let mut package = rows.iter_mut().filter(|r| r.starts_with("rnx="));
+			let row = package.next().context("missing runner features")?;
+			ensure!(
+				row == FEATURES_AFTER && package.next().is_none(),
+				"unexpected runner features"
+			);
+			*row = FEATURES_BEFORE.into();
+		}
+		Ok(rows)
+	}
+
+	fn image(self) -> &'static str {
+		if self.prior_cli() {
+			IMAGE_BEFORE
+		} else {
+			IMAGE_AFTER
+		}
+	}
+
+	fn watcher(self) -> &'static str {
+		if self.prior_cli() {
+			WATCHER_BEFORE
+		} else {
+			WATCHER_AFTER
+		}
+	}
+}
+
 // Only derive expectations from the controller. Never sort a submission.
-fn before_pair(embedded: &str, core: &str) -> Result<Vec<u8>> {
+fn undo_files(data: &[u8], moves: &[(&str, &str)]) -> Result<Vec<u8>> {
 	let mut rows = BTreeMap::new();
-	for line in embedded.lines() {
+	for line in std::str::from_utf8(data)?.lines() {
 		let (fields, path) = line.rsplit_once('\t').context("missing path")?;
 		ensure!(
 			rows.insert(path, fields).is_none(),
 			"duplicate embedded path"
 		);
 	}
-	let prior = wording_path(core, WORDING_BEFORE);
-	let current = wording_path(core, WORDING_AFTER);
-	for (from, to) in [
-		(current.as_str(), prior.as_str()),
-		(PROJECT_AFTER, PROJECT_BEFORE),
-	] {
+	for &(from, to) in moves {
 		let fields = rows.remove(from).context("missing embedded path")?;
 		ensure!(
 			rows.insert(to, fields).is_none(),
@@ -307,37 +363,54 @@ fn uses_prior_name(source: &Path, prior: &str, current: &str) -> Result<bool> {
 }
 
 // inputs::load has already checked the submitted manifest in its own path order.
-fn approve_roles(source: &Path, submitted: &[u8]) -> Result<()> {
-	use crate::module_paths::{REPO, disk, resolve, rows};
-	let layout = resolve(REPO, |path| disk(source, path)).map_err(anyhow::Error::msg)?;
+fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
+	use crate::module_paths::{Layout, REPO, rows};
+	let core = Layout::read(source, REPO)
+		.map_err(anyhow::Error::msg)?
+		.roots[0];
 	let map = rows().map_err(anyhow::Error::msg)?;
-	let core = layout.roots[0];
-	let prior = uses_prior_name(source, PROJECT_BEFORE, PROJECT_AFTER)?;
-	ensure!(
-		prior
-			== uses_prior_name(
-				source,
-				&wording_path(core, WORDING_BEFORE),
-				&wording_path(core, WORDING_AFTER)
-			)?,
-		"mixed export paths"
-	);
-	let embedded = include_bytes!("../../identity/inputs.tsv");
-	if prior {
-		let middle = before_pair(std::str::from_utf8(embedded)?, map[0][1])?;
-		let expected = if core == map[0][0] {
-			project_paths(&middle, map.map(|[a, b]| [b, a]))?
-		} else {
-			middle
+	let mut expected = include_bytes!("../../identity/inputs.tsv").to_vec();
+	let mut layout = ExportLayout::CURRENT;
+	for (index, step) in STEPS.into_iter().enumerate() {
+		let prior = match step {
+			Step::Builtin => uses_prior_name(source, IMAGE_BEFORE, IMAGE_AFTER)?,
+			Step::CatalogAndWording => {
+				let prior = uses_prior_name(source, PROJECT_BEFORE, PROJECT_AFTER)?;
+				ensure!(
+					prior
+						== uses_prior_name(
+							source,
+							&wording_path(core, WORDING_BEFORE),
+							&wording_path(core, WORDING_AFTER)
+						)?,
+					"mixed export paths"
+				);
+				prior
+			}
+			Step::ModuleRoots => core == map[0][0],
 		};
-		ensure!(submitted == expected, "unapproved roles");
-	} else {
-		ensure!(
-			core == map[0][1] && submitted == embedded,
-			"unapproved roles"
-		);
+		if !prior {
+			continue;
+		}
+		ensure!(layout.undone == index, "out-of-order export layout");
+		expected = match step {
+			Step::Builtin => undo_files(&expected, &[(IMAGE_AFTER, IMAGE_BEFORE)])?,
+			Step::CatalogAndWording => undo_files(
+				&expected,
+				&[
+					(PROJECT_AFTER, PROJECT_BEFORE),
+					(
+						&wording_path(map[0][1], WORDING_AFTER),
+						&wording_path(map[0][1], WORDING_BEFORE),
+					),
+				],
+			)?,
+			Step::ModuleRoots => project_paths(&expected, map.map(|[a, b]| [b, a]))?,
+		};
+		layout.undone += 1;
 	}
-	Ok(())
+	ensure!(submitted == expected, "unapproved roles");
+	Ok(layout)
 }
 
 // Change only the typed component immediately below the crate source.
@@ -409,8 +482,8 @@ fn compile(
 		Some(p) => anyhow::Error::new(Fault("preflight", "schema".into(), p.into())),
 		None => anyhow::Error::msg(s),
 	})?;
-	approve_roles(source, &fs::read(source.join(inputs::MANIFEST))?)?;
-	let settings = options()?;
+	let layout = approve_roles(source, &fs::read(source.join(inputs::MANIFEST))?)?;
+	let settings = options(layout)?;
 	let mut receipt = projection(&files, &settings)?;
 	ensure!(
 		git(repo)
@@ -421,7 +494,7 @@ fn compile(
 	);
 	receipt["provenance"] = archive::provenance(repo, oid, archive, source)?;
 	check_tools(&receipt, &settings)?;
-	let mut cmd = stock_command(source);
+	let mut cmd = builtin_command(source);
 	let status = cmd
 		.env("CARGO_TARGET_DIR", target)
 		.args([
@@ -435,12 +508,12 @@ fn compile(
 			"rnx",
 		])
 		.status()?;
-	ensure!(status.success(), "stock build failed");
+	ensure!(status.success(), "built-in CLI build failed");
 	ensure!(tree(source)? == expected, "changed source during build");
-	check_tools(&receipt, &options()?)?;
+	check_tools(&receipt, &options(layout)?)?;
 	let mut checked = receipt["ids"].clone();
 	checked["worker"] = json!(inputs::worker_id(&files));
-	let (out, evidence) = coverage::audit(source, target, &files, &checked)?;
+	let (out, evidence) = coverage::audit(source, target, &files, &checked, layout)?;
 	atomic_json(&dest.join("coverage.json"), &evidence)?;
 	for (role, p) in [
 		("installed", target.join("release/rnx")),
@@ -615,14 +688,14 @@ pub fn fixture(action: &str, dir: &Path, args: &[String]) -> Result<i32> {
 				fs::create_dir_all(dst.parent().unwrap())?;
 				fs::copy(root.join(p), dst)?;
 			}
-			atomic_json(&opts, &options()?)?;
+			atomic_json(&opts, &options(ExportLayout::CURRENT)?)?;
 		}
 		"project" => {
 			let f = inputs::load(&source, false).map_err(anyhow::Error::msg)?;
 			println!("{}", projection(&f, &read(&opts)?)?);
 		}
 		"check-tools" => {
-			if let Err(e) = check_tools(&read(&opts)?, &options()?) {
+			if let Err(e) = check_tools(&read(&opts)?, &options(ExportLayout::CURRENT)?) {
 				println!("{e}");
 				return Ok(1);
 			}
@@ -710,7 +783,15 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let embedded = include_str!("../../identity/inputs.tsv");
-		let middle_bytes = before_pair(embedded, map[0][1])?;
+		let base_bytes = undo_files(embedded.as_bytes(), &[(IMAGE_AFTER, IMAGE_BEFORE)])?;
+		let base = std::str::from_utf8(&base_bytes)?;
+		let prior_path = wording_path(map[0][1], WORDING_BEFORE);
+		let current_path = wording_path(map[0][1], WORDING_AFTER);
+		let pair = [
+			(PROJECT_AFTER, PROJECT_BEFORE),
+			(current_path.as_str(), prior_path.as_str()),
+		];
+		let middle_bytes = undo_files(&base_bytes, &pair)?;
 		let middle = std::str::from_utf8(&middle_bytes)?;
 		let inverse = project_paths(&middle_bytes, map.map(|[a, b]| [b, a]))?;
 		let original = std::str::from_utf8(&inverse)?;
@@ -719,13 +800,73 @@ mod tests {
 		fs::create_dir_all(&src)?;
 		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
 		let only = |expected: &str| -> Result<()> {
-			approve(expected)?;
-			for other in [embedded, middle, original] {
-				if other != expected {
+			let layout = approve(expected)?;
+			for (depth, other) in [embedded, base, middle, original].into_iter().enumerate() {
+				if other == expected {
+					assert_eq!(layout.undone, depth);
+				} else {
 					assert!(approve(other).is_err());
 				}
 			}
+			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
+				if expected == embedded {
+					(
+						IMAGE_AFTER,
+						IMAGE_BEFORE,
+						WATCHER_AFTER,
+						WATCHER_BEFORE,
+						FEATURES_AFTER,
+						FEATURES_BEFORE,
+					)
+				} else {
+					(
+						IMAGE_BEFORE,
+						IMAGE_AFTER,
+						WATCHER_BEFORE,
+						WATCHER_AFTER,
+						FEATURES_BEFORE,
+						FEATURES_AFTER,
+					)
+				};
+			let reads = |path: &str| BTreeMap::from([('E', BTreeSet::from([path.to_owned()]))]);
+			coverage::check_image_read(layout, &reads(image))?;
+			assert!(coverage::check_image_read(layout, &reads(wrong_image)).is_err());
+			assert!(coverage::check_image_read(layout, &BTreeMap::new()).is_err());
+			for (role, count) in [('E', 12), ('R', 13)] {
+				let mut units: BTreeSet<_> = inputs::features(role).into_iter().collect();
+				if role == 'R' {
+					assert!(units.remove(FEATURES_AFTER));
+					units.insert(runner.to_owned());
+				}
+				coverage::check_features(layout, role, count, &units)?;
+				assert!(coverage::check_features(layout, role, count - 1, &units).is_err());
+				if role == 'R' {
+					units.remove(runner);
+					units.insert(wrong_runner.to_owned());
+					assert!(coverage::check_features(layout, role, count, &units).is_err());
+				}
+			}
+			coverage::check_watcher(layout, &format!("cargo:rerun-if-changed=test\n{watcher}\n"))?;
+			for bad in [
+				String::new(),
+				wrong_watcher.into(),
+				format!("{watcher}\n{watcher}"),
+				"cargo:rerun-if-env-changed=OTHER".into(),
+				format!("{watcher}\n{wrong_watcher}"),
+				format!("{watcher}\ncargo::rerun-if-env-changed=OTHER"),
+			] {
+				assert!(coverage::check_watcher(layout, &bad).is_err());
+			}
 			Ok(())
+		};
+		let image_before = root.0.join(IMAGE_BEFORE);
+		let image_after = root.0.join(IMAGE_AFTER);
+		fs::create_dir_all(image_before.parent().unwrap())?;
+		fs::write(&image_before, [])?;
+		// Out-of-order checkouts must fail even with their own matching manifest.
+		let out_of_order = |bytes: &[u8]| {
+			let err = approve_roles(&root.0, bytes).err().unwrap();
+			assert_eq!(err.to_string(), "out-of-order export layout");
 		};
 		let project = root.0.join(PROJECT_BEFORE);
 		let catalog = root.0.join(PROJECT_AFTER);
@@ -751,11 +892,19 @@ mod tests {
 		// The earliest roots cannot be combined with the current pair.
 		fs::rename(&project, &catalog)?;
 		fs::rename(first.join(WORDING_BEFORE), first.join(WORDING_AFTER))?;
-		let impossible = project_paths(embedded.as_bytes(), map.map(|[a, b]| [b, a]))?;
-		assert!(approve(std::str::from_utf8(&impossible)?).is_err());
+		let impossible = project_paths(base.as_bytes(), map.map(|[a, b]| [b, a]))?;
+		out_of_order(&impossible);
 		assert!(approve(embedded).is_err());
+		fs::rename(&image_before, &image_after)?;
+		out_of_order(&project_paths(
+			embedded.as_bytes(),
+			map.map(|[a, b]| [b, a]),
+		)?);
 		fs::rename(first.join(WORDING_AFTER), first.join(WORDING_BEFORE))?;
 		fs::rename(&catalog, &project)?;
+		let newer_image = undo_files(embedded.as_bytes(), &pair)?;
+		out_of_order(&project_paths(&newer_image, map.map(|[a, b]| [b, a]))?);
+		fs::rename(&image_after, &image_before)?;
 		only(original)?;
 		assert!(approve(embedded).is_err());
 		for (a, b) in [
@@ -775,12 +924,12 @@ mod tests {
 		assert_eq!(project_paths(sibling.as_bytes(), map)?, sibling.as_bytes());
 		let mut collision = map;
 		collision[1][1] = collision[0][1];
-		let pair = format!(
+		let collision_input = format!(
 			"R\tsource\t100644\t{REPO}/{}/mod.rs\nR\tsource\t100644\t{REPO}/{}/mod.rs\n",
 			map[0][0], map[1][0]
 		);
 		assert_eq!(
-			project_paths(pair.as_bytes(), collision)
+			project_paths(collision_input.as_bytes(), collision)
 				.unwrap_err()
 				.to_string(),
 			"duplicate projected path"
@@ -820,12 +969,10 @@ mod tests {
 		}
 		only(middle)?;
 		use std::os::unix::fs::symlink;
-		let prior_path = wording_path(map[0][1], WORDING_BEFORE);
-		let current_path = wording_path(map[0][1], WORDING_AFTER);
-		for (from, to) in [
-			(PROJECT_BEFORE, PROJECT_AFTER),
-			(prior_path.as_str(), current_path.as_str()),
-		] {
+		fs::rename(&image_before, &image_after)?;
+		out_of_order(&newer_image);
+		fs::rename(&image_after, &image_before)?;
+		for (to, from) in pair {
 			// Give each partial move a correctly sorted manifest of its own.
 			let partial = middle.replace(from, to);
 			let mut lines: Vec<_> = partial.lines().collect();
@@ -837,7 +984,7 @@ mod tests {
 			let a = root.0.join(from);
 			let b = root.0.join(to);
 			fs::rename(&a, &b)?;
-			for text in [middle, embedded, &partial] {
+			for text in [middle, base, embedded, &partial] {
 				assert!(approve(text).is_err());
 			}
 			fs::rename(&b, &a)?;
@@ -872,16 +1019,36 @@ mod tests {
 		only(middle)?;
 		fs::rename(&generic, &wording)?;
 		fs::rename(&project, &catalog)?;
-		only(embedded)?;
-		assert!(before_pair(middle, map[0][1]).is_err());
-		assert!(before_pair(&format!("{embedded}{embedded}"), map[0][1]).is_err());
+		only(base)?;
+		assert!(undo_files(&middle_bytes, &pair).is_err());
+		assert!(undo_files(format!("{base}{base}").as_bytes(), &pair).is_err());
 		assert!(
-			before_pair(
-				&format!("{embedded}R\tsource\t100644\t{PROJECT_BEFORE}\n"),
-				map[0][1]
+			undo_files(
+				format!("{base}R\tsource\t100644\t{PROJECT_BEFORE}\n").as_bytes(),
+				&pair
 			)
 			.is_err()
 		);
+		fs::write(&image_after, [])?;
+		assert!(approve(base).is_err());
+		assert!(approve(embedded).is_err());
+		fs::remove_file(&image_before)?;
+		only(embedded)?;
+		symlink("missing-target", &image_before)?;
+		assert!(approve(embedded).is_err());
+		fs::remove_file(&image_before)?;
+		fs::remove_file(&image_after)?;
+		assert!(approve(embedded).is_err());
+		fs::create_dir(&image_after)?;
+		assert!(approve(embedded).is_err());
+		fs::remove_dir(&image_after)?;
+		symlink(root.0.join("Cargo.toml"), &image_after)?;
+		assert!(approve(embedded).is_err());
+		fs::remove_file(&image_after)?;
+		fs::write(&image_after, [])?;
+		only(embedded)?;
+		assert!(approve(&embedded.replace(IMAGE_AFTER, &format!("{IMAGE_AFTER}x"))).is_err());
+		assert!(approve(embedded.trim_end()).is_err());
 		assert!(approve(&swap(embedded)).is_err());
 		fs::create_dir_all(root.0.join(crate::module_paths::EXPORT))?;
 		assert!(approve(embedded).is_err());

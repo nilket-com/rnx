@@ -42,7 +42,7 @@ project_build() {
 }
 state() { stat -c '%i %s' "$trial/pair" "$trial/pair/"*; }
 timed engine "$tool" image engine "$root" "$trial/engine" --offline
-timed stock "$tool" image stock "$root" "$trial/engine" "$trial/stock" --offline
+timed builtin "$tool" image builtin "$root" "$trial/engine" "$trial/builtin" --offline
 grep -q '^build .* -p rnx-engine-image ' "$trial/engine-cargo"
 "$tool" lock --manifest "$manifest" --offline
 project_build pair
@@ -50,7 +50,7 @@ cp -R -- "$trial/pair" "$trial/original"
 state >"$trial/generation"
 project_build unchanged
 state | cmp "$trial/generation" -
-sh "$root/engine/launcher/tests/packages.sh" "$trial/stock" "$trial/pair" "$root/demos/data"
+sh "$root/engine/launcher/tests/packages.sh" "$trial/builtin" "$trial/pair" "$root/demos/data"
 sh "$root/engine/launcher/tests/rebuild.sh" "$tool" "$root" "$trial/engine"
 # Packaging uses a private target, but the provider's own Cargo controls use
 # its default target. Exercise both locations in this detached checkout.
@@ -77,5 +77,5 @@ if grep -q '^build .*rnx-engine-image' "$trial/changed-cargo" || grep -q '^build
 if cmp -s "$trial/original/rnx" "$trial/pair/rnx"; then exit 1; fi
 test -z "$(find "$trial" -maxdepth 1 -name '.rnx-image-build-*' -print)"
 sha256sum "$trial/"*/rnx "$trial/"*/libengine_image.so >"$trial/artifacts.sha256"
-du -s -B1 "$trial/stock" "$trial/pair" "$trial/engine" >"$trial/allocated"
+du -s -B1 "$trial/builtin" "$trial/pair" "$trial/engine" >"$trial/allocated"
 test "$(git -C "$root" status --porcelain=v1 --untracked-files=all)" = " M $provider"

@@ -1,12 +1,12 @@
 #[cfg(all(
-	feature = "stock-management",
+	feature = "builtin-cli",
 	target_arch = "x86_64",
 	target_os = "linux",
 	target_env = "gnu"
 ))]
-mod stock_bundle {
-	pub struct Stock;
-	impl super::installed_file::EmbeddedFileBundle for Stock {
+mod builtin_bundle {
+	pub struct Builtin;
+	impl super::installed_file::EmbeddedFileBundle for Builtin {
 		const IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libengine_image.so"));
 		const HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stock-file"));
 		const GENERATION: &str = concat!(
@@ -17,7 +17,7 @@ mod stock_bundle {
 	}
 }
 #[cfg(all(
-	feature = "stock-management",
+	feature = "builtin-cli",
 	feature = "project-file-bundle",
 	target_arch = "x86_64",
 	target_os = "linux",
@@ -26,18 +26,18 @@ mod stock_bundle {
 use rnx::installed_file;
 #[cfg(not(feature = "project-file-bundle"))]
 #[cfg(all(
-	feature = "stock-management",
+	feature = "builtin-cli",
 	target_arch = "x86_64",
 	target_os = "linux",
 	target_env = "gnu"
 ))]
 mod installed_file;
-#[cfg(feature = "stock-management")]
+#[cfg(feature = "builtin-cli")]
 mod coordinates {
 	include!(concat!(env!("OUT_DIR"), "/coordinates.rs"));
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-	#[cfg(feature = "stock-management")]
+	#[cfg(feature = "builtin-cli")]
 	{
 		let args = std::env::args_os().skip(1).collect::<Vec<_>>();
 		let private = std::env::var_os("RNX_INTERNAL_DEP_FD").is_some();
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			}
 		};
 		if let Some(args) = selected {
-			if let Err(e) = rnx_project::dispatch_stock(
+			if let Err(e) = rnx_project::dispatch_builtin(
 				args,
 				rnx_project::Coordinates {
 					url: coordinates::URL,
@@ -70,21 +70,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			}
 			return Ok(());
 		}
-		rnx_project::mark_stock_runner();
+		rnx_project::mark_builtin_runner();
 	}
 	#[cfg(all(
-		feature = "stock-management",
+		feature = "builtin-cli",
 		target_arch = "x86_64",
 		target_os = "linux",
 		target_env = "gnu"
 	))]
 	{
 		rnx::main_with_installed_files(
-			installed_file::launch_bundle::<stock_bundle::Stock, false, false>,
+			installed_file::launch_bundle::<builtin_bundle::Builtin, false, false>,
 		)
 	}
 	#[cfg(not(all(
-		feature = "stock-management",
+		feature = "builtin-cli",
 		target_arch = "x86_64",
 		target_os = "linux",
 		target_env = "gnu"

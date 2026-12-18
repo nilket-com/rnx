@@ -75,6 +75,7 @@ fn argv(p: &Path) -> Result<Vec<String>> {
 		.collect())
 }
 struct Audit<'a> {
+	layout: ExportLayout,
 	root: &'a Path,
 	nested: &'a Path,
 	out: &'a Path,
@@ -285,11 +286,7 @@ impl Audit<'_> {
 				}
 			}
 		}
-		ensure!(
-			count == if role == 'E' { 12 } else { 13 }
-				&& observed == inputs::features(role).into_iter().collect(),
-			"unexpected {role} unit features {observed:?}"
-		);
+		check_features(self.layout, role, count, &observed)?;
 		let script = single(scripts)?;
 		self.bind(&script)?;
 		let stdout = fs::read_to_string(script)?;
@@ -329,13 +326,9 @@ impl Audit<'_> {
 					.to_str()
 					.context("watcher")?;
 				ensure!(required.remove(rel), "unexpected {role} watcher {rel}");
-			} else if line.starts_with("cargo:rerun-if-env-changed=") {
-				ensure!(
-					line == "cargo:rerun-if-env-changed=CARGO_FEATURE_STOCK_MANAGEMENT",
-					"unexpected environment watcher"
-				);
 			}
 		}
+		check_watcher(self.layout, &stdout)?;
 		ensure!(required.is_empty(), "missing watchers {required:?}");
 		for key in if role == 'E' {
 			&["engine"][..]
@@ -352,11 +345,50 @@ impl Audit<'_> {
 		Ok(())
 	}
 }
+pub(super) fn check_features(
+	layout: ExportLayout,
+	role: char,
+	count: usize,
+	observed: &BTreeSet<String>,
+) -> Result<()> {
+	ensure!(
+		count == if role == 'E' { 12 } else { 13 }
+			&& *observed == layout.features(role)?.into_iter().collect(),
+		"unexpected {role} unit features {observed:?}"
+	);
+	Ok(())
+}
+
+pub(super) fn check_watcher(layout: ExportLayout, stdout: &str) -> Result<()> {
+	let mut watchers = stdout.lines().filter(|line| {
+		line.starts_with("cargo:rerun-if-env-changed=")
+			|| line.starts_with("cargo::rerun-if-env-changed=")
+	});
+	ensure!(
+		watchers.next() == Some(layout.watcher()) && watchers.next().is_none(),
+		"expected one matching environment watcher"
+	);
+	Ok(())
+}
+
+pub(super) fn check_image_read(
+	layout: ExportLayout,
+	seen: &BTreeMap<char, BTreeSet<String>>,
+) -> Result<()> {
+	let path = layout.image();
+	ensure!(
+		seen.get(&'E').is_some_and(|s| s.contains(path)),
+		"missing required E read {path}"
+	);
+	Ok(())
+}
+
 pub(super) fn audit(
 	root: &Path,
 	target: &Path,
 	files: &[inputs::File],
 	ids: &Value,
+	layout: ExportLayout,
 ) -> Result<(PathBuf, Value)> {
 	let build = target.join("release/build");
 	let out = single(
@@ -378,6 +410,7 @@ pub(super) fn audit(
 		"wrong nested root"
 	);
 	let mut a = Audit {
+		layout,
 		root,
 		nested: &nested,
 		out: &out,
@@ -495,13 +528,13 @@ pub(super) fn audit(
 		('H', "engine/image/engine_image.h"),
 		('H', "engine/launcher/mapping.h"),
 		('R', "src/main.rs"),
-		('E', "engine/image/src/stock.rs"),
 	] {
 		ensure!(
 			a.seen.get(&r).is_some_and(|s| s.contains(path)),
 			"missing required {r} read {path}"
 		);
 	}
+	check_image_read(layout, &a.seen)?;
 	let result = json!({"schema":"rnx-coverage-v1","reads":a.seen,"system":a.headers,"evidence":a.records,"ids":ids});
 	Ok((out, result))
 }

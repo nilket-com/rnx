@@ -1,7 +1,7 @@
 # rnx-postgres
 
 An independent native extension, assembled into `rnx-pg` through rnx's supported
-extension interface. Stock `rnx` does not include PostgreSQL. The package has its
+extension interface. The built-in CLI does not include PostgreSQL. The package has its
 own workspace, lockfile and notices; building the root rnx package does not build it.
 
 ```sh

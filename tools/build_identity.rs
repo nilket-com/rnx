@@ -168,7 +168,7 @@ pub fn emit(root: &Path) -> bool {
 	let state = Source::check(root);
 	let exported = matches!(state, Source::Export);
 	let image = env::var_os("CARGO_FEATURE_ENGINE_IMAGE").is_some()
-		&& env::var_os("CARGO_FEATURE_STOCK_MANAGEMENT").is_none();
+		&& env::var_os("CARGO_FEATURE_BUILTIN_CLI").is_none();
 	let installed = exported
 		&& env::var_os("RNX_EXPORT_SOURCE").is_some()
 		&& env::var("PROFILE").as_deref() == Ok("release");
@@ -190,7 +190,7 @@ pub fn emit(root: &Path) -> bool {
 	}
 	let fields = if installed {
 		assert_eq!(env::var("TARGET").as_deref(), Ok(inputs::TRIPLE));
-		inputs::stock().expect("installed recipe")
+		inputs::builtin().expect("installed recipe")
 	} else {
 		let mut fields = inputs::Fields::from([("profile".into(), "local-v1".into())]);
 		for k in ["HOST", "TARGET", "PROFILE", "OPT_LEVEL", "DEBUG"] {

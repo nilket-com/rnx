@@ -446,7 +446,7 @@ impl Source<'_> {
 }
 
 pub(super) fn standalone(args: &[OsString]) -> Result<(), String> {
-	// Explicit positions keep stock builds independent of manifest discovery.
+	// Explicit positions keep builds of the built-in CLI independent of manifest discovery.
 	let (args, offline) = match args.last().and_then(|s| s.to_str()) {
 		Some("--offline") => (&args[..args.len() - 1], true),
 		_ => (args, false),
@@ -458,10 +458,10 @@ pub(super) fn standalone(args: &[OsString]) -> Result<(), String> {
 			return Project::open(Path::new(manifest))?.package_image(Path::new(bundle), Path::new(out), offline);
 		}
 		[mode, root, out] if mode == "engine" => (root, None, out),
-		[mode, root, bundle, out] if mode == "stock" => {
+		[mode, root, bundle, out] if mode == "builtin" => {
 			(root, Some(Path::new(bundle).canonicalize().map_err(err)?), out)
 		}
-		_ => return Err("usage: image engine RUNTIME OUTPUT | image stock RUNTIME ENGINE-BUNDLE OUTPUT | image project MANIFEST ENGINE-BUNDLE OUTPUT [--offline]".into()),
+		_ => return Err("usage: image engine RUNTIME OUTPUT | image builtin RUNTIME ENGINE-BUNDLE OUTPUT | image project MANIFEST ENGINE-BUNDLE OUTPUT [--offline]".into()),
 	};
 	Source {
 		project_engine: false,

@@ -1,5 +1,5 @@
 //! Only the reviewed installed pair turns a pre-invocation refusal into a
-//! terminal diagnostic. Stock and other installed routes keep their oracle.
+//! terminal diagnostic. The built-in CLI and other installed routes keep their oracle.
 use super::*;
 use crate::engine::Options;
 use rune::execution::{

@@ -21,8 +21,8 @@ success() {
 	grep -Fxq 'rnx: engine=execution native-requested=on' "$out/stderr"
 	grep -Fxq 'rnx: callback-count=1' "$out/stderr"
 }
-mkdir "$out/stock"
-sh "$src/tests/stock-file.sh" "$image" "$out/stock"
+mkdir "$out/builtin"
+sh "$src/tests/builtin-file.sh" "$image" "$out/builtin"
 success plain 42
 success tagged 43
 mv "$out/plain" "$out/relocated"

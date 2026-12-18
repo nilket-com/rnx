@@ -1,5 +1,5 @@
 #![cfg(all(
-	feature = "stock-management",
+	feature = "builtin-cli",
 	target_arch = "x86_64",
 	target_os = "linux",
 	target_env = "gnu"
@@ -325,7 +325,7 @@ fn sealed_image_runs_without_a_writable_cache_or_a_resolvable_home() {
 	fs::create_dir(&base).unwrap();
 	fs::set_permissions(&base, Permissions::from_mode(0o555)).unwrap();
 	// Simulate an NSS backend with no entry for the real uid. The actual
-	// stock binary performs home discovery, materialization and exec.
+	// built-in CLI performs home discovery, materialization and exec.
 	let override_source = app.root.join("missing-passwd.c");
 	let passwd_override = app.root.join("missing-passwd.so");
 	fs::write(

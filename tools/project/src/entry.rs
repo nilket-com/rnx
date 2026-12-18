@@ -7,33 +7,33 @@ pub struct Coordinates {
 	pub state: &'static str,
 	pub source_hint: &'static str,
 }
-thread_local! {static STOCK:Cell<Option<Coordinates>>=const{Cell::new(None)};}
-thread_local! {static STOCK_RUNNER: Cell<bool> = const { Cell::new(false) };}
-/// Called only by the stock binary before entering the runner; no tool startup.
-pub fn mark_stock_runner() {
-	STOCK_RUNNER.set(true);
+thread_local! {static BUILTIN_COORDINATES:Cell<Option<Coordinates>>=const{Cell::new(None)};}
+thread_local! {static BUILTIN_RUNNER: Cell<bool> = const { Cell::new(false) };}
+/// Called only by the built-in CLI before entering the runner; no tool startup.
+pub fn mark_builtin_runner() {
+	BUILTIN_RUNNER.set(true);
 }
-pub fn is_stock_runner() -> bool {
-	STOCK_RUNNER.get()
+pub fn is_builtin_runner() -> bool {
+	BUILTIN_RUNNER.get()
 }
 
 pub(crate) fn coordinates() -> Option<Coordinates> {
-	STOCK.get()
+	BUILTIN_COORDINATES.get()
 }
-pub(crate) fn stock() -> bool {
+pub(crate) fn builtin() -> bool {
 	coordinates().is_some()
 }
 pub fn dispatch(args: Vec<OsString>) -> Result<(), String> {
 	crate::workflow::cli(args)
 }
-pub fn dispatch_stock(args: Vec<OsString>, coordinates: Coordinates) -> Result<(), String> {
+pub fn dispatch_builtin(args: Vec<OsString>, coordinates: Coordinates) -> Result<(), String> {
 	struct Restore(Option<Coordinates>);
 	impl Drop for Restore {
 		fn drop(&mut self) {
-			STOCK.set(self.0);
+			BUILTIN_COORDINATES.set(self.0);
 		}
 	}
-	let _restore = Restore(STOCK.replace(Some(coordinates)));
+	let _restore = Restore(BUILTIN_COORDINATES.replace(Some(coordinates)));
 	dispatch(args)
 }
 pub(crate) fn quote(path: &Path) -> Result<String, String> {
@@ -48,7 +48,7 @@ pub(crate) fn project_prefix() -> Result<String, String> {
 	Ok(format!(
 		"{}{}",
 		quote(&exe)?,
-		if stock() { " project" } else { "" }
+		if builtin() { " project" } else { "" }
 	))
 }
 pub(crate) fn recovery_for_engine(
@@ -175,9 +175,9 @@ mod tests {
 			assert!(e.contains("placeholder"));
 			assert!(e.contains("export RNX_DEP_RUNTIME='/absolute/path/to/rnx'"));
 		}
-		assert!(!stock());
-		assert!(dispatch_stock(vec!["not-a-command".into()], clean).is_err());
-		assert!(!stock());
+		assert!(!builtin());
+		assert!(dispatch_builtin(vec!["not-a-command".into()], clean).is_err());
+		assert!(!builtin());
 	}
 	#[test]
 	fn command_prefix_quotes_the_executable_and_selects_only_the_project_group() {

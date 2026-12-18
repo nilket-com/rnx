@@ -310,8 +310,9 @@ fn describe(request: &protocol::Fields, proposed: Option<&Path>) -> Result<Descr
 		if !request[&4].is_empty() {
 			return Err("custom executable needs a project association; open it through rnx project session".into());
 		}
-		let runtime = if crate::entry::stock() && std::env::var_os("RNX_DEP_RUNTIME").is_none() {
-			let coordinate = crate::entry::coordinates().ok_or("missing stock coordinates")?;
+		let runtime = if crate::entry::builtin() && std::env::var_os("RNX_DEP_RUNTIME").is_none() {
+			let coordinate =
+				crate::entry::coordinates().ok_or("missing built-in CLI coordinates")?;
 			coordinate.notice()?;
 			git = Some(coordinate);
 			None

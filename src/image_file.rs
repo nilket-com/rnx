@@ -35,9 +35,9 @@ impl Write for Diagnostic {
 	}
 }
 thread_local! { static REPORT: RefCell<Option<Diagnostic>> = const { RefCell::new(None) }; }
-thread_local! { static STOCK_STREAM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+thread_local! { static BUILTIN_STREAM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 pub(crate) fn diagnostic(line: fmt::Arguments<'_>) -> bool {
-	if STOCK_STREAM.get() {
+	if BUILTIN_STREAM.get() {
 		eprintln!("{line}");
 		return true;
 	}
@@ -158,10 +158,10 @@ pub fn product_file(
 	struct Stream;
 	impl Drop for Stream {
 		fn drop(&mut self) {
-			STOCK_STREAM.set(false);
+			BUILTIN_STREAM.set(false);
 		}
 	}
-	STOCK_STREAM.set(true);
+	BUILTIN_STREAM.set(true);
 	let _stream = Stream;
 	presentation::initialize(presentation::Mode::Auto);
 	let lifecycle = Lifecycle::new(true)?;
@@ -180,10 +180,10 @@ pub fn product_file(
 			.map_err(|error| format!("file extensions: {:?}", error.kind))?;
 		#[cfg(feature = "image-effect-controls")]
 		if paired {
-			let (mut stock, _, _http) = crate::serving_context(&lifecycle, true)?;
-			crate::file_arguments(&mut stock, vec![])?;
-			let expected = stock.image_stock_surface();
-			let actual = context.image_stock_surface();
+			let (mut builtin, _, _http) = crate::serving_context(&lifecycle, true)?;
+			crate::file_arguments(&mut builtin, vec![])?;
+			let expected = builtin.image_builtin_surface();
+			let actual = context.image_builtin_surface();
 			if expected != actual {
 				let first = expected
 					.iter()
@@ -191,7 +191,7 @@ pub fn product_file(
 					.position(|(a, b)| a != b)
 					.unwrap_or(expected.len().min(actual.len()));
 				return Err(format!(
-					"stock surface differs at {first}: {:?} vs {:?}",
+					"built-in CLI surface differs at {first}: {:?} vs {:?}",
 					expected.get(first),
 					actual.get(first)
 				)
@@ -248,7 +248,7 @@ pub(crate) fn route_event(
 	}
 }
 
-/// Startup-linked, process-owning stock file entry. The shared file runner
+/// Startup-linked, process-owning file entry for the built-in CLI. The shared file runner
 /// retains the original Sources and Loader through a pre-effect refusal.
 pub fn installed_file(observer: Option<RouteObserver>) -> crate::Result<()> {
 	struct Restore;

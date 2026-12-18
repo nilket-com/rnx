@@ -25,14 +25,14 @@ plant() (
 		fi
 		case "$name:$path" in
 			plan:*|final:*|readme:*) printf '\n' >>"$file" ;;
-			outer:src/main.rs|nested:engine/image/src/stock.rs)
+			outer:src/main.rs|nested:"$entry_source")
 				printf '\nconst _: &[u8] = include_bytes!("outside0452.bin");\n' >>"$file" ;;
 			*:*/outside0452.bin|*:*/outside0452.h)
 				test ! -s "$file"
 				printf '/* unlisted read */\n' >"$file" ;;
 			native:engine/launcher/installed/main.c)
 				printf '\n#include "outside0452.h"\n' >>"$file" ;;
-			wrong-role:engine/image/src/stock.rs)
+			wrong-role:"$entry_source")
 				# This is a runner-only source. No ambiguity about ../ normalization.
 				printf '\nconst _: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/main.rs"));\n' >>"$file" ;;
 			escape:tools/identity/inputs.tsv|duplicate:tools/identity/inputs.tsv)
@@ -72,14 +72,22 @@ prepare() {
 		touch "$out/rehearsal-only"
 	fi
 	grep -Fxq $'R\tsource\t100644\tsrc/main.rs' "$manifest"
+	local entry_source=engine/image/src/builtin.rs
+	local prior=engine/image/src/stock.rs
+	if [[ ! -e "$entry_source" && ! -L "$entry_source" ]]; then
+		entry_source=$prior
+	else
+		[[ ! -e "$prior" && ! -L "$prior" ]] || die "mixed image sources"
+	fi
+	[[ -f "$entry_source" && ! -L "$entry_source" ]] || die "missing image source"
 	printf 'base\t%s\n' "$base" >"$out/revisions.tsv"
 	plant plan plans/impl/0451_exact_length_array_iterators_sum_the_elements_a_comparison_keeps_in_source_positions_on_several_cores.md
 	plant final tools/final/src/main.rs
 	plant readme rune/README.md
 	plant outer src/main.rs src/outside0452.bin
 	plant native engine/launcher/installed/main.c engine/launcher/installed/outside0452.h
-	plant nested engine/image/src/stock.rs engine/image/src/outside0452.bin
-	plant wrong-role engine/image/src/stock.rs
+	plant nested "$entry_source" engine/image/src/outside0452.bin
+	plant wrong-role "$entry_source"
 	plant escape tools/identity/inputs.tsv
 	plant duplicate tools/identity/inputs.tsv
 	test -z "$(git status --porcelain)"

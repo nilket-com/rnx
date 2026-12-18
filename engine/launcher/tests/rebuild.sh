@@ -21,8 +21,8 @@ case "$LINK_CONTROL" in
 esac
 SH
 chmod +x "$scratch_dir/bin/cc"
-out="$scratch_dir/stock"
-build() { "$tool" image stock "$root" "$bundle" "$out" --offline; }
+out="$scratch_dir/builtin"
+build() { "$tool" image builtin "$root" "$bundle" "$out" --offline; }
 state() {
 	stat -c '%i %s' "$out" "$out/rnx" "$out/libengine_image.so" "$out/image-package.json"
 	sha256sum "$out/rnx" "$out/libengine_image.so" "$out/image-package.json"
@@ -39,7 +39,7 @@ state >"$scratch_dir/after"
 cmp "$scratch_dir/before" "$scratch_dir/after"
 export LINK_CONTROL=interrupt READY="$scratch_dir/ready"
 mkfifo "$READY"
-"$tool" image stock "$root" "$bundle" "$out" --offline >"$scratch_dir/stdout" 2>"$scratch_dir/err" &
+"$tool" image builtin "$root" "$bundle" "$out" --offline >"$scratch_dir/stdout" 2>"$scratch_dir/err" &
 pid=$!
 if ! timeout 30 grep -Fxq ready "$READY"; then kill -TERM "$pid" || :; wait "$pid" || :; exit 1; fi
 kill -TERM "$pid"
@@ -54,7 +54,7 @@ test -z "$(find "$scratch_dir" -maxdepth 1 -name '.rnx-image-build-*' -print)"
 # A damaged copy must never acquire a new launcher or replace a good one.
 cp -R "$bundle" "$scratch_dir/stale"
 printf x >>"$scratch_dir/stale/libengine_image.so"
-if "$tool" image stock "$root" "$scratch_dir/stale" "$out" >"$scratch_dir/stdout" 2>"$scratch_dir/err"; then exit 1; fi
+if "$tool" image builtin "$root" "$scratch_dir/stale" "$out" >"$scratch_dir/stdout" 2>"$scratch_dir/err"; then exit 1; fi
 grep -Fq 'stale receipt or altered package' "$scratch_dir/err"
 state >"$scratch_dir/after"
 cmp "$scratch_dir/before" "$scratch_dir/after"

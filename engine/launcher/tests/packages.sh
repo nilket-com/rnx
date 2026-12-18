@@ -2,12 +2,12 @@
 # Behavioral controls for two finished, relocatable packages. No build inputs
 # are mounted in the namespace where either package runs.
 set -eu
-stock=$(realpath "$1")
+builtin=$(realpath "$1")
 pair=$(realpath "$2")
 data=$(realpath "$3")
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-cp -R "$stock" "$scratch/stock"
+cp -R "$builtin" "$scratch/builtin"
 cp -R "$pair" "$scratch/pair"
 mkdir "$scratch/data"
 cp "$data/features.csv" "$data/mlp.safetensors" "$scratch/data/"
@@ -29,7 +29,7 @@ inside() {
 		--symlink usr/bin /bin --ro-bind /etc /etc --dev /dev --proc /proc --tmpfs /tmp \
 		--bind "$scratch" /fixture --chdir /fixture --clearenv --setenv PATH /usr/bin --setenv HOME /tmp "$@"
 }
-for kind in stock pair; do
+for kind in builtin pair; do
 	inside "/fixture/$kind/rnx" run --debug-engine scalar.rn 'two words' '' >"$scratch/out" 2>"$scratch/err"
 	test "$(cat "$scratch/out")" = '["a/b", ["two words", ""], ["two words", ""]]'
 	grep -Fxq 'rnx: engine=execution native-requested=on' "$scratch/err"
@@ -42,12 +42,12 @@ done
 inside /fixture/pair/rnx run --debug-engine check.rn data >"$scratch/out" 2>"$scratch/err"
 test "$(cat "$scratch/out")" = 64
 grep -Fxq 'rnx: engine=execution native-requested=on' "$scratch/err"
-test "$(sha256sum <"$scratch/stock/libengine_image.so")" = "$(sha256sum <"$scratch/pair/libengine_image.so")"
+test "$(sha256sum <"$scratch/builtin/libengine_image.so")" = "$(sha256sum <"$scratch/pair/libengine_image.so")"
 readelf -d "$scratch/pair/rnx" | grep -Fq '[$ORIGIN]'
 test "$(readelf -d "$scratch/pair/rnx" | grep -Fc '[libengine_image.so]')" = 1
 for mode in shadow substituted missing; do
 	case $mode in
-		shadow) set -- /usr/bin/env LD_LIBRARY_PATH=/fixture/stock ;;
+		shadow) set -- /usr/bin/env LD_LIBRARY_PATH=/fixture/builtin ;;
 		substituted) printf 'x' >>"$scratch/pair/libengine_image.so"; set -- ;;
 		missing) rm "$scratch/pair/libengine_image.so"; set -- ;;
 	esac

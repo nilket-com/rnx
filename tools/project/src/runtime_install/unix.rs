@@ -219,7 +219,7 @@ fn install_help() -> String {
 fn override_notice(root: &Path, id: &str) -> Result<(), String> {
 	let source = root.join("entries").join(id).join("source");
 	println!(
-		"To use this source explicitly with the stock dependency workflow:\nexport RNX_DEP_RUNTIME={}\nStore selection alone does not override the stock Git default.",
+		"To use this source explicitly with the built-in CLI dependency workflow:\nexport RNX_DEP_RUNTIME={}\nStore selection alone does not override the built-in CLI Git default.",
 		crate::entry::quote(&source)?
 	);
 	Ok(())

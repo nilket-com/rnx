@@ -1,11 +1,11 @@
 #!/bin/sh
-# Paths: linked image, empty private output directory, optional stock oracle.
+# Paths: linked image, empty private output directory, optional built-in CLI oracle.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 image=$(realpath -- "$1")
 out=$(realpath -- "$2")
-stock=${3:-}
-cc -std=c11 -O2 -Wall -Wextra -Werror "$src/stock.c" "$image" "-Wl,-rpath,$(dirname -- "$image")" -o "$out/invoke"
+builtin=${3:-}
+cc -std=c11 -O2 -Wall -Wextra -Werror "$src/builtin.c" "$image" "-Wl,-rpath,$(dirname -- "$image")" -o "$out/invoke"
 cd "$out"
 cat >helper.rn <<'RUNE'
 pub fn value(a) { [path::join("a", "b"), a, env::args()] }
@@ -43,9 +43,9 @@ run() {
 	test "$status" = "$expected"
 }
 long=$(printf '%09000d' 0)
-for role in image stock; do
+for role in image builtin; do
 	if [ "$role" = image ]; then set -- ./invoke
-	elif [ -n "$stock" ]; then set -- "$stock" run --debug-engine --budget 2000000000
+	elif [ -n "$builtin" ]; then set -- "$builtin" run --debug-engine --budget 2000000000
 	else continue
 	fi
 	run "$role-normal" 0 "$@" ordinary.rn 'two words' ''
@@ -76,9 +76,9 @@ for role in image stock; do
 	' sh "$role" "$@"
 	grep -Fxq interrupted "$role-interrupt.err"
 done
-if [ -n "$stock" ]; then
+if [ -n "$builtin" ]; then
 	for name in normal terminal exit-0 exit-23 interrupt; do
-		for stream in out err; do cmp "stock-$name.$stream" "image-$name.$stream"; done
+		for stream in out err; do cmp "builtin-$name.$stream" "image-$name.$stream"; done
 	done
 fi
 run refused 78 ./invoke refused.rn refused-count

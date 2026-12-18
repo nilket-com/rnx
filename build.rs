@@ -293,12 +293,12 @@ fn main() {
 		let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
 		verification_pins(&root, &out).expect("verification compile-time source binding");
 	}
-	println!("cargo:rerun-if-env-changed=CARGO_FEATURE_STOCK_MANAGEMENT");
-	if std::env::var_os("CARGO_FEATURE_STOCK_MANAGEMENT").is_none() {
+	println!("cargo:rerun-if-env-changed=CARGO_FEATURE_BUILTIN_CLI");
+	if std::env::var_os("CARGO_FEATURE_BUILTIN_CLI").is_none() {
 		return;
 	}
 	// The private verifier manifest declares a test executable and disables
-	// both the stock binary and the library needed by the engine image.
+	// both the built-in CLI and the library needed by the engine image.
 	if !verification_only && std::env::var("TARGET").as_deref() == Ok("x86_64-unknown-linux-gnu") {
 		if exported
 			&& std::env::var("PROFILE").as_deref() == Ok("release")
@@ -327,8 +327,11 @@ fn main() {
 			.arg(std::env::var_os("OUT_DIR").unwrap())
 			.arg(features)
 			.status()
-			.expect("start the stock file bundle build");
-		assert!(status.success(), "stock file bundle build failed: {status}");
+			.expect("start the built-in CLI file bundle build");
+		assert!(
+			status.success(),
+			"built-in CLI file bundle build failed: {status}"
+		);
 		let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
 		println!(
 			"cargo:rustc-link-arg-bin=rnx={}",

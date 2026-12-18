@@ -1497,7 +1497,7 @@
       "path": "src/lib.rs",
       "start": "fn install_core(",
       "end": "\nfn compile(",
-      "sha256": "2e41c5e11adb6a468a1b24e094706e261a56b5679323f7efc03f1130708b1abd"
+      "sha256": "02cb9a09edadf46a52ffcb6f7f73024b4d0bf25496afd0e7af83d343d97f64f0"
     },
     "test_only_root_change": "ADR 0322 pins install_core and install_core_with_dense together. Stock keeps its installer order and includes interchange; the provider entry supplies its own Dense."
   }

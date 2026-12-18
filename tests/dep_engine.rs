@@ -9,7 +9,7 @@ fn dependency_handover_preserves_engine_and_precommit_state() {
 			"/tests/fixtures/dep_engine.py"
 		))
 		.arg(env!("CARGO_BIN_EXE_rnx"))
-		.arg(if cfg!(feature = "stock-management") {
+		.arg(if cfg!(feature = "builtin-cli") {
 			"project"
 		} else {
 			"scratch"

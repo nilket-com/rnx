@@ -7,10 +7,10 @@ E	source	100644	engine/image/provider_abi.rs
 E	source	100644	engine/image/src/adapter_inputs.rs
 E	source	100644	engine/image/src/adapters.rs
 RE	source	100644	engine/image/src/affinity.c
+E	source	100644	engine/image/src/builtin.rs
 E	source	100644	engine/image/src/handles.rs
 E	source	100644	engine/image/src/lib.rs
 E	source	100644	engine/image/src/provider.rs
-E	source	100644	engine/image/src/stock.rs
 RE	source	100755	engine/launcher/installed/build-export.sh
 REH	source	100755	engine/launcher/installed/build.sh
 RE	source	100755	engine/launcher/installed/export-rustc.sh

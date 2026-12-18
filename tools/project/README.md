@@ -1,7 +1,7 @@
 # rnx project
 
-Local source packages and native extensions, dispatched by the stock `rnx`
-executable. The implementation remains a separate Cargo workspace with no runner
+Local source packages and native extensions, dispatched by the built-in CLI.
+The implementation remains a separate Cargo workspace with no runner
 dependency. Defaults-off runner consumers omit management and its dependencies.
 
 For first use, install one binary and open its session:
@@ -32,10 +32,10 @@ This is an unpublished Git/source distribution. `cargo package` refuses the
 unpublished internal path dependency; no registry package is claimed. A separately
 built `rnx-project` compatibility executable uses the same implementation with
 the old argument grammar (`rnx-project lock`, `rnx-project runtime`, and so on).
-It is not required beside stock `rnx` and is not a shell forwarding wrapper.
+It is not required beside the built-in CLI and is not a shell forwarding wrapper.
 
-Git declarations now support the complete dependency transition. A clean stock
-binary with known repository coordinates can acquire its own revision through
+Git declarations now support the complete dependency transition. A clean built-in CLI
+build with known repository coordinates can acquire its own revision through
 Cargo after consent; dirty/unknown builds print an explicit path override.
 No default runtime installation or companion executable is needed.
 
@@ -326,7 +326,7 @@ installations stay: older tools, live sessions and kernels can still reference
 them. A new Polars assembly can occupy another approximately 1.5 GB. Removal is
 the record immediately after 0065; a superseded key is not proof of no users.
 For an installed runtime from the SHA-256 format, `runtime show`, `runtime select`
-and stock `:dep` print the exact command for its retained source, for example:
+and `:dep` in the built-in CLI print the exact command for its retained source, for example:
 
 ```sh
 rnx runtime install --from '/your/data/rnx/runtimes/entries/OLD_ID/source'
@@ -588,9 +588,9 @@ identity. Already-installed names are a no-op (silent under `:dep`). Use
 binding loss, not dynamic loading; saved history is reloaded but never
 replayed.
 
-A stock session delegates to its own executable. Associated sessions use their
+A built-in CLI session delegates to its own executable. Associated sessions use their
 recorded manager. An unassociated assembled session uses `RNX_PROJECT_TOOL` when
-set, otherwise a stock `rnx` on PATH after a bounded capability check. Invalid
+set, otherwise the built-in CLI on PATH after a bounded capability check. Invalid
 explicit overrides refuse without fallback. `RNX_DEP_RUNTIME` selects a path
 runtime; it never silently replaces an associated project. A retained scratch project is created
 only after consent (the request itself under `:dep`). A `:depv` replacement
@@ -634,7 +634,7 @@ source identity validate; corrupted content still refuses. Discovery and launch
 do not repair permissions. A failed repair can leave some modes tightened but
 does not select an unvalidated installation.
 
-Stock `:dep` defaults to the manager's recorded Git revision and does not consult
+In the built-in CLI, `:dep` defaults to the manager's recorded Git revision and does not consult
 this store. Install, select and show print the exact `RNX_DEP_RUNTIME` export
 needed to use an installation explicitly. Selection still serves older tools and
 the compatibility entrypoint. `RNX_DEP_RUNTIME` is an absolute-path override;
@@ -688,11 +688,11 @@ with the manifest to opt into the new recipe. Until then, the manager counts lau
 
 ### Building explicit engine ABI clients
 
-On x86_64 Linux, build a release engine bundle once and choose an output directory for each launcher. The parent directories must exist.
+On x86_64 Linux, build a release engine bundle once and choose an output directory for each launcher. The parent directories must exist. The built-in CLI also accepts `rnx project image builtin` with the same arguments as `rnx-project image builtin`.
 
 ```sh
 rnx-project image engine /path/to/rnx ./engine-bundle --offline
-rnx-project image stock /path/to/rnx ./engine-bundle ./stock-package --offline
+rnx-project image builtin /path/to/rnx ./engine-bundle ./builtin-package --offline
 rnx-project image project ./rnx.toml ./engine-bundle ./project-package --offline
 ./project-package/rnx run script.rn 'first argument'
 ```

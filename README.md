@@ -147,7 +147,7 @@ are not a transaction. A publication failure reports the completed count.
 Already-formatted files are not rewritten. Run `rnx fmt --help` for the command.
 
 On x86_64 GNU/Linux, installing from this checkout with `cargo install --locked
---path .` produces one stock executable. On the first `rnx run FILE`, it
+--path .` produces one built-in CLI. On the first `rnx run FILE`, it
 writes its embedded file helper and engine image to a private generation under
 `$XDG_CACHE_HOME/rnx-file-images` (default `$HOME/.cache/rnx-file-images`).
 A full byte check records the identities of both files. Later runs reuse it while
@@ -427,14 +427,14 @@ unsupported-terminal modes (`dumb`, `cons25`, `emacs`, case-insensitively)
 write prompts even for pipes, and now write numbered results there too.
 Script output, colon-command output, and diagnostics do not get result markers.
 
-On Linux, the stock executable now includes the project manager:
+On Linux, the built-in CLI now includes the project manager:
 `rnx project lock|build|run|session|eval`, `rnx runtime ...`, and `rnx cache ...`.
 Ordinary `rnx repl` and `rnx eval` retain their runner meanings. Management
 runs before any runner context or settings are loaded. Generated applications
 omit management and delegate dependency preparation to their associated manager,
-or an explicit `RNX_PROJECT_TOOL`, or a capable stock `rnx` on PATH.
+or an explicit `RNX_PROJECT_TOOL`, or a capable built-in CLI on PATH.
 
-On x86-64 GNU/Linux, newly locked projects using the stock runtime alone or
+On x86-64 GNU/Linux, newly locked projects using the runtime without extensions or
 the reviewed Candle and Polars pair embed the file engine in their executable.
 Both `rnx project run` and the generated app's `run` command use that engine.
 An existing lock keeps its original executable recipe. To migrate, update the
@@ -444,14 +444,14 @@ uses its previous runner. The manager counts runs of a historical lock under
 `historical_lock`. Direct launches of already-built executables keep their
 original reporting behavior.
 
-A clean stock build with known Git coordinates describes its revision without
+A clean build of the built-in CLI with known Git coordinates describes its revision without
 fetching. `:dep polars` uses Cargo to acquire that revision, builds or attaches
 to its assembly, probes startup and restarts the session; `:depv polars` does
 the same after showing the description and asking. No runtime
 installation or companion program is required. Dirty or unknown builds print a
 path-override recovery. Existing path projects and
 `RNX_DEP_RUNTIME=/absolute/path/to/rnx` retain their content checks. A selected
-runtime is not an implicit stock default; `rnx runtime show` prints its explicit
+runtime is not an implicit default for the built-in CLI; `rnx runtime show` prints its explicit
 override. Gate 3 exercises this with a private fixture origin; record 0067's
 published-origin first-use and matched timing gates are still pending.
 
@@ -462,7 +462,7 @@ result is verified before publishing the lock. The other checks refuse edits
 without repairing them.
 
 A session opened with `rnx project session --manifest ...` edits that project;
-a stock session creates a retained scratch project; with `:dep` the request is
+a built-in CLI session creates a retained scratch project; with `:dep` the request is
 the consent, with `:depv` a confirmation is asked first. The absolute,
 shell-quoted command to reopen the scratch project is the first line of its
 `.rnx/dep.log` and is printed by a `:depv` replacement.
@@ -865,7 +865,7 @@ registration checks do not bound that work.
 The default `count-allocations` feature supplies the executable's global
 allocator, allocation reports and ceiling. An application cannot declare a
 second global allocator while it is enabled. Turning off rnx's default
-features disables accounting and its ceiling, just as in the stock binary.
+features disables accounting and its ceiling, just as in the built-in CLI.
 Extensions' retained allocations count toward that ceiling.
 
 An extension whose pending futures hold resources can opt into cancellation:
@@ -895,7 +895,7 @@ not. A destructor panic retires the context; a worker reports state loss.
 
 This primitive requires resources that close on drop. It does not drain spawned
 tasks, stop blocking calls, roll back server-side effects, or retry work. HTTP
-uses this same execution-scoped ownership, including in stock rnx contexts.
+uses this same execution-scoped ownership, including in contexts of the built-in CLI.
 `process::exit` invokes cleanup
 for registered owners explicitly; a native future currently on the poll stack
 ends with the process, since there is no subsequent return from that call.
@@ -903,11 +903,11 @@ ends with the process, since there is no subsequent return from that call.
 The first external capability is [rnx-postgres](https://github.com/nilket-com/rnx/blob/main/adapters/postgres/README.md).
 It builds its own `rnx-pg` executable with `postgres::query`, using typed
 parameters and tracked per-call connections. It is an independent workspace;
-stock rnx's dependency graph and batteries do not include the database driver.
+the built-in CLI's dependency graph and batteries do not include the database driver.
 
 ### HTTP handlers
 
-The stock build includes `rnx serve handler.rn`, an HTTP/1 host with an axum
+The built-in CLI includes `rnx serve handler.rn`, an HTTP/1 host with an axum
 transport and reusable Rune invocation slots. For example:
 
 ```rune
@@ -983,8 +983,8 @@ Tables are capped at 256 rows and 64 KiB of retained text, patterns at 1,024 byt
 64 segments and 16 parameters. Startup table execution uses the configured
 instruction budget and timeout; trusted native calls can still delay it.
 
-`http-server` is a stock default feature, separate from `server-runtime`'s embedding
-API. Serve currently supports stock builds only: extension-bearing executables
+`http-server` is a default feature of the built-in CLI, separate from `server-runtime`'s embedding
+API. Serve currently supports the built-in CLI only: extension-bearing executables
 are refused because their one-shot builders cannot be replayed across workers
 and replacement slots. Adapter-enabled serving needs a separate factory contract.
 

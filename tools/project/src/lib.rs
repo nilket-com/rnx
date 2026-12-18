@@ -25,7 +25,7 @@ mod wire;
 mod workflow;
 
 mod entry;
-pub use entry::{Coordinates, dispatch, dispatch_stock, is_stock_runner, mark_stock_runner};
+pub use entry::{Coordinates, dispatch, dispatch_builtin, is_builtin_runner, mark_builtin_runner};
 #[cfg(all(test, target_os = "linux"))]
 mod fork_hold;
 #[cfg(test)]

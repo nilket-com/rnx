@@ -12,6 +12,13 @@ const INPUTS: &str = include_str!("fixtures/0452/inputs.tsv");
 const CARRY: &str = include_str!("fixtures/0452/carry.tsv");
 const FILES: [&str; 5] = ["installed", "engine", "helper", "observer", "witness"];
 
+fn live_source(path: &str) -> &str {
+	match path {
+		"engine/image/src/stock.rs" => "engine/image/src/builtin.rs",
+		_ => path,
+	}
+}
+
 fn fixture(name: &str) -> PathBuf {
 	Path::new(env!("CARGO_MANIFEST_DIR"))
 		.join("tests/fixtures/0452")
@@ -86,7 +93,7 @@ fn cases_are_complete_and_the_signer_is_independent_of_the_index() {
 		if matches!(op, "append" | "replace") {
 			let source = Path::new(env!("CARGO_MANIFEST_DIR"))
 				.join("../..")
-				.join(rel);
+				.join(live_source(rel));
 			let copy = scratch.0.join("copy");
 			fs::write(&copy, fs::read(&source).unwrap()).unwrap();
 			change_file(&copy, op, arg);
@@ -164,7 +171,7 @@ fn source_id_projections() {
 				}
 				atomic_json(&options, &doc).unwrap();
 			}
-			_ => change_file(&dir.join("source").join(rel), op, arg),
+			_ => change_file(&dir.join("source").join(live_source(rel)), op, arg),
 		}
 		let after = snapshot();
 		for (member, key) in [('R', "runner"), ('E', "engine"), ('H', "helper")] {

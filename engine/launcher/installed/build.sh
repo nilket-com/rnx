@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs only for the installed stock CLI. The image's dependency on rnx has
+# Runs only for the installed built-in CLI. The image's dependency on rnx has
 # default features disabled and cannot reach this build again.
 set -eu
 out=$1

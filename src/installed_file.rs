@@ -87,7 +87,7 @@ fn cache<const PROJECT: bool>() -> Result<File, CacheError> {
 	fs::create_dir_all(&base).map_err(storage)?;
 	let root = cache_dir(&base.join("rnx-file-images"))?;
 	if PROJECT {
-		// Earlier stock launchers sweep digest-named children of the root.
+		// Earlier launchers for the built-in CLI sweep digest-named children of the root.
 		// Their sweep never enters this directory.
 		cache_dir(&fd_path(root.as_raw_fd()).join("projects"))
 	} else {
@@ -569,7 +569,7 @@ pub fn launch_bundle<B: EmbeddedFileBundle, const PROJECT: bool, const PAIR: boo
 		handoff.push_str(&format!(",{fd}"));
 	}
 	command.arg(handoff).args(env::args_os().skip(1));
-	// SAFETY: this stock CLI is about to exec before starting any service
+	// SAFETY: this built-in CLI is about to exec before starting any service
 	// threads. Only fcntl/dup2 run between descriptor setup and exec.
 	let image_fd = image.as_raw_fd();
 	unsafe {

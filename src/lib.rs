@@ -121,13 +121,13 @@ fn install_core(context: &mut Context) -> Result<Vec<host::HostFunction>> {
 
 fn install_core_with_dense(
 	context: &mut Context,
-	stock_dense: bool,
+	include_dense: bool,
 ) -> Result<Vec<host::HostFunction>> {
 	platform::watch_for_interrupt();
 	let mut functions = json::install(context)?;
 	functions.extend(io::install(context)?);
 	// record 0129: the neutral block adapters exchange numbers through
-	if stock_dense {
+	if include_dense {
 		functions.extend(interchange::install(context)?);
 	}
 	functions.extend(process::install(context)?);
@@ -189,13 +189,13 @@ Flags for `repl`: --engine=auto|legacy|execution (default: legacy; execution is 
 ///
 /// Version, help, selfcheck and the pure settings evaluator do not invoke
 /// builders. Serving contexts invoke each builder once and retain modules
-/// across session resets. As with the stock executable, some dispatch paths
+/// across session resets. As with the built-in CLI, some dispatch paths
 /// exit the process; ordinary returns preserve Rust's `Termination` behavior.
 pub fn main_with(extensions: Extensions) -> std::result::Result<(), Box<dyn std::error::Error>> {
 	run_cli(extensions, None)
 }
 
-/// Stock binary only: replace this process for automatically selected files.
+/// Built-in CLI only: replace this process for automatically selected files.
 #[doc(hidden)]
 pub fn main_with_installed_files(launch: fn(bool) -> std::io::Result<()>) -> Result<()> {
 	run_cli(Extensions::none(), Some(launch))
@@ -362,7 +362,7 @@ fn main_inner<const FILE_ORACLE: bool>(
 	presentation::set_palette(settings.palette);
 	presentation::initialize(mode.or(settings.mode).unwrap_or(presentation::Mode::Auto));
 	splash = splash && settings.splash.unwrap_or(true);
-	// HTTP uses the same lifecycle as extensions, even in the stock executable.
+	// HTTP uses the same lifecycle as extensions, even in the built-in CLI.
 	// Keep activation after version/help and pure settings evaluation.
 	let lifecycle = lifecycle::Lifecycle::new(true)?;
 	let result = serve::<FILE_ORACLE>(
@@ -491,10 +491,10 @@ fn file_arguments(context: &mut Context, args: Vec<String>) -> Result<Value> {
 
 fn serving_context(
 	lifecycle: &lifecycle::Lifecycle,
-	stock_dense: bool,
+	include_dense: bool,
 ) -> Result<(Context, Vec<host::HostFunction>, http::State)> {
 	let mut context = Context::with_default_modules()?;
-	let mut host_functions = install_core_with_dense(&mut context, stock_dense)?;
+	let mut host_functions = install_core_with_dense(&mut context, include_dense)?;
 	host_functions.extend(fs::install(&mut context)?);
 	host_functions.extend(path::install(&mut context)?);
 	host_functions.extend(time::install(&mut context)?);
@@ -524,14 +524,14 @@ fn serve<const FILE_ORACLE: bool>(
 		feature = "project-handoff",
 		feature = "engine-image"
 	)))]
-	let stock_dense = true;
+	let include_dense = true;
 	#[cfg(all(
 		target_os = "linux",
 		feature = "project-handoff",
 		feature = "engine-image"
 	))]
-	let stock_dense = !image_file::has_pair();
-	let (mut context, mut host_functions, http) = serving_context(lifecycle, stock_dense)?;
+	let include_dense = !image_file::has_pair();
+	let (mut context, mut host_functions, http) = serving_context(lifecycle, include_dense)?;
 	// File arguments are selected below, after the existing run flags. All
 	// other entry points have an empty script-argument snapshot.
 	if !args.first().is_some_and(|arg| arg == "run") {

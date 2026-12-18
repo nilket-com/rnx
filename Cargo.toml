@@ -33,9 +33,9 @@ members = ["rune/crates/rune", "rune/crates/rune-alloc", "rune/crates/rune-alloc
 exclude = ["tools/project"]
 
 [features]
-default = ["count-allocations", "stock-management", "http-server"]
-# Stock command only; generated/embedding applications disable defaults.
-stock-management = ["dep:rnx-project"]
+default = ["count-allocations", "builtin-cli", "http-server"]
+# Built-in CLI only; generated/embedding applications disable defaults.
+builtin-cli = ["dep:rnx-project"]
 # Allocation accounting. Without it no ceiling is enforced and no figure is
 # reported; the build says so rather than reporting zero.
 count-allocations = []
@@ -53,7 +53,7 @@ allocation-peak = []
 legacy-file-oracle = []
 # Record 0056: caller-owned handler execution, without HTTP server dependencies.
 server-runtime = []
-# The stock HTTP/1 host, separate from the dependency-free embedding boundary.
+# The HTTP/1 host of the built-in CLI, separate from the dependency-free embedding boundary.
 http-server = ["server-runtime", "dep:axum", "dep:hyper", "dep:hyper-util", "tokio/sync", "tokio/macros", "tokio/signal", "tokio/io-util"]
 # Record 0057: explicit versioned source maps for the file runner.
 project-sources = []
