@@ -20,13 +20,18 @@ let result = k.map([series])?;
 k.last_path()
 ```
 
-The signature accepts one to three inputs and one output, each exactly `i64`,
-`f64` or `bool`. Input Series must have the corresponding physical dtype and
-equal lengths. The default is null-in/null-out: a row with any null input
-produces null without invoking the function or consuming its row work. The
-outer script uses the stock VM because the handle and Series are opaque host
-objects; admitted column work runs through the prepared primitives. Unsupported
-functions use the scalar fallback. Preparing a handle never executes its body.
+Declare one to three inputs and one output. Each input can be `i64`, `f64`,
+`bool` or a narrow integer (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`). The kernel
+widens narrow integers to `i64` as it reads them. The output must be `i64`,
+`f64` or `bool`. Input Series must have equal lengths and match their declared
+physical types exactly. A row with any null input produces null without
+invoking the function or consuming its row work.
+
+Preparing a handle never executes the function. The outer script uses the
+stock VM because the handle and Series are opaque host objects. If the
+execution engine refuses a signature with a narrow input, preparation fails
+with the reason for refusal. Only signatures using `i64`, `f64` and `bool`
+can fall back to the stock VM for scalar execution.
 
 `map` uses the enclosing script's finite work allowance and commits the actual
 consumption once after its synchronous worker joins. A failed speculative

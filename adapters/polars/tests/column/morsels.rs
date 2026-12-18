@@ -66,6 +66,12 @@ pub fn opt(work: usize) -> ColumnOptions {
 }
 
 pub enum Owner {
+	I8(PrimitiveArray<i8>),
+	I16(PrimitiveArray<i16>),
+	I32(PrimitiveArray<i32>),
+	U8(PrimitiveArray<u8>),
+	U16(PrimitiveArray<u16>),
+	U32(PrimitiveArray<u32>),
 	I(PrimitiveArray<i64>),
 	F(PrimitiveArray<f64>),
 	B(BooleanArray),
@@ -171,6 +177,7 @@ fn owner(
 				.sliced(v..v + n);
 			Owner::F(PrimitiveArray::try_new(ArrowDataType::Float64, buffer, validity).unwrap())
 		}
+		_ => unreachable!("wide fixture"),
 	}
 }
 fn cuts(n: usize, k: usize, fragment: bool) -> Vec<usize> {
@@ -248,6 +255,12 @@ pub fn layouts(mut visit: impl FnMut(Layout, usize)) {
 impl Owner {
 	pub fn rows(&self) -> usize {
 		match self {
+			Self::I8(a) => a.len(),
+			Self::I16(a) => a.len(),
+			Self::I32(a) => a.len(),
+			Self::U8(a) => a.len(),
+			Self::U16(a) => a.len(),
+			Self::U32(a) => a.len(),
 			Self::I(a) => a.len(),
 			Self::F(a) => a.len(),
 			Self::B(a) => a.len(),
@@ -255,6 +268,12 @@ impl Owner {
 	}
 	pub fn mask(&self) -> Option<&Bitmap> {
 		match self {
+			Self::I8(a) => a.validity(),
+			Self::I16(a) => a.validity(),
+			Self::I32(a) => a.validity(),
+			Self::U8(a) => a.validity(),
+			Self::U16(a) => a.validity(),
+			Self::U32(a) => a.validity(),
 			Self::I(a) => a.validity(),
 			Self::F(a) => a.validity(),
 			Self::B(a) => a.validity(),
@@ -262,36 +281,68 @@ impl Owner {
 	}
 	pub fn address(&self) -> (usize, usize) {
 		match self {
+			Self::I8(a) => (a.values().as_slice().as_ptr() as usize, 0),
+			Self::I16(a) => (a.values().as_slice().as_ptr() as usize, 0),
+			Self::I32(a) => (a.values().as_slice().as_ptr() as usize, 0),
+			Self::U8(a) => (a.values().as_slice().as_ptr() as usize, 0),
+			Self::U16(a) => (a.values().as_slice().as_ptr() as usize, 0),
+			Self::U32(a) => (a.values().as_slice().as_ptr() as usize, 0),
 			Self::I(a) => (a.values().as_slice().as_ptr() as usize, 0),
 			Self::F(a) => (a.values().as_slice().as_ptr() as usize, 0),
 			Self::B(a) => bitmap_address(a.values()),
 		}
 	}
-	fn kind(&self) -> ColumnType {
+	pub fn kind(&self) -> ColumnType {
 		match self {
+			Self::I8(_) => ColumnType::I8,
+			Self::I16(_) => ColumnType::I16,
+			Self::I32(_) => ColumnType::I32,
+			Self::U8(_) => ColumnType::U8,
+			Self::U16(_) => ColumnType::U16,
+			Self::U32(_) => ColumnType::U32,
 			Self::I(_) => I64,
 			Self::F(_) => F64,
 			Self::B(_) => Bool,
 		}
 	}
 	fn chunk(&self, start: usize, n: usize) -> Result<ColumnChunk<'_>, ColumnRefusal> {
+		let (values, validity) = self.parts(start, n)?;
+		ColumnChunk::new(values, validity)
+	}
+	pub fn parts(
+		&self,
+		start: usize,
+		n: usize,
+	) -> Result<(ColumnSlice<'_>, Option<BitSlice<'_>>), ColumnRefusal> {
 		let end = start
 			.checked_add(n)
 			.filter(|&e| e <= self.rows())
 			.ok_or(ColumnRefusal::Bounds)?;
 		let values = match self {
+			Self::I8(a) => ColumnSlice::I8(&a.values().as_slice()[start..end]),
+			Self::I16(a) => ColumnSlice::I16(&a.values().as_slice()[start..end]),
+			Self::I32(a) => ColumnSlice::I32(&a.values().as_slice()[start..end]),
+			Self::U8(a) => ColumnSlice::U8(&a.values().as_slice()[start..end]),
+			Self::U16(a) => ColumnSlice::U16(&a.values().as_slice()[start..end]),
+			Self::U32(a) => ColumnSlice::U32(&a.values().as_slice()[start..end]),
 			Self::I(a) => ColumnSlice::I64(&a.values().as_slice()[start..end]),
 			Self::F(a) => ColumnSlice::F64(&a.values().as_slice()[start..end]),
 			Self::B(a) => ColumnSlice::Bool(bitmap_range(a.values(), start, n)?),
 		};
-		ColumnChunk::new(
+		Ok((
 			values,
 			self.mask().map(|b| bitmap_range(b, start, n)).transpose()?,
-		)
+		))
 	}
 	pub fn row(&self, i: usize) -> (bool, u64) {
 		let valid = self.mask().is_none_or(|m| m.get_bit(i));
 		let word = match self {
+			Self::I8(a) => a.value(i) as u64,
+			Self::I16(a) => a.value(i) as u64,
+			Self::I32(a) => a.value(i) as u64,
+			Self::U8(a) => a.value(i) as u64,
+			Self::U16(a) => a.value(i) as u64,
+			Self::U32(a) => a.value(i) as u64,
 			Self::I(a) => a.value(i) as u64,
 			Self::F(a) => canonical(a.value(i)),
 			Self::B(a) => u64::from(a.value(i)),
@@ -328,6 +379,7 @@ fn bitmap_range(b: &Bitmap, start: usize, n: usize) -> Result<BitSlice<'_>, Colu
 
 pub struct Inputs {
 	pub layout: Layout,
+	pub types: Vec<ColumnType>,
 	pub data: Vec<Vec<Owner>>,
 }
 
@@ -367,16 +419,20 @@ impl Inputs {
 					.collect()
 			})
 			.collect();
-		let inputs = Self { layout: l, data };
+		let inputs = Self {
+			layout: l,
+			types: vec![SHAPES[s].2; SHAPES[s].3],
+			data,
+		};
 		inputs.validate().unwrap();
 		inputs
 	}
 	pub fn validate(&self) -> Result<(), ColumnRefusal> {
-		let (_, _, kind, arity, _) = SHAPES[self.layout.shape];
-		if self.data.len() != arity {
+		let arity = self.types.len();
+		if !(1..=3).contains(&arity) || self.data.len() != arity {
 			return Err(ColumnRefusal::Type);
 		}
-		for col in &self.data {
+		for (col, &kind) in self.data.iter().zip(&self.types) {
 			let mut n = 0usize;
 			for a in col {
 				if a.kind() != kind {
@@ -400,7 +456,8 @@ impl Inputs {
 			.collect();
 		let cols: Vec<_> = lists
 			.iter()
-			.map(|chunks| Column::new(SHAPES[self.layout.shape].2, chunks).unwrap())
+			.zip(&self.types)
+			.map(|(chunks, &ty)| Column::new(ty, chunks).unwrap())
 			.collect();
 		plan.execute(&cols, opt(work), || false)
 	}
@@ -443,7 +500,9 @@ impl Scan {
 			.ok_or(bounds)?;
 		let mut next = self.positions;
 		let mut lists: [Vec<ColumnChunk>; 3] = std::array::from_fn(|_| Vec::new());
-		let ty = SHAPES[inputs.layout.shape].2;
+		if inputs.data.len() != inputs.types.len() || inputs.types.len() > 3 {
+			return Err(bounds);
+		}
 		for ((col, pos), list) in inputs.data.iter().zip(&mut next).zip(&mut lists) {
 			if start < pos.origin {
 				return Err(bounds);
@@ -475,8 +534,8 @@ impl Scan {
 				origin += a.rows();
 			}
 		}
-		let mut columns = [Column::new(ty, &[]).unwrap(); 3];
-		for (slot, list) in columns.iter_mut().zip(&lists) {
+		let mut columns = [Column::new(I64, &[]).unwrap(); 3];
+		for ((slot, list), &ty) in columns.iter_mut().zip(&lists).zip(&inputs.types) {
 			*slot = Column::new(ty, list).map_err(|e| (e, None))?;
 		}
 		match plan.execute(&columns[..inputs.data.len()], opt(work), cancel) {

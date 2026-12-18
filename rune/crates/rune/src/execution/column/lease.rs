@@ -165,6 +165,18 @@ pub(super) fn append_words(out: &mut [u8], start: usize, len: usize, words: &[u6
 /// Physical values borrowed from one immutable input chunk.
 #[derive(Clone, Copy, Debug)]
 pub enum ColumnSlice<'a> {
+	/// Borrowed i8 values at their logical start.
+	I8(&'a [i8]),
+	/// Borrowed i16 values at their logical start.
+	I16(&'a [i16]),
+	/// Borrowed i32 values at their logical start.
+	I32(&'a [i32]),
+	/// Borrowed u8 values at their logical start.
+	U8(&'a [u8]),
+	/// Borrowed u16 values at their logical start.
+	U16(&'a [u16]),
+	/// Borrowed u32 values at their logical start.
+	U32(&'a [u32]),
 	/// Numeric slices are already offset by their owner.
 	I64(&'a [i64]),
 	/// Floating point slices are already offset by their owner.
@@ -176,6 +188,12 @@ impl ColumnSlice<'_> {
 	/// Logical element count.
 	pub fn len(self) -> usize {
 		match self {
+			Self::I8(v) => v.len(),
+			Self::I16(v) => v.len(),
+			Self::I32(v) => v.len(),
+			Self::U8(v) => v.len(),
+			Self::U16(v) => v.len(),
+			Self::U32(v) => v.len(),
 			Self::I64(v) => v.len(),
 			Self::F64(v) => v.len(),
 			Self::Bool(v) => v.len(),
@@ -185,9 +203,29 @@ impl ColumnSlice<'_> {
 	pub fn is_empty(self) -> bool {
 		self.len() == 0
 	}
+	/// Load one integer at an already validated logical index.
+	#[inline]
+	pub fn integer(self, index: usize) -> Option<i64> {
+		match self {
+			Self::I8(v) => v.get(index).copied().map(i64::from),
+			Self::I16(v) => v.get(index).copied().map(i64::from),
+			Self::I32(v) => v.get(index).copied().map(i64::from),
+			Self::U8(v) => v.get(index).copied().map(i64::from),
+			Self::U16(v) => v.get(index).copied().map(i64::from),
+			Self::U32(v) => v.get(index).copied().map(i64::from),
+			Self::I64(v) => v.get(index).copied(),
+			Self::Bool(_) | Self::F64(_) => None,
+		}
+	}
 	/// Physical scalar type.
 	pub fn column_type(self) -> ColumnType {
 		match self {
+			Self::I8(_) => ColumnType::I8,
+			Self::I16(_) => ColumnType::I16,
+			Self::I32(_) => ColumnType::I32,
+			Self::U8(_) => ColumnType::U8,
+			Self::U16(_) => ColumnType::U16,
+			Self::U32(_) => ColumnType::U32,
 			Self::I64(_) => ColumnType::I64,
 			Self::F64(_) => ColumnType::F64,
 			Self::Bool(_) => ColumnType::Bool,

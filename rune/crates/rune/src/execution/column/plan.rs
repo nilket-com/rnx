@@ -119,6 +119,10 @@ pub(super) fn prepare(
 	if !(1..=3).contains(&inputs.len()) {
 		return Err(ColumnRefusal::Bounds);
 	}
+	if output.is_narrow() {
+		return Err(ColumnRefusal::Type);
+	}
+	let narrow = inputs.iter().any(|t| t.is_narrow());
 	let f = program
 		.code
 		.function(function)
@@ -165,7 +169,7 @@ pub(super) fn prepare(
 		slots[i] = Some(nodes.len());
 		nodes.push(Node {
 			step: Step::Input(i),
-			ty,
+			ty: if ty.is_narrow() { ColumnType::I64 } else { ty },
 			pc: 0,
 			operand: Operand::Input(i),
 		});
@@ -379,7 +383,8 @@ pub(super) fn prepare(
 	}
 	let mut types = [ColumnType::I64; 3];
 	types[..inputs.len()].copy_from_slice(inputs);
-	let fast = fast(&nodes, result);
+	// The specialized drivers assume physical slices match node types.
+	let fast = if narrow { None } else { fast(&nodes, result) };
 	Ok(PreparedColumn {
 		code: program.code.id(),
 		function,
@@ -394,9 +399,10 @@ pub(super) fn prepare(
 		frame_slots: f.slots as usize,
 		scratch_count,
 		fast,
-		boolean_plan: boolean_plan && boolean_pair,
-		special: (boolean_plan && boolean_pair)
-			|| (f64_plan && f64_operations >= 2)
-			|| (predicate_plan && numeric_comparison && output == ColumnType::Bool),
+		boolean_plan: !narrow && boolean_plan && boolean_pair,
+		special: !narrow
+			&& ((boolean_plan && boolean_pair)
+				|| (f64_plan && f64_operations >= 2)
+				|| (predicate_plan && numeric_comparison && output == ColumnType::Bool)),
 	})
 }

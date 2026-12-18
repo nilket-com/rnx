@@ -81,6 +81,12 @@ pub enum Cause {
 	Invalid(&'static str),
 	Memory,
 	Canceled,
+	/// The execution graph declined a signature requiring Core.
+	Refused(ColumnRefusal),
+	/// The ordinary unit had an entry with no execution function.
+	MissingFunction(ColumnRefusal),
+	/// The execution frontend declined the ordinary unit.
+	Frontend(ColumnRefusal, String),
 	Compile(String),
 	Core(Failure),
 	CoreSetup(rune::execution::error::Error),

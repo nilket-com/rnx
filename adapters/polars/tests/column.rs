@@ -196,7 +196,10 @@ fn script_signature_errors_are_explicit_and_preparation_runs_no_body() {
 		}
 	"#,
 	);
-	assert!(result.contains("expected i64, f64 or bool"), "{result}");
+	assert!(
+		result.contains("expected i8, i16, i32, u8, u16, u32, i64, f64 or bool"),
+		"{result}"
+	);
 	assert!(result.contains("one to three inputs required"), "{result}");
 	assert!(result.contains("path=none; completed=false"), "{result}");
 }
@@ -400,5 +403,11 @@ pub mod morsel_checks;
 pub mod morsel_probe;
 #[path = "column/morsels.rs"]
 pub mod morsels;
+#[path = "column/narrow.rs"]
+mod narrow;
+#[path = "../../../tools/column/narrow_probe.rs"]
+pub mod narrow_probe;
 #[path = "../../../tools/column/observe_morsels.rs"]
 pub mod observe_morsels;
+#[path = "../../../tools/column/observe_narrow.rs"]
+pub mod observe_narrow;

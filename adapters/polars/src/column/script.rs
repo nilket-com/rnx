@@ -12,11 +12,17 @@ struct ColumnKernel(Kernel);
 
 fn physical_type(name: &str) -> Result<ColumnType, String> {
 	match name {
+		"i8" => Ok(ColumnType::I8),
+		"i16" => Ok(ColumnType::I16),
+		"i32" => Ok(ColumnType::I32),
+		"u8" => Ok(ColumnType::U8),
+		"u16" => Ok(ColumnType::U16),
+		"u32" => Ok(ColumnType::U32),
 		"i64" => Ok(ColumnType::I64),
 		"f64" => Ok(ColumnType::F64),
 		"bool" => Ok(ColumnType::Bool),
 		_ => Err(format!(
-			"column signature: expected i64, f64 or bool, found {name:?}"
+			"column signature: expected i8, i16, i32, u8, u16, u32, i64, f64 or bool, found {name:?}"
 		)),
 	}
 }

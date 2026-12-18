@@ -15,10 +15,10 @@ use std::{
 };
 
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
-struct Usage {
-	calls: usize,
-	bytes: usize,
-	peak: usize,
+pub struct Usage {
+	pub calls: usize,
+	pub bytes: usize,
+	pub peak: usize,
 }
 pub struct Counter;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -71,7 +71,7 @@ unsafe impl GlobalAlloc for Counter {
 		q
 	}
 }
-fn counted(f: impl FnOnce()) -> Usage {
+pub fn counted(f: impl FnOnce()) -> Usage {
 	assert!(!ACTIVE.load(Relaxed));
 	for c in [&CALLS, &BYTES, &LIVE, &PEAK] {
 		c.store(0, Relaxed);
@@ -217,7 +217,7 @@ pub fn observe() {
 	grid(true);
 }
 
-fn drain(
+pub fn drain(
 	scan: &mut Scan,
 	input: &Inputs,
 	p: &PreparedColumn,
@@ -232,7 +232,7 @@ fn drain(
 	out.left
 }
 
-fn scan(input: &Inputs, p: &PreparedColumn, w: usize) -> usize {
+pub fn scan(input: &Inputs, p: &PreparedColumn, w: usize) -> usize {
 	let mut scan = Scan::default();
 	let mut work = input.layout.n + 17;
 	for a in (0..input.layout.n).step_by(w) {

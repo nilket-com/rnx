@@ -27,6 +27,7 @@ pub(super) fn run(
 		ColumnType::Bool => {
 			ColumnValues::Bool(filled(len.div_ceil(8), 0, &mut room).map_err(fail)?)
 		}
+		_ => return Err(fail(Cause::Invalid("narrow output"))),
 	};
 	let nullable = inputs
 		.iter()

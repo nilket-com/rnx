@@ -1,11 +1,11 @@
 //! Insertion-only observer for an isolated measurement tree.
 use std::{fs, path::Path, process::Command};
 
-struct Patch {
-	path: &'static str,
-	digest: &'static str,
+pub struct Patch {
+	pub path: &'static str,
+	pub digest: &'static str,
 	// Original one-based line, unique literal context, and insertion.
-	edits: &'static [(usize, &'static str, &'static str)],
+	pub edits: &'static [(usize, &'static str, &'static str)],
 }
 const PATCHES: &[Patch] = &[
 	Patch {
@@ -20,7 +20,7 @@ const PATCHES: &[Patch] = &[
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/mod.rs",
-		digest: "f846d99e0ee820209122cb93fbf51c6cd5a0d90c4b88dc3a8012a059fb2e3621",
+		digest: "9c53ff4d629bb2e4fad2891414e619c08727c09583d0caf168bc51e86607bb79",
 		edits: &[(
 			11,
 			"mod lease;\n",
@@ -48,6 +48,12 @@ pub mod observe {
  }
  pub(super) fn read(tag:&'static str,i:usize,r:usize,v:ColumnSlice<'_>,offset:usize,n:usize){
   match v{
+   ColumnSlice::I8(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
+   ColumnSlice::I16(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
+   ColumnSlice::I32(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
+   ColumnSlice::U8(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
+   ColumnSlice::U16(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
+   ColumnSlice::U32(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
    ColumnSlice::I64(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
    ColumnSlice::F64(x)=>bytes(tag,i,r,x[offset..offset+n].as_ptr() as usize,n),
    ColumnSlice::Bool(b)=>bits(tag,i,r,b,offset,n),
@@ -74,22 +80,32 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/lease.rs",
-		digest: "84e6651c58a50e15555d5a6264bd4a62925a2dd14afe802d18d20a5029ec74da",
-		edits: &[(
-			12,
-			"\t/// Validate that every logical bit is accessible; reject overflow.\n",
-			r##"#[cfg(feature = "morsel-observe")]
+		digest: "beb31ba8734d24258c24bdcd29dbbae5cadefa2eded3bd18ec88bdbf3cd2dfa6",
+		edits: &[
+			(
+				12,
+				"\t/// Validate that every logical bit is accessible; reject overflow.\n",
+				r##"#[cfg(feature = "morsel-observe")]
  pub(super) fn observed(self,index:usize,n:usize)->(usize,usize){
   assert!(index<=self.len && n<=self.len-index);
   let bit=self.offset.checked_add(index).unwrap();
   ((self.bytes.as_ptr() as usize).checked_add(bit/8).unwrap(),bit%8)
  }
 "##,
-		)],
+			),
+			(
+				209,
+				"\t\tmatch self {\n\t\t\tSelf::I8(v) => v.get(index).copied().map(i64::from),\n",
+				r##"#[cfg(feature="morsel-observe")] if self.column_type().is_narrow() {
+ crate::execution::column::observe::read("load",0,index,self,index,1);
+}
+"##,
+			),
+		],
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/run.rs",
-		digest: "b5cfe5bb4f7cc2cdbbb0689b4ccde2586331355be3e3e90e6df630b695b689d8",
+		digest: "ae948f145d5e1159f65e04d7d75569373999707fbdbc7c7b1ccaeedd8a6f5567",
 		edits: &[
 			(
 				204,
@@ -98,49 +114,49 @@ pub mod observe {
 "##,
 			),
 			(
-				530,
+				531,
 				"\t\tlet mut path = Path::Scalar;\n",
-				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"zipper/BoolNot"}else{"zipper/fast"}); }
+				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"zipper/BoolNot"}else if plan.fast.is_none(){"zipper/generic"}else{"zipper/fast"}); }
 "##,
 			),
 			(
-				573,
+				574,
 				"\t\t\t\t\t\tSome(engine.fused(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..].as_ptr() as usize,count); }
 "##,
 			),
 			(
-				592,
+				593,
 				"\t\t\t\t\t\tengine.float_pair(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..].as_ptr() as usize,count); }
 "##,
 			),
 			(
-				605,
+				606,
 				"\t\t\t\t\t\t\tengine.bits(x, &mut out[row / 8..(row + count) / 8]);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("byte",i,row,x.as_ptr() as usize,count); }
 "##,
 			),
 			(
-				616,
+				617,
 				"\t\t\t\t\tlet (fault, simd) = operands::execute(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
 "##,
 			),
 			(
-				688,
+				689,
 				"\tlet mut path = Path::Scalar;\n\tlet mut output = out;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark("packed_not"); o::row(0); }
 "##,
 			),
 			(
-				705,
+				706,
 				"\t\t\tengine.bits(input, output);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("byte",0,o::current(),input.as_ptr() as usize,input.len()*8); o::row(o::current()+input.len()*8); }
 "##,
 			),
 			(
-				716,
+				717,
 				"\t\t\t\ttail |= u8::from(!bits.bit(bytes.len() * 8 + bit)) << bit;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bits("tail",0,o::current(),bits,bytes.len()*8+bit,1); o::row(o::current()+1); }
 "##,
@@ -172,13 +188,19 @@ pub mod observe {
 			(
 				125,
 				"\t\tlet validity_bits = BitSlice::new(validity.as_ref().expect(\"masked batch\"), 0, len)\n",
-				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"run_masked/BoolNot"}else{"run_masked/Fused"}); }
+				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"run_masked/BoolNot"}else if plan.fast.is_none(){"run_masked/generic"}else{"run_masked/Fused"}); }
 "##,
 			),
 			(
 				201,
 				"\t\t\t\tinput.read_words(offsets[i], count, &mut bits[..nwords]);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bits("read",i,row,input,offsets[i],count); }
+"##,
+			),
+			(
+				235,
+				"\t\t\t\t\t\tlet (fault, simd) = operands::execute(\n",
+				r##"#[cfg(feature="morsel-observe")] crate::execution::column::observe::row(output_row);
 "##,
 			),
 			(
@@ -209,7 +231,7 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/flat.rs",
-		digest: "2ecf7270e6740d7e96246fda613c81c3368f507c1f2c19b7a8a24d0db3db945d",
+		digest: "6180593d47eb5262cbb7d0c8c4fe61e11dd73f77e4bc794311efc28f80450c82",
 		edits: &[
 			(
 				95,
@@ -233,9 +255,9 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/operands.rs",
-		digest: "45279b6990103a4505a787f5160ecbe52f924be744ccd02f5143e3b0658bc5b5",
+		digest: "c60b9a83e8b74640292ce7bd7991ff411d03963cfcc0551a65d997907c46f15d",
 		edits: &[(
-			81,
+			86,
 			"\t\tmatch operand {\n",
 			r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; if let Operand::Input(i)=operand {o::read("generic",i,o::current(),self.inputs[i],self.offsets[i],self.n);} }
 "##,
@@ -267,7 +289,7 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/predicate.rs",
-		digest: "de9c118bf1b905f3845186911a1ffd6293ab4fd79c27758eecaa2687f0770eb6",
+		digest: "f9f0b6381fda687073b5e0e89d0ad77171d13e8f33b575c06a6a531bd04b8b9b",
 		edits: &[
 			(
 				234,
@@ -307,8 +329,8 @@ fn insert(source: &str, patch: &Patch) -> Option<String> {
 	Some(result)
 }
 
-fn edits(root: &Path) -> Vec<(&'static str, String)> {
-	PATCHES
+fn edits(root: &Path, patches: &[Patch]) -> Vec<(&'static str, String)> {
+	patches
 		.iter()
 		.map(|patch| {
 			let path = root.join(patch.path);
@@ -350,7 +372,10 @@ fn matches_patch(paths: &[u8], expected: &[(&str, String)]) -> bool {
 
 /// Only write into a new local clone. Check all changes including new files.
 pub fn stage(root: &Path, copy: &Path, receipt: &Path) {
-	let changes = edits(root);
+	stage_with(root, copy, receipt, PATCHES)
+}
+pub fn stage_with(root: &Path, copy: &Path, receipt: &Path, patches: &[Patch]) {
+	let changes = edits(root, patches);
 	assert!(!copy.exists());
 	git(
 		root,
@@ -405,14 +430,18 @@ pub fn stage(root: &Path, copy: &Path, receipt: &Path) {
 }
 
 pub fn controls(root: &Path) {
-	let changes = edits(root);
-	for patch in PATCHES {
+	controls_with(root, PATCHES)
+}
+pub fn controls_with(root: &Path, patches: &[Patch]) {
+	let changes = edits(root, patches);
+	for patch in patches {
 		let text = fs::read_to_string(root.join(patch.path)).unwrap();
-		let anchor = patch.edits[0].1;
-		assert!(insert(&format!("\n{text}"), patch).is_none());
-		assert!(insert(&text.replacen(anchor, "changed\n", 1), patch).is_none());
-		assert!(insert(&text.replacen(anchor, "", 1), patch).is_none());
-		assert!(insert(&format!("{text}{anchor}"), patch).is_none());
+		for &(_, anchor, _) in patch.edits {
+			assert!(insert(&format!("\n{text}"), patch).is_none());
+			assert!(insert(&text.replacen(anchor, "changed\n", 1), patch).is_none());
+			assert!(insert(&text.replacen(anchor, "", 1), patch).is_none());
+			assert!(insert(&format!("{text}{anchor}"), patch).is_none());
+		}
 	}
 	let mut paths: Vec<_> = changes.iter().map(|(p, _)| *p).collect();
 	paths.sort_unstable();

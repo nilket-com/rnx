@@ -266,6 +266,7 @@ impl PreparedColumn {
 				ColumnType::Bool => {
 					ColumnValues::Bool(filled(len.div_ceil(8), 0u8, room).map_err(allocation)?)
 				}
+				_ => unreachable!("verified wide output"),
 			})
 		};
 		room = room
@@ -730,6 +731,7 @@ fn input(values: ColumnSlice<'_>, index: usize) -> u64 {
 		ColumnSlice::I64(v) => v[index] as u64,
 		ColumnSlice::F64(v) => v[index].to_bits(),
 		ColumnSlice::Bool(v) => u64::from(v.bit(index)),
+		v => v.integer(index).expect("verified narrow input") as u64,
 	}
 }
 
@@ -783,5 +785,6 @@ pub(super) fn binary(op: Binary, ty: ColumnType, a: u64, b: u64) -> (u64, bool) 
 			},
 			false,
 		),
+		_ => unreachable!("verified computation type"),
 	}
 }

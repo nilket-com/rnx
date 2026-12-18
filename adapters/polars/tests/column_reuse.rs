@@ -78,6 +78,7 @@ fn reuse_matrix_failure_and_retention() {
 								.map(|i| present(i).then_some(values[a] != 0))
 								.collect::<Vec<_>>(),
 						),
+						_ => unreachable!("wide reuse fixture"),
 					};
 					if layout != 0 {
 						let tail = s.slice(37 + a as i64, n - 37 - a);

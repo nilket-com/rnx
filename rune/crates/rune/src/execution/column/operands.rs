@@ -5,6 +5,7 @@ use crate::column_primitives::{self as primitive, Engine};
 #[derive(Clone, Copy)]
 enum Value<'a> {
 	Words(&'a [u64]),
+	Narrow(ColumnSlice<'a>, usize),
 	Bits(BitSlice<'a>, usize),
 	Constant(u64),
 }
@@ -12,6 +13,9 @@ impl Value<'_> {
 	#[inline]
 	fn at(self, i: usize) -> u64 {
 		match self {
+			Self::Narrow(values, start) => {
+				values.integer(start + i).expect("verified integer operand") as u64
+			}
 			Self::Words(v) => v[i],
 			Self::Bits(v, start) => u64::from(v.bit(start + i)),
 			Self::Constant(v) => v,
@@ -48,6 +52,7 @@ fn input_value(values: ColumnSlice<'_>, offset: usize, n: usize) -> Value<'_> {
 		ColumnSlice::I64(v) => Value::Words(primitive::i64_words(&v[offset..offset + n])),
 		ColumnSlice::F64(v) => Value::Words(primitive::f64_words(&v[offset..offset + n])),
 		ColumnSlice::Bool(v) => Value::Bits(v, offset),
+		v => Value::Narrow(v, offset),
 	}
 }
 fn output_value(values: &ColumnValues, row: usize, n: usize) -> Value<'_> {
@@ -345,6 +350,12 @@ fn operation<const MASKED: bool>(
 	engine: Engine,
 ) -> (bool, bool) {
 	use Binary::*;
+	if matches!(x, Value::Narrow(..)) || matches!(y, Value::Narrow(..)) {
+		return (
+			apply(out, mask, |i| binary(op, ty, x.at(i), y.at(i))),
+			false,
+		);
+	}
 	// Optimistic validity: do not feed a null-only overflow flag to first_fault.
 	// A flagged node gets at most one validity-aware scalar rescan.
 	if let (Some(mask), ColumnType::I64, Destination::Words(output)) = (mask, ty, &mut out) {
@@ -382,7 +393,7 @@ fn operation<const MASKED: bool>(
 		if let Destination::Words(output) = &mut out {
 			match (op, x, y) {
 				(Add, Value::Words(x), Value::Words(y)) => {
-					return (engine.add_pair(x, y, output), engine.avx2())
+					return (engine.add_pair(x, y, output), engine.avx2());
 				}
 				(Mul, Value::Words(x), Value::Words(y)) => {
 					return (primitive::checked_mul(x, y, output), false);

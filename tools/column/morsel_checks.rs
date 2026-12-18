@@ -22,19 +22,29 @@ struct Span {
 	input: usize,
 	start: usize,
 	n: usize,
-	bit: bool,
+	stride: usize,
 	address: (usize, usize),
 	mask: Option<(usize, usize)>,
 }
-fn advance((p, b): (usize, usize), i: usize, bit: bool) -> (usize, usize) {
-	if bit {
+fn advance((p, b): (usize, usize), i: usize, stride: usize) -> (usize, usize) {
+	if stride == 0 {
 		let k = b.checked_add(i).unwrap();
 		(p.checked_add(k / 8).unwrap(), k % 8)
 	} else {
-		(p.checked_add(i.checked_mul(8).unwrap()).unwrap(), 0)
+		(p.checked_add(i.checked_mul(stride).unwrap()).unwrap(), 0)
 	}
 }
 
+pub fn stride(ty: ColumnType) -> usize {
+	use ColumnType::*;
+	match ty {
+		Bool => 0,
+		I8 | U8 => 1,
+		I16 | U16 => 2,
+		I32 | U32 => 4,
+		I64 | F64 => 8,
+	}
+}
 pub struct Expected {
 	spans: Vec<Span>,
 	shape: usize,
@@ -50,16 +60,14 @@ impl Expected {
 				let lo = start.max(origin);
 				let hi = end.min(start + n);
 				if lo < hi {
-					let bit = matches!(a, Owner::B(_));
+					let stride = self::stride(a.kind());
 					spans.push(Span {
 						input: i,
 						start: lo - start,
 						n: hi - lo,
-						bit,
-						address: advance(a.address(), lo - origin, bit),
-						mask: a
-							.mask()
-							.map(|m| advance(bitmap_address(m), lo - origin, true)),
+						stride,
+						address: advance(a.address(), lo - origin, stride),
+						mask: a.mask().map(|m| advance(bitmap_address(m), lo - origin, 0)),
 					});
 				}
 				origin = end;
@@ -77,6 +85,8 @@ impl Expected {
 	pub fn driver(&self) -> &'static str {
 		let masked = self.spans.iter().any(|s| s.mask.is_some());
 		match self.shape {
+			6 if masked => "run_masked/generic",
+			6 => "zipper/generic",
 			0 => "f64_plan",
 			2 => "predicate",
 			5 if masked => "run_masked/BoolNot",
@@ -94,7 +104,41 @@ impl Expected {
 		}
 	}
 	pub fn begin(&self) {
-		reset(32 + 6 * self.spans.len() + 8 * self.n.div_ceil(64) + self.n.min(1024) * 3);
+		reset(
+			if self.shape == 6 { 4 * self.n } else { 0 }
+				+ 32
+				+ 6 * self.spans.len()
+				+ 8 * self.n.div_ceil(64)
+				+ self.n.min(1024) * 3,
+		);
+	}
+	pub fn check_rechecks(&self, rows: &[usize]) {
+		let mut required = Vec::new();
+		for &j in rows {
+			for span in &self.spans {
+				let (p, b) = advance(span.address, j, span.stride);
+				required.push(("recheck", span.input, j, p, b, 1));
+			}
+			let s = self.spans[0];
+			let (p, b) = advance(s.address, j, s.stride);
+			required.push(("load", 0, j, p, b, 1));
+		}
+		EVENTS.with_borrow(|events| {
+			let first = events.iter().position(|e| e.0 == "recheck").unwrap();
+			let valid = |observed: &[Event]| {
+				observed
+					.iter()
+					.filter(|e| matches!(e.0, "load" | "recheck"))
+					.eq(&required)
+			};
+			let witnessed = &events[first..];
+			assert!(valid(witnessed), "{witnessed:?}");
+			for tag in ["recheck", "load"] {
+				let mut missing = witnessed.to_vec();
+				missing.remove(missing.iter().position(|e| e.0 == tag).unwrap());
+				assert!(!valid(&missing));
+			}
+		});
 	}
 	pub fn verify(&self, out: &Output) -> Result<(usize, usize), &'static str> {
 		EVENTS.with_borrow(|events| self.check(out, events))
@@ -102,10 +146,34 @@ impl Expected {
 	fn check(&self, out: &Output, events: &[Event]) -> Result<(usize, usize), &'static str> {
 		let driver = self.driver();
 		let mut desc = vec![(false, false); self.spans.len()];
+		let mut loads = vec![0usize; self.spans.len()];
 		let mut coverage = vec![(0, 0); self.spans.len()];
 		let (mut entry, mut hits, mut bytes, mut generic) = (0, 0, 0, 0);
 		for &(tag, input, row, addr, bit, n) in events {
 			match tag {
+				"load" => {
+					let idx = self
+						.spans
+						.iter()
+						.position(|s| {
+							s.stride > 0
+								&& s.stride < 8
+								&& addr >= s.address.0
+								&& addr < s.address.0 + s.n * s.stride
+						})
+						.ok_or("foreign load")?;
+					let s = self.spans[idx];
+					if n != 1
+						|| bit != 0
+						|| addr != s.address.0 + row * s.stride
+						|| row < loads[idx]
+						|| (loads[idx]..row).any(|j| out.array.row(s.start + j).0)
+					{
+						return Err("load offset");
+					}
+					loads[idx] = row + 1;
+					continue;
+				}
 				"entry" => {
 					entry += 1;
 					continue;
@@ -131,7 +199,7 @@ impl Expected {
 			} else {
 				s.address
 			};
-			if (addr, bit) != advance(base, row - s.start, mask || s.bit) {
+			if (addr, bit) != advance(base, row - s.start, if mask { 0 } else { s.stride }) {
 				return Err("address");
 			}
 			let (value_seen, mask_seen) = &mut desc[idx];
@@ -171,18 +239,22 @@ impl Expected {
 			if (s.start + coverage[i].0..s.start + s.n).any(|r| out.array.row(r).0) {
 				return Err("value coverage");
 			}
-			let extent = |p: (usize, usize), bits: bool, len: usize| {
-				if bits {
+			if s.stride > 0 && s.stride < 8 && (loads[i]..s.n).any(|j| out.array.row(s.start + j).0)
+			{
+				return Err("missing typed read");
+			}
+			let extent = |p: (usize, usize), bits: usize, len: usize| {
+				if bits == 0 {
 					(p.1 + len).div_ceil(8)
 				} else {
-					8 * len
+					bits * len
 				}
 			};
-			for (p, bits) in [(Some(s.address), s.bit), (s.mask, true)] {
+			for (p, bits) in [(Some(s.address), s.stride), (s.mask, 0)] {
 				if let Some(p) = p {
 					for (q, qbits) in [
-						(Some(out.array.address()), matches!(out.array, Owner::B(_))),
-						(out.array.mask().map(bitmap_address), true),
+						(Some(out.array.address()), stride(out.array.kind())),
+						(out.array.mask().map(bitmap_address), 0),
 					] {
 						if let Some(q) = q
 							&& p.0 < q.0 + extent(q, qbits, self.n)
@@ -330,4 +402,29 @@ pub fn offline(root: &FsPath) {
 	let mut sample = [(100, 100); 12];
 	sample[7] = (200, 100);
 	assert_eq!(crate::measurement::radii(&sample), 2.0_f64.ln());
+}
+
+pub fn address_controls(input: &Inputs, out: &Output) {
+	let e = Expected::capture(input, 0, input.layout.n);
+	let mut events = vec![("entry", 0, 0, 0, 0, 0), (e.driver(), 0, 0, 0, 0, 0)];
+	for s in &e.spans {
+		let (p, b) = s.address;
+		events.push(("descriptor", s.input, s.start, p, b, s.n));
+		let (q, r) = s.mask.unwrap();
+		for t in ["validity", "mask"] {
+			events.push((t, s.input, s.start, q, r, s.n));
+		}
+		for j in 0..s.n {
+			events.push(("generic", s.input, s.start + j, p + s.stride * j, 0, 1));
+			events.push(("load", 0, j, p + s.stride * j, 0, 1));
+		}
+	}
+	e.check(out, &events).unwrap();
+	for index in [2, 3, 4, 7] {
+		let mut bad = events.clone();
+		bad[index].3 += 1;
+		assert_eq!(e.check(out, &bad), Err("address"));
+	}
+	events.retain(|v| v.0 != "generic");
+	assert!(e.check(out, &events).is_err());
 }

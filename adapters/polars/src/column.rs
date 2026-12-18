@@ -68,6 +68,50 @@ pub fn apply(
 	.map_err(|error| Error::Engine(error.to_string()))?
 }
 
+fn physical_dtype(ty: ColumnType) -> p::DataType {
+	match ty {
+		ColumnType::I8 => p::DataType::Int8,
+		ColumnType::I16 => p::DataType::Int16,
+		ColumnType::I32 => p::DataType::Int32,
+		ColumnType::U8 => p::DataType::UInt8,
+		ColumnType::U16 => p::DataType::UInt16,
+		ColumnType::U32 => p::DataType::UInt32,
+		ColumnType::I64 => p::DataType::Int64,
+		ColumnType::F64 => p::DataType::Float64,
+		ColumnType::Bool => p::DataType::Boolean,
+	}
+}
+fn primitive<'a, T: polars_arrow::types::NativeType>(
+	array: &'a dyn Array,
+	error: &'static str,
+) -> Result<&'a [T], Error> {
+	Ok(array
+		.as_any()
+		.downcast_ref::<PrimitiveArray<T>>()
+		.ok_or(Error::Invalid(error))?
+		.values()
+		.as_slice())
+}
+fn borrowed_values(ty: ColumnType, array: &dyn Array) -> Result<ColumnSlice<'_>, Error> {
+	Ok(match ty {
+		ColumnType::I8 => ColumnSlice::I8(primitive::<i8>(array, "i8 chunk")?),
+		ColumnType::I16 => ColumnSlice::I16(primitive::<i16>(array, "i16 chunk")?),
+		ColumnType::I32 => ColumnSlice::I32(primitive::<i32>(array, "i32 chunk")?),
+		ColumnType::U8 => ColumnSlice::U8(primitive::<u8>(array, "u8 chunk")?),
+		ColumnType::U16 => ColumnSlice::U16(primitive::<u16>(array, "u16 chunk")?),
+		ColumnType::U32 => ColumnSlice::U32(primitive::<u32>(array, "u32 chunk")?),
+		ColumnType::I64 => ColumnSlice::I64(primitive::<i64>(array, "i64 chunk")?),
+		ColumnType::F64 => ColumnSlice::F64(primitive::<f64>(array, "f64 chunk")?),
+		ColumnType::Bool => ColumnSlice::Bool(bits(
+			array
+				.as_any()
+				.downcast_ref::<BooleanArray>()
+				.ok_or(Error::Invalid("bool chunk"))?
+				.values(),
+		)?),
+	})
+}
+
 fn apply_joined(
 	kernel: &mut Kernel,
 	series: &[&p::Series],
@@ -86,11 +130,7 @@ fn apply_joined(
 	let before = room;
 	let mut all = [Vec::new(), Vec::new(), Vec::new()];
 	for (i, (series, ty)) in series.iter().zip(kernel.input_types()).enumerate() {
-		let dtype = match ty {
-			ColumnType::I64 => p::DataType::Int64,
-			ColumnType::F64 => p::DataType::Float64,
-			ColumnType::Bool => p::DataType::Boolean,
-		};
+		let dtype = physical_dtype(*ty);
 		if series.dtype() != &dtype {
 			return Err(Error::Invalid(
 				"physical input dtype differs from signature",
@@ -113,31 +153,7 @@ fn apply_joined(
 			)
 			.ok_or(Error::Memory)?;
 		for array in series.chunks() {
-			let values = match ty {
-				ColumnType::I64 => ColumnSlice::I64(
-					array
-						.as_any()
-						.downcast_ref::<PrimitiveArray<i64>>()
-						.ok_or(Error::Invalid("i64 chunk"))?
-						.values()
-						.as_slice(),
-				),
-				ColumnType::F64 => ColumnSlice::F64(
-					array
-						.as_any()
-						.downcast_ref::<PrimitiveArray<f64>>()
-						.ok_or(Error::Invalid("f64 chunk"))?
-						.values()
-						.as_slice(),
-				),
-				ColumnType::Bool => ColumnSlice::Bool(bits(
-					array
-						.as_any()
-						.downcast_ref::<BooleanArray>()
-						.ok_or(Error::Invalid("bool chunk"))?
-						.values(),
-				)?),
-			};
+			let values = borrowed_values(*ty, array.as_ref())?;
 			let validity = array.validity().map(bits).transpose()?;
 			all[i].push(Chunk { values, validity });
 		}
@@ -367,11 +383,7 @@ fn apply_joined_reusing(
 	let before = room;
 	let mut all = [Vec::new(), Vec::new(), Vec::new()];
 	for (i, (series, ty)) in series.iter().zip(kernel.input_types()).enumerate() {
-		let dtype = match ty {
-			ColumnType::I64 => p::DataType::Int64,
-			ColumnType::F64 => p::DataType::Float64,
-			ColumnType::Bool => p::DataType::Boolean,
-		};
+		let dtype = physical_dtype(*ty);
 		if series.dtype() != &dtype {
 			return Err(Error::Invalid(
 				"physical input dtype differs from signature",
@@ -394,31 +406,7 @@ fn apply_joined_reusing(
 			)
 			.ok_or(Error::Memory)?;
 		for array in series.chunks() {
-			let values = match ty {
-				ColumnType::I64 => ColumnSlice::I64(
-					array
-						.as_any()
-						.downcast_ref::<PrimitiveArray<i64>>()
-						.ok_or(Error::Invalid("i64 chunk"))?
-						.values()
-						.as_slice(),
-				),
-				ColumnType::F64 => ColumnSlice::F64(
-					array
-						.as_any()
-						.downcast_ref::<PrimitiveArray<f64>>()
-						.ok_or(Error::Invalid("f64 chunk"))?
-						.values()
-						.as_slice(),
-				),
-				ColumnType::Bool => ColumnSlice::Bool(bits(
-					array
-						.as_any()
-						.downcast_ref::<BooleanArray>()
-						.ok_or(Error::Invalid("bool chunk"))?
-						.values(),
-				)?),
-			};
+			let values = borrowed_values(*ty, array.as_ref())?;
 			let validity = array.validity().map(bits).transpose()?;
 			all[i].push(Chunk { values, validity });
 		}
@@ -497,4 +485,20 @@ mod reuse_tests {
 			.unwrap();
 		assert_eq!(recovered[2].to_bits(), 0x7ff8000000000042);
 	}
+}
+
+/// Pass a concrete Arrow fixture across the generated script boundary.
+#[cfg(feature = "test-support")]
+pub fn fixture_value(series: p::Series) -> rnx::rune::Value {
+	rnx::rune::to_value(crate::generated::types::W_polars_core__series__Series(
+		series,
+	))
+	.unwrap()
+}
+/// Recover the result after the joined worker has returned.
+#[cfg(feature = "test-support")]
+pub fn fixture_result(value: rnx::rune::Value) -> p::Series {
+	rnx::rune::from_value::<crate::generated::types::W_polars_core__series__Series>(value)
+		.unwrap()
+		.0
 }

@@ -114,6 +114,11 @@ impl Cursor {
 			ColumnSlice::Bool(values) => {
 				Scalar::Bool(values.get(self.offset).expect("validated bit index"))
 			}
+			values => Scalar::I64(
+				values
+					.integer(self.offset)
+					.expect("validated integer input"),
+			),
 		}
 	}
 	pub fn advance(&mut self) {

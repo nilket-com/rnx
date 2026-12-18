@@ -1,8 +1,8 @@
 //! Borrowed column execution, separate from the interpreter's dispatch loop.
 //!
 //! Preparation inspects finalized execution instructions, never source patterns.
-//! A refusal is a request for the adapter's ordinary scalar implementation, not
-//! a script error. Inputs and speculative output do not enter the Store.
+//! Narrow integer inputs require successful graph admission.
+//! Execution refusals leave replay to the adapter. Inputs and speculative output do not enter the Store.
 
 use super::frontend::Program;
 use super::heap::Limits;
@@ -20,12 +20,34 @@ pub use lease::{BitSlice, Column, ColumnChunk, ColumnSlice};
 /// Scalar types supported by the column contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnType {
+	/// Input stored as `i8` and widened exactly to a Rune integer.
+	I8,
+	/// Input stored as `i16` and widened exactly to a Rune integer.
+	I16,
+	/// Input stored as `i32` and widened exactly to a Rune integer.
+	I32,
+	/// Input stored as `u8` and widened exactly to a Rune integer.
+	U8,
+	/// Input stored as `u16` and widened exactly to a Rune integer.
+	U16,
+	/// Input stored as `u32` and widened exactly to a Rune integer.
+	U32,
 	/// Checked signed integer arithmetic.
 	I64,
 	/// IEEE floating point, without reassociation.
 	F64,
 	/// Packed Boolean values, independent of validity.
 	Bool,
+}
+
+impl ColumnType {
+	/// Whether this input requires exact widening on load.
+	pub fn is_narrow(self) -> bool {
+		matches!(
+			self,
+			Self::I8 | Self::I16 | Self::I32 | Self::U8 | Self::U16 | Self::U32
+		)
+	}
 }
 
 /// Internal fast-path decisions. The adapter supplies public scalar errors.
@@ -112,6 +134,7 @@ impl PreparedColumn {
 	}
 
 	/// Whether this plan describes this exact compiled function.
+	/// To identify a physical plan also compare input_types and output_type.
 	pub fn matches(&self, program: &Program, function: u32) -> bool {
 		self.code == program.code.id() && self.function == function
 	}

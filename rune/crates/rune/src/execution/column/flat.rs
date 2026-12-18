@@ -20,7 +20,7 @@ impl Output {
 			ColumnType::F64 => {
 				super::super::reserved(len, room).map(|v| Self::F64(NumericOutput::new(v, len)))
 			}
-			ColumnType::Bool => unreachable!("numeric flat admission"),
+			_ => unreachable!("numeric flat admission"),
 		}
 	}
 

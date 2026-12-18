@@ -126,6 +126,7 @@ fn main() {
 		ColumnType::I64 => ColumnSlice::I64(&ints),
 		ColumnType::F64 => ColumnSlice::F64(&floats),
 		ColumnType::Bool => ColumnSlice::Bool(BitSlice::new(&bits, 0, n).unwrap()),
+		_ => unreachable!("wide probe fixture"),
 	};
 	let a = [ColumnChunk::new(values, None).unwrap()];
 	let b = [ColumnChunk::new(

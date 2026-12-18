@@ -234,7 +234,7 @@ impl<'a> Sources<'a> {
 				match self.inputs[i] {
 					ColumnSlice::I64(v) => Value::Integers(&v[start..start + self.len]),
 					ColumnSlice::F64(v) => Value::Floats(&v[start..start + self.len]),
-					ColumnSlice::Bool(_) => unreachable!("numeric input"),
+					_ => unreachable!("wide numeric input"),
 				}
 			}
 			Operand::Constant(v) => Value::Constant(v),
@@ -339,7 +339,7 @@ fn numeric_comparison(
 	match ty {
 		ColumnType::I64 => compare_type!(false),
 		ColumnType::F64 => compare_type!(true),
-		ColumnType::Bool => unreachable!("numeric comparison"),
+		_ => unreachable!("wide numeric comparison"),
 	}
 }
 

@@ -44,6 +44,7 @@ compile_error!("use isolated passes");
 pub use rune;
 #[path="@root/adapters/polars/tests/column/morsels.rs"]pub mod morsels;
 #[path="@root/tools/column/morsel_probe.rs"]pub mod morsel_probe;
+#[path="@root/tools/column/narrow_probe.rs"]pub mod narrow_probe;
 #[path="@root/tools/column/morsel_checks.rs"]pub mod morsel_checks;
 #[path="@root/tools/column/morsels.rs"]pub mod measurement;
 #[path="@root/tools/column/observe_morsels.rs"]pub mod observe_morsels;
@@ -53,6 +54,9 @@ static COUNTER:morsel_probe::Counter=morsel_probe::Counter;
 fn main(){
  let mode=std::env::args().nth(1).unwrap();
  match mode.as_str(){
+ #[cfg(feature="count")] "narrow-count"=>narrow_probe::count(),
+ #[cfg(feature="observe")] "narrow-observe"=>{rune::execution::column::observe::install(Some(morsel_checks::receive));narrow_probe::observe()},
+ #[cfg(not(any(feature="count",feature="observe")))] "narrow-wall"=>narrow_probe::wall(),
  "offline"=>morsel_checks::offline(std::path::Path::new("@root")),
  "validate"=>morsel_probe::validate(),
  #[cfg(feature="count")]

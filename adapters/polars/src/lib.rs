@@ -564,9 +564,9 @@ pub fn build(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String
 	));
 	#[cfg(feature = "generated")]
 	catalog.extend([
-		("polars::column_kernel".into(), "column_kernel(source, entry, inputs, output) -> Result<ColumnKernel>: prepare a named Rune function with one to three exact i64/f64/bool inputs and one output; preparation does not execute it"),
+		("polars::column_kernel".into(), "column_kernel(source, entry, inputs, output) -> Result<ColumnKernel>: prepare a named Rune function without running it. Declare one to three inputs (i8/i16/i32/u8/u16/u32 widened to i64, or i64/f64/bool) and one i64/f64/bool output"),
 		("polars::ColumnKernel::explain".into(), "explain() -> String: signature, null policy, scalar engine, primitive availability and preparation refusal"),
-		("polars::ColumnKernel::map".into(), "map([series, ...]) -> Result<Series>: equal-length exact i64/f64/bool columns, null-in/null-out without row work; borrows inputs, returns owned output; finite enclosing stock-VM budget required, fuel exhaustion halts the script"),
+		("polars::ColumnKernel::map".into(), "map([series, ...]) -> Result<Series>: borrow equal-length Series matching the declared inputs (i8/i16/i32/u8/u16/u32 widened to i64, or i64/f64/bool). Return an owned i64/f64/bool Series. Null inputs produce null without row work. Requires a finite stock VM budget. Fuel exhaustion halts the script"),
 		("polars::ColumnKernel::last_path".into(), "last_path() -> String: stable path, completed, rows, valid_rows, attempts, replays, refusal fields separated by '; '; format and values documented in the adapter README"),
 	]);
 	#[cfg(feature = "generated")]

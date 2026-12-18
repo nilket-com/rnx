@@ -91,12 +91,14 @@ fn compile(
 	unit.validate_entrypoint(hash, inputs.len())
 		.map_err(Cause::Stock)?;
 	let mut diagnostics = Diagnostics::new();
-	let refusal =
+	let requires_core = output.is_narrow() || inputs.iter().any(|ty| ty.is_narrow());
+	let (refusal, context) =
 		match rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 0) {
 			Ok(program) => {
 				if let Some(function) = program.function(hash) {
-					match core::PreparedColumn::prepare(&program, function, inputs, output, limits)
-					{
+					let graph =
+						core::PreparedColumn::prepare(&program, function, inputs, output, limits);
+					match graph {
 						Ok(prepared) => {
 							let charge = prepared.row_charge();
 							return Ok((
@@ -109,14 +111,29 @@ fn compile(
 								None,
 							));
 						}
-						Err(reason) => reason,
+						Err(reason) => (reason, Cause::Refused(reason)),
 					}
 				} else {
-					ColumnRefusal::Unsupported
+					(
+						ColumnRefusal::Unsupported,
+						Cause::MissingFunction(ColumnRefusal::Unsupported),
+					)
 				}
 			}
-			Err(_) => ColumnRefusal::Unsupported,
+			Err(error) if requires_core => {
+				return Err(Cause::Frontend(
+					ColumnRefusal::Unsupported,
+					format!("{error:?}: {diagnostics:?}"),
+				));
+			}
+			Err(_) => (
+				ColumnRefusal::Unsupported,
+				Cause::Refused(ColumnRefusal::Unsupported),
+			),
 		};
+	if requires_core {
+		return Err(context);
+	}
 	Ok((
 		Scalar::Stock {
 			runtime,
