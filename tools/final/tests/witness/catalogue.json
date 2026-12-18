@@ -159,6 +159,8 @@
 			"project-suite": [],
 			"python-list": [],
 			"root-tests": [],
+			"root-tests-builtin-only": [],
+			"root-tests-no-defaults": [],
 			"rune-clippy": [],
 			"rune-contracts-exclusive": [
 				"contracts"
@@ -915,6 +917,34 @@
 				]
 			],
 			[
+				"root-tests-builtin-only",
+				[
+					"cargo",
+					"+1.100.1",
+					"test",
+					"--no-fail-fast",
+					"--locked",
+					"--no-default-features",
+					"--features",
+					"builtin-cli",
+					"--",
+					"--test-threads=4"
+				]
+			],
+			[
+				"root-tests-no-defaults",
+				[
+					"cargo",
+					"+1.100.1",
+					"test",
+					"--no-fail-fast",
+					"--locked",
+					"--no-default-features",
+					"--",
+					"--test-threads=4"
+				]
+			],
+			[
 				"async-test-support",
 				[
 					"cargo",
@@ -1624,6 +1654,10 @@
 		{
 			"record": "0422",
 			"change": "Add four feature-gated standalone file-oracle producers and bind their consumers to the named Cargo artifacts."
+		},
+		{
+			"record": "0462",
+			"change": "Add both reduced root test commands after root-tests with no bulk roots."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

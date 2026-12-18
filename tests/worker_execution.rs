@@ -24,6 +24,11 @@ fn worker_engine_comparison_table() {
 			"/tests/worker_execution.py"
 		))
 		.arg(env!("CARGO_BIN_EXE_rnx"))
+		.arg(if cfg!(feature = "count-allocations") {
+			"--accounting=on"
+		} else {
+			"--accounting=off"
+		})
 		.args(if cfg!(feature = "test-support") {
 			vec!["--test-support"]
 		} else {
@@ -35,6 +40,13 @@ fn worker_engine_comparison_table() {
 		.unwrap();
 	assert!(
 		result.status.success(),
+		"{}\n{}",
+		String::from_utf8_lossy(&result.stdout),
+		String::from_utf8_lossy(&result.stderr)
+	);
+	assert_eq!(
+		String::from_utf8_lossy(&result.stdout).lines().last(),
+		Some("worker execution complete"),
 		"{}\n{}",
 		String::from_utf8_lossy(&result.stdout),
 		String::from_utf8_lossy(&result.stderr)

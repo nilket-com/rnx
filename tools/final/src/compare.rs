@@ -1300,6 +1300,14 @@ enum HostMode {
 	Replay0427,
 }
 
+fn check_host_stage_counts(nano: usize, strix: usize) -> Result<()> {
+	anyhow::ensure!(
+		matches!((nano, strix), (113, 113) | (115, 115)),
+		"unsupported host stage counts (nano {nano}, strix {strix})"
+	);
+	Ok(())
+}
+
 fn compare_inner(
 	a: &Path,
 	b: &Path,
@@ -1313,6 +1321,7 @@ fn compare_inner(
 	let mut native_contracts = json!(null);
 	let mut differences = Vec::new();
 	if hosts {
+		check_host_stage_counts(a.selection.stages.len(), b.selection.stages.len())?;
 		anyhow::ensure!(
 			a.result.complete_final
 				&& b.result.complete_final
@@ -1321,8 +1330,6 @@ fn compare_inner(
 				&& a.result.candidate == b.result.candidate
 				&& a.selection.out == b.selection.out
 				&& a.selection.root == b.selection.root
-				&& a.selection.stages.len() == 113
-				&& b.selection.stages.len() == 113
 				&& a.result
 					.remote_context
 					.as_ref()
@@ -1633,6 +1640,20 @@ fn compare_inner(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn host_comparison_requires_matching_supported_stage_counts() {
+		for count in [113, 115] {
+			check_host_stage_counts(count, count).unwrap();
+		}
+		for (nano, strix) in [(113, 115), (115, 113), (114, 114)] {
+			let error = check_host_stage_counts(nano, strix).unwrap_err();
+			assert_eq!(
+				error.to_string(),
+				format!("unsupported host stage counts (nano {nano}, strix {strix})")
+			);
+		}
+	}
 
 	#[test]
 	fn an_unnamed_dispatch_field_is_rejected_even_if_values_match() {

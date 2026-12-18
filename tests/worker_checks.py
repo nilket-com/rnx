@@ -3,6 +3,13 @@ from worker_parent import Parent, WAIT, CAP, LIVE
 import threading
 
 
+if not __debug__:
+    raise RuntimeError("worker checks require Python assertions")
+if sys.argv[2:3] not in (["--accounting=on"], ["--accounting=off"]) or sys.argv[3:] not in ([], ["--test-support"]):
+    raise SystemExit("expected BINARY --accounting=on|off [--test-support]")
+ACCOUNTED = sys.argv[2] == "--accounting=on"
+
+
 # A harness watchdog, not a worker/cell timeout or notebook policy.
 def watchdog():
     for w in list(LIVE):
@@ -194,12 +201,21 @@ def ceiling():
     w = Parent(BINARY, dict(os.environ, RNX_MEMORY_CEILING="1"))
     try:
         r, m, _ = w.execute("42")
-        check(r["failure"]["category"] == "over_ceiling")
-        check(r["input"] is None)
-        check(len(m) == 1)
+        if ACCOUNTED:
+            check(r["failure"]["category"] == "over_ceiling")
+            check(r["input"] is None)
+            check(len(m) == 1)
+        else:
+            check(r["failure"] is None, r)
+            check(r["text_plain"] == "42", r)
+            check(type(r["input"]) is int and r["input"] == 1, r)
+            check([msg["type"] for msg in m] == ["armed", "settled"], m)
     finally:
         w.close()
-    print("allocation sample before admission: pass")
+    if ACCOUNTED:
+        print("allocation sample before admission: pass")
+    else:
+        print("admission without allocation accounting: pass")
 
 
 def volume_and_failure():
@@ -377,3 +393,4 @@ for test in [
     test()
 
 watch.cancel()
+print("worker checks complete", flush=True)

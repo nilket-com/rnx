@@ -1057,7 +1057,7 @@ fn control_3_d4_sibling_lane_role_separation_and_d3_lane_exclusion() {
 
 #[test]
 fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
-	assert_eq!(scheduler::FROZEN_ADMISSION_ORDER.len(), 113);
+	assert_eq!(scheduler::FROZEN_ADMISSION_ORDER.len(), 115);
 	assert_eq!(
 		scheduler::frozen_admission_order_sha256(),
 		scheduler::FROZEN_ADMISSION_ORDER_SHA256,
@@ -1068,7 +1068,7 @@ fn control_4_frozen_order_digest_and_invariants_complete_and_scoped() {
 	let out = SandboxDir::new("rnx-0409-c4-order");
 	let stages = catalog::commands(out.path(), &root).unwrap();
 	let names: Vec<String> = stages.iter().map(|(n, _)| n.clone()).collect();
-	assert_eq!(names.len(), 113);
+	assert_eq!(names.len(), 115);
 
 	let targets = Targets::new(&root);
 	let lanes_for = |stage_name: &str, cmd: &[String]| -> Resources {

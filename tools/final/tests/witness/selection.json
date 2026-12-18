@@ -153,6 +153,8 @@
 						"project-suite",
 						"python-list",
 						"root-tests",
+						"root-tests-builtin-only",
+						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
 						"rune-suite",
@@ -905,6 +907,34 @@
 							"--locked",
 							"--features",
 							"project-sources",
+							"--",
+							"--test-threads=4"
+						]
+					],
+					[
+						"root-tests-builtin-only",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--no-fail-fast",
+							"--locked",
+							"--no-default-features",
+							"--features",
+							"builtin-cli",
+							"--",
+							"--test-threads=4"
+						]
+					],
+					[
+						"root-tests-no-defaults",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--no-fail-fast",
+							"--locked",
+							"--no-default-features",
 							"--",
 							"--test-threads=4"
 						]
@@ -1720,6 +1750,8 @@
 						"project-suite",
 						"python-list",
 						"root-tests",
+						"root-tests-builtin-only",
+						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
 						"rune-suite",
@@ -3110,6 +3142,8 @@
 						"project-suite",
 						"python-list",
 						"root-tests",
+						"root-tests-builtin-only",
+						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
 						"rune-suite",
@@ -3692,6 +3726,34 @@
 						]
 					],
 					[
+						"root-tests-builtin-only",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--no-fail-fast",
+							"--locked",
+							"--no-default-features",
+							"--features",
+							"builtin-cli",
+							"--",
+							"--test-threads=4"
+						]
+					],
+					[
+						"root-tests-no-defaults",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--no-fail-fast",
+							"--locked",
+							"--no-default-features",
+							"--",
+							"--test-threads=4"
+						]
+					],
+					[
 						"jupyter-format",
 						[
 							"cargo",
@@ -4223,6 +4285,10 @@
 		{
 			"record": "0422",
 			"change": "Add the declared legacy file oracle producers to the complete selection and close scoped selections over the oracle used by each consumer."
+		},
+		{
+			"record": "0462",
+			"change": "Include both reduced root commands in complete and required selections and update the record requirements."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

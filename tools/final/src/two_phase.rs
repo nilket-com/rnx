@@ -2831,11 +2831,9 @@ pub fn compute_schedule_metrics(
 		} else if wt > 1
 			&& let (Some(st), Some(en)) = (tr.started, tr.ended)
 		{
-			// Single-phase weight>1 stage (`root-tests`, `polars-suite`, `final-controls`,
-			// `engine-image-controls`, `controller-controls`): explicitly tracked as a
-			// whole-stage reservation upper bound and compared against the identical
-			// 0408 FINAL-v1 whole-stage bound (`2,030.2` token-s), never mixed into
-			// compile-only excess.
+			// Count every single-phase stage above weight one, including
+			// both reduced root suites. The five-stage 0408 reference
+			// stays fixed. Keep this bound separate from compile excess.
 			single_phase_whole_bound += (wt.saturating_sub(1) as f64) * (en - st).max(0.0);
 		}
 	}

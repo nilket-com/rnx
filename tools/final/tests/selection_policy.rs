@@ -197,7 +197,13 @@ fn a_fix_has_its_own_baseline_and_revalidatable_final() {
 	assert_eq!(selected["record"]["paths"], json!(["README.md"]));
 	assert!(selected["record"].get("plan").is_none());
 	assert!(selected["record"].get("record").is_none());
-	assert!(!stage_names(&selected).iter().any(|n| n == "root-tests"));
+	for name in [
+		"root-tests",
+		"root-tests-builtin-only",
+		"root-tests-no-defaults",
+	] {
+		assert!(!stage_names(&selected).iter().any(|n| n == name));
+	}
 	g.check(&selected).unwrap();
 	let explicit = g.select(Some(&["commit-discipline"]), "explicit").unwrap();
 	assert_eq!(explicit["publication_eligible"], false);
@@ -251,9 +257,15 @@ fn conservative_paths_and_both_rename_sides() {
 			.into_iter()
 			.collect();
 		assert!(
-			["root-tests", "inventory", "cross"]
-				.iter()
-				.all(|s| required.contains(*s))
+			[
+				"root-tests",
+				"root-tests-builtin-only",
+				"root-tests-no-defaults",
+				"inventory",
+				"cross"
+			]
+			.iter()
+			.all(|s| required.contains(*s))
 		);
 	}
 	assert_eq!(
@@ -272,12 +284,37 @@ fn conservative_paths_and_both_rename_sides() {
 		.map(|p| p.as_str().unwrap())
 		.collect();
 	assert!(paths.contains(&"src/a.rs") && paths.contains(&"renamed.rs"));
-	assert!(
-		record["required"]
-			.as_array()
-			.unwrap()
-			.contains(&json!("root-tests"))
-	);
+	for name in [
+		"root-tests",
+		"root-tests-builtin-only",
+		"root-tests-no-defaults",
+	] {
+		assert!(
+			record["required"]
+				.as_array()
+				.unwrap()
+				.contains(&json!(name))
+		);
+	}
+}
+
+#[test]
+fn root_suites_share_required_selection_but_can_run_individually() {
+	use rnx_final::catalog::{Graph, required};
+	let graph = Graph::from([("Cargo.toml".into(), Vec::new())]);
+	let stages = required(&["Cargo.toml".into()], Some(&[graph.clone(), graph]), None).unwrap();
+	let g = Gates::new();
+	g.write("src/a.rs", "changed");
+	g.commit("impl: adr 9999 controls");
+	for name in [
+		"root-tests",
+		"root-tests-builtin-only",
+		"root-tests-no-defaults",
+	] {
+		assert!(stages.iter().any(|n| n == name));
+		let single = g.select(Some(&[name]), "explicit").unwrap();
+		assert_eq!(stage_names(&single), ["file-oracle-stock-build", name]);
+	}
 }
 
 #[test]
@@ -296,6 +333,8 @@ fn cross_is_added_and_omission_or_spoof_is_refused() {
 			"file-adapter-parity",
 			"file-oracle-stock-build",
 			"root-tests",
+			"root-tests-builtin-only",
+			"root-tests-no-defaults",
 			"inventory",
 			"commit-discipline",
 			"controller-controls",

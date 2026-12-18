@@ -25,8 +25,16 @@ pub const MANIFESTS: [&str; 8] = [
 
 /// Inputs produced by another stage, not supplied by the checkout. Selection
 /// closes over this relation and keeps command order.
-pub const PREREQUISITES: [(&str, &[&str]); 11] = [
+pub const PREREQUISITES: [(&str, &[&str]); 13] = [
 	("root-tests", &[crate::legacy_file_oracle::STOCK]),
+	(
+		"root-tests-builtin-only",
+		&[crate::legacy_file_oracle::STOCK],
+	),
+	(
+		"root-tests-no-defaults",
+		&[crate::legacy_file_oracle::STOCK],
+	),
 	("async-test-support", &[crate::legacy_file_oracle::STOCK]),
 	("generated-projects", &[crate::legacy_file_oracle::STOCK]),
 	(
@@ -323,7 +331,17 @@ pub fn packages() -> BTreeMap<String, Quality> {
 	let mut rows = BTreeMap::new();
 	rows.insert(
 		"Cargo.toml".into(),
-		owned(&["root-tests", "inventory", "cross"], "format", "clippy"),
+		owned(
+			&[
+				"root-tests",
+				"root-tests-builtin-only",
+				"root-tests-no-defaults",
+				"inventory",
+				"cross",
+			],
+			"format",
+			"clippy",
+		),
 	);
 	rows.insert(
 		"tools/project/Cargo.toml".into(),
@@ -642,6 +660,30 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 			]),
 		),
 		(
+			"root-tests-builtin-only".into(),
+			cargo(&[
+				"test",
+				"--no-fail-fast",
+				"--locked",
+				"--no-default-features",
+				"--features",
+				"builtin-cli",
+				"--",
+				"--test-threads=4",
+			]),
+		),
+		(
+			"root-tests-no-defaults".into(),
+			cargo(&[
+				"test",
+				"--no-fail-fast",
+				"--locked",
+				"--no-default-features",
+				"--",
+				"--test-threads=4",
+			]),
+		),
+		(
 			"async-test-support".into(),
 			cargo(&[
 				"test",
@@ -940,7 +982,13 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 			add(&["file-adapter-parity"]);
 		}
 		if p.starts_with("src/") || p.starts_with("tests/") {
-			add(&["root-tests", "inventory", "cross"]);
+			add(&[
+				"root-tests",
+				"root-tests-builtin-only",
+				"root-tests-no-defaults",
+				"inventory",
+				"cross",
+			]);
 		}
 		if matches!(
 			p.as_str(),
@@ -1141,7 +1189,12 @@ pub fn required(
 		stages.insert(lint);
 		let mut add = |names: &[&str]| stages.extend(names.iter().map(|s| s.to_string()));
 		if manifest == "Cargo.toml" {
-			add(&["root-tests", "inventory"]);
+			add(&[
+				"root-tests",
+				"root-tests-builtin-only",
+				"root-tests-no-defaults",
+				"inventory",
+			]);
 		} else if manifest.starts_with("rune/crates/") {
 			add(&[
 				"rune-suite",
@@ -1430,6 +1483,15 @@ mod witness {
 				Ok(stages) => json!(stages),
 				Err(error) => json!({"error": error.to_string()}),
 			};
+			if let Some(stages) = actual.as_array() {
+				for stage in ["root-tests-builtin-only", "root-tests-no-defaults"] {
+					assert_eq!(
+						stages.contains(&json!(stage)),
+						stages.contains(&json!("root-tests")),
+						"{paths:?}"
+					);
+				}
+			}
 			assert_eq!(actual, case["expected"], "{paths:?}");
 		}
 		// An unregistered adapter is refused.
@@ -1456,6 +1518,14 @@ mod witness {
 		let unique: std::collections::BTreeSet<&&str> = names.iter().collect();
 		assert_eq!(unique.len(), names.len(), "duplicate stage");
 		assert_eq!(names[0], "commit-discipline");
+		for name in ["root-tests-builtin-only", "root-tests-no-defaults"] {
+			index(name);
+			assert_eq!(prerequisites(name), &[crate::legacy_file_oracle::STOCK]);
+			assert_eq!(
+				crate::legacy_file_oracle::producer(name),
+				crate::legacy_file_oracle::producer("root-tests")
+			);
+		}
 		assert!(index("format") < index("clippy"));
 		assert!(index("polars-inventories") + 1 == index("polars-suite"));
 		for name in [

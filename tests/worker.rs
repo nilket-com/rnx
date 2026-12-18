@@ -8,6 +8,11 @@ fn worker_protocol_and_lifecycle() {
 			"/tests/worker_checks.py"
 		))
 		.arg(env!("CARGO_BIN_EXE_rnx"))
+		.arg(if cfg!(feature = "count-allocations") {
+			"--accounting=on"
+		} else {
+			"--accounting=off"
+		})
 		.args(if cfg!(feature = "test-support") {
 			vec!["--test-support"]
 		} else {
@@ -21,6 +26,13 @@ fn worker_protocol_and_lifecycle() {
 		.expect("worker gates require Python 3 for the inherited-pipe parent fixture");
 	assert!(
 		result.status.success(),
+		"{}\n{}",
+		String::from_utf8_lossy(&result.stdout),
+		String::from_utf8_lossy(&result.stderr)
+	);
+	assert_eq!(
+		String::from_utf8_lossy(&result.stdout).lines().last(),
+		Some("worker checks complete"),
 		"{}\n{}",
 		String::from_utf8_lossy(&result.stdout),
 		String::from_utf8_lossy(&result.stderr)

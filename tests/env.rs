@@ -163,11 +163,27 @@ fn module_is_read_only_and_ceiling_still_applies() {
 		String::from_utf8_lossy(&o.stdout),
 		String::from_utf8_lossy(&o.stderr)
 	);
-	assert!(
-		text.contains("ceiling of 1")
-			&& text.contains("are at or above the ceiling of 1; :reset to continue"),
-		"{text}"
-	);
+	if cfg!(feature = "count-allocations") {
+		assert!(
+			text.contains("ceiling of 1")
+				&& text.contains("are at or above the ceiling of 1; :reset to continue"),
+			"{text}"
+		);
+	} else {
+		assert!(text.contains("allocation accounting is disabled in this build: no figure is tracked and no ceiling is enforced."), "{text}");
+		assert!(text.contains("source and map storage: 0 bytes"), "{text}");
+		assert!(text.lines().any(|line| line.ends_with("[1] 42")), "{text}");
+		for unexpected in [
+			"tracked live allocation request bytes:",
+			"startup reference point:",
+			"net change since:",
+			"ceiling of ",
+			"at or above the ceiling",
+			"evaluation is refused",
+		] {
+			assert!(!text.contains(unexpected), "{text}");
+		}
+	}
 	yes(f
 		.eval(r#"env::var("RNX_MEMORY_CEILING")? == Some("536870912")"#)
 		.env("RNX_MEMORY_CEILING", "536870912"));

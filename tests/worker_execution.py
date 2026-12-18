@@ -9,6 +9,13 @@ import sys
 import tempfile
 from worker_parent import Parent
 
+if not __debug__:
+    raise RuntimeError("worker checks require Python assertions")
+if sys.argv[2:3] not in (["--accounting=on"], ["--accounting=off"]) or sys.argv[3:] not in ([], ["--test-support"]):
+    raise SystemExit("expected BINARY --accounting=on|off [--test-support]")
+ACCOUNTED = sys.argv[2] == "--accounting=on"
+
+
 BINARY=sys.argv[1]
 TABLE=[
     ('unit','Equal','let a=[1];let alias=a;let f=||7;'),
@@ -151,6 +158,15 @@ if __name__=='__main__':
         w=Parent(BINARY,dict(os.environ,RNX_MEMORY_CEILING='1'),engine=engine)
         try:
             reply,messages,_=w.execute('42')
-            outcomes.append((reply['failure']['category'],reply['input'],[m['type'] for m in messages]))
+            if ACCOUNTED:
+                outcomes.append((reply['failure']['category'],reply['input'],[m['type'] for m in messages]))
+            else:
+                assert reply['failure'] is None, reply
+                assert type(reply['input']) is int, reply
+                outcomes.append((reply['text_plain'],reply['input'],[m['type'] for m in messages]))
         finally:w.close()
-    assert outcomes[0]==outcomes[1]==('over_ceiling',None,['settled']),outcomes
+    if ACCOUNTED:
+        assert outcomes[0]==outcomes[1]==('over_ceiling',None,['settled']),outcomes
+    else:
+        assert outcomes[0]==outcomes[1]==('42',1,['armed','settled']),outcomes
+    print("worker execution complete", flush=True)

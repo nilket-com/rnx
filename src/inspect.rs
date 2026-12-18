@@ -660,11 +660,21 @@ mod tests {
 		// trips without depending on what the process has allocated.
 		let mut session = Session::with_ceiling(context(), 1).unwrap();
 		session.eval("let kept = 1;").unwrap();
-		session.sample();
-		assert!(
-			session.eval("kept").is_err(),
-			"expected the ceiling to refuse evaluation"
-		);
+		if crate::memory::ACCOUNTED {
+			session.sample();
+			assert!(
+				session.eval("kept").is_err(),
+				"expected the ceiling to refuse evaluation"
+			);
+		} else {
+			assert!(session.sample().is_none());
+			assert!(!session.over_ceiling());
+			assert_eq!(
+				rune::from_value::<i64>(session.eval("kept").unwrap()).unwrap(),
+				1
+			);
+			assert!(!session.over_ceiling());
+		}
 		let limits = InspectLimits::default();
 		assert!(vars(&session, &limits).contains("kept: i64 = 1"));
 		assert!(help(&session, &host, &COMMANDS, Some("kept"), &limits).contains("binding"));

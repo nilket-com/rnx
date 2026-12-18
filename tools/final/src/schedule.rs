@@ -127,7 +127,7 @@ pub struct ExcessReservationSummary {
 	/// weight>1 stages (explicitly a whole-stage bound, not compile-only excess).
 	pub single_phase_whole_stage_bound_token_seconds: f64,
 	/// Step 1 0408 FINAL-v1 whole-stage bound (`3 * (ended - started)`) for
-	/// the exact same 5 single-phase weight=4 stages (`root-tests`,
+	/// the five historical single-phase weight=4 stages (`root-tests`,
 	/// `polars-suite`, `final-controls`, `engine-image-controls`,
 	/// `controller-controls`): `2,030.2` token-s.
 	pub baseline_0408_single_phase_whole_stage_bound_token_seconds: f64,

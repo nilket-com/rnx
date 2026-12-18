@@ -1265,6 +1265,8 @@ fn every_selected_stage_is_declared_and_resolved() {
 	let weights: BTreeMap<&str, usize> = [
 		"rune-suite",
 		"root-tests",
+		"root-tests-builtin-only",
+		"root-tests-no-defaults",
 		"generated-projects",
 		"clippy",
 		"cross",
@@ -1286,6 +1288,8 @@ fn every_selected_stage_is_declared_and_resolved() {
 		[
 			("rune-suite", 4),
 			("root-tests", 4),
+			("root-tests-builtin-only", 4),
+			("root-tests-no-defaults", 4),
 			("generated-projects", 1),
 			("clippy", 1),
 			("cross", 4),

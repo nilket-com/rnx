@@ -123,7 +123,12 @@ fn selections_match_the_witness() {
 		.collect();
 	let published: Vec<_> = include_str!("witness/selection-0425.txt").lines().collect();
 	assert_eq!(published.len(), 113);
-	assert_eq!(complete_names, published);
+	let mut expected_names = published;
+	expected_names.splice(
+		61..61,
+		["root-tests-builtin-only", "root-tests-no-defaults"],
+	);
+	assert_eq!(complete_names, expected_names);
 
 	let commands = catalog::commands(&out, &root).unwrap();
 	let formats_and_lints = commands

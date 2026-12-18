@@ -1556,15 +1556,26 @@ mod tests {
 		// Unlatched until a sample says so: the ceiling is not checked during
 		// an input, only after one.
 		assert!(!session.over_ceiling());
-		assert!(session.sample().is_some());
-		assert!(session.over_ceiling());
-		let failure = session.eval("a").unwrap_err();
-		assert!(
-			matches!(failure, Failure::OverCeiling { .. }),
-			"{failure:?}"
-		);
-		// The latch holds without re-testing, and inspection still answers.
-		assert!(session.eval("a").is_err());
+		if crate::memory::ACCOUNTED {
+			assert!(session.sample().is_some());
+			assert!(session.over_ceiling());
+		} else {
+			assert!(session.sample().is_none());
+			assert!(!session.over_ceiling());
+		}
+		let result = session.eval("a");
+		if crate::memory::ACCOUNTED {
+			let failure = result.unwrap_err();
+			assert!(
+				matches!(failure, Failure::OverCeiling { .. }),
+				"{failure:?}"
+			);
+			// The latch holds without re-testing, and inspection still answers.
+			assert!(session.eval("a").is_err());
+		} else {
+			assert_eq!(rune::from_value::<i64>(result.unwrap()).unwrap(), 1);
+			assert!(!session.over_ceiling());
+		}
 		assert!(session.retained_bytes() > 0);
 		assert!(!session.last_generated().is_empty());
 	}

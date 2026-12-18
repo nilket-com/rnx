@@ -576,19 +576,83 @@ fn source_bytes(t: &mut Terminal) -> usize {
 	}
 }
 
+fn ceiling_terminal(history: &std::path::Path) -> Terminal {
+	if cfg!(feature = "count-allocations") {
+		Terminal::spawn(history)
+	} else {
+		Terminal::spawn_with(history, &[("RNX_MEMORY_CEILING", "1")])
+	}
+}
+
+fn memory_sample(t: &mut Terminal) -> Option<usize> {
+	if cfg!(feature = "count-allocations") {
+		Some(live_bytes(t))
+	} else {
+		disabled_report(t);
+		None
+	}
+}
+
+fn disabled_report(t: &mut Terminal) {
+	let start = t.cursor;
+	t.send(":memory\r");
+	t.expect("allocation accounting is disabled in this build: no figure is tracked and no ceiling is enforced.");
+	t.prompt();
+	let report = clean(&t.seen[start..]);
+	let (_, storage) = report
+		.split_once("source and map storage: ")
+		.expect("source storage");
+	let (bytes, _) = storage.split_once(" bytes").expect("byte count");
+	bytes.parse::<usize>().expect("source bytes");
+	for unexpected in [
+		"tracked live allocation request bytes:",
+		"startup reference point:",
+		"net change since:",
+		"ceiling of ",
+		"global allocator only",
+		"not resident memory",
+		"not the session's share",
+	] {
+		assert!(!report.contains(unexpected), "{report}");
+	}
+}
+
+fn admitted(t: &mut Terminal, expression: &str, number: usize, result: usize) {
+	t.send(&format!("{expression}\r"));
+	t.expect(&format!("[{number}] {result}\n"));
+	t.prompt();
+}
+
+fn no_refusal(t: &Terminal) {
+	let text = clean(&t.seen);
+	for unexpected in [
+		"at or above the ceiling",
+		":reset to continue",
+		"evaluation is refused until :reset",
+		"restarting rnx may be necessary",
+	] {
+		assert!(!text.contains(unexpected), "{text}");
+	}
+}
+
 #[test]
 fn the_ceiling_latches_and_a_reset_that_cannot_recover_says_so() {
+	let accounted = cfg!(feature = "count-allocations");
 	// A ceiling of one byte: every sample is at or above it, so the behavior
 	// under the ceiling is deterministic and owes nothing to what the process
 	// happens to have allocated.
 	let history = history_file("ceiling");
 	let mut t = Terminal::spawn_with(&history, &[("RNX_MEMORY_CEILING", "1")]);
 	t.prompt();
-	// The startup sample was taken before the first evaluation was admitted.
-	t.send("1 + 1\r");
-	t.expect("at or above the ceiling");
-	t.expect(":reset to continue");
-	t.prompt();
+	if accounted {
+		// The startup sample was taken before the first evaluation was admitted.
+		t.send("1 + 1\r");
+		t.expect("at or above the ceiling");
+		t.expect(":reset to continue");
+		t.prompt();
+	} else {
+		admitted(&mut t, "1 + 1", 1, 2);
+	}
 	// Inspection still answers, which is the point of a host-side command.
 	t.send(":vars\r");
 	t.expect("no bindings");
@@ -596,72 +660,105 @@ fn the_ceiling_latches_and_a_reset_that_cannot_recover_says_so() {
 	t.send(":help :memory\r");
 	t.expect("session command");
 	t.prompt();
-	t.send(":memory\r");
-	t.expect("evaluation is refused until :reset");
-	t.prompt();
+	if accounted {
+		t.send(":memory\r");
+		t.expect("evaluation is refused until :reset");
+		t.prompt();
+	} else {
+		disabled_report(&mut t);
+	}
 	// A reset cannot bring a one-byte ceiling back under, and says so.
 	t.send(":reset\r");
 	t.expect("session reset");
-	t.expect("restarting rnx may be necessary");
+	if accounted {
+		t.expect("restarting rnx may be necessary");
+	}
 	t.prompt();
-	// The refusal is latched again by the new session's own sample.
-	t.send("1 + 1\r");
-	t.expect("at or above the ceiling");
-	t.prompt();
+	if accounted {
+		// The refusal is latched again by the new session's own sample.
+		t.send("1 + 1\r");
+		t.expect("at or above the ceiling");
+		t.prompt();
+	} else {
+		admitted(&mut t, "1 + 1", 1, 2);
+	}
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 }
 
 #[test]
 fn memory_describes_what_live_bytes_measure() {
+	let accounted = cfg!(feature = "count-allocations");
 	let history = history_file("report");
-	let mut t = Terminal::spawn(&history);
+	let mut t = ceiling_terminal(&history);
 	t.prompt();
-	t.send(":memory\r");
-	t.expect("tracked live allocation request bytes:");
-	t.expect("startup reference point:");
-	t.expect("net change since:");
-	t.expect("source and map storage:");
-	t.expect("Rust's global allocator only");
-	t.expect("not resident memory");
-	t.expect("not the session's share");
-	t.prompt();
+	if accounted {
+		t.send(":memory\r");
+		t.expect("tracked live allocation request bytes:");
+		t.expect("startup reference point:");
+		t.expect("net change since:");
+		t.expect("source and map storage:");
+		t.expect("Rust's global allocator only");
+		t.expect("not resident memory");
+		t.expect("not the session's share");
+		t.prompt();
+	} else {
+		disabled_report(&mut t);
+		admitted(&mut t, "1 + 1", 1, 2);
+	}
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 }
 
 #[test]
 fn live_bytes_track_payload_size_against_a_control() {
+	let accounted = cfg!(feature = "count-allocations");
 	// Two arms in one session: the same input shape without the payload, then
 	// with it. An arbitrary before and after would prove nothing, since
 	// unrelated allocations can be freed in between.
 	let history = history_file("payload");
-	let mut t = Terminal::spawn(&history);
+	let mut t = ceiling_terminal(&history);
 	t.prompt();
-	let start = live_bytes(&mut t);
+	let start = memory_sample(&mut t);
 	let source_start = source_bytes(&mut t);
 	// Control arm: the same shape, no payload.
 	t.send("let control = String::new(); for i in 0..1 { control.push_str(\"x\") }\r");
 	t.prompt();
-	let after_control = live_bytes(&mut t);
+	let after_control = memory_sample(&mut t);
 	// Payload arm: eight megabytes of string.
 	t.send(
 		"let payload = String::new(); for i in 0..524288 { payload.push_str(\"0123456789abcdef\") }\r",
 	);
 	t.prompt();
-	let after_payload = live_bytes(&mut t);
+	let after_payload = memory_sample(&mut t);
 	let source_end = source_bytes(&mut t);
 	let payload = 8 * 1024 * 1024;
-	let control_delta = after_control.saturating_sub(start);
-	let payload_delta = after_payload.saturating_sub(after_control);
-	assert!(
-		payload_delta >= payload,
-		"payload arm moved {payload_delta}, control arm {control_delta}"
-	);
-	assert!(
-		control_delta < payload / 8,
-		"control arm moved {control_delta}, which is not small against {payload}"
-	);
+	if accounted {
+		let (start, after_control, after_payload) = (
+			start.unwrap(),
+			after_control.unwrap(),
+			after_payload.unwrap(),
+		);
+		let control_delta = after_control.saturating_sub(start);
+		let payload_delta = after_payload.saturating_sub(after_control);
+		assert!(
+			payload_delta >= payload,
+			"payload arm moved {payload_delta}, control arm {control_delta}"
+		);
+		assert!(
+			control_delta < payload / 8,
+			"control arm moved {control_delta}, which is not small against {payload}"
+		);
+	} else {
+		admitted(&mut t, "control.len()", 3, 1);
+		admitted(&mut t, "payload.len()", 4, 8388608);
+	}
 	// The inputs and their source maps are retained too, so they grow; the
 	// claim is that their growth is small relative to the payload, not zero.
 	let source_growth = source_end.saturating_sub(source_start);
@@ -670,28 +767,34 @@ fn live_bytes_track_payload_size_against_a_control() {
 		source_growth < payload / 100,
 		"the source component grew {source_growth} against a payload of {payload}"
 	);
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 }
 
 #[test]
 fn an_input_past_the_ceiling_is_not_interrupted() {
+	let accounted = cfg!(feature = "count-allocations");
 	// Not a hard limit: the input that crosses the ceiling completes, and the
 	// refusal arrives at the next one.
-	let history = history_file("nothard");
-	let mut t = Terminal::spawn(&history);
-	t.prompt();
-	let start = live_bytes(&mut t);
+	let ceiling = if accounted {
+		let history = history_file("nothard");
+		let mut t = Terminal::spawn(&history);
+		t.prompt();
+		let start = live_bytes(&mut t);
+		t.send(":quit\r");
+		t.wait_exit();
+		(start + 4 * 1024 * 1024).to_string()
+	} else {
+		"1".to_owned()
+	};
 	// A ceiling just above the current figure, reached by the next input.
 	// Bound before the terminal so it outlives the child, which writes its
 	// history on exit.
 	let history2 = history_file("nothard2");
-	let mut t2 = Terminal::spawn_with(
-		&history2,
-		&[("RNX_MEMORY_CEILING", &(start + 4 * 1024 * 1024).to_string())],
-	);
-	t.send(":quit\r");
-	t.wait_exit();
+	let mut t2 = Terminal::spawn_with(&history2, &[("RNX_MEMORY_CEILING", &ceiling)]);
 	t2.prompt();
 	// This input allocates far past the ceiling and still returns its value.
 	t2.send(
@@ -700,86 +803,132 @@ fn an_input_past_the_ceiling_is_not_interrupted() {
 	t2.expect("16777216");
 	t2.prompt();
 	// The refusal arrives at the next input, not during that one.
-	t2.send("1 + 1\r");
-	t2.expect("at or above the ceiling");
-	t2.prompt();
+	if accounted {
+		t2.send("1 + 1\r");
+		t2.expect("at or above the ceiling");
+		t2.prompt();
+	} else {
+		disabled_report(&mut t2);
+		admitted(&mut t2, "1 + 1", 2, 2);
+	}
 	// Inspection still answers over the ceiling.
 	t2.send(":vars\r");
 	t2.expect("big: String");
 	t2.prompt();
+	if !accounted {
+		no_refusal(&t2);
+	}
 	t2.send(":quit\r");
 	t2.wait_exit();
 }
 
 #[test]
 fn a_self_referential_value_is_not_reclaimed_by_a_reset() {
+	let accounted = cfg!(feature = "count-allocations");
 	// Rune's values are reference counted with no cycle collector, so a value
 	// that holds itself keeps its payload alive past `:reset`. The gate
 	// measures that rather than assuming it either way.
+	let payload = 8 * 1024 * 1024;
 	let history = history_file("cycle");
-	let mut t = Terminal::spawn(&history);
+	let mut t = ceiling_terminal(&history);
 	t.prompt();
-	let start = live_bytes(&mut t);
+	let start = memory_sample(&mut t);
 	t.send(
 		"let payload = String::new(); for i in 0..524288 { payload.push_str(\"0123456789abcdef\") }\r",
 	);
 	t.prompt();
-	let with_payload = live_bytes(&mut t);
-	let payload = 8 * 1024 * 1024;
-	assert!(with_payload - start >= payload, "the payload did not land");
+	if accounted {
+		let with_payload = live_bytes(&mut t);
+		let start = start.unwrap();
+		assert!(with_payload - start >= payload, "the payload did not land");
+	} else {
+		disabled_report(&mut t);
+		admitted(&mut t, "payload.len()", 2, 8388608);
+	}
 	t.send("let cycle = [payload]; cycle.push(cycle);\r");
 	t.prompt();
+	if !accounted {
+		admitted(&mut t, "cycle.len()", 4, 2);
+	}
 	t.send(":reset\r");
 	t.expect("session reset");
 	t.prompt();
-	let after_reset = live_bytes(&mut t);
-	// The payload survives the reset, because the cycle still holds it.
-	assert!(
-		after_reset - start >= payload,
-		"the cycle was reclaimed after all: {after_reset} against {start}"
-	);
+	if accounted {
+		let start = start.unwrap();
+		let after_reset = live_bytes(&mut t);
+		// The payload survives the reset, because the cycle still holds it.
+		assert!(
+			after_reset - start >= payload,
+			"the cycle was reclaimed after all: {after_reset} against {start}"
+		);
+	} else {
+		disabled_report(&mut t);
+		t.send(":vars\r");
+		t.expect("no bindings");
+		t.prompt();
+		admitted(&mut t, "1 + 1", 1, 2);
+	}
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 
 	// The control: the same payload without the cycle is reclaimed.
 	let history_control = history_file("cycle_control");
-	let mut t = Terminal::spawn(&history_control);
+	let mut t = ceiling_terminal(&history_control);
 	t.prompt();
-	let start = live_bytes(&mut t);
+	let start = memory_sample(&mut t);
 	t.send(
 		"let payload = String::new(); for i in 0..524288 { payload.push_str(\"0123456789abcdef\") }\r",
 	);
 	t.prompt();
+	if !accounted {
+		admitted(&mut t, "payload.len()", 2, 8388608);
+	}
 	t.send(":reset\r");
 	t.expect("session reset");
 	t.prompt();
-	let after_reset = live_bytes(&mut t);
-	assert!(
-		after_reset - start < payload / 8,
-		"the payload was not reclaimed without a cycle: {after_reset} against {start}"
-	);
+	if accounted {
+		let start = start.unwrap();
+		let after_reset = live_bytes(&mut t);
+		assert!(
+			after_reset - start < payload / 8,
+			"the payload was not reclaimed without a cycle: {after_reset} against {start}"
+		);
+	} else {
+		disabled_report(&mut t);
+		t.send(":vars\r");
+		t.expect("no bindings");
+		t.prompt();
+		admitted(&mut t, "1 + 1", 1, 2);
+	}
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 }
 
 #[test]
 fn a_failed_input_that_grew_shared_state_still_charges() {
+	let accounted = cfg!(feature = "count-allocations");
 	// The first release record's rule, on the measured figure: an input that
 	// grows an already retained value and then fails has still grown it, and
 	// the sample after the failure charges it.
-	let probe_history = history_file("charge_probe");
-	let probe = Terminal::spawn(&probe_history);
-	let mut probe = probe;
-	probe.prompt();
-	let start = live_bytes(&mut probe);
-	probe.send(":quit\r");
-	probe.wait_exit();
-
+	let ceiling = if accounted {
+		let probe_history = history_file("charge_probe");
+		let mut probe = Terminal::spawn(&probe_history);
+		probe.prompt();
+		let start = live_bytes(&mut probe);
+		probe.send(":quit\r");
+		probe.wait_exit();
+		(start + 4 * 1024 * 1024).to_string()
+	} else {
+		"1".to_owned()
+	};
 	let charge_history = history_file("charge");
-	let mut t = Terminal::spawn_with(
-		&charge_history,
-		&[("RNX_MEMORY_CEILING", &(start + 4 * 1024 * 1024).to_string())],
-	);
+	let mut t = Terminal::spawn_with(&charge_history, &[("RNX_MEMORY_CEILING", &ceiling)]);
 	t.prompt();
 	t.send("let shared = [];\r");
 	t.prompt();
@@ -789,13 +938,22 @@ fn a_failed_input_that_grew_shared_state_still_charges() {
 	t.prompt();
 	// The growth stands, so the sample after the failed input charges it and
 	// the next evaluation is refused.
-	t.send("1 + 1\r");
-	t.expect("at or above the ceiling");
-	t.prompt();
+	if accounted {
+		t.send("1 + 1\r");
+		t.expect("at or above the ceiling");
+		t.prompt();
+	} else {
+		disabled_report(&mut t);
+		admitted(&mut t, "1 + 1", 3, 2);
+		admitted(&mut t, "shared.len()", 4, 1048576);
+	}
 	// The mutation the failed input made is still visible to inspection.
 	t.send(":vars\r");
 	t.expect("shared: Vec");
 	t.prompt();
+	if !accounted {
+		no_refusal(&t);
+	}
 	t.send(":quit\r");
 	t.wait_exit();
 }
