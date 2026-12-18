@@ -1,5 +1,6 @@
 //! C17c: provider certificates, the static receiver proof and std constants.
 use super::*;
+use crate as rune;
 use crate::execution::error::Refusal;
 use crate::function::number::{Method, PAIRS};
 
@@ -104,12 +105,50 @@ fn std_constants_are_certified_against_the_context() {
 		&context
 	)
 	.is_ok());
+	for item in context.certified_number_items() {
+		let source = std::format!("pub fn main(){{{item}}}");
+		assert!(compile(&source, &context).is_ok(), "{item}");
+	}
+	assert!(compile("pub fn main(){u64::MIN}", &context).is_ok());
+	assert!(compile("pub fn main(){f64::consts::PI}", &context).is_ok());
+
+	for source in [
+		"pub fn main(){u64::ABSENT}",
+		"pub fn main(){f64::consts::ABSENT}",
+	] {
+		assert_eq!(
+			refusal(source, &context),
+			Some(Refusal::FrontendDiagnostic),
+			"{source}"
+		);
+	}
+
+	use crate::runtime::Inline;
+	let min = crate::item!(::std::u64::MIN);
+	let pi = crate::item!(::std::f64::consts::PI);
+	let changed = f64::from_bits(core::f64::consts::PI.to_bits() ^ 1);
+	for (item, replacement) in [
+		(min, None),
+		(min, Some(Inline::Signed(0))),
+		(pi, Some(Inline::Float(changed))),
+	] {
+		let mut context = Context::with_default_modules().unwrap();
+		context.replace_number_value(item, replacement);
+		let source = std::format!("pub fn main(){{{item}}}");
+		assert_eq!(
+			refusal(&source, &context),
+			Some(Refusal::UnresolvedConstant),
+			"{item}"
+		);
+	}
+
+	let mut context = Context::with_default_modules().unwrap();
+	let mut module = crate::Module::with_crate_item("std", ["u64"]).unwrap();
+	module.constant("UNLISTED", 0u64).build().unwrap();
+	context.install(module).unwrap();
+	assert!(compile("pub fn main(){u64::MAX}", &context).is_ok());
 	assert_eq!(
-		refusal("pub fn main(){u64::MIN}", &context),
-		Some(Refusal::UnresolvedConstant)
-	);
-	assert_eq!(
-		refusal("pub fn main(){f64::consts::PI}", &context),
+		refusal("pub fn main(){u64::UNLISTED}", &context),
 		Some(Refusal::UnresolvedConstant)
 	);
 }

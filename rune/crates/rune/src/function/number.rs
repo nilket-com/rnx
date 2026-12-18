@@ -423,7 +423,7 @@ pub(crate) enum Constant {
 }
 
 /// `(item, value)` of every admitted std numeric constant.
-pub(crate) const CONSTANTS: [(Hash, Constant); 10] = [
+pub(crate) const CONSTANTS: [(Hash, Constant); 34] = [
 	(
 		crate::hash_in!(crate, ::std::i64::MAX),
 		Constant::I64(i64::MAX),
@@ -435,6 +435,10 @@ pub(crate) const CONSTANTS: [(Hash, Constant); 10] = [
 	(
 		crate::hash_in!(crate, ::std::u64::MAX),
 		Constant::U64(u64::MAX),
+	),
+	(
+		crate::hash_in!(crate, ::std::u64::MIN),
+		Constant::U64(u64::MIN),
 	),
 	(
 		crate::hash_in!(crate, ::std::f64::NAN),
@@ -463,6 +467,98 @@ pub(crate) const CONSTANTS: [(Hash, Constant); 10] = [
 	(
 		crate::hash_in!(crate, ::std::f64::EPSILON),
 		Constant::F64(f64::EPSILON.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::MAX_10_EXP),
+		Constant::I64(f64::MAX_10_EXP as i64),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::MAX_EXP),
+		Constant::I64(f64::MAX_EXP as i64),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::MIN_10_EXP),
+		Constant::I64(f64::MIN_10_EXP as i64),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::MIN_EXP),
+		Constant::I64(f64::MIN_EXP as i64),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::E),
+		Constant::F64(core::f64::consts::E.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_1_PI),
+		Constant::F64(core::f64::consts::FRAC_1_PI.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_1_SQRT_2),
+		Constant::F64(core::f64::consts::FRAC_1_SQRT_2.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_2_PI),
+		Constant::F64(core::f64::consts::FRAC_2_PI.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_2_SQRT_PI),
+		Constant::F64(core::f64::consts::FRAC_2_SQRT_PI.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_PI_2),
+		Constant::F64(core::f64::consts::FRAC_PI_2.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_PI_3),
+		Constant::F64(core::f64::consts::FRAC_PI_3.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_PI_4),
+		Constant::F64(core::f64::consts::FRAC_PI_4.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_PI_6),
+		Constant::F64(core::f64::consts::FRAC_PI_6.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::FRAC_PI_8),
+		Constant::F64(core::f64::consts::FRAC_PI_8.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LN_10),
+		Constant::F64(core::f64::consts::LN_10.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LN_2),
+		Constant::F64(core::f64::consts::LN_2.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LOG10_2),
+		Constant::F64(core::f64::consts::LOG10_2.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LOG10_E),
+		Constant::F64(core::f64::consts::LOG10_E.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LOG2_10),
+		Constant::F64(core::f64::consts::LOG2_10.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::LOG2_E),
+		Constant::F64(core::f64::consts::LOG2_E.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::PI),
+		Constant::F64(core::f64::consts::PI.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::SQRT_2),
+		Constant::F64(core::f64::consts::SQRT_2.to_bits()),
+	),
+	(
+		crate::hash_in!(crate, ::std::f64::consts::TAU),
+		Constant::F64(core::f64::consts::TAU.to_bits()),
 	),
 ];
 
@@ -650,7 +746,8 @@ mod tests {
 			constant(std_item("i64", "MAX")),
 			Some(Constant::I64(i64::MAX))
 		);
-		assert_eq!(constant(std_item("u64", "MIN")), None);
+		assert_eq!(constant(std_item("u64", "MIN")), Some(Constant::U64(0)));
+		assert_eq!(constant(std_item("u64", "UNLISTED")), None);
 	}
 
 	#[test]

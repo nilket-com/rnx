@@ -620,3 +620,83 @@ fn cmp_relevant_pending_module_is_visible_during_trait_registration() {
 	}
 	assert_eq!(INVOCATIONS.load(Ordering::SeqCst), 0);
 }
+
+impl Context {
+	// Start from registrations so a new constant missing from the table fails too.
+	pub(crate) fn certified_number_items(&self) -> std::vec::Vec<&Item> {
+		use crate::function::number::{Constant, CONSTANTS};
+		use crate::runtime::{ConstNodeKind, Inline};
+		use std::collections::BTreeMap;
+
+		let parents = [
+			crate::item!(::std::i64),
+			crate::item!(::std::u64),
+			crate::item!(::std::f64),
+			crate::item!(::std::f64::consts),
+		];
+		let mut items = std::vec::Vec::new();
+		let mut registered = BTreeMap::new();
+		for entry in &self.meta {
+			if !matches!(entry.kind, meta::Kind::Const) {
+				continue;
+			}
+			let Some(item) = entry.item.as_deref() else {
+				continue;
+			};
+			if !item
+				.parent()
+				.is_some_and(|parent| parents.contains(&parent))
+			{
+				continue;
+			}
+			assert_eq!(entry.hash, Hash::type_hash(item), "{item}");
+			let value = match self.get_const_value(entry.hash).unwrap().kind() {
+				ConstNodeKind::Inline(Inline::Signed(n)) => Constant::I64(*n),
+				ConstNodeKind::Inline(Inline::Unsigned(n)) => Constant::U64(*n),
+				ConstNodeKind::Inline(Inline::Float(n)) => Constant::F64(n.to_bits()),
+				_ => panic!("unexpected numeric constant {item}"),
+			};
+			assert!(registered.insert(entry.hash, value).is_none(), "{item}");
+			items.push(item);
+		}
+
+		let expected: BTreeMap<_, _> = CONSTANTS.into_iter().collect();
+		assert_eq!(expected.len(), CONSTANTS.len());
+		assert_eq!(registered.len(), 34);
+		assert_eq!(registered, expected);
+		items
+	}
+
+	pub(crate) fn replace_number_value(
+		&mut self,
+		item: &Item,
+		replacement: Option<crate::runtime::Inline>,
+	) {
+		use crate::runtime::{ConstNodeKind, Inline};
+
+		let hash = Hash::type_hash(item);
+		assert!(self.constants.remove(&hash).is_some());
+		if let Some(value) = replacement {
+			self.constants
+				.try_insert(hash, ConstValueBuf::from(value))
+				.unwrap();
+		}
+		match (
+			replacement,
+			self.get_const_value(hash).map(|value| value.kind()),
+		) {
+			(None, None) => {}
+			(Some(Inline::Signed(a)), Some(ConstNodeKind::Inline(Inline::Signed(b)))) => {
+				assert_eq!(a, *b)
+			}
+			(Some(Inline::Float(a)), Some(ConstNodeKind::Inline(Inline::Float(b)))) => {
+				assert_eq!(a.to_bits(), b.to_bits())
+			}
+			_ => panic!("unexpected backing value for {item}"),
+		}
+		assert!(self
+			.lookup_meta(item)
+			.unwrap()
+			.any(|entry| entry.hash == hash && matches!(entry.kind, meta::Kind::Const)));
+	}
+}
