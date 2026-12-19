@@ -1,4 +1,4 @@
-"""Limited-unit cache/anonymous control, with bounded provisioning and owned files."""
+"""Limited-unit cache/anonymous control, with one synced file and owned files."""
 import argparse
 import mmap
 import os
@@ -20,34 +20,45 @@ def append_extent(stream, size):
 	os.fsync(stream.fileno())
 
 
+def raw_headroom(leaf):
+	high = leaf['limits']['memory.high']
+	if high is None or high['limit_bytes'] != 5*GIB:
+		raise ValueError('live fixture requires its own 5 GiB memory.high')
+	return high['limit_bytes'] - leaf['current_bytes']
+
+
 def check_clean_cache(stream, observations):
-	written = 0
-	for extent in (2*GIB, GIB//2, GIB//2):
-		append_extent(stream, extent)
-		written += extent
+	# Leave about 256 MiB to the refusal line. A busy host can reclaim
+	# most of a larger file before we observe its charge.
+	size = 3*GIB//4
+	with mmap.mmap(-1, size, flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS) as held:
+		held[::4096] = b'x'*(size//4096)
+		before = resources()
+		start = dict(phase='pre-file', reading=before)
+		observations.append(start)
+		start['raw_headroom_bytes'] = raw_headroom(before['groups'][0])
+		if start['raw_headroom_bytes'] < 4*GIB:
+			raise ValueError('cache fixture precondition unmet before file write')
+
+		append_extent(stream, GIB//2)
 		cache = resources()
 		leaf = cache['groups'][0]
-		high = leaf['limits']['memory.high']
-		row = dict(phase='clean-cache', file_bytes=written, reading=cache)
+		row = dict(phase='clean-cache', file_bytes=GIB//2, reading=cache)
 		observations.append(row)
-		if high is None or high['limit_bytes'] != 5*GIB:
-			raise ValueError('live fixture requires its own 5 GiB memory.high')
 		# Establish the contrast from kernel fields independently of the
 		# accounting result under test. Score this same sample once.
-		raw = high['limit_bytes'] - leaf['current_bytes']
+		raw = raw_headroom(leaf)
 		f = leaf['fields']
 		clean = min(f['inactive_file'], f['file'] - f['shmem'])
 		clean -= f['file_dirty'] + f['file_writeback'] + f['file_mapped']
 		row.update(raw_headroom_bytes=raw, clean_inactive_bytes=clean)
 		if not raw < 4*GIB <= raw + clean:
-			continue
+			raise ValueError('cache fixture precondition unmet after 512 MiB')
 		if (cache['binding_cgroup'], cache['binding_limit']) != (leaf['group'], 'memory.high'):
 			raise ValueError('own memory.high did not bind live control')
 		row['workers'] = fixed_budget(cache)
 		if row['workers'] != 1:
 			raise ValueError('clean-cache accounting did not admit exactly one worker')
-		return
-	raise ValueError('cache fixture precondition unmet after 3 GiB')
 
 
 def run(out):

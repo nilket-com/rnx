@@ -12,6 +12,33 @@ impl Kernel {
 		output: ColumnType,
 		limits: Limits,
 	) -> Result<Self, Error> {
+		Self::prepare_with_policy(source, entry, inputs, output, limits, false)
+	}
+
+	/// Prepare a column kernel that runs exclusively on the execution core.
+	///
+	/// Entry validation is the same as in [Self::prepare]. If the execution
+	/// frontend fails, the entry has no execution function, or the column
+	/// graph is refused, return [Cause::Frontend], [Cause::MissingFunction]
+	/// or [Cause::Refused] respectively. Scalar replay uses the core too.
+	pub fn prepare_core(
+		source: &str,
+		entry: &str,
+		inputs: &[ColumnType],
+		output: ColumnType,
+		limits: Limits,
+	) -> Result<Self, Error> {
+		Self::prepare_with_policy(source, entry, inputs, output, limits, true)
+	}
+
+	fn prepare_with_policy(
+		source: &str,
+		entry: &str,
+		inputs: &[ColumnType],
+		output: ColumnType,
+		limits: Limits,
+		core_only: bool,
+	) -> Result<Self, Error> {
 		let fail = |cause| Error {
 			row: None,
 			remaining_work: 0,
@@ -29,7 +56,8 @@ impl Kernel {
 			.checked_sub(size_of::<Self>())
 			.ok_or_else(|| fail(Cause::Memory))?;
 		let (scalar, prepared, refusal, owned) = rune::alloc::limit::with(room, || {
-			let (scalar, prepared, refusal) = compile(source, entry, inputs, output, limits)?;
+			let (scalar, prepared, refusal) =
+				compile(source, entry, inputs, output, limits, core_only)?;
 			// All temporary Context/compiler objects have dropped. This is the
 			// capacity actually retained through Rune's allocation API, including
 			// shared code/runtime/source owners, not a source-length estimate.
@@ -73,6 +101,7 @@ fn compile(
 	inputs: &[ColumnType],
 	output: ColumnType,
 	limits: Limits,
+	core_only: bool,
 ) -> Result<(Scalar, Option<core::PreparedColumn>, Option<ColumnRefusal>), Cause> {
 	let context = Context::with_default_modules().map_err(diagnostic)?;
 	let mut sources = Sources::new();
@@ -91,7 +120,7 @@ fn compile(
 	unit.validate_entrypoint(hash, inputs.len())
 		.map_err(Cause::Stock)?;
 	let mut diagnostics = Diagnostics::new();
-	let requires_core = output.is_narrow() || inputs.iter().any(|ty| ty.is_narrow());
+	let requires_core = core_only || output.is_narrow() || inputs.iter().any(|ty| ty.is_narrow());
 	let (refusal, context) =
 		match rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 0) {
 			Ok(program) => {

@@ -27,10 +27,10 @@ pub mod witness {
 	},
 	Patch {
 		path: "src/column/prepare.rs",
-		digest: "5d81df895835523d15740c7a0b3836245fe21b151b0d476327a3dc7fe1f98a02",
+		digest: "0c3f477842665b50f146c4ed95d43978a012e0ca26cd983a7386d61e54ee101b",
 		edits: &[
 			(
-				95,
+				124,
 				"\tlet (refusal, context) =\n",
 				r##"if super::witness::plant(3){
  sources=Sources::new();sources.insert(Source::memory("pub fn map(").unwrap()).unwrap();
@@ -39,25 +39,25 @@ let hash=if super::witness::plant(2){Hash::type_hash(["absent"])}else{hash};
 "##,
 			),
 			(
-				99,
+				128,
 				"\t\t\t\t\tlet graph =\n",
 				r##"let limits=if super::witness::plant(1){Limits{bytes:263,..limits}}else{limits};
 "##,
 			),
 			(
-				101,
+				130,
 				"\t\t\t\t\tmatch graph {\n",
 				r##"let graph=if super::witness::plant(4){Err(ColumnRefusal::EntryAuthority)}else if super::witness::plant(5){Err(ColumnRefusal::Bounds)}else{graph};
 "##,
 			),
 			(
-				103,
+				132,
 				"\t\t\t\t\t\t\tlet charge = prepared.row_charge();\n",
 				r##"super::witness::mark(0);
 "##,
 			),
 			(
-				134,
+				163,
 				"\tif requires_core {\n",
 				r##"if !requires_core {super::witness::mark(1);}
 "##,

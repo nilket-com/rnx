@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import uuid
 import importlib.util
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 import memory_live
 
@@ -93,26 +93,34 @@ class Accounting(unittest.TestCase):
 		with self.assertRaises(memory.InsufficientMemory) as caught: admission.admit(8,64*GIB,0,4*GIB)
 		self.assertEqual(caught.exception.numbers['per_worker_bytes'], 5*GIB)
 
-	def test_live_cache_provisions_only_until_the_kernel_sample_qualifies(self):
-		def reading(current, cached, **fields):
+	def test_live_cache_scores_only_the_qualifying_sample_once(self):
+		def reading(current, cached=0, **fields):
 			self.group('parent/child', high=5*GIB, limit=6*GIB, current=current,
 				file=cached, inactive_file=cached, **fields)
 			return self.observe()
 
-		# At the raw boundary, and with a shortage of clean file pages,
-		# respectively. Neither sample can establish the required contrast.
-		short = reading(GIB, GIB)
-		dirty = reading(2*GIB, 2*GIB, file_dirty=2*GIB)
-		ready = reading(2*GIB, 2*GIB)
-		for samples, budget, failure in (
-			([ready], 1, None),
-			([short, dirty, ready], 1, None),
-			([short, dirty, short], None, 'precondition unmet'),
-			([ready], 2, 'accounting did not admit exactly one'),
+		before = reading(3*GIB//4)
+		# At 1.25 GiB charged, exactly 256 MiB of clean credit is enough.
+		def boundary(**fields):
+			return reading(5*GIB//4, GIB//4, **fields)
+
+		ready = boundary()
+		for name, samples, budget, failure in (
+			('pre-file', [reading(GIB+1)], None, 'precondition unmet before'),
+			('raw boundary', [before, reading(GIB, GIB//4)], None, 'precondition unmet after'),
+			('dirty', [before, boundary(file_dirty=1)], None, 'precondition unmet after'),
+			('writeback', [before, boundary(file_writeback=1)], None, 'precondition unmet after'),
+			('mapped', [before, boundary(file_mapped=1)], None, 'precondition unmet after'),
+			('binding', [before, dict(ready, binding_cgroup='/parent')], None, 'did not bind'),
+			('limit', [before, dict(ready, binding_limit='memory.max')], None, 'did not bind'),
+			('wrong score', [before, ready], 2, 'accounting did not admit exactly one'),
+			('credit boundary', [before, ready], 1, None),
+			('pre-file boundary', [reading(GIB), ready], 1, None),
 		):
-			with self.subTest(samples=len(samples), budget=budget):
+			with self.subTest(case=name):
 				observations = []
-				with patch.object(memory_live, 'resources', side_effect=samples), \
+				with patch.object(memory_live, 'resources', side_effect=samples) as observe, \
+					patch.object(memory_live.mmap, 'mmap') as allocate, \
 					patch.object(memory_live, 'append_extent') as append, \
 					patch.object(memory_live, 'fixed_budget', return_value=budget) as score:
 					if failure:
@@ -120,13 +128,23 @@ class Accounting(unittest.TestCase):
 							memory_live.check_clean_cache(None, observations)
 					else:
 						memory_live.check_clean_cache(None, observations)
-					expected = [2*GIB] + [GIB//2] * (len(samples)-1)
-					self.assertEqual(append.call_args_list, [call(None, n) for n in expected])
+						self.assertEqual(observations[-1]['workers'], 1)
+					allocate.assert_called_once_with(-1, 3*GIB//4,
+						flags=memory_live.mmap.MAP_PRIVATE|memory_live.mmap.MAP_ANONYMOUS)
+					held = allocate.return_value.__enter__.return_value
+					held.__setitem__.assert_called_once_with(slice(None, None, 4096), b'x'*(3*GIB//4//4096))
+					allocate.return_value.__exit__.assert_called_once()
+					self.assertEqual(observe.call_count, len(samples))
 					self.assertEqual([row['reading'] for row in observations], samples)
+					if len(samples) == 1:
+						append.assert_not_called()
+					else:
+						append.assert_called_once_with(None, GIB//2)
 					if budget is None:
 						score.assert_not_called()
 					else:
 						score.assert_called_once_with(ready)
+						self.assertIs(score.call_args.args[0], observations[-1]['reading'])
 
 	def test_live_cache_and_anonymous_with_high_binding(self):
 		if not Path(f'/run/user/{os.getuid()}/bus').exists(): self.skipTest('user systemd bus unavailable; run memory_live.py in a limited unit')

@@ -655,3 +655,242 @@ fn explicit_reuse_refusal_sequence_matches_plain_map() {
 		}
 	}
 }
+
+const BRANCH: &str = "pub fn map(x) { if x < 0 { -x } else { x } }";
+const IDENTITY: &str = "pub fn map(x) { x }";
+const REEXPORT: &str = "pub fn work(x) { x + 1 } pub use work as map;";
+const ASYNC_MAP: &str = "pub async fn map(x) { x + 1 }";
+
+fn preparation_error(result: Result<Kernel, Error>) -> Cause {
+	let Err(error) = result else {
+		panic!("expected preparation to fail")
+	};
+	assert_eq!((error.row, error.remaining_work), (None, 0));
+	error.cause
+}
+
+fn assert_clear(k: &Kernel) {
+	let obs = k.last_path();
+	assert_eq!((obs.path, obs.refusal), (None, None));
+	assert_eq!(
+		(obs.rows, obs.valid_rows, obs.attempts, obs.replays),
+		(0, 0, 0, 0)
+	);
+	assert!(!obs.completed);
+}
+
+fn wide_refusal(source: &str, output: ColumnType, reason: ColumnRefusal) -> Cause {
+	let inputs = &[ColumnType::I64];
+	let k = kernel(source, inputs, output);
+	assert!(matches!(k.scalar, Scalar::Stock { .. }));
+	assert!(k.prepared.is_none());
+	assert_eq!(k.refusal, Some(reason));
+	assert_eq!(k.row_charge(), None);
+	assert_clear(&k);
+	preparation_error(Kernel::prepare_core(
+		source,
+		"map",
+		inputs,
+		output,
+		Limits::default(),
+	))
+}
+
+#[test]
+fn core_preparation_preserves_graph_refusals() {
+	for (source, output, reason) in [
+		(BRANCH, ColumnType::I64, ColumnRefusal::Unsupported),
+		(IDENTITY, ColumnType::F64, ColumnRefusal::Type),
+	] {
+		assert!(matches!(wide_refusal(source, output, reason), Cause::Refused(r) if r == reason));
+	}
+}
+
+#[test]
+fn core_preparation_reports_missing_function() {
+	// The ordinary unit resolves the alias. The execution program only has work.
+	assert!(matches!(
+		wide_refusal(REEXPORT, ColumnType::I64, ColumnRefusal::Unsupported),
+		Cause::MissingFunction(ColumnRefusal::Unsupported)
+	));
+}
+
+#[test]
+fn core_preparation_keeps_frontend_diagnostics() {
+	let cause = wide_refusal(ASYNC_MAP, ColumnType::I64, ColumnRefusal::Unsupported);
+	let Cause::Frontend(ColumnRefusal::Unsupported, text) = cause else {
+		panic!("{cause:?}");
+	};
+	assert!(text.contains("AsyncFunction") && text.contains("Diagnostics"));
+}
+
+#[test]
+fn narrow_preparation_agrees_on_refusals() {
+	use ColumnType::{F64, I8, I64};
+	for (source, input, output, reason) in [
+		(BRANCH, I8, I64, ColumnRefusal::Unsupported),
+		(IDENTITY, I8, F64, ColumnRefusal::Type),
+		(IDENTITY, I64, I8, ColumnRefusal::Type),
+		(REEXPORT, I8, I64, ColumnRefusal::Unsupported),
+		(ASYNC_MAP, I8, I64, ColumnRefusal::Unsupported),
+	] {
+		let [a, b] = [Kernel::prepare, Kernel::prepare_core].map(|prepare| {
+			preparation_error(prepare(source, "map", &[input], output, Limits::default()))
+		});
+		match (source, a, b) {
+			(REEXPORT, Cause::MissingFunction(x), Cause::MissingFunction(y)) => {
+				assert_eq!((x, y), (reason, reason))
+			}
+			(ASYNC_MAP, Cause::Frontend(x, t), Cause::Frontend(y, u)) => {
+				assert_eq!((x, y), (reason, reason));
+				assert_eq!(t, u);
+				assert!(t.contains("AsyncFunction"));
+			}
+			(BRANCH | IDENTITY, Cause::Refused(x), Cause::Refused(y)) => {
+				assert_eq!((x, y), (reason, reason))
+			}
+			(_, x, y) => panic!("{source}: {x:?}, {y:?}"),
+		}
+	}
+}
+
+fn bound_plan(k: &Kernel) -> String {
+	let Scalar::Core {
+		program,
+		function,
+		charge,
+	} = &k.scalar
+	else {
+		panic!("expected execution core")
+	};
+	let plan = k.prepared.as_ref().unwrap();
+	assert!(plan.matches(program, *function));
+	assert_eq!(plan.input_types(), k.input_types());
+	assert_eq!(plan.output_type(), k.output_type());
+	assert_eq!(plan.row_charge(), *charge);
+	assert_eq!(k.refusal, None);
+	// Each compilation owns a distinct code ID. Compare everything after it.
+	let text = format!("{plan:?}");
+	let fields = text.strip_prefix("PreparedColumn { code: ").unwrap();
+	let (id, graph) = fields.split_once(", ").unwrap();
+	assert!(id.parse::<u32>().is_ok());
+	graph.to_owned()
+}
+
+#[test]
+fn admitted_kernels_keep_core_across_replay() {
+	use ColumnType::I64;
+	let source = "pub fn map(x, y) { x + y }";
+	for x in [ColumnSlice::I64(&[2, 1]), ColumnSlice::I8(&[2, 1])] {
+		let types = [x.column_type(), I64];
+		let mut pair = [Kernel::prepare, Kernel::prepare_core]
+			.map(|prepare| prepare(source, "map", &types, I64, Limits::default()).unwrap());
+		let [a, b] = &pair;
+		assert_eq!(a.retained_bytes(), b.retained_bytes());
+		assert_eq!(a.explain(), b.explain());
+		assert_eq!(a.row_charge(), b.row_charge());
+		let graph = bound_plan(a);
+		let mut failures = Vec::new();
+		for k in &mut pair {
+			assert_clear(k);
+			assert_eq!(k.input_types(), types);
+			assert_eq!(k.output_type(), I64);
+			assert_eq!(bound_plan(k), graph);
+			let left = [Chunk {
+				values: x,
+				validity: None,
+			}];
+			let right = [one(&[3, 4])];
+			let overflow = [one(&[3, i64::MAX])];
+			let inputs = |chunks| {
+				[
+					Input {
+						ty: types[0],
+						chunks: &left,
+					},
+					Input { ty: I64, chunks },
+				]
+			};
+			let good = inputs(&right);
+			let bad = inputs(&overflow);
+			let success = |k: &mut Kernel| {
+				let out = k.map(&good, options(100, Mode::Auto), || false).unwrap();
+				assert_eq!(ints(&out), [5, 5]);
+				assert_eq!(out.remaining_work, 100 - 2 * k.row_charge().unwrap());
+				assert!(k.last_path().completed);
+				assert_eq!((k.last_path().attempts, k.last_path().replays), (1, 0));
+			};
+			success(k);
+			k.reset_observation();
+			assert_clear(k);
+			assert_eq!(bound_plan(k), graph);
+			for mode in [Mode::Auto, Mode::Reference] {
+				let err = k.map(&bad, options(100, mode), || false).unwrap_err();
+				assert_eq!(err.row, Some(1));
+				let obs = k.last_path();
+				assert!(!obs.completed);
+				assert_eq!(obs.valid_rows, 1);
+				if mode == Mode::Auto {
+					assert_eq!(obs.path, Some(Path::Replay));
+					assert_eq!(obs.refusal, Some(ColumnRefusal::Arithmetic));
+					assert_eq!((obs.attempts, obs.replays), (1, 1));
+				} else {
+					assert_eq!((obs.attempts, obs.replays), (0, 0));
+				}
+				let text = k.format_error(&err);
+				let Cause::Core(failure) = err.cause else {
+					panic!("{text}")
+				};
+				assert_eq!(failure.error.kind, ErrorKind::Overflow);
+				failures.push((
+					err.remaining_work,
+					failure.error.location,
+					failure.call_chain,
+					text,
+				));
+				assert_eq!(bound_plan(k), graph);
+			}
+			success(k);
+		}
+		assert!(failures.iter().all(|f| f == &failures[0]));
+	}
+}
+
+#[test]
+fn preparation_preserves_validation_and_budget_errors() {
+	use ColumnType::{I8, I64};
+	for input in [I8, I64] {
+		let check = |source, entry, inputs: &[ColumnType], limits| {
+			let [a, b] = [Kernel::prepare, Kernel::prepare_core]
+				.map(|prepare| preparation_error(prepare(source, entry, inputs, I64, limits)));
+			assert_eq!(format!("{a:?}"), format!("{b:?}"));
+			a
+		};
+		let limits = Limits::default();
+		let tiny = Limits { bytes: 0, ..limits };
+		assert!(matches!(
+			check(IDENTITY, "map", &[input], tiny),
+			Cause::Memory
+		));
+		assert!(matches!(
+			check(IDENTITY, "map", &[input; 4], limits),
+			Cause::Invalid(_)
+		));
+		assert!(matches!(
+			check(IDENTITY, "bad;name", &[input], limits),
+			Cause::Invalid(_)
+		));
+		assert!(matches!(
+			check("pub fn map(", "map", &[input], limits),
+			Cause::Compile(_)
+		));
+		assert!(matches!(
+			check(IDENTITY, "absent", &[input], limits),
+			Cause::Stock(_)
+		));
+		assert!(matches!(
+			check(IDENTITY, "map", &[input; 2], limits),
+			Cause::Stock(_)
+		));
+	}
+}
