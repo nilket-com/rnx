@@ -462,6 +462,17 @@ impl Lower<'_, '_> {
 		}
 
 		let body = match (ty, name) {
+			(TypeName::Vec, "insert" | "remove") => {
+				if hash != Hash::associated_function(owner, key) || !self.context.vec_mutation(hash)
+				{
+					return Ok(None);
+				}
+				if name == "insert" {
+					Body::Intrinsic(code::VEC_INSERT, 3)
+				} else {
+					Body::Intrinsic(code::VEC_REMOVE, 2)
+				}
+			}
 			(TypeName::Vec, "sort")
 				if self.context.default_sort(
 					self.constants

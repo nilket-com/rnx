@@ -18,6 +18,7 @@ fn compile_source(source: &str, context: &Context) -> Result<Program> {
 
 #[test]
 fn vec_constructors_match_stock_and_release_every_reservation() {
+	check_vec_mutation_ownership();
 	let source = r#"fn make(n){Vec::with_capacity(n)} pub fn main(){
 		let empty=Vec::new(); let total=empty.len() as i64;
 		for n in [0,1,5,5000]{let v=make(n); v.push(n); total+=v[0];}
@@ -100,6 +101,7 @@ fn vec_constructor_errors_match_stock_messages() {
 
 #[test]
 fn vec_constructor_custom_providers_are_not_certified() {
+	check_vec_mutation_providers();
 	let mut module = Module::with_crate_item("std", ["vec", "Vec"]).unwrap();
 	module.function("new", || 42i64).build().unwrap();
 	let mut context = Context::new();
@@ -196,4 +198,88 @@ fn vec_constructor_capacity_contract_matches_stock_or_declares_allocator_diverge
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 		assert!(executor.is_idle());
 	}
+}
+
+fn check_vec_mutation_providers() {
+	use crate::runtime::Vec as RuneVec;
+
+	let mut module = Module::with_crate_item("std", ["vec"]).unwrap();
+	module.ty::<RuneVec>().unwrap();
+	module
+		.associated_function("insert", |_: &mut RuneVec, _: i64, _: i64| 2i64)
+		.unwrap();
+	module
+		.associated_function("remove", |_: &mut RuneVec, _: i64| 7i64)
+		.unwrap();
+	let mut custom = Context::new();
+	custom.install(module).unwrap();
+	let empty = Context::new();
+	let mut standard = Context::with_default_modules().unwrap();
+	for source in [
+		"pub fn main(){std::vec::Vec::insert([1],0,9)}",
+		"pub fn main(){std::vec::Vec::remove([1],0)}",
+		"pub fn main(){std::vec::Vec::insert}",
+		"pub fn main(){std::vec::Vec::remove}",
+	] {
+		compile_source(source, &standard).unwrap();
+		for (context, refusal) in [
+			(&empty, Refusal::FrontendDiagnostic),
+			(&custom, Refusal::Native),
+		] {
+			let error = compile_source(source, context).err().unwrap();
+			assert_eq!(error.refusal, Some(refusal));
+			assert!(error.location.is_some());
+		}
+	}
+	let mut duplicate = Module::new();
+	duplicate
+		.associated_function("insert", |_: &mut RuneVec, _: i64, _: i64| 1i64)
+		.unwrap();
+	assert!(standard.install(duplicate).is_err());
+	let error = compile_source("pub fn main(){Vec::insert}", &standard)
+		.err()
+		.unwrap();
+	assert_eq!(error.refusal, Some(Refusal::Native));
+	assert!(error.location.is_some());
+	compile_source("pub fn main(){Vec::remove}", &standard).unwrap();
+}
+
+fn check_vec_mutation_ownership() {
+	let mut store = Store::new(Limits {
+		entries: 8,
+		bytes: 2 * core::mem::size_of::<Value>(),
+	})
+	.unwrap();
+	let vector = store.vec_with_capacity(2).unwrap();
+	let child = store.vec_with_capacity(0).unwrap();
+	let bytes = store.payload_bytes();
+	let index = Value::I64(0);
+	store
+		.vec_mutation(vector, index, Some(Value::I64(9)))
+		.unwrap();
+	store.vec_mutation(vector, index, Some(child)).unwrap();
+	assert_eq!(store.payload_bytes(), bytes);
+	assert_eq!(store.test_strong(child), 2);
+	let before = store.state_for_test();
+	let error = store.vec_mutation(vector, index, Some(child)).unwrap_err();
+	assert_eq!(error.kind, ErrorKind::StoreCapacity);
+	assert_eq!(store.state_for_test(), before);
+	assert_eq!(store.test_strong(child), 2);
+	store.release(child).unwrap();
+	let removed = store.vec_mutation(vector, index, None).unwrap();
+	assert_eq!(store.test_strong(removed), 1);
+	assert_eq!(store.len(removed).unwrap(), 0);
+	assert_eq!(store.payload_bytes(), bytes);
+	assert!(matches!(
+		store.vec_mutation(vector, index, None).unwrap(),
+		Value::I64(9)
+	));
+	store.release(vector).unwrap();
+	store.vec_mutation(removed, index, Some(removed)).unwrap();
+	assert_eq!(store.test_strong(removed), 2);
+	let owned = store.vec_mutation(removed, index, None).unwrap();
+	assert_eq!(store.test_strong(owned), 2);
+	store.release(owned).unwrap();
+	store.release(removed).unwrap();
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 }

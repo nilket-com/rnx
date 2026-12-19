@@ -3,8 +3,8 @@ use super::*;
 use crate::function::number::{Method, Pair, Receiver};
 
 impl Executor {
-	/// A provider id calls its stock provider; a method id first selects the
-	/// provider by the receiver's run-time type.
+	/// Resolve the numeric provider by ID or receiver. On a numeric miss,
+	/// route qualified Vec mutations before reading the two numeric slots.
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
@@ -22,7 +22,16 @@ impl Executor {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let (pair, method) = match Pair::from_id(id) {
 			Some(pair) => (Some(pair), pair.method()),
-			None => (None, Method::from_dynamic_id(id).ok_or_else(invalid)?),
+			None => match Method::from_dynamic_id(id) {
+				Some(method) => (None, method),
+				None => {
+					if matches!(id, code::VEC_INSERT | code::VEC_REMOVE) {
+						return self
+							.vec_mutation_call(store, function, base, out, id, start, count);
+					}
+					return Err(invalid());
+				}
+			},
 		};
 		if count != method.arity() || out >= function.slots {
 			return Err(invalid());

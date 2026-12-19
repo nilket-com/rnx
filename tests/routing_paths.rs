@@ -927,7 +927,7 @@ fn qualified_vec_operations_use_the_installed_vec_provider() {
 			format!("pub fn main(args){{{source}}}"),
 		)
 		.unwrap();
-		verify(&root, &[], "rnx: engine=legacy refusal=Native");
+		verify(&root, &[], "rnx: engine=execution");
 		assert_eq!(
 			fs::read_to_string(root.join("off-auto.stdout")).unwrap(),
 			expected
@@ -3109,6 +3109,743 @@ fn held_adapter_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn qualified_vec_mutations_match_the_file_oracle() {
+	let check = |name: &str,
+	             source: &str,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             column: Option<usize>| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(column.is_some())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			if let Some(position) = column {
+				assert!(
+					String::from_utf8_lossy(&reference.stderr)
+						.contains(&format!("line 1, column {position}:")),
+					"{name}: {reference:?}"
+				);
+			} else {
+				assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+			}
+			assert_eq!(actual, reference, "{name}: {source}");
+			// Only the execution debug stream reports a successful unit result.
+			let mut diagnostic = actual;
+			if matches!(
+				name,
+				"insert-path-unsigned" | "insert-value-unsigned" | "insert-token" | "remove-token"
+			) {
+				diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
+			}
+			conditional_number_route(&root, native, budget, refusal, &diagnostic);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+
+	// Exercise the identical operands through a qualified path and a held value.
+	for (case, body, stdout, column) in [
+		(
+			"empty0",
+			"let v=[];let a=v;let r=$call(v,0,9);(r,v,a)",
+			"((), [9], [9])\n",
+			0,
+		),
+		(
+			"empty1",
+			"let v=[];let a=v;let r=$call(v,1,9);(r,v,a)",
+			"",
+			39,
+		),
+		(
+			"full0",
+			"let v=[10,20];let a=v;let r=$call(v,0,9);(r,v,a)",
+			"((), [9, 10, 20], [9, 10, 20])\n",
+			0,
+		),
+		(
+			"full1",
+			"let v=[10,20];let a=v;let r=$call(v,1,9);(r,v,a)",
+			"((), [10, 9, 20], [10, 9, 20])\n",
+			0,
+		),
+		(
+			"full2",
+			"let v=[10,20];let a=v;let r=$call(v,2,9);(r,v,a)",
+			"((), [10, 20, 9], [10, 20, 9])\n",
+			0,
+		),
+		(
+			"full3",
+			"let v=[10,20];let a=v;let r=$call(v,3,9);(r,v,a)",
+			"",
+			44,
+		),
+		("negative", "let v=[10];$call(v,-1,9)", "", 27),
+		("float", "let v=[10];$call(v,0.5,9)", "", 27),
+		("unsigned", "let v=[10];$call(v,0u64,9)", "", 0),
+		(
+			"unsigned-max",
+			"let v=[10];$call(v,18446744073709551615u64,9)",
+			"",
+			27,
+		),
+		("text", "let v=[10];$call(v,\"x\",9)", "", 27),
+		("unit", "let v=[10];$call(v,(),9)", "", 27),
+		("receiver-object", "$call(#{},0,9)", "", 16),
+		("receiver-tuple", "$call((1,2),0,9)", "", 16),
+		("receiver-string", "$call(\"x\",0,9)", "", 16),
+		("receiver-number", "$call(1,0,9)", "", 16),
+		("receiver-unit", "$call((),0,9)", "", 16),
+		("precedence", "$call(7,-1,9)", "", 16),
+		(
+			"effects",
+			"let v=[10,20];let r=$call({println!(\"v\");v},{println!(\"i\");1},{println!(\"x\");9});(r,v)",
+			"v\ni\nx\n((), [10, 9, 20])\n",
+			0,
+		),
+		(
+			"reassign",
+			"let v=[10];let a=v;let r=$call(v,{v=[77];0},9);(r,v,a)",
+			"((), [77], [9, 10])\n",
+			0,
+		),
+		("moved", "let v=[10];let a=v;drop(a);$call(v,0,9)", "", 43),
+		("late", "let v=[10];let a=v;$call(v,{drop(a);0},9)", "", 35),
+		(
+			"moved-first",
+			"let v=[10];let a=v;drop(a);$call(v,-1,9)",
+			"",
+			43,
+		),
+		(
+			"moved-index",
+			"let v=[10];let i=[0];let a=i;drop(a);$call(v,i,9)",
+			"",
+			53,
+		),
+		(
+			"borrow",
+			"let v=[10];let it=v.iter();$call(v,0,9);it.next()",
+			"",
+			43,
+		),
+		(
+			"borrow-first",
+			"let v=[10];let it=v.iter();$call(v,-1,9);it.next()",
+			"",
+			43,
+		),
+		(
+			"released",
+			"let v=[10];let it=v.iter();drop(it);let r=$call(v,0,9);(r,v)",
+			"((), [9, 10])\n",
+			0,
+		),
+		("arity-none", "$call()", "", 16),
+		("arity-short", "$call([1],0)", "", 16),
+		(
+			"arity-long",
+			"$call([1],0,9,{println!(\"last\");5})",
+			"last\n",
+			16,
+		),
+		(
+			"moved-value",
+			"let x=[1];let a=x;drop(a);let v=[];$call(v,0,x);(v.len(),std::is_readable(v[0]))",
+			"(1, false)\n",
+			0,
+		),
+		(
+			"heap",
+			"let x=[1];let v=[];$call(v,0,x);x.push(2);v",
+			"[[1, 2]]\n",
+			0,
+		),
+		(
+			"spare",
+			"let v=Vec::with_capacity(5);v.push(1);$call(v,0,9);v",
+			"[9, 1]\n",
+			0,
+		),
+		(
+			"self",
+			"let v=[];$call(v,0,v);let x=Vec::remove(v,0);x.push(7);v",
+			"[7]\n",
+			0,
+		),
+	] {
+		for (form, prefix, call) in [
+			("path", "", "Vec::insert"),
+			("value", "let f=Vec::insert;", "f"),
+		] {
+			let statement = body.replace("$call", call);
+			check(
+				&format!("insert-{form}-{case}"),
+				&format!("pub fn main(_){{{prefix}{statement}}}"),
+				None,
+				stdout,
+				(column != 0).then_some(column + prefix.len()),
+			);
+		}
+	}
+
+	// Exercise the identical operands through a qualified path and a held value.
+	for (case, body, stdout, column) in [
+		(
+			"empty0",
+			"let v=[];let a=v;let r=$call(v,0);(r,v,a)",
+			"",
+			39,
+		),
+		(
+			"full0",
+			"let v=[10,20];let a=v;let r=$call(v,0);(r,v,a)",
+			"(10, [20], [20])\n",
+			0,
+		),
+		(
+			"full1",
+			"let v=[10,20];let a=v;let r=$call(v,1);(r,v,a)",
+			"(20, [10], [10])\n",
+			0,
+		),
+		(
+			"full2",
+			"let v=[10,20];let a=v;let r=$call(v,2);(r,v,a)",
+			"",
+			44,
+		),
+		("negative", "let v=[10];$call(v,-1)", "", 27),
+		("float", "let v=[10];$call(v,0.5)", "", 27),
+		("unsigned", "let v=[10];$call(v,0u64)", "10\n", 0),
+		(
+			"unsigned-max",
+			"let v=[10];$call(v,18446744073709551615u64)",
+			"",
+			27,
+		),
+		("text", "let v=[10];$call(v,\"x\")", "", 27),
+		("unit", "let v=[10];$call(v,())", "", 27),
+		("receiver-object", "$call(#{},0)", "", 16),
+		("receiver-tuple", "$call((1,2),0)", "", 16),
+		("receiver-string", "$call(\"x\",0)", "", 16),
+		("receiver-number", "$call(1,0)", "", 16),
+		("receiver-unit", "$call((),0)", "", 16),
+		("precedence", "$call(7,-1)", "", 16),
+		(
+			"effects",
+			"let v=[10,20];let r=$call({println!(\"v\");v},{println!(\"i\");1});(r,v)",
+			"v\ni\n(20, [10])\n",
+			0,
+		),
+		(
+			"reassign",
+			"let v=[10];let a=v;let r=$call(v,{v=[77];0});(r,v,a)",
+			"(10, [77], [])\n",
+			0,
+		),
+		("moved", "let v=[10];let a=v;drop(a);$call(v,0)", "", 43),
+		("late", "let v=[10];let a=v;$call(v,{drop(a);0})", "", 35),
+		(
+			"moved-first",
+			"let v=[10];let a=v;drop(a);$call(v,-1)",
+			"",
+			43,
+		),
+		(
+			"moved-index",
+			"let v=[10];let i=[0];let a=i;drop(a);$call(v,i)",
+			"",
+			53,
+		),
+		(
+			"borrow",
+			"let v=[10];let it=v.iter();$call(v,0);it.next()",
+			"",
+			43,
+		),
+		(
+			"borrow-first",
+			"let v=[10];let it=v.iter();$call(v,-1);it.next()",
+			"",
+			43,
+		),
+		(
+			"released",
+			"let v=[10];let it=v.iter();drop(it);let r=$call(v,0);(r,v)",
+			"(10, [])\n",
+			0,
+		),
+		("arity-none", "$call()", "", 16),
+		("arity-short", "$call([1])", "", 16),
+		(
+			"arity-long",
+			"$call([1],0,{println!(\"last\");5})",
+			"last\n",
+			16,
+		),
+		(
+			"heap",
+			"let v=[[1],[2]];let x=$call(v,0);x.push(3);(x,v)",
+			"([1, 3], [[2]])\n",
+			0,
+		),
+		(
+			"duplicate",
+			"let x=[1];let v=[x,x];let a=$call(v,0);a.push(2);(x,v)",
+			"([1, 2], [[1, 2]])\n",
+			0,
+		),
+		(
+			"moved-child",
+			"let x=[1];let v=[x];drop(x);std::is_readable($call(v,0))",
+			"false\n",
+			0,
+		),
+	] {
+		for (form, prefix, call) in [
+			("path", "", "Vec::remove"),
+			("value", "let f=Vec::remove;", "f"),
+		] {
+			let statement = body.replace("$call", call);
+			check(
+				&format!("remove-{form}-{case}"),
+				&format!("pub fn main(_){{{prefix}{statement}}}"),
+				None,
+				stdout,
+				(column != 0).then_some(column + prefix.len()),
+			);
+		}
+	}
+
+	for (name, source, refusal, stdout, column) in [
+		(
+			"insert-token",
+			"pub fn main(_){let f=Vec::insert;println!(\"{}\",std::is_readable(f))}",
+			None,
+			"true\n",
+			None,
+		),
+		(
+			"insert-stored",
+			"pub fn main(_){let a=[Vec::insert];let f=a[0];let v=[10];let r=f(v,0,9);(r,v)}",
+			None,
+			"((), [9, 10])\n",
+			None,
+		),
+		(
+			"insert-passed",
+			"fn go(f,v){f(v,0,9)} pub fn main(_){let v=[10];let r=go(Vec::insert,v);(r,v)}",
+			None,
+			"((), [9, 10])\n",
+			None,
+		),
+		(
+			"insert-passed-error",
+			"fn go(f,v){f(v,1,9)} pub fn main(_){go(Vec::insert,[])}",
+			None,
+			"",
+			Some(12),
+		),
+		(
+			"insert-qualified",
+			"pub fn main(_){let v=[10];let r=std::vec::Vec::insert(v,0,9);(r,v)}",
+			None,
+			"((), [9, 10])\n",
+			None,
+		),
+		(
+			"insert-ordinary-literal",
+			"pub fn main(_){[10,20].insert(0,9)}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-ordinary-local",
+			"pub fn main(_){let v=[10,20];v.insert(0,9)}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-ordinary-parameter",
+			"fn go(x){x.insert(0,9)} pub fn main(_){go([10,20])}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-shadow-literal",
+			"struct S;impl S{fn insert(self,j,x){7}} pub fn main(_){[10,20].insert(0,9)}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-shadow-local",
+			"struct S;impl S{fn insert(self,j,x){7}} pub fn main(_){let v=[10,20];v.insert(0,9)}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-shadow-parameter",
+			"struct S;impl S{fn insert(self,j,x){7}} fn go(x){x.insert(0,9)} pub fn main(_){go([10,20])}",
+			Some("Method"),
+			"",
+			None,
+		),
+		(
+			"insert-mixed",
+			"struct S;impl S{fn insert(self,j,x){7}} fn go(x){x.insert(0,9)} pub fn main(_){(go(S),go([10,20]))}",
+			Some("Method"),
+			"(7, ())\n",
+			None,
+		),
+		(
+			"insert-script",
+			"struct S;impl S{fn insert(self,j,x){7}} pub fn main(_){S.insert(0,9)}",
+			None,
+			"7\n",
+			None,
+		),
+		(
+			"insert-script-param",
+			"struct S;impl S{fn insert(self,j,x){7}} fn go(x){x.insert(0,9)} pub fn main(_){go(S)}",
+			None,
+			"7\n",
+			None,
+		),
+		(
+			"insert-obj",
+			"pub fn main(_){let o=#{x:1};let r=Object::insert(o,\"x\",9);(r,o)}",
+			None,
+			"(Some(1), {\"x\": 9})\n",
+			None,
+		),
+		(
+			"insert-objdot",
+			"pub fn main(_){let o=#{x:1};let r=o.insert(\"x\",9);(r,o)}",
+			None,
+			"(Some(1), {\"x\": 9})\n",
+			None,
+		),
+		(
+			"remove-token",
+			"pub fn main(_){let f=Vec::remove;println!(\"{}\",std::is_readable(f))}",
+			None,
+			"true\n",
+			None,
+		),
+		(
+			"remove-stored",
+			"pub fn main(_){let a=[Vec::remove];let f=a[0];let v=[10];let r=f(v,0);(r,v)}",
+			None,
+			"(10, [])\n",
+			None,
+		),
+		(
+			"remove-passed",
+			"fn go(f,v){f(v,0)} pub fn main(_){let v=[10];let r=go(Vec::remove,v);(r,v)}",
+			None,
+			"(10, [])\n",
+			None,
+		),
+		(
+			"remove-passed-error",
+			"fn go(f,v){f(v,1)} pub fn main(_){go(Vec::remove,[])}",
+			None,
+			"",
+			Some(12),
+		),
+		(
+			"remove-qualified",
+			"pub fn main(_){let v=[10];let r=std::vec::Vec::remove(v,0);(r,v)}",
+			None,
+			"(10, [])\n",
+			None,
+		),
+		(
+			"remove-ordinary-literal",
+			"pub fn main(_){[10,20].remove(1)}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-ordinary-local",
+			"pub fn main(_){let v=[10,20];v.remove(1)}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-ordinary-parameter",
+			"fn go(x){x.remove(1)} pub fn main(_){go([10,20])}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-shadow-literal",
+			"struct S;impl S{fn remove(self,j){7}} pub fn main(_){[10,20].remove(1)}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-shadow-local",
+			"struct S;impl S{fn remove(self,j){7}} pub fn main(_){let v=[10,20];v.remove(1)}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-shadow-parameter",
+			"struct S;impl S{fn remove(self,j){7}} fn go(x){x.remove(1)} pub fn main(_){go([10,20])}",
+			Some("Method"),
+			"20\n",
+			None,
+		),
+		(
+			"remove-mixed",
+			"struct S;impl S{fn remove(self,j){7}} fn go(x){x.remove(1)} pub fn main(_){(go(S),go([10,20]))}",
+			Some("Method"),
+			"(7, 20)\n",
+			None,
+		),
+		(
+			"remove-script",
+			"struct S;impl S{fn remove(self,j){7}} pub fn main(_){S.remove(1)}",
+			None,
+			"7\n",
+			None,
+		),
+		(
+			"remove-script-param",
+			"struct S;impl S{fn remove(self,j){7}} fn go(x){x.remove(1)} pub fn main(_){go(S)}",
+			None,
+			"7\n",
+			None,
+		),
+		(
+			"remove-obj",
+			"pub fn main(_){let o=#{x:1};let r=Object::remove(o,\"x\");(r,o)}",
+			None,
+			"(Some(1), {})\n",
+			None,
+		),
+		(
+			"remove-objdot",
+			"pub fn main(_){let o=#{x:1};let r=o.remove(\"x\");(r,o)}",
+			None,
+			"(Some(1), {})\n",
+			None,
+		),
+		(
+			"get",
+			"pub fn main(_){Vec::get([1],0)}",
+			None,
+			"Some(1)\n",
+			None,
+		),
+		(
+			"push",
+			"pub fn main(_){let v=[];Vec::push(v,1);v}",
+			None,
+			"[1]\n",
+			None,
+		),
+		("len", "pub fn main(_){Vec::len([1])}", None, "1\n", None),
+		(
+			"is_empty",
+			"pub fn main(_){Vec::is_empty([])}",
+			None,
+			"true\n",
+			None,
+		),
+		(
+			"capacity",
+			"pub fn main(_){let v=[1];let r=Vec::capacity(v);(r,v)}",
+			Some("Native"),
+			"(4, [1])\n",
+			None,
+		),
+		(
+			"capacity-token",
+			"pub fn main(_){let f=Vec::capacity;std::is_readable(f)}",
+			Some("Native"),
+			"true\n",
+			None,
+		),
+		(
+			"clear",
+			"pub fn main(_){let v=[1];let r=Vec::clear(v);(r,v)}",
+			Some("Native"),
+			"((), [])\n",
+			None,
+		),
+		(
+			"clear-token",
+			"pub fn main(_){let f=Vec::clear;std::is_readable(f)}",
+			Some("Native"),
+			"true\n",
+			None,
+		),
+		(
+			"extend",
+			"pub fn main(_){let v=[1];let r=Vec::extend(v,[2]);(r,v)}",
+			Some("Native"),
+			"((), [1, 2])\n",
+			None,
+		),
+		(
+			"extend-token",
+			"pub fn main(_){let f=Vec::extend;std::is_readable(f)}",
+			Some("Native"),
+			"true\n",
+			None,
+		),
+		(
+			"pop",
+			"pub fn main(_){let v=[1];let r=Vec::pop(v);(r,v)}",
+			Some("Native"),
+			"(Some(1), [])\n",
+			None,
+		),
+		(
+			"pop-token",
+			"pub fn main(_){let f=Vec::pop;std::is_readable(f)}",
+			Some("Native"),
+			"true\n",
+			None,
+		),
+		(
+			"resize",
+			"pub fn main(_){let v=[1];let r=Vec::resize(v,2,0);(r,v)}",
+			Some("Native"),
+			"((), [1, 0])\n",
+			None,
+		),
+		(
+			"resize-token",
+			"pub fn main(_){let f=Vec::resize;std::is_readable(f)}",
+			Some("Native"),
+			"true\n",
+			None,
+		),
+	] {
+		check(name, source, refusal, stdout, column);
+	}
+
+	// Trait-installed aliases and defaults do not certify plain Vec mutations.
+	for (method, stdout) in [
+		("eq", "false\n"),
+		("ne", "true\n"),
+		("partial_cmp", "Some(<::std::cmp::Ordering>)\n"),
+		("lt", "true\n"),
+		("le", "true\n"),
+		("gt", "false\n"),
+		("ge", "false\n"),
+		("min", "[2, 1]\n"),
+		("max", "[3]\n"),
+	] {
+		check(
+			&format!("trait-{method}-call"),
+			&format!("pub fn main(_){{let v=[2,1];let b=Vec::{method}(v,[3]);b}}"),
+			Some("Native"),
+			stdout,
+			None,
+		);
+		check(
+			&format!("trait-{method}-token"),
+			&format!("pub fn main(_){{let f=Vec::{method};std::is_readable(f)}}"),
+			Some("Native"),
+			"true\n",
+			None,
+		);
+	}
+}
+
+#[test]
+fn qualified_vec_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("qualified-vec-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let v=[];let i=0;while i<20{Vec::insert(v,0,i);println!("{}",Vec::remove(v,0));i+=1;}42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n42\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

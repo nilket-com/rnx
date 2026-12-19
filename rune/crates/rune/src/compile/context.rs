@@ -371,6 +371,55 @@ impl fmt::Display for ContextType {
 	}
 }
 
+/// Independent of the Object method mask. Only qualified Vec calls consult this.
+#[cfg(feature = "execution")]
+#[derive(Default)]
+struct VecMutations {
+	seen: u8,
+	closed: u8,
+	installed: u8,
+}
+
+#[cfg(feature = "execution")]
+impl VecMutations {
+	const INSERT: Hash = crate::hash_in!(crate, ::std::vec::Vec.insert);
+	const REMOVE: Hash = crate::hash_in!(crate, ::std::vec::Vec.remove);
+	const INSERT_ITEM: Hash = crate::hash_in!(crate, ::std::vec::Vec::insert);
+	const REMOVE_ITEM: Hash = crate::hash_in!(crate, ::std::vec::Vec::remove);
+
+	fn bit(hash: Hash) -> u8 {
+		match hash {
+			Self::INSERT => 1,
+			Self::REMOVE => 2,
+			_ => 0,
+		}
+	}
+
+	fn collision(&mut self, hash: Hash) {
+		self.closed |= match hash {
+			Self::INSERT_ITEM => 1,
+			Self::REMOVE_ITEM => 2,
+			_ => Self::bit(hash),
+		};
+	}
+
+	fn observe(&mut self, assoc: &ModuleAssociated, base: Hash, hash: Hash, plain: bool) {
+		let bit = Self::bit(base);
+		if hash != base {
+			self.collision(hash);
+		}
+		if bit == 0 {
+			return;
+		}
+		let named = matches!(&assoc.name.kind, meta::AssociatedKind::Instance(n)
+			if matches!((bit, n.as_ref()), (1, "insert") | (2, "remove")));
+		if self.seen & bit != 0 || !plain || !named || assoc.container != VEC_CONSTRUCTOR_RECEIVER {
+			self.closed |= bit;
+		}
+		self.seen |= bit;
+	}
+}
+
 /// [Context] used for the Rune language.
 ///
 /// See [Build::with_context][crate::Build::with_context].
@@ -440,6 +489,8 @@ pub struct Context {
 	vec_constructors: u8,
 	#[cfg(feature = "execution")]
 	vec_resize: bool,
+	#[cfg(feature = "execution")]
+	vec_mutations: VecMutations,
 	#[cfg(feature = "execution")]
 	clone: u8,
 	#[cfg(feature = "execution")]
@@ -744,6 +795,7 @@ impl Context {
 				}
 			}
 			for item in &module.items {
+				self.vec_mutations.collision(item.hash);
 				sort_item_collision |= item.hash == SORT_ASSOCIATED || item.hash == SORT_ITEM;
 				for p in Pair::ALL {
 					if item.hash == p.item() || item.hash == p.associated() {
@@ -770,6 +822,8 @@ impl Context {
 		let variant_pending = self.variant.begin_module(module.variant);
 		#[cfg(feature = "execution")]
 		let object_pending = self.object.begin_module(module.object);
+		#[cfg(feature = "execution")]
+		let mut vec_mutations = 0u8;
 		#[cfg(feature = "execution")]
 		let number_pending = self.number.begin_module(module.number);
 		if let Some(ComponentRef::Crate(name)) = module.item.first() {
@@ -921,6 +975,15 @@ impl Context {
 				Some(&module.opaque),
 			)?;
 			#[cfg(feature = "execution")]
+			{
+				let bit = VecMutations::bit(assoc.name.kind.hash(assoc.container));
+				if module.object == crate::function::object::marker::VEC {
+					vec_mutations |= bit;
+				} else {
+					self.vec_mutations.closed |= bit;
+				}
+			}
+			#[cfg(feature = "execution")]
 			if (module.clone != 0 || module.vec_resize)
 				&& assoc.name.function_parameters == Hash::EMPTY
 				&& matches!(&assoc.kind, ModuleAssociatedKind::Function(f) if f.trait_hash.is_none())
@@ -1033,6 +1096,7 @@ impl Context {
 			self.pipeline.finish_module(pipeline_pending);
 			self.variant.finish_module(variant_pending);
 			self.object.finish_module(object_pending);
+			self.vec_mutations.installed |= vec_mutations;
 			self.number.finish_module(number_pending);
 			if sort_builtin {
 				self.sort_by = true;
@@ -1342,6 +1406,14 @@ impl Context {
 	#[cfg(feature = "execution")]
 	pub(crate) fn vec_resize(&self) -> bool {
 		self.vec_resize && self.functions.contains_key(&crate::function::clone::RESIZE)
+	}
+
+	#[cfg(feature = "execution")]
+	pub(crate) fn vec_mutation(&self, hash: Hash) -> bool {
+		let state = &self.vec_mutations;
+		let bit = VecMutations::bit(hash);
+		state.installed & state.seen & !state.closed & bit != 0
+			&& self.functions.contains_key(&hash)
 	}
 
 	#[cfg(feature = "execution")]
@@ -2071,6 +2143,9 @@ impl Context {
 			}
 			ModuleAssociatedKind::Constant(..) => (false, None),
 		};
+		#[cfg(feature = "execution")]
+		self.vec_mutations
+			.observe(assoc, base, hash, plain() == (true, None));
 		#[cfg(feature = "execution")]
 		let callback_touch =
 			crate::function::variant::Callback::associated(base).filter(|&callback| {

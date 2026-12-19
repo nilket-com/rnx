@@ -146,9 +146,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		| MATCH_VARIANT | SORT_BEGIN | SORT_LEN | SORT_LOAD | SORT_VALUE | SORT_STORE
 		| SORT_COMMIT | SORT_ORDERING | ANY_READY | CAPTURE_TAKE | RANGE_FROM | RANGE_FULL
 		| RANGE_INCLUSIVE | RANGE_TO_INCLUSIVE | RANGE_TO | OBJECT_HAS_FIELD | ITER_METHOD
-		| NEXT_METHOD | VEC_NEW | VEC_WITH_CAPACITY | VEC_RESIZE | ANY_TYPE_OF | ANY_TYPE_NAME => {
-			Some(false)
-		}
+		| NEXT_METHOD | VEC_NEW | VEC_WITH_CAPACITY | VEC_RESIZE | VEC_INSERT | VEC_REMOVE
+		| ANY_TYPE_OF | ANY_TYPE_NAME => Some(false),
 		// Certified text functions: string/char/scalar results and text iterators.
 		TEXT_SPLIT
 		| TEXT_REPLACE
@@ -290,6 +289,10 @@ mod tests {
 	}
 	#[test]
 	fn every_registered_intrinsic_has_a_reviewed_effect() {
+		for id in [VEC_INSERT, VEC_REMOVE] {
+			assert_eq!(intrinsic_may_escape(id), Some(false));
+		}
+		assert_eq!(intrinsic_may_escape(FIRST_INTRINSIC_ID + 0x9b), None);
 		for entry in CERTIFIED_INTRINSICS {
 			assert!(
 				intrinsic_may_escape(entry.id).is_some(),

@@ -1490,6 +1490,61 @@ impl Store {
 		Ok(())
 	}
 
+	/// A qualified insert passes the element as-is, even if it has been moved.
+	/// A remove transfers the list's ownership of the element to the caller.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn vec_mutation(
+		&mut self,
+		receiver: Value,
+		position: Value,
+		inserted: Option<Value>,
+	) -> Result<Value> {
+		use super::error::{Detail, MovedAccess};
+
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		if self.tag(receiver)? != Type::Vec {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		self.argument(receiver, 0, MovedAccess::Write)?;
+		let index = self.usize_argument(position, 1)?;
+		let length = self.len(receiver)?;
+		if index > length || (inserted.is_none() && index == length) {
+			return Err(
+				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange { index, length })
+			);
+		}
+
+		if let Some(value) = inserted {
+			// Push handles reservation, accounting and the sole new retain.
+			// No callbacks or allocations separate publication from rotation.
+			self.push(receiver, value)?;
+			if index != length {
+				let Payload::List { values, .. } =
+					self.mutable(handle).expect("live Vec after push")
+				else {
+					unreachable!()
+				};
+				values[index..].rotate_right(1);
+			}
+			return Ok(Value::Unit);
+		}
+
+		let edges = self.edges;
+		let Payload::List { values, .. } = self.mutable(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let remaining = edges
+			.checked_sub(Self::heap_edge(values[index]))
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		let value = values.remove(index);
+		self.edges = remaining;
+		self.assert_work();
+		Ok(value)
+	}
+
 	pub(crate) fn variant(
 		&mut self,
 		tag: Type,
