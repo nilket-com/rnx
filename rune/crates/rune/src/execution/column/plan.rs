@@ -122,7 +122,6 @@ pub(super) fn prepare(
 	if output.is_narrow() {
 		return Err(ColumnRefusal::Type);
 	}
-	let narrow = inputs.iter().any(|t| t.is_narrow());
 	let f = program
 		.code
 		.function(function)
@@ -383,8 +382,8 @@ pub(super) fn prepare(
 	}
 	let mut types = [ColumnType::I64; 3];
 	types[..inputs.len()].copy_from_slice(inputs);
-	// The specialized drivers assume physical slices match node types.
-	let fast = if narrow { None } else { fast(&nodes, result) };
+	// Drivers normalize physical inputs to the node types at each block.
+	let fast = fast(&nodes, result);
 	Ok(PreparedColumn {
 		code: program.code.id(),
 		function,
@@ -399,10 +398,9 @@ pub(super) fn prepare(
 		frame_slots: f.slots as usize,
 		scratch_count,
 		fast,
-		boolean_plan: !narrow && boolean_plan && boolean_pair,
-		special: !narrow
-			&& ((boolean_plan && boolean_pair)
-				|| (f64_plan && f64_operations >= 2)
-				|| (predicate_plan && numeric_comparison && output == ColumnType::Bool)),
+		boolean_plan: boolean_plan && boolean_pair,
+		special: (boolean_plan && boolean_pair)
+			|| (f64_plan && f64_operations >= 2)
+			|| (predicate_plan && numeric_comparison && output == ColumnType::Bool),
 	})
 }

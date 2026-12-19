@@ -33,6 +33,60 @@ mod drivers;
 
 const BLOCK: usize = 1024;
 
+type IntegerBlock = [i64; BLOCK];
+
+// A separate frame keeps the wide path free of widening storage. No
+// block outlives this call, even when the caller reuses an output buffer.
+fn with_blocks<T>(plan: &PreparedColumn, run: impl FnOnce(&mut [IntegerBlock]) -> T) -> T {
+	#[inline(never)]
+	fn narrow<const N: usize, T>(run: impl FnOnce(&mut [IntegerBlock]) -> T) -> T {
+		run(&mut [[0; BLOCK]; N])
+	}
+
+	if !plan.input_types().iter().any(|ty| ty.is_narrow()) {
+		return run(&mut []);
+	}
+	match plan.arity {
+		1 => narrow::<1, _>(run),
+		2 => narrow::<2, _>(run),
+		3 => narrow::<3, _>(run),
+		_ => unreachable!("verified arity"),
+	}
+}
+
+fn widen<T: Copy + Into<i64>>(values: &[T], start: usize, out: &mut [i64]) {
+	let source = &values[start..start + out.len()];
+	for (dst, value) in out.iter_mut().zip(source) {
+		*dst = (*value).into();
+	}
+}
+
+// Return borrowed views for this block only. Fault recovery retains the
+// physical views so it can reread exactly the original row and offset.
+fn block_inputs<'a>(
+	mut inputs: [ColumnSlice<'a>; 3],
+	mut offsets: [usize; 3],
+	count: usize,
+	blocks: &'a mut [IntegerBlock],
+) -> ([ColumnSlice<'a>; 3], [usize; 3]) {
+	for (i, block) in blocks.iter_mut().enumerate() {
+		let out = &mut block[..count];
+		let start = offsets[i];
+		match inputs[i] {
+			ColumnSlice::I8(x) => widen(x, start, out),
+			ColumnSlice::I16(x) => widen(x, start, out),
+			ColumnSlice::I32(x) => widen(x, start, out),
+			ColumnSlice::U8(x) => widen(x, start, out),
+			ColumnSlice::U16(x) => widen(x, start, out),
+			ColumnSlice::U32(x) => widen(x, start, out),
+			_ => continue,
+		}
+		inputs[i] = ColumnSlice::I64(out);
+		offsets[i] = 0;
+	}
+	(inputs, offsets)
+}
+
 /// Request configuration. The work budget is copied, never consumed on refusal.
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnOptions {
@@ -499,6 +553,13 @@ impl PreparedBatch<'_, '_> {
 		if self.validity.is_some() {
 			return self.run_masked(canceled);
 		}
+		with_blocks(self.plan, |blocks| self.run_blocks(canceled, blocks))
+	}
+	fn run_blocks(
+		self,
+		canceled: &mut impl FnMut() -> bool,
+		blocks: &mut [IntegerBlock],
+	) -> core::result::Result<ColumnResult, (ColumnRefusal, Option<Fault>)> {
 		let Self {
 			plan,
 			columns,
@@ -544,6 +605,9 @@ impl PreparedBatch<'_, '_> {
 				offsets[i] = cursors[i].offset;
 			}
 			{
+				let physical = inputs;
+				let original = offsets;
+				let (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);
 				let fast = match (plan.fast, &mut values) {
 					(Some(Fast::I64Add(i, c)), ColumnValues::I64(out)) => {
 						let ColumnSlice::I64(x) = inputs[i] else {
@@ -633,8 +697,8 @@ impl PreparedBatch<'_, '_> {
 				if failed {
 					return Err(first_fault(
 						plan,
-						&inputs,
-						&offsets,
+						&physical,
+						&original,
 						row,
 						count,
 						None,

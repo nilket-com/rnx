@@ -70,13 +70,7 @@ pub fn fixture(
 	let physical = if wide { I64 } else { ty };
 	let types = vec![if predicate { F64 } else { physical }, physical];
 	let layout = Layout {
-		shape: if !wide {
-			6
-		} else if predicate {
-			2
-		} else {
-			3
-		},
+		shape: if predicate { 2 } else { 3 },
 		n,
 		fragmented: split,
 		mode: usize::from(mask) * 3,
@@ -180,6 +174,7 @@ fn grid(mut run: impl FnMut(usize, usize, &Inputs, &PreparedColumn, &Inputs, &Pr
 fn check_fault(ty: ColumnType) {
 	let (mut x, _) = fixture(ty, false, false, false, true, 16);
 	// Row 0 has a poison payload under null. Row 7 is the first live overflow.
+	x.layout.shape = 6;
 	x.types[1] = I64;
 	x.data[0][0] = integers(
 		ty,

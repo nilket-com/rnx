@@ -121,10 +121,10 @@ let hash=if super::witness::plant(2){Hash::type_hash(["absent"])}else{hash};
 	},
 	Patch {
 		path: "adapters/polars/tests/column/narrow.rs",
-		digest: "82b370a450a40437d734e3488223a38a4b04271126e0cfd855622f4d291ed193",
+		digest: "23d3b0e63edb414e6943490d70a847672b95e9d9d9377606164d44230ea0f6d7",
 		edits: &[
 			(
-				168,
+				180,
 				"\t// Check the synchronous operation in the isolated build.\n",
 				r##"let counts=host::witness::take();
 eprintln!("worker events {counts:?}");
@@ -141,7 +141,7 @@ if _core>0&&std::thread::current().name().unwrap().contains("borrowed"){assert_e
 "##,
 			),
 			(
-				233,
+				245,
 				"\t\t// Exercise isolated preparation failures here.\n",
 				r##"use std::sync::atomic::Ordering::SeqCst;
 let prior=host::witness::take();assert_eq!(prior,[0;12]);
@@ -155,19 +155,19 @@ for (i,reason) in crate::observe_narrow::FAILURES.iter().enumerate(){
 "##,
 			),
 			(
-				347,
+				359,
 				"\tcrate::observe_narrow::controls(\n",
 				r##"let _unused = ||
 "##,
 			),
 			(
-				387,
+				399,
 				"\t\t\t\tlet mut unused = prepare(\"pub fn map(x,d) { d }\", &[ty, F64], F64);\n",
 				r##"assert_eq!(host::witness::take(),[0;12]);
 "##,
 			),
 			(
-				416,
+				428,
 				"\t\t\t\tlet x = series(ty, 8192, false);\n",
 				r##"let prior=host::witness::take(); for i in [1,2,3,7,8,9]{assert_eq!(prior[i],0);}
 "##,

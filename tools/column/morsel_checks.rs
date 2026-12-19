@@ -107,7 +107,7 @@ impl Expected {
 		reset(
 			if self.shape == 6 { 4 * self.n } else { 0 }
 				+ 32
-				+ 6 * self.spans.len()
+				+ 12 * self.spans.len()
 				+ 8 * self.n.div_ceil(64)
 				+ self.n.min(1024) * 3,
 		);
@@ -146,6 +146,9 @@ impl Expected {
 	fn check(&self, out: &Output, events: &[Event]) -> Result<(usize, usize), &'static str> {
 		let driver = self.driver();
 		let mut desc = vec![(false, false); self.spans.len()];
+		// Each source block must feed its own fixed slot before any driver
+		// consumes it. Track logical rows independently of the reused address.
+		let mut slots = [None::<(usize, usize, usize)>; 3];
 		let mut loads = vec![0usize; self.spans.len()];
 		let mut coverage = vec![(0, 0); self.spans.len()];
 		let (mut entry, mut hits, mut bytes, mut generic) = (0, 0, 0, 0);
@@ -183,7 +186,8 @@ impl Expected {
 					hits += 1;
 					continue;
 				}
-				"descriptor" | "validity" | "mask" | "read" | "byte" | "generic" | "tail" => {}
+				"widen" | "descriptor" | "validity" | "mask" | "read" | "byte" | "generic"
+				| "tail" => {}
 				_ => return Err("driver"),
 			}
 			let idx = self
@@ -199,7 +203,42 @@ impl Expected {
 			} else {
 				s.address
 			};
-			if (addr, bit) != advance(base, row - s.start, if mask { 0 } else { s.stride }) {
+			if tag == "widen" {
+				// bit carries the destination address for this event only.
+				let local = row - s.start;
+				if !matches!(s.stride, 1 | 2 | 4)
+					|| !desc[idx].0
+					|| local != loads[idx]
+					|| n > 1024
+					|| addr != s.address.0 + local * s.stride
+					|| bit == 0
+					|| !bit.is_multiple_of(8)
+					|| bit.checked_add(8192).is_none()
+					|| slots.iter().enumerate().any(|(k, slot)| {
+						slot.is_some_and(|(p, _, _)| {
+							if k == input {
+								p != bit
+							} else {
+								p.abs_diff(bit) < 8192
+							}
+						})
+					}) {
+					return Err("widening load");
+				}
+				slots[input] = Some((bit, row, n));
+				loads[idx] += n;
+				continue;
+			}
+			let expected = if matches!(tag, "read" | "generic") && matches!(s.stride, 1 | 2 | 4) {
+				let (ptr, first, len) = slots[input].ok_or("missing conversion")?;
+				if row < first || row + n > first + len {
+					return Err("stale slot");
+				}
+				advance((ptr, 0), row - first, 8)
+			} else {
+				advance(base, row - s.start, if mask { 0 } else { s.stride })
+			};
+			if (addr, bit) != expected {
 				return Err("address");
 			}
 			let (value_seen, mask_seen) = &mut desc[idx];
@@ -414,17 +453,33 @@ pub fn address_controls(input: &Inputs, out: &Output) {
 		for t in ["validity", "mask"] {
 			events.push((t, s.input, s.start, q, r, s.n));
 		}
+		let slot = 8192 * (s.input + 1);
+		events.push(("widen", s.input, s.start, p, slot, s.n));
 		for j in 0..s.n {
-			events.push(("generic", s.input, s.start + j, p + s.stride * j, 0, 1));
-			events.push(("load", 0, j, p + s.stride * j, 0, 1));
+			events.push(("generic", s.input, s.start + j, slot + 8 * j, 0, 1));
 		}
 	}
 	e.check(out, &events).unwrap();
-	for index in [2, 3, 4, 7] {
+	for tag in ["widen", "generic"] {
+		let mut bad = events.clone();
+		bad.retain(|e| e.0 != tag);
+		assert!(e.check(out, &bad).is_err());
+	}
+	let mut overlap = events.clone();
+	overlap.iter_mut().rev().find(|e| e.0 == "widen").unwrap().4 = 8192;
+	assert_eq!(e.check(out, &overlap), Err("widening load"));
+	let mut stale = events.clone();
+	stale.iter_mut().find(|e| e.0 == "widen").unwrap().5 -= 1;
+	assert!(e.check(out, &stale).is_err());
+	let mut wrong = events.clone();
+	wrong[1].0 = "unexpected";
+	assert_eq!(e.check(out, &wrong), Err("driver"));
+	for index in [2, 3, 4, 6, 7] {
 		let mut bad = events.clone();
 		bad[index].3 += 1;
 		assert_eq!(e.check(out, &bad), Err("address"));
 	}
-	events.retain(|v| v.0 != "generic");
-	assert!(e.check(out, &events).is_err());
+	let event = events.iter_mut().find(|e| e.0 == "widen").unwrap();
+	event.3 += 1;
+	assert_eq!(e.check(out, &events), Err("widening load"));
 }

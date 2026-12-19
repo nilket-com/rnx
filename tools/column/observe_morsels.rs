@@ -33,11 +33,17 @@ pub mod observe {
  pub type Event = (&'static str, usize, usize, usize, usize, usize);
  std::thread_local! {
   static SINK: Cell<Option<fn(Event)>> = const { Cell::new(None) };
+  static INPUT: Cell<usize> = const { Cell::new(0) };
   static ROW: Cell<usize> = const { Cell::new(0) };
  }
  /// Install a per-thread event consumer for this invocation.
  pub fn install(sink:Option<fn(Event)>) { SINK.set(sink); }
  fn emit(event:Event){if let Some(f)=SINK.get(){f(event)}}
+ pub(super) fn input(i:usize){INPUT.set(i)}
+ pub(super) fn conversion<T>(src:&[T],dst:&[i64]){
+  assert_eq!(src.len(),dst.len());
+  emit(("widen",INPUT.get(),current(),src.as_ptr() as usize,dst.as_ptr() as usize,src.len()));
+ }
  pub(super) fn mark(tag:&'static str){emit((tag,0,0,0,0,0))}
  pub(super) fn row(r:usize){ROW.set(r)}
  pub(super) fn current()->usize{ROW.get()}
@@ -105,58 +111,76 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/run.rs",
-		digest: "ae948f145d5e1159f65e04d7d75569373999707fbdbc7c7b1ccaeedd8a6f5567",
+		digest: "7d3554025ea3c5687d5ef4da9ecc9a1e208fd0b1eb3628ce718dcfe8fcf6113f",
 		edits: &[
 			(
-				204,
+				59,
+				"\tfor (dst, value) in out.iter_mut().zip(source) {\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::conversion(source, out); }
+"##,
+			),
+			(
+				75,
+				"\t\tmatch inputs[i] {\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::input(i); }
+"##,
+			),
+			(
+				258,
 				"\t\tlet allocation = |error| (error, None);\n\t\tif columns.len() != self.arity\n\t\t\t|| columns\n\t\t\t\t.iter()\n\t\t\t\t.zip(self.input_types())\n\t\t\t\t.any(|(c, ty)| c.ty != *ty)\n\t\t{\n\t\t\treturn Err((ColumnRefusal::Type, None));\n\t\t}\n\t\tlet len = columns[0].len;\n\t\tif columns.iter().any(|c| c.len != len) {\n\t\t\treturn Err((ColumnRefusal::Bounds, None));\n\t\t}\n\t\tif options.executor_limits.frames == 0 || options.executor_limits.slots < self.frame_slots {\n\t\t\treturn Err((ColumnRefusal::Memory, None));\n\t\t}\n\t\tif canceled() {\n\t\t\treturn Err((ColumnRefusal::Canceled, None));\n\t\t}\n\t\tlet mut room = self\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::entry(columns); }
 "##,
 			),
 			(
-				531,
+				592,
 				"\t\tlet mut path = Path::Scalar;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"zipper/BoolNot"}else if plan.fast.is_none(){"zipper/generic"}else{"zipper/fast"}); }
 "##,
 			),
 			(
-				574,
+				610,
+				"\t\t\t\tlet (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
+"##,
+			),
+			(
+				638,
 				"\t\t\t\t\t\tSome(engine.fused(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..].as_ptr() as usize,count); }
 "##,
 			),
 			(
-				593,
+				657,
 				"\t\t\t\t\t\tengine.float_pair(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..].as_ptr() as usize,count); }
 "##,
 			),
 			(
-				606,
+				670,
 				"\t\t\t\t\t\t\tengine.bits(x, &mut out[row / 8..(row + count) / 8]);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("byte",i,row,x.as_ptr() as usize,count); }
 "##,
 			),
 			(
-				617,
+				681,
 				"\t\t\t\t\tlet (fault, simd) = operands::execute(\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
 "##,
 			),
 			(
-				689,
+				753,
 				"\tlet mut path = Path::Scalar;\n\tlet mut output = out;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark("packed_not"); o::row(0); }
 "##,
 			),
 			(
-				706,
+				770,
 				"\t\t\tengine.bits(input, output);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("byte",0,o::current(),input.as_ptr() as usize,input.len()*8); o::row(o::current()+input.len()*8); }
 "##,
 			),
 			(
-				717,
+				781,
 				"\t\t\t\ttail |= u8::from(!bits.bit(bytes.len() * 8 + bit)) << bit;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bits("tail",0,o::current(),bits,bytes.len()*8+bit,1); o::row(o::current()+1); }
 "##,
@@ -165,7 +189,7 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/masked.rs",
-		digest: "6c0097d8ce3aa1a03b4ff7955e7f666a88df69986c1ace63c1dac3ad9371f2c6",
+		digest: "b1dbcac62e1b44ff69f9074eb7e4c0cc6a405e0e90c8075c916d5820310f60aa",
 		edits: &[
 			(
 				15,
@@ -186,25 +210,31 @@ pub mod observe {
 "##,
 			),
 			(
-				125,
+				132,
 				"\t\tlet validity_bits = BitSlice::new(validity.as_ref().expect(\"masked batch\"), 0, len)\n",
-				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"run_masked/BoolNot"}else if plan.fast.is_none(){"run_masked/generic"}else{"run_masked/Fused"}); }
+				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark(if matches!(plan.fast,Some(Fast::BoolNot(_))){"run_masked/BoolNot"}else if plan.fast.is_none(){"run_masked/generic"}else if matches!(plan.fast,Some(Fast::I64Add(..))){"run_masked/I64Add"}else{"run_masked/Fused"}); }
 "##,
 			),
 			(
-				201,
+				208,
 				"\t\t\t\tinput.read_words(offsets[i], count, &mut bits[..nwords]);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bits("read",i,row,input,offsets[i],count); }
 "##,
 			),
 			(
-				235,
+				217,
+				"\t\t\t\tlet (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
+"##,
+			),
+			(
+				245,
 				"\t\t\t\t\t\tlet (fault, simd) = operands::execute(\n",
 				r##"#[cfg(feature="morsel-observe")] crate::execution::column::observe::row(output_row);
 "##,
 			),
 			(
-				320,
+				330,
 				"\t\t\tlet failed = engine.fused(x, y, out);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x.as_ptr() as usize,n); o::bytes("read",j,row,y.as_ptr() as usize,n); }
 "##,
@@ -231,31 +261,37 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/flat.rs",
-		digest: "6180593d47eb5262cbb7d0c8c4fe61e11dd73f77e4bc794311efc28f80450c82",
+		digest: "2a037e8c4e5d6486e8b495ddbf3802a6b5a0a13e1596792faf091e78e8dce685",
 		edits: &[
 			(
-				95,
+				102,
 				"\t\tlet mut row = 0;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark("run_flat"); }
 "##,
 			),
 			(
-				113,
-				"\t\t\t\t\tout.fused(engine, &x[row..end], &y[row..end])\n",
-				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[row..end].as_ptr() as usize,count); o::bytes("read",j,row,y[row..end].as_ptr() as usize,count); }
+				108,
+				"\t\t\tlet (views, offsets) = block_inputs(inputs, [row; 3], count, blocks);\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
 "##,
 			),
 			(
-				132,
-				"\t\t\t\t\tout.pair(engine, op, &x[row..end], &y[row..end]);\n",
-				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[row..end].as_ptr() as usize,count); o::bytes("read",j,row,y[row..end].as_ptr() as usize,count); }
+				120,
+				"\t\t\t\t\tout.fused(\n",
+				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..offsets[i]+count].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..offsets[j]+count].as_ptr() as usize,count); }
+"##,
+			),
+			(
+				143,
+				"\t\t\t\t\tout.pair(\n",
+				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::bytes("read",i,row,x[offsets[i]..offsets[i]+count].as_ptr() as usize,count); o::bytes("read",j,row,y[offsets[j]..offsets[j]+count].as_ptr() as usize,count); }
 "##,
 			),
 		],
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/operands.rs",
-		digest: "c60b9a83e8b74640292ce7bd7991ff411d03963cfcc0551a65d997907c46f15d",
+		digest: "190c5c746f7fc1a42bc676aa349b156b9e5581e537e2d67acbb2ae2468da3a76",
 		edits: &[(
 			86,
 			"\t\tmatch operand {\n",
@@ -289,7 +325,7 @@ pub mod observe {
 	},
 	Patch {
 		path: "rune/crates/rune/src/execution/column/predicate.rs",
-		digest: "f9f0b6381fda687073b5e0e89d0ad77171d13e8f33b575c06a6a531bd04b8b9b",
+		digest: "385a73a0effde1d6f12d88ced89904a398af9e3dbeac41996a5528d15671b845",
 		edits: &[
 			(
 				234,
@@ -298,13 +334,19 @@ pub mod observe {
 "##,
 			),
 			(
-				376,
+				383,
 				"\tlet mut row = 0;\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::mark("predicate"); }
 "##,
 			),
 			(
-				398,
+				405,
+				"\t\tlet (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);\n",
+				r##"#[cfg(feature="morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
+"##,
+			),
+			(
+				406,
 				"\t\tlet words = count.div_ceil(64);\n",
 				r##"#[cfg(feature = "morsel-observe")] { use crate::execution::column::observe as o; o::row(row); }
 "##,

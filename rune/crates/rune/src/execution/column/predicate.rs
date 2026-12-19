@@ -348,6 +348,13 @@ pub(super) fn run(
 	batch: PreparedBatch<'_, '_>,
 	canceled: &mut impl FnMut() -> bool,
 ) -> core::result::Result<ColumnResult, (ColumnRefusal, Option<Fault>)> {
+	with_blocks(batch.plan, |blocks| run_blocks(batch, canceled, blocks))
+}
+fn run_blocks(
+	batch: PreparedBatch<'_, '_>,
+	canceled: &mut impl FnMut() -> bool,
+	blocks: &mut [IntegerBlock],
+) -> core::result::Result<ColumnResult, (ColumnRefusal, Option<Fault>)> {
 	let PreparedBatch {
 		plan,
 		columns,
@@ -395,6 +402,7 @@ pub(super) fn run(
 			offsets[i] = cursor.offset;
 			count = count.min(chunk.values.len() - cursor.offset);
 		}
+		let (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);
 		let words = count.div_ceil(64);
 		for node in &plan.nodes {
 			if matches!(node.step, Step::Input(..) | Step::Constant(..)) {

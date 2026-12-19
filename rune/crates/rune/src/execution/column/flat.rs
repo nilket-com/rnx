@@ -74,6 +74,13 @@ impl FlatBatch<'_, '_> {
 		self,
 		canceled: &mut impl FnMut() -> bool,
 	) -> core::result::Result<ColumnResult, (ColumnRefusal, Option<Fault>)> {
+		with_blocks(self.plan, |blocks| self.run_flat_blocks(canceled, blocks))
+	}
+	fn run_flat_blocks(
+		self,
+		canceled: &mut impl FnMut() -> bool,
+		blocks: &mut [IntegerBlock],
+	) -> core::result::Result<ColumnResult, (ColumnRefusal, Option<Fault>)> {
 		let Self {
 			plan,
 			columns,
@@ -98,25 +105,29 @@ impl FlatBatch<'_, '_> {
 				return Err((ColumnRefusal::Canceled, None));
 			}
 			let count = (len - row).min(BLOCK);
-			let end = row + count;
+			let (views, offsets) = block_inputs(inputs, [row; 3], count, blocks);
 			let failed = match (plan.fast, &mut values) {
 				(Some(Fast::I64Add(i, c)), Output::I64(out)) => {
-					let ColumnSlice::I64(x) = inputs[i] else {
+					let ColumnSlice::I64(x) = views[i] else {
 						unreachable!("verified type")
 					};
-					out.add(engine, &x[row..end], c)
+					out.add(engine, &x[offsets[i]..offsets[i] + count], c)
 				}
 				(Some(Fast::Fused(i, j)), Output::I64(out)) => {
-					let (ColumnSlice::I64(x), ColumnSlice::I64(y)) = (inputs[i], inputs[j]) else {
+					let (ColumnSlice::I64(x), ColumnSlice::I64(y)) = (views[i], views[j]) else {
 						unreachable!("verified type")
 					};
-					out.fused(engine, &x[row..end], &y[row..end])
+					out.fused(
+						engine,
+						&x[offsets[i]..offsets[i] + count],
+						&y[offsets[j]..offsets[j] + count],
+					)
 				}
 				(Some(Fast::F64Add(i, c)), Output::F64(out)) => {
-					let ColumnSlice::F64(x) = inputs[i] else {
+					let ColumnSlice::F64(x) = views[i] else {
 						unreachable!("verified type")
 					};
-					out.floats(engine, &x[row..end], c);
+					out.floats(engine, &x[offsets[i]..offsets[i] + count], c);
 					false
 				}
 				(
@@ -126,10 +137,15 @@ impl FlatBatch<'_, '_> {
 					Output::F64(out),
 				) => {
 					let (op, i, j) = float_operation(fast);
-					let (ColumnSlice::F64(x), ColumnSlice::F64(y)) = (inputs[i], inputs[j]) else {
+					let (ColumnSlice::F64(x), ColumnSlice::F64(y)) = (views[i], views[j]) else {
 						unreachable!("verified type")
 					};
-					out.pair(engine, op, &x[row..end], &y[row..end]);
+					out.pair(
+						engine,
+						op,
+						&x[offsets[i]..offsets[i] + count],
+						&y[offsets[j]..offsets[j] + count],
+					);
 					false
 				}
 				_ => unreachable!("private flat output admission"),
@@ -145,7 +161,7 @@ impl FlatBatch<'_, '_> {
 					&mut row_values,
 				));
 			}
-			row = end;
+			row += count;
 		}
 		if canceled() {
 			return Err((ColumnRefusal::Canceled, None));

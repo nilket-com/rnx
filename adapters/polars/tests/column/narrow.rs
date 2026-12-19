@@ -50,22 +50,34 @@ fn typed_range_answers() {
 			));
 		}
 		for pred in [false, true] {
-			for masked in [false, true] {
-				let (x, p) = fixture(ty, pred, false, true, masked, 8209);
-				let (y, q) = fixture(ty, pred, true, true, masked, 8209);
-				let expect = reference(&y, &q);
-				let mut scan = Scan::default();
-				let mut left = 8226;
-				for a in (0..8209).step_by(1024) {
-					let n = 1024.min(8209 - a);
-					let o = scan.call::<true>(&x, &p, a, n, left, || false).unwrap();
-					for i in 0..n {
-						assert_eq!(o.array.row(i), expect.array.row(a + i))
+			for split in [false, true] {
+				for masked in [false, true] {
+					let (x, p) = fixture(ty, pred, false, split, masked, 8209);
+					let (y, q) = fixture(ty, pred, true, split, masked, 8209);
+					let expect = reference(&y, &q);
+					let twin = Scan::default()
+						.call::<true>(&y, &q, 0, 8209, 8226, || false)
+						.unwrap();
+					let whole = Scan::default()
+						.call::<true>(&x, &p, 0, 8209, 8226, || false)
+						.unwrap();
+					assert_eq!(whole.path, twin.path);
+					for i in 0..8209 {
+						assert_eq!(whole.array.row(i), expect.array.row(i));
 					}
-					left -= o.valid;
-					assert_eq!(left, o.left);
+					let mut scan = Scan::default();
+					let mut left = 8226;
+					for a in (0..8209).step_by(1024) {
+						let n = 1024.min(8209 - a);
+						let o = scan.call::<true>(&x, &p, a, n, left, || false).unwrap();
+						for i in 0..n {
+							assert_eq!(o.array.row(i), expect.array.row(a + i))
+						}
+						left -= o.valid;
+						assert_eq!(left, o.left);
+					}
+					assert_eq!(left, expect.left);
 				}
-				assert_eq!(left, expect.left);
 			}
 		}
 	}

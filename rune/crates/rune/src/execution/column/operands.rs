@@ -112,6 +112,7 @@ pub(super) fn execute(
 	mask: Option<u64>,
 	engine: Engine,
 ) -> (bool, bool) {
+	debug_assert!(inputs.iter().all(|v| !v.column_type().is_narrow()));
 	match mask {
 		None => {
 			execute_inner::<false>(plan, inputs, offsets, scratch, values, row, n, None, engine)

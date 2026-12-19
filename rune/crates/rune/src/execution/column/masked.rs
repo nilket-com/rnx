@@ -110,6 +110,13 @@ impl PreparedBatch<'_, '_> {
 		self,
 		canceled: &mut impl FnMut() -> bool,
 	) -> core::result::Result<ColumnResult, Failure> {
+		with_blocks(self.plan, |blocks| self.run_masked_blocks(canceled, blocks))
+	}
+	fn run_masked_blocks(
+		self,
+		canceled: &mut impl FnMut() -> bool,
+		blocks: &mut [IntegerBlock],
+	) -> core::result::Result<ColumnResult, Failure> {
 		let Self {
 			plan,
 			columns,
@@ -205,6 +212,9 @@ impl PreparedBatch<'_, '_> {
 				}
 				append_words(out, row, count, &bits[..nwords]);
 			} else {
+				let physical = inputs;
+				let original = offsets;
+				let (inputs, offsets) = block_inputs(inputs, offsets, count, blocks);
 				// Words are internal mask units, not validity-run boundaries. Block
 				// shape and cancellation cadence depend only on physical chunks.
 				for start in (0..count).step_by(64) {
@@ -251,8 +261,8 @@ impl PreparedBatch<'_, '_> {
 					if failed {
 						return Err(first_fault(
 							plan,
-							&inputs,
-							&current,
+							&physical,
+							&original.map(|v| v + start),
 							output_row,
 							n,
 							Some(mask),
