@@ -30,6 +30,56 @@ fn default_modules_certify_every_adapter_and_consumer() {
 		.into_iter()
 		.all(|c| !closure_provided(&empty, c)));
 	assert!(!extended_next_provided(&empty));
+
+	// Missing providers must refuse before callback arity or operand lowering.
+	for (source, expected) in [
+		("pub fn main(){let n=[1].iter();n.take(1).count()}", None),
+		("pub fn main(){let n=[1].iter();n.map(|x|x).count()}", None),
+		(
+			"pub fn main(){let n=[1].iter();n.take(1).fold(0,|x|x)}",
+			Some(Refusal::Arity),
+		),
+		(
+			r#"pub fn main(){let n=[1].iter();n.take({if false{let _=b"B";}1}).count()}"#,
+			Some(Refusal::ByteStr),
+		),
+		("pub fn main(){[1].iter().take(1).count()}", None),
+		("pub fn main(){let n=[1].iter();n.count()}", None),
+		(
+			"pub fn main(){[1].iter().take(1).fold(0,|x|x)}",
+			Some(Refusal::Arity),
+		),
+		(
+			r#"pub fn main(){[1].iter().take({if false{let _=b"B";}1}).count()}"#,
+			Some(Refusal::ByteStr),
+		),
+	] {
+		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
+		assert_eq!(refusal(source, &context), expected, "{source}");
+	}
+
+	// The spine and the origin have separate budgets. Each group on
+	// the target adds depth without adding a protocol call.
+	for (groups, aliases, expected) in [
+		(126, 127, None),
+		(127, 127, Some(Refusal::Method)),
+		(126, 128, Some(Refusal::Method)),
+	] {
+		use std::fmt::Write;
+		let mut source = std::string::String::from("pub fn main(){let n0=[1].iter();");
+		for i in 1..aliases {
+			write!(source, "let n{i}=n{};", i - 1).unwrap();
+		}
+		write!(
+			source,
+			"{}n{}.take(1){}.count()}}",
+			"(".repeat(groups),
+			aliases - 1,
+			")".repeat(groups)
+		)
+		.unwrap();
+		assert_eq!(refusal(&source, &context), expected, "{source}");
+	}
 }
 
 #[test]

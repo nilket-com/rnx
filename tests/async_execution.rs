@@ -1724,3 +1724,47 @@ fn indexed_number_call_is_not_repeated_on_interrupt() {
 		}
 	}
 }
+
+#[test]
+fn held_adapter_call_is_not_repeated_on_interrupt() {
+	let oracle = file_oracle::fixture(
+		"stock",
+		env!("CARGO_MANIFEST_DIR"),
+		env!("CARGO_BIN_EXE_rnx"),
+	);
+	let cli = std::path::Path::new(env!("CARGO_BIN_EXE_rnx"));
+	for mode in ["off", "on"] {
+		for (binary, selection) in [
+			(oracle, "rnx: engine=legacy".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
+		] {
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}/wait", listener.local_addr().unwrap());
+			let path = script(
+				"interrupt-held-adapter.rn",
+				&format!(
+					r#"pub async fn main(_){{let n=[1].iter();let x=n.take(1).count();if x==1u64{{println!("ready");}}http::get({url:?}).await?.body}}"#
+				),
+			);
+			let ran = interrupt_file(
+				binary,
+				&[
+					"run",
+					"--debug-engine",
+					&format!("--native={mode}"),
+					"--budget",
+					"2000000000",
+					path.to_str().unwrap(),
+				],
+				None,
+				Signal::WhenRequest(listener),
+			);
+			assert_eq!(ran.code, Some(130), "{}", ran.stderr);
+			assert_eq!(ran.stdout, "ready\n");
+			assert_eq!(ran.stderr, format!("{selection}\ninterrupted\n"));
+		}
+	}
+}

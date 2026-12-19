@@ -56,6 +56,38 @@ fn verify_case(
 	let rule = &super::object_order::admitted(include_str!("0279_contract_updates.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0345_admissions.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0347_admissions.json"), rule);
+	// A terminal can now consume adapters over the stored cursor.
+	// Bind the old refusal before requiring exact live execution.
+	let rule = &super::object_order::admitted(
+		r##"{
+	"rows": [
+		{
+			"index": 470,
+			"legacy": {
+				"index": 470,
+				"label": "stored/skip-then-take",
+				"source_sha256": "b3b6bf6e9ff9d5c84ccd071be9c74d499f9fd279377f5e6d7daedeaed393ab2b",
+				"fresh": {
+					"location": {
+						"end": 112,
+						"source": 0,
+						"start": 86
+					},
+					"raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 86, end: 112 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+					"refusal": "Method",
+					"status": "refused"
+				},
+				"diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 86:112, kind: Custom { error: \"Method\" } }) })]",
+				"classification": "Inherited-refusal"
+			},
+			"admitted": {
+				"classification": "Exact"
+			}
+		}
+	]
+}"##,
+		rule,
+	);
 	assert_eq!(rule["index"], index);
 	assert_eq!(rule["label"], case["label"]);
 	assert_eq!(rule["source_sha256"], case["source_sha256"]);

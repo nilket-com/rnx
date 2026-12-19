@@ -1,10 +1,8 @@
-//! Direct iterator chains: an `iter()`, `std::iter::range` or text source,
-//! adapters (C17d `skip`/`take`; C17e `map`, `filter`, `filter_map`,
-//! `flat_map`, `enumerate`, `chain` and `rev`) and one consumer, expanded into
-//! ordinary charged instructions. Adapters become state in slots, so no
-//! iterator value other than the source and the iterators a `chain` or
-//! `flat_map` converts exists. A chain that is stored, passed or returned is
-//! not direct and keeps its earlier refusal.
+//! Iterator chains over direct sources or proven local cursors.
+//! The compiler expands adapters and a consumer into charged instructions.
+//! Adapter state lives in slots. Only direct sources support `rev`, and
+//! only a cursor may be held locally. Storing, passing or returning an
+//! adapted chain keeps its earlier refusal.
 use super::*;
 use crate::function::iter::Name;
 use crate::function::iter_terminal::{Closure, Collection, Intrinsic, Number, Terminal, RANGE};
@@ -76,8 +74,10 @@ pub(super) enum Site {
 	GeneratorCollect(hir::ExprId, Span),
 	/// A `std::iter::range(start, end)` value.
 	Range,
-	/// The consumer of a direct chain.
+	/// The consumer of a direct chain or a bare held cursor.
 	Terminal(End, hir::ExprId),
+	/// A consumer with at least one adapter over a proven local.
+	HeldAdapted(End, hir::ExprId),
 	/// A C14b text pipeline method.
 	Text(hir::ExprId, crate::function::pipeline::Method),
 }
@@ -281,6 +281,9 @@ impl<'hir> Lower<'_, 'hir> {
 		if let Some((end, target)) = self.terminal_site(call) {
 			return Some(Site::Terminal(end, target));
 		}
+		if let Some(site) = self.held_terminal_site(call) {
+			return Some(site);
+		}
 		self.pipeline_site(call)
 			.map(|(target, method)| Site::Text(target, method))
 	}
@@ -299,7 +302,19 @@ impl<'hir> Lower<'_, 'hir> {
 				self.generator_collect(src, iter_span, out, span)
 			}
 			Site::Range => self.call_range(call, out, span),
-			Site::Terminal(end, target) => self.call_terminal(call, end, target, out, span),
+			Site::Terminal(end, target) => {
+				let chain = self.chain(target).unwrap_or_else(|| Chain {
+					source: Source::Held(target),
+					adapters: Vec::new(),
+				});
+				self.call_terminal(call, end, chain, out, span)
+			}
+			Site::HeldAdapted(end, target) => {
+				let chain = self
+					.held_chain(target, end)
+					.ok_or_else(|| self.refused(span, Refusal::Method))?;
+				self.call_terminal(call, end, chain, out, span)
+			}
 			Site::Text(target, method) => self.call_pipeline(call, target, method, out, span),
 		}
 	}
@@ -354,6 +369,88 @@ impl<'hir> Lower<'_, 'hir> {
 		let mut fuel = DEPTH;
 		if eligible && self.held_source(target, matches!(end, End::Closure(_)), &mut fuel) {
 			return Some((end, target));
+		}
+		None
+	}
+
+	fn held_terminal_site(&self, call: &hir::ExprCall<'_>) -> Option<Site> {
+		let hir::Call::Associated {
+			target,
+			hash,
+			name_hash,
+		} = call.call
+		else {
+			return None;
+		};
+		let end = End::from_hash(hash)?;
+		if matches!(end, End::Next)
+			|| call.args.len() + 1 != Self::terminal_arity(end)
+			|| self.static_method(target, hash, name_hash).is_some()
+		{
+			return None;
+		}
+		self.held_chain(target, end)?;
+		Some(Site::HeldAdapted(end, target))
+	}
+
+	/// A terminal may borrow the current cursor through a local. Keep this
+	/// separate from direct chains so `for`, `next` and text keep their sites.
+	fn held_chain(&self, mut id: hir::ExprId, end: End) -> Option<Chain> {
+		use hir::ExprKind as E;
+
+		// Each adapter can enter a nested NEXT or SIZE_HINT protocol.
+		// Arithmetic enters NEXT once more at the consumer itself.
+		let arithmetic = matches!(end, End::Terminal(Terminal::Sum(_) | Terminal::Product(_)));
+		let limit = crate::runtime::MAX_VALUE_DEPTH - usize::from(arithmetic);
+		let mut adapters = Vec::new();
+		for _ in 0..DEPTH {
+			let expr = self.exprs.get_checked(id)?;
+			match expr.kind {
+				E::Group(inner) => id = inner,
+				E::Variable(_) if !adapters.is_empty() => {
+					let mut fuel = DEPTH;
+					if !self.held_source(id, false, &mut fuel) {
+						return None;
+					}
+					adapters.reverse();
+					return Some(Chain {
+						source: Source::Held(id),
+						adapters,
+					});
+				}
+				E::Call(c) if adapters.len() < limit => {
+					let hir::Call::Associated {
+						target,
+						hash,
+						name_hash,
+					} = c.call
+					else {
+						return None;
+					};
+					if self.static_method(target, hash, name_hash).is_some() {
+						return None;
+					}
+					let step = match (Terminal::from_hash(hash), Closure::from_hash(hash), c.args) {
+						(Some(Terminal::Skip), _, &[n]) => Step::Skip(n),
+						(Some(Terminal::Take), _, &[n]) => Step::Take(n),
+						(_, Some(Closure::Map), &[f]) => Step::Map(f),
+						(_, Some(Closure::Filter), &[f]) => Step::Filter(f),
+						(_, Some(Closure::FilterMap), &[f]) => Step::FilterMap(f),
+						(_, Some(Closure::FlatMap), &[f]) => Step::FlatMap(f),
+						(_, Some(Closure::Enumerate), &[]) => Step::Enumerate,
+						(_, Some(Closure::Chain), &[b]) => Step::Chain(b),
+						_ => return None,
+					};
+					adapters
+						.try_push(Adapter {
+							step,
+							span: expr.span,
+						})
+						.ok()?;
+					id = target;
+				}
+				_ => return None,
+			}
 		}
 		None
 	}
@@ -1266,26 +1363,25 @@ impl<'hir> Lower<'_, 'hir> {
 		self.patch_exhausted(&exhausted, end)
 	}
 
+	fn terminal_arity(end: End) -> usize {
+		match end {
+			End::Terminal(terminal) => terminal.arity(),
+			End::Next => 1,
+			End::Closure(closure) => closure.arity(),
+		}
+	}
+
 	#[cold]
 	#[inline(never)]
 	fn call_terminal(
 		&mut self,
 		call: &hir::ExprCall<'_>,
 		end: End,
-		target: hir::ExprId,
+		chain: Chain,
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		let chain = self.chain(target).unwrap_or_else(|| Chain {
-			source: Source::Held(target),
-			adapters: Vec::new(),
-		});
-		let arity = match end {
-			End::Terminal(terminal) => terminal.arity(),
-			End::Next => 1,
-			End::Closure(closure) => closure.arity(),
-		};
-		if call.args.len() + 1 != arity {
+		if call.args.len() + 1 != Self::terminal_arity(end) {
 			return Err(self.refused(span, Refusal::Arity));
 		}
 		self.chain_proof(&chain, end, span)?;
@@ -1642,6 +1738,44 @@ impl<'hir> Lower<'_, 'hir> {
 		}
 	}
 
+	/// Collection asks the outer adapter for its size hint before the
+	/// first pull. Preserve the observable cursor reads, using the counts
+	/// and right iterators already evaluated during setup.
+	fn read_hint(&mut self, setup: &Setup, layers: usize, span: Span) -> Result<()> {
+		let condition = setup.condition;
+		let Some(index) = layers.checked_sub(1) else {
+			return self.intrinsic(Intrinsic::ReadCursor, &[setup.node], condition, span);
+		};
+		match setup.layers[index] {
+			Layer::FilterMap { .. } => Ok(()),
+			Layer::Take { count } => {
+				self.emit(
+					Op::Binary {
+						out: condition,
+						op: Binary::Eq,
+						lhs: count,
+						rhs: setup.zero,
+					},
+					span,
+				)?;
+				let pc = self.branch(condition, span)?;
+				let no = self.pc();
+				self.read_hint(setup, index, span)?;
+				let yes = self.pc();
+				self.function.patch(pc, Op::Branch { condition, yes, no })
+			}
+			Layer::Chain { second, .. } => {
+				self.read_hint(setup, index, span)?;
+				self.intrinsic(Intrinsic::ReadCursor, &[second], condition, span)
+			}
+			Layer::Skip { .. }
+			| Layer::Map { .. }
+			| Layer::Filter { .. }
+			| Layer::FlatMap { .. }
+			| Layer::Enumerate { .. } => self.read_hint(setup, index, span),
+		}
+	}
+
 	fn collect(
 		&mut self,
 		setup: &Setup,
@@ -1652,7 +1786,7 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		if held && collection != Collection::String {
-			self.intrinsic(Intrinsic::ReadCursor, &[setup.node], setup.condition, span)?;
+			self.read_hint(setup, setup.layers.len(), span)?;
 		}
 		let (args_start, args_len) = self.function.arguments(&[])?;
 		match collection {

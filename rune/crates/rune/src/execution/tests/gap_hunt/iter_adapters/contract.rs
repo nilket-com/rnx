@@ -102,6 +102,61 @@ fn verify_case(
 	let rule = &super::object_order::admitted(include_str!("0337_method_refusals.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0344_admissions.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0347_admissions.json"), rule);
+	// A terminal can now consume adapters over the stored cursor.
+	// Bind the old refusal before requiring exact live execution.
+	let rule = &super::object_order::admitted(
+		r##"{
+	"rows": [
+		{
+			"index": 1088,
+			"legacy": {
+				"index": 1088,
+				"label": "stored/source-then-map",
+				"source_sha256": "ffac940b24801fdea3dc6080249e1d89e580ae1262fb817011aa11f0122bf25f",
+				"classification": "Inherited-refusal",
+				"fresh": {
+					"location": {
+						"end": 104,
+						"source": 0,
+						"start": 84
+					},
+					"raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 84, end: 104 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+					"refusal": "Method",
+					"status": "refused"
+				},
+				"diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 84:104, kind: Custom { error: \"Method\" } }) })]"
+			},
+			"admitted": {
+				"classification": "Exact"
+			}
+		},
+		{
+			"index": 1089,
+			"legacy": {
+				"index": 1089,
+				"label": "stored/after-next-map",
+				"source_sha256": "c018abb613cadc52ac7163ab3bd4a858b084530e416f66854f28d54e79fe315c",
+				"classification": "Inherited-refusal",
+				"fresh": {
+					"location": {
+						"end": 125,
+						"source": 0,
+						"start": 96
+					},
+					"raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 96, end: 125 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+					"refusal": "Method",
+					"status": "refused"
+				},
+				"diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 96:125, kind: Custom { error: \"Method\" } }) })]"
+			},
+			"admitted": {
+				"classification": "Exact"
+			}
+		}
+	]
+}"##,
+		rule,
+	);
 	assert_eq!(rule["index"], index);
 	assert_eq!(rule["label"], case["label"]);
 	assert_eq!(rule["source_sha256"], case["source_sha256"]);

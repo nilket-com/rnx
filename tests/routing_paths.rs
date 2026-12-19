@@ -1681,12 +1681,6 @@ fn conditional_number_methods_match_the_file_oracle() {
 		Some("1\n"),
 	);
 	check(
-		"held-iter",
-		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(2).collect::<Vec>().len()}",
-		Some("Method"),
-		Some("2\n"),
-	);
-	check(
 		"mutated",
 		"pub fn main(_){let n=1;n=if true{1}else{2};n.max(1)}",
 		Some("Method"),
@@ -2340,6 +2334,781 @@ fn indexed_number_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn held_adapter_methods_match_the_file_oracle() {
+	let check = |name: &str, source: &str, refusal: Option<&str>, expected: Result<&str, usize>| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(if expected.is_ok() { 0 } else { 1 }),
+				"{name}: {reference:?}"
+			);
+			match expected {
+				Ok(stdout) => assert_eq!(reference.stdout, stdout.as_bytes(), "{name}"),
+				Err(column) => {
+					let effects: &[u8] = if name == "panic" { b"once\n" } else { b"" };
+					assert_eq!(reference.stdout, effects, "{name}");
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.contains(&format!("line 1, column {column}:")),
+						"{name}: {reference:?}"
+					);
+				}
+			}
+			assert_eq!(actual.status, reference.status, "{name}");
+			assert_eq!(actual.stdout, reference.stdout, "{name}");
+			assert_eq!(actual.stderr, reference.stderr, "{name}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+	check(
+		"qualified",
+		"pub fn main(_) {let v=[1,2,3]; let n=v.iter(); n.take(2).collect::<Vec>().len()}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"held-iter",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(2).collect::<Vec>().len()}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"direct",
+		"pub fn main(_){let v=[1,2,3];v.iter().take(2).collect::<Vec>().len()}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"bare",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.collect::<Vec>().len()}",
+		None,
+		Ok("3\n"),
+	);
+	check(
+		"sum-u64",
+		"pub fn main(_){let n=[2u64,3u64,4u64].iter();let t=n.take(2).sum::<u64>();(t,n.next())}",
+		None,
+		Ok("(5, Some(4))\n"),
+	);
+	check(
+		"product-u64",
+		"pub fn main(_){let n=[2u64,3u64,4u64].iter();let t=n.take(2).product::<u64>();(t,n.next())}",
+		None,
+		Ok("(6, Some(4))\n"),
+	);
+	check(
+		"sum-f64",
+		"pub fn main(_){let n=[2.0,3.0,4.0].iter();let t=n.take(2).sum::<f64>();(t,n.next())}",
+		None,
+		Ok("(5.0, Some(4.0))\n"),
+	);
+	check(
+		"product-f64",
+		"pub fn main(_){let n=[2.0,3.0,4.0].iter();let t=n.take(2).product::<f64>();(t,n.next())}",
+		None,
+		Ok("(6.0, Some(4.0))\n"),
+	);
+	check(
+		"empty-sum",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();(n.take(0).sum::<i64>(),n.next())}",
+		None,
+		Ok("(0, Some(1))\n"),
+	);
+	check(
+		"empty-product",
+		"pub fn main(_){let n=std::iter::range(1,4);(n.take(0).product::<i64>(),n.next())}",
+		None,
+		Ok("(1, Some(1))\n"),
+	);
+	check(
+		"tuple",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();(n.take(2).collect::<Tuple>(),n.next())}",
+		None,
+		Ok("((1, 2), Some(3))\n"),
+	);
+	check(
+		"object",
+		r#"pub fn main(_){let n=[("k",1),("k",2),("k",3)].iter();(n.take(2).collect::<Object>().k,n.next())}"#,
+		None,
+		Ok("(2, Some((\"k\", 3)))\n"),
+	);
+	check(
+		"string",
+		r#"pub fn main(_){let n=['a',"é",'ç','!'].iter();(n.take(3).collect::<String>(),n.next())}"#,
+		None,
+		Ok("(\"aéç\", Some('!'))\n"),
+	);
+	check(
+		"string-error",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).collect::<String>()}",
+		None,
+		Err(45),
+	);
+	check(
+		"advanced",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let a=n;n.next();(n.take(1).collect::<Vec>(),a.next(),n.next())}",
+		None,
+		Ok("([2], Some(3), None)\n"),
+	);
+	check(
+		"rebind",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let a=n;n=[7,8].iter();(n.take(1).count(),a.next(),n.next())}",
+		None,
+		Ok("(1, Some(1), Some(8))\n"),
+	);
+	check(
+		"rebind-in-take",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let a=n;(n.take({n=[7,8].iter();1}).collect::<Vec>(),a.next(),n.next())}",
+		None,
+		Ok("([1], Some(2), Some(7))\n"),
+	);
+	check(
+		"mixed-origins",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let x=n;n=std::iter::range(7,9);let y=n;(y.take(1).count(),x.next(),n.next())}",
+		None,
+		Ok("(1, Some(1), Some(8))\n"),
+	);
+	check(
+		"group",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();(((n)).skip(1)).take(1).collect::<Vec>()}",
+		None,
+		Ok("[2]\n"),
+	);
+	check(
+		"effects",
+		r#"pub fn main(_){let v={println!("s");[1,2,3]};let n=v.iter();n.take({println!("a");1}).map(|x|{println!("c");x}).count()}"#,
+		None,
+		Ok("s\na\nc\n1\n"),
+	);
+	check(
+		"ordered",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.skip({println!("s");1}).take({println!("t");1}).map(|x|{println!("m");x}).fold({println!("i");0},|a,x|{println!("f");a+x})}"#,
+		None,
+		Ok("s\nt\ni\nm\nf\n2\n"),
+	);
+	check(
+		"panic",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.map(|x|{println!("once");panic!("stop")}).count()}"#,
+		None,
+		Err(72),
+	);
+	check(
+		"bad-take",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take("bad").skip({println!("late");1}).count()}"#,
+		None,
+		Err(45),
+	);
+	check(
+		"flat-iter",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.flat_map(|x|[x].iter()).count()}",
+		None,
+		Ok("3\n"),
+	);
+	check(
+		"chain-self",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).chain(n).collect::<Vec>()}",
+		None,
+		Ok("[1, 2, 3]\n"),
+	);
+	check(
+		"closure-alias",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let a=n;let t=n.map(|x|{a.next();x}).take(1).count();(t,n.next())}",
+		None,
+		Ok("(1, Some(3))\n"),
+	);
+	check(
+		"gap-skip",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.skip(1).take(1).count()}",
+		None,
+		Ok("1\n"),
+	);
+	check(
+		"gap-map",
+		"pub fn main(_){let n=[1,2].iter();n.map(|x|x).count()}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"gap-after",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.next();n.map(|x|x).collect::<Vec>()}",
+		None,
+		Ok("[2, 3]\n"),
+	);
+	check(
+		"unused",
+		"fn f(){let n=[1].iter();n.take(1).count()} pub fn main(_){7}",
+		None,
+		Ok("7\n"),
+	);
+	check(
+		"shadow",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();{let n=7;}n.take(1).count()}",
+		None,
+		Ok("1\n"),
+	);
+
+	// A later operand may move a saved cursor before the first pull.
+	check(
+		"right-late",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain(b).take({drop(a);1}).collect::<Vec>()}",
+		None,
+		Err(70),
+	);
+	check(
+		"right-zero",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain(b).take({drop(a);0}).collect::<Vec>()}",
+		None,
+		Ok("[]\n"),
+	);
+	check(
+		"outer-right",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain([8]).take(0).chain(b).take({drop(a);1}).collect::<Vec>()}",
+		None,
+		Err(70),
+	);
+	check(
+		"inner-skip",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain(b).take({drop(a);0}).chain([9]).collect::<Vec>()}",
+		None,
+		Ok("[9]\n"),
+	);
+	check(
+		"filter-right",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.filter_map(|x|Some(x)).chain(b).take({drop(a);1}).collect::<Vec>()}",
+		None,
+		Err(70),
+	);
+	check(
+		"filter-skip",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain(b).filter_map(|x|Some(x)).take({drop(a);1}).collect::<Vec>()}",
+		None,
+		Ok("[1]\n"),
+	);
+	check(
+		"two-right",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.chain(b).chain([9]).take({drop(a);1}).collect::<Vec>()}",
+		None,
+		Err(70),
+	);
+	check(
+		"two-held",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b1=[8].iter();let b2=[9].iter();let a=b1;drop(a);n.chain(b1).take(0).chain(b2).collect::<Vec>()}",
+		None,
+		Ok("[9]\n"),
+	);
+	check(
+		"two-held-fail",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let b1=[8].iter();let b2=[9].iter();let a=b2;drop(a);n.chain(b1).take(0).chain(b2).collect::<Vec>()}",
+		None,
+		Err(98),
+	);
+	check(
+		"read-before-effects",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();let b=[8].iter();let a=b;n.map(|x|{println!("wrong");x}).chain(b).take({drop(a);1}).collect::<Vec>()}"#,
+		None,
+		Err(70),
+	);
+
+	// Preserve the route and first refusal outside the proof.
+	check(
+		"rev-first",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.rev().take(1).count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"rev-last",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).rev().count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"next",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).next()}",
+		Some("Method"),
+		Ok("Some(1)\n"),
+	);
+	check(
+		"for",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();for x in n.take(1){println!("{}",x);}0}"#,
+		Some("Method"),
+		Ok("1\n0\n"),
+	);
+	check(
+		"field",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let o=#{it:n};o.it.take(1).count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"capture",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let f=||n.take(1).count();f()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"reassign",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n=1;n.take(1).count()}",
+		Some("Method"),
+		Err(49),
+	);
+	check(
+		"later",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();n=1;t}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"compound",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();n+=1;t}",
+		Some("Method"),
+		Err(69),
+	);
+	check(
+		"stored",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1);t.count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"generic",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).count::<i64>()}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"count-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).count(1)}",
+		Some("Arity"),
+		Err(45),
+	);
+	check(
+		"vec-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).collect::<Vec>(1)}",
+		Some("Arity"),
+		Err(45),
+	);
+	check(
+		"sum-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).sum::<i64>(1)}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"reduce-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).reduce()}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"fold-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).fold(0)}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"any-value",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).any(1)}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"chain-iter",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).chain([8].iter()).count()}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"adapter-arity",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take().count()}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"adapter-type",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take::<i64>(1).count()}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"plain-sum",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).sum()}",
+		Some("Method"),
+		Err(45),
+	);
+	check(
+		"unsupported",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.peekable().count()}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"group-write",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();(n)=2;t}",
+		Some("Method"),
+		Err(69),
+	);
+	check(
+		"array",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();let x=[n];x[0].take(1).count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"parameter",
+		"fn f(n){n.take(1).count()} pub fn main(_){f([1].iter())}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"returned",
+		"fn f(){[1].iter()} pub fn main(_){f().take(1).count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"text",
+		r#"pub fn main(_){let n="abc".chars();n.map(|x|x).count()}"#,
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"split",
+		r#"pub fn main(_){let n="a b".split(" ");n.map(|x|x).count()}"#,
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"script-adapter",
+		"struct S;impl S{fn iter(self){self}fn take(self,x){[x].iter()}} pub fn main(_){let n=S.iter();n.take(1).count()}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"script-end",
+		"struct S;impl S{fn iter(self){self}fn take(self,x){self}fn count(self){7}} pub fn main(_){let n=S.iter();n.take(1).count()}",
+		Some("Method"),
+		Ok("7\n"),
+	);
+
+	// A valid terminal can expose a callback or operand refusal.
+	check(
+		"callback",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).fold(0,|x|x)}",
+		Some("Arity"),
+		Err(45),
+	);
+	check(
+		"adapter-callback",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.map(|x,y|x).count()}",
+		Some("Arity"),
+		Err(45),
+	);
+	check(
+		"operand",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1.max()).count()}",
+		Some("Arity"),
+		Err(52),
+	);
+	check(
+		"byte",
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take({if false{let _=b"x";}1}).count()}"#,
+		Some("ByteStr"),
+		Ok("1\n"),
+	);
+
+	// The alias and binding see successive pulls on the same cursor.
+	for (origin, init) in [
+		("iter", "let v=[1,2,3];let n=v.iter();"),
+		("range", "let n=std::iter::range(1,4);"),
+	] {
+		for (name, chain, stdout) in [
+			(
+				"take",
+				"take(1).collect::<Vec>()",
+				"([1], Some(2), Some(3))\n",
+			),
+			("skip", "skip(1).collect::<Vec>()", "([2, 3], None, None)\n"),
+			(
+				"map",
+				"map(|x|x*2).collect::<Vec>()",
+				"([2, 4, 6], None, None)\n",
+			),
+			(
+				"filter",
+				"filter(|x|x>1).collect::<Vec>()",
+				"([2, 3], None, None)\n",
+			),
+			(
+				"filter-map",
+				"filter_map(|x|if x>1{Some(x)}else{None}).collect::<Vec>()",
+				"([2, 3], None, None)\n",
+			),
+			(
+				"flat-map",
+				"flat_map(|x|[x,x]).collect::<Vec>()",
+				"([1, 1, 2, 2, 3, 3], None, None)\n",
+			),
+			(
+				"enumerate",
+				"enumerate().collect::<Vec>()",
+				"([(0, 1), (1, 2), (2, 3)], None, None)\n",
+			),
+			(
+				"chain",
+				"chain([4]).collect::<Vec>()",
+				"([1, 2, 3, 4], None, None)\n",
+			),
+			("end-count", "take(2).count()", "(2, Some(3), None)\n"),
+			(
+				"end-vec",
+				"take(2).collect::<Vec>()",
+				"([1, 2], Some(3), None)\n",
+			),
+			("end-sum", "take(2).sum::<i64>()", "(3, Some(3), None)\n"),
+			(
+				"end-product",
+				"take(2).product::<i64>()",
+				"(2, Some(3), None)\n",
+			),
+			(
+				"end-fold",
+				"take(2).fold(0,|a,x|a+x)",
+				"(3, Some(3), None)\n",
+			),
+			(
+				"end-reduce",
+				"take(2).reduce(|a,x|a+x)",
+				"(Some(3), Some(3), None)\n",
+			),
+			(
+				"end-find",
+				"take(2).find(|x|x==1)",
+				"(Some(1), Some(2), Some(3))\n",
+			),
+			(
+				"end-any",
+				"take(2).any(|x|x==1)",
+				"(true, Some(2), Some(3))\n",
+			),
+			(
+				"end-all",
+				"take(2).all(|x|x>1)",
+				"(false, Some(2), Some(3))\n",
+			),
+		] {
+			let source =
+				format!("pub fn main(_){{{init}let a=n;let t=n.{chain};(t,a.next(),n.next())}}");
+			check(&format!("{origin}-{name}"), &source, None, Ok(stdout));
+		}
+	}
+
+	// A moved cursor can fail on a size-hint read, on a later pull,
+	// or never be touched. Compare the full error with the live oracle.
+	for (kind, items, empty, second) in [
+		("Vec", "[1,2]", "[]\n", "[1, 2]\n"),
+		("Tuple", "[1,2]", "()\n", "(1, 2)\n"),
+		("Object", r#"[("k",1)]"#, "{}\n", "{\"k\": 1}\n"),
+		("String", "['a','b']", "\"\"\n", "\"ab\"\n"),
+	] {
+		for (name, adapter) in [
+			("take", "take(1)"),
+			("skip", "skip(1)"),
+			("map", "map(|x|x*2)"),
+			("filter", "filter(|x|x>1)"),
+			("filter-map", "filter_map(|x|if x>1{Some(x)}else{None})"),
+			("flat-map", "flat_map(|x|[x,x])"),
+			("enumerate", "enumerate()"),
+			("chain", "chain([4])"),
+			("zero", "take(0)"),
+			("right", "chain(b)"),
+			("zero-left", "take(0)"),
+		] {
+			let mut source = format!("pub fn main(_){{let n={items}.iter();");
+			if name == "right" {
+				source.push_str(&format!("let b={items}.iter();let a=b;"));
+			} else {
+				source.push_str("let a=n;");
+			}
+			source.push_str("drop(a);");
+			let column = source.len() + 1;
+			source.push_str(&format!("n.{adapter}"));
+			let expected = match name {
+				"zero" => Ok(empty),
+				"zero-left" => {
+					source.push_str(&format!(".chain({items})"));
+					Ok(second)
+				}
+				_ => Err(column),
+			};
+			source.push_str(&format!(".collect::<{kind}>()}}"));
+			check(&format!("moved-{kind}-{name}"), &source, None, expected);
+		}
+	}
+
+	for (count, refusal) in [(126, None), (127, None), (128, Some("Method"))] {
+		use std::fmt::Write;
+		let mut source = String::from("pub fn main(_){let n0=[1].iter();");
+		for i in 1..count {
+			write!(source, "let n{i}=n{};", i - 1).unwrap();
+		}
+		write!(source, "n{}.take(1).count()}}", count - 1).unwrap();
+		check(&format!("fuel-{count}"), &source, refusal, Ok("1\n"));
+	}
+	let start = "pub fn main(_){let v=[1,2,3];let n=v.iter();";
+	for (groups, refusal) in [(125, None), (126, None), (127, Some("Method"))] {
+		let source = format!(
+			"{start}{}n.take(1){}.count()}}",
+			"(".repeat(groups),
+			")".repeat(groups)
+		);
+		check(&format!("groups-{groups}"), &source, refusal, Ok("1\n"));
+	}
+
+	// Numeric consumers enter NEXT one level earlier. Pin both sides
+	// of the legacy value-depth limit independently for every terminal.
+	for (name, items, end, cap, stdout) in [
+		("count", "[1,2,3]", "count()", 64, "1\n"),
+		("collect::<Vec>", "[1,2,3]", "collect::<Vec>()", 64, "[1]\n"),
+		("Tuple", "[1,2,3]", "collect::<Tuple>()", 64, "(1,)\n"),
+		(
+			"Object",
+			r#"[("key",1)]"#,
+			"collect::<Object>()",
+			64,
+			"{\"key\": 1}\n",
+		),
+		("String", "['a']", "collect::<String>()", 64, "\"a\"\n"),
+		("find", "[1,2,3]", "find(|x|x==1)", 64, "Some(1)\n"),
+		("fold", "[1,2,3]", "fold(0,|a,x|a+x)", 64, "1\n"),
+		("reduce", "[1,2,3]", "reduce(|a,x|a+x)", 64, "Some(1)\n"),
+		("any", "[1,2,3]", "any(|x|x==1)", 64, "true\n"),
+		("all", "[1,2,3]", "all(|x|x>1)", 64, "false\n"),
+		("sum", "[1,2,3]", "sum::<i64>()", 63, "1\n"),
+		("product", "[1,2,3]", "product::<i64>()", 63, "1\n"),
+		("sum-u64", "[2u64,3u64]", "sum::<u64>()", 63, "2\n"),
+		("product-u64", "[2u64,3u64]", "product::<u64>()", 63, "2\n"),
+		("sum-f64", "[2.0,3.0]", "sum::<f64>()", 63, "2.0\n"),
+		("product-f64", "[2.0,3.0]", "product::<f64>()", 63, "2.0\n"),
+	] {
+		let depths: &[usize] = if matches!(name, "count" | "collect::<Vec>") {
+			&[63, 64, 65, 127, 128]
+		} else {
+			&[cap, cap + 1]
+		};
+		let init = format!("pub fn main(_){{let v={items};let n=v.iter();");
+		for &depth in depths {
+			let source = format!("{init}n{}.{end}}}", ".take(1)".repeat(depth));
+			let refusal = (depth > cap).then_some("Method");
+			let expected = if depth > cap {
+				Err(init.len() + 1)
+			} else {
+				Ok(stdout)
+			};
+			check(
+				&format!("layers-{depth}-{name}"),
+				&source,
+				refusal,
+				expected,
+			);
+		}
+	}
+	check(
+		"layers-cut",
+		&format!("{start}n{}.take(0).count()}}", ".take(1)".repeat(64)),
+		Some("Method"),
+		Ok("0\n"),
+	);
+}
+
+#[test]
+fn held_adapter_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("held-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let n=std::iter::range(1,21);n.take(20).map(|x|{println!("{}",x);x}).count();42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 40, 80, 2000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) if force => {
+						let error = String::from_utf8_lossy(&output.stderr);
+						assert!(
+							error
+								.contains("line 1, column 45: Exhausted the budget it was given\n"),
+							"{error}"
+						);
+						let halt = format!(
+							"halted: the budget of {work} work units was exhausted at that point; --budget N raises it\n"
+						);
+						assert!(error.ends_with(&halt), "{error}");
+					}
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n42\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));
