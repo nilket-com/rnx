@@ -210,9 +210,9 @@ impl Program {
 		if !debug.functions_rev.values().any(|h| *h == hash) {
 			return Err(self.http_route_error(format!("{name} has no compiled function entry")));
 		}
-		Vm::without_runtime(self.0.unit.clone())
-			.map_err(|e| self.http_route_error(format!("cannot resolve {name}: {e}")))?
-			.lookup_function(hash)
+		self.0
+			.unit
+			.validate_entrypoint(hash, args.len())
 			.map_err(|e| self.http_route_error(format!("cannot resolve {name}: {e}")))?;
 		Ok(Some(args.len()))
 	}

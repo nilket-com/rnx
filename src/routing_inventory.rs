@@ -872,6 +872,11 @@ fn policy_rows(root: &Path) -> Result<Json> {
 			"compile",
 			"METHOD validate_entrypoint",
 		),
+		(
+			"src/server.rs",
+			"http_function",
+			"METHOD validate_entrypoint",
+		),
 		("src/runner.rs", "run_loaded", "METHOD record_module_reads"),
 		("src/runner.rs", "run_loaded", "METHOD replay_module_reads"),
 		("src/runner/execution.rs", "attempt", "CALL checked::run"),
@@ -927,7 +932,6 @@ fn policy_rows(root: &Path) -> Result<Json> {
 		("src/config.rs", "evaluate_selected"),
 		("src/lib.rs", "call"),
 		("src/runner.rs", "legacy_file"),
-		("src/server.rs", "http_function"),
 		("src/server.rs", "execute"),
 		("src/session.rs", "execute"),
 	]

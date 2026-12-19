@@ -649,6 +649,387 @@ mod tests {
 	}
 }
 
+#[cfg(test)]
+mod route_metadata {
+	use super::super::log::Logger;
+	use super::*;
+	use serde_json::json;
+	use std::{io, sync::mpsc};
+
+	// Receive the complete stream even if shutdown lets the writer finish separately.
+	struct Capture(Vec<u8>, mpsc::Sender<Vec<u8>>);
+	impl io::Write for Capture {
+		fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+			self.0.extend_from_slice(bytes);
+			Ok(bytes.len())
+		}
+		fn flush(&mut self) -> io::Result<()> {
+			Ok(())
+		}
+	}
+	impl Drop for Capture {
+		fn drop(&mut self) {
+			let _ = self.1.send(std::mem::take(&mut self.0));
+		}
+	}
+
+	#[derive(Clone, Copy, PartialEq)]
+	enum Item {
+		Absent,
+		NoDebug,
+		Constructor,
+		Arity(usize),
+	}
+	use Item::*;
+	enum Startup<'a> {
+		Skip,
+		AbsentTable,
+		Reject(String),
+		Table {
+			handler: Option<&'a str>,
+			hooks: [Option<&'a str>; 3],
+			unused_main: bool,
+		},
+	}
+	use Startup::*;
+	const PANIC: &str = r#"panic!("validation ran a body")"#;
+
+	fn check(source: &str, name: &str, item: Item, column: Option<usize>, startup: Startup<'_>) {
+		let source = source.replace("PANIC", PANIC);
+		let program = Program::compile_source("control.rn", &source, Extensions::none()).unwrap();
+		let lookup = program.http_function(name);
+		match item {
+			Absent => assert_eq!(lookup.unwrap(), None, "{source}"),
+			Arity(n) => assert_eq!(lookup.unwrap(), Some(n), "{source}"),
+			Constructor | NoDebug => {
+				let error = lookup.unwrap_err();
+				let text = if item == Constructor {
+					format!("{name} is not a compiled Rune function")
+				} else {
+					"compiled function metadata is unavailable".into()
+				};
+				assert_eq!(error.category(), "preparation");
+				assert_eq!(error.message(), text, "{source}");
+				assert_eq!(
+					error.path(),
+					column.map(|_| std::path::Path::new("control.rn"))
+				);
+				assert_eq!(error.position(), column.map(|c| (1, c)));
+				assert_eq!(error.excerpt(), column.and_then(|_| source.lines().next()));
+			}
+		}
+		if matches!(startup, Skip) {
+			return;
+		}
+		let options = Options::parse(&["control.rn".into()]).unwrap();
+		let (tx, rx) = mpsc::channel();
+		let logger = Logger::new(Capture(Vec::new(), tx), false).unwrap();
+		let result = tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+			.unwrap()
+			.block_on(Routes::load(&program, &options, &logger.log));
+		logger.shutdown();
+		let mut expected = Vec::new();
+		match startup {
+			Skip => unreachable!(),
+			AbsentTable => assert!(result.unwrap().is_none(), "{source}"),
+			Reject(message) => assert_eq!(result.unwrap_err(), message, "{source}"),
+			Table {
+				handler,
+				hooks,
+				unused_main,
+			} => {
+				let routes = result.unwrap().unwrap();
+				assert_eq!(
+					routes.hooks.each_ref().map(|h| h.as_deref()),
+					hooks,
+					"{source}"
+				);
+				let entries: Vec<_> = routes
+					.entries
+					.iter()
+					.map(|e| (e.method.as_str(), e.pattern.as_str(), e.handler.as_str()))
+					.collect();
+				assert_eq!(
+					entries,
+					handler.map(|h| ("GET", "/", h)).as_slice(),
+					"{source}"
+				);
+				if unused_main {
+					expected.push(json!({"event":"routes_mode","detail":"main is unused"}));
+				}
+			}
+		}
+		expected.push(json!({"event":"log_summary","dropped":0}));
+		let events: Vec<_> = serde_json::Deserializer::from_slice(&rx.recv().unwrap())
+			.into_iter::<serde_json::Value>()
+			.map(Result::unwrap)
+			.collect();
+		assert_eq!(events, expected, "{source}");
+	}
+
+	fn handler(name: &str, body: &str, item: Item, expected: Startup<'_>) {
+		let mut source = format!(r#"pub fn routes() {{ [("GET","/","{name}")] }}"#);
+		if !body.is_empty() {
+			source.push('\n');
+			source.push_str(body);
+		}
+		check(&source, name, item, Some(21), expected);
+	}
+
+	fn handler_result(name: &str, item: Item) -> Startup<'_> {
+		let reason = match item {
+			Arity(1) => {
+				return Table {
+					handler: Some(name),
+					hooks: [None; 3],
+					unused_main: false,
+				};
+			}
+			Constructor => format!("{name} is not a compiled Rune function"),
+			_ => format!("handler {name} wants a compiled one-argument Rune function"),
+		};
+		Reject(format!("control.rn:1:21: route row 1: {reason}"))
+	}
+
+	// The same declarations exercise the row, all three hooks, main and routes.
+	// Without a table, a declaration that emits no debug information fails earlier.
+	fn declaration(body: &str, item: Item, standalone: Item) {
+		handler(
+			"work",
+			&body.replace("NAME", "work"),
+			item,
+			handler_result("work", item),
+		);
+		for (slot, name) in ["not_found", "method_not_allowed", "bad_request", "main"]
+			.into_iter()
+			.enumerate()
+		{
+			let source = format!("pub fn routes() {{ [] }}\n{}", body.replace("NAME", name));
+			let mut hooks = [None; 3];
+			let expected = match item {
+				_ if name == "main" => Table {
+					handler: None,
+					hooks,
+					unused_main: matches!(item, Arity(_)),
+				},
+				Absent => Table {
+					handler: None,
+					hooks,
+					unused_main: false,
+				},
+				Arity(1) => {
+					hooks[slot] = Some(name);
+					Table {
+						handler: None,
+						hooks,
+						unused_main: false,
+					}
+				}
+				Arity(_) => Reject(format!("control.rn:1:19: hook {name} wants one argument")),
+				Constructor => Reject(format!(
+					"control.rn:1:19: {name} is not a compiled Rune function"
+				)),
+				NoDebug => unreachable!(),
+			};
+			check(&source, name, item, Some(19), expected);
+		}
+		let mut source = body.replace("NAME", "routes");
+		let expected = match standalone {
+			Absent => AbsentTable,
+			NoDebug => Reject("compiled function metadata is unavailable".into()),
+			Constructor => Reject("routes is not a compiled Rune function".into()),
+			Arity(0) => {
+				source = source.replace("PANIC", "[]");
+				Table {
+					handler: None,
+					hooks: [None; 3],
+					unused_main: false,
+				}
+			}
+			Arity(_) => {
+				let col = if body.contains("((a,b))") { 15 } else { 1 };
+				Reject(format!("control.rn:1:{col}: routes wants no arguments"))
+			}
+		};
+		check(&source, "routes", standalone, None, expected);
+		if standalone == NoDebug {
+			check(
+				&format!("{source}\npub fn other() {{ PANIC }}"),
+				"routes",
+				Absent,
+				None,
+				AbsentTable,
+			);
+		}
+	}
+
+	#[test]
+	fn route_preparation_matches_compiled_metadata() {
+		for (body, item, standalone) in [
+			("pub fn unrelated() { PANIC }", Absent, Absent),
+			("pub struct NAME;", Constructor, Constructor),
+			("pub struct NAME(i64);", Constructor, Constructor),
+			("pub struct NAME { a }", Absent, NoDebug),
+			("pub const NAME = 1;", Absent, NoDebug),
+			("pub static NAME = 3;", Absent, Absent),
+			("pub mod NAME { pub fn inner() { PANIC } }", Absent, Absent),
+			("pub enum NAME { One, Two(i64) }", Absent, Absent),
+			(
+				"pub fn actual(a) { PANIC }\npub use actual as NAME;",
+				Absent,
+				Absent,
+			),
+			("pub const fn NAME(a) { PANIC }", Absent, NoDebug),
+			("fn NAME(a) { PANIC }", Absent, NoDebug),
+			(
+				"fn NAME(a) { PANIC }\npub fn retain() { NAME(0) }",
+				Arity(1),
+				Arity(1),
+			),
+			("pub fn NAME((a,b)) { PANIC }", Arity(1), Arity(1)),
+			("pub fn NAME(a) { PANIC; yield a; }", Arity(1), Arity(1)),
+		] {
+			declaration(body, item, standalone);
+		}
+		for mode in ["", "async "] {
+			for (n, args) in ["", "a", "a,b", "a,b,c"].into_iter().enumerate() {
+				let body = format!("pub {mode}fn NAME({args}) {{ PANIC }}");
+				declaration(&body, Arity(n), Arity(n));
+				let nested = format!("pub mod nested {{ {} }}", body.replace("NAME", "work"));
+				handler(
+					"nested::work",
+					&nested,
+					Arity(n),
+					handler_result("nested::work", Arity(n)),
+				);
+			}
+			check(
+				&format!("pub {mode}fn routes() {{ PANIC }}"),
+				"routes",
+				Arity(0),
+				None,
+				Skip,
+			);
+		}
+		let variants = "pub enum Choice { One, Two(i64), Three {a} }";
+		for (name, body, item) in [
+			("nested::missing", "pub mod nested {}", Absent),
+			("fs::read", "", Absent),
+			(
+				"actual",
+				"pub fn actual(a) { PANIC }\npub use actual as alias;",
+				Arity(1),
+			),
+			(
+				"Foo::associated",
+				"pub struct Foo; impl Foo { fn associated(a) { PANIC } } pub fn retain() { Foo::associated(0) }",
+				Arity(1),
+			),
+			(
+				"Foo::method",
+				"pub struct Foo; impl Foo { fn method(self) { PANIC } } pub fn retain() { Foo.method() }",
+				Arity(1),
+			),
+			(
+				"Foo::method",
+				"pub struct Foo; impl Foo { fn method(self,a) { PANIC } } pub fn retain() { Foo.method(1) }",
+				Arity(2),
+			),
+			("Choice::One", variants, Constructor),
+			("Choice::Two", variants, Constructor),
+			("Choice::Three", variants, Absent),
+			(
+				"private::inner",
+				"mod private {pub fn inner(x) { PANIC }} pub fn retain(){ private::inner(1) }",
+				Arity(1),
+			),
+			("work", "pub async fn work(a) { PANIC; yield a; }", Arity(1)),
+			("work", "pub fn work(_) { PANIC }", Arity(1)),
+			("missing", "pub fn main() { PANIC }", Absent),
+		] {
+			handler(name, body, item, handler_result(name, item));
+		}
+		for body in [
+			"pub fn retain() { |x| { PANIC } }",
+			"pub fn retain(a) { |x| { PANIC; a } }",
+			"pub fn retain() { async { PANIC } }",
+			"pub fn retain(a) { async { PANIC; a } }",
+		] {
+			handler(
+				"retain::$0::$0",
+				body,
+				Absent,
+				Reject("control.rn:1:21: route row 1: handler wants a Rune item path".into()),
+			);
+		}
+		handler(
+			"bad_request",
+			"pub fn bad_request(a) { PANIC }",
+			Arity(1),
+			Reject(
+				"control.rn:1:21: route row 1: error-hook names are reserved as route handlers"
+					.into(),
+			),
+		);
+		handler(
+			"work",
+			concat!(
+				"pub fn work(a) { PANIC } pub fn main() { PANIC } ",
+				"pub fn not_found(a) { PANIC } pub fn method_not_allowed(a) { PANIC } pub fn bad_request(a) { PANIC }"
+			),
+			Arity(1),
+			Table {
+				handler: Some("work"),
+				hooks: [
+					Some("not_found"),
+					Some("method_not_allowed"),
+					Some("bad_request"),
+				],
+				unused_main: true,
+			},
+		);
+		check(
+			concat!(
+				"pub fn routes() {\n",
+				"    [(\"GET\",\"/\",\"good\"), (\"GET\",\"/bad\",\"absent\")]\n",
+				"}\npub fn good(x) { PANIC }"
+			),
+			"absent",
+			Absent,
+			None,
+			Reject(
+				"control.rn:2:7: route row 2: handler absent wants a compiled one-argument Rune function"
+					.into(),
+			),
+		);
+		for source in ["", "pub const VALUE = 1;"] {
+			check(
+				source,
+				"routes",
+				NoDebug,
+				None,
+				Reject("compiled function metadata is unavailable".into()),
+			);
+		}
+		for source in [
+			"pub fn main() { PANIC }",
+			"pub struct Entry(i64); pub use Entry as routes;",
+			"pub fn original() { PANIC } pub use original as routes;",
+		] {
+			check(source, "routes", Absent, None, AbsentTable);
+		}
+		check(
+			"pub fn routes() { 42 }",
+			"routes",
+			Arity(0),
+			None,
+			Reject("control.rn:1:19: routes() wants a vector".into()),
+		);
+	}
+}
+
 #[cfg(all(test, feature = "allocation-peak"))]
 mod allocation_controls {
 	use super::*;
