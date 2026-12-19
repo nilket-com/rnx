@@ -39,6 +39,10 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){(if true{1}else{2}).max(1)}",
 		"pub fn main(){(if false{1u8}else{b'A'}).min(2u64)}",
 		"pub fn main(){((if true{(1.0)}else if false{2.0}else{3.0})).partial_cmp(2.0)}",
+		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
+		"pub fn main(){let v=[1];v[0].max(1)}",
+		"pub fn main(){let v=[1];if false{v();}2}",
+		"pub fn main(){let v=[1];{let v=[2.0];v.push(3.0);}v[0].max(2)}",
 	] {
 		assert!(compile(source, &context).is_ok(), "{source}");
 	}
@@ -46,7 +50,6 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(x){x.max(2)}",
 		"pub fn main(){let x=2.0;x=[1];x.max([0])}",
 		"pub fn main(){let x=2.0;x|=1;x.max(1.0)}",
-		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
 		"pub fn main(){'a'.max('b')}",
 		"pub fn main(){1.partial_cmp(2)}",
 		"pub fn main(){1.max::<i64>(2)}",
@@ -56,6 +59,11 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){(if true{1}).max(1)}",
 		"pub fn main(){let n=if true{1}else{2};n.max(1)}",
 		"struct P{x}impl P{fn max(self,v){self.x+v}}pub fn main(){(if true{1}else{2}).max(1)}",
+		r#"pub fn main(){let v=[1];let x=v[0].max(2);(v[0])="bad";x}"#,
+		"pub fn main(){let v=[1];let x=v[0].max(2);(v[0])+=2.0;x}",
+		"pub fn main(){let v=[1];v[0].max(2);if false{v();}2}",
+		"pub fn main(){let v=[1];let v=[1,2.0];v[0].max(2)}",
+		"pub fn main(){let v=[1];let _=v.len();v[0].max(2)}",
 	] {
 		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
 	}
@@ -71,6 +79,10 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){1.max(1)}",
 		"pub fn main(){(if true{1}else{2}).max(1)}",
 		"pub fn main(){(if true{1}else{2}).max(1.max())}",
+		"pub fn main(){let v=[1];v[0].max(1)}",
+		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
+		"pub fn main(){let v=[1];v[0].max(1.max())}",
+		r#"pub fn main(){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
 	] {
 		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
 	}
@@ -98,6 +110,33 @@ fn shared_names_need_a_proven_receiver() {
 		let middle = "else if false{1}".repeat(28);
 		let source = std::format!("pub fn main(){{(if true{{{tail}}}{middle}else{{1}}).max(1)}}");
 		assert_eq!(refusal(&source, &context), expected, "{tail}");
+	}
+
+	// A missing pair masks its operands. An admitted pair exposes them.
+	for source in [
+		"pub fn main(){let v=[1];v[0].max(1.max())}",
+		"fn f(){let v=[1];v[0].max(1.max())} pub fn main(){7}",
+	] {
+		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
+	}
+	assert_eq!(
+		refusal(
+			r#"pub fn main(){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
+			&context
+		),
+		Some(Refusal::ByteStr)
+	);
+	// Grouped writes alone refuse Assignment. After a method they
+	// disqualify the proof, so the earlier Method refusal must stand.
+	for source in [
+		r#"pub fn main(){let v=[1];(v[0])="bad";}"#,
+		"pub fn main(){let v=[1];(v[0])+=2.0;}",
+	] {
+		assert_eq!(
+			refusal(source, &context),
+			Some(Refusal::Assignment),
+			"{source}"
+		);
 	}
 }
 

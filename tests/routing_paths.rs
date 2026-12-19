@@ -1675,12 +1675,6 @@ fn conditional_number_methods_match_the_file_oracle() {
 		Some("Some(<::std::cmp::Ordering>)\n"),
 	);
 	check(
-		"indexed",
-		"pub fn main(_){let v=[1.0];v[0].partial_cmp(2.0)}",
-		Some("Method"),
-		Some("Some(<::std::cmp::Ordering>)\n"),
-	);
-	check(
 		"held",
 		"pub fn main(_){let n=if true{1}else{2};n.max(1)}",
 		Some("Method"),
@@ -1802,6 +1796,550 @@ fn conditional_number_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n12\n14\n16\n18\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn indexed_number_methods_match_the_file_oracle() {
+	let check = |name: &str, source: &str, refusal: Option<&str>, expected: Result<&str, usize>| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(if expected.is_ok() { 0 } else { 1 }),
+				"{name}: {reference:?}"
+			);
+			match expected {
+				Ok(stdout) => assert_eq!(reference.stdout, stdout.as_bytes(), "{name}"),
+				Err(column) => {
+					assert!(reference.stdout.is_empty(), "{name}");
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.contains(&format!("line 1, column {column}:")),
+						"{name}: {reference:?}"
+					);
+				}
+			}
+			assert_eq!(actual.status, reference.status, "{name}");
+			assert_eq!(actual.stdout, reference.stdout, "{name}");
+			assert_eq!(actual.stderr, reference.stderr, "{name}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+	check(
+		"signed-min",
+		"pub fn main(_){let v=[1,2];v[1].min(1)}",
+		None,
+		Ok("1\n"),
+	);
+	check(
+		"signed-max",
+		"pub fn main(_){let v=[1,2];v[1].max(1)}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"unsigned-min",
+		"pub fn main(_){let v=[1u64,2u64];v[1].min(1u64)}",
+		None,
+		Ok("1\n"),
+	);
+	check(
+		"unsigned-max",
+		"pub fn main(_){let v=[1u64,2u64];v[1].max(1u64)}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"float-min",
+		"pub fn main(_){let v=[1.0,2.0];v[1].min(1.0)}",
+		None,
+		Ok("1.0\n"),
+	);
+	check(
+		"float-max",
+		"pub fn main(_){let v=[1.0,2.0];v[1].max(1.0)}",
+		None,
+		Ok("2.0\n"),
+	);
+	check(
+		"indexed",
+		"pub fn main(_){let v=[1.0];v[0].partial_cmp(2.0)}",
+		None,
+		Ok("Some(<::std::cmp::Ordering>)\n"),
+	);
+	check(
+		"less",
+		"pub fn main(_){let v=[1.0];v[0].partial_cmp(2.0)==Some(std::cmp::Ordering::Less)}",
+		None,
+		Ok("true\n"),
+	);
+	check(
+		"nan",
+		"pub fn main(_){let v=[f64::NAN];v[0].partial_cmp(0.0)==None}",
+		None,
+		Ok("true\n"),
+	);
+	check(
+		"group",
+		"pub fn main(_){let v=[2];((v[0])).min(1)}",
+		None,
+		Ok("1\n"),
+	);
+	check(
+		"write",
+		"pub fn main(_){let v=[2];let i=0;v[i]=3;v[0u64]+=2;v[i].max(1)}",
+		None,
+		Ok("5\n"),
+	);
+	check(
+		"compound",
+		"pub fn main(_){let v=[10u64];v[0]-=2u64;v[0]*=3u64;v[0]/=2u64;v[0]%=5u64;v[0].min(3u64)}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"locals",
+		"pub fn main(_){let a=2;let i=0u64;let v=[a,a+1];a+=2;i+=1u64;v[i]=a;v[i].max(1)}",
+		None,
+		Ok("4\n"),
+	);
+	check(
+		"byte",
+		"pub fn main(_){let v=[1u8,b'A'];v[1u64].max(7u64)}",
+		None,
+		Ok("65\n"),
+	);
+	check(
+		"twice",
+		"pub fn main(_){let v=[1,5];v[1].min(4)+v[0].max(2)}",
+		None,
+		Ok("6\n"),
+	);
+	check(
+		"separate",
+		"pub fn main(_){let v=[1];{let v=[2.0];v.push(3.0);}v[0].max(2)}",
+		None,
+		Ok("2\n"),
+	);
+	check(
+		"effects",
+		r#"pub fn main(_){let v=[2];v[{println!("i");0}].max({println!("a");3})}"#,
+		None,
+		Ok("i\na\n3\n"),
+	);
+	check(
+		"mutation-order",
+		"pub fn main(_){let v=[1];let r=v[{v[0]=2;0}].max({v[0]=4;0});(r,v[0])}",
+		None,
+		Ok("(2, 4)\n"),
+	);
+	check(
+		"bad-argument",
+		"pub fn main(_){let v=[1];v[0].max(3.0)}",
+		None,
+		Err(26),
+	);
+	check(
+		"past",
+		r#"pub fn main(_){let v=[1];v[1].max({println!("skip");0})}"#,
+		None,
+		Err(26),
+	);
+	check(
+		"negative",
+		"pub fn main(_){let v=[1];v[-1].min(0)}",
+		None,
+		Err(26),
+	);
+	check(
+		"unsigned-past",
+		"pub fn main(_){let v=[1];v[18446744073709551615u64].min(0)}",
+		None,
+		Err(26),
+	);
+	check(
+		"bad-write",
+		"pub fn main(_){let v=[1];v[2]=3;v[0].max(2)}",
+		None,
+		Err(26),
+	);
+	check(
+		"bad-compound",
+		"pub fn main(_){let v=[1];v[-1]+=3;v[0].max(2)}",
+		None,
+		Err(26),
+	);
+	check(
+		"unused",
+		"fn f(){let v=[1];v[0].max(2)} pub fn main(_){7}",
+		None,
+		Ok("7\n"),
+	);
+	check(
+		"control",
+		"pub fn main(_){(if true{1}else{2}).max(1)}",
+		None,
+		Ok("1\n"),
+	);
+
+	// Preserve the first refusal even for later writes and unreachable uses.
+	check(
+		"mixed",
+		"pub fn main(_){let v=[1,2.0];v[0].max(0)}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"empty",
+		"pub fn main(_){let v=[];v[0].max(1)}",
+		Some("Method"),
+		Err(25),
+	);
+	check(
+		"changed",
+		"pub fn main(_){let v=[1];v[0]=3.0;v[0].max(2.0)}",
+		Some("Method"),
+		Ok("3.0\n"),
+	);
+	check(
+		"late-write",
+		"pub fn main(_){let v=[1];let x=v[0].max(2);v[0]=3.0;x}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"bad-op",
+		"pub fn main(_){let v=[1];v[0]|=2;v[0].max(2)}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"other-kind",
+		"pub fn main(_){let v=[1];v[0]+=2u64;v[0].max(2)}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"group-assignment",
+		r#"pub fn main(_){let v=[1];let x=v[0].max(2);(v[0])="bad";x}"#,
+		Some("Method"),
+		Err(44),
+	);
+	check(
+		"group-compound",
+		"pub fn main(_){let v=[1];let x=v[0].max(2);(v[0])+=2.0;x}",
+		Some("Method"),
+		Err(44),
+	);
+	check(
+		"group-target",
+		"pub fn main(_){let v=[1];(v)[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"group-init",
+		"pub fn main(_){let v=([1]);v[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"rebind",
+		"pub fn main(_){let v=[1];v=[3];v[0].max(2)}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"passed",
+		"fn f(x){x[0]=1.0;} pub fn main(_){let v=[1];f(v);v[0].max(2.0)}",
+		Some("Method"),
+		Ok("2.0\n"),
+	);
+	check(
+		"push",
+		"pub fn main(_){let v=[1];v.push(2);v[1].max(1)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"alias",
+		"pub fn main(_){let v=[1];let w=v;w[0]=3.0;v[0].max(2.0)}",
+		Some("Method"),
+		Ok("3.0\n"),
+	);
+	check(
+		"callee",
+		"pub fn main(_){let v=[1];let x=v[0].max(2);if false{v();}x}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"capture",
+		"pub fn main(_){let v=[1];let f=||{v[0]=3.0;};f();v[0].max(2.0)}",
+		Some("Method"),
+		Ok("3.0\n"),
+	);
+	check(
+		"read-capture",
+		"pub fn main(_){let v=[1];let x=v[0].max(2);let f=||v[0];x+f()}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"async",
+		"pub fn main(_){let v=[1];let x=v[0].max(2);let f=async{v[0]};x}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"range",
+		"pub fn main(_){let v=[1];v[..].max([2])}",
+		Some("Method"),
+		Ok("[2]\n"),
+	);
+	check(
+		"range-before",
+		"pub fn main(_){let v=[1];let w=v[..];w[0]=0;v[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"pattern",
+		"pub fn main(_){let v=[1];let [a]=v;v[0].max(a)}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"template",
+		r#"pub fn main(_){let v=[1];println!("{:?}",v);v[0].max(2)}"#,
+		Some("Method"),
+		Ok("[1]\n2\n"),
+	);
+	check(
+		"loop",
+		r#"pub fn main(_){let v=[1];for n in v{println!("{}",n);}v[0].max(2)}"#,
+		Some("Method"),
+		Ok("1\n2\n"),
+	);
+	check(
+		"field",
+		"pub fn main(_){let v=[1];v.0=2.0;v[0].max(1.0)}",
+		Some("Method"),
+		Ok("2.0\n"),
+	);
+	check(
+		"object-use",
+		"pub fn main(_){let v=[1];let w=#{v};w.v[0]=3.0;v[0].max(1.0)}",
+		Some("Method"),
+		Ok("3.0\n"),
+	);
+	check(
+		"index-unknown",
+		"pub fn main(_){let v=[1];v[if true{0}else{1}].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"key-change",
+		"pub fn main(_){let v=[1];let i=0;i=0u64;v[i].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"key-write",
+		"pub fn main(_){let v=[1];v[if true{0}else{1}]=2;v[0].max(1)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"key-read",
+		"pub fn main(_){let v=[1];let a=v[if true{0}else{1}];v[0].max(a)}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"float-key",
+		"pub fn main(_){let v=[1];v[0.0].max(1)}",
+		Some("Method"),
+		Err(26),
+	);
+	check(
+		"shadow",
+		"pub fn main(_){let v=[1];let v=[1,2.0];v[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"parameter",
+		"fn f(v){v[0].max(2)} pub fn main(_){f([1])}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"nested",
+		"pub fn main(_){let v=[[1]];v[0][0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"tuple",
+		"pub fn main(_){let v=(1,2);v[0].max(3)}",
+		Some("Method"),
+		Ok("3\n"),
+	);
+	check(
+		"object",
+		r#"pub fn main(_){let v=#{a:1};v["a"].max(2)}"#,
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"constructed",
+		"pub fn main(_){let v=Vec::new();v.push(1);v[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"held",
+		"pub fn main(_){let v=[1];let a=v[0];a.max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+	check(
+		"chain",
+		"pub fn main(_){let v=[1];v[0].max(2).min(1)}",
+		Some("Method"),
+		Ok("1\n"),
+	);
+	check(
+		"unsupported",
+		"pub fn main(_){let v=[1];v[0].partial_cmp(2)}",
+		Some("Method"),
+		Ok("Some(<::std::cmp::Ordering>)\n"),
+	);
+	check(
+		"generic",
+		"pub fn main(_){let v=[1];v[0].max::<i64>(1)}",
+		Some("Method"),
+		Err(26),
+	);
+	check(
+		"arity",
+		"pub fn main(_){let v=[1];v[0].max()}",
+		Some("Arity"),
+		Err(26),
+	);
+	check(
+		"script",
+		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){let v=[1];v[0].max(2)}",
+		Some("Method"),
+		Ok("2\n"),
+	);
+
+	// Admitting the outer method exposes the first error in an operand.
+	check(
+		"operand",
+		"pub fn main(_){let v=[1];v[0].max(1.max())}",
+		Some("Arity"),
+		Err(35),
+	);
+	check(
+		"unused-operand",
+		"fn f(){let v=[1];v[0].max(1.max())} pub fn main(_){7}",
+		Some("Arity"),
+		Ok("7\n"),
+	);
+	check(
+		"index-body",
+		r#"pub fn main(_){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
+		Some("ByteStr"),
+		Ok("2\n"),
+	);
+
+	// The index consumes one level. The terminal literal must be below 128.
+	for (count, refusal) in [(126, None), (127, Some("Method")), (128, Some("Method"))] {
+		use std::fmt::Write;
+		let mut source = String::from("pub fn main(_){let k0=0;");
+		for i in 1..count {
+			write!(source, "let k{i}=k{};", i - 1).unwrap();
+		}
+		write!(source, "let v=[1];v[k{}].max(2)}}", count - 1).unwrap();
+		check(&format!("depth-{count}"), &source, refusal, Ok("2\n"));
+	}
+}
+
+#[test]
+fn indexed_number_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("indexed-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let v=[1,2];let i=0;while i<20{let x=v[i/10].max(1);println!("{}",i+x);i+=1;}42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 80, 200, 2000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n42\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

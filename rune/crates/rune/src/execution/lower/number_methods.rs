@@ -215,6 +215,81 @@ impl Lower<'_, '_> {
 		(receiver == tail(fallback, &mut steps)?).then_some(receiver)
 	}
 
+	/// Peel whole expression groups. Keep the depth for the scalar
+	/// proofs so groups cannot reset their recursion limit.
+	fn number_ungroup(&self, mut id: hir::ExprId) -> Option<(hir::ExprId, usize)> {
+		for depth in 0..DEPTH {
+			match self.exprs.get(id).kind {
+				hir::ExprKind::Group(inner) => id = inner,
+				_ => return Some((id, depth)),
+			}
+		}
+		None
+	}
+
+	/// A vector is shared. Its element kind is stable only if every use
+	/// of this binding is a direct integer index and every write keeps it.
+	fn indexed_number_receiver(&self, target: hir::ExprId) -> Option<Receiver> {
+		use hir::ExprKind as E;
+
+		let (id, depth) = self.number_ungroup(target)?;
+		let E::Index(index) = self.exprs.get(id).kind else {
+			return None;
+		};
+		let E::Variable(v) = self.exprs.get(index.target).kind else {
+			return None;
+		};
+		let E::Vec(literal) = self.exprs.get(self.text_init(v)?).kind else {
+			return None;
+		};
+
+		let scalar = |id| self.number_receiver(id, depth + 1, &mut Vec::new());
+		let (&first, rest) = literal.items.split_first()?;
+		let kind = scalar(first)?;
+		if kind == Receiver::Char || !rest.iter().all(|&item| scalar(item) == Some(kind)) {
+			return None;
+		}
+
+		let direct = |id| matches!(self.exprs.get(id).kind, E::Variable(x) if x == v);
+		// Each variable occurrence precedes its parent in the shared store.
+		// Only the index that owns that exact target may consume it.
+		let mut pending = crate::alloc::HashSet::new();
+		for (position, expr) in self.exprs.expressions().enumerate() {
+			let (lhs, rhs, allowed) = match expr.kind {
+				E::Variable(x) if x == v => {
+					pending.try_insert(position).ok()?.then_some(())?;
+					continue;
+				}
+				E::Index(i) if direct(i.target) => {
+					if !pending.remove(&i.target.index())
+						|| !matches!(scalar(i.index)?, Receiver::I64 | Receiver::U64)
+					{
+						return None;
+					}
+					continue;
+				}
+				E::Call(c) if matches!(c.call, hir::Call::Var { name } if name == v) => {
+					return None
+				}
+				E::CallClosure(c) if c.captures.contains(&v) => return None,
+				E::AsyncBlock(b) if b.captures.contains(&v) => return None,
+				E::Assign(a) => (a.lhs, a.rhs, true),
+				E::Binary(b) if b.op.is_assign() => (b.lhs, b.rhs, compound_arithmetic(b.op)),
+				_ => continue,
+			};
+
+			// Look through groups to detect a write. Only a bare index
+			// is a supported assignment target.
+			let (place, groups) = self.number_ungroup(lhs)?;
+			if matches!(self.exprs.get(place).kind, E::Index(i) if direct(i.target))
+				&& (groups != 0 || !allowed || scalar(rhs) != Some(kind))
+			{
+				return None;
+			}
+		}
+		pending.is_empty().then_some(kind)
+	}
+
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
@@ -242,6 +317,7 @@ impl Lower<'_, '_> {
 			.or_else(|| {
 				if method.shared_name() && !self.constants.method_script.closed(method.hash()) {
 					self.conditional_number_receiver(target)
+						.or_else(|| self.indexed_number_receiver(target))
 				} else {
 					None
 				}
