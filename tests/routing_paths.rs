@@ -1378,3 +1378,444 @@ fn resume_state_and_consuming_collect_match_stock() {
 		);
 	}
 }
+
+/// Keep the selection line separate from the user-visible diagnostic.
+fn conditional_number_route(
+	root: &Path,
+	native: bool,
+	budget: &str,
+	refusal: Option<&str>,
+	output: &Output,
+) {
+	let mode = if native { "on" } else { "off" };
+	let selected = match refusal {
+		None => format!("rnx: engine=execution native-requested={mode}\n"),
+		Some(reason) => format!("rnx: engine=legacy refusal={reason}\n"),
+	};
+	let debug = run(
+		root,
+		&[],
+		false,
+		native,
+		&["--debug-engine", "--budget", budget],
+		&format!("{mode}-{budget}-route"),
+	);
+	assert_eq!(debug.status, output.status);
+	assert_eq!(debug.stdout, output.stdout);
+	assert_eq!(
+		debug.stderr,
+		[selected.as_bytes(), &output.stderr].concat(),
+		"{}",
+		root.display()
+	);
+}
+
+#[test]
+fn conditional_number_methods_match_the_file_oracle() {
+	let check = |name: &str, source: &str, refusal: Option<&str>, expected: Option<&str>| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(if expected.is_some() { 0 } else { 1 }),
+				"{name}: {reference:?}"
+			);
+			if let Some(stdout) = expected {
+				assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			} else {
+				let column = if name == "operand" { 40 } else { 16 };
+				assert!(
+					String::from_utf8_lossy(&reference.stderr)
+						.contains(&format!("line 1, column {column}:")),
+					"{name}: {reference:?}"
+				);
+			}
+			assert_eq!(actual.status, reference.status, "{name}");
+			assert_eq!(actual.stdout, reference.stdout, "{name}");
+			assert_eq!(actual.stderr, reference.stderr, "{name}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+	check(
+		"signed-max-true",
+		"pub fn main(_){(if true{1}else{2}).max(1)}",
+		None,
+		Some("1\n"),
+	);
+	check(
+		"signed-max-false",
+		"pub fn main(_){(if false{1}else{2}).max(1)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"signed-min-true",
+		"pub fn main(_){(if true{1}else{2}).min(2)}",
+		None,
+		Some("1\n"),
+	);
+	check(
+		"signed-min-false",
+		"pub fn main(_){(if false{1}else{2}).min(2)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"unsigned-max-true",
+		"pub fn main(_){(if true{1u64}else{2u64}).max(1u64)}",
+		None,
+		Some("1\n"),
+	);
+	check(
+		"unsigned-max-false",
+		"pub fn main(_){(if false{1u64}else{2u64}).max(1u64)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"unsigned-min-true",
+		"pub fn main(_){(if true{1u64}else{2u64}).min(2u64)}",
+		None,
+		Some("1\n"),
+	);
+	check(
+		"unsigned-min-false",
+		"pub fn main(_){(if false{1u64}else{2u64}).min(2u64)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"float-max-true",
+		"pub fn main(_){(if true{1.0}else{2.0}).max(1.0)}",
+		None,
+		Some("1.0\n"),
+	);
+	check(
+		"float-max-false",
+		"pub fn main(_){(if false{1.0}else{2.0}).max(1.0)}",
+		None,
+		Some("2.0\n"),
+	);
+	check(
+		"float-min-true",
+		"pub fn main(_){(if true{1.0}else{2.0}).min(2.0)}",
+		None,
+		Some("1.0\n"),
+	);
+	check(
+		"float-min-false",
+		"pub fn main(_){(if false{1.0}else{2.0}).min(2.0)}",
+		None,
+		Some("2.0\n"),
+	);
+	check(
+		"float-partial_cmp-true",
+		"pub fn main(_){(if true{1.0}else{2.0}).partial_cmp(2.0)==Some(std::cmp::Ordering::Less)}",
+		None,
+		Some("true\n"),
+	);
+	check(
+		"float-partial_cmp-false",
+		"pub fn main(_){(if false{1.0}else{2.0}).partial_cmp(2.0)==Some(std::cmp::Ordering::Equal)}",
+		None,
+		Some("true\n"),
+	);
+	check(
+		"else-if",
+		"pub fn main(_){(if false{1}else if true{2}else{3}).max(1)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"else-fallback",
+		"pub fn main(_){(if false{1}else if false{2}else{3}).max(1)}",
+		None,
+		Some("3\n"),
+	);
+	check(
+		"groups",
+		"pub fn main(_){(((if true{((2))}else{(3)}))).max(1)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"byte",
+		"pub fn main(_){(if true{b'A'}else{2u64}).max(1u64)}",
+		None,
+		Some("65\n"),
+	);
+	check(
+		"suffix",
+		"pub fn main(_){(if false{1u8}else{2u64}).min(3u64)}",
+		None,
+		Some("2\n"),
+	);
+	check(
+		"effects",
+		r#"pub fn main(_){(if {println!("g");false}{println!("a");1}else{println!("b");2}).max({println!("r");3})}"#,
+		None,
+		Some("g\nb\nr\n3\n"),
+	);
+	check(
+		"skip-panic",
+		r#"pub fn main(_){(if false{panic!("no");1}else{2}).max(1)}"#,
+		None,
+		Some("2\n"),
+	);
+	check(
+		"unused",
+		"fn f(){(if true{1}else{2}).max(1)} pub fn main(_){7}",
+		None,
+		Some("7\n"),
+	);
+	check(
+		"bad-argument",
+		"pub fn main(_){(if true{1}else{2}).max(3.0)}",
+		None,
+		None,
+	);
+	check(
+		"sqrt",
+		"struct P{x} impl P{fn sqrt(self){self.x}} pub fn main(_){(if true{4.0}else{P{x:4.0}}).sqrt()}",
+		None,
+		Some("2.0\n"),
+	);
+
+	// These receivers retain their original refusal.
+	check(
+		"mixed",
+		"pub fn main(_){(if true{1}else{2.0}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"mixed-dead",
+		"pub fn main(_){(if true{1}else if false{2u64}else{3}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"string",
+		r#"pub fn main(_){(if true{1u64}else{b"A"}).max(1u64)}"#,
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"no-else",
+		"pub fn main(_){(if true{1}).max(1)}",
+		Some("Method"),
+		None,
+	);
+	check(
+		"no-tail",
+		"pub fn main(_){(if true{1}else{2;}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"pattern",
+		"pub fn main(_){(if let Some(x)=Some(1){1}else{2}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"pattern-late",
+		"pub fn main(_){(if true{1}else if let Some(x)=Some(1){2}else{3}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"label",
+		"pub fn main(_){(if true{'a: {break 'a 1;2}}else{2}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"block",
+		"pub fn main(_){(if true{{1}}else{2}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"arithmetic",
+		"pub fn main(_){(if true{1+1}else{2}).max(1)}",
+		Some("Method"),
+		Some("2\n"),
+	);
+	check(
+		"variable",
+		"pub fn main(_){let n=1;(if true{n}else{2}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"nested",
+		"pub fn main(_){(if true{if true{1}else{2}}else{3}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"unsupported",
+		"pub fn main(_){(if true{1}else{2}).partial_cmp(2)}",
+		Some("Method"),
+		Some("Some(<::std::cmp::Ordering>)\n"),
+	);
+	check(
+		"indexed",
+		"pub fn main(_){let v=[1.0];v[0].partial_cmp(2.0)}",
+		Some("Method"),
+		Some("Some(<::std::cmp::Ordering>)\n"),
+	);
+	check(
+		"held",
+		"pub fn main(_){let n=if true{1}else{2};n.max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"held-iter",
+		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(2).collect::<Vec>().len()}",
+		Some("Method"),
+		Some("2\n"),
+	);
+	check(
+		"mutated",
+		"pub fn main(_){let n=1;n=if true{1}else{2};n.max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"unknown",
+		"fn f(x){x.max(1)} pub fn main(_){f(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"generic",
+		"pub fn main(_){(if true{1}else{2}).max::<i64>(1)}",
+		Some("Method"),
+		None,
+	);
+	check(
+		"arity",
+		"pub fn main(_){(if true{1}else{2}).max()}",
+		Some("Arity"),
+		None,
+	);
+	check(
+		"shadow",
+		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){(if true{1}else{2}).max(1)}",
+		Some("Method"),
+		Some("1\n"),
+	);
+	check(
+		"shadow-instance",
+		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){(if false{1}else{P{x:5}}).max(1)}",
+		Some("Method"),
+		Some("6\n"),
+	);
+
+	// Previously masked errors keep the same visible outcome.
+	check(
+		"operand",
+		"pub fn main(_){(if true{1}else{2}).max(1.max())}",
+		Some("Arity"),
+		None,
+	);
+	check(
+		"dead-operand",
+		r#"pub fn main(_){(if true{1}else{let _=b"B";2}).max(1)}"#,
+		Some("ByteStr"),
+		Some("1\n"),
+	);
+	check(
+		"unused-operand",
+		"fn f(){(if true{1}else{2}).max(1.max())} pub fn main(_){7}",
+		Some("Arity"),
+		Some("7\n"),
+	);
+
+	for (name, tail, refusal) in [
+		("walk-63", "(1)", None),
+		("walk-64", "((1))", Some("Method")),
+		("walk-65", "(((1)))", Some("Method")),
+	] {
+		let middle = "else if false{1}".repeat(28);
+		let source = format!("pub fn main(_){{(if true{{{tail}}}{middle}else{{1}}).max(1)}}");
+		check(name, &source, refusal, Some("1\n"));
+	}
+}
+
+#[test]
+fn conditional_number_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("conditional-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let i=0;while i<20{let x=(if i<10{1}else{2}).max(1);println!("{}",i);i+=x;}42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 80, 200, 2000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n12\n14\n16\n18\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}

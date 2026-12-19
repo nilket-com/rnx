@@ -36,6 +36,9 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){let x=1.0;for i in 0..3{x=x.max(2.0).sqrt();}x}",
 		"pub fn main(){f64::NAN.max(1.0).floor().round().abs().powi(2).ceil().exp().ln().sqrt().powf(1.0).min(2.0)}",
 		"pub fn main(){i64::MAX.min(1).wrapping_add(2).saturating_mul(3).signum()}",
+		"pub fn main(){(if true{1}else{2}).max(1)}",
+		"pub fn main(){(if false{1u8}else{b'A'}).min(2u64)}",
+		"pub fn main(){((if true{(1.0)}else if false{2.0}else{3.0})).partial_cmp(2.0)}",
 	] {
 		assert!(compile(source, &context).is_ok(), "{source}");
 	}
@@ -43,12 +46,16 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(x){x.max(2)}",
 		"pub fn main(){let x=2.0;x=[1];x.max([0])}",
 		"pub fn main(){let x=2.0;x|=1;x.max(1.0)}",
-		"pub fn main(){(if true{1}else{2}).max(1)}",
 		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
 		"pub fn main(){'a'.max('b')}",
 		"pub fn main(){1.partial_cmp(2)}",
 		"pub fn main(){1.max::<i64>(2)}",
 		"pub fn main(){1.checked_add::<i64>(2)}",
+		"pub fn main(){(if true{1}else{2.0}).max(1)}",
+		"pub fn main(){(if false{1}else{2.0}).max(1.0)}",
+		"pub fn main(){(if true{1}).max(1)}",
+		"pub fn main(){let n=if true{1}else{2};n.max(1)}",
+		"struct P{x}impl P{fn max(self,v){self.x+v}}pub fn main(){(if true{1}else{2}).max(1)}",
 	] {
 		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
 	}
@@ -57,6 +64,41 @@ fn shared_names_need_a_proven_receiver() {
 		Some(Refusal::Arity)
 	);
 	assert!(compile("pub fn main(){let f=f64::sqrt;f(1.0)}", &context).is_ok());
+
+	// The receiver proof cannot stand in for the registered pair.
+	let empty = Context::new();
+	for source in [
+		"pub fn main(){1.max(1)}",
+		"pub fn main(){(if true{1}else{2}).max(1)}",
+		"pub fn main(){(if true{1}else{2}).max(1.max())}",
+	] {
+		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
+	}
+	// Once the outer call is admitted, lowering visits its operands even in
+	// an untaken arm or an unused function.
+	for source in [
+		"pub fn main(){(if true{1}else{2}).max(1.max())}",
+		"fn f(){(if true{1}else{2}).max(1.max())} pub fn main(){7}",
+	] {
+		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
+	}
+	assert_eq!(
+		refusal(
+			r#"pub fn main(){(if true{1}else{let _=b"B";2}).max(1)}"#,
+			&context
+		),
+		Some(Refusal::ByteStr)
+	);
+	// Outer group and If cost two. Thirty arms and literals cost sixty.
+	for (tail, expected) in [
+		("(1)", None),
+		("((1))", Some(Refusal::Method)),
+		("(((1)))", Some(Refusal::Method)),
+	] {
+		let middle = "else if false{1}".repeat(28);
+		let source = std::format!("pub fn main(){{(if true{{{tail}}}{middle}else{{1}}).max(1)}}");
+		assert_eq!(refusal(&source, &context), expected, "{tail}");
+	}
 }
 
 #[test]

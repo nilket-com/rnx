@@ -168,6 +168,53 @@ impl Lower<'_, '_> {
 		}
 	}
 
+	/// A conditional can supply a shared method's receiver directly. Keep
+	/// this local to the call site so it cannot prove a local or a chain.
+	fn conditional_number_receiver(&self, target: hir::ExprId) -> Option<Receiver> {
+		use hir::ExprKind as E;
+
+		// One exclusive limit covers all expressions (including groups) and
+		// arm records. An exhausted walk gives the ordinary unproven result.
+		let mut steps = 1..64;
+		let ungroup = |mut id, steps: &mut core::ops::Range<usize>| loop {
+			steps.next()?;
+			match self.exprs.get(id).kind {
+				E::Group(inner) => id = inner,
+				kind => return Some(kind),
+			}
+		};
+		let E::If(conditional) = ungroup(target, &mut steps)? else {
+			return None;
+		};
+		let fallback = conditional.fallback?;
+		let tail = |block: &hir::Block<'_>, steps: &mut core::ops::Range<usize>| {
+			if block.label.is_some() {
+				return None;
+			}
+			match ungroup(block.value?, steps)? {
+				E::Lit(hir::Lit::Signed(_)) => Some(Receiver::I64),
+				E::Lit(hir::Lit::Unsigned(_)) => Some(Receiver::U64),
+				E::Lit(hir::Lit::Float(_)) => Some(Receiver::F64),
+				_ => None,
+			}
+		};
+		let mut common = None;
+		for branch in conditional.branches {
+			steps.next()?;
+			if !matches!(branch.condition, hir::Condition::Expr(..)) {
+				return None;
+			}
+			let receiver = tail(&branch.block, &mut steps)?;
+			if common.is_some_and(|prior| prior != receiver) {
+				return None;
+			}
+			common = Some(receiver);
+		}
+		steps.next()?;
+		let receiver = common?;
+		(receiver == tail(fallback, &mut steps)?).then_some(receiver)
+	}
+
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
@@ -192,6 +239,13 @@ impl Lower<'_, '_> {
 		}
 		let proven = self
 			.number_receiver(target, 0, &mut Vec::new())
+			.or_else(|| {
+				if method.shared_name() && !self.constants.method_script.closed(method.hash()) {
+					self.conditional_number_receiver(target)
+				} else {
+					None
+				}
+			})
 			.and_then(|r| Pair::new(method, r));
 		let function = match proven {
 			Some(pair) => {
