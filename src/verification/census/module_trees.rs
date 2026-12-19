@@ -12,9 +12,11 @@ use std::process::{Command, Stdio};
 const ENTRY: &str = include_str!("../../../tools/verify/fixtures/census/module-tree/main.rn");
 const MODULE: &str = include_str!("../../../tools/verify/fixtures/census/module-tree/pkg/mod.rn");
 const LEAF: &str = include_str!("../../../tools/verify/fixtures/census/module-tree/pkg/leaf.rn");
-const REFUSED: &str =
+const UNUSED: &str =
 	include_str!("../../../tools/verify/fixtures/census/module-tree/refused-leaf.rn");
-const CASES: [&str; 2] = ["nested", "refused-leaf"];
+const WILDCARD: &str =
+	include_str!("../../../tools/verify/fixtures/census/module-tree/wildcard-leaf.rn");
+const CASES: [&str; 3] = ["nested", "unused-local", "refused-leaf"];
 
 struct Tree(BTreeMap<PathBuf, &'static str>);
 
@@ -77,9 +79,14 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 			"2c768523bc9142355cad1cd8d6d83ed13bcb2c54bf04ca8705f99c9b980c7d7d",
 			None,
 		),
-		"refused-leaf" => (
-			REFUSED,
+		"unused-local" => (
+			UNUSED,
 			"c33f309ac5cc244d77534cb3118d93e736cb280ccb9c5b04ebc47e93db1b88c5",
+			None,
+		),
+		"refused-leaf" => (
+			WILDCARD,
+			"cdb6130ffb3caa548549b3491702d8008c224657a072d3ceb0f2fe442c74c58d",
 			Some(Refusal::ByteStr),
 		),
 		_ => return Err("unknown module-tree census case".into()),
@@ -148,8 +155,10 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 			let source = inputs
 				.get(SourceId::new(location.source))
 				.ok_or("module refusal source is absent")?;
-			if source.path() != Some(prefix.join("pkg/leaf.rn").as_path()) {
-				return Err("module refusal is located on the wrong source".into());
+			if source.path() != Some(prefix.join("pkg/leaf.rn").as_path())
+				|| leaf.get(location.start as usize..location.end as usize) != Some(r#"b"abc""#)
+			{
+				return Err("module refusal must point to the byte literal in the leaf".into());
 			}
 		}
 		(result, _) => {

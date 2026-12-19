@@ -330,6 +330,25 @@ mod tests {
 		std::fs::write(&main, "mod helper; pub fn main() { helper::value() }").unwrap();
 		std::fs::write(&helper, r#"pub fn value() { let bytes = b"abc"; 42 }"#).unwrap();
 
+		{
+			let mut loader = Loader::new();
+			let mut inputs = Sources::new();
+			inputs.insert(loader.entry(&main).unwrap()).unwrap();
+			loader.record_module_reads();
+			let (program, _) = rune::execution::frontend::compile_file_with_loader(
+				&mut inputs,
+				&Context::with_default_modules().unwrap(),
+				&mut Diagnostics::new(),
+				1,
+				&mut loader,
+			)
+			.unwrap();
+			assert_eq!(program.sources().len(), 2);
+			assert_eq!(loader.opens, 2);
+		}
+
+		std::fs::write(&helper, r#"pub fn value() { let _ = b"abc"; 42 }"#).unwrap();
+
 		let mut loader = Loader::new();
 		let entry = loader.entry(&main).unwrap();
 		let mut fresh_sources = Sources::new();

@@ -13,6 +13,7 @@ struct Observation {
 	bytes: std::vec::Vec<u8>,
 	capacity: usize,
 	charged: usize,
+	live: usize,
 }
 
 std::thread_local! {
@@ -33,6 +34,7 @@ pub(super) fn observe(store: &Store, value: Value) {
 				bytes: bytes.to_vec(),
 				capacity: bytes.capacity(),
 				charged: store.payload_bytes(),
+				live: store.live_entries(),
 			});
 		}
 	});
@@ -105,6 +107,7 @@ fn discard_materializes_charges_and_releases_in_both_drivers() {
 
 #[test]
 fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
+	check_byte_binding_contexts();
 	for (source, refusal, span) in [
 		(r#"pub fn main() { b"x" }"#, Refusal::ByteStr, r#"b"x""#),
 		(
@@ -135,6 +138,7 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 
 #[test]
 fn length_locals_release_the_materialized_leaf_at_every_exit() {
+	check_unused_byte_lifetimes();
 	let cases = [
 		(
 			r#"pub fn main(){let a={let x=b"";x.len()}; let b={let x=b"ab";x.len()}; let x=b"\xff\x00a"; a+b+x.len()+x.len()}"#,
@@ -191,6 +195,27 @@ fn assert_leaf_case(
 	leaves: usize,
 	limits: Limits,
 ) {
+	check_leaf_trace(source, expected, leaves, limits, None, 30);
+}
+
+fn check_single_charge(
+	source: &str,
+	expected: core::result::Result<Value, ErrorKind>,
+	bytes: &[u8],
+	leaves: usize,
+	limits: Limits,
+) {
+	check_leaf_trace(source, expected, leaves, limits, Some(bytes), 200);
+}
+
+fn check_leaf_trace(
+	source: &str,
+	expected: core::result::Result<Value, ErrorKind>,
+	leaves: usize,
+	limits: Limits,
+	bytes: Option<&[u8]>,
+	fuel: usize,
+) {
 	use crate::execution::execute::cancel_at_charge_for_test;
 	let program = compile(source).unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
@@ -203,7 +228,7 @@ fn assert_leaf_case(
 			cancel_at_charge_for_test(Some(5));
 		}
 		let result = if sliced {
-			let mut call = entry.start_sliced(30).unwrap();
+			let mut call = entry.start_sliced(fuel).unwrap();
 			loop {
 				match call.resume(NonZeroUsize::MIN) {
 					SliceOutcome::Limited => continue,
@@ -212,7 +237,7 @@ fn assert_leaf_case(
 				}
 			}
 		} else {
-			entry.invoke(30)
+			entry.invoke(fuel)
 		};
 		cancel_at_charge_for_test(None);
 		let trace = TRACE.take().unwrap();
@@ -228,6 +253,15 @@ fn assert_leaf_case(
 			});
 		assert_eq!(actual, expected, "{source} sliced={sliced}");
 		assert_eq!(trace.len(), leaves);
+		if let Some(bytes) = bytes {
+			for leaf in &trace {
+				assert_eq!(leaf.bytes, bytes);
+				assert_eq!(
+					(leaf.live, leaf.capacity, leaf.charged),
+					(1, bytes.len(), bytes.len())
+				);
+			}
+		}
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 }
@@ -370,6 +404,8 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	use crate::execution::domain::ProgramDomain;
 	let c = Context::with_default_modules().unwrap();
 	for text in [
+		r#"pub fn main(s){let x=b"ab";let n=42;(#{},n)}"#,
+		r#"fn f(){let x=b"ab";42} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"fn f(){let b=b"ab";b.clone()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let t="abc";let b=t.into_bytes();let n=b.len();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
@@ -614,6 +650,231 @@ fn converted_and_literal_debug_bytes_obey_output_limits_in_both_drivers() {
 				}
 				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 			}
+		}
+	}
+}
+
+fn check_byte_binding_contexts() {
+	fn check(source: &str, context: &Context, file: bool, expected: Refusal, span: &str) {
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let diagnostics = &mut Diagnostics::new();
+		let error = if file {
+			frontend::compile_file(&mut sources, context, diagnostics, 1).err()
+		} else {
+			frontend::compile(&mut sources, context, diagnostics, 1).err()
+		}
+		.expect(source);
+		assert_eq!(error.refusal, Some(expected), "{source}");
+		let loc = error.location.unwrap();
+		let start = source.find(span).unwrap();
+		assert_eq!(
+			(loc.start as usize, loc.end as usize),
+			(start, start + span.len()),
+			"{source}"
+		);
+	}
+
+	let plain = r#"pub fn main(){let x=b"x";42}"#;
+	compile(plain).unwrap();
+	check(plain, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);
+	let context = Context::with_default_modules().unwrap();
+	let asynchronous = r#"pub async fn main(_){let x=b"ab";println!("once");42}"#;
+	check(
+		asynchronous,
+		&context,
+		false,
+		Refusal::AsyncFunction,
+		asynchronous,
+	);
+	// In the mixed cases only the forbidden initializer may be blamed,
+	// including when a direct literal used to hide a conversion refusal.
+	for (source, reason, span) in [
+		(
+			r#"pub fn main(_){println!("once");let _=b"abc";42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";let y=x;42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";return x}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";let y=[x];42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";x=1;42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"fn f(_){42}pub fn main(_){println!("once");let x=b"xy";f(x)}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";let f=|| x.len();f()}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";let f=async {x.len()};42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";if false{x()};42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";if false{let y=x;};42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";x.len();let y=x;42}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";{let y=x;42}}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";let y=x;let x=b"x";x.len()}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let a=b"a";let b=b"b";let alias=b;42}"#,
+			Refusal::ByteStr,
+			r#"b"b""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";let alias=b;42}"#,
+			Refusal::ByteStr,
+			r#"b"b""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";let b=s.into_bytes();let alias=b;42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";let alias=b;42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+	] {
+		for file in [false, true] {
+			check(source, &context, file, reason, span);
+		}
+	}
+}
+
+fn check_unused_byte_lifetimes() {
+	for (source, expected) in [
+		(r#"pub fn main(){let x=b"abc";42}"#, Ok(Value::I64(42))),
+		(
+			r#"pub fn main(){let x=b"abc";return 42}"#,
+			Ok(Value::I64(42)),
+		),
+		(
+			r#"fn f(){let x=b"abc";Err(42)?;Ok(0)} pub fn main(){match f(){Err(n)=>n,_=>0}}"#,
+			Ok(Value::I64(42)),
+		),
+		(
+			r#"pub fn main(){let x=b"abc";panic!("expected")}"#,
+			Err(ErrorKind::Panic),
+		),
+		(
+			r#"pub fn main(){let x=b"abc";loop {}}"#,
+			Err(ErrorKind::FuelExhausted),
+		),
+		(
+			r#"pub fn main(){let x=b"abc";loop {}}"#,
+			Err(ErrorKind::Cancelled),
+		),
+	] {
+		check_single_charge(source, expected, b"abc", 1, Limits::default());
+	}
+	for (source, data) in [
+		(r#"pub fn main(){let x=b"";42}"#, b"".as_slice()),
+		(
+			r#"pub fn main(){let x=b"a\0\xff";42}"#,
+			b"a\0\xff".as_slice(),
+		),
+	] {
+		check_single_charge(source, Ok(Value::I64(42)), data, 1, one_slot(data.len()));
+	}
+	check_single_charge(
+		r#"pub fn main(){let i=0;while i<3{let x=b"a";i+=1;}42}"#,
+		Ok(Value::I64(42)),
+		b"a",
+		3,
+		one_slot(1),
+	);
+	let source = r#"pub fn main(){let a=b"ab";let b=b"xyz";dbg!(42);42}"#;
+	let program = compile(source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	for sliced in [false, true] {
+		for bytes in [4, 5, 6] {
+			let mut store = Store::new(Limits { entries: 2, bytes }).unwrap();
+			let mut executor = Executor::new().unwrap();
+			executor.test_output = Some(std::vec::Vec::new());
+			TRACE.replace(Some(std::vec::Vec::new()));
+			let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+			let result = if sliced {
+				let mut call = entry.start_sliced(200).unwrap();
+				loop {
+					match call.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Complete(root) => break Ok(root),
+						SliceOutcome::Failed(error) => break Err(error),
+					}
+				}
+			} else {
+				entry.invoke(200)
+			};
+			let trace = TRACE.take().unwrap();
+			let first = &trace[0];
+			assert_eq!(first.bytes, b"ab");
+			assert_eq!((first.live, first.capacity, first.charged), (1, 2, 2));
+			if bytes == 4 {
+				let failure = result.unwrap_err();
+				assert_eq!(failure.error.kind, ErrorKind::StoreCapacity);
+				assert!(failure.cleanup_error.is_none());
+				let loc = failure.error.location.unwrap();
+				assert_eq!(&source[loc.start as usize..loc.end as usize], r#"b"xyz""#);
+				assert_eq!(trace.len(), 1);
+				assert_eq!(executor.test_output.as_deref(), Some(b"".as_slice()));
+			} else {
+				let root = result.unwrap();
+				assert_eq!(store.import(&root).unwrap(), Value::I64(42));
+				store.root_release(root).unwrap();
+				assert_eq!(trace.len(), 2);
+				let second = &trace[1];
+				assert_ne!(first.handle, second.handle);
+				assert_eq!(second.bytes, b"xyz");
+				assert_eq!((second.live, second.capacity, second.charged), (2, 3, 5));
+				assert_eq!(executor.test_output.as_deref(), Some(b"42\n".as_slice()));
+			}
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 		}
 	}
 }

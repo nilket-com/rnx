@@ -208,7 +208,20 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	)
 	.unwrap();
 	fs::write(root.join("helper.rn"), "pub fn value(){let x=b\"abc\";42}").unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
+	let check_sources = |label| {
+		let output = run(&root, &[], false, false, &["--debug-source"], label);
+		assert_eq!(output.stdout, b"once\n42\n");
+		let sources = String::from_utf8(output.stderr).unwrap();
+		for file in ["main.rn", "helper.rn"] {
+			let mark = format!("--- compiled source of {}", root.join(file).display());
+			assert_eq!(sources.matches(&mark).count(), 1, "{sources}");
+		}
+	};
+	check_sources("named");
+	fs::write(root.join("helper.rn"), "pub fn value(){let _=b\"abc\";42}").unwrap();
 	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	check_sources("wildcard");
 	fs::write(
 		root.join("helper.rn"),
 		r#"pub fn value(){let x=b"abc";x.clone();42}"#,
@@ -3810,6 +3823,380 @@ fn qualified_vec_work_preserves_ordered_effect_prefixes() {
 	fs::write(
 		root.join("main.rn"),
 		r#"pub fn main(_){let v=[];let i=0;while i<20{Vec::insert(v,0,i);println!("{}",Vec::remove(v,0));i+=1;}42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn unused_byte_bindings_match_the_file_oracle() {
+	let check =
+		|name: &str, source: &str, refusal: Option<&str>, stdout: &str, column: Option<usize>| {
+			let root = scratch(name);
+			if name == "bytes-helper" {
+				fs::write(root.join("helper.rn"), r#"pub fn value(){let x=b"abc";42}"#).unwrap();
+			}
+			fs::write(root.join("main.rn"), source).unwrap();
+			let budget = "2000000";
+
+			for native in [false, true] {
+				let mode = if native { "on" } else { "off" };
+				let flags = ["--budget", budget];
+				let reference = run(
+					&root,
+					&[],
+					true,
+					native,
+					&flags,
+					&format!("{mode}-reference"),
+				);
+				let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+				assert_eq!(
+					reference.status.code(),
+					Some(i32::from(column.is_some())),
+					"{name}: {reference:?}"
+				);
+				assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+				if let Some(position) = column {
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.contains(&format!("line 1, column {position}:")),
+						"{name}: {reference:?}"
+					);
+				} else {
+					assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+				}
+				assert_eq!(actual, reference, "{name}: {source}");
+				conditional_number_route(&root, native, budget, refusal, &actual);
+			}
+			fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		};
+	check(
+		"bytes-helper",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-inline",
+		r#"pub fn main(args){println!("once");let x=b"abc";42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-empty",
+		r#"pub fn main(_){let x=b"";println!("once");42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-nul",
+		r#"pub fn main(_){let x=b"a\0b";println!("once");42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-high",
+		r#"pub fn main(_){let x=b"\xff\x80";println!("once");42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-long",
+		&format!(
+			r#"pub fn main(_){{let x=b"{}";println!("once");42}}"#,
+			"abcd".repeat(1024)
+		),
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-together",
+		r#"pub fn main(_){let a=b"ab";let b=b"xyz";println!("once");42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-shadow",
+		r#"pub fn main(_){let x=b"a";let x=42;x}"#,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"bytes-shadow-inner",
+		r#"pub fn main(_){let x=b"a";{let x=b"bb";x.len()}}"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"bytes-shadow-outer",
+		r#"pub fn main(_){let x=b"ab";{let x=b"c";};x.len()}"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"bytes-repeat",
+		r#"pub fn main(_){let i=0;while i<3{let x=b"a";println!("{}",i);i+=1;}42}"#,
+		None,
+		"0\n1\n2\n42\n",
+		None,
+	);
+	check(
+		"bytes-early",
+		r#"pub fn main(_){let x=b"abc";println!("once");return 42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-propagate",
+		r#"fn f(){let x=b"abc";println!("once");Err(42)?;Ok(0)}pub fn main(_){match f(){Err(n)=>n,_=>0}}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-error",
+		r#"pub fn main(_){let x=b"abc";println!("once");panic!("expected")}"#,
+		None,
+		"once\n",
+		Some(46),
+	);
+	check(
+		"bytes-async",
+		r#"pub async fn main(_){let x=b"ab";println!("once");42}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-await",
+		r#"async fn answer(){42}pub async fn main(_){let x=b"ab";println!("once");answer().await}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-async-callee",
+		r#"async fn answer(){let x=b"ab";println!("once");42}pub async fn main(_){answer().await}"#,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-discard",
+		r#"pub fn main(_){b"x";42}"#,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"bytes-len",
+		r#"pub fn main(_){let x=b"abc";x.len()}"#,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"bytes-conversion-read",
+		r#"pub fn main(_){let s="abc";let x=s.into_bytes();x.len()}"#,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"bytes-wildcard",
+		r#"pub fn main(_){println!("once");let _=b"abc";42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-conversion",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-alias",
+		r#"pub fn main(_){println!("once");let x=b"xy";let y=x;42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-return",
+		r#"pub fn main(_){println!("once");let x=b"xy";return x}"#,
+		Some("ByteStr"),
+		"once\nb\"xy\"\n",
+		None,
+	);
+	check(
+		"bytes-aggregate",
+		r#"pub fn main(_){println!("once");let x=b"xy";let y=[x];42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-assign",
+		r#"pub fn main(_){println!("once");let x=b"xy";x=1;42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-argument",
+		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"xy";f(x)}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-capture",
+		r#"pub fn main(_){println!("once");let x=b"xy";let f=|| x.len();f()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"bytes-capture-async",
+		r#"pub fn main(_){println!("once");let x=b"xy";let f=async {x.len()};42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-indirect",
+		r#"pub fn main(_){println!("once");let x=b"xy";if false{x()};42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-dead",
+		r#"pub fn main(_){println!("once");let x=b"xy";if false{let y=x;};42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-read-and-escape",
+		r#"pub fn main(_){println!("once");let x=b"xy";x.len();let y=x;42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-nested-escape",
+		r#"pub fn main(_){println!("once");let x=b"xy";{let y=x;42}}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-shadow-bad",
+		r#"pub fn main(_){println!("once");let x=b"xy";let y=x;let x=b"x";x.len()}"#,
+		Some("ByteStr"),
+		"once\n1\n",
+		None,
+	);
+	check(
+		"bytes-mixed-literal-first-unused",
+		r#"pub fn main(_){println!("once");let a=b"a";let b=b"b";let alias=b;42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-mixed-literal-first-bad",
+		r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";let alias=b;42}"#,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-mixed-conversion-first-unused",
+		r#"pub fn main(_){println!("once");let s="bc";let a=b"a";let b=s.into_bytes();let alias=b;42}"#,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"bytes-mixed-conversion-first-bad",
+		r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";let alias=b;42}"#,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+}
+
+#[test]
+fn unused_byte_binding_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("unused-byte-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let i=0;while i<20{let x=b"abc";println!("{}",i);i+=1;}42}"#,
 	)
 	.unwrap();
 	for native in [false, true] {

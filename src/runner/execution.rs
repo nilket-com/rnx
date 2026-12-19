@@ -524,22 +524,25 @@ mod tests {
 				assert_eq!(undeclared.load(Ordering::SeqCst), legacy, "{body}");
 				assert_eq!(macros.load(Ordering::SeqCst), macro_count, "{body}");
 			}
-			typed.store(0, Ordering::SeqCst);
-			macros.store(0, Ordering::SeqCst);
-			assert_eq!(
-				run_files(
-					&context,
-					"mod helper; pub fn main(args) { helper::work() }",
-					Some(
-						r#"pub fn work() { probe::touch(); let value = probe::once!(42); let bytes = b"x"; value }"#
+			for helper in [
+				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let bytes = b"x"; value }"#,
+				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let _ = b"x"; value }"#,
+			] {
+				typed.store(0, Ordering::SeqCst);
+				macros.store(0, Ordering::SeqCst);
+				assert_eq!(
+					run_files(
+						&context,
+						"mod helper; pub fn main(args) { helper::work() }",
+						Some(helper),
+						options,
+						100_000,
 					),
-					options,
-					100_000,
-				),
-				0
-			);
-			assert_eq!(typed.load(Ordering::SeqCst), 1);
-			assert_eq!(macros.load(Ordering::SeqCst), 1);
+					0
+				);
+				assert_eq!(typed.load(Ordering::SeqCst), 1);
+				assert_eq!(macros.load(Ordering::SeqCst), 1);
+			}
 		}
 	}
 

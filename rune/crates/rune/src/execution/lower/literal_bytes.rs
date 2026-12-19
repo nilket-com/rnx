@@ -36,7 +36,21 @@ fn eligible_byte_bindings(
 	clone_tail: Option<hir::ExprId>,
 ) -> Result<HashSet<hir::Variable>> {
 	let mut forbidden = HashSet::new();
-	let mut reads = HashSet::new();
+	let mut eligible = HashSet::new();
+	// A direct literal needs no read. A conversion still needs an
+	// approved one. The same forbidden uses veto either source below.
+	for statement in block.statements {
+		let hir::Stmt::Local(local) = statement else {
+			continue;
+		};
+		let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) = local.pat.pat.kind
+		else {
+			continue;
+		};
+		if matches!(exprs.get(local.expr).kind, E::Lit(hir::Lit::ByteStr(_))) {
+			eligible.try_insert(*variable)?;
+		}
+	}
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
@@ -61,7 +75,7 @@ fn eligible_byte_bindings(
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
 						if let Some(var) = receiver(exprs, target) {
-							reads.try_insert(var)?;
+							eligible.try_insert(var)?;
 							for &argument in c.args {
 								pending.try_push(argument)?;
 							}
@@ -71,7 +85,7 @@ fn eligible_byte_bindings(
 					hir::Call::Meta { hash: DEBUG } => {
 						for &argument in c.args {
 							if let Some(var) = receiver(exprs, argument) {
-								reads.try_insert(var)?;
+								eligible.try_insert(var)?;
 							} else {
 								pending.try_push(argument)?;
 							}
@@ -87,7 +101,7 @@ fn eligible_byte_bindings(
 			}
 			E::Match(m) => {
 				if let Some(var) = receiver(exprs, m.expr).filter(|_| byte_match_arms(exprs, m)) {
-					reads.try_insert(var)?;
+					eligible.try_insert(var)?;
 					// Exempt only the scrutinee. Even an unreachable arm can capture or return it.
 					for arm in m.branches {
 						if let Some(id) = arm.condition {
@@ -112,8 +126,8 @@ fn eligible_byte_bindings(
 			_ => super::super::hir_walk::children(kind, &mut pending)?,
 		}
 	}
-	reads.retain(|var| !forbidden.contains(var));
-	Ok(reads)
+	eligible.retain(|var| !forbidden.contains(var));
+	Ok(eligible)
 }
 
 impl Lower<'_, '_> {
