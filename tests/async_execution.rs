@@ -1900,3 +1900,44 @@ fn local_byte_clone_is_not_repeated_on_interrupt() {
 		}
 	}
 }
+
+#[test]
+fn interrupted_async_file_never_reaches_forwarded_byte_length() {
+	let oracle = file_oracle::fixture(
+		"stock",
+		env!("CARGO_MANIFEST_DIR"),
+		env!("CARGO_BIN_EXE_rnx"),
+	);
+	let cli = std::path::Path::new(env!("CARGO_BIN_EXE_rnx"));
+	for mode in ["off", "on"] {
+		for (binary, selection) in [
+			(oracle, "rnx: engine=legacy".to_owned()),
+			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+		] {
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}/wait", listener.local_addr().unwrap());
+			let path = script(
+				"interrupt-byte-length.rn",
+				&format!(
+					r#"fn leaf(){{let x=b"ab";x.clone()}}pub async fn main(_){{println!("ready");http::get({url:?}).await?;leaf().len()}}"#
+				),
+			);
+			let ran = interrupt_file(
+				binary,
+				&[
+					"run",
+					"--debug-engine",
+					&format!("--native={mode}"),
+					"--budget",
+					"2000000000",
+					path.to_str().unwrap(),
+				],
+				None,
+				Signal::WhenRequest(listener),
+			);
+			assert_eq!(ran.code, Some(130), "{}", ran.stderr);
+			assert_eq!(ran.stdout, "ready\n");
+			assert_eq!(ran.stderr, format!("{selection}\ninterrupted\n"));
+		}
+	}
+}

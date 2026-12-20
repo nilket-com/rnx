@@ -112,6 +112,8 @@ impl Store {
 		let Payload::Bytes(bytes) = self.payload(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
+		#[cfg(test)]
+		tests::observe_read(self, handle, bytes.len());
 		Ok(bytes)
 	}
 }

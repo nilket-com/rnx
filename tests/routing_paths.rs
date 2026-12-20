@@ -1153,7 +1153,7 @@ fn file_byte_clone_returns_through_named_calls_only() {
 	pub fn main(args){println!("once");relay().len()}"#,
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	verify(&root, &[], "rnx: engine=execution ");
 	assert_eq!(
 		fs::read(root.join("off-auto.stdout")).unwrap(),
 		b"once\n2\n"
@@ -4841,7 +4841,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-checked-use",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
@@ -4921,6 +4921,655 @@ fn local_byte_clone_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn forwarded_byte_lengths_match_the_file_oracle() {
+	let check =
+		|name: &str, source: &str, refusal: Option<&str>, stdout: &str, column: Option<usize>| {
+			let root = scratch(name);
+			fs::write(root.join("main.rn"), source).unwrap();
+			let budget = "2000000";
+
+			for native in [false, true] {
+				let mode = if native { "on" } else { "off" };
+				let flags = ["--budget", budget];
+				let reference = run(
+					&root,
+					&[],
+					true,
+					native,
+					&flags,
+					&format!("{mode}-reference"),
+				);
+				let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+				assert_eq!(
+					reference.status.code(),
+					Some(i32::from(column.is_some())),
+					"{name}: {reference:?}"
+				);
+				assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+				if let Some(position) = column {
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.contains(&format!("line 1, column {position}:")),
+						"{name}: {reference:?}"
+					);
+				} else {
+					assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+				}
+				assert_eq!(actual, reference, "{name}: {source}");
+				conditional_number_route(&root, native, budget, refusal, &actual);
+			}
+			fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		};
+	check(
+		"length-example",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()} pub fn main(args){println!("once");relay().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-direct",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-quiet",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){leaf().len()}"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"length-two",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}fn via(){return (relay());}pub fn main(_){println!("once");via().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-three",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}fn via(){relay()} fn top(){via()}pub fn main(_){println!("once");top().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-converted",
+		r#"fn leaf(){let s="é!";let x=s.into_bytes();x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-empty",
+		r#"fn leaf(){let x=b"";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n0\n",
+		None,
+	);
+	check(
+		"length-nul",
+		r#"fn leaf(){let x=b"a\x00b";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-high",
+		r#"fn leaf(){let x=b"\xff\x80";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-long",
+		&r#"fn leaf(){let x=b"PAYLOAD";x.clone()}pub fn main(_){println!("once");leaf().len()}"#
+			.replace("PAYLOAD", &"z".repeat(4097)),
+		None,
+		"once\n4097\n",
+		None,
+	);
+	check(
+		"length-spare",
+		r#"fn leaf(){let x=b"ab";x.push(99);x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-return",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");return (leaf().len());}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-groups",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");(((leaf())).len())}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-held",
+		r#"fn leaf(){let x=b"ab";let c=x.clone();x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-export",
+		r#"mod inner{fn leaf(){let x=b"ab";x.clone()}pub fn work(args){leaf().len()}}pub use inner::work as main;"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"length-effects",
+		r#"fn arg(){println!("argument");42} fn leaf(n){println!("leaf");let x=b"ab";x.clone()} fn relay(n){println!("relay");leaf(n)} fn top(n){println!("top");relay(n)} pub fn main(_){println!("main");top(arg()).len()}"#,
+		None,
+		"main\nargument\ntop\nrelay\nleaf\n2\n",
+		None,
+	);
+	check(
+		"length-panic",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(n){println!("relay");if n==42{panic!("stop")};leaf()}pub fn main(_){println!("once");relay(42).len()}"#,
+		None,
+		"once\nrelay\n",
+		Some(72),
+	);
+	check(
+		"length-script",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn len(){println!("len");0}pub fn main(_){len();leaf().len()}"#,
+		None,
+		"len\n2\n",
+		None,
+	);
+	check(
+		"length-member",
+		r#"struct S;impl S{fn leaf(self){println!("method");42}}fn leaf(){let x=b"ab";x.clone()}pub fn main(_){S.leaf();leaf().len()}"#,
+		None,
+		"method\n2\n",
+		None,
+	);
+	check(
+		"length-vector",
+		r#"fn leaf(){[1,2,3]}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-other-type",
+		r#"struct S;impl S{fn len(self){17}}fn leaf(){S}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n17\n",
+		None,
+	);
+	check(
+		"length-free-len",
+		r#"fn len(){9}pub fn main(_){println!("once");len()}"#,
+		None,
+		"once\n9\n",
+		None,
+	);
+	check(
+		"length-observer",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}pub fn main(_){println!("once");relay()}"#,
+		None,
+		"once\nb\"ab\"\n",
+		None,
+	);
+	check(
+		"length-local",
+		r#"pub fn main(_){println!("once");let x=b"ab";x.len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-clone",
+		r#"pub fn main(_){println!("once");let x=b"ab";x.clone().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-capacity",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().capacity()}"#,
+		Some("Method"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-arity",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len(1)}"#,
+		Some("Method"),
+		"once\n",
+		Some(65),
+	);
+	check(
+		"length-parameter",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len::<i64>()}"#,
+		Some("Method"),
+		"once\n",
+		Some(65),
+	);
+	check(
+		"length-arithmetic",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf().len()+1;println!("after");n}"#,
+		Some("ByteStr"),
+		"once\nafter\n3\n",
+		None,
+	);
+	check(
+		"length-binding",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let b=leaf();let n=b.len();println!("after");n}"#,
+		Some("ByteStr"),
+		"once\nafter\n2\n",
+		None,
+	);
+	check(
+		"length-held-length",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf().len();println!("after");n}"#,
+		Some("ByteStr"),
+		"once\nafter\n2\n",
+		None,
+	);
+	check(
+		"length-argument",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn sink(n){println!("after");n}pub fn main(_){println!("once");sink(leaf().len())}"#,
+		Some("ByteStr"),
+		"once\nafter\n2\n",
+		None,
+	);
+	check(
+		"length-condition",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if leaf().len()==2{println!("after");1}else{0}}"#,
+		Some("ByteStr"),
+		"once\nafter\n1\n",
+		None,
+	);
+	check(
+		"length-conditional",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if true{leaf().len()}else{0}}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-non-tail",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len();println!("after");42}"#,
+		Some("ByteStr"),
+		"once\nafter\n42\n",
+		None,
+	);
+	check(
+		"length-early",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if true{return leaf().len()};0}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-extra-return",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{return 0};leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-label",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");'a: {leaf().len()}}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-try",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");Some(2)?;leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-second",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{leaf()};leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-token",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let f=leaf;leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-main-call",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{main(0)};leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-mixed-lit",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let a=b"bad";let alias=a;leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-mixed-conv",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let s="bad";let a=s.into_bytes();let alias=a;leaf().len()}"#,
+		Some("Method"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-helper",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){leaf().len()}pub fn main(_){println!("once");let n=relay();println!("after");n}"#,
+		Some("ByteStr"),
+		"once\nafter\n2\n",
+		None,
+	);
+	check(
+		"length-other-caller",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}pub fn other(){leaf().len()}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-other-token",
+		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-other-producer",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn other(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-helper-return",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-async",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub async fn main(_){println!("once");leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-mixed-order",
+		r#"fn leaf(){let s="é!";let x=s.into_bytes();x.clone()}pub fn main(_){println!("once");let x=b"bad";let y=x;leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-alias",
+		r#"fn leaf(){let x=b"ab";let a=x;x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-cycle",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn a(){if true{panic!("cycle")};b()} fn b(){a()}pub fn main(_){println!("once");a().len()}"#,
+		Some("ByteStr"),
+		"once\n",
+		Some(48),
+	);
+	check(
+		"length-yield",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		Some("Yield"),
+		"once\n",
+		Some(91),
+	);
+	check(
+		"length-method-collision",
+		r#"struct S;impl S{fn len(self){17}}fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("{}",S.len());leaf().len()}"#,
+		Some("Method"),
+		"17\n2\n",
+		None,
+	);
+	check(
+		"length-mixed-main-first",
+		r#"pub fn main(_){let x=b"bad";let y=x;leaf().len()}fn leaf(){let x=b"ab";x.clone()}"#,
+		Some("ByteStr"),
+		"2\n",
+		None,
+	);
+	check(
+		"length-mixed-before",
+		r#"pub fn main(_){let s="bad";let a=s.into_bytes();let z=a;leaf().len()}fn leaf(){let x=b"ab";x.clone()}"#,
+		Some("Method"),
+		"2\n",
+		None,
+	);
+	check(
+		"length-second-len",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn other(){[3]}pub fn main(_){println!("{}",other().len());leaf().len()}"#,
+		None,
+		"1\n2\n",
+		None,
+	);
+	check(
+		"length-helper-try",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){Some(1)?;leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-arity-receiver",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf(1).len()}"#,
+		Some("ByteStr"),
+		"once\n",
+		Some(65),
+	);
+	check(
+		"length-bare-return",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");return leaf().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-explicit-leaf",
+		r#"fn leaf(){let x=b"ab";return (x.clone());}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-two-modules",
+		r#"mod inner{fn leaf(){let x=b"ab";x.clone()}pub fn work(_){leaf().len()}}mod api{pub use crate::inner::work as run;}pub use api::run as main;"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"length-wrong-helper",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){leaf(4)}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n",
+		Some(44),
+	);
+	check(
+		"length-helper-label",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){'label: {leaf()}}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-helper-conditional",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){if true{leaf()}else{[]}}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-holder",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf();println!("after");n.len()}"#,
+		Some("ByteStr"),
+		"once\nafter\n2\n",
+		None,
+	);
+	check(
+		"length-forwarded-token",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let f=leaf;f().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-reexport-second",
+		r#"mod inner{fn leaf(){let x=b"ab";x.clone()}pub fn work(_){leaf().len()}pub fn other(){work(0)}}pub use inner::work as main;"#,
+		Some("ByteStr"),
+		"2\n",
+		None,
+	);
+	check(
+		"length-bad-helper-return",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){return leaf();42}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-mixed-arity",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn f(a){1}pub fn main(_){if false{f()};leaf().len()}"#,
+		Some("ByteStr"),
+		"2\n",
+		None,
+	);
+	check(
+		"length-mixed-method",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){if false{1.no_such_method()};leaf().len()}"#,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"length-self-in-main",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{let f=main;};leaf().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-unreachable-leaf",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){[1]}pub fn main(_){println!("once");relay().len()}"#,
+		Some("ByteStr"),
+		"once\n1\n",
+		None,
+	);
+	check(
+		"length-other-length",
+		r#"fn leaf(){let x=b"ab";x.clone()}fn other(){[1,2,3]}pub fn main(_){println!("once");other().len()}"#,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"length-method-call",
+		r#"fn leaf(){let x=b"ab";x.clone()}struct S;impl S{fn relay(self){leaf()}}pub fn main(_){println!("once");S.relay().len()}"#,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"length-formatted",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("{:04}",7);leaf().len()}"#,
+		None,
+		"0007\n2\n",
+		None,
+	);
+	check(
+		"length-formatted-vec",
+		r#"fn leaf(){[1,2,3]}pub fn main(_){println!("{:04}",7);leaf().len()}"#,
+		None,
+		"0007\n3\n",
+		None,
+	);
+}
+
+#[test]
+fn forwarded_byte_length_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("forwarded-byte-length-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"fn leaf(){let x=b"ab";let i=0;while i<20{println!("{}",i);i+=1;}x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n2\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

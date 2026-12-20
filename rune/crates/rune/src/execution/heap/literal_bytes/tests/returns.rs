@@ -36,6 +36,7 @@ const CHAIN: &str = r#"fn leaf(){let b=b"a";b.push(98);b.clone()}
 
 #[test]
 fn only_file_observation_can_receive_the_forwarded_clone() {
+	check_scalar_entry();
 	let program = file(CHAIN).unwrap();
 	let mut store = Store::new(Limits::default()).unwrap();
 	let mut executor = Executor::new().unwrap();
@@ -119,6 +120,14 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 
 #[test]
 fn every_caller_must_forward_and_the_original_stays_local() {
+	let held = r#"fn leaf(){let b=b"ab";let c=b.clone();b.clone()} pub fn main(){leaf().len()}"#;
+	file(held).unwrap();
+	frontend::byte_returns::INVALIDATE_SITE.set(true);
+	let error = file(held).err().unwrap();
+	assert!(!frontend::byte_returns::INVALIDATE_SITE.get());
+	assert_eq!(error.refusal, Some(Refusal::ByteStr));
+	let at = error.location.unwrap();
+	assert_eq!(&held[at.start as usize..at.end as usize], r#"b"ab""#);
 	for extra in [
 		"leaf().len()",
 		"[leaf()]",
@@ -139,7 +148,6 @@ fn every_caller_must_forward_and_the_original_stays_local() {
 		r#"pub fn main(){let b=b"ab";let c=b.clone();c}"#,
 		r#"pub fn main(){let b=b"ab";let c=b.clone();c.clone()}"#,
 		r#"pub fn main(){let b=b"ab";let c=b.clone();return c.clone()}"#,
-		r#"fn leaf(){let b=b"ab";let c=b.clone();b.clone()} pub fn main(){leaf().len()}"#,
 	] {
 		assert_eq!(file(source).err().unwrap().refusal, Some(Refusal::ByteStr));
 	}
@@ -147,6 +155,7 @@ fn every_caller_must_forward_and_the_original_stays_local() {
 
 #[test]
 fn byte_return_exits_release_each_frame_in_both_drivers() {
+	check_scalar_exits();
 	for (before, fuel, limit, expected) in [
 		("", 200, 20, None),
 		("", 200, 8, Some(ErrorKind::StoreCapacity)),
@@ -194,5 +203,251 @@ fn byte_return_exits_release_each_frame_in_both_drivers() {
 			assert_eq!(outcome, expected, "sliced={sliced} {source}");
 			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 		}
+	}
+}
+
+fn check_scalar_entry() {
+	use crate::execution::code::{Op, LOCAL_BYTES_LEN};
+	// The certified operand precedes all six-word format records.
+	// An ordinary Vec length leaves the same pool without that word.
+	for (result, certified) in [(r#"let b=b"ab";b.clone()"#, true), ("[1,2,3]", false)] {
+		let source = std::format!(
+			r#"fn leaf(){{{result}}} pub fn main(){{println!("{{:04}} {{:03}}",7,5);leaf().len()}}"#
+		);
+		let program = file(&source).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let f = program.code.function(main).unwrap();
+		let mut specs = std::vec::Vec::new();
+		let mut lengths = 0;
+		for pc in 0..f.len() {
+			match f.operation(pc).unwrap() {
+				Op::Template {
+					args_start,
+					args_len,
+					..
+				} => {
+					let parts = &f.args[args_start as usize..(args_start + args_len) as usize];
+					specs.extend(
+						parts
+							.as_chunks::<2>()
+							.0
+							.iter()
+							.filter(|pair| pair[1] >= 2)
+							.map(|pair| pair[1] as usize - 2),
+					);
+				}
+				Op::Len { .. } => {
+					assert!(!certified);
+					lengths += 1;
+				}
+				Op::Call {
+					function: LOCAL_BYTES_LEN,
+					args_start,
+					args_len: 1,
+					..
+				} => {
+					assert!(certified);
+					assert_eq!(args_start as usize + 1, specs[0]);
+					lengths += 1;
+				}
+				_ => (),
+			}
+		}
+		assert_eq!(lengths, 1);
+		assert_eq!(specs, [f.args.len() - 12, f.args.len() - 6]);
+	}
+	for tail in ["relay().len()", "return (relay()).len();"] {
+		let source = CHAIN.replace("main(){relay()}", &std::format!("main(){{{tail}}}"));
+		let program = file(&source).unwrap();
+		assert!(!program.returns_file_bytes());
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let relay = program.function(Hash::type_hash(["relay"])).unwrap();
+		let mut store = Store::new(Limits::default()).unwrap();
+		let mut executor = Executor::new().unwrap();
+		for name in ["leaf", "relay", "main"] {
+			let id = program.function(Hash::type_hash([name])).unwrap();
+			assert_eq!(program.entry_eligible(id), id == main);
+			assert!(executor
+				.prepare_byte_file(&program, &mut store, id, &[])
+				.is_err());
+			if id != main {
+				assert!(executor.prepare(&program, &mut store, id, &[]).is_err());
+				assert_eq!(
+					executor
+						.invoke(&program, &mut store, id, &[], 500)
+						.unwrap_err()
+						.error
+						.refusal,
+					Some(Refusal::Entry)
+				);
+			}
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+
+		// Returning the scalar root must not be what finally drops the copy.
+		let f = program.code.function(main).unwrap();
+		let mut ops = (0..f.len()).map(|pc| f.operation(pc).unwrap());
+		let Some(Op::Call {
+			out: slot,
+			function,
+			..
+		}) = ops.next()
+		else {
+			panic!("{tail}")
+		};
+		assert_eq!(function, relay);
+		let Some(Op::Call {
+			out,
+			function: LOCAL_BYTES_LEN,
+			args_start,
+			args_len: 1,
+		}) = ops.next()
+		else {
+			panic!("{tail}")
+		};
+		assert_eq!(f.args[args_start as usize], slot);
+		assert_ne!(out, slot);
+		assert!(matches!(ops.next(), Some(Op::Release { value }) if value == slot));
+		assert!(matches!(ops.next(), Some(Op::Return { value }) if value == out));
+	}
+}
+
+fn check_scalar_exits() {
+	for sliced in [false, true] {
+		for (init, bytes, entries, charge) in [
+			(r#"let x=b"abc";"#, b"abc".as_slice(), 2, 6),
+			(
+				r#"let s="abc";let x=s.into_bytes();"#,
+				b"abc".as_slice(),
+				3,
+				6,
+			),
+			(r#"let x=b"abc";let c=x.clone();"#, b"abc".as_slice(), 3, 9),
+			(r#"let x=b"a";x.push(98);"#, b"ab".as_slice(), 2, 10),
+			(r#"let x=b"";"#, b"".as_slice(), 2, 0),
+			(r#"let s="";let x=s.into_bytes();"#, b"".as_slice(), 3, 0),
+		] {
+			let source = std::format!("fn leaf(){{{init}x.clone()}}fn relay(){{return leaf();}}pub fn main(){{relay().len()}}");
+			for allowance in 0..=2 {
+				let limits = if charge == 0 {
+					Limits {
+						entries: entries - 1 + allowance,
+						bytes: 0,
+					}
+				} else {
+					Limits {
+						entries,
+						bytes: charge - 1 + allowance,
+					}
+				};
+				let error = (allowance == 0).then_some(ErrorKind::StoreCapacity);
+				run_scalar(&source, sliced, limits, error, bytes, entries, charge);
+			}
+		}
+		for error in [
+			ErrorKind::Panic,
+			ErrorKind::FuelExhausted,
+			ErrorKind::Cancelled,
+		] {
+			let before = if error == ErrorKind::Panic {
+				r#"panic!("stop");"#
+			} else {
+				"loop{};"
+			};
+			let source = std::format!(
+				r#"fn leaf(){{let x=b"abc";dbg!(42);{before}x.clone()}}pub fn main(){{leaf().len()}}"#
+			);
+			run_scalar(
+				&source,
+				sliced,
+				Limits::default(),
+				Some(error),
+				b"abc",
+				2,
+				6,
+			);
+		}
+	}
+}
+
+fn run_scalar(
+	source: &str,
+	sliced: bool,
+	limits: Limits,
+	expected: Option<ErrorKind>,
+	bytes: &[u8],
+	entries: usize,
+	charge: usize,
+) {
+	use crate::execution::execute::cancel_at_charge_for_test;
+	let program = file(source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(limits).unwrap();
+	let mut executor = Executor::new().unwrap();
+	for _ in 0..2 {
+		executor.test_output = Some(std::vec::Vec::new());
+		TRACE.replace(Some(std::vec::Vec::new()));
+		READS.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+		if expected == Some(ErrorKind::Cancelled) {
+			cancel_at_charge_for_test(Some(20));
+		}
+		let result = if sliced {
+			let mut call = entry.start_sliced(200).unwrap();
+			loop {
+				match call.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => continue,
+					SliceOutcome::Complete(root) => break Ok(root),
+					SliceOutcome::Failed(failure) => break Err(failure),
+				}
+			}
+		} else {
+			entry.invoke(200)
+		};
+		cancel_at_charge_for_test(None);
+		let trace = TRACE.take().unwrap();
+		let reads = READS.take().unwrap();
+		let copies =
+			usize::from(source.contains("let c=x.clone()")) + usize::from(expected.is_none());
+		assert_eq!(trace.len(), 1 + copies, "{source} {expected:?}");
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		match result {
+			Ok(root) => {
+				assert_eq!(expected, None);
+				assert_eq!(store.import(&root).unwrap(), Value::U64(bytes.len() as u64));
+				let copy = &trace[copies];
+				assert!(trace[..copies].iter().all(|p| p.handle != copy.handle));
+				assert_eq!((copy.live, copy.charged), (entries, charge));
+				assert_eq!(copy.bytes, bytes);
+				assert_eq!(copy.capacity, bytes.len());
+				let mut seen = reads.iter().filter(|r| r.handle == copy.handle);
+				let read = seen.next().unwrap();
+				assert_eq!(
+					(read.live, read.charged, read.len),
+					(1, bytes.len(), bytes.len())
+				);
+				assert!(seen.next().is_none());
+				store.root_release(root).unwrap();
+			}
+			Err(failure) => {
+				assert_eq!(Some(failure.error.kind), expected, "{source}");
+				assert!(failure.cleanup_error.is_none());
+				if expected == Some(ErrorKind::StoreCapacity) {
+					let loc = failure.error.location.unwrap();
+					let start = source.rfind("x.clone()").unwrap();
+					assert_eq!(
+						(loc.start as usize, loc.end as usize),
+						(start, start + "x.clone()".len())
+					);
+				}
+			}
+		}
+		let output: &[u8] = if source.contains("dbg!") {
+			b"42\n"
+		} else {
+			b""
+		};
+		assert_eq!(executor.test_output.as_deref(), Some(output));
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 }

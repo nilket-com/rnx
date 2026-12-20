@@ -1,19 +1,146 @@
-//! A file may render an independently cloned Bytes. Keep the proof on resolved
-//! script identities until the complete set of bodies and source uses is known.
+//! A file may render an independent byte clone or return its length. Keep the proof
+//! on resolved script identities until all bodies and source uses are known.
+use super::super::code::{Op, LOCAL_BYTES_LEN};
 use super::*;
+use crate::alloc::Box;
 use crate::hir::{self, ExprKind as E};
 
 #[derive(Default)]
 pub(super) struct Returns {
 	forward: crate::hash::Map<Hash>,
+	length: Option<Box<LengthSite>>,
 	pub(super) producers: Vec<(Hash, Error)>,
 }
 
+/// Only the resolved main can consume the last return. HIR identifiers
+/// are local to that body. Keep no borrowed expression after lowering.
+pub(in crate::execution) struct LengthSite {
+	owner: Hash,
+	callee: Hash,
+	expression: hir::ExprId,
+	target: hir::ExprId,
+	emitted: Option<(u32, u32, u32)>,
+	duplicate: bool,
+	prefix: usize,
+	descriptors: Vec<u32>,
+}
+
+#[cfg(test)]
+std::thread_local! {
+	pub(in crate::execution) static INVALIDATE_SITE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+impl LengthSite {
+	pub(in crate::execution) fn record(
+		&mut self,
+		exprs: &hir::Exprs<'_>,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		pc: u32,
+		out: u32,
+		value: u32,
+	) {
+		if self.target != target
+			|| !matches!(exprs.get(self.expression).kind, E::Call(site) if core::ptr::eq(site, call))
+		{
+			return;
+		}
+		#[cfg(test)]
+		let pc = if INVALIDATE_SITE.replace(false) {
+			u32::MAX
+		} else {
+			pc
+		};
+		if self.emitted.replace((pc, out, value)).is_some() {
+			self.duplicate = true;
+		}
+	}
+
+	pub(in crate::execution) fn record_formats(
+		&mut self,
+		prefix: usize,
+		specs: &[(u32, [u32; 6])],
+	) -> Result<()> {
+		self.prefix = prefix;
+		for &(index, _) in specs {
+			self.descriptors.try_push(index)?;
+		}
+		Ok(())
+	}
+
+	/// A generic length costs no argument word. Add the certified call's
+	/// operand only once the entire file proves that this value is Bytes.
+	fn patch(&self, function: &mut Function, refusal: Error) -> Result<()> {
+		let (pc, out, value) = self.emitted.ok_or(refusal)?;
+		let Ok(Op::Len {
+			out: dest,
+			value: src,
+		}) = function.operation(pc as usize)
+		else {
+			return Err(refusal);
+		};
+		if self.duplicate || (dest, src) != (out, value) {
+			return Err(refusal);
+		}
+
+		// Template spec records must remain a suffix. Every recorded fixup
+		// points into the prefix and encodes the record's offset plus two.
+		let mut offset = self.prefix;
+		let mut previous = None;
+		for &index in &self.descriptors {
+			let index = index as usize;
+			if index >= self.prefix
+				|| previous.is_some_and(|p| p >= index)
+				|| function.args.get(index).map(|&v| v as usize) != offset.checked_add(2)
+			{
+				return Err(refusal);
+			}
+			offset = offset.checked_add(6).ok_or(refusal)?;
+			previous = Some(index);
+		}
+		if offset != function.args.len() {
+			return Err(refusal);
+		}
+		let preserve = |error: Error| {
+			if error.kind == ErrorKind::Allocation {
+				error
+			} else {
+				refusal
+			}
+		};
+		let args_start = u32::try_from(self.prefix).map_err(|_| refusal)?;
+		function.arguments(&[value]).map_err(preserve)?;
+		function.args[self.prefix..].rotate_right(1);
+		for &index in &self.descriptors {
+			let spec = &mut function.args[index as usize];
+			*spec = spec.checked_add(1).ok_or(refusal)?;
+		}
+		function
+			.patch(
+				pc,
+				Op::Call {
+					out,
+					function: LOCAL_BYTES_LEN,
+					args_start,
+					args_len: 1,
+				},
+			)
+			.map_err(preserve)
+	}
+}
+
 impl Returns {
+	pub(super) fn length_for(&mut self, owner: Hash) -> Option<&mut LengthSite> {
+		self.length
+			.as_deref_mut()
+			.filter(|site| site.owner == owner)
+	}
+
 	/// Only a single unconditional tail can carry the result in this cut.
 	pub(super) fn tail(
 		&mut self,
 		owner: Hash,
+		is_main: bool,
 		exprs: &hir::Exprs<'_>,
 		item: &hir::ItemFn<'_>,
 	) -> Result<Option<hir::ExprId>> {
@@ -37,13 +164,6 @@ impl Returns {
 		let E::Call(call) = exprs.get(value).kind else {
 			return Ok(None);
 		};
-		let next = match call.call {
-			hir::Call::Meta { hash } => Some(hash),
-			hir::Call::Associated {
-				hash, name_hash, ..
-			} if hash == name_hash && hash == Hash::ident("clone") && call.args.is_empty() => None,
-			_ => return Ok(None),
-		};
 		if body.label.is_some()
 			|| exprs.expressions().any(|expr| match expr.kind {
 				E::Return(_) => !core::ptr::eq(expr, exprs.get(id)),
@@ -52,12 +172,51 @@ impl Returns {
 			}) {
 			return Ok(None);
 		}
-		if let Some(next) = next {
-			self.forward.try_insert(owner, next)?;
-			Ok(None)
-		} else {
-			Ok(Some(value))
+		match call.call {
+			hir::Call::Meta { hash } => {
+				self.forward.try_insert(owner, hash)?;
+			}
+			hir::Call::Associated {
+				hash, name_hash, ..
+			} if hash == name_hash && hash == Hash::ident("clone") && call.args.is_empty() => {
+				return Ok(Some(value))
+			}
+			hir::Call::Associated {
+				hash,
+				name_hash,
+				target,
+			} if is_main
+				&& hash == name_hash
+				&& hash == Hash::ident("len")
+				&& call.args.is_empty() =>
+			{
+				let mut receiver = target;
+				while let E::Group(inner) = exprs.get(receiver).kind {
+					receiver = inner;
+				}
+				let E::Call(receiver) = exprs.get(receiver).kind else {
+					return Ok(None);
+				};
+				let hir::Call::Meta { hash: callee } = receiver.call else {
+					return Ok(None);
+				};
+				self.length = Some(
+					Box::try_new(LengthSite {
+						owner,
+						callee,
+						expression: value,
+						target,
+						emitted: None,
+						duplicate: false,
+						prefix: 0,
+						descriptors: Vec::new(),
+					})
+					.map_err(crate::alloc::Error::from)?,
+				);
+			}
+			_ => (),
 		}
+		Ok(None)
 	}
 
 	pub(super) fn seal(
@@ -65,7 +224,8 @@ impl Returns {
 		sync_file: bool,
 		main: Hash,
 		uses: &[Hash],
-		entries: &[(Hash, Option<Function>, Option<Location>)],
+		entries: &mut [(Hash, Option<Function>, Option<Location>)],
+		transaction: &CompileTransaction,
 		internal: &mut Vec<u32>,
 	) -> Result<Option<u32>> {
 		let Some(&(producer, baseline_refusal)) = self.producers.first() else {
@@ -77,6 +237,20 @@ impl Returns {
 		}
 		let mut current = main;
 		let mut chain = crate::alloc::HashSet::new();
+		if let Some(site) = &self.length {
+			// Preserve the refusal that preceded the final arity check.
+			if site.owner != main
+				|| transaction
+					.wrong_parameters(|id| {
+						entries.get(id as usize)?.1.as_ref().map(|f| f.parameters)
+					})
+					.is_some()
+			{
+				return Err(refusal());
+			}
+			chain.try_insert(main)?;
+			current = site.callee;
+		}
 		loop {
 			if !chain.try_insert(current)? {
 				return Err(refusal());
@@ -100,18 +274,34 @@ impl Returns {
 			return Err(refusal());
 		}
 		let mut main_id = None;
-		for (index, (hash, _, _)) in entries.iter().enumerate() {
+		let mut found = 0;
+		for (index, (hash, function, _)) in entries.iter().enumerate() {
 			if chain.contains(hash) {
 				let id = index as u32;
-				if internal.contains(&id) {
+				if internal.contains(&id) || function.is_none() {
 					return Err(refusal());
 				}
-				internal.try_push(id)?;
+				found += 1;
 				if *hash == main {
 					main_id = Some(id);
+					if self.length.is_some() {
+						continue;
+					}
 				}
+				internal.try_push(id)?;
 			}
 		}
-		Ok(Some(main_id.ok_or_else(refusal)?))
+		let id = main_id.ok_or_else(refusal)?;
+		if found != chain.len() {
+			return Err(refusal());
+		}
+		if let Some(site) = &self.length {
+			site.patch(
+				entries[id as usize].1.as_mut().ok_or_else(refusal)?,
+				baseline_refusal,
+			)?;
+			return Ok(None);
+		}
+		Ok(Some(id))
 	}
 }

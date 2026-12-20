@@ -110,7 +110,7 @@ pub(crate) enum AwaitPolicy {
 	Session,
 }
 
-pub(crate) fn function(
+pub(super) fn function(
 	exprs: &hir::Exprs<'_>,
 	item: &hir::ItemFn<'_>,
 	captures: &[hir::Variable],
@@ -133,6 +133,7 @@ pub(crate) fn function(
 	sealed_file: bool,
 	file_locals: bool,
 	clone_tail: Option<hir::ExprId>,
+	length_site: Option<&mut super::frontend::byte_returns::LengthSite>,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
 	let producer = constants.generators.contains_key(&body_hash);
@@ -145,6 +146,7 @@ pub(crate) fn function(
 		closures,
 		file_locals,
 		clone_tail,
+		length_site,
 		await_policy,
 		opaque,
 		sealed_file,
@@ -226,6 +228,9 @@ pub(crate) fn function(
 		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
+	if let Some(site) = cx.length_site {
+		site.record_formats(cx.function.args.len(), &cx.format_specs)?;
+	}
 	for (descriptor, words) in core::mem::take(&mut cx.format_specs) {
 		let (start, len) = cx.function.arguments(&words)?;
 		if len != 6 {
@@ -271,6 +276,7 @@ struct Lower<'a, 'hir> {
 	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
 	secondary: &'a [(Hash, super::frontend::SecondaryPolicy)],
 	clone_tail: Option<hir::ExprId>,
+	length_site: Option<&'a mut super::frontend::byte_returns::LengthSite>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
 	opaque: Option<&'a super::frontend::opaque::Proof>,
@@ -3358,7 +3364,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 		if hash == Hash::ident("len") && call.args.is_empty() {
 			let value = self.operand(target)?;
-			self.emit(Op::Len { out, value }, span)?;
+			let pc = self.emit(Op::Len { out, value }, span)?;
+			if let Some(site) = self.length_site.as_deref_mut() {
+				site.record(self.exprs, call, target, pc, out, value);
+			}
 		} else if hash == Hash::ident("clone") && call.args.is_empty() {
 			let value = self.operand(target)?;
 			self.emit(

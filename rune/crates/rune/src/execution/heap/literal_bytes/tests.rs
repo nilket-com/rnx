@@ -16,7 +16,28 @@ struct Observation {
 	live: usize,
 }
 
+struct Read {
+	handle: Handle,
+	len: usize,
+	live: usize,
+	charged: usize,
+}
+
+pub(super) fn observe_read(store: &Store, handle: Handle, len: usize) {
+	READS.with_borrow_mut(|reads| {
+		if let Some(reads) = reads {
+			reads.push(Read {
+				handle,
+				len,
+				live: store.live_entries(),
+				charged: store.payload_bytes(),
+			});
+		}
+	});
+}
+
 std::thread_local! {
+	static READS: RefCell<Option<std::vec::Vec<Read>>> = const { RefCell::new(None) };
 	static TRACE: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
 }
 
@@ -410,6 +431,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 		r#"pub fn main(s){let x=b"ab";let n=42;(#{},n)}"#,
 		r#"fn f(){let x=b"ab";42} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"fn f(){let b=b"ab";b.clone()} pub fn main(s){let n=f();(#{},n)}"#,
+		r#"fn leaf(){let b=b"ab";b.clone()} fn f(){leaf().len()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let t="abc";let b=t.into_bytes();let n=b.len();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=x.len();(#{},n)}"#,
 		r#"fn f(){let x=b"ab";x.len()} pub fn main(s){let n=f();(#{},n)}"#,
@@ -682,6 +704,11 @@ fn check_byte_binding_contexts() {
 	compile(clones).unwrap();
 	check(clones, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);
 	let modules = Context::with_default_modules().unwrap();
+	let direct = r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#;
+	check(direct, &modules, false, Refusal::ByteStr, r#"b"ab""#);
+	let mut sources = Sources::new();
+	sources.insert(Source::memory(direct).unwrap()).unwrap();
+	frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
 	for (source, reason, span) in [
 		(
 			r#"pub fn main(_){println!("once");let x=b"abc";let _=x.clone();42}"#,
@@ -832,11 +859,6 @@ fn check_byte_binding_contexts() {
 			r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
-		),
-		(
-			r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
-			Refusal::ByteStr,
-			r#"b"ab""#,
 		),
 		(
 			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,

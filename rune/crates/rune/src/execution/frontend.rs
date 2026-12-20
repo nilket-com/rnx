@@ -145,7 +145,7 @@ impl Program {
 	}
 }
 
-mod byte_returns;
+pub(super) mod byte_returns;
 pub(crate) mod opaque;
 pub(crate) mod receiver_proofs;
 
@@ -666,7 +666,8 @@ impl Collector {
 			&& matches!(body_kind, BodyKind::PublicFileMain | BodyKind::Function)
 			&& !constants.async_functions.contains(&hash)
 		{
-			self.byte_returns.tail(hash, exprs, item)?
+			self.byte_returns
+				.tail(hash, self.is_file_main(hash), exprs, item)?
 		} else {
 			None
 		};
@@ -879,6 +880,7 @@ impl Collector {
 			self.checked_files,
 			self.opaque_session.is_none(),
 			tail,
+			self.byte_returns.length_for(hash),
 			if matches!(body_kind, BodyKind::FileAsync { .. }) {
 				super::lower::AwaitPolicy::File
 			} else if self.opaque_session.is_some()
@@ -956,7 +958,8 @@ impl Collector {
 			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
 			main,
 			&self.source_uses,
-			&self.entries,
+			&mut self.entries,
+			&self.transaction,
 			&mut entry_ineligible,
 		)?;
 		for &id in self.transaction.callable_ids.values() {

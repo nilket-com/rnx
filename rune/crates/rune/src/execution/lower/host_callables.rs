@@ -634,6 +634,7 @@ impl<'hir> Lower<'_, 'hir> {
 			held_calls: None,
 			file_locals: false,
 			clone_tail: None,
+			length_site: None,
 			function: Function::new(arity.max(1), arity)?,
 			next: 0,
 			high: 0,
