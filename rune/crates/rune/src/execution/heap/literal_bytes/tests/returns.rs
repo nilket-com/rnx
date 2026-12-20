@@ -39,6 +39,7 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 	check_scalar_entry();
 	check_mixed_entry();
 	check_direct_entry();
+	check_literal_entry();
 	let program = file(CHAIN).unwrap();
 	let mut store = Store::new(Limits::default()).unwrap();
 	let mut executor = Executor::new().unwrap();
@@ -124,6 +125,7 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 fn every_caller_must_forward_and_the_original_stays_local() {
 	check_mixed_seal();
 	check_direct_seal();
+	check_literal_seal();
 	let held = r#"fn leaf(){let b=b"ab";let c=b.clone();b.clone()} pub fn main(){leaf().len()}"#;
 	file(held).unwrap();
 	frontend::byte_returns::INVALIDATE_SITE.set(true);
@@ -160,6 +162,7 @@ fn byte_return_exits_release_each_frame_in_both_drivers() {
 	check_scalar_exits();
 	check_mixed_exits();
 	check_direct_exits();
+	check_literal_exits();
 	for (before, fuel, limit, expected) in [
 		("", 200, 20, None),
 		("", 200, 8, Some(ErrorKind::StoreCapacity)),
@@ -1267,5 +1270,309 @@ fn check_direct_exits() {
 		for sliced in [false, true] {
 			DirectDriver { bytes, sliced }.callbacks();
 		}
+	}
+}
+
+const LITERAL: &str = r#"fn leaf(){return ((b"abc"));}fn relay(){leaf()}pub fn main(){relay()}"#;
+
+fn check_literal_entry() {
+	use crate::execution::execute::PrepareError;
+	let program = file(LITERAL).unwrap();
+	assert!(program.needs_file_observer() && program.returns_file_bytes());
+	let main = program.byte_file_main.unwrap();
+	assert_eq!(program.function(Hash::type_hash(["main"])), Some(main));
+	let arg = file(&LITERAL.replace("main()", "main(_)")).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	for bytes in [false, true] {
+		executor.test_output = Some(std::vec::Vec::new());
+		executor.request_cancel();
+		for id in ["main", "relay", "leaf"]
+			.map(|name| program.function(Hash::type_hash([name])).unwrap())
+			.into_iter()
+			.chain([u32::MAX])
+		{
+			assert!(!program.entry_eligible(id));
+			if id != u32::MAX {
+				assert!(matches!(
+					executor.prepare(&program, &mut store, id, &[]),
+					Err(PrepareError::Refused(Refusal::Entry))
+				));
+				assert_eq!(
+					executor
+						.invoke(&program, &mut store, id, &[], 500)
+						.unwrap_err()
+						.error
+						.refusal,
+					Some(Refusal::Entry)
+				);
+			} else {
+				assert!(
+					matches!(executor.prepare(&program,&mut store,id,&[]),Err(PrepareError::Invalid(e)) if e.kind == ErrorKind::InvalidCode)
+				);
+			}
+			if id != main {
+				assert!(matches!(
+					executor.prepare_byte_file(&program, &mut store, id, &[]),
+					Err(PrepareError::Refused(Refusal::Entry))
+				));
+				assert!(matches!(
+					executor.prepare_file_result(&program, &mut store, id, &[]),
+					Err(PrepareError::Refused(Refusal::Entry))
+				));
+			}
+		}
+		let id = arg.byte_file_main.unwrap();
+		assert!(
+			matches!(executor.prepare_byte_file(&arg,&mut store,id,&[]),Err(PrepareError::Invalid(e)) if e.kind == ErrorKind::ArgumentCount)
+		);
+		assert!(
+			matches!(executor.prepare_file_result(&arg,&mut store,id,&[]),Err(PrepareError::Invalid(e)) if e.kind == ErrorKind::ArgumentCount)
+		);
+		let driver = DirectDriver {
+			bytes,
+			sliced: false,
+		};
+		let failure = driver
+			.run(&program, &mut executor, &mut store, 1, |_, _| {
+				panic!("cancelled")
+			})
+			.unwrap_err();
+		assert_eq!(failure.error.kind, ErrorKind::Cancelled);
+		assert!(failure.cleanup_error.is_none());
+		assert_eq!(executor.test_output.as_deref(), Some(b"".as_slice()));
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		driver
+			.run(&program, &mut executor, &mut store, 1, |prefix, len| {
+				assert_eq!(prefix, b"a");
+				assert_eq!(len, 3);
+			})
+			.unwrap()
+			.unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+fn check_literal_seal() {
+	use frontend::byte_returns::INVALIDATE_LITERAL;
+	let simple = r#"pub fn main() { b"x" }"#;
+	assert_eq!(
+		compile(simple).err().unwrap().refusal,
+		Some(Refusal::ByteStr)
+	);
+	for source in [simple, LITERAL, r#"pub fn main(){b"abc";b"abc"}"#] {
+		INVALIDATE_LITERAL.set(true);
+		let error = file(source).err().unwrap();
+		assert!(!INVALIDATE_LITERAL.get());
+		assert_eq!(error.refusal, Some(Refusal::ByteStr));
+		let at = error.location.unwrap();
+		let start = source.rfind("b\"").unwrap();
+		assert_eq!(at.start as usize, start);
+		assert_eq!(
+			at.end as usize,
+			start + source[start + 2..].find('"').unwrap() + 3
+		);
+		assert!(file(source).unwrap().returns_file_bytes());
+	}
+	// The called producer lowers first, even when declared second.
+	for (source, start, end) in [
+		(
+			r#"fn leaf(){b"abc"}fn other(){b"d"}pub fn main(_){println!("once");other()}"#,
+			28,
+			32,
+		),
+		(
+			r#"fn other(){b"d"}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
+			26,
+			32,
+		),
+		(r#"fn leaf(){b"abc"}pub fn main(){leaf().len()}"#, 10, 16),
+	] {
+		let err = file(source).err().unwrap();
+		assert_eq!(err.refusal, Some(Refusal::ByteStr));
+		let at = err.location.unwrap();
+		assert_eq!((at.start, at.end), (start, end));
+	}
+}
+
+fn literal_value(literal: &str, result: &[u8]) {
+	use crate::execution::code::{Op, BIND_LITERAL_BYTES};
+	for source in [
+		std::format!("pub fn main() {{ {literal} }}"),
+		std::format!(
+			"fn leaf(){{return (({literal}));}}fn relay(){{leaf()}}pub fn main(){{relay()}}"
+		),
+	] {
+		let program = file(&source).unwrap();
+		let case = DirectCase {
+			body: literal,
+			initial: &[result],
+			selected: 0,
+			result,
+			limits: Limits {
+				entries: 1,
+				bytes: result.len(),
+			},
+		};
+		case.slots(&program);
+		let leaf = program
+			.function(Hash::type_hash(["leaf"]))
+			.unwrap_or_else(|| program.byte_file_main.unwrap());
+		let code = program.code.function(leaf).unwrap();
+		let mut bound = None;
+		for pc in 0..code.len() {
+			match code.operation(pc).unwrap() {
+				Op::Call {
+					function: BIND_LITERAL_BYTES,
+					out,
+					args_len,
+					..
+				} => {
+					assert_eq!(args_len, 0);
+					assert!(bound.replace(out).is_none());
+				}
+				Op::Return { value } => {
+					assert_eq!(Some(value), bound);
+					break;
+				}
+				_ => {}
+			}
+		}
+		for bytes in [false, true] {
+			for sliced in [false, true] {
+				case.observe(&program, DirectDriver { bytes, sliced });
+			}
+		}
+	}
+}
+
+fn check_literal_exits() {
+	let text = "abcd".repeat(1025);
+	for n in (0..=9).chain([4095, 4096, 4097]) {
+		literal_value(&std::format!(r#"b"{}""#, &text[..n]), &text.as_bytes()[..n]);
+	}
+	for (literal, result) in [
+		(r#"b"x""#, b"x".as_slice()),
+		(r#"b"\x00\xff\x80""#, b"\x00\xff\x80"),
+		(r#"b"é""#, b"\xc3\xa9"),
+		(r#"b"\xc3\xa9""#, b"\xc3\xa9"),
+		(r#"b"é\n""#, b"\xe9\n"),
+	] {
+		literal_value(literal, result);
+	}
+	for bytes in [false, true] {
+		for sliced in [false, true] {
+			let driver = DirectDriver { bytes, sliced };
+			literal_siblings(driver);
+			literal_failures(driver);
+		}
+	}
+}
+
+fn literal_siblings(driver: DirectDriver) {
+	for (before, entries, bytes) in [
+		(r#"b"abc";"#, 1, 3),
+		(r#"let x=b"abc";"#, 2, 6),
+		(r#"let x=b"abc";x.push(100);"#, 2, 11),
+		(r#"let x=b"abc";let y=x.clone();y.push(100);"#, 3, 14),
+	] {
+		let source = std::format!(r#"pub fn main(){{{before}b"abc"}}"#);
+		let program = file(&source).unwrap();
+		let mut store = Store::new(Limits { entries, bytes }).unwrap();
+		let mut executor = Executor::new().unwrap();
+		for limit in [0, 1, 4096, usize::MAX] {
+			TRACE.replace(Some(std::vec::Vec::new()));
+			READS.replace(Some(std::vec::Vec::new()));
+			let mut calls = 0;
+			driver
+				.run(&program, &mut executor, &mut store, limit, |prefix, len| {
+					calls += 1;
+					assert_eq!(len, 3);
+					assert_eq!(prefix, &b"abc"[..limit.min(3)]);
+				})
+				.unwrap()
+				.unwrap();
+			assert_eq!(calls, 1);
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			let trace = TRACE.take().unwrap();
+			let reads = READS.take().unwrap();
+			assert_eq!(trace.len(), entries.max(2));
+			for (i, item) in trace.iter().enumerate() {
+				assert_eq!(item.bytes, b"abc");
+				assert_eq!(item.capacity, 3);
+				assert!(trace[..i].iter().all(|other| other.handle != item.handle));
+				let expected = if i + 1 == trace.len() {
+					(entries, bytes)
+				} else {
+					(i + 1, 3 * (i + 1))
+				};
+				assert_eq!((item.live, item.charged), expected);
+			}
+			let mut seen = reads.iter();
+			if entries == 3 {
+				for _ in 0..2 {
+					let read = seen.next().unwrap();
+					assert_eq!((read.handle, read.len), (trace[0].handle, 3));
+				}
+			}
+			let read = seen.next().unwrap();
+			assert_eq!(
+				(read.handle, read.len, read.live, read.charged),
+				(trace.last().unwrap().handle, 3, 1, 3)
+			);
+			assert!(seen.next().is_none());
+		}
+		driver.failure(
+			&program,
+			Limits {
+				entries,
+				bytes: bytes - 1,
+			},
+			ErrorKind::StoreCapacity,
+		);
+	}
+}
+
+fn literal_failures(driver: DirectDriver) {
+	for (before, kind) in [
+		(r#"panic!("stop");"#, ErrorKind::Panic),
+		("x.push(x);", ErrorKind::Type),
+		("loop{};", ErrorKind::FuelExhausted),
+		("loop{};", ErrorKind::Cancelled),
+	] {
+		let source = std::format!(
+			r#"fn leaf(){{let x=b"abc";dbg!(42);{before}b"abc"}}pub fn main(){{leaf()}}"#
+		);
+		driver.failure(&file(&source).unwrap(), Limits::default(), kind);
+	}
+	let program = file(LITERAL).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	for unwind in [true, false] {
+		let mut calls = 0;
+		let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+			driver
+				.run(&program, &mut executor, &mut store, 1, |_, _| {
+					calls += 1;
+					assert!(!unwind, "observer unwinds");
+					Err::<(), _>("observer error")
+				})
+				.unwrap()
+				.unwrap()
+		}));
+		assert_eq!(calls, 1);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		if unwind {
+			assert!(result.is_err());
+		} else {
+			assert_eq!(result.unwrap(), Err("observer error"));
+		}
+		driver
+			.run(&program, &mut executor, &mut store, 3, |prefix, _| {
+				assert_eq!(prefix, b"abc")
+			})
+			.unwrap()
+			.unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 }

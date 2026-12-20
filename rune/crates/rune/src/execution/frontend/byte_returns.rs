@@ -1,4 +1,4 @@
-//! A file may observe a byte local, a clone, its length or a byte match. Keep the proof
+//! A file may observe a byte literal, local, clone, clone length or match. Keep the proof
 //! on resolved script identities until all bodies and source uses are known.
 use super::super::code::{Op, LOCAL_BYTES_LEN};
 use super::*;
@@ -10,6 +10,7 @@ pub(super) enum Producer {
 	Clone,
 	Match,
 	Direct,
+	Literal,
 }
 
 #[derive(Default)]
@@ -35,6 +36,7 @@ pub(in crate::execution) struct LengthSite {
 #[cfg(test)]
 std::thread_local! {
 	pub(in crate::execution) static INVALIDATE_DIRECT: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+	pub(in crate::execution) static INVALIDATE_LITERAL: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 	pub(in crate::execution) static INVALIDATE_SITE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
@@ -171,7 +173,7 @@ impl Returns {
 		}
 		if !matches!(
 			exprs.get(value).kind,
-			E::Call(_) | E::Match(_) | E::Variable(_)
+			E::Call(_) | E::Match(_) | E::Variable(_) | E::Lit(hir::Lit::ByteStr(_))
 		) {
 			return Ok(None);
 		};
@@ -250,10 +252,11 @@ impl Returns {
 		transaction: &CompileTransaction,
 		internal: &mut Vec<u32>,
 	) -> Result<Option<u32>> {
-		// Direct initializers used to refuse during lowering, before
-		// deferred match and clone checks. Preserve lowering order within each kind.
+		// A return literal used to refuse during lowering, before any deferred
+		// producer. Preserve lowering order within each kind.
 		let first = |kind| self.producers.iter().find(|p| p.2 == kind);
-		let Some(&(producer, baseline_refusal, kind)) = first(Producer::Direct)
+		let Some(&(producer, baseline_refusal, kind)) = first(Producer::Literal)
+			.or_else(|| first(Producer::Direct))
 			.or_else(|| first(Producer::Match))
 			.or_else(|| self.producers.first())
 		else {

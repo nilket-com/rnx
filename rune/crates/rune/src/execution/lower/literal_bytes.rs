@@ -379,6 +379,47 @@ impl Lower<'_, '_> {
 		Ok(true)
 	}
 
+	// Both implicit and explicit returns still have the operand ID here.
+	// The ordinary literal arm sees only a copy of the expression.
+	#[inline(never)]
+	pub(super) fn return_operand(&mut self, id: hir::ExprId) -> Result<u32> {
+		let Some(tail) = self.byte_tail else {
+			return self.operand(id);
+		};
+		let literal = self.exprs.get(tail);
+		let E::Lit(hir::Lit::ByteStr(bytes)) = literal.kind else {
+			return self.operand(id);
+		};
+		let mut inner = id;
+		while let E::Group(next) = self.exprs.get(inner).kind {
+			inner = next;
+		}
+		if inner != tail {
+			return self.operand(id);
+		}
+		let refusal = self.refused(literal.span, Refusal::ByteStr);
+		if !self.file_locals
+			|| !self.context.has_default_modules()
+			|| self.transaction.byte_return.is_some()
+		{
+			return Err(refusal);
+		}
+
+		// Mirror expr and expr_into: groups reuse the result slot, but
+		// each consumes one level of the ordinary lowering depth budget.
+		let depth = self.depth;
+		let mut expr = self.enter(id)?;
+		let out = self.slot()?;
+		while let E::Group(next) = expr.kind {
+			expr = self.enter(next)?;
+		}
+		self.emit_bytes_binding(bytes, out, expr.span)?;
+		self.depth = depth;
+		self.pop_to(out + 1, expr.span)?;
+		self.transaction.byte_return = Some(refusal);
+		Ok(out)
+	}
+
 	fn emit_bytes_binding(&mut self, bytes: &[u8], out: u32, span: Span) -> Result<()> {
 		let args_start = self.function.pack_literal_bytes(bytes)?;
 		self.emit(

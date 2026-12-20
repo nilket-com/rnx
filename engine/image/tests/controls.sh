@@ -13,7 +13,7 @@ cc -std=c11 -Wall -Wextra -Werror -O2 "$src/tests/affinity.c" "$out/affinity.o" 
 "$out/affinity"
 "$src/build-launchers.sh" "$image" "$out"
 printf '%s\n' 'pub fn main(args){host::apply(40)}' > "$out/main.rn"
-printf '%s\n' 'pub fn main(args){host::apply(40); b"bytes"}' > "$out/refused.rn"
+printf '%s\n' 'pub fn main(args){host::apply(40); values(); 42} fn values(){yield 1;}' > "$out/refused.rn"
 printf '%s\n' 'pub fn main(args){host::apply(40); panic!("terminal")}' > "$out/failed.rn"
 success() {
 	"$out/$1/rnx" run --debug-engine --native=on "$out/main.rn" > "$out/stdout" 2> "$out/stderr"

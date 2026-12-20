@@ -921,10 +921,30 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
-		if let Some(at) = self.transaction.byte_return.take() {
-			use crate::hir::ExprKind as E;
-			use byte_returns::Producer;
-			let kind = match tail.map(|id| exprs.get(id).kind) {
+		use crate::hir::ExprKind as E;
+		use byte_returns::Producer;
+		let marker = self.transaction.byte_return.take();
+		let tail = tail.map(|id| exprs.get(id));
+		if let Some(expr) =
+			tail.filter(|expr| matches!(expr.kind, E::Lit(crate::hir::Lit::ByteStr(_))))
+		{
+			// Require evidence of emission even when the marker is missing.
+			let expected = Error::refused(Refusal::ByteStr).at(Location {
+				start: expr.span.start.0,
+				end: expr.span.end.0,
+				..function_at
+			});
+			#[cfg(test)]
+			let marker = marker.filter(|_| !byte_returns::INVALIDATE_LITERAL.replace(false));
+			if marker != Some(expected) {
+				self.record_failure(expected);
+				return Err(expected);
+			}
+			self.byte_returns
+				.producers
+				.try_push((hash, expected, Producer::Literal))?;
+		} else if let Some(at) = marker {
+			let kind = match tail.map(|expr| expr.kind) {
 				Some(E::Variable(_)) => Producer::Direct,
 				Some(E::Match(_)) => Producer::Match,
 				Some(E::Call(_)) => Producer::Clone,

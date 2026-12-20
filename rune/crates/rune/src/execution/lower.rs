@@ -646,7 +646,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			(Mode::Discard, None) => self.pop_to(mark, block.span)?,
 			(Mode::Return, value) => {
 				let value = match value {
-					Some(id) => self.operand(id)?,
+					Some(id) => self.return_operand(id)?,
 					None => {
 						let slot = self.slot()?;
 						self.unit_into(slot, block.span)?;
@@ -2344,7 +2344,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
 		let value = match value {
-			Some(id) => self.operand(id)?,
+			Some(id) => self.return_operand(id)?,
 			None => {
 				let slot = self.slot()?;
 				self.unit_into(slot, span)?;
