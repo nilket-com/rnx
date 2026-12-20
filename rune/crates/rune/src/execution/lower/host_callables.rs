@@ -633,7 +633,7 @@ impl<'hir> Lower<'_, 'hir> {
 			array_bindings: Vec::new(),
 			held_calls: None,
 			file_locals: false,
-			clone_tail: None,
+			byte_tail: None,
 			length_site: None,
 			function: Function::new(arity.max(1), arity)?,
 			next: 0,

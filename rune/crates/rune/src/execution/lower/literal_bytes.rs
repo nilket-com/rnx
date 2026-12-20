@@ -30,7 +30,32 @@ fn byte_match_arms(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>) -> bool {
 	})
 }
 
+// Called only after byte_match_arms checked names and literal types.
+fn returns_scrutinee(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>, var: hir::Variable) -> bool {
+	let Some((last, literals)) = m.branches.split_last() else {
+		return false;
+	};
+	!literals.is_empty()
+		&& matches!(last.pat.pat.kind, hir::PatKind::Ignore)
+		&& last.condition.is_none()
+		&& receiver(exprs, last.body) == Some(var)
+		&& literals.iter().all(|arm| {
+			if arm.condition.is_some() || !matches!(arm.pat.pat.kind, hir::PatKind::Lit(_)) {
+				return false;
+			}
+			let mut id = arm.body;
+			while let E::Group(inner) = exprs.get(id).kind {
+				id = inner;
+			}
+			matches!(
+				exprs.get(id).kind,
+				E::Lit(hir::Lit::Signed(_) | hir::Lit::Unsigned(_))
+			)
+		})
+}
+
 pub(super) struct ByteBindings {
+	match_origin: Option<hir::Variable>,
 	eligible: HashSet<hir::Variable>,
 	// Direct statement or named initializer ID to receiver expression.
 	clones: HashMap<hir::ExprId, hir::ExprId>,
@@ -54,7 +79,7 @@ fn clone_target(exprs: &hir::Exprs<'_>, id: hir::ExprId) -> Option<hir::ExprId> 
 fn eligible_byte_bindings(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
-	clone_tail: Option<hir::ExprId>,
+	byte_tail: Option<hir::ExprId>,
 ) -> Result<Box<ByteBindings>> {
 	let mut forbidden = HashSet::new();
 	let mut eligible = HashSet::new();
@@ -94,10 +119,11 @@ fn eligible_byte_bindings(
 	}
 	// A sealed return may copy only an original. Let the ordinary walk
 	// veto a copy used as the return receiver, even if it has other reads.
-	let clone_tail = clone_tail.filter(|&id| {
+	let byte_tail = byte_tail.filter(|&id| {
 		let source = clone_target(exprs, id).and_then(|target| receiver(exprs, target));
 		!edges.iter().any(|&(_, copy)| Some(copy) == source)
 	});
+	let mut match_origin = None;
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
@@ -122,7 +148,7 @@ fn eligible_byte_bindings(
 						&& ((c.args.is_empty()
 							&& (hash == Hash::ident("len")
 								|| hash == Hash::ident("capacity")
-								|| (Some(id) == clone_tail && hash == Hash::ident("clone"))))
+								|| (Some(id) == byte_tail && hash == Hash::ident("clone"))))
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
 						if let Some(var) = receiver(exprs, target) {
@@ -155,8 +181,14 @@ fn eligible_byte_bindings(
 			E::Match(m) => {
 				if let Some(var) = receiver(exprs, m.expr).filter(|_| byte_match_arms(exprs, m)) {
 					eligible.try_insert(var)?;
-					// Exempt only the scrutinee. Even an unreachable arm can capture or return it.
-					for arm in m.branches {
+					// Only this exact tail may provisionally return the receiver.
+					let arms = if Some(id) == byte_tail && returns_scrutinee(exprs, m, var) {
+						match_origin = Some(var);
+						&m.branches[..m.branches.len() - 1]
+					} else {
+						m.branches
+					};
+					for arm in arms {
 						if let Some(id) = arm.condition {
 							pending.try_push(id)?;
 						}
@@ -182,12 +214,20 @@ fn eligible_byte_bindings(
 	// Every copy follows its source. Reverse order propagates a veto
 	// through any number of copies before the first binding is lowered.
 	for &(source, copy) in edges.iter().rev() {
+		if match_origin == Some(copy) {
+			match_origin = Some(source);
+		}
 		if forbidden.contains(&copy) {
 			forbidden.try_insert(source)?;
 		}
 	}
 	eligible.retain(|var| !forbidden.contains(var));
-	Ok(Box::try_new(ByteBindings { eligible, clones }).map_err(crate::alloc::Error::from)?)
+	Ok(Box::try_new(ByteBindings {
+		eligible,
+		clones,
+		match_origin,
+	})
+	.map_err(crate::alloc::Error::from)?)
 }
 
 impl Lower<'_, '_> {
@@ -289,10 +329,14 @@ impl Lower<'_, '_> {
 		}
 		let proof = match bindings {
 			Some(set) => set,
-			None => bindings.insert(eligible_byte_bindings(self.exprs, block, self.clone_tail)?),
+			None => bindings.insert(eligible_byte_bindings(self.exprs, block, self.byte_tail)?),
 		};
 		if !proof.eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
+		}
+		if proof.match_origin == Some(var) {
+			// A failed seal must point back through all copies to this initializer.
+			self.transaction.byte_return = Some(self.refused(expr.span, refusal));
 		}
 		if let Some(source) = source {
 			let slot = self.variable(source, expr.span)?;
@@ -346,9 +390,20 @@ impl Lower<'_, '_> {
 				self.emit_bytes_binding(bytes, slot, expr.span)?;
 				Ok(Some(slot))
 			}
-			E::Variable(_) => Ok(self
-				.local_bytes_slot(id, expr.span)?
-				.filter(|_| byte_match_arms(self.exprs, m))),
+			E::Variable(_) => {
+				let slot = self
+					.local_bytes_slot(id, expr.span)?
+					.filter(|_| byte_match_arms(self.exprs, m));
+				if slot.is_none()
+					&& self.byte_tail.is_some_and(
+						|tail| matches!(self.exprs.get(tail).kind, E::Match(site) if core::ptr::eq(site, m)),
+					) {
+					if let Some(at) = self.transaction.byte_return {
+						return Err(at);
+					}
+				}
+				Ok(slot)
+			}
 			_ => Ok(None),
 		}
 	}

@@ -21,6 +21,24 @@ pub(crate) fn document(
 	document_with(fields, limits, styled, |r| r.node(Node::Execution(node), 1))
 }
 
+pub(crate) fn file_result(
+	value: rune::execution::execute::FileResult<'_>,
+	limits: &Limits,
+	styled: bool,
+) -> Result<String, String> {
+	use rune::execution::execute::FileResult;
+	let text = match value {
+		FileResult::Bytes(prefix, len) => return file_bytes(prefix, len, limits, styled),
+		FileResult::Signed(n) => n.to_string(),
+		FileResult::Unsigned(n) => n.to_string(),
+	};
+	let (text, spans) = document_with(None, limits, styled, |r| {
+		r.token(&text, Style::Number);
+		Ok(())
+	})?;
+	Ok(presentation::paint(&text, &spans, styled).into_owned())
+}
+
 pub(crate) fn file_bytes(
 	bytes: &[u8],
 	len: usize,

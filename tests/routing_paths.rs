@@ -233,7 +233,7 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		r#"pub fn value(){let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	verify(&root, &[], "rnx: engine=execution ");
 	fs::write(
 		root.join("helper.rn"),
 		r#"pub fn value(){let x=b"abc";if false {x.push(x)};x.push(65);42}"#,
@@ -4825,7 +4825,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-partial-match",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6177,7 +6177,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-partial-match",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6185,7 +6185,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-self-partial",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6329,6 +6329,1023 @@ fn byte_self_push_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n4\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn byte_match_returns_follow_the_file_oracle() {
+	let check = |name: &str,
+	             source: &str,
+	             helper: Option<&str>,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             column: Option<usize>| {
+		let root = scratch(name);
+		if let Some(module) = helper {
+			fs::write(root.join("helper.rn"), module).unwrap();
+		}
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(column.is_some())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			if let Some(position) = column {
+				assert!(
+					String::from_utf8_lossy(&reference.stderr)
+						.contains(&format!("line 1, column {position}:")),
+					"{name}: {reference:?}"
+				);
+			} else {
+				assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+			}
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+	check(
+		"byte-match-example",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){let x=b"abc";match x {b"abc"=>42,_=>x}}"#),
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-helper-miss",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){let x=b"abc";match x {b"xyz"=>42,_=>x}}"#),
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-direct",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-self-partial",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-quiet",
+		r#"pub fn main(_){let x=b"abc";match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"b\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-returned",
+		r#"pub fn main(_){println!("once");let x=b"abc";return (match x {b"xyz"=>42,_=>x});}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-groups",
+		r#"pub fn main(_){println!("once");let x=b"abc";return ((match ((x)) {b"abc"=>((17)),_=>((x))}))}"#,
+		None,
+		None,
+		"once\n17\n",
+		None,
+	);
+	check(
+		"byte-match-one",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn main(_){println!("once");relay()}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-two",
+		r#"fn leaf(){let a=b"abc";let x=a.clone();match x {b"xyz"=>42,_=>x}}fn relay(){leaf()}fn top(){return (relay());}pub fn main(_){println!("once");top()}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-export",
+		r#"mod inner{fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn work(_){leaf()}}pub use inner::work as main;"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"byte-match-effects",
+		r#"fn arg(){println!("argument");42}fn leaf(n){println!("leaf");let s="abc";let x=s.into_bytes();x.push(n);match x {b"abc"=>42,_=>x}}fn relay(n){println!("relay");leaf(n)}fn top(n){println!("top");relay(n)}pub fn main(_){println!("main");top(arg())}"#,
+		None,
+		None,
+		"main\nargument\ntop\nrelay\nleaf\nb\"abc*\"\n",
+		None,
+	);
+	check(
+		"byte-match-panic",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(
+			r#"pub fn value(){let x=b"abc";if x.len()==3{panic!("stop")};println!("late");match x {b"abc"=>42,_=>x}}"#,
+		),
+		None,
+		"once\n",
+		Some(43),
+	);
+	check(
+		"byte-match-self-error",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.push(x);println!("late");match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n",
+		Some(46),
+	);
+	check(
+		"byte-match-negative",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>-42,_=>x}}"#,
+		None,
+		None,
+		"once\n-42\n",
+		None,
+	);
+	check(
+		"byte-match-unsigned",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>18446744073709551615u64,_=>x}}"#,
+		None,
+		None,
+		"once\n18446744073709551615\n",
+		None,
+	);
+	check(
+		"byte-match-byte",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>b'A',_=>x}}"#,
+		None,
+		None,
+		"once\n65\n",
+		None,
+	);
+	check(
+		"byte-match-signed",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42i64,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-suffix",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>255u8,_=>x}}"#,
+		None,
+		None,
+		"once\n255\n",
+		None,
+	);
+	check(
+		"byte-match-grouped",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>(((1u64))),_=>x}}"#,
+		None,
+		None,
+		"once\n1\n",
+		None,
+	);
+	check(
+		"byte-match-multi-first",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>-9,b"abcd"=>18446744073709551615u64,b"b"=>0,_=>(x)}}"#,
+		None,
+		None,
+		"once\n-9\n",
+		None,
+	);
+	check(
+		"byte-match-multi-second",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.push(100);match x {b"abc"=>-9,b"abcd"=>18446744073709551615u64,b"b"=>0,_=>(x)}}"#,
+		None,
+		None,
+		"once\n18446744073709551615\n",
+		None,
+	);
+	check(
+		"byte-match-multi-miss",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.push(255);match x {b"abc"=>-9,b"abcd"=>18446744073709551615u64,b"b"=>0,_=>(x)}}"#,
+		None,
+		None,
+		"once\nb\"abc\\xff\"\n",
+		None,
+	);
+	check(
+		"byte-match-runtime-hit",
+		r#"pub fn main(args){println!("once");let x=b"abc";if args.len()==0{x.push(100)};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-runtime-miss",
+		r#"pub fn main(args){println!("once");let x=b"abc";if args.len()>0{x.push(100)};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abcd\"\n",
+		None,
+	);
+	check(
+		"byte-match-empty",
+		r#"pub fn main(_){println!("once");let x=b"";match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		None,
+	);
+	check(
+		"byte-match-empty-hit",
+		r#"pub fn main(_){println!("once");let x=b"";match x {b""=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-nul",
+		r#"pub fn main(_){println!("once");let x=b"a\x00b";match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"a\\x00b\"\n",
+		None,
+	);
+	check(
+		"byte-match-nul-hit",
+		r#"pub fn main(_){println!("once");let x=b"a\x00b";match x {b"a\x00b"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-high",
+		r#"pub fn main(_){println!("once");let x=b"\xff\x80";match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"\\xff\\x80\"\n",
+		None,
+	);
+	check(
+		"byte-match-high-hit",
+		r#"pub fn main(_){println!("once");let x=b"\xff\x80";match x {b"\xff\x80"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-long",
+		&r#"pub fn main(_){println!("once");let x=b"PAYLOAD";match x {b"xyz"=>42,_=>x}}"#
+			.replace("PAYLOAD", &"z".repeat(4097)),
+		None,
+		None,
+		&"once\nb\"PAYLOAD\"\n".replace("PAYLOAD", &"z".repeat(4097)),
+		None,
+	);
+	check(
+		"byte-match-long-hit",
+		&r#"pub fn main(_){println!("once");let x=b"PAYLOAD";match x {b"PAYLOAD"=>42,_=>x}}"#
+			.replace("PAYLOAD", &"z".repeat(4097)),
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-conversion-hit",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-conversion-miss",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-copy-hit",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-copy-miss",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-copy-twice-hit",
+		r#"pub fn main(_){println!("once");let a=b"abc";let c=a.clone();let x=c.clone();match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-copy-twice-miss",
+		r#"pub fn main(_){println!("once");let a=b"abc";let c=a.clone();let x=c.clone();match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-converted-copy-hit",
+		r#"pub fn main(_){println!("once");let s="abc";let a=s.into_bytes();let x=a.clone();match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-converted-copy-miss",
+		r#"pub fn main(_){println!("once");let s="abc";let a=s.into_bytes();let x=a.clone();match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-utf8",
+		r#"pub fn main(_){println!("once");let s="é!";let x=s.into_bytes();match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"\\xc3\\xa9!\"\n",
+		None,
+	);
+	check(
+		"byte-match-read",
+		r#"pub fn main(_){println!("once");let x=b"abc";println!("{}",x.len());println!("{}",x.capacity());x.push(100);match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n3\n3\nb\"abcd\"\n",
+		None,
+	);
+	check(
+		"byte-match-shadow",
+		r#"pub fn main(_){println!("once");let x=b"abc";{let x=b"b";x.push(99);};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-mutate",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();a.push(121);x.push(122);match x {b"xyz"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abcz\"\n",
+		None,
+	);
+	check(
+		"byte-match-push-to-match",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.push(100);match x {b"abcd"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-integers",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>0}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-clone",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.clone()}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-length",
+		r#"fn leaf(){let x=b"abc";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-nonbyte",
+		r#"pub fn main(_){println!("once");let x=2;match x {1=>42,_=>x}}"#,
+		None,
+		None,
+		"once\n2\n",
+		None,
+	);
+	check(
+		"byte-match-discard",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>0};x.len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-method",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x.len()}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-only",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-guard",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc" if true=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-wild-guard",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_ if true=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-wild-first",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {_=>x,b"abc"=>42}}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-binding",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {v=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-other-pattern",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {1=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-literal-block",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>{42},_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-expression",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>1+2,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-float",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>1.0,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n1.0\n",
+		None,
+	);
+	check(
+		"byte-match-read-body",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>x.len(),_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-read-arg",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>x,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-bool",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>true,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\ntrue\n",
+		None,
+	);
+	check(
+		"byte-match-block",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>{x}}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-method-body",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x.clone()}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-clone-wildcard",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();match x {b"abc"=>42,_=>c}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-second-local",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"abc";match x {b"abc"=>42,_=>y}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-alias",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=x;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-capture",
+		r#"pub fn main(_){println!("once");let x=b"abc";let f=||x.len();match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-other-use",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false{let a=x;};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-copy-veto",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=c;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-not-tail",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x};println!("after");42}"#,
+		None,
+		Some("ByteStr"),
+		"once\nafter\n42\n",
+		None,
+	);
+	check(
+		"byte-match-held",
+		r#"pub fn main(_){println!("once");let x=b"abc";let v=match x {b"abc"=>42,_=>x};v}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-branch",
+		r#"pub fn main(_){println!("once");let x=b"abc";if true{match x {b"abc"=>42,_=>x}}else{0}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-nested",
+		r#"pub fn main(_){println!("once");let x=b"abc";{match x {b"abc"=>42,_=>x}}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-return-early",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false{return 1};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-forward-use",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=match x {b"abc"=>42,_=>x};match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-try",
+		r#"pub fn main(_){println!("once");let x=b"abc";Some(1)?;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-no-pattern",
+		r#"pub fn main(_){println!("once");let x=b"abc";x}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"byte-match-other-binding",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=b"abc";match x {b"abc"=>42,_=>a}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-async",
+		r#"pub async fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-async-helper",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub async fn main(_){println!("once");leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-len",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n",
+		Some(82),
+	);
+	check(
+		"byte-match-len-forward",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n",
+		Some(100),
+	);
+	check(
+		"byte-match-capacity",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf().capacity()}"#,
+		None,
+		Some("Method"),
+		"once\n",
+		Some(82),
+	);
+	check(
+		"byte-match-bound",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");let v=leaf();println!("after");v}"#,
+		None,
+		Some("ByteStr"),
+		"once\nafter\n42\n",
+		None,
+	);
+	check(
+		"byte-match-argument",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn sink(n){println!("sink");n}pub fn main(_){println!("once");sink(leaf())}"#,
+		None,
+		Some("ByteStr"),
+		"once\nsink\n42\n",
+		None,
+	);
+	check(
+		"byte-match-condition",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if leaf()==42{1}else{2}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n1\n",
+		None,
+	);
+	check(
+		"byte-match-expression-use",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf()+1}"#,
+		None,
+		Some("ByteStr"),
+		"once\n43\n",
+		None,
+	);
+	check(
+		"byte-match-conditional",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if true{leaf()}else{1}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-extra-call",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{leaf()};leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-token",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");let f=leaf;leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-call-main",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{main(0)};leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-token-main",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{let f=main;};leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-extra-return",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{return 1};leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-label",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");'a: {leaf()}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-wrong-arity",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf(4)}"#,
+		None,
+		Some("ByteStr"),
+		"once\n",
+		Some(82),
+	);
+	check(
+		"byte-match-bad-copy",
+		r#"fn leaf(){let a=b"abc";let x=a.clone();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-bad-conv",
+		r#"fn leaf(){let s="abc";let x=s.into_bytes();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some("Method"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-bad-conv-copy",
+		r#"fn leaf(){let s="abc";let a=s.into_bytes();let x=a.clone();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some("Method"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"byte-match-extra-caller",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn other(){leaf()}pub fn main(_){println!("once");relay()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-forward-token",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-two-producers",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn other(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-clone-pair",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn other(){let y=b"a";y.clone()}pub fn main(_){println!("once");leaf()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-cycle",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn a(){if true{panic!("stop")};b()}fn b(){a()}pub fn main(_){println!("once");a()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n",
+		Some(65),
+	);
+	check(
+		"byte-match-yield",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay()}"#,
+		None,
+		Some("Yield"),
+		"once\n<::std::ops::generator::Generator>\n",
+		None,
+	);
+	check(
+		"byte-match-bad-forward",
+		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-main-alias",
+		r#"mod inner{fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn work(_){leaf()}pub fn other(){work(0)}}pub use inner::work as main;"#,
+		None,
+		Some("ByteStr"),
+		"42\n",
+		None,
+	);
+	check(
+		"byte-match-shift-lit",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-shift-conv",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-shift-copy",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-shift-lit-conv",
+		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"byte-match-earlier",
+		r#"pub fn main(_){println!("once");let y=b"bad";let z=y;let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+}
+
+#[test]
+fn byte_match_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("byte-match-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let x=b"abc";let i=0;while i<20{println!("{}",i);i+=1;}match x {b"xyz"=>42,_=>x}}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\nb\"abc\"\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

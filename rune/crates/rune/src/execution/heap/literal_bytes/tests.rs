@@ -455,6 +455,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 		r#"fn f(){match b"x" { b"x"=>1,_=>0 }} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"";let n=x.push(1);(#{},n)}"#,
 		r#"pub fn main(s){let x=b"";let n=match x { b""=>1,_=>0 };(#{},n)}"#,
+		r#"pub fn main(s){let x=b"abc";let n=match x {b"abc"=>42,_=>x};(#{},n)}"#,
 	] {
 		let mut domain = ProgramDomain::new(
 			Default::default(),
@@ -869,11 +870,6 @@ fn check_byte_binding_contexts() {
 			r#"s.into_bytes()"#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
-			Refusal::ByteStr,
-			r#"b"abc""#,
-		),
-		(
 			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
@@ -898,6 +894,40 @@ fn check_byte_binding_contexts() {
 			check(source, &modules, file, reason, span);
 		}
 	}
+
+	let direct = r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#;
+	check(direct, &modules, false, Refusal::ByteStr, r#"b"abc""#);
+	let mut sources = Sources::new();
+	sources.insert(Source::memory(direct).unwrap()).unwrap();
+	frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
+	check(
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		&modules,
+		true,
+		Refusal::ByteStr,
+		r#"b"bad""#,
+	);
+	check(
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		&modules,
+		true,
+		Refusal::ByteStr,
+		r#"b"bad""#,
+	);
+	check(
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		&modules,
+		true,
+		Refusal::Method,
+		r#"t.into_bytes()"#,
+	);
+	check(
+		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		&modules,
+		true,
+		Refusal::Method,
+		r#"t.into_bytes()"#,
+	);
 	let plain = r#"pub fn main(){let x=b"x";42}"#;
 	compile(plain).unwrap();
 	check(plain, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);

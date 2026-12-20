@@ -198,18 +198,18 @@ fn invoke(
 	lifecycle: &crate::lifecycle::Lifecycle,
 ) -> Option<i32> {
 	let args = [argv];
-	use rune::execution::execute::{PreparedByteFile, PreparedInvocation};
+	use rune::execution::execute::{PreparedFileResult, PreparedInvocation};
 	enum Prepared<'a> {
 		Ordinary(PreparedInvocation<'a>),
-		Bytes(PreparedByteFile<'a>),
+		Bytes(PreparedFileResult<'a>),
 	}
 	enum Output {
 		Root(Root),
 		Bytes(Result<String, String>),
 	}
-	let preparation = if program.returns_file_bytes() {
+	let preparation = if program.needs_file_observer() {
 		executor
-			.prepare_byte_file(program, store, entry, &args)
+			.prepare_file_result(program, store, entry, &args)
 			.map(Prepared::Bytes)
 	} else {
 		executor
@@ -255,10 +255,9 @@ fn invoke(
 			Ok(Some(
 				driver
 					.run_sync(|| {
-						file.invoke(budget, limits.string_bytes, |prefix, len| {
-							crate::format::execution::file_bytes(
-								prefix,
-								len,
+						file.invoke(budget, limits.string_bytes, |value| {
+							crate::format::execution::file_result(
+								value,
 								&limits,
 								presentation::stdout(),
 							)

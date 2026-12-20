@@ -37,6 +37,7 @@ const CHAIN: &str = r#"fn leaf(){let b=b"a";b.push(98);b.clone()}
 #[test]
 fn only_file_observation_can_receive_the_forwarded_clone() {
 	check_scalar_entry();
+	check_mixed_entry();
 	let program = file(CHAIN).unwrap();
 	let mut store = Store::new(Limits::default()).unwrap();
 	let mut executor = Executor::new().unwrap();
@@ -120,6 +121,7 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 
 #[test]
 fn every_caller_must_forward_and_the_original_stays_local() {
+	check_mixed_seal();
 	let held = r#"fn leaf(){let b=b"ab";let c=b.clone();b.clone()} pub fn main(){leaf().len()}"#;
 	file(held).unwrap();
 	frontend::byte_returns::INVALIDATE_SITE.set(true);
@@ -156,6 +158,7 @@ fn every_caller_must_forward_and_the_original_stays_local() {
 #[test]
 fn byte_return_exits_release_each_frame_in_both_drivers() {
 	check_scalar_exits();
+	check_mixed_exits();
 	for (before, fuel, limit, expected) in [
 		("", 200, 20, None),
 		("", 200, 8, Some(ErrorKind::StoreCapacity)),
@@ -449,5 +452,384 @@ fn run_scalar(
 		};
 		assert_eq!(executor.test_output.as_deref(), Some(output));
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+const MIXED: &str = r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}
+ fn relay(){return leaf();} pub fn main(){relay()}"#;
+
+fn check_mixed_entry() {
+	use crate::execution::execute::PrepareError;
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let program = file(MIXED).unwrap();
+	assert!(program.needs_file_observer());
+	assert!(!program.returns_file_bytes());
+	executor.request_cancel();
+	for name in ["leaf", "relay", "main"] {
+		let id = program.function(Hash::type_hash([name])).unwrap();
+		assert!(!program.entry_eligible(id));
+		assert!(matches!(
+			executor.prepare(&program, &mut store, id, &[]),
+			Err(PrepareError::Refused(Refusal::Entry))
+		));
+		assert_eq!(
+			executor
+				.invoke(&program, &mut store, id, &[], 200)
+				.unwrap_err()
+				.error
+				.refusal,
+			Some(Refusal::Entry)
+		);
+		assert!(matches!(
+			executor.prepare_byte_file(&program, &mut store, id, &[]),
+			Err(PrepareError::Refused(Refusal::Entry))
+		));
+		if name != "main" {
+			assert!(matches!(
+				executor.prepare_file_result(&program, &mut store, id, &[]),
+				Err(PrepareError::Refused(Refusal::Entry))
+			));
+		}
+	}
+	assert!(matches!(
+		executor.prepare_file_result(&program, &mut store, u32::MAX, &[]),
+		Err(PrepareError::Refused(Refusal::Entry))
+	));
+	let arg = file(&MIXED.replace("main()", "main(_)")).unwrap();
+	assert!(
+		matches!(executor.prepare_file_result(&arg,&mut store,arg.byte_file_main.unwrap(),&[]),Err(PrepareError::Invalid(e)) if e.kind==ErrorKind::ArgumentCount)
+	);
+	for text in [
+		"pub fn main(){42}",
+		&CHAIN.replace("main(){relay()}", "main(){relay().len()}"),
+	] {
+		let scalar = file(text).unwrap();
+		let id = scalar.function(Hash::type_hash(["main"])).unwrap();
+		assert!(!scalar.needs_file_observer());
+		assert!(executor
+			.prepare_file_result(&scalar, &mut store, id, &[])
+			.is_err());
+	}
+	let id = program.byte_file_main.unwrap();
+	let failure = executor
+		.prepare_file_result(&program, &mut store, id, &[])
+		.unwrap()
+		.invoke(200, 0, |_| panic!("pending cancellation"))
+		.unwrap_err();
+	assert_eq!(failure.error.kind, ErrorKind::Cancelled);
+	assert!(failure.cleanup_error.is_none());
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}
+
+fn check_mixed_seal() {
+	for extra in [
+		"leaf()",
+		"relay()",
+		"main()",
+		"leaf().len()",
+		"leaf",
+		"relay",
+	] {
+		let source = std::format!("{MIXED} pub fn other(){{{extra}}}");
+		let e = file(&source).err().expect(&source);
+		assert_eq!(e.refusal, Some(Refusal::ByteStr));
+		let at = e.location.unwrap();
+		assert_eq!(&source[at.start as usize..at.end as usize], r#"b"abc""#);
+	}
+}
+
+fn check_mixed_exits() {
+	let long = "z".repeat(4097);
+	let literal = std::format!(r#"let x=b"{long}";"#);
+	for (init, bytes, entries, charge) in [
+		(r#"let x=b"abc";"#, "abc", 1, 3),
+		(r#"let s="abc";let x=s.into_bytes();"#, "abc", 2, 3),
+		(r#"let a=b"abc";let x=a.clone();"#, "abc", 2, 6),
+		(
+			r#"let s="abc";let a=s.into_bytes();let x=a.clone();"#,
+			"abc",
+			3,
+			6,
+		),
+		(
+			r#"let a=b"abc";let c=a.clone();let x=c.clone();"#,
+			"abc",
+			3,
+			9,
+		),
+		(r#"let x=b"a";x.push(98);"#, "ab", 1, 8),
+		(r#"let x=b"";"#, "", 1, 0),
+		(&literal, &long, 1, 4097),
+	] {
+		for pattern in [bytes, "xyz"] {
+			let body = std::format!(r#"{init}match x {{b"{pattern}"=>-42,_=>x}}"#);
+			for source in [
+				std::format!("pub fn main(){{{body}}}"),
+				std::format!(
+					"fn leaf(){{{body}}}fn relay(){{return leaf();}}pub fn main(){{relay()}}"
+				),
+			] {
+				let program = file(&source).unwrap();
+				let leaf = program
+					.function(Hash::type_hash(["leaf"]))
+					.unwrap_or_else(|| program.byte_file_main.unwrap());
+				check_match_slots(&program, leaf);
+				for sliced in [false, true] {
+					check_match_observation(
+						&program,
+						sliced,
+						Limits {
+							entries,
+							bytes: charge,
+						},
+						bytes.as_bytes(),
+						pattern == bytes,
+					);
+					let short = if charge == 0 {
+						Limits {
+							entries: entries - 1,
+							bytes: 0,
+						}
+					} else {
+						Limits {
+							entries,
+							bytes: charge - 1,
+						}
+					};
+					check_match_failure(&program, sliced, short, ErrorKind::StoreCapacity);
+				}
+			}
+		}
+	}
+	for sliced in [false, true] {
+		check_match_callbacks(sliced);
+	}
+}
+
+fn check_match_slots(program: &frontend::Program, leaf: u32) {
+	use crate::execution::code::{
+		Op, BIND_LITERAL_BYTES, CLONE_LOCAL_BYTES, MATCH_LITERAL_BYTES, STRING_INTO_LOCAL_BYTES,
+	};
+	let f = program.code.function(leaf).unwrap();
+	let mut binding = None;
+	let mut matches = 0;
+	let mut copies = 0;
+	for pc in 0..f.len() {
+		match f.operation(pc).unwrap() {
+			Op::Call {
+				function: BIND_LITERAL_BYTES | CLONE_LOCAL_BYTES | STRING_INTO_LOCAL_BYTES,
+				out,
+				..
+			} => binding = Some(out),
+			Op::Call {
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				args_len,
+				..
+			} => {
+				matches += 1;
+				assert_eq!(args_len, 1);
+				assert_eq!(binding, Some(f.args[args_start as usize]));
+			}
+			Op::Copy { value, .. } if matches != 0 && Some(value) == binding => copies += 1,
+			_ => {}
+		}
+	}
+	assert_eq!((matches, copies), (1, 1));
+}
+
+fn check_match_observation(
+	program: &frontend::Program,
+	sliced: bool,
+	limits: Limits,
+	bytes: &[u8],
+	hit: bool,
+) {
+	use crate::execution::execute::FileResult;
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(limits).unwrap();
+	for limit in [0, 1, 4096, usize::MAX] {
+		TRACE.replace(Some(std::vec::Vec::new()));
+		READS.replace(Some(std::vec::Vec::new()));
+		let entry = executor
+			.prepare_file_result(program, &mut store, program.byte_file_main.unwrap(), &[])
+			.unwrap();
+		let mut calls = 0;
+		let observe = |result: FileResult<'_>| {
+			calls += 1;
+			match result {
+				FileResult::Signed(-42) if hit => (),
+				FileResult::Bytes(prefix, len) if !hit => {
+					assert_eq!(len, bytes.len());
+					assert_eq!(prefix, &bytes[..limit.min(len)]);
+				}
+				_ => panic!("wrong match result"),
+			}
+		};
+		if sliced {
+			entry.invoke_sliced_for_test(500, limit, observe)
+		} else {
+			entry.invoke(500, limit, observe)
+		}
+		.unwrap()
+		.unwrap();
+		assert_eq!(calls, 1);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		let trace = TRACE.take().unwrap();
+		let reads = READS.take().unwrap();
+		let grown = limits.bytes == 8;
+		let initial = if grown { b"a".as_slice() } else { bytes };
+		let converted = limits.entries > 1 && limits.bytes < limits.entries * bytes.len();
+		let offset = usize::from(converted);
+		assert_eq!(trace.len(), limits.entries - offset);
+		let mut seen = reads.iter();
+		for (i, item) in trace.iter().enumerate() {
+			assert_eq!(item.bytes, initial);
+			assert_eq!(item.capacity, initial.len());
+			assert_eq!(
+				(item.live, item.charged),
+				(i + 1 + offset, (i + 1) * initial.len())
+			);
+			assert!(trace[..i]
+				.iter()
+				.all(|earlier| earlier.handle != item.handle));
+			if i + 1 < trace.len() {
+				for _ in 0..2 {
+					let read = seen.next().unwrap();
+					assert_eq!((read.handle, read.len), (item.handle, bytes.len()));
+				}
+			}
+		}
+		let handle = trace.last().unwrap().handle;
+		let read = seen.next().unwrap();
+		assert_eq!(
+			(read.handle, read.len, read.live, read.charged),
+			(handle, bytes.len(), limits.entries, limits.bytes)
+		);
+		if !hit {
+			let result = seen.next().unwrap();
+			assert_eq!(
+				(result.handle, result.len, result.live, result.charged),
+				(handle, bytes.len(), 1, if grown { 8 } else { bytes.len() })
+			);
+		}
+		assert!(seen.next().is_none());
+	}
+}
+
+fn check_match_failure(
+	program: &frontend::Program,
+	sliced: bool,
+	limits: Limits,
+	expected: ErrorKind,
+) {
+	use crate::execution::execute::cancel_at_charge_for_test;
+	let mut executor = Executor::new().unwrap();
+	// Stores require at least one slot. Occupy it when testing zero room.
+	let mut store = Store::new(Limits {
+		entries: limits.entries.max(1),
+		..limits
+	})
+	.unwrap();
+	for _ in 0..2 {
+		let held = (limits.entries == 0).then(|| store.materialize_literal_bytes(&[], 0).unwrap());
+		executor.test_output = Some(std::vec::Vec::new());
+		TRACE.replace(Some(std::vec::Vec::new()));
+		let entry = executor
+			.prepare_file_result(program, &mut store, program.byte_file_main.unwrap(), &[])
+			.unwrap();
+		if expected == ErrorKind::Cancelled {
+			cancel_at_charge_for_test(Some(20));
+		}
+		let result = if sliced {
+			entry.invoke_sliced_for_test(200, 1, |_| ())
+		} else {
+			entry.invoke(200, 1, |_| ())
+		};
+		cancel_at_charge_for_test(None);
+		let failure = result.unwrap_err();
+		if let Some(held) = held {
+			assert_eq!((store.live_entries(), store.payload_bytes()), (1, 0));
+			store.release(held).unwrap();
+		}
+		assert_eq!(failure.error.kind, expected);
+		assert!(failure.cleanup_error.is_none());
+		let trace = TRACE.take().unwrap();
+		if expected != ErrorKind::StoreCapacity {
+			assert_eq!(trace.len(), 1);
+			assert_eq!(executor.test_output.as_deref(), Some(b"42\n".as_slice()));
+			assert!(failure.error.location.is_some());
+		}
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+fn check_match_callbacks(sliced: bool) {
+	use crate::execution::execute::FileResult;
+	for (before, kind) in [
+		(r#"panic!("stop");"#, ErrorKind::Panic),
+		("x.push(x);", ErrorKind::Type),
+		("loop{};", ErrorKind::FuelExhausted),
+		("loop{};", ErrorKind::Cancelled),
+	] {
+		let program =
+			file(&MIXED.replace("match x", &std::format!("dbg!(42);{before}match x"))).unwrap();
+		check_match_failure(&program, sliced, Limits::default(), kind);
+	}
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	for (arms, expected) in [
+		(r#"b"abc"=>18446744073709551615u64"#, Some(u64::MAX)),
+		(r#"b"no"=>-1,b"abc"=>b'A'"#, Some(65)),
+		(r#"b"no"=>-1"#, None),
+	] {
+		let program = file(&MIXED.replace(r#"b"abc"=>42"#, arms)).unwrap();
+		let main = program.byte_file_main.unwrap();
+		for unwind in [true, false] {
+			READS.replace(Some(std::vec::Vec::new()));
+			let observed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+				let entry = executor
+					.prepare_file_result(&program, &mut store, main, &[])
+					.unwrap();
+				let callback = |_: FileResult<'_>| {
+					assert!(!unwind, "observer unwinds");
+					Err::<(), _>("observer error")
+				};
+				if sliced {
+					entry.invoke_sliced_for_test(200, 1, callback)
+				} else {
+					entry.invoke(200, 1, callback)
+				}
+				.unwrap()
+				.unwrap()
+			}));
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			if unwind {
+				assert!(observed.is_err());
+			} else {
+				assert_eq!(observed.unwrap(), Err("observer error"));
+			}
+			let entry = executor
+				.prepare_file_result(&program, &mut store, main, &[])
+				.unwrap();
+			let check = |result: FileResult<'_>| match result {
+				FileResult::Unsigned(n) => assert_eq!(Some(n), expected),
+				FileResult::Bytes(b"a", 3) => assert!(expected.is_none()),
+				_ => panic!("incorrect result kind"),
+			};
+			if sliced {
+				entry.invoke_sliced_for_test(200, 1, check)
+			} else {
+				entry.invoke(200, 1, check)
+			}
+			.unwrap()
+			.unwrap();
+			assert_eq!(
+				READS.take().unwrap().len(),
+				2 * (arms.matches("=>").count() + usize::from(expected.is_none()))
+			);
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
 	}
 }

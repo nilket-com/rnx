@@ -132,7 +132,7 @@ pub(super) fn function(
 	opaque: Option<&super::frontend::opaque::Proof>,
 	sealed_file: bool,
 	file_locals: bool,
-	clone_tail: Option<hir::ExprId>,
+	byte_tail: Option<hir::ExprId>,
 	length_site: Option<&mut super::frontend::byte_returns::LengthSite>,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
@@ -145,7 +145,7 @@ pub(super) fn function(
 		secondary,
 		closures,
 		file_locals,
-		clone_tail,
+		byte_tail,
 		length_site,
 		await_policy,
 		opaque,
@@ -275,7 +275,7 @@ struct Lower<'a, 'hir> {
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
 	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
 	secondary: &'a [(Hash, super::frontend::SecondaryPolicy)],
-	clone_tail: Option<hir::ExprId>,
+	byte_tail: Option<hir::ExprId>,
 	length_site: Option<&'a mut super::frontend::byte_returns::LengthSite>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
@@ -3101,7 +3101,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				} else {
 					(
 						if hash == Hash::ident("clone") {
-							self.transaction.byte_clone = Some(self.byte_clone_refusal(target)?);
+							self.transaction.byte_return = Some(self.byte_clone_refusal(target)?);
 							super::code::CLONE_LOCAL_BYTES
 						} else if hash == Hash::ident("capacity") {
 							super::code::LOCAL_BYTES_CAPACITY

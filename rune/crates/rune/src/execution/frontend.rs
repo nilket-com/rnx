@@ -32,6 +32,8 @@ pub struct SourceRecord {
 pub(crate) struct FormatAuthority {
 	certificate: Option<crate::sync::Arc<crate::function::formatting::Certificate>>,
 	guard: u8,
+	// A full-range byte adds no niche that could reorder Program fields.
+	mixed_file_result: u8,
 }
 
 impl FormatAuthority {
@@ -41,6 +43,7 @@ impl FormatAuthority {
 	) -> Self {
 		Self {
 			guard: u8::from(certificate.is_some() | has_entry_policy),
+			mixed_file_result: 0,
 			certificate,
 		}
 	}
@@ -86,10 +89,8 @@ impl Program {
 
 	#[cfg(test)]
 	fn refresh_entry_guard_for_test(&mut self) {
-		self.formatting = FormatAuthority::new(
-			self.formatting.certificate.clone(),
-			!self.entry_ineligible.is_empty(),
-		);
+		self.formatting.guard =
+			u8::from(self.formatting.as_ref().is_some() | !self.entry_ineligible.is_empty());
 	}
 
 	#[cfg(test)]
@@ -108,6 +109,11 @@ impl Program {
 
 	/// Whether this program has a certified synchronous byte-result file entry.
 	pub fn returns_file_bytes(&self) -> bool {
+		self.byte_file_main.is_some() && self.formatting.mixed_file_result == 0
+	}
+
+	/// Whether main needs the scoped file observer for bytes or an integer.
+	pub fn needs_file_observer(&self) -> bool {
 		self.byte_file_main.is_some()
 	}
 
@@ -915,8 +921,10 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
-		if let Some(at) = self.transaction.byte_clone.take() {
-			self.byte_returns.producers.try_push((hash, at))?;
+		if let Some(at) = self.transaction.byte_return.take() {
+			let mixed =
+				tail.is_some_and(|id| matches!(exprs.get(id).kind, crate::hir::ExprKind::Match(_)));
+			self.byte_returns.producers.try_push((hash, at, mixed))?;
 		}
 		if constants.generators.contains_key(&hash) {
 			self.transaction
@@ -1001,8 +1009,12 @@ impl Collector {
 			self.transaction.push(function)?;
 		}
 
-		let formatting =
+		let mut formatting =
 			FormatAuthority::new(context.format_snapshot(), !entry_ineligible.is_empty());
+		formatting.mixed_file_result = u8::from(matches!(
+			self.byte_returns.producers.as_slice(),
+			[(_, _, true)]
+		));
 		Ok(Program {
 			epoch: Some(context.execution_epoch.snapshot()?),
 			formatting,

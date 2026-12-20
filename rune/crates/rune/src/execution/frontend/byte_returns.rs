@@ -1,4 +1,4 @@
-//! A file may render an independent byte clone or return its length. Keep the proof
+//! A file may observe a byte clone, its length or a byte match. Keep the proof
 //! on resolved script identities until all bodies and source uses are known.
 use super::super::code::{Op, LOCAL_BYTES_LEN};
 use super::*;
@@ -7,9 +7,9 @@ use crate::hir::{self, ExprKind as E};
 
 #[derive(Default)]
 pub(super) struct Returns {
-	forward: crate::hash::Map<Hash>,
+	forward: crate::hash::Map<(Hash, bool)>,
 	length: Option<Box<LengthSite>>,
-	pub(super) producers: Vec<(Hash, Error)>,
+	pub(super) producers: Vec<(Hash, Error, bool)>,
 }
 
 /// Only the resolved main can consume the last return. HIR identifiers
@@ -161,7 +161,7 @@ impl Returns {
 		while let E::Group(inner) = exprs.get(value).kind {
 			value = inner;
 		}
-		let E::Call(call) = exprs.get(value).kind else {
+		if !matches!(exprs.get(value).kind, E::Call(_) | E::Match(_)) {
 			return Ok(None);
 		};
 		if body.label.is_some()
@@ -172,9 +172,20 @@ impl Returns {
 			}) {
 			return Ok(None);
 		}
+		// Older clone and length certificates allow labels in earlier
+		// statements. Keep that distinction on each forwarding edge.
+		let labeled = exprs.expressions().any(|expr| match expr.kind {
+			E::Block(b) => b.label.is_some(),
+			E::Loop(l) => l.label.is_some(),
+			E::For(f) => f.label.is_some(),
+			_ => false,
+		});
+		let E::Call(call) = exprs.get(value).kind else {
+			return Ok((!labeled).then_some(value));
+		};
 		match call.call {
 			hir::Call::Meta { hash } => {
-				self.forward.try_insert(owner, hash)?;
+				self.forward.try_insert(owner, (hash, labeled))?;
 			}
 			hir::Call::Associated {
 				hash, name_hash, ..
@@ -228,24 +239,32 @@ impl Returns {
 		transaction: &CompileTransaction,
 		internal: &mut Vec<u32>,
 	) -> Result<Option<u32>> {
-		let Some(&(producer, baseline_refusal)) = self.producers.first() else {
+		// A provisional clone can precede a match that previously
+		// refused during lowering. Keep that first match's diagnostic.
+		let Some(&(producer, baseline_refusal, mixed)) = self
+			.producers
+			.iter()
+			.find(|p| p.2)
+			.or_else(|| self.producers.first())
+		else {
 			return Ok(None);
 		};
 		let refusal = || baseline_refusal;
 		if !sync_file || self.producers.len() != 1 {
 			return Err(refusal());
 		}
+		// Preserve the refusal that preceded the final arity check.
+		if (mixed || self.length.is_some())
+			&& transaction
+				.wrong_parameters(|id| entries.get(id as usize)?.1.as_ref().map(|f| f.parameters))
+				.is_some()
+		{
+			return Err(refusal());
+		}
 		let mut current = main;
 		let mut chain = crate::alloc::HashSet::new();
 		if let Some(site) = &self.length {
-			// Preserve the refusal that preceded the final arity check.
-			if site.owner != main
-				|| transaction
-					.wrong_parameters(|id| {
-						entries.get(id as usize)?.1.as_ref().map(|f| f.parameters)
-					})
-					.is_some()
-			{
+			if mixed || site.owner != main {
 				return Err(refusal());
 			}
 			chain.try_insert(main)?;
@@ -258,7 +277,11 @@ impl Returns {
 			if current == producer {
 				break;
 			}
-			current = *self.forward.get(&current).ok_or_else(refusal)?;
+			let &(next, labeled) = self.forward.get(&current).ok_or_else(refusal)?;
+			if mixed && labeled {
+				return Err(refusal());
+			}
+			current = next;
 		}
 
 		// Each helper has exactly one incoming source use, its predecessor's
@@ -288,7 +311,8 @@ impl Returns {
 						continue;
 					}
 				}
-				internal.try_push(id)?;
+				// A slice append avoids another try_push instantiation in this unit.
+				internal.try_extend_from_slice(&[id])?;
 			}
 		}
 		let id = main_id.ok_or_else(refusal)?;

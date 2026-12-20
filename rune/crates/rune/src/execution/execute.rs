@@ -28,7 +28,7 @@ mod literal_bytes;
 mod packed_array;
 #[cfg(test)]
 pub(crate) use cross::inject_stage as inject_cross_stage;
-pub use literal_bytes::PreparedByteFile;
+pub use literal_bytes::{FileResult, PreparedByteFile, PreparedFileResult};
 pub use sliced::{SliceOutcome, SlicedInvocation};
 
 const MAX_FRAMES: usize = {
