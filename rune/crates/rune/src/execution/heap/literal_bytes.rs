@@ -50,6 +50,8 @@ impl Store {
 			let found = self
 				.diagnostic_type(argument)
 				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+			#[cfg(test)]
+			tests::observe_rejection(self, receiver, argument);
 			return Err(
 				err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
 					cause: HostCause::ExpectedNumber,

@@ -112,8 +112,8 @@ fn eligible_byte_bindings(
 			}
 			E::Call(c) => {
 				match c.call {
-					// Skip only this exact receiver edge. The same binding in
-					// an argument, nested body or another call is still visited.
+					// Skip the receiver and its exact self-push argument.
+					// Walk every other argument, including blocks and aliases.
 					hir::Call::Associated {
 						target,
 						hash,
@@ -128,7 +128,9 @@ fn eligible_byte_bindings(
 						if let Some(var) = receiver(exprs, target) {
 							eligible.try_insert(var)?;
 							for &argument in c.args {
-								pending.try_push(argument)?;
+								if receiver(exprs, argument) != Some(var) {
+									pending.try_push(argument)?;
+								}
 							}
 							continue;
 						}

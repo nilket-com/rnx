@@ -39,24 +39,40 @@ pub(super) fn observe_read(store: &Store, handle: Handle, len: usize) {
 std::thread_local! {
 	static READS: RefCell<Option<std::vec::Vec<Read>>> = const { RefCell::new(None) };
 	static TRACE: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
+	static REJECTIONS: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
+}
+
+fn snapshot(store: &Store, value: Value) -> Observation {
+	let Value::Heap(handle) = value else {
+		panic!("expected handle")
+	};
+	let entry = store.entry(handle).unwrap();
+	let Some(Payload::Bytes(bytes)) = &entry.payload else {
+		panic!("expected Bytes")
+	};
+	assert_eq!(entry.charged_bytes(), bytes.capacity());
+	Observation {
+		handle,
+		bytes: bytes.to_vec(),
+		capacity: bytes.capacity(),
+		charged: store.payload_bytes(),
+		live: store.live_entries(),
+	}
 }
 
 pub(super) fn observe(store: &Store, value: Value) {
 	TRACE.with_borrow_mut(|trace| {
 		if let Some(trace) = trace {
-			let Value::Heap(handle) = value else {
-				panic!("expected handle")
-			};
-			let Some(Payload::Bytes(bytes)) = &store.entry(handle).unwrap().payload else {
-				panic!("expected Bytes")
-			};
-			trace.push(Observation {
-				handle,
-				bytes: bytes.to_vec(),
-				capacity: bytes.capacity(),
-				charged: store.payload_bytes(),
-				live: store.live_entries(),
-			});
+			trace.push(snapshot(store, value));
+		}
+	});
+}
+
+pub(super) fn observe_rejection(store: &Store, receiver: Value, argument: Value) {
+	REJECTIONS.with_borrow_mut(|trace| {
+		if let Some(trace) = trace {
+			assert_eq!(receiver, argument);
+			trace.push(snapshot(store, receiver));
 		}
 	});
 }
@@ -398,7 +414,6 @@ fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
 		r#"match x { b"never" if foo(x)=>1, _=>2 }"#,
 		r#"match x { _=>0, b"xy"=>|| x }"#,
 		r#"match x { b"xy"=>0, 1=>0 }"#,
-		"x.push(x)",
 		"x.push({foo(x);1})",
 		"x.push()",
 		"x.push(1,2)",
@@ -419,6 +434,7 @@ fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
 			"{tail}"
 		);
 	}
+	compile(r#"fn foo(v){0} pub fn main(){let x=b"xy"; x.len(); x.push(x)}"#).unwrap();
 }
 
 #[test]
@@ -427,6 +443,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	let c = Context::with_default_modules().unwrap();
 	for text in [
 		r#"pub fn main(s){let x=b"ab";x.clone();let n=42;(#{},n)}"#,
+		r#"pub fn main(s){let x=b"a";let n=x.push(x);(#{},n)}"#,
 		r#"fn f(){let t="ab";let x=t.into_bytes();let c=x.clone();c.len()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=42;(#{},n)}"#,
 		r#"fn f(){let x=b"ab";42} pub fn main(s){let n=f();(#{},n)}"#,
@@ -465,6 +482,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 
 #[test]
 fn push_converts_the_argument_once_and_releases_on_every_exit() {
+	check_self_push();
 	let cases = [
 		(
 			r#"pub fn main(){let x=b"";x.push(255u64)}"#,
@@ -856,11 +874,6 @@ fn check_byte_binding_contexts() {
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);42}"#,
-			Refusal::ByteStr,
-			r#"b"abc""#,
-		),
-		(
 			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
@@ -888,6 +901,19 @@ fn check_byte_binding_contexts() {
 	let plain = r#"pub fn main(){let x=b"x";42}"#;
 	compile(plain).unwrap();
 	check(plain, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);
+
+	let push =
+		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);42}"#;
+	let live = r#"pub fn main(_){let x=b"a";x.push(x);42}"#;
+	let pending = r#"pub async fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);x.len()}"#;
+	compile(push).unwrap();
+	check(live, &Context::new(), false, Refusal::ByteStr, r#"b"a""#);
+	check(pending, &modules, false, Refusal::AsyncFunction, pending);
+	for text in [push, live, pending] {
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(text).unwrap()).unwrap();
+		frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
+	}
 	let context = Context::with_default_modules().unwrap();
 	let asynchronous = r#"pub async fn main(_){let x=b"ab";println!("once");42}"#;
 	check(
@@ -1284,6 +1310,203 @@ fn check_local_clones() {
 			assert_eq!(trace.len(), 2, "{source}");
 		}
 	}
+}
+
+fn check_self_push_error(error: &Error) {
+	use crate::execution::error::{Detail, HostCause, TypeName};
+	assert_eq!(error.kind, ErrorKind::Type);
+	assert_eq!(
+		error.detail,
+		Detail::NumericArgumentNumber {
+			cause: HostCause::ExpectedNumber,
+			arg: 1,
+			found: TypeName::Bytes,
+		}
+	);
+}
+
+fn check_self_push() {
+	let mut store = Store::new(one_slot(1)).unwrap();
+	let x = store.materialize_literal_bytes(&[97], 1).unwrap();
+	let before = snapshot(&store, x);
+	check_self_push_error(&store.push_local_byte(x, x).unwrap_err());
+	let after = snapshot(&store, x);
+	assert_eq!(before.handle, after.handle);
+	assert_eq!(before.bytes, b"a");
+	assert_eq!(after.bytes, before.bytes);
+	for item in [before, after] {
+		assert_eq!((item.capacity, item.live, item.charged), (1, 1, 1));
+	}
+	store.release(x).unwrap();
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+
+	assert_leaf_case(
+		r#"pub fn main(){let x=b"a";if false{x.push(x)};x.push(98);x.len()}"#,
+		Ok(Value::U64(2)),
+		1,
+		one_slot(8),
+	);
+	for sliced in [false, true] {
+		for kind in [ErrorKind::Cancelled, ErrorKind::FuelExhausted] {
+			REJECTIONS.replace(Some(std::vec::Vec::new()));
+			let trace = run_local_clones(
+				r#"pub fn main(){let x=b"abc";dbg!(42);loop{};x.push(x);dbg!(99);42}"#,
+				one_slot(3),
+				sliced,
+				Some(kind),
+				b"42\n",
+			);
+			assert_eq!(trace.len(), 1);
+			assert!(REJECTIONS.take().unwrap().is_empty());
+		}
+	}
+
+	for (init, data, capacity, entries, bytes) in [
+		(r#"let x=b"abc";"#, b"abc".as_slice(), 3, 1, 3),
+		(
+			r#"let s="abc";let x=s.into_bytes();"#,
+			b"abc".as_slice(),
+			3,
+			2,
+			3,
+		),
+		(
+			r#"let a=b"abc";let x=a.clone();"#,
+			b"abc".as_slice(),
+			3,
+			2,
+			6,
+		),
+		(r#"let x=b"";"#, b"".as_slice(), 0, 1, 0),
+		(r#"let x=b"a";x.push(98);"#, b"ab".as_slice(), 8, 1, 8),
+	] {
+		for push in ["x.push(x)", "(x).push((x))", "x.push({x.push(x);1})"] {
+			let source = std::format!("pub fn main(){{{init}dbg!(42);{push};dbg!(99);42}}");
+			let span = if push.contains('{') {
+				"x.push(x)"
+			} else {
+				push
+			};
+			let program = compile(&source).unwrap();
+			check_push_operands(&program, push);
+			for limits in [Limits { entries, bytes }, Limits::default()] {
+				for sliced in [false, true] {
+					let mut store = Store::new(limits).unwrap();
+					let mut executor = Executor::new().unwrap();
+					let mut last = None;
+					for _ in 0..2 {
+						let rejected = run_self_push(
+							&program,
+							&mut store,
+							&mut executor,
+							sliced,
+							&source,
+							span,
+						);
+						assert_ne!(last, Some(rejected.handle));
+						last = Some(rejected.handle);
+						assert_eq!(rejected.bytes, data);
+						assert_eq!(rejected.capacity, capacity);
+						assert_eq!((rejected.live, rejected.charged), (entries, bytes));
+					}
+				}
+			}
+		}
+	}
+}
+
+fn check_push_operands(program: &frontend::Program, push: &str) {
+	use crate::execution::code::{
+		Op, BIND_LITERAL_BYTES, CLONE_LOCAL_BYTES, LOCAL_BYTES_PUSH, STRING_INTO_LOCAL_BYTES,
+	};
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let f = program.code.function(main).unwrap();
+	let mut binding = None;
+	let mut pushes = std::vec::Vec::new();
+	for pc in 0..f.len() {
+		match f.operation(pc).unwrap() {
+			Op::Call {
+				function: BIND_LITERAL_BYTES | STRING_INTO_LOCAL_BYTES | CLONE_LOCAL_BYTES,
+				out,
+				..
+			} => binding = Some(out),
+			Op::Call {
+				function: LOCAL_BYTES_PUSH,
+				args_start,
+				args_len,
+				..
+			} => {
+				assert_eq!(args_len, 2);
+				let start = args_start as usize;
+				let slot = binding.unwrap();
+				assert_eq!(f.args[start], slot);
+				pushes.push((pc, slot, f.args[start + 1]));
+			}
+			_ => {}
+		}
+	}
+	// A nested push is evaluated before the outer call. A legal growth precedes both.
+	if push.contains('{') {
+		pushes.pop().unwrap();
+	}
+	let (pc, slot, argument) = pushes.pop().unwrap();
+	if push.starts_with('(') {
+		assert_ne!(slot, argument);
+		assert!(
+			matches!(f.operation(pc - 1).unwrap(), Op::Copy { out, value } if out == argument && value == slot)
+		);
+	} else {
+		assert_eq!(slot, argument);
+	}
+}
+
+fn run_self_push(
+	program: &frontend::Program,
+	store: &mut Store,
+	executor: &mut Executor,
+	sliced: bool,
+	source: &str,
+	span: &str,
+) -> Observation {
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	executor.test_output = Some(std::vec::Vec::new());
+	TRACE.replace(Some(std::vec::Vec::new()));
+	REJECTIONS.replace(Some(std::vec::Vec::new()));
+	let entry = executor.prepare(program, store, main, &[]).unwrap();
+	let failure = if sliced {
+		let mut call = entry.start_sliced(200).unwrap();
+		loop {
+			match call.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Limited => continue,
+				SliceOutcome::Complete(_) => panic!("{source}"),
+				SliceOutcome::Failed(error) => break error,
+			}
+		}
+	} else {
+		entry.invoke(200).unwrap_err()
+	};
+	check_self_push_error(&failure.error);
+	let loc = failure.error.location.unwrap();
+	let start = source.find(span).unwrap();
+	assert_eq!(
+		(loc.start as usize, loc.end as usize),
+		(start, start + span.len()),
+		"{source}"
+	);
+	assert!(failure.cleanup_error.is_none());
+	assert_eq!(executor.test_output.as_deref(), Some(b"42\n".as_slice()));
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	let [rejected]: [Observation; 1] = REJECTIONS.take().unwrap().try_into().ok().unwrap();
+	let admitted = TRACE.take().unwrap();
+	assert_eq!(
+		admitted.len(),
+		1 + usize::from(source.contains("a.clone()"))
+	);
+	assert_eq!(admitted.last().unwrap().handle, rejected.handle);
+	if let [original, copy] = admitted.as_slice() {
+		assert_ne!(original.handle, copy.handle);
+	}
+	rejected
 }
 
 mod returns;

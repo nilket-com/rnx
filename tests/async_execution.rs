@@ -1941,3 +1941,44 @@ fn interrupted_async_file_never_reaches_forwarded_byte_length() {
 		}
 	}
 }
+
+#[test]
+fn interrupted_byte_alias_with_dead_self_push_is_not_repeated() {
+	let oracle = file_oracle::fixture(
+		"stock",
+		env!("CARGO_MANIFEST_DIR"),
+		env!("CARGO_BIN_EXE_rnx"),
+	);
+	let cli = std::path::Path::new(env!("CARGO_BIN_EXE_rnx"));
+	for mode in ["off", "on"] {
+		for (binary, selection) in [
+			(oracle, "rnx: engine=legacy".to_owned()),
+			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+		] {
+			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+			let url = format!("http://{}/wait", listener.local_addr().unwrap());
+			let path = script(
+				"interrupt-byte-self-push.rn",
+				&format!(
+					r#"pub async fn main(_){{let x=b"a";if false{{x.push(x)}};let y=x;println!("ready");http::get({url:?}).await?;42}}"#
+				),
+			);
+			let ran = interrupt_file(
+				binary,
+				&[
+					"run",
+					"--debug-engine",
+					&format!("--native={mode}"),
+					"--budget",
+					"2000000000",
+					path.to_str().unwrap(),
+				],
+				None,
+				Signal::WhenRequest(listener),
+			);
+			assert_eq!(ran.code, Some(130), "{}", ran.stderr);
+			assert_eq!(ran.stdout, "ready\n");
+			assert_eq!(ran.stderr, format!("{selection}\ninterrupted\n"));
+		}
+	}
+}
