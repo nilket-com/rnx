@@ -7751,7 +7751,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-method",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -8795,7 +8795,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-method",
 		r#"pub fn main(_){println!("once");b"abc".len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8899,7 +8899,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-is-empty",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9430,6 +9430,929 @@ fn literal_return_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\nb\"abc\"\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn byte_size_queries_match_the_file_oracle() {
+	let budget = "2000000";
+	let check = |name: &str,
+	             source: &str,
+	             module: Option<&str>,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             stderr: &str| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		if let Some(helper) = module {
+			fs::write(root.join("helper.rn"), helper).unwrap();
+		}
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(!stderr.is_empty())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			assert_eq!(
+				reference.stderr,
+				stderr.replace("$ROOT", root.to_str().unwrap()).as_bytes(),
+				"{name}"
+			);
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+
+	for n in (0..=9).chain([4095, 4096, 4097]) {
+		let bytes = "a".repeat(n);
+		for method in ["len", "capacity", "is_empty"] {
+			let value = if method == "is_empty" {
+				(n == 0).to_string()
+			} else {
+				n.to_string()
+			};
+			check(
+				&format!("size-{method}-{n}"),
+				&format!(r#"pub fn main(_){{println!("once");b"{bytes}".{method}()}}"#),
+				None,
+				None,
+				&format!("once\n{value}\n"),
+				"",
+			);
+		}
+	}
+	check(
+		"size-len-binary",
+		r#"pub fn main(_){println!("once");(((b"\x00\xff"))).len()}"#,
+		None,
+		None,
+		"once\n2\n",
+		"",
+	);
+	check(
+		"size-capacity-binary",
+		r#"pub fn main(_){println!("once");(((b"\x00\xff"))).capacity()}"#,
+		None,
+		None,
+		"once\n2\n",
+		"",
+	);
+	check(
+		"size-is_empty-binary",
+		r#"pub fn main(_){println!("once");(((b"\x00\xff"))).is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-bound0",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-clone0",
+		r#"pub fn main(_){println!("once");let a=b"";let x=a.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-chain0",
+		r#"pub fn main(_){println!("once");let a=b"";let b=a.clone();let x=b.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-converted0",
+		r#"pub fn main(_){println!("once");let s="";let x=s.into_bytes();x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-converted-clone0",
+		r#"pub fn main(_){println!("once");let s="";let b=s.into_bytes();let x=b.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-bound1",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-clone1",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-chain1",
+		r#"pub fn main(_){println!("once");let a=b"abc";let b=a.clone();let x=b.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-converted1",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();x.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-converted-clone1",
+		r#"pub fn main(_){println!("once");let s="abc";let b=s.into_bytes();let x=b.clone();x.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-grouped",
+		r#"pub fn main(_){println!("once");let x=b"";((x)).is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-grow",
+		r#"pub fn main(_){println!("once");let x=b"";let c=x.clone();x.push(1);(x.is_empty(),c.is_empty(),x.capacity(),x.len())}"#,
+		None,
+		None,
+		"once\n(false, true, 8, 1)\n",
+		"",
+	);
+	check(
+		"size-push",
+		r#"pub fn main(_){println!("once");let x=b"";x.push(if x.is_empty(){1}else{2});x.len()}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-guard",
+		r#"pub fn main(_){println!("once");let x=b"";match x {b"" if x.is_empty()=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-and",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty() && b"a".len()==1u64}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-tuple",
+		r#"pub fn main(_){println!("once");let x=b"";(x.is_empty(),b"a".len(),b"a".capacity())}"#,
+		None,
+		None,
+		"once\n(true, 1, 1)\n",
+		"",
+	);
+	check(
+		"size-condition",
+		r#"pub fn main(_){println!("once");if b"".is_empty(){1}else{2}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-effects",
+		r#"pub fn main(_){println!("once");println!("before");let n=b"abc".len();println!("{}",n);b"a".len();println!("after");42}"#,
+		None,
+		None,
+		"once\nbefore\n3\nafter\n42\n",
+		"",
+	);
+	check(
+		"size-panic",
+		r#"pub fn main(_){println!("once");b"abc".capacity();panic!("stop")}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 51: Panicked: stop\n  pub fn main(_){println!(\"once\");b\"abc\".capacity();panic!(\"stop\")}\n                                                    ^\n",
+	);
+	check(
+		"size-loop",
+		r#"pub fn main(_){println!("once");let n=0u64;let i=0;while i<3{n+=b"ab".len();i+=1;}n}"#,
+		None,
+		None,
+		"once\n6\n",
+		"",
+	);
+	check(
+		"size-discard",
+		r#"pub fn main(_){println!("once");b"a".len();42}"#,
+		None,
+		None,
+		"once\n42\n",
+		"",
+	);
+	check(
+		"size-dead",
+		r#"pub fn main(_){println!("once");let x=b"";if false{x.is_empty();}42}"#,
+		None,
+		None,
+		"once\n42\n",
+		"",
+	);
+	check(
+		"size-reserve",
+		r#"pub fn main(_){println!("once");let s=String::with_capacity(42);let x=s.into_bytes();(x.is_empty(),x.capacity())}"#,
+		None,
+		None,
+		"once\n(true, 42)\n",
+		"",
+	);
+	check(
+		"size-seal",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();x}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"size-seal-copy",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();x.clone()}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"size-seal-literal",
+		r#"pub fn main(_){println!("once");b"".len();b"a"}"#,
+		None,
+		None,
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"size-seal-match",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();match x{b"a"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"size-methods-len",
+		r#"pub fn main(_){println!("once");(b"".len(),b"abc".len(),b"\x80\xff".len())}"#,
+		None,
+		None,
+		"once\n(0, 3, 2)\n",
+		"",
+	);
+	check(
+		"size-methods-empty",
+		r#"pub fn main(_){println!("once");(b"".is_empty(),b"a".is_empty())}"#,
+		None,
+		None,
+		"once\n(true, false)\n",
+		"",
+	);
+	check(
+		"size-script",
+		r#"fn is_empty(){false}pub fn main(_){println!("once");is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-script-mixed",
+		r#"fn is_empty(){false}pub fn main(_){println!("once");let x=b"";(x.is_empty(),is_empty())}"#,
+		None,
+		None,
+		"once\n(true, false)\n",
+		"",
+	);
+	check(
+		"size-method",
+		r#"struct S;impl S{fn is_empty(self){false}}pub fn main(_){println!("once");S.is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-method-mixed",
+		r#"struct S;impl S{fn is_empty(self){false}}pub fn main(_){println!("once");let x=b"";(x.is_empty(),S.is_empty())}"#,
+		None,
+		None,
+		"once\n(true, false)\n",
+		"",
+	);
+	check(
+		"size-len-cap",
+		r#"pub fn main(_){println!("once");let x=b"";(x.len(),x.capacity())}"#,
+		None,
+		None,
+		"once\n(0, 0)\n",
+		"",
+	);
+	check(
+		"size-grown",
+		r#"pub fn main(_){println!("once");let x=b"";x.push(1);(x.len(),x.capacity())}"#,
+		None,
+		None,
+		"once\n(1, 8)\n",
+		"",
+	);
+	check(
+		"size-reserved",
+		r#"pub fn main(_){println!("once");let s=String::with_capacity(42);let x=s.into_bytes();(x.len(),x.capacity())}"#,
+		None,
+		None,
+		"once\n(0, 42)\n",
+		"",
+	);
+	check(
+		"size-shadow",
+		r#"pub fn main(_){println!("once");let x=b"";let x=[];x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-match",
+		r#"pub fn main(_){println!("once");match b"a"{b"a"=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-returned",
+		r#"pub fn main(_){println!("once");b"abc"}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"size-vector",
+		r#"pub fn main(_){println!("once");[1].is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-string",
+		r#"pub fn main(_){println!("once");"abc".is_empty()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-sealed",
+		r#"fn leaf(){let x=b"abc";x.clone()}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-first",
+		r#"pub fn main(_){println!("once");let x=b"a";x.first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"size-last",
+		r#"pub fn main(_){println!("once");let x=b"a";x.last()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"size-index",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"size-clear",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n0\n",
+		"",
+	);
+	check(
+		"size-other",
+		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"size-arity",
+		r#"pub fn main(_){println!("once");let x=b"a";x.is_empty(1)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.is_empty(1)}\n                                             ^\n",
+	);
+	check(
+		"size-alias",
+		r#"pub fn main(_){println!("once");let x=b"a";let y=x;y.is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-computed",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clone().is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-computed-len",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clone().len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-dead-alias",
+		r#"pub fn main(_){println!("once");let x=b"a";if false{let y=x;}x.is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-capture",
+		r#"pub fn main(_){println!("once");let x=b"a";let f=|| x.is_empty();f()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-host",
+		r#"pub fn main(_){println!("once");let x=b"a";dbg!([x]);42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n[[97]]\n42\n",
+		"",
+	);
+	check(
+		"size-veto",
+		r#"pub fn main(_){println!("once");let x=b"a";let y=x.clone();let z=y.clone();if false{let q=z;}x.is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-store",
+		r#"pub fn main(_){println!("once");let x=b"a";x=b"c";x.is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-direct-arity",
+		r#"pub fn main(_){println!("once");b"a".len(0)}"#,
+		None,
+		Some(r#"Method"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".len(0)}\n                                  ^\n",
+	);
+	check(
+		"size-cap-arity",
+		r#"pub fn main(_){println!("once");b"a".capacity(1)}"#,
+		None,
+		Some(r#"Method"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".capacity(1)}\n                                  ^\n",
+	);
+	check(
+		"size-computed-convert",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes().is_empty()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-constructor",
+		r#"pub fn main(_){println!("once");let x=Bytes::new();x.is_empty()}"#,
+		None,
+		Some(r#"Native"#),
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-direct-first",
+		r#"pub fn main(_){println!("once");b"ab".first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"size-direct-index",
+		r#"pub fn main(_){println!("once");b"ab"[1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"size-branch",
+		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"}).len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n0\n",
+		"",
+	);
+	check(
+		"size-literal-clone",
+		r#"pub fn main(_){println!("once");b"a".clone().len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-const",
+		r#"const X=b"a";pub fn main(_){println!("once");X.is_empty()}"#,
+		None,
+		Some(r#"FrontendDiagnostic"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-call-len",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-call-is_empty",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-call-capacity",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().capacity()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-sync-main-literal",
+		r#"pub fn main(_){println!("once");b"abc".capacity()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-async-main-literal",
+		r#"pub async fn main(_){println!("once");b"abc".capacity()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-sync-helper-literal",
+		r#"pub fn main(_){println!("once");f()}fn f(){b"abc".capacity()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-async-helper-literal",
+		r#"pub async fn main(_){println!("once");f()}fn f(){b"abc".capacity()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-sync-main-local",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-async-main-local",
+		r#"pub async fn main(_){println!("once");let x=b"";x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-sync-helper-local",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-async-helper-local",
+		r#"pub async fn main(_){println!("once");f()}fn f(){let x=b"";x.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-module",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){b"a".len()}"#),
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-shift-literal-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc".len();f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"size-shift-literal-after",
+		r#"pub fn main(_){println!("once");b"abc".len();f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"size-shift-local-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"";x.is_empty();f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"size-shift-local-after",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"size-earlier",
+		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc".len()}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n3\n",
+		"",
+	);
+	check(
+		"size-literal-method",
+		r#"pub fn main(_){println!("once");b"abc".len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-clone-after",
+		r#"pub fn main(_){println!("once");let x=b"";x.push(1);let c=x.clone();(x.is_empty(),c.is_empty())}"#,
+		None,
+		None,
+		"once\n(false, false)\n",
+		"",
+	);
+	check(
+		"size-two-reads",
+		r#"pub fn main(_){println!("once");b"abc".capacity();b"abc".len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"size-bad-seal",
+		r#"fn leaf(){let x=b"abc";x.is_empty();x}pub fn main(_){println!("once");leaf().is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-mixed-veto",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();x.first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"size-method-arity",
+		r#"pub fn main(_){println!("once");b"abc".is_empty(1)}"#,
+		None,
+		Some(r#"Arity"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"abc\".is_empty(1)}\n                                  ^\n",
+	);
+	check(
+		"size-conversion-control",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"size-computed-cap",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clone().capacity()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n1\n",
+		"",
+	);
+	check(
+		"size-computed-method",
+		r#"pub fn main(_){println!("once");let x=b"a";let c=x.clone();c.clone().is_empty()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"size-cross-type",
+		r#"pub fn main(_){println!("once");let x=[];let y=x.clone();y.is_empty()}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-arena-equality",
+		r#"pub fn main(_){println!("once");b"".len()==0}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-arena-equality-control",
+		r#"pub fn main(_){println!("once");let x=b"";x.len()==0}"#,
+		None,
+		None,
+		"once\ntrue\n",
+		"",
+	);
+	check(
+		"size-arena-empty",
+		r#"pub fn main(){b"".len()==0}"#,
+		None,
+		None,
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+	check(
+		"size-arena-veto",
+		r#"pub fn main(){b"".first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+	check(
+		"size-arena-control",
+		r#"pub fn main(){let x=b"";x.len()==0}"#,
+		None,
+		None,
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+}
+
+#[test]
+fn byte_size_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("byte-size-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let i=0;while i<20{println!("{}",i);i+=1;}b"abc".len()}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n3\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

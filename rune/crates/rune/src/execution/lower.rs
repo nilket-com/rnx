@@ -3087,44 +3087,28 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if self.generator_locals.is_some() && self.local_generator_next(call, out, span)? {
 			return Ok(());
 		}
-		if hash == name_hash
-			&& ((call.args.is_empty()
-				&& (hash == Hash::ident("len")
-					|| hash == Hash::ident("capacity")
-					|| hash == Hash::ident("clone")))
-				|| (call.args.len() == 1 && hash == Hash::ident("push")))
-		{
-			if let Some(slot) = self.local_bytes_slot(target, span)? {
-				let (function, (args_start, args_len)) = if let &[argument] = call.args {
-					// The proof excludes rebinding or moving the receiver in the argument.
-					let rhs = self.operand(argument)?;
-					(
-						super::code::LOCAL_BYTES_PUSH,
-						self.function.arguments(&[slot, rhs])?,
-					)
-				} else {
-					(
-						if hash == Hash::ident("clone") {
-							self.transaction.byte_return = Some(self.byte_clone_refusal(target)?);
-							super::code::CLONE_LOCAL_BYTES
-						} else if hash == Hash::ident("capacity") {
-							super::code::LOCAL_BYTES_CAPACITY
-						} else {
-							super::code::LOCAL_BYTES_LEN
-						},
-						self.function.arguments(&[slot])?,
-					)
-				};
-				self.emit(
-					Op::Call {
-						out,
-						function,
-						args_start,
-						args_len,
-					},
-					span,
-				)?;
+		if hash == name_hash {
+			if call.args.is_empty() && self.byte_query_or_clone(target, hash, out, span)? {
 				return Ok(());
+			}
+			if hash == Hash::ident("push") {
+				if let &[argument] = call.args {
+					if let Some(slot) = self.local_bytes_slot(target, span)? {
+						// The proof excludes rebinding or moving the receiver in the argument.
+						let rhs = self.operand(argument)?;
+						let (args_start, args_len) = self.function.arguments(&[slot, rhs])?;
+						self.emit(
+							Op::Call {
+								out,
+								function: super::code::LOCAL_BYTES_PUSH,
+								args_start,
+								args_len,
+							},
+							span,
+						)?;
+						return Ok(());
+					}
+				}
 			}
 		}
 		let callback = (hash == name_hash)

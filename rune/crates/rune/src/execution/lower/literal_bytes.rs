@@ -158,6 +158,7 @@ fn eligible_byte_bindings(
 						&& ((c.args.is_empty()
 							&& (hash == Hash::ident("len")
 								|| hash == Hash::ident("capacity")
+								|| hash == Hash::ident("is_empty")
 								|| (Some(id) == byte_tail && hash == Hash::ident("clone"))))
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
@@ -432,6 +433,82 @@ impl Lower<'_, '_> {
 			span,
 		)?;
 		Ok(())
+	}
+
+	// Keep the recursive associated-call frame small. Only a proven local may
+	// supply a clone, and only a scalar query may borrow an immediate literal.
+	#[inline(never)]
+	pub(super) fn byte_query_or_clone(
+		&mut self,
+		target: hir::ExprId,
+		hash: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		use super::super::code::{
+			CLONE_LOCAL_BYTES, LOCAL_BYTES_CAPACITY, LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES,
+		};
+
+		let function = if hash == Hash::ident("len") {
+			LOCAL_BYTES_LEN
+		} else if hash == Hash::ident("capacity") {
+			LOCAL_BYTES_CAPACITY
+		} else if hash == Hash::ident("is_empty") {
+			MATCH_LITERAL_BYTES
+		} else if hash == Hash::ident("clone") {
+			CLONE_LOCAL_BYTES
+		} else {
+			return Ok(false);
+		};
+
+		let mark = self.next;
+		let slot = if let Some(slot) = self.local_bytes_slot(target, span)? {
+			if function == CLONE_LOCAL_BYTES {
+				self.transaction.byte_return = Some(self.byte_clone_refusal(target)?);
+			}
+			slot
+		} else {
+			if function == CLONE_LOCAL_BYTES
+				|| !self.file_locals
+				|| !self.context.has_default_modules()
+			{
+				return Ok(false);
+			}
+			// Check the whole receiver before changing depth or emitting code.
+			let mut inner = target;
+			while let E::Group(next) = self.exprs.get(inner).kind {
+				inner = next;
+			}
+			let E::Lit(hir::Lit::ByteStr(bytes)) = self.exprs.get(inner).kind else {
+				return Ok(false);
+			};
+			let depth = self.depth;
+			let mut expr = self.enter(target)?;
+			let slot = self.slot()?;
+			while let E::Group(next) = expr.kind {
+				expr = self.enter(next)?;
+			}
+			self.emit_bytes_binding(bytes, slot, expr.span)?;
+			self.depth = depth;
+			slot
+		};
+
+		let (args_start, args_len) = self.function.arguments(&[slot])?;
+		if function == MATCH_LITERAL_BYTES {
+			// The empty pattern follows the slot and needs no second leaf.
+			self.function.pack_literal_bytes(b"")?;
+		}
+		self.emit(
+			Op::Call {
+				out,
+				function,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		self.pop_to(mark, span)?;
+		Ok(true)
 	}
 
 	pub(super) fn byte_match_root(&mut self, m: &hir::ExprMatch<'_>) -> Result<Option<u32>> {
