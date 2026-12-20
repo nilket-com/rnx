@@ -159,6 +159,8 @@ fn eligible_byte_bindings(
 							&& (hash == Hash::ident("len")
 								|| hash == Hash::ident("capacity")
 								|| hash == Hash::ident("is_empty")
+								|| hash == Hash::ident("first")
+								|| hash == Hash::ident("last")
 								|| (Some(id) == byte_tail && hash == Hash::ident("clone"))))
 							|| (c.args.len() == 1 && hash == Hash::ident("push"))) =>
 					{
@@ -436,7 +438,7 @@ impl Lower<'_, '_> {
 	}
 
 	// Keep the recursive associated-call frame small. Only a proven local may
-	// supply a clone, and only a scalar query may borrow an immediate literal.
+	// supply a clone, and only a non-escaping query may borrow an immediate literal.
 	#[inline(never)]
 	pub(super) fn byte_query_or_clone(
 		&mut self,
@@ -446,13 +448,21 @@ impl Lower<'_, '_> {
 		span: Span,
 	) -> Result<bool> {
 		use super::super::code::{
-			CLONE_LOCAL_BYTES, LOCAL_BYTES_CAPACITY, LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES,
+			CLONE_LOCAL_BYTES, FIRST_BYTE_TAG, LAST_BYTE_TAG, LOCAL_BYTES_CAPACITY,
+			LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES,
 		};
 
+		let mut end = None;
 		let function = if hash == Hash::ident("len") {
 			LOCAL_BYTES_LEN
 		} else if hash == Hash::ident("capacity") {
 			LOCAL_BYTES_CAPACITY
+		} else if hash == Hash::ident("first") {
+			end = Some(FIRST_BYTE_TAG);
+			MATCH_LITERAL_BYTES
+		} else if hash == Hash::ident("last") {
+			end = Some(LAST_BYTE_TAG);
+			MATCH_LITERAL_BYTES
 		} else if hash == Hash::ident("is_empty") {
 			MATCH_LITERAL_BYTES
 		} else if hash == Hash::ident("clone") {
@@ -493,11 +503,18 @@ impl Lower<'_, '_> {
 			slot
 		};
 
-		let (args_start, args_len) = self.function.arguments(&[slot])?;
-		if function == MATCH_LITERAL_BYTES {
-			// The empty pattern follows the slot and needs no second leaf.
-			self.function.pack_literal_bytes(b"")?;
-		}
+		let (args_start, args_len) = if let Some(tag) = end {
+			// The tag follows the sole slot, just like a packed pattern length.
+			let (start, _) = self.function.arguments(&[slot, tag])?;
+			(start, 1)
+		} else {
+			let args = self.function.arguments(&[slot])?;
+			if function == MATCH_LITERAL_BYTES {
+				// The empty pattern follows the slot and needs no second leaf.
+				self.function.pack_literal_bytes(b"")?;
+			}
+			args
+		};
 		self.emit(
 			Op::Call {
 				out,

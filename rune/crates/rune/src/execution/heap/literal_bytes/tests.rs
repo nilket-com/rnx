@@ -176,6 +176,7 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 
 #[test]
 fn length_locals_release_the_materialized_leaf_at_every_exit() {
+	check_end_reads();
 	check_size_queries();
 	check_unused_byte_lifetimes();
 	let cases = [
@@ -2011,6 +2012,448 @@ fn check_query_contexts() {
 	for (body, reason) in [
 		(r#"b"abc".capacity()"#, Refusal::Method),
 		(r#"let x=b"";x.is_empty()"#, Refusal::ByteStr),
+	] {
+		for helper in [false, true] {
+			let (expr, tail) = if helper {
+				("f()", std::format!("fn f(){{{body}}}"))
+			} else {
+				(body, std::string::String::new())
+			};
+			let mut sources = Sources::new();
+			sources
+				.insert(Source::memory(std::format!("pub fn main(s){{{expr}}}{tail}")).unwrap())
+				.unwrap();
+			let err = frontend::compile(&mut sources, &Context::new(), &mut Diagnostics::new(), 1)
+				.err()
+				.unwrap();
+			assert_eq!(err.refusal, Some(Refusal::ByteStr));
+			let mut domain = ProgramDomain::new(
+				Default::default(),
+				Default::default(),
+				context.execution_runtime().unwrap(),
+			)
+			.unwrap();
+			let mut sources = Sources::new();
+			sources
+				.insert(
+					Source::memory(std::format!(
+						"pub fn main(s){{let n={{{expr}}};(#{{}},n)}}{tail}"
+					))
+					.unwrap(),
+				)
+				.unwrap();
+			let err = domain
+				.compile_session(&context, &mut sources, &mut Diagnostics::new(), 0, &[], &[])
+				.err()
+				.unwrap();
+			assert_eq!(err.refusal, Some(reason));
+		}
+	}
+}
+
+// A copied byte must outlive the receiver without retaining its handle.
+struct EndObservation {
+	result: Value,
+	live: usize,
+	charged: usize,
+}
+
+std::thread_local! {
+	static ENDS: RefCell<Option<std::vec::Vec<EndObservation>>> = const { RefCell::new(None) };
+}
+
+impl Store {
+	pub(in crate::execution) fn observe_byte_option(&self, result: Value) {
+		ENDS.with_borrow_mut(|ends| {
+			if let Some(ends) = ends {
+				ends.push(EndObservation {
+					result,
+					live: self.live_entries(),
+					charged: self.payload_bytes(),
+				});
+			}
+		});
+	}
+}
+
+const WRAPPER: usize = size_of::<Value>();
+
+fn exercise_end(
+	program: &frontend::Program,
+	limits: Limits,
+	expected: core::result::Result<Option<u8>, ErrorKind>,
+	exit: QueryExit,
+	paused_after_read: Option<bool>,
+	check: impl Fn(&[Observation], &[Read], &[EndObservation]),
+) {
+	use crate::execution::{code::MATCH_LITERAL_BYTES, execute::cancel_at_charge_for_test};
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let reuse = compile("pub fn main(){42}").unwrap();
+	for sliced in [false, true] {
+		if !sliced && matches!(exit, QueryExit::CancelPaused | QueryExit::DropPaused) {
+			continue;
+		}
+		let mut store = Store::new(Limits {
+			entries: limits.entries.max(1),
+			..limits
+		})
+		.unwrap();
+		let held = (limits.entries == 0).then(|| store.materialize_literal_bytes(&[], 0).unwrap());
+		let mut executor = Executor::new().unwrap();
+		TRACE.replace(Some(std::vec::Vec::new()));
+		READS.replace(Some(std::vec::Vec::new()));
+		ENDS.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(program, &mut store, main, &[]).unwrap();
+		if let QueryExit::Cancel(n) = exit {
+			cancel_at_charge_for_test(Some(n));
+		}
+		let fuel = if let QueryExit::Fuel(n) = exit {
+			n
+		} else {
+			200
+		};
+		let outcome = if sliced {
+			let mut call = entry.start_sliced(fuel).unwrap();
+			if let Some(after) = paused_after_read {
+				assert!(matches!(
+					call.resume(NonZeroUsize::MIN),
+					SliceOutcome::Limited
+				));
+				assert_eq!(call.before_call(MATCH_LITERAL_BYTES), !after);
+				assert_eq!(call.remaining_work(), fuel - 1);
+				TRACE.with_borrow(|t| assert!(!t.as_ref().unwrap().is_empty()));
+				READS.with_borrow(|r| assert_eq!(r.as_ref().unwrap().len(), usize::from(after)));
+				ENDS.with_borrow(|w| assert_eq!(w.as_ref().unwrap().len(), usize::from(after)));
+			}
+			match exit {
+				QueryExit::CancelPaused => Some(Err(call.cancel())),
+				QueryExit::DropPaused => None,
+				_ => loop {
+					match call.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Complete(root) => break Some(Ok(root)),
+						SliceOutcome::Failed(err) => break Some(Err(err)),
+					}
+				},
+			}
+		} else {
+			Some(entry.invoke(fuel))
+		};
+		cancel_at_charge_for_test(None);
+		let ends = ENDS.take().unwrap();
+		check(&TRACE.take().unwrap(), &READS.take().unwrap(), &ends);
+		match outcome {
+			Some(Ok(root)) => {
+				let byte = expected.unwrap();
+				let result = store.import(&root).unwrap();
+				assert_eq!(result, ends.last().unwrap().result);
+				assert_eq!(
+					store.variant_parts(result).unwrap(),
+					(
+						Type::Option,
+						byte.is_some(),
+						byte.map(|b| Value::U64(u64::from(b)))
+					)
+				);
+				assert_eq!((store.live_entries(), store.payload_bytes()), (1, WRAPPER));
+				store.root_release(root).unwrap();
+			}
+			Some(Err(failure)) => {
+				assert!(failure.cleanup_error.is_none());
+				assert_eq!(expected, Err(failure.error.kind), "sliced={sliced}");
+				if failure.error.kind == ErrorKind::Panic {
+					assert!(failure.error.location.is_some());
+				}
+			}
+			None => assert!(matches!(exit, QueryExit::DropPaused)),
+		}
+		if let Some(leaf) = held {
+			store.release(leaf).unwrap();
+		}
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		let root = executor
+			.invoke(
+				&reuse,
+				&mut store,
+				reuse.function(Hash::type_hash(["main"])).unwrap(),
+				&[],
+				10,
+			)
+			.unwrap();
+		assert_eq!(store.import(&root).unwrap(), Value::I64(42));
+		store.root_release(root).unwrap();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+fn check_end_peak(t: &[Observation], r: &[Read], w: &[EndObservation], bytes: &[u8], count: usize) {
+	let cost = count * bytes.len();
+	assert_eq!((t.len(), r.len(), w.len()), (count, 1, 1));
+	check_query_leaf(&t[count - 1], &r[0], bytes, count, cost);
+	assert_eq!((w[0].live, w[0].charged), (count + 1, cost + WRAPPER));
+}
+
+fn check_end_limits(method: &str, text: &str, bytes: &[u8]) {
+	let program = compile(&std::format!(r#"pub fn main(){{b"{text}".{method}()}}"#)).unwrap();
+	let n = bytes.len();
+	let peak = Limits {
+		entries: 2,
+		bytes: n + WRAPPER,
+	};
+	let byte = if method == "first" {
+		bytes.first()
+	} else {
+		bytes.last()
+	};
+	exercise_end(
+		&program,
+		peak,
+		Ok(byte.copied()),
+		QueryExit::Run,
+		None,
+		|t, r, w| check_end_peak(t, r, w, bytes, 1),
+	);
+	for (limits, receiver) in [
+		(Limits { entries: 0, ..peak }, false),
+		(
+			Limits {
+				bytes: n.saturating_sub(1),
+				..peak
+			},
+			false,
+		),
+		(Limits { entries: 1, ..peak }, true),
+		(
+			Limits {
+				bytes: peak.bytes - 1,
+				..peak
+			},
+			true,
+		),
+	] {
+		if n == 0 && limits.bytes == 0 {
+			continue;
+		}
+		exercise_end(
+			&program,
+			limits,
+			Err(ErrorKind::StoreCapacity),
+			QueryExit::Run,
+			None,
+			|t, r, w| {
+				assert!(w.is_empty());
+				if receiver {
+					assert_eq!((t.len(), r.len()), (1, 1));
+					check_query_leaf(&t[0], &r[0], bytes, 1, n);
+				} else {
+					assert!(t.is_empty() && r.is_empty());
+				}
+			},
+		);
+	}
+}
+
+fn check_end_boundary(method: &str, tag: u32, after: bool, sibling: bool) {
+	use crate::execution::code::{Op, BIND_LITERAL_BYTES, MATCH_LITERAL_BYTES};
+	let count = 1 + usize::from(sibling);
+	let prefix = if sibling { r#"let x=b"abc";"# } else { "" };
+	let bind = 256 - usize::from(after);
+	let filler = "1;".repeat(bind - usize::from(sibling));
+	let program = compile(&std::format!(
+		r#"pub fn main(){{{prefix}{filler}b"abc".{method}()}}"#
+	))
+	.unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let f = program.code.function(main).unwrap();
+	for pc in 0..=bind + 2 {
+		assert_eq!(f.cached_ref(pc).unwrap().charged, pc == 0 || pc == 257);
+	}
+	let Op::Call {
+		function: BIND_LITERAL_BYTES,
+		out: slot,
+		args_start,
+		args_len: 0,
+	} = f.operation(bind).unwrap()
+	else {
+		panic!("missing receiver")
+	};
+	let start = args_start as usize;
+	assert_eq!(
+		&f.args[start..start + 2],
+		&[3, u32::from_le_bytes(*b"abc\0")]
+	);
+	let Op::Call {
+		function: MATCH_LITERAL_BYTES,
+		args_start,
+		args_len: 1,
+		out,
+	} = f.operation(bind + 1).unwrap()
+	else {
+		panic!("missing read")
+	};
+	assert_ne!(out, slot);
+	let start = args_start as usize;
+	assert_eq!(&f.args[start..start + 2], &[slot, tag]);
+	assert!(matches!(f.operation(bind+2).unwrap(),Op::Release{value} if value==slot));
+	let limits = Limits {
+		entries: count + 1,
+		bytes: count * 3 + WRAPPER,
+	};
+	for (exit, error) in [
+		(QueryExit::Fuel(0), ErrorKind::FuelExhausted),
+		(QueryExit::Cancel(0), ErrorKind::Cancelled),
+	] {
+		exercise_end(&program, limits, Err(error), exit, None, |t, r, w| {
+			assert!(t.is_empty() && r.is_empty() && w.is_empty())
+		});
+	}
+	let expected = Some(if method == "first" { b'a' } else { b'c' });
+	for (exit, want) in [
+		(QueryExit::Run, Ok(expected)),
+		(QueryExit::Fuel(1), Err(ErrorKind::FuelExhausted)),
+		(QueryExit::Cancel(1), Err(ErrorKind::Cancelled)),
+		(QueryExit::CancelPaused, Err(ErrorKind::Cancelled)),
+		(QueryExit::DropPaused, Err(ErrorKind::Cancelled)),
+	] {
+		exercise_end(&program, limits, want, exit, Some(after), |t, r, w| {
+			assert_eq!(t.len(), count);
+			if after || want.is_ok() {
+				check_end_peak(t, r, w, b"abc", count);
+			} else {
+				assert!(r.is_empty() && w.is_empty());
+			}
+		});
+	}
+}
+
+fn check_end_reads() {
+	use crate::execution::code::{FIRST_BYTE_TAG, LAST_BYTE_TAG};
+	for (method, tag) in [("first", FIRST_BYTE_TAG), ("last", LAST_BYTE_TAG)] {
+		for n in (0..=9).chain([4095, 4096, 4097]) {
+			let text = "a".repeat(n);
+			check_end_limits(method, &text, text.as_bytes());
+		}
+		for b in [0u8, 128, 255] {
+			check_end_limits(method, &std::format!(r"\x{b:02x}"), &[b]);
+		}
+		for after in [false, true] {
+			for sibling in [false, true] {
+				check_end_boundary(method, tag, after, sibling);
+			}
+		}
+		let mut program = compile(&std::format!(r#"pub fn main(){{b"abc".{method}()}}"#)).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		program.code.corrupt_byte_read_for_test(main);
+		exercise_end(
+			&program,
+			Limits::default(),
+			Err(ErrorKind::InvalidCode),
+			QueryExit::Run,
+			None,
+			|t, r, w| {
+				assert_eq!(t.len(), 1);
+				assert!(r.is_empty() && w.is_empty());
+			},
+		);
+	}
+	check_end_siblings();
+	check_end_contexts();
+}
+
+fn check_end_siblings() {
+	let saved = compile(r#"pub fn main(){let x=b"abc";let end=x.last();x.push(1);end}"#).unwrap();
+	for (bytes, want) in [
+		(WRAPPER + 8, Ok(Some(b'c'))),
+		(WRAPPER + 7, Err(ErrorKind::StoreCapacity)),
+	] {
+		exercise_end(
+			&saved,
+			Limits { entries: 2, bytes },
+			want,
+			QueryExit::Run,
+			None,
+			|t, r, w| check_end_peak(t, r, w, b"abc", 1),
+		);
+	}
+	let cloned =
+		compile(r#"pub fn main(){let x=b"";let y=x.clone();x.push(255);y.first()}"#).unwrap();
+	exercise_end(
+		&cloned,
+		Limits {
+			entries: 3,
+			bytes: 8 + WRAPPER,
+		},
+		Ok(None),
+		QueryExit::Run,
+		None,
+		|t, r, w| {
+			assert_eq!((t.len(), r.len(), w.len()), (2, 3, 1));
+			for read in &r[..2] {
+				check_query_leaf(&t[0], read, b"", 1, 0);
+			}
+			assert_eq!((t[1].live, t[1].capacity, t[1].charged), (2, 0, 0));
+			assert_ne!(t[0].handle, t[1].handle);
+			assert_eq!(r[2].handle, t[1].handle);
+			assert_eq!((r[2].live, r[2].len, r[2].charged), (2, 0, 8));
+			assert_eq!((w[0].live, w[0].charged), (3, 8 + WRAPPER));
+		},
+	);
+	let repeated=compile(r#"pub fn main(){false && b"".first().unwrap()==1u64;let i=0;while i<3{b"abc".last();i+=1;}b"abc".first()}"#).unwrap();
+	exercise_end(
+		&repeated,
+		Limits {
+			entries: 2,
+			bytes: 3 + WRAPPER,
+		},
+		Ok(Some(97)),
+		QueryExit::Run,
+		None,
+		|t, r, w| {
+			assert_eq!((t.len(), r.len(), w.len()), (4, 4, 4));
+			for i in 0..4 {
+				check_query_leaf(&t[i], &r[i], b"abc", 1, 3);
+				assert_eq!((w[i].live, w[i].charged), (2, 3 + WRAPPER));
+			}
+		},
+	);
+	let panic = compile(r#"pub fn main(){(b"a".first(),b"".last().unwrap())}"#).unwrap();
+	for (limits, want, results) in [
+		(Limits::default(), ErrorKind::Panic, 2),
+		(
+			Limits {
+				entries: 2,
+				bytes: 2 * WRAPPER,
+			},
+			ErrorKind::StoreCapacity,
+			1,
+		),
+	] {
+		exercise_end(
+			&panic,
+			limits,
+			Err(want),
+			QueryExit::Run,
+			None,
+			|t, r, w| {
+				assert_eq!((t.len(), r.len(), w.len()), (2, 2, results));
+				check_query_leaf(&t[0], &r[0], b"a", 1, 1);
+				check_query_leaf(&t[1], &r[1], b"", 2, WRAPPER);
+				if results == 2 {
+					assert_eq!((w[1].live, w[1].charged), (3, 2 * WRAPPER));
+				}
+			},
+		);
+	}
+}
+
+fn check_end_contexts() {
+	use crate::execution::domain::ProgramDomain;
+	let context = Context::with_default_modules().unwrap();
+	for (body, reason) in [
+		(r#"b"abc".first()"#, Refusal::ByteStr),
+		(r#"let x=b"";x.last()"#, Refusal::ByteStr),
 	] {
 		for helper in [false, true] {
 			let (expr, tail) = if helper {

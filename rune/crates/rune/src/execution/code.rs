@@ -13,7 +13,11 @@ mod escape;
 mod generators;
 mod literal_bytes;
 mod ready_select;
-pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
+#[cfg(test)]
+pub(super) use literal_bytes::byte_pattern_descriptor;
+pub(super) use literal_bytes::{
+	byte_read_descriptor, literal_bytes_descriptor, ByteRead, FIRST_BYTE_TAG, LAST_BYTE_TAG,
+};
 mod missing_methods;
 use missing_methods::MethodEntry;
 pub(crate) use missing_methods::{NativeBody, VEC_SORT};
@@ -2312,7 +2316,7 @@ fn validate_operands(
 						if matches!(function, BIND_LITERAL_BYTES | DISCARD_LITERAL_BYTES) {
 							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						} else if function == MATCH_LITERAL_BYTES {
-							byte_pattern_descriptor(&f.args[..args_prefix], args_start, args_len)?;
+							byte_read_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
 					};

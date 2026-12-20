@@ -63,9 +63,10 @@ fn legacy_bytes() {
 #[test]
 #[cfg(feature = "execution")]
 fn execution_bytes_refused() {
+	execution(r#"pub fn main(){b"".first().is_none()}"#, None);
 	execution(r#"pub fn main(){b"".len()==0}"#, None);
 	execution(
-		r#"pub fn main(){b"".first()}"#,
+		r#"pub fn main(){let x=b"";x.clear();true}"#,
 		Some(crate::execution::error::Refusal::ByteStr),
 	);
 }

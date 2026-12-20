@@ -1,4 +1,4 @@
-//! A private Call descriptor stored as a length and packed little-endian words.
+//! Private byte calls store packed literals or a read tag in the argument pool.
 use super::*;
 
 impl Function {
@@ -56,12 +56,45 @@ pub(in crate::execution) fn byte_pattern_descriptor(
 	literal_bytes_descriptor(pool, start.checked_add(1).ok_or_else(invalid)?, 0)
 }
 
+// No pattern this long fits in the code budget. Only the word after
+// the slot is a discriminator, so all packed payloads remain legal.
+pub(in crate::execution) const FIRST_BYTE_TAG: u32 = u32::MAX - 1;
+pub(in crate::execution) const LAST_BYTE_TAG: u32 = u32::MAX - 2;
+const _: () =
+	assert!(FIRST_BYTE_TAG as usize > MAX_CODE_BYTES && LAST_BYTE_TAG as usize > MAX_CODE_BYTES);
+
+pub(in crate::execution) enum ByteRead<'a> {
+	Pattern(&'a [u32], usize),
+	First,
+	Last,
+}
+
+pub(in crate::execution) fn byte_read_descriptor(
+	pool: &[u32],
+	start: u32,
+	count: u32,
+) -> Result<ByteRead<'_>> {
+	if count != 1 {
+		return Err(invalid());
+	}
+	let at = start.checked_add(1).ok_or_else(invalid)?;
+	match *pool.get(at as usize).ok_or_else(invalid)? {
+		FIRST_BYTE_TAG => Ok(ByteRead::First),
+		LAST_BYTE_TAG => Ok(ByteRead::Last),
+		_ => {
+			let (words, len) = byte_pattern_descriptor(pool, start, count)?;
+			Ok(ByteRead::Pattern(words, len))
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 
 	#[test]
 	fn pattern_operand_precedes_the_packed_bytes() {
+		check_read_descriptors();
 		let pool = [7, 5, u32::from_le_bytes(*b"abcd"), 0xff];
 		assert_eq!(
 			byte_pattern_descriptor(&pool, 0, 1).unwrap(),
@@ -142,6 +175,112 @@ mod tests {
 			assert!(
 				matches!(build(pool, out, start, count), Err(e) if e.kind == ErrorKind::InvalidCode)
 			);
+		}
+	}
+	impl Code {
+		// Exercise the executor's check independently of the seal.
+		pub(in crate::execution) fn corrupt_byte_read_for_test(&mut self, main: u32) {
+			let f = &mut self.functions[main as usize];
+			let Op::Call {
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				..
+			} = f.operation(1).unwrap()
+			else {
+				panic!("missing read")
+			};
+			f.args[args_start as usize + 1] = u32::MAX;
+		}
+	}
+
+	fn check_read_descriptors() {
+		let pool = [0, FIRST_BYTE_TAG, 0, LAST_BYTE_TAG, 0, 4, FIRST_BYTE_TAG];
+		assert!(matches!(
+			byte_read_descriptor(&pool, 0, 1),
+			Ok(ByteRead::First)
+		));
+		assert!(matches!(
+			byte_read_descriptor(&pool, 2, 1),
+			Ok(ByteRead::Last)
+		));
+		assert!(matches!(
+			byte_read_descriptor(&pool, 4, 1),
+			Ok(ByteRead::Pattern([FIRST_BYTE_TAG], 4))
+		));
+		for start in [0, 2] {
+			assert!(byte_pattern_descriptor(&pool, start, 1).is_err());
+			assert!(literal_bytes_descriptor(&pool, start + 1, 0).is_err());
+		}
+		let build = |pool: &[u32], start, count, out, template: bool| -> Result<Builder> {
+			let mut f = Function::new(2, 1)?;
+			let at = Location {
+				source: 0,
+				revision: 0,
+				start: 0,
+				end: 1,
+			};
+			f.arguments(pool)?;
+			f.push(
+				Op::Call {
+					function: MATCH_LITERAL_BYTES,
+					out,
+					args_start: start,
+					args_len: count,
+				},
+				at,
+			)?;
+			if template {
+				f.push(
+					Op::Template {
+						out: 1,
+						args_start: 0,
+						args_len: 2,
+					},
+					at,
+				)?;
+			}
+			f.push(Op::Return { value: 1 }, at)?;
+			let mut builder = Builder::default();
+			builder.push(f)?;
+			Ok(builder)
+		};
+		for start in [0, 2, 4] {
+			let b = build(&pool, start, 1, 1, false).unwrap();
+			assert!(b.finish_validated(&nominal_valid).is_ok());
+			assert!(
+				matches!(build(&pool,start,1,1,false).unwrap().finish(),Err(e) if e.kind==ErrorKind::InvalidCode)
+			);
+		}
+		for (input, start, count, out) in [
+			(&[][..], 0, 1, 1),
+			(&[0][..], 0, 1, 1),
+			(&[0, u32::MAX], 0, 1, 1),
+			(&[0, 5, 255], 0, 1, 1),
+			(&pool[..], 0, 0, 1),
+			(&pool[..], 0, 2, 1),
+			(&pool[..], u32::MAX, 1, 1),
+			(&pool[..], 2, 1, 2),
+			(&[2, FIRST_BYTE_TAG], 0, 1, 1),
+		] {
+			let sealed = build(input, start, count, out, false)
+				.unwrap()
+				.finish_validated(&nominal_valid);
+			assert!(matches!(sealed,Err(e) if e.kind==ErrorKind::InvalidCode));
+		}
+		// The first zero of a template record cannot supply a missing length.
+		for (words, valid) in [
+			(&[0, 6, 0, 0, 0, 0, 0, 0, 0, 0][..], true),
+			(&[0, 5, 0, 0, 0, 0, 0, 0, 0][..], false),
+		] {
+			assert!(byte_read_descriptor(words, 2, 1).is_ok());
+			let sealed = build(words, 2, 1, 1, true)
+				.unwrap()
+				.finish_validated(&nominal_valid);
+			if valid {
+				assert!(sealed.is_ok());
+			} else {
+				assert!(matches!(sealed,Err(e) if e.kind==ErrorKind::InvalidCode));
+			}
 		}
 	}
 }

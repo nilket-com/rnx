@@ -9873,7 +9873,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-first",
 		r#"pub fn main(_){println!("once");let x=b"a";x.first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -9881,7 +9881,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-last",
 		r#"pub fn main(_){println!("once");let x=b"a";x.last()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10017,7 +10017,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-direct-first",
 		r#"pub fn main(_){println!("once");b"ab".first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10225,7 +10225,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-mixed-veto",
 		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();x.first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nNone\n",
 		"",
 	);
@@ -10297,7 +10297,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-arena-veto",
 		r#"pub fn main(){b"".first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"",
 		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
 	);
@@ -10353,6 +10353,973 @@ fn byte_size_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n3\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn byte_end_reads_match_the_file_oracle() {
+	let budget = "2000000";
+	let check = |name: &str,
+	             source: &str,
+	             module: Option<&str>,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             stderr: &str| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		if let Some(helper) = module {
+			fs::write(root.join("helper.rn"), helper).unwrap();
+		}
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(!stderr.is_empty())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			assert_eq!(
+				reference.stderr,
+				stderr.replace("$ROOT", root.to_str().unwrap()).as_bytes(),
+				"{name}"
+			);
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+
+	for n in (0..=9).chain([4095, 4096, 4097]) {
+		let bytes = "a".repeat(n);
+		for method in ["first", "last"] {
+			let value = if n == 0 { "None" } else { "Some(97)" };
+			check(
+				&format!("end-{method}-{n}"),
+				&format!(r#"pub fn main(_){{println!("once");b"{bytes}".{method}()}}"#),
+				None,
+				None,
+				&format!("once\n{value}\n"),
+				"",
+			);
+		}
+	}
+	check(
+		"end-first-byte0",
+		r#"pub fn main(_){println!("once");(((b"\x00"))).first()}"#,
+		None,
+		None,
+		"once\nSome(0)\n",
+		"",
+	);
+	check(
+		"end-first-byte128",
+		r#"pub fn main(_){println!("once");(((b"\x80"))).first()}"#,
+		None,
+		None,
+		"once\nSome(128)\n",
+		"",
+	);
+	check(
+		"end-first-byte255",
+		r#"pub fn main(_){println!("once");(((b"\xff"))).first()}"#,
+		None,
+		None,
+		"once\nSome(255)\n",
+		"",
+	);
+	check(
+		"end-last-byte0",
+		r#"pub fn main(_){println!("once");(((b"\x00"))).last()}"#,
+		None,
+		None,
+		"once\nSome(0)\n",
+		"",
+	);
+	check(
+		"end-last-byte128",
+		r#"pub fn main(_){println!("once");(((b"\x80"))).last()}"#,
+		None,
+		None,
+		"once\nSome(128)\n",
+		"",
+	);
+	check(
+		"end-last-byte255",
+		r#"pub fn main(_){println!("once");(((b"\xff"))).last()}"#,
+		None,
+		None,
+		"once\nSome(255)\n",
+		"",
+	);
+	check(
+		"end-bound0",
+		r#"pub fn main(_){println!("once");let x=b"";(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(None, None)\n",
+		"",
+	);
+	check(
+		"end-clone0",
+		r#"pub fn main(_){println!("once");let a=b"";let x=a.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(None, None)\n",
+		"",
+	);
+	check(
+		"end-chain0",
+		r#"pub fn main(_){println!("once");let a=b"";let b=a.clone();let x=b.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(None, None)\n",
+		"",
+	);
+	check(
+		"end-converted0",
+		r#"pub fn main(_){println!("once");let s="";let x=s.into_bytes();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(None, None)\n",
+		"",
+	);
+	check(
+		"end-converted-clone0",
+		r#"pub fn main(_){println!("once");let s="";let b=s.into_bytes();let x=b.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(None, None)\n",
+		"",
+	);
+	check(
+		"end-bound1",
+		r#"pub fn main(_){println!("once");let x=b"abc";(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(99))\n",
+		"",
+	);
+	check(
+		"end-clone1",
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(99))\n",
+		"",
+	);
+	check(
+		"end-chain1",
+		r#"pub fn main(_){println!("once");let a=b"abc";let b=a.clone();let x=b.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(99))\n",
+		"",
+	);
+	check(
+		"end-converted1",
+		r#"pub fn main(_){println!("once");let s="é";let x=s.into_bytes();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(195), Some(169))\n",
+		"",
+	);
+	check(
+		"end-converted-clone1",
+		r#"pub fn main(_){println!("once");let s="é";let b=s.into_bytes();let x=b.clone();(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(195), Some(169))\n",
+		"",
+	);
+	check(
+		"end-grouped",
+		r#"pub fn main(_){println!("once");let x=b"";(((x))).first()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-grow",
+		r#"pub fn main(_){println!("once");let x=b"";let c=x.clone();x.push(255);(x.first(),x.last(),c.first(),c.last())}"#,
+		None,
+		None,
+		"once\n(Some(255), Some(255), None, None)\n",
+		"",
+	);
+	check(
+		"end-push",
+		r#"pub fn main(_){println!("once");let x=b"ab";x.push(x.last().unwrap());(x.first(),x.last(),x.len())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(98), 3)\n",
+		"",
+	);
+	check(
+		"end-save",
+		r#"pub fn main(_){println!("once");let x=b"a";let r=x.last();x.push(98);(r,x.last())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(98))\n",
+		"",
+	);
+	check(
+		"end-guard",
+		r#"pub fn main(_){println!("once");let x=b"";match x {b"" if x.first().is_none()=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"end-condition",
+		r#"pub fn main(_){println!("once");if b"".last().is_none(){1}else{2}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"end-effects",
+		r#"pub fn main(_){println!("once");println!("before");let n=b"abc".first();println!("{:?}",n);b"a".last();println!("after");42}"#,
+		None,
+		None,
+		"once\nbefore\nSome(97)\nafter\n42\n",
+		"",
+	);
+	check(
+		"end-panic",
+		r#"pub fn main(_){println!("once");b"abc".last();panic!("stop")}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 47: Panicked: stop\n  pub fn main(_){println!(\"once\");b\"abc\".last();panic!(\"stop\")}\n                                                ^\n",
+	);
+	check(
+		"end-loop",
+		r#"pub fn main(_){println!("once");let i=0;while i<3{println!("{:?}",b"ab".first());b"c".last();i+=1;}i}"#,
+		None,
+		None,
+		"once\nSome(97)\nSome(97)\nSome(97)\n3\n",
+		"",
+	);
+	check(
+		"end-discard",
+		r#"pub fn main(_){println!("once");b"a".first();b"".last();42}"#,
+		None,
+		None,
+		"once\n42\n",
+		"",
+	);
+	check(
+		"end-dead",
+		r#"pub fn main(_){println!("once");let x=b"";if false{x.first();}42}"#,
+		None,
+		None,
+		"once\n42\n",
+		"",
+	);
+	check(
+		"end-short",
+		r#"pub fn main(_){println!("once");false && b"".first().unwrap()==1u64}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"end-seal",
+		r#"pub fn main(_){println!("once");let x=b"";x.first();x}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"end-seal-copy",
+		r#"pub fn main(_){println!("once");let x=b"";x.last();x.clone()}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"end-seal-literal",
+		r#"pub fn main(_){println!("once");b"".first();b"a"}"#,
+		None,
+		None,
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"end-seal-match",
+		r#"pub fn main(_){println!("once");let x=b"";x.first();match x{b"a"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"end-methods-ends",
+		r#"pub fn main(_){println!("once");(b"".first(),b"".last(),b"abc".first(),b"abc".last())}"#,
+		None,
+		None,
+		"once\n(None, None, Some(97), Some(99))\n",
+		"",
+	);
+	check(
+		"end-unwrap",
+		r#"pub fn main(_){println!("once");b"a".first().unwrap()}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"end-unwrap-none",
+		r#"pub fn main(_){println!("once");let x=b"";x.last().unwrap()}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 43: Panicked: Called `Option::unwrap()` on a `None` value\n  pub fn main(_){println!(\"once\");let x=b\"\";x.last().unwrap()}\n                                            ^\n",
+	);
+	check(
+		"end-match",
+		r#"pub fn main(_){println!("once");match b"a".last(){Some(v)=>v,None=>0}}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"end-match-empty",
+		r#"pub fn main(_){println!("once");match b"".first(){Some(v)=>v,None=>0}}"#,
+		None,
+		None,
+		"once\n0\n",
+		"",
+	);
+	check(
+		"end-destructure",
+		r#"pub fn main(_){println!("once");let (a,b)=(b"ab".first(),b"ab".last());(a,b)}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(98))\n",
+		"",
+	);
+	check(
+		"end-try-some",
+		r#"pub fn main(_){println!("once");Some(b"a".last()?)}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-try-none",
+		r#"pub fn main(_){println!("once");Some(b"".first()?)}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-first",
+		r#"pub fn main(_){println!("once");let x=b"a";x.first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-last",
+		r#"pub fn main(_){println!("once");let x=b"a";x.last()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-direct-first",
+		r#"pub fn main(_){println!("once");b"ab".first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-mixed-veto",
+		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();x.first()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-script",
+		r#"fn first(){false}pub fn main(_){println!("once");first()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"end-script-mixed",
+		r#"fn first(){false}pub fn main(_){println!("once");let x=b"";(x.first(),first())}"#,
+		None,
+		None,
+		"once\n(None, false)\n",
+		"",
+	);
+	check(
+		"end-method",
+		r#"struct S;impl S{fn first(self){false}}pub fn main(_){println!("once");S.first()}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"end-method-mixed",
+		r#"struct S;impl S{fn first(self){false}}pub fn main(_){println!("once");let x=b"";(x.first(),S.first())}"#,
+		None,
+		None,
+		"once\n(None, false)\n",
+		"",
+	);
+	check(
+		"end-sizes",
+		r#"pub fn main(_){println!("once");let x=b"";(x.len(),x.capacity(),x.is_empty())}"#,
+		None,
+		None,
+		"once\n(0, 0, true)\n",
+		"",
+	);
+	check(
+		"end-shadow",
+		r#"pub fn main(_){println!("once");let x=b"";let x=[2];x.first()}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 53: no method `first` on `std::vec::Vec`\n  pub fn main(_){println!(\"once\");let x=b\"\";let x=[2];x.first()}\n                                                      ^\n",
+	);
+	check(
+		"end-match-lit",
+		r#"pub fn main(_){println!("once");match b"a"{b"a"=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"end-returned",
+		r#"pub fn main(_){println!("once");b"abc"}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"end-vector",
+		r#"pub fn main(_){println!("once");[1].first()}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: no method `first` on `std::vec::Vec`\n  pub fn main(_){println!(\"once\");[1].first()}\n                                  ^\n",
+	);
+	check(
+		"end-vector-last",
+		r#"pub fn main(_){println!("once");[1].last()}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: no method `last` on `std::vec::Vec`\n  pub fn main(_){println!(\"once\");[1].last()}\n                                  ^\n",
+	);
+	check(
+		"end-sealed",
+		r#"fn leaf(){let x=b"abc";x.clone()}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"end-index",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"end-range",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0..1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"end-assign",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0]=1;x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n1\n",
+		"",
+	);
+	check(
+		"end-compound",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0]+=1;x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n1\n",
+		"",
+	);
+	check(
+		"end-get",
+		r#"pub fn main(_){println!("once");let x=b"a";x.get(0)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: no method `get` on `std::bytes::Bytes`\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.get(0)}\n                                             ^\n",
+	);
+	check(
+		"end-clear",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n0\n",
+		"",
+	);
+	check(
+		"end-other",
+		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-arity",
+		r#"pub fn main(_){println!("once");let x=b"a";x.first(1)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.first(1)}\n                                             ^\n",
+	);
+	check(
+		"end-alias",
+		r#"pub fn main(_){println!("once");let x=b"a";let y=x;y.last()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-computed",
+		r#"pub fn main(_){println!("once");let x=b"a";x.clone().first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-dead-alias",
+		r#"pub fn main(_){println!("once");let x=b"a";if false{let y=x;}x.first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-capture",
+		r#"pub fn main(_){println!("once");let x=b"a";let f=|| x.first();f()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-host",
+		r#"pub fn main(_){println!("once");let x=b"a";dbg!([x]);42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n[[97]]\n42\n",
+		"",
+	);
+	check(
+		"end-veto",
+		r#"pub fn main(_){println!("once");let x=b"a";let y=x.clone();let z=y.clone();if false{let q=z;}x.first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-store",
+		r#"pub fn main(_){println!("once");let x=b"a";x=b"c";x.last()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(99)\n",
+		"",
+	);
+	check(
+		"end-beside",
+		r#"pub fn main(_){println!("once");let x=b"a";x.first();x.clear();42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n42\n",
+		"",
+	);
+	check(
+		"end-direct-arity",
+		r#"pub fn main(_){println!("once");b"a".last(0)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".last(0)}\n                                  ^\n",
+	);
+	check(
+		"end-computed-convert",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes().last()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-constructor",
+		r#"pub fn main(_){println!("once");let x=Bytes::new();x.first()}"#,
+		None,
+		Some(r#"Native"#),
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-direct-index",
+		r#"pub fn main(_){println!("once");b"ab"[1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"end-branch",
+		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"}).first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-literal-clone",
+		r#"pub fn main(_){println!("once");b"a".clone().last()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-conversion",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"end-const",
+		r#"const X=b"a";pub fn main(_){println!("once");X.first()}"#,
+		None,
+		Some(r#"FrontendDiagnostic"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-call-first",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().first()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-call-last",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().last()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(99)\n",
+		"",
+	);
+	check(
+		"end-sync-main-literal",
+		r#"pub fn main(_){println!("once");b"abc".first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-async-main-literal",
+		r#"pub async fn main(_){println!("once");b"abc".first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-sync-helper-literal",
+		r#"pub fn main(_){println!("once");f()}fn f(){b"abc".first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-async-helper-literal",
+		r#"pub async fn main(_){println!("once");f()}fn f(){b"abc".first()}"#,
+		None,
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-sync-main-local",
+		r#"pub fn main(_){println!("once");let x=b"";x.last()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-async-main-local",
+		r#"pub async fn main(_){println!("once");let x=b"";x.last()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-sync-helper-local",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";x.last()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-async-helper-local",
+		r#"pub async fn main(_){println!("once");f()}fn f(){let x=b"";x.last()}"#,
+		None,
+		None,
+		"once\nNone\n",
+		"",
+	);
+	check(
+		"end-module",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){b"a".last()}"#),
+		None,
+		"once\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-shift-literal-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc".first();f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"end-shift-literal-after",
+		r#"pub fn main(_){println!("once");b"abc".first();f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"end-shift-local-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"";x.last();f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"end-shift-local-after",
+		r#"pub fn main(_){println!("once");let x=b"";x.last();f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"end-earlier",
+		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc".first()}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\nSome(97)\n",
+		"",
+	);
+	check(
+		"end-arena-empty",
+		r#"pub fn main(){b"".first()}"#,
+		None,
+		None,
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+	check(
+		"end-arena-bool",
+		r#"pub fn main(){b"".first().is_none()}"#,
+		None,
+		None,
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+	check(
+		"end-arena-veto",
+		r#"pub fn main(){let x=b"";x.clear();true}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"",
+		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
+	);
+	check(
+		"end-format-length",
+		r#"fn leaf(){let x=b"abc";x.clone()}pub fn main(_){println!("once");b"ab".last();println!("{:04} {:03}",7,5);leaf().len()}"#,
+		None,
+		None,
+		"once\n0007 005\n3\n",
+		"",
+	);
+	check(
+		"end-mixed-ends",
+		r#"pub fn main(_){println!("once");(b"\x00\x80\xff".first(),b"\x00\x80\xff".last())}"#,
+		None,
+		None,
+		"once\n(Some(0), Some(255))\n",
+		"",
+	);
+	check(
+		"end-fail-sibling",
+		r#"pub fn main(_){println!("once");(b"a".first(),b"".last().unwrap())}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 47: Panicked: Called `Option::unwrap()` on a `None` value\n  pub fn main(_){println!(\"once\");(b\"a\".first(),b\"\".last().unwrap())}\n                                                ^\n",
+	);
+	check(
+		"end-index-fail",
+		r#"pub fn main(_){println!("once");let x=b"a";x[4]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"a\";x[4]}\n                                             ^\n",
+	);
+	check(
+		"end-key-effect",
+		r#"pub fn main(_){println!("once");let x=b"a";x[{x.push(98);1}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"end-key-bool",
+		r#"pub fn main(_){println!("once");let x=b"a";x[true]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"a\";x[true]}\n                                             ^\n",
+	);
+	check(
+		"end-bogus-arity",
+		r#"pub fn main(_){println!("once");let x=b"a";x.last(0)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.last(0)}\n                                             ^\n",
+	);
+	check(
+		"end-converted-index",
+		r#"pub fn main(_){println!("once");let s="a";let x=s.into_bytes();x[0..1]}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+}
+
+#[test]
+fn byte_end_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("byte-end-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let i=0;while i<20{println!("{}",i);i+=1;}b"abc".first()}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\nSome(97)\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

@@ -57,19 +57,35 @@ impl Executor {
 			let index = base.checked_add(arg as usize).ok_or_else(invalid)?;
 			let value = *self.slots.get(index).ok_or_else(invalid)?;
 			if id == MATCH_LITERAL_BYTES {
-				let (words, len) = super::super::code::byte_pattern_descriptor(
-					&function.args,
-					args_start,
-					args_len,
-				)?;
+				use code::ByteRead;
+				let read = code::byte_read_descriptor(&function.args, args_start, args_len)?;
 				let bytes = store.local_bytes(value)?;
-				Value::Bool(
-					bytes.len() == len
-						&& bytes
-							.iter()
-							.copied()
-							.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
-				)
+				match read {
+					ByteRead::Pattern(words, len) => Value::Bool(
+						bytes.len() == len
+							&& bytes
+								.iter()
+								.copied()
+								.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
+					),
+					ByteRead::First | ByteRead::Last => {
+						// Copy the byte before admitting the independent Option.
+						let end = if matches!(read, ByteRead::First) {
+							bytes.first()
+						} else {
+							bytes.last()
+						};
+						let payload = end.map(|&byte| Value::U64(u64::from(byte)));
+						let result = store.variant(
+							super::super::value::Type::Option,
+							payload.is_some(),
+							payload,
+						)?;
+						#[cfg(test)]
+						store.observe_byte_option(result);
+						result
+					}
+				}
 			} else if id == CLONE_LOCAL_BYTES {
 				store.clone_local_bytes(value)?
 			} else if id == STRING_INTO_LOCAL_BYTES {
