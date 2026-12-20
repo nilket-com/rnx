@@ -264,6 +264,22 @@ impl<'a> PreparedByteFile<'a> {
 	}
 
 	#[cfg(test)]
+	#[allow(clippy::result_large_err)]
+	pub(crate) fn invoke_sliced_for_test<T>(
+		self,
+		work: usize,
+		limit: usize,
+		observe: impl FnOnce(&[u8], usize) -> T,
+	) -> core::result::Result<Result<T>, Failure> {
+		self.0
+			.invoke_sliced_for_test(work, limit, |value| match value {
+				FileResult::Bytes(prefix, len) => Ok(observe(prefix, len)),
+				_ => Err(error(ErrorKind::InvalidCode)),
+			})
+			.map(|result| result.and_then(core::convert::identity))
+	}
+
+	#[cfg(test)]
 	pub(crate) fn for_slicing_test(self) -> PreparedInvocation<'a> {
 		self.0 .0
 	}

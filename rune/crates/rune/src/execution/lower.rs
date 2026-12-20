@@ -624,6 +624,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		}
 
+		if matches!(mode, Mode::Return) && self.invalid_direct_return(&byte_locals) {
+			return self.direct_refusal(&byte_locals);
+		}
+
 		match (mode, block.value) {
 			(Mode::Into(out), Some(value)) => {
 				self.expr_into(value, out)?;

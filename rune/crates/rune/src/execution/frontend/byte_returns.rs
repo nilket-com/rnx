@@ -1,15 +1,22 @@
-//! A file may observe a byte clone, its length or a byte match. Keep the proof
+//! A file may observe a byte local, a clone, its length or a byte match. Keep the proof
 //! on resolved script identities until all bodies and source uses are known.
 use super::super::code::{Op, LOCAL_BYTES_LEN};
 use super::*;
 use crate::alloc::Box;
 use crate::hir::{self, ExprKind as E};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Producer {
+	Clone,
+	Match,
+	Direct,
+}
+
 #[derive(Default)]
 pub(super) struct Returns {
 	forward: crate::hash::Map<(Hash, bool)>,
 	length: Option<Box<LengthSite>>,
-	pub(super) producers: Vec<(Hash, Error, bool)>,
+	pub(super) producers: Vec<(Hash, Error, Producer)>,
 }
 
 /// Only the resolved main can consume the last return. HIR identifiers
@@ -27,6 +34,7 @@ pub(in crate::execution) struct LengthSite {
 
 #[cfg(test)]
 std::thread_local! {
+	pub(in crate::execution) static INVALIDATE_DIRECT: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 	pub(in crate::execution) static INVALIDATE_SITE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
@@ -161,7 +169,10 @@ impl Returns {
 		while let E::Group(inner) = exprs.get(value).kind {
 			value = inner;
 		}
-		if !matches!(exprs.get(value).kind, E::Call(_) | E::Match(_)) {
+		if !matches!(
+			exprs.get(value).kind,
+			E::Call(_) | E::Match(_) | E::Variable(_)
+		) {
 			return Ok(None);
 		};
 		if body.label.is_some()
@@ -239,22 +250,22 @@ impl Returns {
 		transaction: &CompileTransaction,
 		internal: &mut Vec<u32>,
 	) -> Result<Option<u32>> {
-		// A provisional clone can precede a match that previously
-		// refused during lowering. Keep that first match's diagnostic.
-		let Some(&(producer, baseline_refusal, mixed)) = self
-			.producers
-			.iter()
-			.find(|p| p.2)
+		// Direct initializers used to refuse during lowering, before
+		// deferred match and clone checks. Preserve lowering order within each kind.
+		let first = |kind| self.producers.iter().find(|p| p.2 == kind);
+		let Some(&(producer, baseline_refusal, kind)) = first(Producer::Direct)
+			.or_else(|| first(Producer::Match))
 			.or_else(|| self.producers.first())
 		else {
 			return Ok(None);
 		};
+		let strict = kind != Producer::Clone;
 		let refusal = || baseline_refusal;
 		if !sync_file || self.producers.len() != 1 {
 			return Err(refusal());
 		}
 		// Preserve the refusal that preceded the final arity check.
-		if (mixed || self.length.is_some())
+		if (strict || self.length.is_some())
 			&& transaction
 				.wrong_parameters(|id| entries.get(id as usize)?.1.as_ref().map(|f| f.parameters))
 				.is_some()
@@ -264,7 +275,7 @@ impl Returns {
 		let mut current = main;
 		let mut chain = crate::alloc::HashSet::new();
 		if let Some(site) = &self.length {
-			if mixed || site.owner != main {
+			if strict || site.owner != main {
 				return Err(refusal());
 			}
 			chain.try_insert(main)?;
@@ -278,7 +289,7 @@ impl Returns {
 				break;
 			}
 			let &(next, labeled) = self.forward.get(&current).ok_or_else(refusal)?;
-			if mixed && labeled {
+			if strict && labeled {
 				return Err(refusal());
 			}
 			current = next;

@@ -922,9 +922,18 @@ impl Collector {
 		}
 
 		if let Some(at) = self.transaction.byte_return.take() {
-			let mixed =
-				tail.is_some_and(|id| matches!(exprs.get(id).kind, crate::hir::ExprKind::Match(_)));
-			self.byte_returns.producers.try_push((hash, at, mixed))?;
+			use crate::hir::ExprKind as E;
+			use byte_returns::Producer;
+			let kind = match tail.map(|id| exprs.get(id).kind) {
+				Some(E::Variable(_)) => Producer::Direct,
+				Some(E::Match(_)) => Producer::Match,
+				Some(E::Call(_)) => Producer::Clone,
+				_ => {
+					self.record_failure(at);
+					return Err(at);
+				}
+			};
+			self.byte_returns.producers.try_push((hash, at, kind))?;
 		}
 		if constants.generators.contains_key(&hash) {
 			self.transaction
@@ -1013,7 +1022,7 @@ impl Collector {
 			FormatAuthority::new(context.format_snapshot(), !entry_ineligible.is_empty());
 		formatting.mixed_file_result = u8::from(matches!(
 			self.byte_returns.producers.as_slice(),
-			[(_, _, true)]
+			[(_, _, byte_returns::Producer::Match)]
 		));
 		Ok(Program {
 			epoch: Some(context.execution_epoch.snapshot()?),

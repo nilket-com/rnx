@@ -55,7 +55,10 @@ fn returns_scrutinee(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>, var: hir::V
 }
 
 pub(super) struct ByteBindings {
-	match_origin: Option<hir::Variable>,
+	return_origin: Option<hir::Variable>,
+	direct: Option<hir::Variable>,
+	direct_slot: Option<u32>,
+	direct_refusal: Option<Error>,
 	eligible: HashSet<hir::Variable>,
 	// Direct statement or named initializer ID to receiver expression.
 	clones: HashMap<hir::ExprId, hir::ExprId>,
@@ -123,7 +126,8 @@ fn eligible_byte_bindings(
 		let source = clone_target(exprs, id).and_then(|target| receiver(exprs, target));
 		!edges.iter().any(|&(_, copy)| Some(copy) == source)
 	});
-	let mut match_origin = None;
+	let mut return_origin = None;
+	let mut direct = None;
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
@@ -133,6 +137,12 @@ fn eligible_byte_bindings(
 		}
 		let kind = exprs.get(id).kind;
 		match kind {
+			E::Variable(var) if Some(id) == byte_tail && declared.contains(&var) => {
+				// Only this read of this binding can return the live handle.
+				eligible.try_insert(var)?;
+				direct = Some(var);
+				return_origin = Some(var);
+			}
 			E::Variable(var) => {
 				forbidden.try_insert(var)?;
 			}
@@ -183,7 +193,7 @@ fn eligible_byte_bindings(
 					eligible.try_insert(var)?;
 					// Only this exact tail may provisionally return the receiver.
 					let arms = if Some(id) == byte_tail && returns_scrutinee(exprs, m, var) {
-						match_origin = Some(var);
+						return_origin = Some(var);
 						&m.branches[..m.branches.len() - 1]
 					} else {
 						m.branches
@@ -214,8 +224,8 @@ fn eligible_byte_bindings(
 	// Every copy follows its source. Reverse order propagates a veto
 	// through any number of copies before the first binding is lowered.
 	for &(source, copy) in edges.iter().rev() {
-		if match_origin == Some(copy) {
-			match_origin = Some(source);
+		if return_origin == Some(copy) {
+			return_origin = Some(source);
 		}
 		if forbidden.contains(&copy) {
 			forbidden.try_insert(source)?;
@@ -225,7 +235,10 @@ fn eligible_byte_bindings(
 	Ok(Box::try_new(ByteBindings {
 		eligible,
 		clones,
-		match_origin,
+		return_origin,
+		direct,
+		direct_slot: None,
+		direct_refusal: None,
 	})
 	.map_err(crate::alloc::Error::from)?)
 }
@@ -309,7 +322,7 @@ impl Lower<'_, '_> {
 			E::Call(_) => match self.conversion_source(id) {
 				Some(source) => (Some(source), Refusal::Method),
 				None => {
-					let Some(proof) = bindings.as_deref() else {
+					let Some(proof) = bindings.as_deref_mut() else {
 						return Ok(false);
 					};
 					let Some(source) = self.byte_clone_source(proof, id) else {
@@ -319,6 +332,9 @@ impl Lower<'_, '_> {
 						return Err(Error::new(ErrorKind::InvalidCode, "byte copy destination"));
 					}
 					self.emit_local_clone(id, source, Some((var, out)))?;
+					if proof.direct == Some(var) {
+						proof.direct_slot = Some(out);
+					}
 					return Ok(true);
 				}
 			},
@@ -334,9 +350,13 @@ impl Lower<'_, '_> {
 		if !proof.eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
 		}
-		if proof.match_origin == Some(var) {
+		if proof.return_origin == Some(var) {
 			// A failed seal must point back through all copies to this initializer.
-			self.transaction.byte_return = Some(self.refused(expr.span, refusal));
+			let at = self.refused(expr.span, refusal);
+			self.transaction.byte_return = Some(at);
+			if proof.direct.is_some() {
+				proof.direct_refusal = Some(at);
+			}
 		}
 		if let Some(source) = source {
 			let slot = self.variable(source, expr.span)?;
@@ -352,6 +372,9 @@ impl Lower<'_, '_> {
 			)?;
 		} else if let E::Lit(hir::Lit::ByteStr(bytes)) = expr.kind {
 			self.emit_bytes_binding(bytes, out, expr.span)?;
+		}
+		if proof.direct == Some(var) {
+			proof.direct_slot = Some(out);
 		}
 		Ok(true)
 	}
@@ -406,6 +429,43 @@ impl Lower<'_, '_> {
 			}
 			_ => Ok(None),
 		}
+	}
+
+	// Keep the recursive block lowering frame small. An ordinary variable
+	// tail has no byte evidence, even when it shadows a byte local.
+	#[inline(never)]
+	pub(super) fn invalid_direct_return(&self, bindings: &Option<Box<ByteBindings>>) -> bool {
+		let Some(id) = self.byte_tail else {
+			return false;
+		};
+		let expr = self.exprs.get(id);
+		let E::Variable(var) = expr.kind else {
+			return false;
+		};
+		let marker = self.transaction.byte_return;
+		let Some(proof) = bindings else {
+			return marker.is_some();
+		};
+		if marker.is_none() && proof.direct_refusal.is_none() && proof.direct_slot.is_none() {
+			return false;
+		}
+		#[cfg(test)]
+		let marker = marker
+			.filter(|_| !super::super::frontend::byte_returns::INVALIDATE_DIRECT.replace(false));
+		marker.is_none()
+			|| marker != proof.direct_refusal
+			|| proof.direct != Some(var)
+			|| !proof.eligible.contains(&var)
+			|| proof.direct_slot.is_none()
+			|| self.local_bytes_slot(id, expr.span).ok() != Some(proof.direct_slot)
+	}
+
+	pub(super) fn direct_refusal(&self, proof: &Option<Box<ByteBindings>>) -> Result<()> {
+		Err(proof
+			.as_ref()
+			.and_then(|p| p.direct_refusal)
+			.or(self.transaction.byte_return)
+			.unwrap_or_else(|| Error::new(ErrorKind::InvalidCode, "byte return origin")))
 	}
 
 	fn local_bytes_binding(&self, target: hir::ExprId) -> Option<hir::Variable> {

@@ -442,6 +442,7 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	use crate::execution::domain::ProgramDomain;
 	let c = Context::with_default_modules().unwrap();
 	for text in [
+		r#"pub fn main(s){let x=b"abc";let n=x;(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";x.clone();let n=42;(#{},n)}"#,
 		r#"pub fn main(s){let x=b"a";let n=x.push(x);(#{},n)}"#,
 		r#"fn f(){let t="ab";let x=t.into_bytes();let c=x.clone();c.len()} pub fn main(s){let n=f();(#{},n)}"#,
@@ -795,11 +796,6 @@ fn check_byte_binding_contexts() {
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();return c}"#,
-			Refusal::ByteStr,
-			r#"b"abc""#,
-		),
-		(
 			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=[c];42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
@@ -840,11 +836,6 @@ fn check_byte_binding_contexts() {
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let d=c.clone();return d}"#,
-			Refusal::ByteStr,
-			r#"b"abc""#,
-		),
-		(
 			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone()}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
@@ -856,11 +847,6 @@ fn check_byte_binding_contexts() {
 		),
 		(
 			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();c.clone()}"#,
-			Refusal::Method,
-			r#"s.into_bytes()"#,
-		),
-		(
-			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();let d=c.clone();return d}"#,
 			Refusal::Method,
 			r#"s.into_bytes()"#,
 		),
@@ -896,6 +882,67 @@ fn check_byte_binding_contexts() {
 	}
 
 	let direct = r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#;
+	for (source, refusal, span) in [
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();return c}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let d=c.clone();return d}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();let d=c.clone();return d}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"xy";return x}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"fn foo(v){0} pub fn main(){let x=b"xy"; x.len(); x}"#,
+			Refusal::ByteStr,
+			r#"b"xy""#,
+		),
+		(
+			r#"pub fn main(){let s="abc";let b=s.into_bytes();b}"#,
+			Refusal::Method,
+			"s.into_bytes()",
+		),
+		(
+			r#"pub fn main(s){let x=b"abc";x}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(){let x=b"ab";x}"#,
+			Refusal::ByteStr,
+			r#"b"ab""#,
+		),
+		(
+			r#"pub fn main(){let x=b"ab";let c=x.clone();c}"#,
+			Refusal::ByteStr,
+			r#"b"ab""#,
+		),
+	] {
+		check(source, &modules, false, refusal, span);
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let (program, _) =
+			frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
+		assert!(program.returns_file_bytes());
+	}
+	check(
+		r#"pub fn main(_){let x=b"abc";x}"#,
+		&Context::new(),
+		true,
+		Refusal::ByteStr,
+		r#"b"abc""#,
+	);
 	check(direct, &modules, false, Refusal::ByteStr, r#"b"abc""#);
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(direct).unwrap()).unwrap();
@@ -968,11 +1015,6 @@ fn check_byte_binding_contexts() {
 		),
 		(
 			r#"pub fn main(_){println!("once");let x=b"xy";let y=x;42}"#,
-			Refusal::ByteStr,
-			r#"b"xy""#,
-		),
-		(
-			r#"pub fn main(_){println!("once");let x=b"xy";return x}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
