@@ -53,6 +53,7 @@ fn compile(source: &str) -> Result<frontend::Program> {
 
 #[test]
 fn discard_materializes_charges_and_releases_in_both_drivers() {
+	check_local_clones();
 	let program =
 		compile(r#"fn one() { b"\x00\xffabc"; } pub fn main() { one(); one(); b""; 7 }"#).unwrap();
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
@@ -404,6 +405,8 @@ fn session_and_its_helpers_do_not_admit_bytes_locals() {
 	use crate::execution::domain::ProgramDomain;
 	let c = Context::with_default_modules().unwrap();
 	for text in [
+		r#"pub fn main(s){let x=b"ab";x.clone();let n=42;(#{},n)}"#,
+		r#"fn f(){let t="ab";let x=t.into_bytes();let c=x.clone();c.len()} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"pub fn main(s){let x=b"ab";let n=42;(#{},n)}"#,
 		r#"fn f(){let x=b"ab";42} pub fn main(s){let n=f();(#{},n)}"#,
 		r#"fn f(){let b=b"ab";b.clone()} pub fn main(s){let n=f();(#{},n)}"#,
@@ -675,6 +678,191 @@ fn check_byte_binding_contexts() {
 		);
 	}
 
+	let clones = r#"pub fn main(){let x=b"x";x.clone();let c=x.clone();c.len()}"#;
+	compile(clones).unwrap();
+	check(clones, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);
+	let modules = Context::with_default_modules().unwrap();
+	for (source, reason, span) in [
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let _=x.clone();42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";x.clone().len()}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";f(x.clone())}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";{x.clone()};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";if true{x.clone()}else{x.clone()}}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";{x.clone();};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";{let c=x.clone();c.len()}}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x.clone();42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";if false{x.clone(1)};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";(x.clone());42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";if true{return x.clone()};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=x;42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=c;42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();return c}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=[c];42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c=1;42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";let c=x.clone();f(c)}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=|| c.len();f()}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=async {c.len()};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{c()};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{let y=c;};42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.len();let y=c;42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let d=c.clone();return d}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone()}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone().len()}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();c.clone()}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();let d=c.clone();return d}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);42}"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+		),
+		(
+			r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+			Refusal::ByteStr,
+			r#"b"ab""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,
+			Refusal::ByteStr,
+			r#"b"b""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";a.clone();let alias=b;42}"#,
+			Refusal::ByteStr,
+			r#"b"b""#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";a.clone();let b=s.into_bytes();let alias=b;42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+		(
+			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";a.clone();let alias=b;42}"#,
+			Refusal::Method,
+			r#"s.into_bytes()"#,
+		),
+	] {
+		for file in [false, true] {
+			check(source, &modules, file, reason, span);
+		}
+	}
 	let plain = r#"pub fn main(){let x=b"x";42}"#;
 	compile(plain).unwrap();
 	check(plain, &Context::new(), false, Refusal::ByteStr, r#"b"x""#);
@@ -875,6 +1063,203 @@ fn check_unused_byte_lifetimes() {
 				assert_eq!(executor.test_output.as_deref(), Some(b"42\n".as_slice()));
 			}
 			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+
+fn run_local_clones(
+	source: &str,
+	limits: Limits,
+	sliced: bool,
+	expected: Option<ErrorKind>,
+	output: &[u8],
+) -> std::vec::Vec<Observation> {
+	use crate::execution::execute::cancel_at_charge_for_test;
+
+	let program = compile(source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(limits).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor.test_output = Some(std::vec::Vec::new());
+	TRACE.replace(Some(std::vec::Vec::new()));
+	let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+	if expected == Some(ErrorKind::Cancelled) {
+		cancel_at_charge_for_test(Some(12));
+	}
+	let outcome = if sliced {
+		let mut call = entry.start_sliced(200).unwrap();
+		loop {
+			match call.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Limited => continue,
+				SliceOutcome::Complete(root) => break Ok(root),
+				SliceOutcome::Failed(error) => break Err(error),
+			}
+		}
+	} else {
+		entry.invoke(200)
+	};
+	cancel_at_charge_for_test(None);
+	let trace = TRACE.take().unwrap();
+	match outcome {
+		Ok(root) => {
+			assert_eq!(expected, None, "{source}");
+			assert_eq!(store.import(&root).unwrap(), Value::I64(42));
+			store.root_release(root).unwrap();
+		}
+		Err(failure) => {
+			assert_eq!(
+				Some(failure.error.kind),
+				expected,
+				"{source} sliced={sliced}"
+			);
+			assert!(failure.cleanup_error.is_none());
+			if expected == Some(ErrorKind::StoreCapacity) {
+				let loc = failure.error.location.unwrap();
+				let start = source.rfind("x.clone()").unwrap();
+				assert_eq!(
+					(loc.start as usize, loc.end as usize),
+					(start, start + "x.clone()".len())
+				);
+			}
+		}
+	}
+	assert_eq!(executor.test_output.as_deref(), Some(output), "{source}");
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	trace
+}
+
+fn check_local_clones() {
+	for sliced in [false, true] {
+		for (init, data, entries) in [
+			(r#"let x=b"abc";"#, b"abc".as_slice(), 2),
+			(r#"let s="abc";let x=s.into_bytes();"#, b"abc".as_slice(), 3),
+			(r#"let x=b"";"#, b"".as_slice(), 2),
+			(r#"let s="";let x=s.into_bytes();"#, b"".as_slice(), 3),
+		] {
+			let n = data.len();
+			for binding in ["", "let c="] {
+				let source = std::format!("pub fn main(){{{init}{binding}x.clone();dbg!(42);42}}");
+				for short in [true, false] {
+					let slots = entries - usize::from(short && n == 0);
+					let bytes = 2 * n - usize::from(short && n != 0);
+					let limits = Limits {
+						entries: slots,
+						bytes,
+					};
+					let failure = short.then_some(ErrorKind::StoreCapacity);
+					let trace = run_local_clones(
+						&source,
+						limits,
+						sliced,
+						failure,
+						if short { b"" } else { b"42\n" },
+					);
+					assert_eq!(trace.len(), if short { 1 } else { 2 });
+					for (i, item) in trace.iter().enumerate() {
+						assert_eq!(item.bytes, data);
+						assert_eq!(
+							(item.live, item.capacity, item.charged),
+							(entries - 1 + i, n, n * (i + 1))
+						);
+					}
+					if !short {
+						assert_ne!(trace[0].handle, trace[1].handle);
+					}
+				}
+				if n != 0 {
+					let limits = Limits {
+						entries,
+						bytes: 2 * n + 1,
+					};
+					assert_eq!(
+						run_local_clones(&source, limits, sliced, None, b"42\n").len(),
+						2
+					);
+				}
+			}
+			// A second copy fits only after a statement temporary has gone away.
+			let limits = Limits {
+				entries,
+				bytes: 2 * n,
+			};
+			let twice = std::format!("pub fn main(){{{init}x.clone();x.clone();42}}");
+			let trace = run_local_clones(&twice, limits, sliced, None, b"");
+			assert_eq!(trace.len(), 3);
+			for item in &trace[1..] {
+				assert_eq!((item.live, item.charged), (entries, n * 2));
+			}
+			let overlap = twice.replacen("x.clone()", "let c=x.clone()", 1);
+			let trace = run_local_clones(
+				&overlap,
+				limits,
+				sliced,
+				Some(ErrorKind::StoreCapacity),
+				b"",
+			);
+			assert_eq!(trace.len(), 2);
+		}
+
+		let two = r#"pub fn main(){let x=b"abc";let a=x.clone();let b=x.clone();42}"#;
+		let trace = run_local_clones(
+			two,
+			Limits {
+				entries: 3,
+				bytes: 9,
+			},
+			sliced,
+			None,
+			b"",
+		);
+		assert_eq!(trace.len(), 3);
+		for (i, item) in trace.iter().enumerate() {
+			assert_eq!((item.live, item.charged), (i + 1, 3 * (i + 1)));
+			assert!(trace[..i].iter().all(|p| p.handle != item.handle));
+		}
+		for (changed, unchanged) in [("c", "x"), ("x", "c")] {
+			let source = std::format!(
+				r#"pub fn main(){{let x=b"a";x.push(98);let c=x.clone();{changed}.push(99);dbg!({changed});dbg!({unchanged});42}}"#
+			);
+			let trace = run_local_clones(
+				&source,
+				Limits::default(),
+				sliced,
+				None,
+				b"[97, 98, 99]\n[97, 98]\n",
+			);
+			assert_eq!(trace.len(), 2);
+			assert_ne!(trace[0].handle, trace[1].handle);
+			assert_eq!(trace[1].bytes, b"ab");
+			assert_eq!(
+				(trace[1].live, trace[1].capacity, trace[1].charged),
+				(2, 2, 10)
+			);
+		}
+		let scoped =
+			r#"pub fn main(){let i=0;while i<3{let x=b"a";let c=x.clone();i+=1;}let y=b"ab";42}"#;
+		let trace = run_local_clones(
+			scoped,
+			Limits {
+				entries: 2,
+				bytes: 2,
+			},
+			sliced,
+			None,
+			b"",
+		);
+		assert_eq!(trace.len(), 7);
+		assert_eq!((trace[6].live, trace[6].charged), (1, 2));
+		for (body, expected) in [
+			("return 42", None),
+			("Err(42)?;Ok(0)", None),
+			(r#"panic!("stop")"#, Some(ErrorKind::Panic)),
+			("loop{}", Some(ErrorKind::FuelExhausted)),
+			("loop{}", Some(ErrorKind::Cancelled)),
+		] {
+			let source = std::format!(
+				r#"fn f(){{let x=b"abc";let c=x.clone();{body}}} pub fn main(){{match f(){{Err(n)=>n,other=>other}}}}"#
+			);
+			let trace = run_local_clones(&source, Limits::default(), sliced, expected, b"");
+			assert_eq!(trace.len(), 2, "{source}");
 		}
 	}
 }

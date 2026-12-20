@@ -227,7 +227,7 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		r#"pub fn value(){let x=b"abc";x.clone();42}"#,
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	verify(&root, &[], "rnx: engine=execution ");
 	fs::write(
 		root.join("helper.rn"),
 		r#"pub fn value(){let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
@@ -249,7 +249,7 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		r#"pub fn value(){let s="abc";let x=s.into_bytes();let copy=x.clone();42}"#,
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=Method");
+	verify(&root, &[], "rnx: engine=execution ");
 	assert_eq!(
 		fs::read(root.join("off-auto.stdout")).unwrap(),
 		b"once\n42\n"
@@ -4197,6 +4197,694 @@ fn unused_byte_binding_work_preserves_ordered_effect_prefixes() {
 	fs::write(
 		root.join("main.rn"),
 		r#"pub fn main(_){let i=0;while i<20{let x=b"abc";println!("{}",i);i+=1;}42}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n42\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn local_byte_clones_match_the_file_oracle() {
+	let check = |name: &str,
+	             source: &str,
+	             helper: Option<&str>,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             column: Option<usize>| {
+		let root = scratch(name);
+		if let Some(module) = helper {
+			fs::write(root.join("helper.rn"), module).unwrap();
+		}
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(column.is_some())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			if let Some(position) = column {
+				assert!(
+					String::from_utf8_lossy(&reference.stderr)
+						.contains(&format!("line 1, column {position}:")),
+					"{name}: {reference:?}"
+				);
+			} else {
+				assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+			}
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+	check(
+		"clone-literal-helper",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){let x=b"abc";x.clone();42}"#),
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-literal-inline",
+		r#"pub fn main(args){println!("once");let x=b"abc";x.clone();42}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-converted-helper",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){let s="abc";let x=s.into_bytes();let copy=x.clone();42}"#),
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-converted-inline",
+		r#"pub fn main(args){println!("once");let s="abc";let x=s.into_bytes();let copy=x.clone();42}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-converted-stmt",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();x.clone();42}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-empty",
+		r#"pub fn main(_){let x=b"";let c=x.clone();c.len()}"#,
+		None,
+		None,
+		"0\n",
+		None,
+	);
+	check(
+		"clone-nul",
+		r#"pub fn main(_){let x=b"a\0b";let c=x.clone();c.len()}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-high",
+		r#"pub fn main(_){let x=b"\xff\x80";let c=x.clone();c.len()}"#,
+		None,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"clone-long",
+		&format!(
+			r#"pub fn main(_){{let x=b"{}";let c=x.clone();c.len()}}"#,
+			"abcd".repeat(1024)
+		),
+		None,
+		None,
+		"4096\n",
+		None,
+	);
+	check(
+		"clone-unused",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();42}"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"clone-len",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();c.len()}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-capacity",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();c.capacity()}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-debug",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();dbg!(c);42}"#,
+		None,
+		None,
+		"[97, 98, 99]\n42\n",
+		None,
+	);
+	check(
+		"clone-match",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();match c {b"abc"=>42,_=>0}}"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"clone-push-copy",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();c.push(100);dbg!(c);dbg!(x);x.len()}"#,
+		None,
+		None,
+		"[97, 98, 99, 100]\n[97, 98, 99]\n3\n",
+		None,
+	);
+	check(
+		"clone-push-source",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();x.push(100);dbg!(x);dbg!(c);c.len()}"#,
+		None,
+		None,
+		"[97, 98, 99, 100]\n[97, 98, 99]\n3\n",
+		None,
+	);
+	check(
+		"clone-multiple",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();let d=x.clone();c.push(65);dbg!(d);x.len()+d.len()}"#,
+		None,
+		None,
+		"[97, 98, 99]\n6\n",
+		None,
+	);
+	check(
+		"clone-copy-copy",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();let d=c.clone();d.len()}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-copy-stmt",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();c.clone();42}"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"clone-inner-read",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();{c.len()}}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-shadow",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();let c=42;c}"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"clone-shadow-source",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();let x=b"z";c.len()+x.len()}"#,
+		None,
+		None,
+		"4\n",
+		None,
+	);
+	check(
+		"clone-early",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();println!("once");return 42}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-error",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();println!("once");panic!("expected")}"#,
+		None,
+		None,
+		"once\n",
+		Some(62),
+	);
+	check(
+		"clone-sealed",
+		r#"pub fn main(_){let x=b"abc";let c=x.clone();x.clone()}"#,
+		None,
+		None,
+		"b\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-spare",
+		r#"pub fn main(_){let x=b"abc";x.push(100);let c=x.clone();dbg!(c);c.capacity()}"#,
+		None,
+		None,
+		"[97, 98, 99, 100]\n4\n",
+		None,
+	);
+	check(
+		"clone-converted-chain",
+		r#"pub fn main(_){let s="abc";let x=s.into_bytes();let c=x.clone();let d=c.clone();d.len()}"#,
+		None,
+		None,
+		"3\n",
+		None,
+	);
+	check(
+		"clone-converted-sealed",
+		r#"pub fn main(_){let s="abc";let x=s.into_bytes();let c=x.clone();x.clone()}"#,
+		None,
+		None,
+		"b\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-repeat",
+		r#"pub fn main(_){let i=0;while i<3{let x=b"abc";let c=x.clone();println!("{}",c.len());i+=1;}42}"#,
+		None,
+		None,
+		"3\n3\n3\n42\n",
+		None,
+	);
+	check(
+		"clone-propagate",
+		r#"fn f(){let x=b"abc";let c=x.clone();println!("once");Err(42)?;Ok(0)}pub fn main(_){match f(){Err(n)=>n,_=>0}}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-async",
+		r#"pub async fn main(_){let x=b"abc";let c=x.clone();println!("once");42}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-await",
+		r#"async fn answer(){42}pub async fn main(_){let x=b"abc";x.clone();println!("once");answer().await}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-async-callee",
+		r#"async fn answer(){let x=b"abc";let c=x.clone();println!("once");42}pub async fn main(_){answer().await}"#,
+		None,
+		None,
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-tail",
+		r#"pub fn main(_){let x=b"abc";x.clone()}"#,
+		None,
+		None,
+		"b\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-explicit",
+		r#"pub fn main(_){println!("once");let x=b"abc";return x.clone()}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-unused-original",
+		r#"pub fn main(_){let x=b"abc";42}"#,
+		None,
+		None,
+		"42\n",
+		None,
+	);
+	check(
+		"clone-control-vec",
+		r#"pub fn main(_){let x=[1,2];let c=x.clone();c.len()}"#,
+		None,
+		None,
+		"2\n",
+		None,
+	);
+	check(
+		"clone-wildcard",
+		r#"pub fn main(_){println!("once");let x=b"abc";let _=x.clone();42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-chain",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.clone().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"clone-argument",
+		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";f(x.clone())}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-block-tail",
+		r#"pub fn main(_){println!("once");let x=b"abc";{x.clone()};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-conditional",
+		r#"pub fn main(_){println!("once");let x=b"abc";if true{x.clone()}else{x.clone()}}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-nested",
+		r#"pub fn main(_){println!("once");let x=b"abc";{x.clone();};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-nested-held",
+		r#"pub fn main(_){println!("once");let x=b"abc";{let c=x.clone();c.len()}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"clone-closure",
+		r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x.clone();42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-arity",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.clone(1)};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-group",
+		r#"pub fn main(_){println!("once");let x=b"abc";(x.clone());42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-unsealed-return",
+		r#"pub fn main(_){println!("once");let x=b"abc";if true{return x.clone()};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-original-escape",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=x;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-alias",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=c;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-return",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();return c}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-bad-aggregate",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=[c];42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-assign",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c=1;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-argument",
+		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";let c=x.clone();f(c)}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-capture",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=|| c.len();f()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"clone-bad-capture-async",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=async {c.len()};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-indirect",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{c()};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-dead",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{let y=c;};42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-read-and-escape",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.len();let y=c;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-bad-grandchild",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let d=c.clone();return d}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-bad-copy-tail",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone()}"#,
+		None,
+		Some("ByteStr"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-bad-copy-chain",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n3\n",
+		None,
+	);
+	check(
+		"clone-converted-bad-tail",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();c.clone()}"#,
+		None,
+		Some("Method"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-converted-bad-deep",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();let d=c.clone();return d}"#,
+		None,
+		Some("Method"),
+		"once\nb\"abc\"\n",
+		None,
+	);
+	check(
+		"clone-conversion",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
+		None,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-partial-match",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-push-alias",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};x.push(65);42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-checked-use",
+		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
+		None,
+		Some("ByteStr"),
+		"once\n2\n",
+		None,
+	);
+	check(
+		"clone-mixed-literal-first-good",
+		r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-mixed-literal-first-bad",
+		r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";a.clone();let alias=b;42}"#,
+		None,
+		Some("ByteStr"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-mixed-conversion-first-good",
+		r#"pub fn main(_){println!("once");let s="bc";let a=b"a";a.clone();let b=s.into_bytes();let alias=b;42}"#,
+		None,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+	check(
+		"clone-mixed-conversion-first-bad",
+		r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";a.clone();let alias=b;42}"#,
+		None,
+		Some("Method"),
+		"once\n42\n",
+		None,
+	);
+}
+
+#[test]
+fn local_byte_clone_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("local-byte-clone-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){let i=0;while i<20{let x=b"abc";let c=x.clone();println!("{}",i);i+=1;}42}"#,
 	)
 	.unwrap();
 	for native in [false, true] {

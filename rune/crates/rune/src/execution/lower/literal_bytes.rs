@@ -1,7 +1,7 @@
 //! Prove uses by HIR binding identity, before emitting the initializer. An
 //! unrecognized edge is an ordinary read and therefore disqualifies the local.
 use super::*;
-use crate::alloc::HashSet;
+use crate::alloc::{Box, HashMap, HashSet};
 use hir::ExprKind as E;
 
 const DEBUG: Hash = crate::hash!(::std::io::dbg);
@@ -30,30 +30,81 @@ fn byte_match_arms(exprs: &hir::Exprs<'_>, m: &hir::ExprMatch<'_>) -> bool {
 	})
 }
 
+pub(super) struct ByteBindings {
+	eligible: HashSet<hir::Variable>,
+	// Direct statement or named initializer ID to receiver expression.
+	clones: HashMap<hir::ExprId, hir::ExprId>,
+}
+
+fn clone_target(exprs: &hir::Exprs<'_>, id: hir::ExprId) -> Option<hir::ExprId> {
+	let E::Call(call) = exprs.get(id).kind else {
+		return None;
+	};
+	let hir::Call::Associated {
+		target,
+		hash,
+		name_hash,
+	} = call.call
+	else {
+		return None;
+	};
+	(hash == name_hash && hash == Hash::ident("clone") && call.args.is_empty()).then_some(target)
+}
+
 fn eligible_byte_bindings(
 	exprs: &hir::Exprs<'_>,
 	block: &hir::Block<'_>,
 	clone_tail: Option<hir::ExprId>,
-) -> Result<HashSet<hir::Variable>> {
+) -> Result<Box<ByteBindings>> {
 	let mut forbidden = HashSet::new();
 	let mut eligible = HashSet::new();
-	// A direct literal needs no read. A conversion still needs an
-	// approved one. The same forbidden uses veto either source below.
+	let mut declared = HashSet::new();
+	let mut clones = HashMap::new();
+	let mut edges = Vec::new();
+	// Identify whole statements before the walk flattens nested blocks.
+	// Only literals and named copies may go unread.
 	for statement in block.statements {
-		let hir::Stmt::Local(local) = statement else {
-			continue;
+		let (id, dest) = match statement {
+			hir::Stmt::Expr(_, id) => (*id, None),
+			hir::Stmt::Local(local) => {
+				let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
+					local.pat.pat.kind
+				else {
+					continue;
+				};
+				(local.expr, Some(*variable))
+			}
 		};
-		let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) = local.pat.pat.kind
-		else {
-			continue;
-		};
-		if matches!(exprs.get(local.expr).kind, E::Lit(hir::Lit::ByteStr(_))) {
-			eligible.try_insert(*variable)?;
+		if let Some(target) = clone_target(exprs, id) {
+			if let Some(source) = receiver(exprs, target).filter(|v| declared.contains(v)) {
+				clones.try_insert(id, target)?;
+				eligible.try_insert(source)?;
+				if let Some(copy) = dest {
+					eligible.try_insert(copy)?;
+					edges.try_push((source, copy))?;
+				}
+			}
+		}
+		if let Some(var) = dest {
+			declared.try_insert(var)?;
+			if matches!(exprs.get(id).kind, E::Lit(hir::Lit::ByteStr(_))) {
+				eligible.try_insert(var)?;
+			}
 		}
 	}
+	// A sealed return may copy only an original. Let the ordinary walk
+	// veto a copy used as the return receiver, even if it has other reads.
+	let clone_tail = clone_tail.filter(|&id| {
+		let source = clone_target(exprs, id).and_then(|target| receiver(exprs, target));
+		!edges.iter().any(|&(_, copy)| Some(copy) == source)
+	});
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
+		if clones.contains_key(&id) {
+			// Exactly this receiver was accounted for above. There are no arguments.
+			continue;
+		}
 		let kind = exprs.get(id).kind;
 		match kind {
 			E::Variable(var) => {
@@ -126,8 +177,15 @@ fn eligible_byte_bindings(
 			_ => super::super::hir_walk::children(kind, &mut pending)?,
 		}
 	}
+	// Every copy follows its source. Reverse order propagates a veto
+	// through any number of copies before the first binding is lowered.
+	for &(source, copy) in edges.iter().rev() {
+		if forbidden.contains(&copy) {
+			forbidden.try_insert(source)?;
+		}
+	}
 	eligible.retain(|var| !forbidden.contains(var));
-	Ok(eligible)
+	Ok(Box::try_new(ByteBindings { eligible, clones }).map_err(crate::alloc::Error::from)?)
 }
 
 impl Lower<'_, '_> {
@@ -150,10 +208,55 @@ impl Lower<'_, '_> {
 		self.proven_string(target, &mut 128).then_some(var)
 	}
 
+	// A direct site alone says nothing about the type of the receiver.
+	pub(super) fn byte_clone_source(
+		&self,
+		proof: &ByteBindings,
+		id: hir::ExprId,
+	) -> Option<hir::Variable> {
+		let target = *proof.clones.get(&id)?;
+		self.local_bytes_binding(target)
+			.filter(|var| proof.eligible.contains(var))
+	}
+
+	/// A local copy has no file return producer. Keep the regular clone
+	/// arm and its forwarding proof exclusive to the original's sealed tail.
+	pub(super) fn emit_local_clone(
+		&mut self,
+		id: hir::ExprId,
+		var: hir::Variable,
+		binding: Option<(hir::Variable, u32)>,
+	) -> Result<()> {
+		let span = self.exprs.get(id).span;
+		let source = self.variable(var, span)?;
+		let mark = self.next;
+		let out = match binding {
+			Some((_, out)) => out,
+			None => self.slot()?,
+		};
+		let (args_start, args_len) = self.function.arguments(&[source])?;
+		self.enter(id)?;
+		let result = self.emit(
+			Op::Call {
+				out,
+				function: super::super::code::CLONE_LOCAL_BYTES,
+				args_start,
+				args_len,
+			},
+			span,
+		);
+		self.depth -= 1;
+		result?;
+		if let Some((var, _)) = binding {
+			self.byte_copies.try_insert(var)?;
+		}
+		self.pop_to(mark, span)
+	}
+
 	pub(super) fn bind_local_bytes(
 		&mut self,
 		block: &hir::Block<'_>,
-		eligible: &mut Option<HashSet<hir::Variable>>,
+		bindings: &mut Option<Box<ByteBindings>>,
 		id: hir::ExprId,
 		var: hir::Variable,
 		out: u32,
@@ -163,18 +266,30 @@ impl Lower<'_, '_> {
 			E::Lit(hir::Lit::ByteStr(_)) => (None, Refusal::ByteStr),
 			E::Call(_) => match self.conversion_source(id) {
 				Some(source) => (Some(source), Refusal::Method),
-				None => return Ok(false),
+				None => {
+					let Some(proof) = bindings.as_deref() else {
+						return Ok(false);
+					};
+					let Some(source) = self.byte_clone_source(proof, id) else {
+						return Ok(false);
+					};
+					if !proof.eligible.contains(&var) {
+						return Err(Error::new(ErrorKind::InvalidCode, "byte copy destination"));
+					}
+					self.emit_local_clone(id, source, Some((var, out)))?;
+					return Ok(true);
+				}
 			},
 			_ => return Ok(false),
 		};
 		if !self.file_locals || !self.context.has_default_modules() {
 			return Err(self.refused(expr.span, refusal));
 		}
-		let eligible = match eligible {
+		let proof = match bindings {
 			Some(set) => set,
-			None => eligible.insert(eligible_byte_bindings(self.exprs, block, self.clone_tail)?),
+			None => bindings.insert(eligible_byte_bindings(self.exprs, block, self.clone_tail)?),
 		};
-		if !eligible.contains(&var) {
+		if !proof.eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
 		}
 		if let Some(source) = source {
@@ -238,6 +353,9 @@ impl Lower<'_, '_> {
 
 	fn local_bytes_binding(&self, target: hir::ExprId) -> Option<hir::Variable> {
 		let var = receiver(self.exprs, target)?;
+		if self.byte_copies.contains(&var) {
+			return Some(var);
+		}
 		let (_, init) = self.text_bindings.iter().rev().find(|(v, _)| *v == var)?;
 		(matches!(self.exprs.get(*init).kind, E::Lit(hir::Lit::ByteStr(_)))
 			|| self.conversion_source(*init).is_some())

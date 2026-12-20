@@ -59,10 +59,10 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 	}
 	let main = program.function(Hash::type_hash(["main"])).unwrap();
 	TRACE.replace(Some(std::vec::Vec::new()));
-	let file = executor
+	let prepared = executor
 		.prepare_byte_file(&program, &mut store, main, &[])
 		.unwrap();
-	let observed = file
+	let observed = prepared
 		.invoke(500, 1, |prefix, len| (prefix.to_vec(), len))
 		.unwrap()
 		.unwrap();
@@ -73,6 +73,48 @@ fn only_file_observation_can_receive_the_forwarded_clone() {
 	assert_eq!((trace[1].capacity, trace[1].charged), (2, 10));
 	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	assert!(compile(CHAIN).err().unwrap().location.is_some());
+
+	// A held copy and the sealed result are separate admissions.
+	let source = CHAIN.replace("b.clone()", "let c=b.clone();b.clone()");
+	let program = file(&source).unwrap();
+	let main = program.byte_file_main.unwrap();
+	for sliced in [false, true] {
+		TRACE.replace(Some(std::vec::Vec::new()));
+		let entry = executor
+			.prepare_byte_file(&program, &mut store, main, &[])
+			.unwrap();
+		if sliced {
+			let mut call = entry.for_slicing_test().start_sliced(500).unwrap();
+			loop {
+				match call.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => continue,
+					SliceOutcome::Complete(root) => {
+						drop(call);
+						store.root_release(root).unwrap();
+						break;
+					}
+					SliceOutcome::Failed(e) => panic!("{e:?}"),
+				}
+			}
+		} else {
+			let bytes = entry
+				.invoke(500, 2, |prefix, _| prefix.to_vec())
+				.unwrap()
+				.unwrap();
+			assert_eq!(bytes, b"ab");
+		}
+		let trace = TRACE.take().unwrap();
+		assert_eq!(trace.len(), 3);
+		for (i, item) in trace.iter().enumerate().skip(1) {
+			assert_eq!(item.bytes, b"ab");
+			assert_eq!(
+				(item.live, item.capacity, item.charged),
+				(i + 1, 2, 8 + 2 * i)
+			);
+			assert!(trace[..i].iter().all(|prev| prev.handle != item.handle));
+		}
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
 }
 
 #[test]
@@ -95,6 +137,9 @@ fn every_caller_must_forward_and_the_original_stays_local() {
 	for source in [
 		r#"pub fn main(){let b=b"ab";b}"#,
 		r#"pub fn main(){let b=b"ab";let c=b.clone();c}"#,
+		r#"pub fn main(){let b=b"ab";let c=b.clone();c.clone()}"#,
+		r#"pub fn main(){let b=b"ab";let c=b.clone();return c.clone()}"#,
+		r#"fn leaf(){let b=b"ab";let c=b.clone();b.clone()} pub fn main(){leaf().len()}"#,
 	] {
 		assert_eq!(file(source).err().unwrap().refusal, Some(Refusal::ByteStr));
 	}

@@ -161,6 +161,7 @@ pub(crate) fn function(
 		moved_error,
 		invalid_break,
 		text_bindings: Vec::new(),
+		byte_copies: crate::alloc::HashSet::new(),
 		adapter_sites: Vec::new(),
 		loops: Vec::new(),
 		dirty: Vec::new(),
@@ -285,6 +286,7 @@ struct Lower<'a, 'hir> {
 	moved_error: &'a core::cell::Cell<Option<(Span, Span)>>,
 	invalid_break: &'a core::cell::Cell<Option<Location>>,
 	text_bindings: Vec<(hir::Variable, hir::ExprId)>,
+	byte_copies: crate::alloc::HashSet<hir::Variable>,
 	/// Emitted text adapter operations by receiver edge. A for-loop has no method hash.
 	adapter_sites: Vec<(hir::ExprId, Option<Hash>)>,
 	loops: Vec<Loop>,
@@ -606,7 +608,13 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					}
 				}
 
-				hir::Stmt::Expr(_, expr) => self.statement(*expr)?,
+				hir::Stmt::Expr(_, expr) => match byte_locals
+					.as_deref()
+					.and_then(|proof| self.byte_clone_source(proof, *expr))
+				{
+					Some(source) => self.emit_local_clone(*expr, source, None),
+					None => self.statement(*expr),
+				}?,
 			}
 		}
 
