@@ -60,6 +60,9 @@ pub(in crate::execution) fn byte_pattern_descriptor(
 // the slot is a discriminator, so all packed payloads remain legal.
 pub(in crate::execution) const FIRST_BYTE_TAG: u32 = u32::MAX - 1;
 pub(in crate::execution) const LAST_BYTE_TAG: u32 = u32::MAX - 2;
+// With two operands the tag follows both slots, never a pattern payload.
+pub(in crate::execution) const INDEX_TAG: u32 = u32::MAX - 3;
+const _: () = assert!(INDEX_TAG as usize > MAX_CODE_BYTES);
 const _: () =
 	assert!(FIRST_BYTE_TAG as usize > MAX_CODE_BYTES && LAST_BYTE_TAG as usize > MAX_CODE_BYTES);
 
@@ -67,6 +70,7 @@ pub(in crate::execution) enum ByteRead<'a> {
 	Pattern(&'a [u32], usize),
 	First,
 	Last,
+	Index(u32),
 }
 
 pub(in crate::execution) fn byte_read_descriptor(
@@ -74,6 +78,16 @@ pub(in crate::execution) fn byte_read_descriptor(
 	start: u32,
 	count: u32,
 ) -> Result<ByteRead<'_>> {
+	if count == 2 {
+		let [_, key, INDEX_TAG] = *pool
+			.get(start as usize..)
+			.and_then(|words| words.first_chunk::<3>())
+			.ok_or_else(invalid)?
+		else {
+			return Err(invalid());
+		};
+		return Ok(ByteRead::Index(key));
+	}
 	if count != 1 {
 		return Err(invalid());
 	}
@@ -178,6 +192,25 @@ mod tests {
 		}
 	}
 	impl Code {
+		pub(in crate::execution) fn corrupt_byte_index_for_test(
+			&mut self,
+			function: u32,
+			word: usize,
+			end: bool,
+		) {
+			let f = &mut self.functions[function as usize];
+			let Op::Call {
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				args_len: 2,
+				..
+			} = f.operation(2).unwrap()
+			else {
+				panic!("missing index")
+			};
+			f.args[args_start as usize + word] = if end { f.slots } else { u32::MAX };
+		}
+
 		// Exercise the executor's check independently of the seal.
 		pub(in crate::execution) fn corrupt_byte_read_for_test(&mut self, main: u32) {
 			let f = &mut self.functions[main as usize];
@@ -244,6 +277,34 @@ mod tests {
 			builder.push(f)?;
 			Ok(builder)
 		};
+		let indexed = [0, 1, INDEX_TAG, 0];
+		assert!(matches!(
+			byte_read_descriptor(&indexed, 0, 2),
+			Ok(ByteRead::Index(1))
+		));
+		assert!(byte_pattern_descriptor(&indexed, 0, 2).is_err());
+		assert!(literal_bytes_descriptor(&indexed, 0, 2).is_err());
+		assert!(build(&indexed, 0, 2, 1, false)
+			.unwrap()
+			.finish_validated(&nominal_valid)
+			.is_ok());
+		assert!(
+			matches!(build(&indexed,0,2,1,false).unwrap().finish(),Err(e) if e.kind==ErrorKind::InvalidCode)
+		);
+		let pattern = [0, 4, INDEX_TAG, 0, 0];
+		assert!(matches!(
+			byte_read_descriptor(&pattern, 0, 1),
+			Ok(ByteRead::Pattern([INDEX_TAG], 4))
+		));
+		assert!(matches!(
+			byte_read_descriptor(&pattern, 3, 1),
+			Ok(ByteRead::Pattern([], 0))
+		));
+		// A template takes the last six words out of the descriptor pool.
+		let intrusion = [0, 6, 0, 1, 0, 0, 0, 0, 0, 0];
+		assert!(
+			matches!(build(&intrusion,2,2,1,true).unwrap().finish_validated(&nominal_valid),Err(e) if e.kind==ErrorKind::InvalidCode)
+		);
 		for start in [0, 2, 4] {
 			let b = build(&pool, start, 1, 1, false).unwrap();
 			assert!(b.finish_validated(&nominal_valid).is_ok());
@@ -252,6 +313,17 @@ mod tests {
 			);
 		}
 		for (input, start, count, out) in [
+			(&indexed[..1], 0, 2, 1),
+			(&indexed[..2], 0, 2, 1),
+			(&indexed[..], 0, 3, 1),
+			(&indexed[..], u32::MAX, 2, 1),
+			(&indexed[..], 0, 2, 2),
+			(&[2, 0, INDEX_TAG], 0, 2, 1),
+			(&[0, 2, INDEX_TAG], 0, 2, 1),
+			(&[0, 1, 0], 0, 2, 1),
+			(&[0, 1, u32::MAX], 0, 2, 1),
+			(&[0, 1, FIRST_BYTE_TAG], 0, 2, 1),
+			(&[0, 1, LAST_BYTE_TAG], 0, 2, 1),
 			(&[][..], 0, 1, 1),
 			(&[0][..], 0, 1, 1),
 			(&[0, u32::MAX], 0, 1, 1),

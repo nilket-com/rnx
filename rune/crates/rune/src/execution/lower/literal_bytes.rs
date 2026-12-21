@@ -79,11 +79,62 @@ fn clone_target(exprs: &hir::Exprs<'_>, id: hir::ExprId) -> Option<hir::ExprId> 
 	(hash == name_hash && hash == Hash::ident("clone") && call.args.is_empty()).then_some(target)
 }
 
+impl Lower<'_, '_> {
+	// A key may use a local declared after the byte initializer. Only the
+	// proof sees these extra bindings. Emission checks the real scope again.
+	#[inline(never)]
+	fn byte_bindings(&mut self, block: &hir::Block<'_>) -> Result<Box<ByteBindings>> {
+		let mark = self.text_bindings.len();
+		let result = self.prove_byte_bindings(block);
+		self.text_bindings.truncate(mark);
+		result
+	}
+
+	fn prove_byte_bindings(&mut self, block: &hir::Block<'_>) -> Result<Box<ByteBindings>> {
+		use super::super::hir_walk;
+		let mut add = |block: &hir::Block<'_>| -> Result<()> {
+			for stmt in block.statements {
+				if let hir::Stmt::Local(local) = stmt {
+					if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
+						local.pat.pat.kind
+					{
+						self.text_bindings.try_push((*variable, local.expr))?;
+					}
+				}
+			}
+			Ok(())
+		};
+		add(block)?;
+		let mut pending = Vec::new();
+		hir_walk::block(block, &mut pending)?;
+		while let Some(id) = pending.pop() {
+			let kind = self.exprs.get(id).kind;
+			match kind {
+				E::Block(b) => add(b)?,
+				E::Loop(l) => add(&l.body)?,
+				E::For(f) => add(&f.body)?,
+				E::If(c) => {
+					for branch in c.branches {
+						add(&branch.block)?;
+					}
+					if let Some(b) = c.fallback {
+						add(b)?;
+					}
+				}
+				_ => {}
+			}
+			hir_walk::children(kind, &mut pending)?;
+		}
+		eligible_byte_bindings(self, block, self.byte_tail)
+	}
+}
+
 fn eligible_byte_bindings(
-	exprs: &hir::Exprs<'_>,
+	lower: &Lower<'_, '_>,
 	block: &hir::Block<'_>,
 	byte_tail: Option<hir::ExprId>,
 ) -> Result<Box<ByteBindings>> {
+	let exprs = lower.exprs;
 	let mut forbidden = HashSet::new();
 	let mut eligible = HashSet::new();
 	let mut declared = HashSet::new();
@@ -136,7 +187,33 @@ fn eligible_byte_bindings(
 			continue;
 		}
 		let kind = exprs.get(id).kind;
+		// An indexed destination is a write. Visit its receiver as an
+		// ordinary use even if the same expression would qualify as a read.
+		let write = match kind {
+			E::Assign(a) => Some((a.lhs, a.rhs)),
+			E::Binary(b) if b.op.is_assign() => Some((b.lhs, b.rhs)),
+			_ => None,
+		};
+		if let Some((mut lhs, rhs)) = write {
+			while let E::Group(inner) = exprs.get(lhs).kind {
+				lhs = inner;
+			}
+			if let E::Index(i) = exprs.get(lhs).kind {
+				pending.try_push(i.target)?;
+				pending.try_push(i.index)?;
+				pending.try_push(rhs)?;
+				continue;
+			}
+		}
 		match kind {
+			E::Index(i) if lower.byte_index_key(i.index)? => {
+				if let Some(var) = receiver(exprs, i.target) {
+					eligible.try_insert(var)?;
+				} else {
+					pending.try_push(i.target)?;
+				}
+				pending.try_push(i.index)?;
+			}
 			E::Variable(var) if Some(id) == byte_tail && declared.contains(&var) => {
 				// Only this read of this binding can return the live handle.
 				eligible.try_insert(var)?;
@@ -348,7 +425,7 @@ impl Lower<'_, '_> {
 		}
 		let proof = match bindings {
 			Some(set) => set,
-			None => bindings.insert(eligible_byte_bindings(self.exprs, block, self.byte_tail)?),
+			None => bindings.insert(self.byte_bindings(block)?),
 		};
 		if !proof.eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
@@ -437,6 +514,74 @@ impl Lower<'_, '_> {
 		Ok(())
 	}
 
+	// Reject ordinary receivers before allocating the index proof's work stack.
+	fn immediate_literal<'hir>(
+		exprs: &hir::Exprs<'hir>,
+		mut target: hir::ExprId,
+	) -> Option<&'hir [u8]> {
+		loop {
+			match exprs.get(target).kind {
+				E::Group(next) => target = next,
+				E::Lit(hir::Lit::ByteStr(bytes)) => return Some(bytes),
+				_ => return None,
+			}
+		}
+	}
+
+	fn immediate_bytes(&mut self, target: hir::ExprId, bytes: &[u8]) -> Result<u32> {
+		let depth = self.depth;
+		let mut expr = self.enter(target)?;
+		let slot = self.slot()?;
+		while let E::Group(next) = expr.kind {
+			expr = self.enter(next)?;
+		}
+		self.emit_bytes_binding(bytes, slot, expr.span)?;
+		self.depth = depth;
+		Ok(slot)
+	}
+
+	#[inline(never)]
+	pub(super) fn byte_index(
+		&mut self,
+		target: hir::ExprId,
+		key: hir::ExprId,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		use super::super::code::{INDEX_TAG, MATCH_LITERAL_BYTES};
+		let mark = self.next;
+		let slot = if let Some(slot) = self.local_bytes_slot(target, span)? {
+			if !self.byte_index_key(key)? {
+				return Err(self.byte_clone_refusal(target)?);
+			}
+			slot
+		} else {
+			if !self.file_locals || !self.context.has_default_modules() {
+				return Ok(false);
+			}
+			let Some(bytes) = Self::immediate_literal(self.exprs, target) else {
+				return Ok(false);
+			};
+			if !self.byte_index_key(key)? {
+				return Ok(false);
+			}
+			self.immediate_bytes(target, bytes)?
+		};
+		let index = self.operand(key)?;
+		let (args_start, _) = self.function.arguments(&[slot, index, INDEX_TAG])?;
+		self.emit(
+			Op::Call {
+				out,
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				args_len: 2,
+			},
+			span,
+		)?;
+		self.pop_to(mark, span)?;
+		Ok(true)
+	}
+
 	// Keep the recursive associated-call frame small. Only a proven local may
 	// supply a clone, and only a non-escaping query may borrow an immediate literal.
 	#[inline(never)]
@@ -484,23 +629,10 @@ impl Lower<'_, '_> {
 			{
 				return Ok(false);
 			}
-			// Check the whole receiver before changing depth or emitting code.
-			let mut inner = target;
-			while let E::Group(next) = self.exprs.get(inner).kind {
-				inner = next;
-			}
-			let E::Lit(hir::Lit::ByteStr(bytes)) = self.exprs.get(inner).kind else {
+			let Some(bytes) = Self::immediate_literal(self.exprs, target) else {
 				return Ok(false);
 			};
-			let depth = self.depth;
-			let mut expr = self.enter(target)?;
-			let slot = self.slot()?;
-			while let E::Group(next) = expr.kind {
-				expr = self.enter(next)?;
-			}
-			self.emit_bytes_binding(bytes, slot, expr.span)?;
-			self.depth = depth;
-			slot
+			self.immediate_bytes(target, bytes)?
 		};
 
 		let (args_start, args_len) = if let Some(tag) = end {

@@ -2157,6 +2157,14 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Index(index) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
+		if self.byte_index(index.target, index.index, out, span)? {
+			return Ok(());
+		}
+		self.ordinary_index(index, out, span)
+	}
+
+	#[inline(never)]
+	fn ordinary_index(&mut self, index: &hir::ExprIndex, out: u32, span: Span) -> Result<()> {
 		if let Some(array) = self.array_operand(index.target)? {
 			let key = self.operand(index.index)?;
 			return self.emit_array_call(super::code::ARRAY_INDEX, &[array, key], out, span);

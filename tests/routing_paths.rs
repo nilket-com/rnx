@@ -8907,7 +8907,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-index",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -9889,7 +9889,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-index",
 		r#"pub fn main(_){println!("once");let x=b"a";x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -10025,7 +10025,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-direct-index",
 		r#"pub fn main(_){println!("once");b"ab"[1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -10872,7 +10872,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-index",
 		r#"pub fn main(_){println!("once");let x=b"a";x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -11024,7 +11024,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-direct-index",
 		r#"pub fn main(_){println!("once");b"ab"[1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11240,7 +11240,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-index-fail",
 		r#"pub fn main(_){println!("once");let x=b"a";x[4]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"a\";x[4]}\n                                             ^\n",
 	);
@@ -11320,6 +11320,1891 @@ fn byte_end_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\nSome(97)\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn byte_indexes_match_the_file_oracle() {
+	let budget = "2000000";
+	let check = |name: &str,
+	             source: &str,
+	             module: Option<&str>,
+	             refusal: Option<&str>,
+	             stdout: &str,
+	             stderr: &str| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		if let Some(helper) = module {
+			fs::write(root.join("helper.rn"), helper).unwrap();
+		}
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(
+				reference.status.code(),
+				Some(i32::from(!stderr.is_empty())),
+				"{name}: {reference:?}"
+			);
+			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+			assert_eq!(
+				reference.stderr,
+				stderr.replace("$ROOT", root.to_str().unwrap()).as_bytes(),
+				"{name}"
+			);
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
+
+	let pattern = "abcdefghijklmnop".repeat(257);
+	for n in (1..=9).chain([4095, 4096, 4097]) {
+		let bytes = &pattern[..n];
+		let lit = format!(r#"((b"{bytes}"))"#);
+		let last = n - 1;
+		for (part, i) in [("start", 0), ("middle", n / 2), ("end", last)] {
+			let value = bytes.as_bytes()[i];
+			check(
+				&format!("index-{part}-{n}"),
+				&format!(r#"pub fn main(_){{println!("once");{lit}[{i}]}}"#),
+				None,
+				None,
+				&format!("once\n{value}\n"),
+				"",
+			);
+		}
+		let sum = u64::from(bytes.as_bytes()[0]) + u64::from(bytes.as_bytes()[last]);
+		check(
+			&format!("index-reuse-{n}"),
+			&format!(
+				r#"pub fn main(_){{println!("once");let i=0;while i<2{{{lit}[0];i+=1;}}{lit}[0]+{lit}[{last}]}}"#
+			),
+			None,
+			None,
+			&format!("once\n{sum}\n"),
+			"",
+		);
+	}
+	check(
+		"index-byte0",
+		r#"pub fn main(_){println!("once");(((b"\x00")))[0]}"#,
+		None,
+		None,
+		"once\n0\n",
+		"",
+	);
+	check(
+		"index-byte128",
+		r#"pub fn main(_){println!("once");(((b"\x80")))[0]}"#,
+		None,
+		None,
+		"once\n128\n",
+		"",
+	);
+	check(
+		"index-byte255",
+		r#"pub fn main(_){println!("once");(((b"\xff")))[0]}"#,
+		None,
+		None,
+		"once\n255\n",
+		"",
+	);
+	check(
+		"index-bound",
+		r#"pub fn main(_){println!("once");let x=b"abc";(((x)))[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-clone",
+		r#"pub fn main(_){println!("once");let o=b"abc";let x=o.clone();(((x)))[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-chain",
+		r#"pub fn main(_){println!("once");let o=b"abc";let c=o.clone();let x=c.clone();(((x)))[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-converted",
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();(((x)))[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-utf8",
+		r#"pub fn main(_){println!("once");let s="hé";let x=s.into_bytes();(((x)))[1]}"#,
+		None,
+		None,
+		"once\n195\n",
+		"",
+	);
+	check(
+		"index-converted-clone",
+		r#"pub fn main(_){println!("once");let s="hé";let y=s.into_bytes();let x=y.clone();(((x)))[1]}"#,
+		None,
+		None,
+		"once\n195\n",
+		"",
+	);
+	check(
+		"index-local-first",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-local-last",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[2]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-local-length",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[3]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[3]}\n                                               ^\n",
+	);
+	check(
+		"index-local-past",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[4]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[4]}\n                                               ^\n",
+	);
+	check(
+		"index-local-negative",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[-1]}\n                                               ^\n",
+	);
+	check(
+		"index-local-imax",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[9223372036854775807i64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[9223372036854775807i64]}\n                                               ^\n",
+	);
+	check(
+		"index-local-umax",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[18446744073709551615u64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[18446744073709551615u64]}\n                                               ^\n",
+	);
+	check(
+		"index-local-group",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[(((1i64)))]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-unsigned",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[2u64]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-local-neg",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[-(-1)]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-math",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[((1+2)*2-2)/2%3]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-local-umath",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[2u64-1u64]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-zero",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 48: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[1/0]}\n                                                 ^\n",
+	);
+	check(
+		"index-local-overflow",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 48: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[9223372036854775807i64+1]}\n                                                 ^\n",
+	);
+	check(
+		"index-local-underflow",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0u64-1u64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 48: Numerical underflow in `u64` subtraction (`-`)\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[0u64-1u64]}\n                                                 ^\n",
+	);
+	check(
+		"index-local-unicode",
+		r#"pub fn main(_){println!("once");println!("é");let x=b"abc";x[0]}"#,
+		None,
+		None,
+		"once\né\n97\n",
+		"",
+	);
+	check(
+		"index-local-var-local",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=1;x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-chain",
+		r#"pub fn main(_){println!("once");let x=b"abc";let i=0;let j=i+1;x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-write",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=0;j=1;x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-compound",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=0;j+=1;x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-unsigned",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=1u64;x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-neg",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=-1;x[j]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 55: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=-1;x[j]}\n                                                        ^\n",
+	);
+	check(
+		"index-local-var-block",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j={println!("prior");1};x[j]}"#,
+		None,
+		None,
+		"once\nprior\n98\n",
+		"",
+	);
+	check(
+		"index-local-var-method",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=(0).max(1);x[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-err-negative",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[-1]}\n                                               ^\n",
+	);
+	check(
+		"index-local-err-negative-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[-1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 84: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"abc\";println!(\"helper\");(side(),x[-1])}fn side(){println!(\"sibling\");7}\n                                                                                     ^\n",
+	);
+	check(
+		"index-local-err-bounds",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[3]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[3]}\n                                               ^\n",
+	);
+	check(
+		"index-local-err-bounds-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[3])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 84: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"abc\";println!(\"helper\");(side(),x[3])}fn side(){println!(\"sibling\");7}\n                                                                                     ^\n",
+	);
+	check(
+		"index-local-err-fault",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 48: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[1/0]}\n                                                 ^\n",
+	);
+	check(
+		"index-local-err-fault-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[1/0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 86: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"abc\";println!(\"helper\");(side(),x[1/0])}fn side(){println!(\"sibling\");7}\n                                                                                       ^\n",
+	);
+	check(
+		"index-local-err-overflow",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 48: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[9223372036854775807i64+1]}\n                                                 ^\n",
+	);
+	check(
+		"index-local-err-overflow-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[9223372036854775807i64+1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 86: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"abc\";println!(\"helper\");(side(),x[9223372036854775807i64+1])}fn side(){println!(\"sibling\");7}\n                                                                                       ^\n",
+	);
+	check(
+		"index-local-empty-err-negative",
+		r#"pub fn main(_){println!("once");let x=b"";x[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 43: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");let x=b\"\";x[-1]}\n                                            ^\n",
+	);
+	check(
+		"index-local-empty-err-negative-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[-1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 81: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"\";println!(\"helper\");(side(),x[-1])}fn side(){println!(\"sibling\");7}\n                                                                                  ^\n",
+	);
+	check(
+		"index-local-empty-err-bounds",
+		r#"pub fn main(_){println!("once");let x=b"";x[0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 43: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"\";x[0]}\n                                            ^\n",
+	);
+	check(
+		"index-local-empty-err-bounds-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 81: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"\";println!(\"helper\");(side(),x[0])}fn side(){println!(\"sibling\");7}\n                                                                                  ^\n",
+	);
+	check(
+		"index-local-empty-err-fault",
+		r#"pub fn main(_){println!("once");let x=b"";x[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 45: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");let x=b\"\";x[1/0]}\n                                              ^\n",
+	);
+	check(
+		"index-local-empty-err-fault-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[1/0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 83: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"\";println!(\"helper\");(side(),x[1/0])}fn side(){println!(\"sibling\");7}\n                                                                                    ^\n",
+	);
+	check(
+		"index-local-empty-err-overflow",
+		r#"pub fn main(_){println!("once");let x=b"";x[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 45: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");let x=b\"\";x[9223372036854775807i64+1]}\n                                              ^\n",
+	);
+	check(
+		"index-local-empty-err-overflow-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[9223372036854775807i64+1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 83: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");f()}fn f(){let x=b\"\";println!(\"helper\");(side(),x[9223372036854775807i64+1])}fn side(){println!(\"sibling\");7}\n                                                                                    ^\n",
+	);
+	check(
+		"index-local-reject-block",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[{1}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-reject-method",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[(1).abs()]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-reject-nested",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1+{1}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-local-reject-nestedcall",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1+((1).abs())]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-local-reject-string",
+		r#"pub fn main(_){println!("once");let x=b"abc";x["a"]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[\"a\"]}\n                                               ^\n",
+	);
+	check(
+		"index-local-reject-float",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1.0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[1.0]}\n                                               ^\n",
+	);
+	check(
+		"index-local-reject-boolean",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[true]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[true]}\n                                               ^\n",
+	);
+	check(
+		"index-local-reject-mixed",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0+1u64]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-reject-bit",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1&1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-reject-range",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[..=1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"ab\"\n",
+		"",
+	);
+	check(
+		"index-local-reject-assign",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=0;x[j=1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 54: Expected number type, but found `std::tuple::Tuple`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=0;x[j=1]}\n                                                       ^\n",
+	);
+	check(
+		"index-local-reject-var-wrong",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=1;j="a";x[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 60: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=1;j=\"a\";x[j]}\n                                                             ^\n",
+	);
+	check(
+		"index-local-reject-var-later",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=1;if false{j=1.0;}x[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-reject-var-float",
+		r#"pub fn main(_){println!("once");let x=b"abc";let j=1.0;x[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 56: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=1.0;x[j]}\n                                                         ^\n",
+	);
+	check(
+		"index-local-reject-var-pattern",
+		r#"pub fn main(_){println!("once");let x=b"abc";let (j,b)=(0,1);x[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-local-for",
+		r#"pub fn main(_){println!("once");let x=b"abc";for i in 0..2{println!("{}",x[i]);}42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n98\n42\n",
+		"",
+	);
+	check(
+		"index-local-const",
+		r#"const I=1;pub fn main(_){println!("once");let x=b"abc";x[I]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-call",
+		r#"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[key()]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-local-await",
+		r#"pub async fn main(_){println!("once");let x=b"abc";x[key().await]}async fn key(){1}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-first",
+		r#"pub fn main(_){println!("once");b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-literal-last",
+		r#"pub fn main(_){println!("once");b"abc"[2]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-literal-length",
+		r#"pub fn main(_){println!("once");b"abc"[3]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[3]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-past",
+		r#"pub fn main(_){println!("once");b"abc"[4]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[4]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-negative",
+		r#"pub fn main(_){println!("once");b"abc"[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");b\"abc\"[-1]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-imax",
+		r#"pub fn main(_){println!("once");b"abc"[9223372036854775807i64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[9223372036854775807i64]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-umax",
+		r#"pub fn main(_){println!("once");b"abc"[18446744073709551615u64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[18446744073709551615u64]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-group",
+		r#"pub fn main(_){println!("once");b"abc"[(((1i64)))]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-unsigned",
+		r#"pub fn main(_){println!("once");b"abc"[2u64]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-literal-neg",
+		r#"pub fn main(_){println!("once");b"abc"[-(-1)]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-math",
+		r#"pub fn main(_){println!("once");b"abc"[((1+2)*2-2)/2%3]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-literal-umath",
+		r#"pub fn main(_){println!("once");b"abc"[2u64-1u64]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-zero",
+		r#"pub fn main(_){println!("once");b"abc"[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 40: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");b\"abc\"[1/0]}\n                                         ^\n",
+	);
+	check(
+		"index-literal-overflow",
+		r#"pub fn main(_){println!("once");b"abc"[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 40: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");b\"abc\"[9223372036854775807i64+1]}\n                                         ^\n",
+	);
+	check(
+		"index-literal-underflow",
+		r#"pub fn main(_){println!("once");b"abc"[0u64-1u64]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 40: Numerical underflow in `u64` subtraction (`-`)\n  pub fn main(_){println!(\"once\");b\"abc\"[0u64-1u64]}\n                                         ^\n",
+	);
+	check(
+		"index-literal-unicode",
+		r#"pub fn main(_){println!("once");println!("é");b"abc"[0]}"#,
+		None,
+		None,
+		"once\né\n97\n",
+		"",
+	);
+	check(
+		"index-literal-var-local",
+		r#"pub fn main(_){println!("once");let j=1;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-chain",
+		r#"pub fn main(_){println!("once");let i=0;let j=i+1;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-write",
+		r#"pub fn main(_){println!("once");let j=0;j=1;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-compound",
+		r#"pub fn main(_){println!("once");let j=0;j+=1;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-unsigned",
+		r#"pub fn main(_){println!("once");let j=1u64;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-neg",
+		r#"pub fn main(_){println!("once");let j=-1;b"abc"[j]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 42: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");let j=-1;b\"abc\"[j]}\n                                           ^\n",
+	);
+	check(
+		"index-literal-var-block",
+		r#"pub fn main(_){println!("once");let j={println!("prior");1};b"abc"[j]}"#,
+		None,
+		None,
+		"once\nprior\n98\n",
+		"",
+	);
+	check(
+		"index-literal-var-method",
+		r#"pub fn main(_){println!("once");let j=(0).max(1);b"abc"[j]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-err-negative",
+		r#"pub fn main(_){println!("once");b"abc"[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");b\"abc\"[-1]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-err-negative-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b"abc"[-1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 71: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"abc\"[-1])}fn side(){println!(\"sibling\");7}\n                                                                        ^\n",
+	);
+	check(
+		"index-literal-err-bounds",
+		r#"pub fn main(_){println!("once");b"abc"[3]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[3]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-err-bounds-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b"abc"[3])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 71: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"abc\"[3])}fn side(){println!(\"sibling\");7}\n                                                                        ^\n",
+	);
+	check(
+		"index-literal-err-fault",
+		r#"pub fn main(_){println!("once");b"abc"[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 40: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");b\"abc\"[1/0]}\n                                         ^\n",
+	);
+	check(
+		"index-literal-err-fault-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b"abc"[1/0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 78: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"abc\"[1/0])}fn side(){println!(\"sibling\");7}\n                                                                               ^\n",
+	);
+	check(
+		"index-literal-err-overflow",
+		r#"pub fn main(_){println!("once");b"abc"[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 40: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");b\"abc\"[9223372036854775807i64+1]}\n                                         ^\n",
+	);
+	check(
+		"index-literal-err-overflow-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b"abc"[9223372036854775807i64+1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 78: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"abc\"[9223372036854775807i64+1])}fn side(){println!(\"sibling\");7}\n                                                                               ^\n",
+	);
+	check(
+		"index-literal-empty-err-negative",
+		r#"pub fn main(_){println!("once");b""[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");b\"\"[-1]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-empty-err-negative-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b""[-1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 71: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"\"[-1])}fn side(){println!(\"sibling\");7}\n                                                                        ^\n",
+	);
+	check(
+		"index-literal-empty-err-bounds",
+		r#"pub fn main(_){println!("once");b""[0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"\"[0]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-empty-err-bounds-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b""[0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 71: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"\"[0])}fn side(){println!(\"sibling\");7}\n                                                                        ^\n",
+	);
+	check(
+		"index-literal-empty-err-fault",
+		r#"pub fn main(_){println!("once");b""[1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 37: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");b\"\"[1/0]}\n                                      ^\n",
+	);
+	check(
+		"index-literal-empty-err-fault-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b""[1/0])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 75: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"\"[1/0])}fn side(){println!(\"sibling\");7}\n                                                                            ^\n",
+	);
+	check(
+		"index-literal-empty-err-overflow",
+		r#"pub fn main(_){println!("once");b""[9223372036854775807i64+1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 37: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");b\"\"[9223372036854775807i64+1]}\n                                      ^\n",
+	);
+	check(
+		"index-literal-empty-err-overflow-helper",
+		r#"pub fn main(_){println!("once");f()}fn f(){println!("helper");(side(),b""[9223372036854775807i64+1])}fn side(){println!("sibling");7}"#,
+		None,
+		None,
+		"once\nhelper\nsibling\n",
+		"runtime error at $ROOT/main.rn, line 1, column 75: Numerical overflow in `i64` addition (`+`)\n  pub fn main(_){println!(\"once\");f()}fn f(){println!(\"helper\");(side(),b\"\"[9223372036854775807i64+1])}fn side(){println!(\"sibling\");7}\n                                                                            ^\n",
+	);
+	check(
+		"index-literal-reject-block",
+		r#"pub fn main(_){println!("once");b"abc"[{1}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-reject-method",
+		r#"pub fn main(_){println!("once");b"abc"[(1).abs()]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-reject-nested",
+		r#"pub fn main(_){println!("once");b"abc"[1+{1}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-literal-reject-nestedcall",
+		r#"pub fn main(_){println!("once");b"abc"[1+((1).abs())]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-literal-reject-string",
+		r#"pub fn main(_){println!("once");b"abc"["a"]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");b\"abc\"[\"a\"]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-reject-float",
+		r#"pub fn main(_){println!("once");b"abc"[1.0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");b\"abc\"[1.0]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-reject-boolean",
+		r#"pub fn main(_){println!("once");b"abc"[true]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");b\"abc\"[true]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-reject-mixed",
+		r#"pub fn main(_){println!("once");b"abc"[0+1u64]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-reject-bit",
+		r#"pub fn main(_){println!("once");b"abc"[1&1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-reject-range",
+		r#"pub fn main(_){println!("once");b"abc"[..=1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"ab\"\n",
+		"",
+	);
+	check(
+		"index-literal-reject-assign",
+		r#"pub fn main(_){println!("once");let j=0;b"abc"[j=1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 41: Expected number type, but found `std::tuple::Tuple`\n  pub fn main(_){println!(\"once\");let j=0;b\"abc\"[j=1]}\n                                          ^\n",
+	);
+	check(
+		"index-literal-reject-var-wrong",
+		r#"pub fn main(_){println!("once");let j=1;j="a";b"abc"[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 47: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let j=1;j=\"a\";b\"abc\"[j]}\n                                                ^\n",
+	);
+	check(
+		"index-literal-reject-var-later",
+		r#"pub fn main(_){println!("once");let j=1;if false{j=1.0;}b"abc"[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-reject-var-float",
+		r#"pub fn main(_){println!("once");let j=1.0;b"abc"[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 43: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let j=1.0;b\"abc\"[j]}\n                                            ^\n",
+	);
+	check(
+		"index-literal-reject-var-pattern",
+		r#"pub fn main(_){println!("once");let (j,b)=(0,1);b"abc"[j]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-literal-for",
+		r#"pub fn main(_){println!("once");for i in 0..2{println!("{}",b"abc"[i]);}42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n98\n42\n",
+		"",
+	);
+	check(
+		"index-literal-const",
+		r#"const I=1;pub fn main(_){println!("once");b"abc"[I]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-call",
+		r#"fn key(){1}pub fn main(_){println!("once");b"abc"[key()]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-literal-await",
+		r#"pub async fn main(_){println!("once");b"abc"[key().await]}async fn key(){1}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-grow",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();x.push(255);(x[3],c[2],c.len())}"#,
+		None,
+		None,
+		"once\n(255, 99, 3)\n",
+		"",
+	);
+	check(
+		"index-push",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.push(x[0]);(x[3],x.len())}"#,
+		None,
+		None,
+		"once\n(97, 4)\n",
+		"",
+	);
+	check(
+		"index-save",
+		r#"pub fn main(_){println!("once");let x=b"abc";let r=x[2];x.push(98);(r,x[3])}"#,
+		None,
+		None,
+		"once\n(99, 98)\n",
+		"",
+	);
+	check(
+		"index-guard",
+		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc" if x[1]==98u64=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"index-condition",
+		r#"pub fn main(_){println!("once");if b"a"[0]==97u64{1}else{2}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"index-effects",
+		r#"pub fn main(_){println!("once");println!("before");let n=b"abc"[1];println!("{:?}",n);b"a"[0];println!("after");42}"#,
+		None,
+		None,
+		"once\nbefore\n98\nafter\n42\n",
+		"",
+	);
+	check(
+		"index-panic",
+		r#"pub fn main(_){println!("once");b"abc"[0];panic!("stop")}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 43: Panicked: stop\n  pub fn main(_){println!(\"once\");b\"abc\"[0];panic!(\"stop\")}\n                                            ^\n",
+	);
+	check(
+		"index-loop",
+		r#"pub fn main(_){println!("once");let x=b"abc";let i=0;while i<3{println!("{:?}",x[i]);b"c"[0];i+=1;}i}"#,
+		None,
+		None,
+		"once\n97\n98\n99\n3\n",
+		"",
+	);
+	check(
+		"index-nested",
+		r#"pub fn main(_){println!("once");let x=b"abc";if true{let i=2;x[i]}else{0u64}}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-early",
+		r#"pub fn main(_){println!("once");let i=2;let x=b"abc";x[i]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-discard",
+		r#"pub fn main(_){println!("once");b"a"[0];b"a"[0];42}"#,
+		None,
+		None,
+		"once\n42\n",
+		"",
+	);
+	check(
+		"index-short",
+		r#"pub fn main(_){println!("once");false && b""[0]==1u64}"#,
+		None,
+		None,
+		"once\nfalse\n",
+		"",
+	);
+	check(
+		"index-seal-local",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0];x}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"index-seal-copy",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1];x.clone()}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"index-seal-literal",
+		r#"pub fn main(_){println!("once");b"a"[0];b"a"}"#,
+		None,
+		None,
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"index-seal-match",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0];match x{b"a"=>42,_=>x}}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"index-match",
+		r#"pub fn main(_){println!("once");match b"a"[0]{97u64=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"index-destructure",
+		r#"pub fn main(_){println!("once");let (a,b)=(b"ab"[0],b"ab"[1]);(a,b)}"#,
+		None,
+		None,
+		"once\n(97, 98)\n",
+		"",
+	);
+	check(
+		"index-fail-sibling",
+		r#"pub fn main(_){println!("once");(b"a"[0],b""[0])}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 42: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");(b\"a\"[0],b\"\"[0])}\n                                           ^\n",
+	);
+	check(
+		"index-pin-a",
+		r#"pub fn main(_){println!("once");let x=b"a";x[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-pin-ab",
+		r#"pub fn main(_){println!("once");b"ab"[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-pin-oob",
+		r#"pub fn main(_){println!("once");let x=b"a";x[4]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 44: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=b\"a\";x[4]}\n                                             ^\n",
+	);
+	check(
+		"index-sizes",
+		r#"pub fn main(_){println!("once");let x=b"abc";(x.len(),x.capacity(),x.is_empty())}"#,
+		None,
+		None,
+		"once\n(3, 3, false)\n",
+		"",
+	);
+	check(
+		"index-ends",
+		r#"pub fn main(_){println!("once");let x=b"abc";(x.first(),x.last())}"#,
+		None,
+		None,
+		"once\n(Some(97), Some(99))\n",
+		"",
+	);
+	check(
+		"index-shadow",
+		r#"pub fn main(_){println!("once");let x=b"abc";let x=[2];x[0]}"#,
+		None,
+		None,
+		"once\n2\n",
+		"",
+	);
+	check(
+		"index-match-lit",
+		r#"pub fn main(_){println!("once");match b"a"{b"a"=>1,_=>0}}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"index-returned",
+		r#"pub fn main(_){println!("once");b"abc"}"#,
+		None,
+		None,
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"index-vector",
+		r#"pub fn main(_){println!("once");[1][0]}"#,
+		None,
+		None,
+		"once\n1\n",
+		"",
+	);
+	check(
+		"index-vector-neg",
+		r#"pub fn main(_){println!("once");[1][-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");[1][-1]}\n                                  ^\n",
+	);
+	check(
+		"index-vector-oob",
+		r#"pub fn main(_){println!("once");[1][2]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Index out of bounds, the length is `1` but the index is `2`\n  pub fn main(_){println!(\"once\");[1][2]}\n                                  ^\n",
+	);
+	check(
+		"index-vector-fault",
+		r#"pub fn main(_){println!("once");[1][1/0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 37: Division by zero in `i64` division (`/`)\n  pub fn main(_){println!(\"once\");[1][1/0]}\n                                      ^\n",
+	);
+	check(
+		"index-vector-string",
+		r#"pub fn main(_){println!("once");[1]["a"]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");[1][\"a\"]}\n                                  ^\n",
+	);
+	check(
+		"index-vector-float",
+		r#"pub fn main(_){println!("once");[1][1.0]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");[1][1.0]}\n                                  ^\n",
+	);
+	check(
+		"index-sealed",
+		r#"fn leaf(){let x=b"abc";x.clone()}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
+		None,
+		None,
+		"once\n3\n",
+		"",
+	);
+	check(
+		"index-effect",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[{x.push(100);3}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n100\n",
+		"",
+	);
+	check(
+		"index-method-effect",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[(0).max({x.push(100);3})]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n100\n",
+		"",
+	);
+	check(
+		"index-nested-effect",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1+{x.push(100);2}]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n100\n",
+		"",
+	);
+	check(
+		"index-range",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0..1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"index-assign",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n3\n",
+		"",
+	);
+	check(
+		"index-compound",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0]+=1;x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n3\n",
+		"",
+	);
+	check(
+		"index-get",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.get(0)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 46: no method `get` on `std::bytes::Bytes`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x.get(0)}\n                                               ^\n",
+	);
+	check(
+		"index-clear",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n0\n",
+		"",
+	);
+	check(
+		"index-other",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.pop()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nSome(99)\n",
+		"",
+	);
+	check(
+		"index-alias",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=x;y[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-computed",
+		r#"pub fn main(_){println!("once");let x=b"abc";x.clone()[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-dead-alias",
+		r#"pub fn main(_){println!("once");let x=b"abc";if false{let y=x;}x[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-capture",
+		r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x[0];f()}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-host",
+		r#"pub fn main(_){println!("once");let x=b"abc";dbg!([x]);42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n[[97, 98, 99]]\n42\n",
+		"",
+	);
+	check(
+		"index-veto",
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();let z=y.clone();if false{let q=z;}x[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-store",
+		r#"pub fn main(_){println!("once");let x=b"abc";x=b"c";x[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-beside",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[0];x.clear();42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n42\n",
+		"",
+	);
+	check(
+		"index-mixed-clone",
+		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c[true]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 62: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let c=x.clone();c[true]}\n                                                               ^\n",
+	);
+	check(
+		"index-write-lit",
+		r#"pub fn main(_){println!("once");b"a"[0]=1;42}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n42\n",
+		"",
+	);
+	check(
+		"index-computed-convert",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()[0]}"#,
+		None,
+		Some(r#"Method"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-constructor",
+		r#"pub fn main(_){println!("once");let x=Bytes::new();x[0]}"#,
+		None,
+		Some(r#"Native"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 52: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=Bytes::new();x[0]}\n                                                     ^\n",
+	);
+	check(
+		"index-branch",
+		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"})[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");(if true{b\"\"}else{b\"a\"})[0]}\n                                  ^\n",
+	);
+	check(
+		"index-literal-clone",
+		r#"pub fn main(_){println!("once");b"a".clone()[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-conversion",
+		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
+		None,
+		Some(r#"Method"#),
+		"once\nb\"a\"\n",
+		"",
+	);
+	check(
+		"index-converted-veto",
+		r#"pub fn main(_){println!("once");let s="a";let x=s.into_bytes();x[1.0]}"#,
+		None,
+		Some(r#"Method"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 64: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let s=\"a\";let x=s.into_bytes();x[1.0]}\n                                                                 ^\n",
+	);
+	check(
+		"index-const",
+		r#"const X=b"a";pub fn main(_){println!("once");X[0]}"#,
+		None,
+		Some(r#"FrontendDiagnostic"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-call-result",
+		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()[0]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-argument",
+		r#"fn f(i){let x=b"abc";x[i]}pub fn main(_){println!("once");f(1)}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-c16g-0",
+		r#"pub fn main(_){println!("once");b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-c16g-1",
+		r#"pub fn main(_){println!("once");b"abc"[2]}"#,
+		None,
+		None,
+		"once\n99\n",
+		"",
+	);
+	check(
+		"index-c16g-2",
+		r#"pub fn main(_){println!("once");b"abc"[3]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[3]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-3",
+		r#"pub fn main(_){println!("once");b"abc"[-1]}"#,
+		None,
+		None,
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Failed to convert value `-1` to integer `usize`\n  pub fn main(_){println!(\"once\");b\"abc\"[-1]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-4",
+		r#"pub fn main(_){println!("once");b"abc"[0..2]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"ab\"\n",
+		"",
+	);
+	check(
+		"index-c16g-5",
+		r#"pub fn main(_){println!("once");b"abc"[1..]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"bc\"\n",
+		"",
+	);
+	check(
+		"index-c16g-6",
+		r#"pub fn main(_){println!("once");b"abc"[..2]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"ab\"\n",
+		"",
+	);
+	check(
+		"index-c16g-7",
+		r#"pub fn main(_){println!("once");b"abc"[..]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"abc\"\n",
+		"",
+	);
+	check(
+		"index-c16g-8",
+		r#"pub fn main(_){println!("once");b"abc"[1..=2]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"bc\"\n",
+		"",
+	);
+	check(
+		"index-c16g-9",
+		r#"pub fn main(_){println!("once");b"abc"[2..1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[2..1]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-10",
+		r#"pub fn main(_){println!("once");b"abc"[0..4]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[0..4]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-11",
+		r#"pub fn main(_){println!("once");b"abc"[true]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");b\"abc\"[true]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-12",
+		r#"pub fn main(_){println!("once");b"abc"["x"]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\n",
+		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");b\"abc\"[\"x\"]}\n                                  ^\n",
+	);
+	check(
+		"index-c16g-13",
+		r#"pub fn main(_){println!("once");b"abc"[..=1]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"ab\"\n",
+		"",
+	);
+	check(
+		"index-c16g-14",
+		r#"pub fn main(_){println!("once");b"abc"[3..3]}"#,
+		None,
+		Some(r#"ByteStr"#),
+		"once\nb\"\"\n",
+		"",
+	);
+	check(
+		"index-sync-main-literal",
+		r#"pub fn main(_){println!("once");b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-async-main-literal",
+		r#"pub async fn main(_){println!("once");b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-sync-helper-literal",
+		r#"pub fn main(_){println!("once");f()}fn f(){b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-async-helper-literal",
+		r#"pub async fn main(_){println!("once");f()}fn f(){b"abc"[0]}"#,
+		None,
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-sync-main-local",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-async-main-local",
+		r#"pub async fn main(_){println!("once");let x=b"abc";x[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-sync-helper-local",
+		r#"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";x[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-async-helper-local",
+		r#"pub async fn main(_){println!("once");f()}fn f(){let x=b"abc";x[1]}"#,
+		None,
+		None,
+		"once\n98\n",
+		"",
+	);
+	check(
+		"index-module",
+		r#"mod helper;pub fn main(args){println!("once");helper::value()}"#,
+		Some(r#"pub fn value(){b"a"[0]}"#),
+		None,
+		"once\n97\n",
+		"",
+	);
+	check(
+		"index-shift-literal-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc"[0];f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"index-shift-literal-after",
+		r#"pub fn main(_){println!("once");b"abc"[0];f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"index-shift-local-before",
+		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x[1];f();42}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"index-shift-local-after",
+		r#"pub fn main(_){println!("once");let x=b"abc";x[1];f();42}fn f(){println!("{:x}",255);}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n42\n",
+		"",
+	);
+	check(
+		"index-earlier",
+		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc"[0]}"#,
+		None,
+		Some(r#"FormatSpec"#),
+		"once\nff\n97\n",
+		"",
+	);
+	check(
+		"index-format-length",
+		r#"fn leaf(){let x=b"abc";x.clone()}pub fn main(_){println!("once");b"ab"[1];println!("{:04} {:03}",7,5);leaf().len()}"#,
+		None,
+		None,
+		"once\n0007 005\n3\n",
+		"",
+	);
+}
+
+#[test]
+fn byte_index_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("byte-index-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let i=0;while i<20{println!("{}",i);i+=1;}b"abc"[0]}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n97\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

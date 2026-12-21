@@ -432,6 +432,8 @@ pub enum Detail {
 		hi: usize,
 		checkpoint_fuel: usize,
 	},
+	/// A byte-string index was outside the live slice.
+	MissingBytesSlice,
 }
 
 impl Detail {
@@ -876,6 +878,7 @@ impl fmt::Display for Message<'_> {
 			OutOfRange { index, length } => messages::out_of_range(f, index, length),
 			MissingIndex { target } => write!(f, "Type `{target}` missing index"),
 			MissingStringSlice => f.write_str("Panicked: missing string slice"),
+			MissingBytesSlice => f.write_str("Panicked: missing bytes slice"),
 			PanicMessage => f.write_str("Panicked"),
 			HostMessage { .. } | HostExpectedType { .. } | HostExpectedNumber { .. } => {
 				f.write_str("Host function failed")

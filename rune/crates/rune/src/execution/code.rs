@@ -16,7 +16,8 @@ mod ready_select;
 #[cfg(test)]
 pub(super) use literal_bytes::byte_pattern_descriptor;
 pub(super) use literal_bytes::{
-	byte_read_descriptor, literal_bytes_descriptor, ByteRead, FIRST_BYTE_TAG, LAST_BYTE_TAG,
+	byte_read_descriptor, literal_bytes_descriptor, ByteRead, FIRST_BYTE_TAG, INDEX_TAG,
+	LAST_BYTE_TAG,
 };
 mod missing_methods;
 use missing_methods::MethodEntry;
@@ -1350,7 +1351,7 @@ fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 
 impl CertifiedIntrinsic {
 	fn accepts(self, len: u32) -> bool {
-		self.id == DEBUG_LINES || self.arity == len
+		self.id == DEBUG_LINES || self.arity == len || (self.id == MATCH_LITERAL_BYTES && len == 2)
 	}
 }
 

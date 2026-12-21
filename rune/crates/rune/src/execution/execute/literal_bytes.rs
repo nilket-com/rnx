@@ -16,6 +16,9 @@ impl Executor {
 		args_len: u32,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
+		// Both drivers dispatch on the top frame. Its window ends at
+		// slots.len(), so checked base-relative accesses also enforce
+		// the frame bound without passing more function fields here.
 		let dest = base
 			.checked_add(out as usize)
 			.filter(|&n| n < self.slots.len())
@@ -50,7 +53,7 @@ impl Executor {
 				| LOCAL_BYTES_CAPACITY
 				| STRING_INTO_LOCAL_BYTES
 		) {
-			if args_len != 1 {
+			if id != MATCH_LITERAL_BYTES && args_len != 1 {
 				return Err(invalid());
 			}
 			let arg = *function.args.get(args_start as usize).ok_or_else(invalid)?;
@@ -59,16 +62,28 @@ impl Executor {
 			if id == MATCH_LITERAL_BYTES {
 				use code::ByteRead;
 				let read = code::byte_read_descriptor(&function.args, args_start, args_len)?;
-				let bytes = store.local_bytes(value)?;
 				match read {
-					ByteRead::Pattern(words, len) => Value::Bool(
-						bytes.len() == len
-							&& bytes
-								.iter()
-								.copied()
-								.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
-					),
+					ByteRead::Index(key) => {
+						let slot = base.checked_add(key as usize).ok_or_else(invalid)?;
+						// Key conversion takes precedence even on an empty leaf.
+						let at = index_value(*self.slots.get(slot).ok_or_else(invalid)?)?;
+						let byte = store.local_bytes(value)?.get(at).copied().ok_or_else(|| {
+							error(ErrorKind::Panic).with_detail(Detail::MissingBytesSlice)
+						})?;
+						Value::U64(u64::from(byte))
+					}
+					ByteRead::Pattern(words, len) => {
+						let bytes = store.local_bytes(value)?;
+						Value::Bool(
+							bytes.len() == len
+								&& bytes
+									.iter()
+									.copied()
+									.eq(words.iter().flat_map(|w| w.to_le_bytes()).take(len)),
+						)
+					}
 					ByteRead::First | ByteRead::Last => {
+						let bytes = store.local_bytes(value)?;
 						// Copy the byte before admitting the independent Option.
 						let end = if matches!(read, ByteRead::First) {
 							bytes.first()
