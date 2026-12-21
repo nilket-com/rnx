@@ -1,5 +1,5 @@
-//! Prove uses by HIR binding identity, before emitting the initializer. An
-//! unrecognized edge is an ordinary read and therefore disqualifies the local.
+//! A bare local copy shares ownership. Prove every use of every name
+//! before emitting the initializer, keeping explicit clones independent.
 use super::*;
 use crate::alloc::{Box, HashMap, HashSet};
 use hir::ExprKind as E;
@@ -79,9 +79,82 @@ fn clone_target(exprs: &hir::Exprs<'_>, id: hir::ExprId) -> Option<hir::ExprId> 
 	(hash == name_hash && hash == Hash::ident("clone") && call.args.is_empty()).then_some(target)
 }
 
+// Proof-only data. Each named clone starts its own group. Retain the
+// link to its source for vetoes and for the original diagnostic.
+#[derive(Default)]
+struct ByteUses {
+	roots: HashMap<hir::Variable, hir::Variable>,
+	shares: HashSet<hir::ExprId>,
+	clones: HashMap<hir::ExprId, hir::ExprId>,
+	copies: Vec<(hir::Variable, hir::Variable)>,
+	eligible: HashSet<hir::Variable>,
+}
+
+impl ByteUses {
+	// Inspect whole statements before hir_walk flattens a block. Only a
+	// share can cross a block boundary. HIR IDs distinguish shadowing.
+	fn collect(&mut self, lower: &mut Lower<'_, '_>, block: &hir::Block<'_>) -> Result<()> {
+		let mut declared = HashSet::new();
+		for stmt in block.statements {
+			let (id, dest) = match stmt {
+				hir::Stmt::Expr(_, id) => (*id, None),
+				hir::Stmt::Local(local) => {
+					let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
+						local.pat.pat.kind
+					else {
+						continue;
+					};
+					(local.expr, Some(*variable))
+				}
+			};
+			if let Some(target) = clone_target(lower.exprs, id) {
+				if let Some(source) = receiver(lower.exprs, target).filter(|v| declared.contains(v))
+				{
+					self.clones.try_insert(id, target)?;
+					self.eligible.try_insert(source)?;
+					if let Some(copy) = dest {
+						self.eligible.try_insert(copy)?;
+						self.roots.try_insert(copy, copy)?;
+						self.copies.try_push((self.roots[&source], copy))?;
+					}
+				}
+			}
+			let Some(var) = dest else { continue };
+			match lower.exprs.get(id).kind {
+				E::Lit(hir::Lit::ByteStr(_)) => {
+					self.roots.try_insert(var, var)?;
+					self.eligible.try_insert(var)?;
+				}
+				E::Variable(source) => {
+					if let Some(root) = self
+						.roots
+						.get(&source)
+						.copied()
+						.or_else(|| lower.byte_copies.contains(&source).then_some(source))
+					{
+						self.shares.try_insert(id)?;
+						self.roots.try_insert(var, root)?;
+						self.eligible.try_insert(source)?;
+						self.eligible.try_insert(var)?;
+					}
+				}
+				E::Call(_) if lower.conversion_source(id).is_some() => {
+					self.roots.try_insert(var, var)?;
+				}
+				_ => {}
+			}
+			if self.roots.contains_key(&var) {
+				declared.try_insert(var)?;
+			}
+			lower.text_bindings.try_push((var, id))?;
+		}
+		Ok(())
+	}
+}
+
 impl Lower<'_, '_> {
-	// A key may use a local declared after the byte initializer. Only the
-	// proof sees these extra bindings. Emission checks the real scope again.
+	// During discovery a key can refer to a local following the byte
+	// initializer. Only the real scope is available during emission.
 	#[inline(never)]
 	fn byte_bindings(&mut self, block: &hir::Block<'_>) -> Result<Box<ByteBindings>> {
 		let mark = self.text_bindings.len();
@@ -91,41 +164,36 @@ impl Lower<'_, '_> {
 	}
 
 	fn prove_byte_bindings(&mut self, block: &hir::Block<'_>) -> Result<Box<ByteBindings>> {
+		let uses = self.collect_byte_uses(block)?;
+		eligible_byte_bindings(self, block, self.byte_tail, uses)
+	}
+
+	#[inline(never)]
+	fn collect_byte_uses(&mut self, block: &hir::Block<'_>) -> Result<ByteUses> {
 		use super::super::hir_walk;
-		let mut add = |block: &hir::Block<'_>| -> Result<()> {
-			for stmt in block.statements {
-				if let hir::Stmt::Local(local) = stmt {
-					if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
-						local.pat.pat.kind
-					{
-						self.text_bindings.try_push((*variable, local.expr))?;
-					}
-				}
-			}
-			Ok(())
-		};
-		add(block)?;
+		let mut uses = ByteUses::default();
+		uses.collect(self, block)?;
 		let mut pending = Vec::new();
 		hir_walk::block(block, &mut pending)?;
 		while let Some(id) = pending.pop() {
 			let kind = self.exprs.get(id).kind;
 			match kind {
-				E::Block(b) => add(b)?,
-				E::Loop(l) => add(&l.body)?,
-				E::For(f) => add(&f.body)?,
+				E::Block(b) => uses.collect(self, b)?,
+				E::Loop(l) => uses.collect(self, &l.body)?,
+				E::For(f) => uses.collect(self, &f.body)?,
 				E::If(c) => {
 					for branch in c.branches {
-						add(&branch.block)?;
+						uses.collect(self, &branch.block)?;
 					}
 					if let Some(b) = c.fallback {
-						add(b)?;
+						uses.collect(self, b)?;
 					}
 				}
 				_ => {}
 			}
 			hir_walk::children(kind, &mut pending)?;
 		}
-		eligible_byte_bindings(self, block, self.byte_tail)
+		Ok(uses)
 	}
 }
 
@@ -133,69 +201,35 @@ fn eligible_byte_bindings(
 	lower: &Lower<'_, '_>,
 	block: &hir::Block<'_>,
 	byte_tail: Option<hir::ExprId>,
+	uses: ByteUses,
 ) -> Result<Box<ByteBindings>> {
 	let exprs = lower.exprs;
+	let ByteUses {
+		roots,
+		shares,
+		clones,
+		copies,
+		mut eligible,
+	} = uses;
+	let root = |v| roots.get(&v).copied().unwrap_or(v);
 	let mut forbidden = HashSet::new();
-	let mut eligible = HashSet::new();
-	let mut declared = HashSet::new();
-	let mut clones = HashMap::new();
-	let mut edges = Vec::new();
-	// Identify whole statements before the walk flattens nested blocks.
-	// Only literals and named copies may go unread.
-	for statement in block.statements {
-		let (id, dest) = match statement {
-			hir::Stmt::Expr(_, id) => (*id, None),
-			hir::Stmt::Local(local) => {
-				let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
-					local.pat.pat.kind
-				else {
-					continue;
-				};
-				(local.expr, Some(*variable))
-			}
-		};
-		if let Some(target) = clone_target(exprs, id) {
-			if let Some(source) = receiver(exprs, target).filter(|v| declared.contains(v)) {
-				clones.try_insert(id, target)?;
-				eligible.try_insert(source)?;
-				if let Some(copy) = dest {
-					eligible.try_insert(copy)?;
-					edges.try_push((source, copy))?;
-				}
-			}
-		}
-		if let Some(var) = dest {
-			declared.try_insert(var)?;
-			if matches!(exprs.get(id).kind, E::Lit(hir::Lit::ByteStr(_))) {
-				eligible.try_insert(var)?;
-			}
-		}
-	}
-	// A sealed return may copy only an original. Let the ordinary walk
-	// veto a copy used as the return receiver, even if it has other reads.
+	// A terminal clone must still originate in a literal or conversion.
 	let byte_tail = byte_tail.filter(|&id| {
-		let source = clone_target(exprs, id).and_then(|target| receiver(exprs, target));
-		!edges.iter().any(|&(_, copy)| Some(copy) == source)
+		let source = clone_target(exprs, id)
+			.and_then(|target| receiver(exprs, target))
+			.map(root);
+		!copies.iter().any(|&(_, copy)| Some(copy) == source)
 	});
-	// Copies in this block have no slots yet. Every edge follows its source,
-	// so one reverse pass finds the root without allocating a proof stack.
 	let mutation_receiver = |target| {
-		let var = receiver(exprs, target)?;
-		let mut root = var;
-		for &(source, copy) in edges.iter().rev() {
-			if copy == root {
-				root = source;
-			}
-		}
-		lower.is_local_bytes(root).then_some(var)
+		receiver(exprs, target).filter(|v| roots.contains_key(v) || lower.byte_copies.contains(v))
 	};
 	let mut return_origin = None;
 	let mut direct = None;
 	let mut pending = Vec::new();
 	super::super::hir_walk::block(block, &mut pending)?;
 	while let Some(id) = pending.pop() {
-		if clones.contains_key(&id) {
-			// Exactly this receiver was accounted for above. There are no arguments.
+		if shares.contains(&id) || clones.contains_key(&id) {
+			// Only this exact initializer or zero-argument clone was proved.
 			continue;
 		}
 		let kind = exprs.get(id).kind;
@@ -236,14 +270,14 @@ fn eligible_byte_bindings(
 				}
 				pending.try_push(i.index)?;
 			}
-			E::Variable(var) if Some(id) == byte_tail && declared.contains(&var) => {
+			E::Variable(var) if Some(id) == byte_tail && roots.contains_key(&var) => {
 				// Only this read of this binding can return the live handle.
 				eligible.try_insert(var)?;
 				direct = Some(var);
-				return_origin = Some(var);
+				return_origin = Some(root(var));
 			}
 			E::Variable(var) => {
-				forbidden.try_insert(var)?;
+				forbidden.try_insert(root(var))?;
 			}
 			E::Call(c) => {
 				match c.call {
@@ -294,7 +328,7 @@ fn eligible_byte_bindings(
 						continue;
 					}
 					hir::Call::Var { name } => {
-						forbidden.try_insert(name)?;
+						forbidden.try_insert(root(name))?;
 					}
 					_ => {}
 				}
@@ -305,7 +339,7 @@ fn eligible_byte_bindings(
 					eligible.try_insert(var)?;
 					// Only this exact tail may provisionally return the receiver.
 					let arms = if Some(id) == byte_tail && returns_scrutinee(exprs, m, var) {
-						return_origin = Some(var);
+						return_origin = Some(root(var));
 						&m.branches[..m.branches.len() - 1]
 					} else {
 						m.branches
@@ -322,12 +356,12 @@ fn eligible_byte_bindings(
 			}
 			E::CallClosure(c) => {
 				for &var in c.captures {
-					forbidden.try_insert(var)?;
+					forbidden.try_insert(root(var))?;
 				}
 			}
 			E::AsyncBlock(c) => {
 				for &var in c.captures {
-					forbidden.try_insert(var)?;
+					forbidden.try_insert(root(var))?;
 				}
 			}
 			_ => super::super::hir_walk::children(kind, &mut pending)?,
@@ -335,7 +369,7 @@ fn eligible_byte_bindings(
 	}
 	// Every copy follows its source. Reverse order propagates a veto
 	// through any number of copies before the first binding is lowered.
-	for &(source, copy) in edges.iter().rev() {
+	for &(source, copy) in copies.iter().rev() {
 		if return_origin == Some(copy) {
 			return_origin = Some(source);
 		}
@@ -343,7 +377,7 @@ fn eligible_byte_bindings(
 			forbidden.try_insert(source)?;
 		}
 	}
-	eligible.retain(|var| !forbidden.contains(var));
+	eligible.retain(|var| !forbidden.contains(&root(*var)));
 	Ok(Box::try_new(ByteBindings {
 		eligible,
 		clones,
@@ -420,6 +454,60 @@ impl Lower<'_, '_> {
 		self.pop_to(mark, span)
 	}
 
+	#[inline(never)]
+	fn bind_byte_share(
+		&mut self,
+		block: &hir::Block<'_>,
+		bindings: &mut Option<Box<ByteBindings>>,
+		id: hir::ExprId,
+		var: hir::Variable,
+		out: u32,
+	) -> Result<bool> {
+		let proof = match bindings {
+			Some(set) => set,
+			None => bindings.insert(self.byte_bindings(block)?),
+		};
+		if !proof.eligible.contains(&var)
+			|| self
+				.local_bytes_slot(id, self.exprs.get(id).span)?
+				.is_none()
+		{
+			return Err(self.byte_clone_refusal(id)?);
+		}
+		// inner_variable retains the handle in the fresh destination slot.
+		// The last live slot or result owns the final release.
+		self.expr_into(id, out)?;
+		self.byte_copies.try_insert(var)?;
+		if proof.direct == Some(var) {
+			proof.direct_slot = Some(out);
+		}
+		Ok(true)
+	}
+
+	#[inline(never)]
+	fn bind_byte_clone(
+		&mut self,
+		bindings: Option<&mut ByteBindings>,
+		id: hir::ExprId,
+		var: hir::Variable,
+		out: u32,
+	) -> Result<bool> {
+		let Some(proof) = bindings else {
+			return Ok(false);
+		};
+		let Some(source) = self.byte_clone_source(proof, id) else {
+			return Ok(false);
+		};
+		if !proof.eligible.contains(&var) {
+			return Err(Error::new(ErrorKind::InvalidCode, "byte copy destination"));
+		}
+		self.emit_local_clone(id, source, Some((var, out)))?;
+		if proof.direct == Some(var) {
+			proof.direct_slot = Some(out);
+		}
+		Ok(true)
+	}
+
 	pub(super) fn bind_local_bytes(
 		&mut self,
 		block: &hir::Block<'_>,
@@ -430,25 +518,14 @@ impl Lower<'_, '_> {
 	) -> Result<bool> {
 		let expr = *self.exprs.get(id);
 		let (source, refusal) = match expr.kind {
+			// Ordinary copies must miss before any proof allocation.
+			E::Variable(source) if self.byte_copies.contains(&source) => {
+				return self.bind_byte_share(block, bindings, id, var, out);
+			}
 			E::Lit(hir::Lit::ByteStr(_)) => (None, Refusal::ByteStr),
 			E::Call(_) => match self.conversion_source(id) {
 				Some(source) => (Some(source), Refusal::Method),
-				None => {
-					let Some(proof) = bindings.as_deref_mut() else {
-						return Ok(false);
-					};
-					let Some(source) = self.byte_clone_source(proof, id) else {
-						return Ok(false);
-					};
-					if !proof.eligible.contains(&var) {
-						return Err(Error::new(ErrorKind::InvalidCode, "byte copy destination"));
-					}
-					self.emit_local_clone(id, source, Some((var, out)))?;
-					if proof.direct == Some(var) {
-						proof.direct_slot = Some(out);
-					}
-					return Ok(true);
-				}
+				None => return self.bind_byte_clone(bindings.as_deref_mut(), id, var, out),
 			},
 			_ => return Ok(false),
 		};
@@ -485,6 +562,7 @@ impl Lower<'_, '_> {
 		} else if let E::Lit(hir::Lit::ByteStr(bytes)) = expr.kind {
 			self.emit_bytes_binding(bytes, out, expr.span)?;
 		}
+		self.byte_copies.try_insert(var)?;
 		if proof.direct == Some(var) {
 			proof.direct_slot = Some(out);
 		}
@@ -843,22 +921,31 @@ impl Lower<'_, '_> {
 
 	/// Retain the original initializer's diagnostic until all callers are sealed.
 	pub(super) fn byte_clone_refusal(&self, target: hir::ExprId) -> Result<Error> {
-		let var = self
+		let mut var = self
 			.local_bytes_binding(target)
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "clone receiver"))?;
-		let (_, init) = self
-			.text_bindings
-			.iter()
-			.rev()
-			.find(|(v, _)| *v == var)
-			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "clone initializer"))?;
-		let expr = self.exprs.get(*init);
-		let class = if matches!(expr.kind, E::Lit(hir::Lit::ByteStr(_))) {
-			Refusal::ByteStr
-		} else {
-			Refusal::Method
-		};
-		Ok(self.refused(expr.span, class))
+		// Each initializer refers only to earlier bindings. Preserve the
+		// exact original refusal even when a forwarding seal later fails.
+		loop {
+			let init = self
+				.text_init(var)
+				.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "clone initializer"))?;
+			let expr = self.exprs.get(init);
+			if let E::Variable(source) = expr.kind {
+				var = source;
+			} else if let Some(source) =
+				clone_target(self.exprs, init).and_then(|id| receiver(self.exprs, id))
+			{
+				var = source;
+			} else {
+				let class = if matches!(expr.kind, E::Lit(hir::Lit::ByteStr(_))) {
+					Refusal::ByteStr
+				} else {
+					Refusal::Method
+				};
+				return Ok(self.refused(expr.span, class));
+			}
+		}
 	}
 
 	pub(super) fn local_bytes_slot(&self, target: hir::ExprId, span: Span) -> Result<Option<u32>> {

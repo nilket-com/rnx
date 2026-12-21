@@ -9,6 +9,7 @@ use core::cell::RefCell;
 use core::num::NonZeroUsize;
 
 struct Observation {
+	owners: u32,
 	handle: Handle,
 	bytes: std::vec::Vec<u8>,
 	capacity: usize,
@@ -38,6 +39,7 @@ pub(super) fn observe_read(store: &Store, handle: Handle, len: usize) {
 
 type Mutation = (Option<usize>, Observation);
 std::thread_local! {
+	static PUSHES: RefCell<Option<std::vec::Vec<(bool,Observation)>>> = const { RefCell::new(None) };
 	static MUTATIONS: RefCell<Option<std::vec::Vec<Mutation>>> = const { RefCell::new(None) };
 	static READS: RefCell<Option<std::vec::Vec<Read>>> = const { RefCell::new(None) };
 	static TRACE: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
@@ -54,12 +56,21 @@ fn snapshot(store: &Store, value: Value) -> Observation {
 	};
 	assert_eq!(entry.charged_bytes(), bytes.capacity());
 	Observation {
+		owners: entry.strong,
 		handle,
 		bytes: bytes.to_vec(),
 		capacity: bytes.capacity(),
 		charged: store.payload_bytes(),
 		live: store.live_entries(),
 	}
+}
+
+pub(super) fn observe_push(store: &Store, value: Value, committed: bool) {
+	PUSHES.with_borrow_mut(|trace| {
+		if let Some(trace) = trace {
+			trace.push((committed, snapshot(store, value)));
+		}
+	});
 }
 
 pub(super) fn observe_mutation(store: &Store, receiver: Value, index: Option<usize>) {
@@ -188,6 +199,7 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 fn length_locals_release_the_materialized_leaf_at_every_exit() {
 	check_byte_indexes();
 	check_byte_mutations();
+	check_shared_bytes();
 	check_end_reads();
 	check_size_queries();
 	check_unused_byte_lifetimes();
@@ -416,7 +428,7 @@ fn byte_pattern_misses_guards_and_exits_release_the_scrutinee() {
 fn a_length_read_cannot_authorize_any_other_use_of_its_binding() {
 	for tail in [
 		"x",
-		"let y=x; y.len()",
+		"let y=(x); y.len()",
 		"foo(x)",
 		"[x]",
 		"(x,)",
@@ -801,12 +813,12 @@ fn check_byte_binding_contexts() {
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=x;42}"#,
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(x);42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=c;42}"#,
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(c);42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
 		),
@@ -841,12 +853,12 @@ fn check_byte_binding_contexts() {
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{let y=c;};42}"#,
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{let y=(c);};42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.len();let y=c;42}"#,
+			r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.len();let y=(c);42}"#,
 			Refusal::ByteStr,
 			r#"b"abc""#,
 		),
@@ -871,22 +883,22 @@ fn check_byte_binding_contexts() {
 			r#"s.into_bytes()"#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=(b);42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";a.clone();let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";a.clone();let alias=(b);42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";a.clone();let b=s.into_bytes();let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";a.clone();let b=s.into_bytes();let alias=(b);42}"#,
 			Refusal::Method,
 			r#"s.into_bytes()"#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";a.clone();let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";a.clone();let alias=(b);42}"#,
 			Refusal::Method,
 			r#"s.into_bytes()"#,
 		),
@@ -963,28 +975,28 @@ fn check_byte_binding_contexts() {
 	sources.insert(Source::memory(direct).unwrap()).unwrap();
 	frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
 	check(
-		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		&modules,
 		true,
 		Refusal::ByteStr,
 		r#"b"bad""#,
 	);
 	check(
-		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=y;match x {b"abc"=>42,_=>x}}"#,
+		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		&modules,
 		true,
 		Refusal::ByteStr,
 		r#"b"bad""#,
 	);
 	check(
-		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		&modules,
 		true,
 		Refusal::Method,
 		r#"t.into_bytes()"#,
 	);
 	check(
-		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=y;match x {b"abc"=>42,_=>x}}"#,
+		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		&modules,
 		true,
 		Refusal::Method,
@@ -1029,7 +1041,7 @@ fn check_byte_binding_contexts() {
 			r#"s.into_bytes()"#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"xy";let y=x;42}"#,
+			r#"pub fn main(_){println!("once");let x=b"xy";let y=(x);42}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
@@ -1064,42 +1076,42 @@ fn check_byte_binding_contexts() {
 			r#"b"xy""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"xy";if false{let y=x;};42}"#,
+			r#"pub fn main(_){println!("once");let x=b"xy";if false{let y=(x);};42}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"xy";x.len();let y=x;42}"#,
+			r#"pub fn main(_){println!("once");let x=b"xy";x.len();let y=(x);42}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"xy";{let y=x;42}}"#,
+			r#"pub fn main(_){println!("once");let x=b"xy";{let y=(x);42}}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let x=b"xy";let y=x;let x=b"x";x.len()}"#,
+			r#"pub fn main(_){println!("once");let x=b"xy";let y=(x);let x=b"x";x.len()}"#,
 			Refusal::ByteStr,
 			r#"b"xy""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let a=b"a";let b=b"b";let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let a=b"a";let b=b"b";let alias=(b);42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";let alias=(b);42}"#,
 			Refusal::ByteStr,
 			r#"b"b""#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";let b=s.into_bytes();let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let s="bc";let a=b"a";let b=s.into_bytes();let alias=(b);42}"#,
 			Refusal::Method,
 			r#"s.into_bytes()"#,
 		),
 		(
-			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";let alias=b;42}"#,
+			r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";let alias=(b);42}"#,
 			Refusal::Method,
 			r#"s.into_bytes()"#,
 		),
@@ -3431,6 +3443,479 @@ fn check_mutation_boundary(count: usize, after: bool, sibling: bool, fail: bool)
 		));
 		assert_eq!(call.remaining_work(), 9);
 		assert_eq!(call.before_call(MATCH_LITERAL_BYTES), !after);
+		check(after);
+		match exit {
+			QueryExit::DropPaused => drop(call),
+			QueryExit::CancelPaused => {
+				let error = call.cancel();
+				drop(call);
+				assert!(error.cleanup_error.is_none());
+				assert_eq!(error.error.kind, ErrorKind::Cancelled);
+			}
+			_ => match call.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Complete(root) => {
+					drop(call);
+					assert_eq!(Ok(store.import(&root).unwrap()), completed);
+					store.root_release(root).unwrap();
+				}
+				SliceOutcome::Failed(failure) => {
+					drop(call);
+					assert!(failure.cleanup_error.is_none());
+					assert_eq!(Err(failure.error.kind), completed);
+				}
+				SliceOutcome::Limited => panic!("unexpected extra charge"),
+			},
+		}
+		check(after || (!fail && matches!(exit, QueryExit::Run)));
+		TRACE.take();
+		MUTATIONS.take();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		let root = executor
+			.invoke(
+				&reuse,
+				&mut store,
+				reuse.function(Hash::type_hash(["main"])).unwrap(),
+				&[],
+				10,
+			)
+			.unwrap();
+		assert_eq!(store.import(&root).unwrap(), Value::I64(42));
+		store.root_release(root).unwrap();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+fn check_shared_bytes() {
+	check_shared_lifetimes();
+	check_shared_returns();
+	for sibling in [false, true] {
+		for stage in 0..=2 {
+			check_shared_boundary(stage, sibling, false);
+			if stage < 2 {
+				check_shared_boundary(stage, sibling, true);
+			}
+		}
+	}
+	for writer in ["x", "y", "z"] {
+		let source = std::format!(
+			r#"pub fn main(){{let x=b"abc";let y=x;let z=y;{writer}.push(68);x[0]=99;y.clear();z.push(65);x[0]}}"#
+		);
+		let program = compile(&source).unwrap();
+		for (bytes, expected) in [(8, Ok(Value::U64(65))), (7, Err(ErrorKind::StoreCapacity))] {
+			PUSHES.replace(Some(std::vec::Vec::new()));
+			MUTATIONS.replace(Some(std::vec::Vec::new()));
+			exercise_query(
+				&program,
+				one_slot(bytes),
+				expected,
+				QueryExit::Run,
+				None,
+				|t, r| {
+					let pushes = PUSHES.replace(Some(std::vec::Vec::new())).unwrap();
+					let writes = MUTATIONS.replace(Some(std::vec::Vec::new())).unwrap();
+					assert_eq!(t.len(), 1);
+					let handle = t[0].handle;
+					let check = |event: &Observation, contents: &[u8], capacity| {
+						assert_eq!((event.handle, event.live, event.owners), (handle, 1, 3));
+						assert_eq!(event.bytes, contents);
+						assert_eq!((event.charged, event.capacity), (capacity, capacity));
+					};
+					if bytes == 7 {
+						// Snapshot before terminal cleanup. No successful push or write.
+						assert!(r.is_empty() && writes.is_empty());
+						assert_eq!(pushes.len(), 1);
+						assert!(!pushes[0].0);
+						check(&pushes[0].1, b"abc", 3);
+					} else {
+						assert_eq!((pushes.len(), writes.len()), (2, 2));
+						assert!(pushes.iter().all(|p| p.0));
+						check(&pushes[0].1, b"abcD", 8);
+						assert_eq!((writes[0].0, writes[1].0), (Some(0), None));
+						check(&writes[0].1, b"cbcD", 8);
+						check(&writes[1].1, b"", 8);
+						check(&pushes[1].1, b"A", 8);
+						assert_eq!(r.last().unwrap().handle, handle);
+					}
+				},
+			);
+			MUTATIONS.take();
+			PUSHES.take();
+		}
+	}
+
+	for (body, entries, bytes, length) in [
+		(r#"let x=b"";let y=x;y.push(65);x.len()"#, 1, 8, 1),
+		(
+			r#"let x=b"abc";let y=x;let c=y.clone();let z=c;z[0]=88;y.push(68);c.len()"#,
+			2,
+			11,
+			3,
+		),
+		(
+			r#"let x=b"abc";let y=x;y.push(68);let c=x.clone();let z=c;x.clear();z.len()"#,
+			2,
+			12,
+			4,
+		),
+		(
+			r#"let x=b"abc";let y=x;x.clear();let c=y.clone();let z=c;y.push(68);z.len()"#,
+			2,
+			3,
+			0,
+		),
+		(
+			r#"let x=b"abc";let c=x.clone();let y=c;y.clear();x.len()"#,
+			2,
+			6,
+			3,
+		),
+		(
+			r#"let s=String::with_capacity(42);s.push('a');let x=s.into_bytes();let y=x;y.clear();y.push(65);x.len()"#,
+			2,
+			42,
+			1,
+		),
+	] {
+		mutations(
+			body,
+			Limits { entries, bytes },
+			Ok(Value::U64(length)),
+			|t, r, _| {
+				let read = r.last().unwrap();
+				assert_eq!((read.live, read.charged), (entries, bytes));
+				if t.len() == 2 {
+					assert_ne!(t[0].handle, t[1].handle);
+					assert_eq!(t[1].capacity, t[1].bytes.len());
+					assert_eq!(read.handle, t[usize::from(bytes != 6)].handle);
+				} else {
+					assert_eq!(t.len(), 1);
+					assert_eq!(read.handle, t[0].handle);
+				}
+			},
+		);
+		for limits in [
+			Limits {
+				entries: entries - 1,
+				bytes,
+			},
+			Limits {
+				entries,
+				bytes: bytes - 1,
+			},
+		] {
+			mutations(body, limits, Err(ErrorKind::StoreCapacity), |_, _, _| {});
+		}
+	}
+	for (tail, error, events) in [
+		("y.push(y)", ErrorKind::Type, 0),
+		("y.push(256)", ErrorKind::IntegerCoercion, 0),
+		(r#"y.push("a")"#, ErrorKind::Type, 0),
+		("y.push(1/0)", ErrorKind::DivisionByZero, 0),
+		("y[-1]", ErrorKind::IntegerCoercion, 0),
+		("y.clear();x[0]", ErrorKind::Panic, 1),
+		("y[0]=256", ErrorKind::IntegerCoercion, 0),
+		("y[3]=0", ErrorKind::IndexOutOfBounds, 0),
+		("y[1/0]=0", ErrorKind::DivisionByZero, 0),
+		("y[0]=1/0", ErrorKind::DivisionByZero, 0),
+		("(y.clear(),1/0)", ErrorKind::DivisionByZero, 1),
+		("(1/0,y.clear())", ErrorKind::DivisionByZero, 0),
+	] {
+		let body = std::format!(r#"let x=b"abc";let y=x;{tail}"#);
+		PUSHES.replace(Some(std::vec::Vec::new()));
+		mutations(&body, Limits::default(), Err(error), |t, _, m| {
+			assert_eq!((t.len(), m.len()), (1, events));
+			PUSHES.with_borrow(|v| assert!(v.as_ref().unwrap().is_empty()));
+		});
+		PUSHES.take();
+	}
+}
+
+fn check_shared_lifetimes() {
+	for clone_first in [true, false] {
+		let mut store = Store::new(Limits {
+			entries: 2,
+			bytes: 6,
+		})
+		.unwrap();
+		let source = store.materialize_literal_bytes(&[0x636261], 3).unwrap();
+		store.retain(source).unwrap();
+		let alias = source;
+		let copy = store.clone_local_bytes(alias).unwrap();
+		store.retain(copy).unwrap();
+		// Each group has two owners and an independent three-byte leaf.
+		store.set_local_byte(alias, 0, 90).unwrap();
+		assert_eq!(store.local_bytes(source).unwrap().as_slice(), b"Zbc");
+		assert_eq!(store.local_bytes(copy).unwrap().as_slice(), b"abc");
+		let (first, last) = if clone_first {
+			(copy, source)
+		} else {
+			(source, copy)
+		};
+		for value in [first, last] {
+			assert_eq!(store.test_strong(value), 2);
+			store.release(value).unwrap();
+			assert_eq!(store.test_strong(value), 1);
+			assert_eq!((store.live_entries(), store.payload_bytes()), (2, 6));
+		}
+		store.release(first).unwrap();
+		assert_eq!(
+			store.local_bytes(first).unwrap_err().kind,
+			ErrorKind::InvalidHandle
+		);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (1, 3));
+		assert_eq!(
+			store.local_bytes(last).unwrap().as_slice(),
+			if clone_first { b"Zbc" } else { b"abc" }
+		);
+		store.release(last).unwrap();
+		assert_eq!(
+			store.local_bytes(last).unwrap_err().kind,
+			ErrorKind::InvalidHandle
+		);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+	for (body, n, events) in [
+		(
+			r#"let x=b"abc";{let y=x;y[0]=90;};x.clear();x.len()"#,
+			0,
+			&[2, 1][..],
+		),
+		(r#"let x=b"abc";let x=x;let y=x;y[0]=90;x[0]"#, 90, &[3][..]),
+		(
+			r#"let x=b"abc";let i=0;while i<2{let y=x;y[0]=i;i+=1;}x[0]"#,
+			1,
+			&[2, 2][..],
+		),
+	] {
+		mutations(body, one_slot(3), Ok(Value::U64(n)), |t, r, m| {
+			assert_eq!(t.len(), 1);
+			assert_eq!(m.len(), events.len());
+			for ((_, e), &owners) in m.iter().zip(events) {
+				assert_eq!(
+					(e.owners, e.handle, e.live, e.charged),
+					(owners, t[0].handle, 1, 3)
+				);
+			}
+			assert_eq!(r.last().unwrap().handle, t[0].handle);
+		});
+	}
+	mutations(
+		r#"let i=0;while i<2{let x=b"abc";let y=x;y.clear();i+=1;}i"#,
+		one_slot(3),
+		Ok(Value::I64(2)),
+		|t, _, m| {
+			assert_eq!((t.len(), m.len()), (2, 2));
+			assert_ne!(t[0].handle, t[1].handle);
+			for i in 0..2 {
+				assert_eq!(m[i].1.handle, t[i].handle);
+			}
+		},
+	);
+}
+
+fn check_shared_returns() {
+	use frontend::byte_returns::INVALIDATE_DIRECT;
+	for (body, reason, span, limits) in [
+		(
+			r#"let x=b"abc";let y=x;y"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+			one_slot(3),
+		),
+		(
+			r#"let x=b"abc";let c=x.clone();let y=c;y"#,
+			Refusal::ByteStr,
+			r#"b"abc""#,
+			Limits {
+				entries: 2,
+				bytes: 6,
+			},
+		),
+		(
+			r#"let s="abc";let x=s.into_bytes();let y=x;return y;"#,
+			Refusal::Method,
+			"s.into_bytes()",
+			Limits {
+				entries: 2,
+				bytes: 3,
+			},
+		),
+	] {
+		let source = std::format!("pub fn main(){{{body}}}");
+		let file = || {
+			let mut sources = Sources::new();
+			sources.insert(Source::memory(&source).unwrap()).unwrap();
+			frontend::compile_file(
+				&mut sources,
+				&Context::with_default_modules().unwrap(),
+				&mut Diagnostics::new(),
+				1,
+			)
+		};
+		INVALIDATE_DIRECT.set(true);
+		let err = file().err().unwrap();
+		assert!(!INVALIDATE_DIRECT.get());
+		assert_eq!(err.refusal, Some(reason));
+		let loc = err.location.unwrap();
+		assert_eq!(&source[loc.start as usize..loc.end as usize], span);
+		let program = file().unwrap().0;
+		for sliced in [false, true] {
+			let mut executor = Executor::new().unwrap();
+			let mut store = Store::new(limits).unwrap();
+			TRACE.replace(Some(std::vec::Vec::new()));
+			READS.replace(Some(std::vec::Vec::new()));
+			let entry = executor
+				.prepare_byte_file(&program, &mut store, program.byte_file_main.unwrap(), &[])
+				.unwrap();
+			let observe = |prefix: &[u8], len: usize| {
+				assert_eq!(prefix, b"abc");
+				assert_eq!(len, 3);
+			};
+			if sliced {
+				entry.invoke_sliced_for_test(500, 3, observe)
+			} else {
+				entry.invoke(500, 3, observe)
+			}
+			.unwrap()
+			.unwrap();
+			let t = TRACE.take().unwrap();
+			let r = READS.take().unwrap();
+			let final_read = r.last().unwrap();
+			assert_eq!(final_read.handle, t.last().unwrap().handle);
+			assert_eq!((final_read.live, final_read.charged), (1, 3));
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			assert!(executor.is_idle());
+		}
+	}
+}
+
+// Stage 0 stops before the retain, 1 before the write, 2 after it.
+fn check_shared_boundary(stage: usize, sibling: bool, fail: bool) {
+	use crate::execution::code::{Op, BIND_LITERAL_BYTES, MATCH_LITERAL_BYTES, SET_TAG};
+	let after = stage == 2;
+	let bind = 257 - [1, 2, 5][stage];
+	let prefix = if sibling { r#"let z=b"abc";"# } else { "" };
+	let filler = "1;".repeat(bind - usize::from(sibling));
+	let key = if fail { 3 } else { 0 };
+	let source =
+		std::format!(r#"pub fn main(){{{prefix}{filler}let x=b"abc";let y=x;y[{key}]=128;x[0]}}"#);
+	let program = compile(&source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let f = program.code.function(main).unwrap();
+	for i in 0..=257 {
+		assert_eq!(f.cached_ref(i).unwrap().charged, i == 0 || i == 257);
+	}
+	let Op::Call {
+		function: BIND_LITERAL_BYTES,
+		out: slot,
+		..
+	} = f.operation(bind).unwrap()
+	else {
+		panic!("missing binding")
+	};
+	let Op::Copy { value, out: alias } = f.operation(bind + 1).unwrap() else {
+		panic!("missing retain")
+	};
+	assert_eq!(value, slot);
+	assert_ne!(alias, slot);
+	let Op::Call {
+		function: MATCH_LITERAL_BYTES,
+		args_start,
+		args_len: 3,
+		out,
+	} = f.operation(bind + 4).unwrap()
+	else {
+		panic!("missing write")
+	};
+	let words = &f.args[args_start as usize..][..4];
+	assert_eq!((words[0], words[3]), (alias, SET_TAG));
+	assert!(!words[..3].contains(&out));
+	let entries = 1 + usize::from(sibling);
+	let limits = Limits {
+		entries,
+		bytes: 3 * entries,
+	};
+	let completed = if fail {
+		Err(ErrorKind::IndexOutOfBounds)
+	} else {
+		Ok(Value::U64(128))
+	};
+	let check = |changed: bool| {
+		TRACE.with_borrow(|trace| {
+			MUTATIONS.with_borrow(|events| {
+				let t = trace.as_ref().unwrap();
+				let m = events.as_ref().unwrap();
+				assert_eq!(t.len(), entries);
+				let source = &t[entries - 1];
+				assert_eq!(
+					(source.owners, source.live, source.charged),
+					(1, entries, 3 * entries)
+				);
+				assert_eq!(m.len(), usize::from(changed));
+				if changed {
+					let (index, e) = &m[0];
+					assert_eq!(*index, Some(0));
+					assert_eq!(
+						(e.handle, e.owners, e.live, e.charged),
+						(source.handle, 2, entries, 3 * entries)
+					);
+					assert_eq!(e.bytes, [128, 98, 99]);
+				}
+			});
+		});
+	};
+	for (exit, result, bound, changed) in [
+		(
+			QueryExit::Fuel(0),
+			Err(ErrorKind::FuelExhausted),
+			false,
+			false,
+		),
+		(
+			QueryExit::Cancel(0),
+			Err(ErrorKind::Cancelled),
+			false,
+			false,
+		),
+		(
+			QueryExit::Fuel(1),
+			Err(ErrorKind::FuelExhausted),
+			true,
+			after,
+		),
+		(QueryExit::Cancel(1), Err(ErrorKind::Cancelled), true, after),
+		(QueryExit::Run, completed, true, !fail),
+	] {
+		MUTATIONS.replace(Some(std::vec::Vec::new()));
+		exercise_query(&program, limits, result, exit, None, |t, _| {
+			assert_eq!(t.len(), if bound { entries } else { 0 });
+			assert_eq!(
+				MUTATIONS.replace(Some(std::vec::Vec::new())).unwrap().len(),
+				usize::from(changed)
+			);
+		});
+		MUTATIONS.take();
+	}
+	let reuse = compile("pub fn main(){42}").unwrap();
+	for exit in [
+		QueryExit::Run,
+		QueryExit::CancelPaused,
+		QueryExit::DropPaused,
+	] {
+		let mut executor = Executor::new().unwrap();
+		let mut store = Store::new(limits).unwrap();
+		MUTATIONS.replace(Some(std::vec::Vec::new()));
+		TRACE.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+		let mut call = entry.start_sliced(10).unwrap();
+		assert!(matches!(
+			call.resume(NonZeroUsize::MIN),
+			SliceOutcome::Limited
+		));
+		assert_eq!(call.remaining_work(), 9);
+		assert!(!call.before_call(MATCH_LITERAL_BYTES));
 		check(after);
 		match exit {
 			QueryExit::DropPaused => drop(call),

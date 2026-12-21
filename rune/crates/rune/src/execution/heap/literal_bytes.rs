@@ -1,4 +1,4 @@
-//! Literal Bytes leaves, owned by one proven local or discarded immediately.
+//! Literal Bytes leaves, owned by proven locals or discarded immediately.
 use super::*;
 
 impl Store {
@@ -107,6 +107,8 @@ impl Store {
 		};
 		if bytes.len() < bytes.capacity() {
 			bytes.try_push(byte)?;
+			#[cfg(test)]
+			tests::observe_push(self, receiver, true);
 			return Ok(());
 		}
 		// Reserve the charged capacity explicitly so a failed check cannot change the leaf.
@@ -115,7 +117,13 @@ impl Store {
 			.checked_mul(2)
 			.ok_or_else(|| err(ErrorKind::Overflow))?
 			.max(8); // Rune Vec<u8> minimum nonzero capacity.
-		let total = self.replacement_bytes(handle, capacity)?;
+		let total = self.replacement_bytes(handle, capacity);
+		#[cfg(test)]
+		if total.is_err() {
+			// The drivers release all owners while unwinding the failure.
+			tests::observe_push(self, receiver, false);
+		}
+		let total = total?;
 		let Payload::Bytes(bytes) = self.mutable(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -123,6 +131,8 @@ impl Store {
 		bytes.try_push(byte)?;
 		self.entry_mut(handle)?.set_charged_bytes(capacity);
 		self.bytes = total;
+		#[cfg(test)]
+		tests::observe_push(self, receiver, true);
 		Ok(())
 	}
 
