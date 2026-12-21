@@ -37,6 +37,7 @@ const CHAIN: &str = r#"fn leaf(){let b=b"a";b.push(98);b.clone()}
 #[test]
 fn only_file_observation_can_receive_the_forwarded_clone() {
 	check_scalar_entry();
+	check_argument_seal();
 	check_mixed_entry();
 	check_direct_entry();
 	check_literal_entry();
@@ -160,6 +161,7 @@ fn every_caller_must_forward_and_the_original_stays_local() {
 #[test]
 fn byte_return_exits_release_each_frame_in_both_drivers() {
 	check_scalar_exits();
+	check_argument_exits();
 	check_mixed_exits();
 	check_direct_exits();
 	check_literal_exits();
@@ -1575,4 +1577,358 @@ fn literal_failures(driver: DirectDriver) {
 			.unwrap();
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
+}
+
+fn check_argument_seal() {
+	use frontend::byte_returns::CALL_FAULT;
+	for body in [r#"f(b"abc")"#, r#"let x=b"abc";let y=x;f(y)"#] {
+		let source = std::format!(
+			r#"fn f(x){{g(x)}}fn g(a){{format!("{{:04}} {{:03}}",a.len(),a[0])}}pub fn main(){{{body}}}"#
+		);
+		file(&source).unwrap();
+		for fault in 1..=13 {
+			CALL_FAULT.set(fault);
+			let error = file(&source).err().unwrap();
+			assert_eq!(CALL_FAULT.get(), 0);
+			assert_eq!(error.refusal, Some(Refusal::ByteStr));
+			let at = error.location.unwrap();
+			assert_eq!(&source[at.start as usize..at.end as usize], r#"b"abc""#);
+		}
+		file(&source).unwrap();
+	}
+	for tail in ["v", "v.len()"] {
+		for body in [
+			r#"f(b"a")"#,
+			r#"let x=b"a";f(x)"#,
+			r#"let x=b"a";let y=x;f(y)"#,
+		] {
+			let source = std::format!("fn f(v){{{tail}}}pub fn main(args){{{body}}}");
+			assert_eq!(
+				compile(&source).err().unwrap().refusal,
+				Some(Refusal::ByteStr)
+			);
+			let mut sources = Sources::new();
+			sources.insert(Source::memory(&source).unwrap()).unwrap();
+			assert_eq!(
+				frontend::compile_file(&mut sources, &Context::new(), &mut Diagnostics::new(), 1)
+					.err()
+					.unwrap()
+					.refusal,
+				Some(Refusal::ByteStr)
+			);
+		}
+	}
+	for (tail, bytes) in [("v", true), ("v.len()", false)] {
+		let source = std::format!(r#"fn g(v){{{tail}}}fn f(x){{g(x)}}pub fn main(){{f(b"abc")}}"#);
+		let program = file(&source).unwrap();
+		let mut store = Store::new(one_slot(8)).unwrap();
+		let mut executor = Executor::new().unwrap();
+		assert_eq!(program.returns_file_bytes(), bytes);
+		let arg = store.root_i64(0);
+		for name in ["f", "g", "main"] {
+			let id = program.function(Hash::type_hash([name])).unwrap();
+			let main = name == "main";
+			let values = [&arg];
+			let args = if main { &[][..] } else { &values[..] };
+			assert_eq!(program.entry_eligible(id), main && !bytes);
+			assert_eq!(
+				executor
+					.prepare_file_result(&program, &mut store, id, args)
+					.is_ok(),
+				main && bytes
+			);
+			assert_eq!(
+				executor
+					.prepare_byte_file(&program, &mut store, id, args)
+					.is_ok(),
+				main && bytes
+			);
+			if !main || bytes {
+				assert!(executor.prepare(&program, &mut store, id, args).is_err());
+				assert_eq!(
+					executor
+						.invoke(&program, &mut store, id, args, 200)
+						.unwrap_err()
+						.error
+						.refusal,
+					Some(Refusal::Entry)
+				);
+			}
+		}
+		store.root_release(arg).unwrap();
+	}
+}
+
+const SHARED_ARGUMENT: &str = r#"fn leaf(a){a.push(100);a.push(101);a.len()}fn relay(v){leaf(v)}pub fn main(){let x=b"abc";let y=x;relay(y);x.len()}"#;
+
+fn check_argument_exits() {
+	use crate::execution::execute::ExecutorLimits;
+	check_argument_errors();
+	let program = file(SHARED_ARGUMENT).unwrap();
+	let id = |name| program.function(Hash::type_hash([name])).unwrap();
+	let main = id("main");
+	let slots = ["main", "relay", "leaf"]
+		.iter()
+		.map(|name| program.code.function(id(*name)).unwrap().slots as usize)
+		.sum::<usize>();
+	for sliced in [false, true] {
+		for (frames, slots, bytes, expected) in [
+			(3, slots, 8, None),
+			(2, slots, 8, Some(ErrorKind::FrameCapacity)),
+			(3, slots - 1, 8, Some(ErrorKind::FrameCapacity)),
+			(3, slots, 7, Some(ErrorKind::StoreCapacity)),
+		] {
+			let mut executor = Executor::with_limits(ExecutorLimits { frames, slots }).unwrap();
+			let mut store = Store::new(one_slot(bytes)).unwrap();
+			for _ in 0..2 {
+				TRACE.replace(Some(std::vec::Vec::new()));
+				PUSHES.replace(Some(std::vec::Vec::new()));
+				READS.replace(Some(std::vec::Vec::new()));
+				let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+				let result = if sliced {
+					let mut call = entry.start_sliced(200).unwrap();
+					loop {
+						match call.resume(NonZeroUsize::MIN) {
+							SliceOutcome::Limited => continue,
+							SliceOutcome::Complete(root) => break Ok(root),
+							SliceOutcome::Failed(e) => break Err(e),
+						}
+					}
+				} else {
+					entry.invoke(200)
+				};
+				let trace = TRACE.take().unwrap();
+				let pushes = PUSHES.take().unwrap();
+				let reads = READS.take().unwrap();
+				assert_eq!(trace.len(), 1);
+				let handle = trace[0].handle;
+				match result {
+					Ok(root) => {
+						assert_eq!(expected, None);
+						assert_eq!(store.import(&root).unwrap(), Value::U64(5));
+						store.root_release(root).unwrap();
+						assert_eq!(pushes.len(), 2);
+						for (i, (ok, event)) in pushes.iter().enumerate() {
+							assert!(*ok);
+							assert_eq!(
+								(
+									event.handle,
+									event.owners,
+									event.capacity,
+									event.charged,
+									event.live
+								),
+								(handle, 4, 8, 8, 1)
+							);
+							assert_eq!(event.bytes, &b"abcde"[..4 + i]);
+						}
+						assert_eq!(reads.len(), 2);
+						for read in reads {
+							assert_eq!((read.handle, read.len, read.charged), (handle, 5, 8));
+						}
+					}
+					Err(failure) => {
+						assert_eq!(Some(failure.error.kind), expected);
+						assert!(failure.cleanup_error.is_none());
+					}
+				}
+				assert!(executor.is_idle());
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			}
+		}
+		for bytes in [true, false] {
+			let driver = DirectDriver { bytes, sliced };
+			let mut executor = Executor::new().unwrap();
+			let mut store = Store::new(one_slot(8)).unwrap();
+			for (initial, expected) in [("abc", b"abcde".as_slice()), ("", b"de".as_slice())] {
+				let source = std::format!(
+					r#"fn leaf(a){{a.push(100);a.push(101);a}}fn relay(x){{leaf(x)}}fn outer(y){{relay(y)}}pub fn main(){{outer(b"{initial}")}}"#
+				);
+				let chain = file(&source).unwrap();
+				for unwind in [true, false] {
+					PUSHES.replace(Some(std::vec::Vec::new()));
+					let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+						driver
+							.run(&chain, &mut executor, &mut store, 8, |value, len| {
+								assert_eq!((value, len), (expected, expected.len()));
+								assert!(!unwind, "observer unwinds");
+								Err::<(), _>("observer error")
+							})
+							.unwrap()
+							.unwrap()
+					}));
+					if unwind {
+						assert!(result.is_err());
+					} else {
+						assert_eq!(result.unwrap(), Err("observer error"));
+					}
+					let pushes = PUSHES.take().unwrap();
+					assert_eq!(pushes.len(), 2);
+					assert_eq!(pushes[0].1.owners, 4);
+					assert_eq!(pushes[0].1.handle, pushes[1].1.handle);
+					assert_eq!(pushes[1].1.charged, 8);
+					assert!(executor.is_idle());
+					assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+				}
+			}
+		}
+	}
+
+	check_argument_boundaries(&program, &[(83, 89, 0), (55, 62, 0), (18, 21, 0)]);
+	// These ordinary calls put charges before mutation, between the pushes,
+	// after growth and back in main. The straight chain charges only at entry.
+	let with_calls = file(r#"fn before(){0}fn between(){1}fn grown(){2}fn back(){3}fn leaf(a){a.push(100);between();a.push(101);grown();a.len()}fn relay(v){leaf(v)}pub fn main(){let x=b"abc";let y=x;before();relay(y);back();x.len()}"#).unwrap();
+	check_argument_boundaries(
+		&with_calls,
+		&[
+			(155, 161, 0),
+			(12, 13, 0),
+			(127, 134, 0),
+			(72, 75, 0),
+			(27, 28, 1),
+			(40, 41, 2),
+			(52, 53, 2),
+		],
+	);
+}
+
+fn check_argument_boundaries(program: &frontend::Program, stops: &[(u32, u32, usize)]) {
+	use crate::execution::execute::cancel_at_charge_for_test;
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(one_slot(8)).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let check_pushes = |count| {
+		PUSHES.with_borrow(|trace| {
+			let pushes = trace.as_ref().unwrap();
+			assert_eq!(pushes.len(), count);
+			for (i, (ok, event)) in pushes.iter().enumerate() {
+				assert!(*ok);
+				assert_eq!(event.handle, pushes[0].1.handle);
+				assert_eq!(
+					(event.owners, event.capacity, event.charged, event.live),
+					(4, 8, 8, 1)
+				);
+				assert_eq!(event.bytes, &b"abcde"[..4 + i]);
+			}
+		});
+	};
+	for sliced in [false, true] {
+		for cancel in [false, true] {
+			for n in 0..=stops.len() {
+				PUSHES.replace(Some(std::vec::Vec::new()));
+				let entry = executor.prepare(program, &mut store, main, &[]).unwrap();
+				cancel_at_charge_for_test(cancel.then_some(n));
+				let fuel = if cancel { 200 } else { n };
+				let mut pauses = 0;
+				let result = if sliced {
+					let mut call = entry.start_sliced(fuel).unwrap();
+					loop {
+						match call.resume(NonZeroUsize::MIN) {
+							SliceOutcome::Limited => {
+								pauses += 1;
+								check_pushes(stops[pauses].2);
+							}
+							SliceOutcome::Complete(root) => break Ok(root),
+							SliceOutcome::Failed(e) => break Err(e),
+						}
+					}
+				} else {
+					entry.invoke(fuel)
+				};
+				cancel_at_charge_for_test(None);
+				if sliced {
+					assert_eq!(pauses, n.min(stops.len() - 1));
+				}
+				if let Some(&(start, end, count)) = stops.get(n) {
+					let failure = result.unwrap_err();
+					assert!(failure.cleanup_error.is_none());
+					assert_eq!(
+						failure.error.kind,
+						if cancel {
+							ErrorKind::Cancelled
+						} else {
+							ErrorKind::FuelExhausted
+						}
+					);
+					let at = failure.error.location.unwrap();
+					assert_eq!((at.start, at.end), (start, end));
+					check_pushes(count);
+				} else {
+					let root = result.unwrap();
+					assert_eq!(store.import(&root).unwrap(), Value::U64(5));
+					store.root_release(root).unwrap();
+					check_pushes(2);
+				}
+				PUSHES.take();
+				assert!(executor.is_idle());
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			}
+		}
+	}
+	// Drop a fresh invocation at each reachable suspension and reuse its store.
+	for n in 1..stops.len() {
+		PUSHES.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(program, &mut store, main, &[]).unwrap();
+		let mut call = entry.start_sliced(200).unwrap();
+		for &(_, _, count) in &stops[1..=n] {
+			assert!(matches!(
+				call.resume(NonZeroUsize::MIN),
+				SliceOutcome::Limited
+			));
+			check_pushes(count);
+		}
+		drop(call);
+		check_pushes(stops[n].2);
+		PUSHES.take();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+fn check_argument_errors() {
+	for (tail, kind) in [
+		("a[-1]", ErrorKind::IntegerCoercion),
+		("a[9]", ErrorKind::Panic),
+		("a.push(256)", ErrorKind::IntegerCoercion),
+		("a.push(-b'x')", ErrorKind::Type),
+		("(a.len(),a[9],a.push(256))", ErrorKind::Panic),
+		(r#"a.push(1);panic!("stop")"#, ErrorKind::Panic),
+	] {
+		let source = std::format!(r#"fn f(a){{{tail}}}pub fn main(){{f(b"abc")}}"#);
+		exercise_index(
+			&file(&source).unwrap(),
+			Limits::default(),
+			Err(kind),
+			QueryExit::Run,
+			None,
+			None,
+			|trace, _| assert_eq!(trace.len(), 1),
+		);
+	}
+	exercise_index(
+		&file(SHARED_ARGUMENT).unwrap(),
+		Limits {
+			entries: 0,
+			bytes: 8,
+		},
+		Err(ErrorKind::StoreCapacity),
+		QueryExit::Run,
+		None,
+		None,
+		|trace, _| assert!(trace.is_empty()),
+	);
+	// A discarded literal must be gone before a second entry can fit.
+	let source = r#"fn f(a){a.len()}pub fn main(){f(b"abc");let y=b"a";y.len()}"#;
+	exercise_index(
+		&file(source).unwrap(),
+		one_slot(3),
+		Ok(Value::U64(1)),
+		QueryExit::Run,
+		None,
+		None,
+		|trace, _| {
+			assert_eq!(trace.len(), 2);
+			assert_ne!(trace[0].handle, trace[1].handle);
+		},
+	);
 }

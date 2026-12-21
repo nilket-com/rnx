@@ -204,6 +204,7 @@ pub(super) fn function(
 		}
 	}
 
+	cx.record_byte_parameter();
 	cx.function.parameters = if producer { 1 } else { cx.next };
 	if producer {
 		cx.restore_generator_slots(cx.next, None, item.span)?;
@@ -228,6 +229,9 @@ pub(super) fn function(
 		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
+	if let Some(calls) = cx.transaction.byte_calls.as_deref_mut() {
+		calls.formats(cx.body_hash, cx.function.args.len(), &cx.format_specs)?;
+	}
 	if let Some(site) = cx.length_site {
 		site.record_formats(cx.function.args.len(), &cx.format_specs)?;
 	}
@@ -1030,14 +1034,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				if self.local_bytes_slot(target, span)?.is_some() {
 					return Ok(false);
 				}
-				let slots = self.operands(&[target, call.args[0]])?;
-				self.emit(
-					Op::Push {
-						value: slots[0],
-						new: slots[1],
-					},
-					span,
-				)?;
+				self.emit_push_site(call, target, span)?;
 				Ok(true)
 			}
 
@@ -2214,18 +2211,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 		// The reference defers a local receiver until the index has run, as Set
 		// and compound assignment already do. Computed targets run first.
-		let target = self.assignment_operand(index.target, span)?;
-		let key = self.operand(index.index)?;
-		self.emit(
-			Op::Get {
-				out,
-				value: target,
-				index: key,
-			},
-			span,
-		)?;
-
-		Ok(())
+		self.emit_get_site(index, out, span)
 	}
 
 	#[inline(never)]
@@ -3089,13 +3075,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if self.context.lookup_function(hash).is_some() && self.call_host_path(call, out, span)? {
 			return Ok(());
 		}
-		let at = self.location(span);
-		let function = (self.resolve)(Resolve::Script(hash), at).map_err(|e| e.at(at))?;
-		let args = self.operands(call.args)?;
-		let (args_start, args_len) = self.function.arguments(&args)?;
-		let call = self.transaction.script_call(function, args_len, at)?;
-		self.emit(call.op(out, args_start), span)?;
-		Ok(())
+		self.emit_script_site(call, hash, out, span)
 	}
 
 	/// Lowers a method call. Out of line so its arms stay out of the `call_non_variant`
@@ -3402,11 +3382,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return self.call_missing_method(call, target, name_hash, hash, out, span);
 		}
 		if hash == Hash::ident("len") && call.args.is_empty() {
-			let value = self.operand(target)?;
-			let pc = self.emit(Op::Len { out, value }, span)?;
-			if let Some(site) = self.length_site.as_deref_mut() {
-				site.record(self.exprs, call, target, pc, out, value);
-			}
+			self.emit_length_site(call, target, out, span)?;
 		} else if hash == Hash::ident("clone") && call.args.is_empty() {
 			let value = self.operand(target)?;
 			self.emit(

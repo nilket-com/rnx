@@ -352,6 +352,7 @@ impl Collector {
 			context,
 			secondary,
 			&[],
+			None,
 		);
 		let Err(error) = result else { return result };
 		if error.refusal != Some(Refusal::LoopControl) {
@@ -534,6 +535,7 @@ impl Collector {
 		context: &Context,
 		secondary: &[(Hash, SecondaryPolicy)],
 		closures: &[(Hash, crate::hir::ExprClosure<'_>)],
+		byte_source: Option<&str>,
 	) -> Result<()> {
 		let file_main = self.checked_files
 			&& matches!(body_kind, BodyKind::PublicFileMain)
@@ -677,6 +679,23 @@ impl Collector {
 		} else {
 			None
 		};
+		if let Some(text) = byte_source {
+			if !self.checked_files
+				&& self.opaque_session.is_none()
+				&& context.has_default_modules()
+				&& matches!(self.file_entry, Some(FileEntry::Sync))
+				&& receiver.is_none()
+				&& captures.is_empty()
+				&& matches!(body_kind, BodyKind::Function)
+				&& !constants.async_functions.contains(&hash)
+				&& !constants.generators.contains_key(&hash)
+				&& constants.instances.complete()
+				&& !constants.method_script.closed(Hash::ident("push"))
+				&& !constants.method_script.closed(Hash::ident("len"))
+			{
+				self.observe_byte_calls(hash, id, function_at, text, exprs, item)?;
+			}
+		}
 		let revision = self.revision;
 		let entries = &mut self.entries;
 		let sort_helper = &mut self.sort_helper;
@@ -983,7 +1002,7 @@ impl Collector {
 			"unresolved receiver site at sealing"
 		);
 		let main = self.file_main_hash();
-		let mut entry_ineligible = self.proof_entries;
+		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
 		self.transaction.seal_callbacks(&mut entry_ineligible)?;
 		self.transaction.seal_generators(
 			&self.entries,
@@ -991,6 +1010,7 @@ impl Collector {
 			context,
 			&mut entry_ineligible,
 		)?;
+		self.seal_byte_calls(&mut entry_ineligible)?;
 		let byte_file_main = self.byte_returns.seal(
 			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
 			main,
@@ -1377,6 +1397,7 @@ pub(super) fn compile_with_entry(
 	}
 	compiled?;
 
+	collector.restore_byte_refusal(diagnostics.has_error());
 	collector.resolve_with_diagnostics(context, diagnostics)?;
 
 	if let Some(error) = collector.failure {

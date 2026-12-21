@@ -280,6 +280,14 @@ fn eligible_byte_bindings(
 				forbidden.try_insert(root(var))?;
 			}
 			E::Call(c) => {
+				if lower
+					.transaction
+					.byte_calls
+					.as_deref()
+					.is_some_and(|calls| calls.local_edge(lower.body_hash, id, c, exprs))
+				{
+					continue;
+				}
 				match c.call {
 					hir::Call::Associated {
 						target,
@@ -539,6 +547,7 @@ impl Lower<'_, '_> {
 		if !proof.eligible.contains(&var) {
 			return Err(self.refused(expr.span, refusal));
 		}
+		self.note_byte_origin(id);
 		if proof.return_origin == Some(var) {
 			// A failed seal must point back through all copies to this initializer.
 			let at = self.refused(expr.span, refusal);
@@ -952,5 +961,190 @@ impl Lower<'_, '_> {
 		self.local_bytes_binding(target)
 			.map(|var| self.variable(var, span))
 			.transpose()
+	}
+}
+
+use super::super::frontend::byte_returns::{Access, Emission, Receiver};
+
+impl Lower<'_, '_> {
+	#[inline(never)]
+	fn note_byte_origin(&mut self, id: hir::ExprId) {
+		if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+			calls.origin(self.body_hash, id, self.proofs.sites.len());
+		}
+	}
+	#[inline(never)]
+	pub(super) fn record_byte_parameter(&mut self) {
+		if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+			calls.bind(self.body_hash, &self.variables);
+		}
+	}
+
+	#[inline(never)]
+	pub(super) fn emit_length_site(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let value = self.operand(target)?;
+		let op = Op::Len { out, value };
+		let pc = self.emit(op, span)?;
+		if let Some(site) = self.length_site.as_deref_mut() {
+			site.record(self.exprs, call, target, pc, out, value);
+		}
+		if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+			calls.record(
+				self.body_hash,
+				self.exprs,
+				Receiver::Method(call),
+				Access::Length,
+				pc,
+				op,
+			);
+		}
+		Ok(())
+	}
+
+	#[inline(never)]
+	pub(super) fn emit_get_site(
+		&mut self,
+		index: &hir::ExprIndex,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let value = self.assignment_operand(index.target, span)?;
+		let key = self.operand(index.index)?;
+		let op = Op::Get {
+			out,
+			value,
+			index: key,
+		};
+		let pc = self.emit(op, span)?;
+		if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+			calls.record(
+				self.body_hash,
+				self.exprs,
+				Receiver::Index(index),
+				Access::Read,
+				pc,
+				op,
+			);
+		}
+		Ok(())
+	}
+
+	#[inline(never)]
+	pub(super) fn emit_push_site(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		span: Span,
+	) -> Result<()> {
+		let slots = self.operands(&[target, call.args[0]])?;
+		let op = Op::Push {
+			value: slots[0],
+			new: slots[1],
+		};
+		let pc = self.emit(op, span)?;
+		if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+			calls.record(
+				self.body_hash,
+				self.exprs,
+				Receiver::Method(call),
+				Access::Push,
+				pc,
+				op,
+			);
+		}
+		Ok(())
+	}
+
+	#[inline(never)]
+	pub(super) fn emit_script_site(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		hash: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let at = self.location(span);
+		let function = (self.resolve)(Resolve::Script(hash), at).map_err(|e| e.at(at))?;
+		if self.transaction.byte_calls.is_some()
+			&& self.emit_byte_edge(call, function, out, span)?
+		{
+			return Ok(());
+		}
+		let args = self.operands(call.args)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		let call = self.transaction.script_call(function, args_len, at)?;
+		self.emit(call.op(out, args_start), span)?;
+		Ok(())
+	}
+	#[inline(never)]
+	fn emit_byte_edge(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		function: u32,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let at = self.location(span);
+		if let Some((arg, var, root)) = self
+			.transaction
+			.byte_calls
+			.as_deref()
+			.and_then(|c| c.actual(self.body_hash, self.exprs, call))
+		{
+			let (slot, binding) = if let Some(var) = var {
+				if root && !self.byte_copies.contains(&var) {
+					return Err(self.refused(span, Refusal::ByteStr));
+				}
+				(self.variable(var, self.exprs.get(arg).span)?, None)
+			} else {
+				let depth = self.depth;
+				let expr = self.enter(arg)?;
+				let E::Lit(hir::Lit::ByteStr(bytes)) = expr.kind else {
+					return Err(self.refused(span, Refusal::ByteStr));
+				};
+				let slot = self.slot()?;
+				let packed = self.function.pack_literal_bytes(bytes)?;
+				// The placeholder owns nothing, but its replacement owns the
+				// literal. Schedule the same release even on a discarded call.
+				let pc = self.emit(
+					Op::Literal {
+						out: slot,
+						value: Value::Unit,
+					},
+					expr.span,
+				)?;
+				self.raise(slot);
+				self.depth = depth;
+				self.pop_to(slot + 1, expr.span)?;
+				if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+					calls.origin(self.body_hash, arg, self.proofs.sites.len());
+				}
+				(slot, Some((pc, packed)))
+			};
+			let (args_start, len) = self.function.arguments(&[slot])?;
+			let script = self.transaction.script_call(function, len, at)?;
+			let pc = self.emit(script.op(out, args_start), span)?;
+			if let Some(calls) = self.transaction.byte_calls.as_deref_mut() {
+				calls.emitted(
+					self.body_hash,
+					Emission {
+						pc,
+						function,
+						out,
+						args_start,
+						slot,
+						binding,
+					},
+				);
+			}
+			return Ok(true);
+		}
+		Ok(false)
 	}
 }

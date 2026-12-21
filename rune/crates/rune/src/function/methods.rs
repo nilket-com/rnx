@@ -66,6 +66,7 @@ impl State {
 #[derive(Default)]
 pub(crate) struct Instances {
 	pub(crate) result_callback_site: bool,
+	pub(crate) byte_string: bool,
 	items: hash::Map<(Hash, usize)>,
 	incomplete: bool,
 }

@@ -467,6 +467,15 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 							self.q.context,
 							&secondary,
 							&closures,
+							if self.q.inner.instances.byte_string
+								&& matches!(f.call, crate::runtime::Call::Immediate)
+								&& f.impl_item.is_none()
+								&& matches!(&f.ast, FunctionAst::Node(..))
+							{
+								self.q.sources.get(location.source_id).map(|s| s.as_str())
+							} else {
+								None
+							},
 						)
 						.map_err(|e| {
 							let at = e
@@ -542,6 +551,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.context,
 										&secondary,
 										&[],
+										None,
 									)
 									.map_err(|e| collector.compile_error(e, c.hir.span))?;
 							}

@@ -1678,6 +1678,7 @@ pub(crate) struct CompileTransaction {
 	pub(super) generators: Vec<(u32, crate::Hash, Location)>,
 	generator_drives: Vec<generators::Drive>,
 	pub(super) byte_return: Option<Error>,
+	pub(super) byte_calls: Option<crate::alloc::Box<super::frontend::byte_returns::ByteCalls>>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
 	staging: nominal::Staging,
