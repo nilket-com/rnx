@@ -177,6 +177,18 @@ fn eligible_byte_bindings(
 		let source = clone_target(exprs, id).and_then(|target| receiver(exprs, target));
 		!edges.iter().any(|&(_, copy)| Some(copy) == source)
 	});
+	// Copies in this block have no slots yet. Every edge follows its source,
+	// so one reverse pass finds the root without allocating a proof stack.
+	let mutation_receiver = |target| {
+		let var = receiver(exprs, target)?;
+		let mut root = var;
+		for &(source, copy) in edges.iter().rev() {
+			if copy == root {
+				root = source;
+			}
+		}
+		lower.is_local_bytes(root).then_some(var)
+	};
 	let mut return_origin = None;
 	let mut direct = None;
 	let mut pending = Vec::new();
@@ -187,19 +199,29 @@ fn eligible_byte_bindings(
 			continue;
 		}
 		let kind = exprs.get(id).kind;
-		// An indexed destination is a write. Visit its receiver as an
-		// ordinary use even if the same expression would qualify as a read.
+		// Never grant a destination the read exception. A group around
+		// the receiver is fine, but a grouped destination is not assignable.
 		let write = match kind {
-			E::Assign(a) => Some((a.lhs, a.rhs)),
-			E::Binary(b) if b.op.is_assign() => Some((b.lhs, b.rhs)),
+			E::Assign(a) => Some((a.lhs, a.rhs, true)),
+			E::Binary(b) if b.op.is_assign() => Some((b.lhs, b.rhs, false)),
 			_ => None,
 		};
-		if let Some((mut lhs, rhs)) = write {
+		if let Some((mut lhs, rhs, mut plain)) = write {
 			while let E::Group(inner) = exprs.get(lhs).kind {
 				lhs = inner;
+				plain = false;
 			}
 			if let E::Index(i) = exprs.get(lhs).kind {
-				pending.try_push(i.target)?;
+				match mutation_receiver(i.target) {
+					Some(var)
+						if plain
+							&& lower.byte_index_key(i.index)?
+							&& lower.byte_index_key(rhs)? =>
+					{
+						eligible.try_insert(var)?;
+					}
+					_ => pending.try_push(i.target)?,
+				}
 				pending.try_push(i.index)?;
 				pending.try_push(rhs)?;
 				continue;
@@ -225,6 +247,16 @@ fn eligible_byte_bindings(
 			}
 			E::Call(c) => {
 				match c.call {
+					hir::Call::Associated {
+						target,
+						hash,
+						name_hash,
+					} if hash == name_hash && hash == Hash::ident("clear") && c.args.is_empty() => {
+						if let Some(var) = mutation_receiver(target) {
+							eligible.try_insert(var)?;
+							continue;
+						}
+					}
 					// Skip the receiver and its exact self-push argument.
 					// Walk every other argument, including blocks and aliases.
 					hir::Call::Associated {
@@ -541,6 +573,59 @@ impl Lower<'_, '_> {
 	}
 
 	#[inline(never)]
+	pub(super) fn assign_byte(
+		&mut self,
+		index: &hir::ExprIndex,
+		rhs: hir::ExprId,
+		span: Span,
+	) -> Result<bool> {
+		use super::super::code::{MATCH_LITERAL_BYTES, SET_TAG};
+		// Ordinary assignments must miss before either allocating operand proof.
+		let Some(slot) = self.local_bytes_slot(index.target, span)? else {
+			return Ok(false);
+		};
+		if !self.byte_index_key(index.index)? || !self.byte_index_key(rhs)? {
+			return Err(self.byte_clone_refusal(index.target)?);
+		}
+		let mark = self.next;
+		// Finish both evaluations before either conversion, even for a negative key.
+		let key = self.operand(index.index)?;
+		let value = self.operand(rhs)?;
+		let out = self.slot()?;
+		let (args_start, _) = self.function.arguments(&[slot, key, value, SET_TAG])?;
+		self.emit(
+			Op::Call {
+				out,
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				args_len: 3,
+			},
+			span,
+		)?;
+		self.pop_to(mark, span)?;
+		Ok(true)
+	}
+
+	#[inline(never)]
+	fn clear_local_bytes(&mut self, target: hir::ExprId, out: u32, span: Span) -> Result<bool> {
+		use super::super::code::{CLEAR_TAG, MATCH_LITERAL_BYTES};
+		let Some(slot) = self.local_bytes_slot(target, span)? else {
+			return Ok(false);
+		};
+		let (args_start, _) = self.function.arguments(&[slot, CLEAR_TAG])?;
+		self.emit(
+			Op::Call {
+				out,
+				function: MATCH_LITERAL_BYTES,
+				args_start,
+				args_len: 1,
+			},
+			span,
+		)?;
+		Ok(true)
+	}
+
+	#[inline(never)]
 	pub(super) fn byte_index(
 		&mut self,
 		target: hir::ExprId,
@@ -597,6 +682,9 @@ impl Lower<'_, '_> {
 			LOCAL_BYTES_LEN, MATCH_LITERAL_BYTES,
 		};
 
+		if hash == Hash::ident("clear") {
+			return self.clear_local_bytes(target, out, span);
+		}
 		let mut end = None;
 		let function = if hash == Hash::ident("len") {
 			LOCAL_BYTES_LEN
@@ -737,13 +825,20 @@ impl Lower<'_, '_> {
 
 	fn local_bytes_binding(&self, target: hir::ExprId) -> Option<hir::Variable> {
 		let var = receiver(self.exprs, target)?;
-		if self.byte_copies.contains(&var) {
-			return Some(var);
-		}
-		let (_, init) = self.text_bindings.iter().rev().find(|(v, _)| *v == var)?;
-		(matches!(self.exprs.get(*init).kind, E::Lit(hir::Lit::ByteStr(_)))
-			|| self.conversion_source(*init).is_some())
-		.then_some(var)
+		self.is_local_bytes(var).then_some(var)
+	}
+
+	fn is_local_bytes(&self, var: hir::Variable) -> bool {
+		self.byte_copies.contains(&var)
+			|| self
+				.text_bindings
+				.iter()
+				.rev()
+				.find(|(v, _)| *v == var)
+				.is_some_and(|&(_, init)| {
+					matches!(self.exprs.get(init).kind, E::Lit(hir::Lit::ByteStr(_)))
+						|| self.conversion_source(init).is_some()
+				})
 	}
 
 	/// Retain the original initializer's diagnostic until all callers are sealed.

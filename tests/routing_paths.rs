@@ -9897,7 +9897,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-clear",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n0\n",
 		"",
 	);
@@ -10888,7 +10888,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-assign",
 		r#"pub fn main(_){println!("once");let x=b"a";x[0]=1;x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n1\n",
 		"",
 	);
@@ -10912,7 +10912,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-clear",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n0\n",
 		"",
 	);
@@ -10992,7 +10992,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-beside",
 		r#"pub fn main(_){println!("once");let x=b"a";x.first();x.clear();42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n42\n",
 		"",
 	);
@@ -11208,7 +11208,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-arena-veto",
 		r#"pub fn main(){let x=b"";x.clear();true}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"",
 		"runtime error (no source position is available for this fault): Wrong number of arguments 1, expected 0\n",
 	);
@@ -12733,7 +12733,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-assign",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -12757,7 +12757,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-clear",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n0\n",
 		"",
 	);
@@ -12829,7 +12829,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-beside",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0];x.clear();42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n42\n",
 		"",
 	);
@@ -13205,6 +13205,1696 @@ fn byte_index_work_preserves_ordered_effect_prefixes() {
 			assert_eq!(
 				larger.stdout,
 				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n97\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}
+
+#[test]
+fn byte_mutations_match_the_file_oracle() {
+	let budget = "2000000";
+	let check =
+		|name: &str, source: &str, module: Option<&str>, refusal: Option<&str>, exit: i32| {
+			let root = scratch(&format!("mutation-{name}"));
+			fs::write(root.join("main.rn"), source).unwrap();
+			if let Some(helper) = module {
+				fs::write(root.join("helper.rn"), helper).unwrap();
+			}
+			for native in [false, true] {
+				let mode = if native { "on" } else { "off" };
+				let flags = ["--budget", budget];
+				let reference = run(
+					&root,
+					&[],
+					true,
+					native,
+					&flags,
+					&format!("{mode}-reference"),
+				);
+				let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+				assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
+				if name.starts_with("group-") {
+					assert!(reference.stdout.is_empty());
+					let expected = if name == "group-write" {
+						"Cannot assign to expression"
+					} else {
+						"Unsupported binary expression"
+					};
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.lines()
+							.next()
+							.unwrap()
+							.ends_with(&format!(", line 1, column 46: {expected}"))
+					);
+				}
+				assert_eq!(actual, reference, "{name}: {source}");
+				let mut diagnostic = actual;
+				if name.ends_with("-unit") {
+					diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
+				}
+				conditional_number_route(&root, native, budget, refusal, &diagnostic);
+			}
+			fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		};
+	// Check both empty and populated versions of each ownership path.
+	for (kind, decl) in [
+		("bound", r##"let x=b"abc";"##),
+		("copy", r##"let o=b"abc";let x=o.clone();"##),
+		(
+			"chain",
+			r##"let o=b"abc";let c=o.clone();let x=c.clone();"##,
+		),
+		("conversion", r##"let s="abc";let x=s.into_bytes();"##),
+		(
+			"conversion-copy",
+			r##"let s="abc";let y=s.into_bytes();let x=y.clone();"##,
+		),
+	] {
+		for empty in [false, true] {
+			let decl = if empty {
+				decl.replace("abc", "")
+			} else {
+				decl.to_owned()
+			};
+			let suffix = if empty { "-empty" } else { "" };
+			for (tag, tail, status) in [
+				(
+					"observe",
+					"x.clear();(x.len(),x.capacity(),x.is_empty(),x.first(),x.last())",
+					0,
+				),
+				("read", "x.clear();x[0]", 1),
+				("seal", "x.clear();x.clear();x", 0),
+				(
+					"push",
+					"x.clear();let c=x.capacity();x.push(128);(c,x.capacity(),x[0])",
+					0,
+				),
+				(
+					"cloneafter",
+					"x.clear();let z=x.clone();(x.capacity(),z.capacity(),z.len())",
+					0,
+				),
+				("unit", "x.clear()", 0),
+				(
+					"key-group",
+					"x[((1))]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-signed",
+					"x[1i64]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-unsigned",
+					"x[1u64]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-neg",
+					"x[-(-1)]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-arithmetic",
+					"x[((1+2)*2-2)/2%3]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-uop",
+					"x[2u64-1u64]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-local",
+					"let j=1;x[j]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-first",
+					"x[0]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-last",
+					"x[2]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					i32::from(empty),
+				),
+				(
+					"key-length",
+					if empty {
+						"x[0]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())"
+					} else {
+						"x[3]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())"
+					},
+					1,
+				),
+				(
+					"key-past",
+					if empty {
+						"x[1]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())"
+					} else {
+						"x[4]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())"
+					},
+					1,
+				),
+				(
+					"key-negative",
+					"x[-1]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					1,
+				),
+				(
+					"key-imax",
+					"x[9223372036854775807i64]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					1,
+				),
+				(
+					"key-umax",
+					"x[18446744073709551615u64]=255;(x[0],x[1],x[2],x.first(),x.last(),x.len(),x.capacity(),x.is_empty())",
+					1,
+				),
+				("rhs-group", "x[0]=((1));x", i32::from(empty)),
+				("rhs-signed", "x[0]=1i64;x", i32::from(empty)),
+				("rhs-unsigned", "x[0]=1u64;x", i32::from(empty)),
+				("rhs-neg", "x[0]=-(-1);x", i32::from(empty)),
+				("rhs-arithmetic", "x[0]=((1+2)*2-2)/2%3;x", i32::from(empty)),
+				("rhs-uop", "x[0]=2u64-1u64;x", i32::from(empty)),
+				("rhs-local", "let j=1;x[0]=j;x", i32::from(empty)),
+				("rhs-zero", "x[0]=0;x", i32::from(empty)),
+				("rhs-ascii", "x[0]=127;x", i32::from(empty)),
+				("rhs-high", "x[0]=128;x", i32::from(empty)),
+				("rhs-last", "x[0]=255;x", i32::from(empty)),
+				("rhs-big", "x[0]=256;x", 1),
+				("rhs-negative", "x[0]=-1;x", 1),
+				("rhs-imax", "x[0]=9223372036854775807i64;x", 1),
+				("rhs-umax", "x[0]=18446744073709551615u64;x", 1),
+				("rhs-byte", "x[0]=b'z';x", i32::from(empty)),
+			] {
+				let source = format!(r#"pub fn main(_){{println!("once");{decl}{tail}}}"#);
+				check(
+					&format!("{kind}{suffix}-{tag}"),
+					&source,
+					None,
+					None,
+					status,
+				);
+			}
+		}
+	}
+	check(
+		"prec-0-both",
+		r##"pub fn main(_){println!("once");let x=b"";x[1/0]=2/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-both",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[1/0]=2/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-rhs",
+		r##"pub fn main(_){println!("once");let x=b"";x[-1]=1/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-rhs",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[-1]=1/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-negative",
+		r##"pub fn main(_){println!("once");let x=b"";x[-1]=256}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-negative",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[-1]=256)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-bounds",
+		r##"pub fn main(_){println!("once");let x=b"";x[0]=256}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-bounds",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[0]=256)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-value",
+		r##"pub fn main(_){println!("once");let x=b"";x[0]=1/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-value",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[0]=1/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-key",
+		r##"pub fn main(_){println!("once");let x=b"";x[1/0]=1}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-key",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[1/0]=1)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-overflow",
+		r##"pub fn main(_){println!("once");let x=b"";x[9223372036854775807i64+1]=3}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-overflow",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[9223372036854775807i64+1]=3)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-0-underflow",
+		r##"pub fn main(_){println!("once");let x=b"";x[0]=0u64-1u64}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-0-underflow",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"";println!("helper");(side(),x[0]=0u64-1u64)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-both",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1/0]=2/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-both",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[1/0]=2/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-rhs",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[-1]=1/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-rhs",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[-1]=1/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-negative",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[-1]=256}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-negative",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[-1]=256)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-bounds",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[3]=256}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-bounds",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[3]=256)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-value",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[3]=1/0}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-value",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[3]=1/0)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-key",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1/0]=1}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-key",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[1/0]=1)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-overflow",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[9223372036854775807i64+1]=3}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-overflow",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[9223372036854775807i64+1]=3)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-3-underflow",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=0u64-1u64}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"prec-helper-3-underflow",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";println!("helper");(side(),x[0]=0u64-1u64)}fn side(){println!("sibling");7}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"live-clear-copy",
+		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clear();(x[0],c.len())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-clear-origin",
+		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();x.clear();(c[0],x.len())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-set-copy",
+		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c[1]=0;(x[1],c[1])}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-set-origin",
+		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();x[1]=0;(c[1],x[1])}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-clear-spare",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.push(255);x.clear();x.push(65);(x.capacity(),x.first())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-group",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x)[0]=122;x}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-clear-group",
+		r##"pub fn main(_){println!("once");let x=b"abc";((x)).clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-saved",
+		r##"pub fn main(_){println!("once");let x=b"abc";let r=x[0];let a=x.first();let b=x.last();x[0]=255;let z=x[0];x.clear();(r,a,b,z,x.len())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-loop",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;while i<3{x[i]=i+128;i+=1;}x}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-clear-loop",
+		r##"pub fn main(_){println!("once");let x=b"abc";let j=0;while j<3{x.clear();x.push(j);j+=1;}x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-locals",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;let v=i+1;i+=1;v=130;x[i]=v;x[1]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-prior",
+		r##"pub fn main(_){println!("once");let x=b"abc";let j={println!("prior");1};x[j]=j;x[j]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-shadow",
+		r##"pub fn main(_){println!("once");let x=b"abc";{let x=[1];x[0]=9;}x[0]=65;x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-sibling",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x[0],x[0]=65,x[0],x.clear(),x.len())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-sibling-fail",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x[0]=120,b""[0])}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"live-unit",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=127}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-match",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=122;match x {b"zbc"=>1,_=>0}}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-copy-tail",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.clone()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-seal-match",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();match x{b"a"=>42,_=>x}}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-observe",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=255;dbg!(x);x.clear();dbg!(x);x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-conditional",
+		r##"pub fn main(_){println!("once");let x=b"abc";if false{x[-1]=256;}x[0]=1;x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-compound-key",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0u64;i+=1u64;x[i]=i;x[1]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-same-slot",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;x[i]=i;x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-earlier-local",
+		r##"pub fn main(_){println!("once");let j=0;let v=1;let x=b"abc";x[j]=v;x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"live-postclear",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();x[0]=255;x}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"utf8",
+		r##"pub fn main(_){println!("once");let s="hé";let x=s.into_bytes();x[1]=255;let y=x.clone();x.clear();(x.len(),y[1])}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"literal",
+		r##"pub fn main(_){println!("once");b"abc".clear()}"##,
+		None,
+		Some("Method"),
+		0,
+	);
+	check(
+		"literalset",
+		r##"pub fn main(_){println!("once");b"abc"[0]=1}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"computed",
+		r##"pub fn main(_){println!("once");let s="abc";s.into_bytes().clear()}"##,
+		None,
+		Some("Method"),
+		0,
+	);
+	check(
+		"computedset",
+		r##"pub fn main(_){println!("once");let s="abc";s.into_bytes()[0]=1}"##,
+		None,
+		Some("Method"),
+		0,
+	);
+	check(
+		"call",
+		r##"fn f(){b"abc"}pub fn main(_){println!("once");f().clear()}"##,
+		None,
+		Some("Method"),
+		0,
+	);
+	check(
+		"call-write",
+		r##"fn f(){b"abc"}pub fn main(_){println!("once");f()[0]=1}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-alias",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y[0]=120;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-alias-clear",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y.clear();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-alias-other",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[0]=120;y}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-rebind",
+		r##"pub fn main(_){println!("once");let x=b"abc";x=b"d";x.clear();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-capture",
+		r##"pub fn main(_){println!("once");let x=b"abc";let f=||x.len();x.clear();f()}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-pop",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.pop()}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-extend",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.extend(b"x");x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-truncate",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.truncate(1);x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"deny-cleararg",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear(1)}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"deny-clone",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clone().clear();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-cloneset",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clone()[0]=120;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-veto",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();let z=y.clone();z[0]=x[1];x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-overflow",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=255;x[0]+=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"deny-wrong-reassign",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;if false{i=1.0;}x[i]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-block-effect",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[{x.push(100);3}]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-value-effect",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]={x.push(100);120};x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-other",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=b"c";x[0]=y[0];x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-effect-method",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[(0).max({x.push(100);3})]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-compound-group",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x)[0]+=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-conditional",
+		r##"pub fn main(_){println!("once");let x=b"abc";(if true{x}else{x})[0]=2;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"deny-alias-capture",
+		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.clear();f();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-0",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]+=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-1",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]-=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-2",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]*=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-3",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]/=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-4",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]%=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-5",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]&=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-6",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]|=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-7",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]^=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-8",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]<<=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"compound-9",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]>>=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"underflow",
+		r##"pub fn main(_){println!("once");let x=b"\x00";x[0]-=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"overflow",
+		r##"pub fn main(_){println!("once");let x=b"\xff";x[0]+=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-call",
+		r##"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[key()]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-call",
+		r##"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[0]=key();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-block",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[{1}]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-block",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]={1};x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-nested",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1+{1}]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-nested",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1+{1};x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-method",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[(1).abs()]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-method",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=(1).abs();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-neg",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[-(1+{1})]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-neg",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=-(1+{1});x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-const",
+		r##"const I=1;pub fn main(_){println!("once");let x=b"abc";x[I]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-const",
+		r##"const I=1;pub fn main(_){println!("once");let x=b"abc";x[0]=I;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-read",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[x[1]]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-read",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=x[1];x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-length",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[x.len()]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-length",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=x.len();x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-float",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1.0]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-float",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1.0;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-text",
+		r##"pub fn main(_){println!("once");let x=b"abc";x["s"]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-text",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]="s";x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-boolean",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[true]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-boolean",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=true;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-mixed",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0+1u64]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-mixed",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=0+1u64;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-bit",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1&1]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-v-bit",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1&1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"reject-k-range",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0..1]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-range",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=0..1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-assign",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;x[i=1]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-assign",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;x[0]=i=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-k-badvar",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=1.0;x[i]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"reject-v-badvar",
+		r##"pub fn main(_){println!("once");let x=b"abc";let i=1.0;x[0]=i;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"constant",
+		r##"const X=b"a";pub fn main(_){println!("once");X[0]=1;42}"##,
+		None,
+		Some("FrontendDiagnostic"),
+		0,
+	);
+	check(
+		"constant-clear",
+		r##"const X=b"a";pub fn main(_){println!("once");X.clear();42}"##,
+		None,
+		Some("FrontendDiagnostic"),
+		0,
+	);
+	check(
+		"param",
+		r##"fn f(i){let x=b"abc";x[i]=1;x.len()}pub fn main(_){println!("once");f(1)}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"control-sizes",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x.len(),x.capacity(),x.is_empty())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-ends",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x.first(),x.last())}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-read",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[1]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-push",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.push(65);x[3]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-self",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.push(x);42}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"control-direct",
+		r##"pub fn main(_){println!("once");let x=b"abc";x}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-clone",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clone()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"control-match",
+		r##"pub fn main(_){println!("once");let x=b"abc";match x {b"z"=>0,_=>x}}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"literal-return",
+		r##"pub fn main(_){println!("once");b"a"}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"forward",
+		r##"fn leaf(){let x=b"abc";x.clone()}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"vector-ok",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[0]=9;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"vector-negative",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[-1]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-missing",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[4]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-float",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[1.0]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-string",
+		r##"pub fn main(_){println!("once");let v=[1,2];v["k"]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-fault",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[1/0]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-bool",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[false]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-umax",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[18446744073709551615u64]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-rhs",
+		r##"pub fn main(_){println!("once");let v=[1,2];v[0]=1/0;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"vector-group",
+		r##"pub fn main(_){println!("once");let v=[1,2];((v))[0]=2;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"object-ok",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v["k"]=9;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"object-negative",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v[-1]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-missing",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v["z"]=9;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"object-float",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v[1.0]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-string",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v["k"]=9;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"object-fault",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v[1/0]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-bool",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v[false]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-umax",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v[18446744073709551615u64]=9;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-rhs",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};v["k"]=1/0;v}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"object-group",
+		r##"pub fn main(_){println!("once");let v=#{"k":1};((v))["k"]=2;v}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"c16g-methods-clear",
+		r##"pub fn main(_){println!("once");let a=b"abc";a.clear();a}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"c16g-mutation-set",
+		r##"pub fn main(_){println!("once");let a=b"abc";a[1]=b'z';a}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"c16g-mutation-alias-set",
+		r##"pub fn main(_){println!("once");let a=b"abc";let b=a;b[0]=b'z';(a,b)}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"c16g-mutation-slice-copy",
+		r##"pub fn main(_){println!("once");let a=b"abc";let b=a[0..2];b[0]=b'z';(a,b)}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"c16g-mutation-set-oob",
+		r##"pub fn main(_){println!("once");let a=b"a";a[1]=b'z';a}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"c16g-mutation-set-negative",
+		r##"pub fn main(_){println!("once");let a=b"a";a[-1]=b'z';a}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"c16g-mutation-set-i64",
+		r##"pub fn main(_){println!("once");let a=b"a";a[0]=97;a}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"c16g-effects-set",
+		r##"pub fn main(_){println!("once");let a=b"ab";a[{println!("1");0}]={println!("2");b'z'};a}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"pin-9898",
+		r##"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-10889",
+		r##"pub fn main(_){println!("once");let x=b"a";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-10913",
+		r##"pub fn main(_){println!("once");let x=b"a";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-10993",
+		r##"pub fn main(_){println!("once");let x=b"a";x.first();x.clear();42}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-11209",
+		r##"pub fn main(){let x=b"";x.clear();true}"##,
+		None,
+		None,
+		1,
+	);
+	check(
+		"pin-12734",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-12758",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"pin-12830",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0];x.clear();42}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"sync-main-clear",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"async-main-clear",
+		r##"pub async fn main(_){println!("once");let x=b"abc";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"sync-helper-clear",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"async-helper-clear",
+		r##"pub async fn main(_){println!("once");f()}fn f(){let x=b"abc";x.clear();x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"module-clear",
+		r##"mod helper;pub fn main(args){println!("once");helper::value()}"##,
+		Some(r##"pub fn value(){let x=b"abc";x.clear();x.len()}"##),
+		None,
+		0,
+	);
+	check(
+		"shift-clear-before",
+		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x.clear();x.len();f();42}"##,
+		None,
+		Some("FormatSpec"),
+		0,
+	);
+	check(
+		"shift-clear-after",
+		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len();f();42}fn f(){println!("{:x}",255);}"##,
+		None,
+		Some("FormatSpec"),
+		0,
+	);
+	check(
+		"sync-main-set",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"async-main-set",
+		r##"pub async fn main(_){println!("once");let x=b"abc";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"sync-helper-set",
+		r##"pub fn main(_){println!("once");f()}fn f(){let x=b"abc";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"async-helper-set",
+		r##"pub async fn main(_){println!("once");f()}fn f(){let x=b"abc";x[0]=1;x.len()}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"module-set",
+		r##"mod helper;pub fn main(args){println!("once");helper::value()}"##,
+		Some(r##"pub fn value(){let x=b"abc";x[0]=1;x.len()}"##),
+		None,
+		0,
+	);
+	check(
+		"shift-set-before",
+		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len();f();42}"##,
+		None,
+		Some("FormatSpec"),
+		0,
+	);
+	check(
+		"shift-set-after",
+		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len();f();42}fn f(){println!("{:x}",255);}"##,
+		None,
+		Some("FormatSpec"),
+		0,
+	);
+	check(
+		"earlier",
+		r##"pub fn main(_){println!("once");println!("{:x}",255);let x=b"abc";x.clear();42}"##,
+		None,
+		Some("FormatSpec"),
+		0,
+	);
+	check(
+		"await-key",
+		r##"pub async fn main(_){println!("once");let x=b"abc";x[f().await]=1;x.len()}async fn f(){1}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"await-rhs",
+		r##"pub async fn main(_){println!("once");let x=b"abc";x[0]=f().await;x.len()}async fn f(){1}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"veto-converted",
+		r##"pub fn main(_){println!("once");let s="ab";let x=s.into_bytes();x[0]=x[1];42}"##,
+		None,
+		Some("Method"),
+		0,
+	);
+	check(
+		"veto-copy",
+		r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();let y=c.clone();y[0]={1};x.len()}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"veto-bind",
+		r##"pub fn main(_){println!("once");let x=b"a";x=b"b";x[0]=1;x}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"veto-copy-call",
+		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clear();let z=c;z}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"veto-literal-group",
+		r##"pub fn main(_){println!("once");(b"abc")[0]=1;42}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"veto-bare",
+		r##"pub fn main(_){println!("once");let x=b"";x.pop();true}"##,
+		None,
+		Some("ByteStr"),
+		0,
+	);
+	check(
+		"write-cleared",
+		r##"pub fn main(_){println!("once");let x=b"";x.push(65);x.clear();x.push(128);x[0]=0;x[0]}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"converted-independent",
+		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x.clone();y[0]=255;(x[0],y[0])}"##,
+		None,
+		None,
+		0,
+	);
+	check(
+		"group-write",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x[0])=122;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+	check(
+		"group-compound",
+		r##"pub fn main(_){println!("once");let x=b"abc";(x[0])+=1;x}"##,
+		None,
+		Some("ByteStr"),
+		1,
+	);
+}
+
+#[test]
+fn byte_mutation_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("byte-mutation-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let x=b"abc";let i=0;while i<20{println!("{}",i);x[0]=i;i+=1;}x.clear();x.len()}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n0\n"
 			);
 			assert!(actual.stdout.starts_with(&reference.stdout));
 			assert!(larger.stdout.starts_with(&actual.stdout));

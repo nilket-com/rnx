@@ -1,4 +1,4 @@
-//! Private byte calls store packed literals or a read tag in the argument pool.
+//! Private byte calls store packed literals or an operation tag in the argument pool.
 use super::*;
 
 impl Function {
@@ -62,6 +62,9 @@ pub(in crate::execution) const FIRST_BYTE_TAG: u32 = u32::MAX - 1;
 pub(in crate::execution) const LAST_BYTE_TAG: u32 = u32::MAX - 2;
 // With two operands the tag follows both slots, never a pattern payload.
 pub(in crate::execution) const INDEX_TAG: u32 = u32::MAX - 3;
+pub(in crate::execution) const CLEAR_TAG: u32 = u32::MAX - 4;
+pub(in crate::execution) const SET_TAG: u32 = u32::MAX - 5;
+const _: () = assert!(CLEAR_TAG as usize > MAX_CODE_BYTES && SET_TAG as usize > MAX_CODE_BYTES);
 const _: () = assert!(INDEX_TAG as usize > MAX_CODE_BYTES);
 const _: () =
 	assert!(FIRST_BYTE_TAG as usize > MAX_CODE_BYTES && LAST_BYTE_TAG as usize > MAX_CODE_BYTES);
@@ -71,6 +74,23 @@ pub(in crate::execution) enum ByteRead<'a> {
 	First,
 	Last,
 	Index(u32),
+	Clear,
+	Set { key: u32, value: u32 },
+}
+impl ByteRead<'_> {
+	// Only mutations require a separate unit destination. The two
+	// scalar operands may refer to the same local.
+	pub(in crate::execution) fn check_output(&self, receiver: u32, out: u32) -> Result<()> {
+		match *self {
+			Self::Clear if receiver == out => Err(invalid()),
+			Self::Set { key, value }
+				if receiver == out || [key, value].iter().any(|&n| n == receiver || n == out) =>
+			{
+				Err(invalid())
+			}
+			_ => Ok(()),
+		}
+	}
 }
 
 pub(in crate::execution) fn byte_read_descriptor(
@@ -78,6 +98,16 @@ pub(in crate::execution) fn byte_read_descriptor(
 	start: u32,
 	count: u32,
 ) -> Result<ByteRead<'_>> {
+	if count == 3 {
+		let [_, key, value, SET_TAG] = *pool
+			.get(start as usize..)
+			.and_then(|words| words.first_chunk::<4>())
+			.ok_or_else(invalid)?
+		else {
+			return Err(invalid());
+		};
+		return Ok(ByteRead::Set { key, value });
+	}
 	if count == 2 {
 		let [_, key, INDEX_TAG] = *pool
 			.get(start as usize..)
@@ -93,6 +123,7 @@ pub(in crate::execution) fn byte_read_descriptor(
 	}
 	let at = start.checked_add(1).ok_or_else(invalid)?;
 	match *pool.get(at as usize).ok_or_else(invalid)? {
+		CLEAR_TAG => Ok(ByteRead::Clear),
 		FIRST_BYTE_TAG => Ok(ByteRead::First),
 		LAST_BYTE_TAG => Ok(ByteRead::Last),
 		_ => {
@@ -109,6 +140,7 @@ mod tests {
 	#[test]
 	fn pattern_operand_precedes_the_packed_bytes() {
 		check_read_descriptors();
+		check_mutation_descriptors();
 		let pool = [7, 5, u32::from_le_bytes(*b"abcd"), 0xff];
 		assert_eq!(
 			byte_pattern_descriptor(&pool, 0, 1).unwrap(),
@@ -353,6 +385,132 @@ mod tests {
 			} else {
 				assert!(matches!(sealed,Err(e) if e.kind==ErrorKind::InvalidCode));
 			}
+		}
+	}
+
+	fn check_mutation_descriptors() {
+		let build = |pool: &[u32], start, count, out, template: bool| -> Result<Builder> {
+			let mut f = Function::new(4, 3)?;
+			let at = Location {
+				source: 0,
+				revision: 0,
+				start: 0,
+				end: 1,
+			};
+			f.arguments(pool)?;
+			f.push(
+				Op::Call {
+					function: MATCH_LITERAL_BYTES,
+					out,
+					args_start: start,
+					args_len: count,
+				},
+				at,
+			)?;
+			if template {
+				f.push(
+					Op::Template {
+						out: 3,
+						args_start: 0,
+						args_len: 2,
+					},
+					at,
+				)?;
+			}
+			f.push(Op::Return { value: 3 }, at)?;
+			let mut b = Builder::default();
+			b.push(f)?;
+			Ok(b)
+		};
+		for (words, count) in [
+			(&[0, CLEAR_TAG][..], 1),
+			(&[0, 1, 2, SET_TAG], 3),
+			(&[0, 1, 1, SET_TAG], 3),
+		] {
+			let seal = |args: &[u32], start, n, out| {
+				build(args, start, n, out, false)
+					.unwrap()
+					.finish_validated(&nominal_valid)
+			};
+			assert!(seal(words, 0, count, 3).is_ok());
+			assert!(
+				matches!(build(words,0,count,3,false).unwrap().finish(),Err(e) if e.kind==ErrorKind::InvalidCode)
+			);
+			for end in 0..words.len() {
+				assert!(
+					matches!(seal(&words[..end],0,count,3),Err(e) if e.kind==ErrorKind::InvalidCode)
+				);
+			}
+			for n in [0, 1, 2, 3, 4, u32::MAX] {
+				// A count of one can reinterpret a small key as a packed pattern length.
+				if n != count && !(count == 3 && n == 1) {
+					assert!(matches!(seal(words,0,n,3),Err(e) if e.kind==ErrorKind::InvalidCode));
+				}
+			}
+			assert!(seal(words, u32::MAX, count, 3).is_err());
+			for out in [0, 4, u32::MAX] {
+				assert!(seal(words, 0, count, out).is_err());
+			}
+			for i in 0..count as usize {
+				for bad in [0, 3, 4, u32::MAX] {
+					if i == 0 && bad == 0 {
+						continue;
+					}
+					let mut damaged = words.to_vec();
+					damaged[i] = bad;
+					assert!(seal(&damaged, 0, count, 3).is_err());
+				}
+			}
+			let tag = words[count as usize];
+			for bad in [
+				u32::MAX,
+				if count == 1 { SET_TAG } else { CLEAR_TAG },
+				INDEX_TAG,
+			] {
+				let mut damaged = words.to_vec();
+				damaged[count as usize] = bad;
+				assert!(seal(&damaged, 0, count, 3).is_err());
+			}
+			assert!(
+				matches!(byte_read_descriptor(&[0,4,tag],0,1),Ok(ByteRead::Pattern([word],4)) if *word==tag)
+			);
+		}
+		// The template payload is outside the call operand pool.
+		let words = [0, 6, 0, 1, 0, 0, 0, 0, 0, 0];
+		assert!(
+			matches!(build(&words,2,3,3,true).unwrap().finish_validated(&nominal_valid),Err(e) if e.kind==ErrorKind::InvalidCode)
+		);
+	}
+
+	impl Code {
+		pub(in crate::execution) fn corrupt_mutation_for_test(
+			&mut self,
+			id: u32,
+			count: usize,
+			word: usize,
+			overlap: bool,
+		) {
+			let f = &mut self.functions[id as usize];
+			let Op::Call {
+				function: MATCH_LITERAL_BYTES,
+				out,
+				args_start,
+				args_len,
+			} = f.operation(count).unwrap()
+			else {
+				panic!("missing mutation")
+			};
+			assert_eq!(args_len as usize, count);
+			let start = args_start as usize;
+			f.args[start + word] = if word == count {
+				u32::MAX
+			} else if !overlap {
+				f.slots
+			} else if word == 0 {
+				out
+			} else {
+				f.args[start]
+			};
 		}
 	}
 }

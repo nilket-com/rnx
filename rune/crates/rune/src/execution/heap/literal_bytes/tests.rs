@@ -36,7 +36,9 @@ pub(super) fn observe_read(store: &Store, handle: Handle, len: usize) {
 	});
 }
 
+type Mutation = (Option<usize>, Observation);
 std::thread_local! {
+	static MUTATIONS: RefCell<Option<std::vec::Vec<Mutation>>> = const { RefCell::new(None) };
 	static READS: RefCell<Option<std::vec::Vec<Read>>> = const { RefCell::new(None) };
 	static TRACE: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
 	static REJECTIONS: RefCell<Option<std::vec::Vec<Observation>>> = const { RefCell::new(None) };
@@ -58,6 +60,14 @@ fn snapshot(store: &Store, value: Value) -> Observation {
 		charged: store.payload_bytes(),
 		live: store.live_entries(),
 	}
+}
+
+pub(super) fn observe_mutation(store: &Store, receiver: Value, index: Option<usize>) {
+	MUTATIONS.with_borrow_mut(|events| {
+		if let Some(events) = events {
+			events.push((index, snapshot(store, receiver)));
+		}
+	});
 }
 
 pub(super) fn observe(store: &Store, value: Value) {
@@ -177,6 +187,7 @@ fn literals_in_value_pattern_and_constant_positions_refuse_before_execution() {
 #[test]
 fn length_locals_release_the_materialized_leaf_at_every_exit() {
 	check_byte_indexes();
+	check_byte_mutations();
 	check_end_reads();
 	check_size_queries();
 	check_unused_byte_lifetimes();
@@ -2963,4 +2974,503 @@ fn check_byte_indexes() {
 			check_query_leaf(&t[1], &r[2], "hé".as_bytes(), 3, t[0].capacity + 3);
 		},
 	);
+}
+
+fn check_byte_mutations() {
+	check_mutation_limits();
+	check_mutation_faults();
+	for count in [1, 3] {
+		for after in [false, true] {
+			for sibling in [false, true] {
+				check_mutation_boundary(count, after, sibling, false);
+				if count == 3 && !after {
+					check_mutation_boundary(count, after, sibling, true);
+				}
+			}
+		}
+		let body = if count == 1 { "x.clear()" } else { "x[0]=1" };
+		for helper in [false, true] {
+			let (name, source) = if helper {
+				(
+					"write",
+					std::format!(
+						r#"pub fn main(){{write()}} pub fn write(){{let x=b"abc";{body}}}"#
+					),
+				)
+			} else {
+				(
+					"main",
+					std::format!(r#"pub fn main(){{let x=b"abc";{body}}}"#),
+				)
+			};
+			for word in 0..=count {
+				for overlap in [false, true] {
+					if overlap && word == count {
+						continue;
+					}
+					let mut program = compile(&source).unwrap();
+					let id = program.function(Hash::type_hash([name])).unwrap();
+					program
+						.code
+						.corrupt_mutation_for_test(id, count, word, overlap);
+					MUTATIONS.replace(Some(std::vec::Vec::new()));
+					exercise_query(
+						&program,
+						one_slot(3),
+						Err(ErrorKind::InvalidCode),
+						QueryExit::Run,
+						None,
+						|t, r| {
+							assert_eq!(t.len(), 1);
+							assert!(r.is_empty());
+						},
+					);
+					assert!(MUTATIONS.take().unwrap().is_empty());
+				}
+			}
+		}
+	}
+}
+
+fn mutations(
+	body: &str,
+	limits: Limits,
+	expected: core::result::Result<Value, ErrorKind>,
+	check: impl Fn(&[Observation], &[Read], &[Mutation]),
+) {
+	let source = std::format!("pub fn main(){{{body}}}");
+	let program = compile(&source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+	MUTATIONS.replace(Some(std::vec::Vec::new()));
+	exercise_query(&program, limits, expected, QueryExit::Run, None, |t, r| {
+		let events = MUTATIONS.replace(Some(std::vec::Vec::new())).unwrap();
+		check(t, r, &events);
+	});
+	MUTATIONS.take();
+}
+
+fn check_mutation_limits() {
+	use ErrorKind::StoreCapacity;
+	for byte in [0, 128, 255] {
+		let body = std::format!(r#"let x=b"abc";x[0]={byte};x[0]={byte};x[0]"#);
+		mutations(&body, one_slot(3), Ok(Value::U64(byte)), |t, r, m| {
+			assert_eq!((t.len(), r.len(), m.len()), (1, 1, 2));
+			for (index, event) in m {
+				assert_eq!(
+					(*index, event.handle, event.capacity),
+					(Some(0), t[0].handle, 3)
+				);
+				check_query_leaf(event, &r[0], &[byte as u8, 98, 99], 1, 3);
+			}
+		});
+	}
+	for (body, entries, bytes, n) in [
+		(r#"let x=b"";x.clear()"#, 1, 0, 0),
+		(r#"let x=b"abc";x[0]=1"#, 1, 3, 0),
+		(r#"let x=b"abc";let c=x.clone();c.clear()"#, 2, 6, 1),
+		(
+			r#"let x=b"abc";let c=x.clone();let d=c.clone();d[0]=1"#,
+			3,
+			9,
+			2,
+		),
+		(
+			r#"let s=String::with_capacity(42);s.push('a');let x=s.into_bytes();x[0]=1"#,
+			2,
+			42,
+			0,
+		),
+	] {
+		mutations(
+			body,
+			Limits { entries, bytes },
+			Ok(Value::Unit),
+			|t, _, m| {
+				assert_eq!((t.len(), m.len()), (n + 1, 1));
+				let event = &m[0].1;
+				assert_eq!((event.live, event.charged), (entries, bytes));
+				assert_eq!((event.handle, event.capacity), (t[n].handle, t[n].capacity));
+				for earlier in &t[..n] {
+					assert_ne!(event.handle, earlier.handle);
+				}
+			},
+		);
+		for limits in [
+			Some(Limits {
+				entries: entries - 1,
+				bytes,
+			}),
+			bytes.checked_sub(1).map(|bytes| Limits { entries, bytes }),
+		]
+		.into_iter()
+		.flatten()
+		{
+			mutations(body, limits, Err(StoreCapacity), |_, _, m| {
+				assert!(m.is_empty())
+			});
+		}
+	}
+	for (text, capacity) in [("", 0), ("abc", 3)] {
+		let body = std::format!(r#"let x=b"{text}";x.clear();x.clear();x.push(128);x[0]"#);
+		let peak = if capacity == 0 { 8 } else { capacity };
+		mutations(&body, one_slot(peak), Ok(Value::U64(128)), |t, r, m| {
+			assert_eq!((t.len(), m.len(), r.len()), (1, 2, 1));
+			assert_eq!(t[0].bytes, text.as_bytes());
+			for (index, event) in m {
+				assert_eq!(
+					(*index, event.handle, event.capacity),
+					(None, t[0].handle, capacity)
+				);
+				assert!(event.bytes.is_empty());
+				assert_eq!((event.live, event.charged), (1, capacity));
+			}
+			assert_eq!(
+				(r[0].handle, r[0].live, r[0].charged, r[0].len),
+				(t[0].handle, 1, peak, 1)
+			);
+		});
+	}
+	mutations(
+		r#"let x=b"";x.clear();x.push(128)"#,
+		one_slot(7),
+		Err(StoreCapacity),
+		|_, _, m| {
+			assert_eq!((m.len(), m[0].1.live, m[0].1.charged), (1, 1, 0));
+		},
+	);
+	mutations(
+		r#"let x=b"abc";x.push(1);x.clear();x.push(2);x[0]"#,
+		one_slot(8),
+		Ok(Value::U64(2)),
+		|t, r, m| {
+			assert_eq!((m.len(), m[0].1.capacity, m[0].1.charged), (1, 8, 8));
+			assert_eq!((r[0].handle, r[0].charged), (t[0].handle, 8));
+		},
+	);
+	mutations(
+		r#"let x=b"abc";x.clear();let y=x.clone();y.len()"#,
+		Limits {
+			entries: 2,
+			bytes: 3,
+		},
+		Ok(Value::U64(0)),
+		|t, _, m| {
+			assert_eq!(
+				(t.len(), m.len(), t[1].capacity, t[1].charged),
+				(2, 1, 0, 3)
+			);
+		},
+	);
+	mutations(
+		r#"let x=b"abc";let c=x.clone();let saved=x[0];x[0]=255;c.clear();saved+x[0]+c.len()"#,
+		Limits {
+			entries: 2,
+			bytes: 6,
+		},
+		Ok(Value::U64(352)),
+		|t, _, m| {
+			assert_eq!((m.len(), t.len()), (2, 2));
+			for i in 0..2 {
+				assert_eq!(m[i].1.handle, t[i].handle);
+				assert_eq!((m[i].1.live, m[i].1.charged), (2, 6));
+			}
+			assert_ne!(t[0].handle, t[1].handle);
+		},
+	);
+	mutations(
+		r#"let x=b"abc";let c=x.clone();x[0]=255;c[0]"#,
+		Limits {
+			entries: 2,
+			bytes: 6,
+		},
+		Ok(Value::U64(97)),
+		|t, r, m| {
+			assert_eq!(m[0].1.handle, t[0].handle);
+			assert_eq!(r.last().unwrap().handle, t[1].handle);
+		},
+	);
+}
+
+fn check_mutation_faults() {
+	use ErrorKind::{DivisionByZero, IndexOutOfBounds, IntegerCoercion, Overflow, Panic};
+	for (body, extent, kind, message, writes) in [
+		(
+			"x[1/0]=2/0",
+			"1/0",
+			DivisionByZero,
+			"Division by zero in `i64` division (`/`)",
+			0,
+		),
+		(
+			"x[-1]=1/0",
+			"1/0",
+			DivisionByZero,
+			"Division by zero in `i64` division (`/`)",
+			0,
+		),
+		(
+			"x[-1]=256",
+			"x[-1]=256",
+			IntegerCoercion,
+			"Failed to convert value `-1` to integer `usize`",
+			0,
+		),
+		(
+			"x[3]=256",
+			"x[3]=256",
+			IntegerCoercion,
+			"Failed to convert value `256` to integer `u8`",
+			0,
+		),
+		(
+			"x[3]=0",
+			"x[3]=0",
+			IndexOutOfBounds,
+			"Index out of bounds, the length is `3` but the index is `3`",
+			0,
+		),
+		(
+			"x[9223372036854775807i64+1]=0",
+			"9223372036854775807i64+1",
+			Overflow,
+			"Numerical overflow in `i64` addition (`+`)",
+			0,
+		),
+		(
+			"x[0]=0u64-1u64",
+			"0u64-1u64",
+			Overflow,
+			"Numerical underflow in `u64` subtraction (`-`)",
+			0,
+		),
+		(
+			"x.clear();x[0]",
+			"x[0]",
+			Panic,
+			"Panicked: missing bytes slice",
+			1,
+		),
+		(
+			"x.clear();x[0]=1",
+			"x[0]=1",
+			IndexOutOfBounds,
+			"Index out of bounds, the length is `0` but the index is `0`",
+			1,
+		),
+		(
+			"(x[0]=1,1/0)",
+			"1/0",
+			DivisionByZero,
+			"Division by zero in `i64` division (`/`)",
+			1,
+		),
+		(
+			"(1/0,x[0]=1)",
+			"1/0",
+			DivisionByZero,
+			"Division by zero in `i64` division (`/`)",
+			0,
+		),
+	] {
+		let source = std::format!(r#"pub fn main(){{let x=b"abc";{body}}}"#);
+		MUTATIONS.replace(Some(std::vec::Vec::new()));
+		exercise_index(
+			&compile(&source).unwrap(),
+			one_slot(3),
+			Err(kind),
+			QueryExit::Run,
+			None,
+			Some((&source, extent, message)),
+			|t, _| {
+				assert_eq!(t.len(), 1);
+				assert_eq!(
+					MUTATIONS.replace(Some(std::vec::Vec::new())).unwrap().len(),
+					writes
+				);
+			},
+		);
+		MUTATIONS.take();
+	}
+}
+
+fn check_mutation_boundary(count: usize, after: bool, sibling: bool, fail: bool) {
+	use crate::execution::code::{Op, BIND_LITERAL_BYTES, CLEAR_TAG, MATCH_LITERAL_BYTES, SET_TAG};
+	let pc = 257 - usize::from(after);
+	let bind = pc - count;
+	let prefix = if sibling { r#"let y=b"abc";"# } else { "" };
+	let filler = "1;".repeat(bind - usize::from(sibling));
+	let body = if count == 1 {
+		"x.clear();x.len()"
+	} else if fail {
+		"x[3]=128;x.len()"
+	} else {
+		"x[0]=128;x.len()"
+	};
+	let source = std::format!(r#"pub fn main(){{{prefix}{filler}let x=b"abc";{body}}}"#);
+	let program = compile(&source).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let f = program.code.function(main).unwrap();
+	for i in 0..=257 {
+		assert_eq!(f.cached_ref(i).unwrap().charged, i == 0 || i == 257);
+	}
+	let Op::Call {
+		function: BIND_LITERAL_BYTES,
+		out: slot,
+		..
+	} = f.operation(bind).unwrap()
+	else {
+		panic!("missing local")
+	};
+	let Op::Call {
+		function: MATCH_LITERAL_BYTES,
+		args_len,
+		args_start,
+		out,
+	} = f.operation(pc).unwrap()
+	else {
+		panic!("missing mutation")
+	};
+	assert_eq!(args_len as usize, count);
+	let words = &f.args[args_start as usize..][..=count];
+	assert_eq!(words[0], slot);
+	assert!(!words[..count].contains(&out));
+	if count == 1 {
+		assert_eq!(words[1], CLEAR_TAG);
+	} else {
+		assert_eq!(words[3], SET_TAG);
+		for (i, n) in [(1, if fail { 3 } else { 0 }), (2, 128)] {
+			assert!(
+				matches!(f.operation(bind+i).unwrap(),Op::Literal{out,value:Value::I64(v)} if out==words[i] && v==n)
+			);
+		}
+	}
+	let entries = 1 + usize::from(sibling);
+	let limits = Limits {
+		entries,
+		bytes: 3 * entries,
+	};
+	let completed = if fail {
+		Err(ErrorKind::IndexOutOfBounds)
+	} else {
+		Ok(Value::U64(if count == 1 { 0 } else { 3 }))
+	};
+	let check = |changed: bool| {
+		TRACE.with_borrow(|trace| {
+			MUTATIONS.with_borrow(|events| {
+				let t = trace.as_ref().unwrap();
+				let m = events.as_ref().unwrap();
+				assert_eq!(t.len(), entries);
+				assert_eq!(m.len(), usize::from(changed));
+				{
+					let original = &t[entries - 1];
+					assert_eq!(original.bytes, b"abc");
+					assert_eq!((original.live, original.charged), (entries, 3 * entries));
+					if changed {
+						let (index, event) = &m[0];
+						assert_eq!(event.handle, original.handle);
+						assert_eq!(
+							(event.capacity, event.live, event.charged),
+							(3, entries, 3 * entries)
+						);
+						assert_eq!(*index, (count == 3).then_some(0));
+						assert_eq!(
+							event.bytes.as_slice(),
+							if count == 1 { &[][..] } else { &[128, 98, 99] }
+						);
+					}
+				}
+			})
+		});
+	};
+	for (exit, result, bound, changed) in [
+		(
+			QueryExit::Fuel(0),
+			Err(ErrorKind::FuelExhausted),
+			false,
+			false,
+		),
+		(
+			QueryExit::Cancel(0),
+			Err(ErrorKind::Cancelled),
+			false,
+			false,
+		),
+		(
+			QueryExit::Fuel(1),
+			Err(ErrorKind::FuelExhausted),
+			true,
+			after,
+		),
+		(QueryExit::Cancel(1), Err(ErrorKind::Cancelled), true, after),
+		(QueryExit::Run, completed, true, !fail),
+	] {
+		MUTATIONS.replace(Some(std::vec::Vec::new()));
+		exercise_query(&program, limits, result, exit, None, |t, _| {
+			assert_eq!(t.len(), if bound { entries } else { 0 });
+			assert_eq!(
+				MUTATIONS.replace(Some(std::vec::Vec::new())).unwrap().len(),
+				usize::from(changed)
+			);
+		});
+		MUTATIONS.take();
+	}
+	let reuse = compile("pub fn main(){42}").unwrap();
+	for exit in [
+		QueryExit::Run,
+		QueryExit::CancelPaused,
+		QueryExit::DropPaused,
+	] {
+		let mut executor = Executor::new().unwrap();
+		let mut store = Store::new(limits).unwrap();
+		MUTATIONS.replace(Some(std::vec::Vec::new()));
+		TRACE.replace(Some(std::vec::Vec::new()));
+		let entry = executor.prepare(&program, &mut store, main, &[]).unwrap();
+		let mut call = entry.start_sliced(10).unwrap();
+		assert!(matches!(
+			call.resume(NonZeroUsize::MIN),
+			SliceOutcome::Limited
+		));
+		assert_eq!(call.remaining_work(), 9);
+		assert_eq!(call.before_call(MATCH_LITERAL_BYTES), !after);
+		check(after);
+		match exit {
+			QueryExit::DropPaused => drop(call),
+			QueryExit::CancelPaused => {
+				let error = call.cancel();
+				drop(call);
+				assert!(error.cleanup_error.is_none());
+				assert_eq!(error.error.kind, ErrorKind::Cancelled);
+			}
+			_ => match call.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Complete(root) => {
+					drop(call);
+					assert_eq!(Ok(store.import(&root).unwrap()), completed);
+					store.root_release(root).unwrap();
+				}
+				SliceOutcome::Failed(failure) => {
+					drop(call);
+					assert!(failure.cleanup_error.is_none());
+					assert_eq!(Err(failure.error.kind), completed);
+				}
+				SliceOutcome::Limited => panic!("unexpected extra charge"),
+			},
+		}
+		check(after || (!fail && matches!(exit, QueryExit::Run)));
+		TRACE.take();
+		MUTATIONS.take();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		let root = executor
+			.invoke(
+				&reuse,
+				&mut store,
+				reuse.function(Hash::type_hash(["main"])).unwrap(),
+				&[],
+				10,
+			)
+			.unwrap();
+		assert_eq!(store.import(&root).unwrap(), Value::I64(42));
+		store.root_release(root).unwrap();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
 }

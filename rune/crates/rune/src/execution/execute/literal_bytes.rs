@@ -62,7 +62,34 @@ impl Executor {
 			if id == MATCH_LITERAL_BYTES {
 				use code::ByteRead;
 				let read = code::byte_read_descriptor(&function.args, args_start, args_len)?;
+				read.check_output(arg, out)?;
 				match read {
+					ByteRead::Clear => {
+						store.clear_local_bytes(value)?;
+						Value::Unit
+					}
+					ByteRead::Set { key, value: rhs } => {
+						let operand = |slot: u32| {
+							base.checked_add(slot as usize)
+								.and_then(|n| self.slots.get(n))
+								.copied()
+								.ok_or_else(invalid)
+						};
+						let key = operand(key)?;
+						let rhs = operand(rhs)?;
+						// Assignment converts both operands before checking the live length.
+						let at = index_value(key)?;
+						let integer = IntValue::of(rhs).ok_or_else(invalid)?;
+						let byte = u8::try_from(integer.wide()).map_err(|_| {
+							error(ErrorKind::IntegerCoercion).with_detail(Detail::Coerce {
+								value: integer,
+								to: IntTarget::U8,
+							})
+						})?;
+						store.set_local_byte(value, at, byte)?;
+						Value::Unit
+					}
+
 					ByteRead::Index(key) => {
 						let slot = base.checked_add(key as usize).ok_or_else(invalid)?;
 						// Key conversion takes precedence even on an empty leaf.

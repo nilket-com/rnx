@@ -16,8 +16,8 @@ mod ready_select;
 #[cfg(test)]
 pub(super) use literal_bytes::byte_pattern_descriptor;
 pub(super) use literal_bytes::{
-	byte_read_descriptor, literal_bytes_descriptor, ByteRead, FIRST_BYTE_TAG, INDEX_TAG,
-	LAST_BYTE_TAG,
+	byte_read_descriptor, literal_bytes_descriptor, ByteRead, CLEAR_TAG, FIRST_BYTE_TAG, INDEX_TAG,
+	LAST_BYTE_TAG, SET_TAG,
 };
 mod missing_methods;
 use missing_methods::MethodEntry;
@@ -1351,7 +1351,9 @@ fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 
 impl CertifiedIntrinsic {
 	fn accepts(self, len: u32) -> bool {
-		self.id == DEBUG_LINES || self.arity == len || (self.id == MATCH_LITERAL_BYTES && len == 2)
+		self.id == DEBUG_LINES
+			|| self.arity == len
+			|| (self.id == MATCH_LITERAL_BYTES && matches!(len, 2 | 3))
 	}
 }
 
@@ -2317,7 +2319,9 @@ fn validate_operands(
 						if matches!(function, BIND_LITERAL_BYTES | DISCARD_LITERAL_BYTES) {
 							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						} else if function == MATCH_LITERAL_BYTES {
-							byte_read_descriptor(&f.args[..args_prefix], args_start, args_len)?;
+							let descriptor =
+								byte_read_descriptor(&f.args[..args_prefix], args_start, args_len)?;
+							descriptor.check_output(f.args[args_start as usize], out)?;
 						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
 					};

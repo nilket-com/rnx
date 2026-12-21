@@ -44,6 +44,37 @@ impl Store {
 		Ok(dest)
 	}
 
+	fn local_bytes_mut(&mut self, receiver: Value) -> Result<&mut Vec<u8>> {
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Payload::Bytes(bytes) = self.mutable(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		Ok(bytes)
+	}
+
+	pub(crate) fn clear_local_bytes(&mut self, receiver: Value) -> Result<()> {
+		// Charge follows capacity, which clear preserves even for an empty leaf.
+		self.local_bytes_mut(receiver)?.clear();
+		#[cfg(test)]
+		tests::observe_mutation(self, receiver, None);
+		Ok(())
+	}
+
+	pub(crate) fn set_local_byte(&mut self, receiver: Value, index: usize, byte: u8) -> Result<()> {
+		let bytes = self.local_bytes_mut(receiver)?;
+		let length = bytes.len();
+		let dest = bytes.get_mut(index).ok_or_else(|| {
+			err(ErrorKind::IndexOutOfBounds)
+				.with_detail(super::super::error::Detail::OutOfRange { index, length })
+		})?;
+		*dest = byte;
+		#[cfg(test)]
+		tests::observe_mutation(self, receiver, Some(index));
+		Ok(())
+	}
+
 	pub(crate) fn push_local_byte(&mut self, receiver: Value, argument: Value) -> Result<()> {
 		use super::super::error::{Detail, HostCause, IntTarget, IntValue};
 		let Some(integer) = IntValue::of(argument) else {

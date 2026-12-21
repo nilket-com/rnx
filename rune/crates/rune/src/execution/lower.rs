@@ -1084,29 +1084,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.emit(Op::Copy { out, value }, span)?;
 			}
 
-			E::Index(index) => {
-				// The reference defers a bare local address rather than copying
-				// its value: RHS rebinding changes the receiver read at Set.
-				// Nontrivial target expressions materialize before index/RHS.
-				let array = self.array_store_target(index.target)?;
-				let target = match array {
-					Some(target) => target,
-					None => self.assignment_operand(index.target, span)?,
-				};
-				let key = self.assignment_operand(index.index, span)?;
-				let value = self.operand(assign.rhs)?;
-				if array.is_some() {
-					return self.emit_array_store(target, key, value, span);
-				}
-				self.emit(
-					Op::Set {
-						value: target,
-						index: key,
-						new: value,
-					},
-					span,
-				)?;
-			}
+			E::Index(index) => return self.assign_index(index, assign.rhs, span),
 
 			E::FieldAccess(field) => {
 				let target = self.assignment_operand(field.expr, span)?;
@@ -1115,6 +1093,36 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 			_ => return Err(self.refused(span, Refusal::Assignment)),
 		}
+
+		Ok(())
+	}
+
+	#[inline(never)]
+	fn assign_index(&mut self, index: &hir::ExprIndex, rhs: hir::ExprId, span: Span) -> Result<()> {
+		if self.assign_byte(index, rhs, span)? {
+			return Ok(());
+		}
+		// The reference defers a bare local address rather than copying
+		// its value: RHS rebinding changes the receiver read at Set.
+		// Nontrivial target expressions materialize before index/RHS.
+		let array = self.array_store_target(index.target)?;
+		let target = match array {
+			Some(target) => target,
+			None => self.assignment_operand(index.target, span)?,
+		};
+		let key = self.assignment_operand(index.index, span)?;
+		let value = self.operand(rhs)?;
+		if array.is_some() {
+			return self.emit_array_store(target, key, value, span);
+		}
+		self.emit(
+			Op::Set {
+				value: target,
+				index: key,
+				new: value,
+			},
+			span,
+		)?;
 
 		Ok(())
 	}
