@@ -582,6 +582,7 @@ fn trusted_format_expansion_checks_constant_strings_and_precision() {
 	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
 )]
 fn deferred_local_index_and_compound_assignment_regressions() {
+	check_deferred_lifetimes();
 	for (source, expected) in [
 		(
 			"pub fn main() { let v=[0,0]; let i=0; v[i]={i=1;100}; v[0]*1000+v[1] }",
@@ -777,4 +778,282 @@ fn materialized_constants_are_independent_and_release_their_storage() {
 		),
 		Value::Bool(true)
 	);
+}
+
+fn grouped_program(text: &str) -> frontend::Program {
+	let mut sources = Sources::new();
+	sources.insert(Source::memory(text).unwrap()).unwrap();
+	frontend::compile(
+		&mut sources,
+		&Context::with_default_modules().unwrap(),
+		&mut Diagnostics::new(),
+		7,
+	)
+	.unwrap()
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LocalExit {
+	Run,
+	Fuel(usize),
+	Cancel(usize),
+	CancelPaused,
+	DropPaused,
+}
+
+fn check_deferred_lifetimes() {
+	use ErrorKind::{AccessConflict, IndexOutOfBounds, Type};
+	for (body, expected) in [
+		("let x=[1];X[{x=[7];0}]", Ok(7)),
+		("let x=[1];let y=x;X[0]={x=[2];9};100*x[0]+y[0]", Ok(901)),
+		(
+			"let x=[1];let z=x;let f=move || z;X[0]={x=[2];9};x[0]",
+			Ok(9),
+		),
+		(
+			"let x=[1];let z=x;let f=move || z;X[0]",
+			Err(AccessConflict),
+		),
+		("let x=[1];X[0]={x=[];9};0", Err(IndexOutOfBounds)),
+		("let x=[1];X[0]={x=2;9};0", Err(Type)),
+		("let x=(1,2);X.0={x=(4,5);7};x.0", Ok(7)),
+		("let x=#{a:2};X.a+={x=#{a:3};9};x.a", Ok(12)),
+		("let x=#{a:2};X.a+={x=#{b:3};9};0", Err(IndexOutOfBounds)),
+		(
+			r#"let x=#{a:1};let k="a";X[K]+={x=#{b:2};k="b";9};x.b"#,
+			Ok(11),
+		),
+		(
+			r#"let x=#{a:1};let k="a";X[K]+={k="b";9};0"#,
+			Err(IndexOutOfBounds),
+		),
+		(
+			r#"let x=#{a:1};let k="a";let z=k;let f=move || z;X[K]={k="b";9};x.b"#,
+			Ok(9),
+		),
+		("let x=[1];let k=0;loop{X[K]={x=[2];break;9};}x[0]", Ok(2)),
+		(
+			"let x=[1];let k=0;let i=0;while i<2{i+=1;X[K]={x=[i];continue;9};}x[0]",
+			Ok(2),
+		),
+	] {
+		for (receiver, key) in [("x", "k"), ("((x))", "(k)")] {
+			let body = body.replace('X', receiver).replace('K', key);
+			let source = std::format!("pub fn main(log){{{body}}}");
+			let program = grouped_program(&source);
+			for sliced in [false, true] {
+				assert_eq!(
+					run_local_exit(&program, 32, sliced, LocalExit::Run, 0),
+					expected,
+					"{source}"
+				);
+			}
+		}
+	}
+
+	// Keep a third allocation live after rebinding the last owner. An
+	// early copy of either the vector or string would need one more entry.
+	for (body, cap) in [
+		("let x=[1];X[0]={x=[2];let t=[3];t[0]};x[0]", 2),
+		(
+			r#"let x=#{a:1};let k="a";x[K]={k="b";let t=[3];t[0]};x.b"#,
+			3,
+		),
+	] {
+		for (receiver, key) in [("x", "k"), ("(x)", "((k))")] {
+			let body = body.replace('X', receiver).replace('K', key);
+			let program = grouped_program(&std::format!("pub fn main(log){{{body}}}"));
+			for sliced in [false, true] {
+				assert_eq!(
+					run_local_exit(&program, cap - 1, sliced, LocalExit::Run, 0),
+					Err(ErrorKind::StoreCapacity),
+					"{body}"
+				);
+				assert_eq!(
+					run_local_exit(&program, cap, sliced, LocalExit::Run, 0),
+					Ok(3),
+					"{body}"
+				);
+			}
+		}
+	}
+	for grouped in [false, true] {
+		for read in [false, true] {
+			check_deferred_charge(grouped, read);
+		}
+	}
+}
+
+fn check_deferred_charge(grouped: bool, read: bool) {
+	use crate::execution::code::Op;
+	let (x, k) = if grouped { ("(x)", "(k)") } else { ("x", "k") };
+	let filler = "1;".repeat(260);
+	let body = if read {
+		std::format!(r#"{x}[{{log[0]+=1;{filler}x=#{{b:9}};"b"}}]"#)
+	} else {
+		std::format!(r#"{x}[{k}]={{log[0]+=1;{filler}x=#{{b:2}};k="b";9}};x.b"#)
+	};
+	let source = std::format!(r#"pub fn main(log){{let x=#{{a:1}};let k="a";{body}}}"#);
+	let program = grouped_program(&source);
+	let f = program
+		.code
+		.function(program.function(Hash::type_hash(["main"])).unwrap())
+		.unwrap();
+	let mut charges = std::vec::Vec::new();
+	for pc in 0..f.len() {
+		if f.cached_ref(pc).unwrap().charged {
+			charges.push(pc);
+		}
+	}
+	assert_eq!(charges, [0, 257]);
+	assert!(matches!(
+		f.operation(257).unwrap(),
+		Op::Literal {
+			value: Value::I64(1),
+			..
+		}
+	));
+	if grouped {
+		for local in if read {
+			&["(x)"][..]
+		} else {
+			&["(x)", "(k)"][..]
+		} {
+			let start = source.find(local).unwrap() + 1;
+			let pc = f
+				.locations
+				.iter()
+				.position(|at| at.start as usize == start && at.end as usize == start + 1)
+				.unwrap();
+			let Op::Release { value } = f.operation(pc).unwrap() else {
+				panic!("expected clean scratch at {pc}")
+			};
+			assert!(pc < 257);
+			assert!((258..f.len())
+				.any(|i| matches!(f.operation(i).unwrap(),Op::Release{value:v} if v==value)));
+		}
+	}
+	for sliced in [false, true] {
+		for tick in [0, 1] {
+			assert_eq!(
+				run_local_exit(&program, 16, sliced, LocalExit::Fuel(tick), tick as i64),
+				Err(ErrorKind::FuelExhausted)
+			);
+			assert_eq!(
+				run_local_exit(&program, 16, sliced, LocalExit::Cancel(tick), tick as i64),
+				Err(ErrorKind::Cancelled)
+			);
+		}
+		assert_eq!(
+			run_local_exit(&program, 16, sliced, LocalExit::Run, 1),
+			Ok(9)
+		);
+	}
+	for exit in [LocalExit::CancelPaused, LocalExit::DropPaused] {
+		assert_eq!(
+			run_local_exit(&program, 16, true, exit, 1),
+			Err(ErrorKind::Cancelled)
+		);
+	}
+}
+
+fn run_local_exit(
+	program: &frontend::Program,
+	entries: usize,
+	sliced: bool,
+	exit: LocalExit,
+	writes: i64,
+) -> Result<i64, ErrorKind> {
+	use crate::execution::{
+		execute::{cancel_at_charge_for_test, SliceOutcome},
+		value::Type,
+	};
+	use core::num::NonZeroUsize;
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut store = Store::new(Limits {
+		entries: entries + 1,
+		bytes: 65536,
+	})
+	.unwrap();
+	let root = store.root_list(Type::Vec, &[&store.root_i64(0)]).unwrap();
+	let log = store.import(&root).unwrap();
+	let bytes = store.payload_bytes();
+	let mut executor = Executor::new().unwrap();
+	let args = [&root];
+	let entry = executor.prepare(program, &mut store, main, &args).unwrap();
+	let fuel = if let LocalExit::Fuel(n) = exit {
+		n
+	} else {
+		100
+	};
+	if let LocalExit::Cancel(tick) = exit {
+		cancel_at_charge_for_test(Some(tick));
+	}
+	let result = if sliced {
+		let mut call = entry.start_sliced(fuel).unwrap();
+		let mut paused = false;
+		loop {
+			match call.resume(NonZeroUsize::MIN) {
+				SliceOutcome::Limited => {
+					paused = true;
+					match exit {
+						LocalExit::CancelPaused => break Some(Err(call.cancel())),
+						LocalExit::DropPaused => break None,
+						_ => continue,
+					}
+				}
+				SliceOutcome::Complete(output) => {
+					if writes != 0 {
+						assert!(paused);
+					}
+					break Some(Ok(output));
+				}
+				SliceOutcome::Failed(failure) => break Some(Err(failure)),
+			}
+		}
+	} else {
+		Some(entry.invoke(fuel))
+	};
+	cancel_at_charge_for_test(None);
+	let actual = match result {
+		Some(Ok(output)) => {
+			let Value::I64(n) = store.import(&output).unwrap() else {
+				panic!("expected integer")
+			};
+			store.root_release(output).unwrap();
+			Ok(n)
+		}
+		Some(Err(failure)) => {
+			assert!(failure.cleanup_error.is_none());
+			if matches!(exit, LocalExit::Run) {
+				assert!(failure.error.location.is_some());
+			}
+			Err(failure.error.kind)
+		}
+		None => {
+			assert!(matches!(exit, LocalExit::DropPaused));
+			Err(ErrorKind::Cancelled)
+		}
+	};
+	assert!(executor.is_idle());
+	assert_eq!(store.test_strong(log), 1);
+	assert_eq!(store.get(log, 0).unwrap(), Value::I64(writes));
+	assert_eq!((store.live_entries(), store.payload_bytes()), (1, bytes));
+	store.root_release(root).unwrap();
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	let reuse = grouped_program("pub fn main(){42}");
+	let result = executor
+		.invoke(
+			&reuse,
+			&mut store,
+			reuse.function(Hash::type_hash(["main"])).unwrap(),
+			&[],
+			1,
+		)
+		.unwrap();
+	assert_eq!(store.import(&result).unwrap(), Value::I64(42));
+	store.root_release(result).unwrap();
+	assert!(executor.is_idle());
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	actual
 }

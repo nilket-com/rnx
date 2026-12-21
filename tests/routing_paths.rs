@@ -17258,3 +17258,1404 @@ fn shared_byte_work_preserves_ordered_effect_prefixes() {
 	}
 	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
 }
+
+#[test]
+fn grouped_locals_match_the_file_oracle() {
+	let budget = "2000000";
+	let mut checked = 0;
+	let mut check = |name: &str, source: &str, refusal: Option<&str>, exit: i32| {
+		let root = scratch(&format!("group-{name}"));
+		fs::write(root.join("main.rn"), source).unwrap();
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		checked += 1;
+	};
+
+	// X and K stand for the receiver and key. Use the same program for
+	// the bare control and each nesting depth. Keep computed keys intact.
+	let group = |name: &str, n: usize| format!("{}{name}{}", "(".repeat(n), ")".repeat(n));
+
+	for (name, source, refusal, exit) in [
+		(
+			"vec-set-AB-none",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]={9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-AB-x",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]={x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-AB-k",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]={k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-AB-xk",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-AB-none",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]+={9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-AB-x",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]+={x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-AB-k",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]+={k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-AB-xk",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[K]+={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-AB-none",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]={9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-AB-x",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]={x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-AB-k",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]={k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-AB-xk",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-AB-none",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]+={9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-AB-x",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]+={x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-AB-k",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]+={k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-AB-xk",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[K]+={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-AB-none",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;X[K]={9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-AB-k",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;X[K]={k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+	] {
+		for (a, b) in [
+			(0, 0),
+			(1, 0),
+			(0, 1),
+			(1, 1),
+			(2, 0),
+			(0, 2),
+			(2, 2),
+			(3, 0),
+			(0, 3),
+			(3, 3),
+		] {
+			let src = source
+				.replace('X', &group("x", a))
+				.replace('K', &group("k", b))
+				.replace('Y', &group("y", a));
+			let id = name
+				.replace("AB", &format!("{a}{b}"))
+				.replace('N', &a.to_string());
+			check(&id, &src, refusal, exit);
+		}
+	}
+
+	for (name, source, refusal, exit) in [
+		(
+			"vec-set-11-xk-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=[1,2];let y=x;let k=0;(x)[(k)]={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-11-xk-helper",
+			r##"fn f(){let x=[1,2];let y=x;let k=0;(x)[(k)]={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-11-xk-closure",
+			r##"pub fn main(_){let f=||{let x=[1,2];let y=x;let k=0;(x)[(k)]={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])};f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-11-xk-async",
+			r##"pub async fn main(_){let x=[1,2];let y=x;let k=0;(x)[(k)]={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-11-xk-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=[1,2];let y=x;let k=0;(x)[(k)]+={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-11-xk-helper",
+			r##"fn f(){let x=[1,2];let y=x;let k=0;(x)[(k)]+={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-11-xk-closure",
+			r##"pub fn main(_){let f=||{let x=[1,2];let y=x;let k=0;(x)[(k)]+={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])};f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-11-xk-async",
+			r##"pub async fn main(_){let x=[1,2];let y=x;let k=0;(x)[(k)]+={x=[7,8];k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-1-1-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=[1,2];let y=x;let k=0;let v=(x)[{println!("key");x=[7,8];1}];(v,x[0],x[1],y[0],y[1])});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-1-1-helper",
+			r##"fn f(){let x=[1,2];let y=x;let k=0;let v=(x)[{println!("key");x=[7,8];1}];(v,x[0],x[1],y[0],y[1])} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-1-1-closure",
+			r##"pub fn main(_){let f=||{let x=[1,2];let y=x;let k=0;let v=(x)[{println!("key");x=[7,8];1}];(v,x[0],x[1],y[0],y[1])};f()}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-1-1-async",
+			r##"pub async fn main(_){let x=[1,2];let y=x;let k=0;let v=(x)[{println!("key");x=[7,8];1}];(v,x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-11-xk-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-11-xk-helper",
+			r##"fn f(){let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-11-xk-closure",
+			r##"pub fn main(_){let f=||{let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-11-xk-async",
+			r##"pub async fn main(_){let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-11-xk-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]+={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-11-xk-helper",
+			r##"fn f(){let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]+={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-11-xk-closure",
+			r##"pub fn main(_){let f=||{let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]+={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-11-xk-async",
+			r##"pub async fn main(_){let x=#{a:1,b:2};let y=x;let k="a";(x)[(k)]+={x=#{a:7,b:8};k="b";9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-1-1-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=#{a:1,b:2};let y=x;let k="a";let v=(x)[{println!("key");x=#{a:7,b:8};"b"}];(v,x.a,x.b,y.a,y.b)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-1-1-helper",
+			r##"fn f(){let x=#{a:1,b:2};let y=x;let k="a";let v=(x)[{println!("key");x=#{a:7,b:8};"b"}];(v,x.a,x.b,y.a,y.b)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-1-1-closure",
+			r##"pub fn main(_){let f=||{let x=#{a:1,b:2};let y=x;let k="a";let v=(x)[{println!("key");x=#{a:7,b:8};"b"}];(v,x.a,x.b,y.a,y.b)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-1-1-async",
+			r##"pub async fn main(_){let x=#{a:1,b:2};let y=x;let k="a";let v=(x)[{println!("key");x=#{a:7,b:8};"b"}];(v,x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"field-set-10-x-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=#{a:1};let y=x;(x).a={x=#{a:7};9};(x.a,y.a)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"field-set-10-x-helper",
+			r##"fn f(){let x=#{a:1};let y=x;(x).a={x=#{a:7};9};(x.a,y.a)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"field-set-10-x-closure",
+			r##"pub fn main(_){let f=||{let x=#{a:1};let y=x;(x).a={x=#{a:7};9};(x.a,y.a)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"field-set-10-x-async",
+			r##"pub async fn main(_){let x=#{a:1};let y=x;(x).a={x=#{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-10-x-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=#{a:1};let y=x;(x).a+={x=#{a:7};9};(x.a,y.a)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-10-x-helper",
+			r##"fn f(){let x=#{a:1};let y=x;(x).a+={x=#{a:7};9};(x.a,y.a)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-10-x-closure",
+			r##"pub fn main(_){let f=||{let x=#{a:1};let y=x;(x).a+={x=#{a:7};9};(x.a,y.a)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-10-x-async",
+			r##"pub async fn main(_){let x=#{a:1};let y=x;(x).a+={x=#{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-10-x-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=(1,2);let y=x;(x).0={x=(7,8);9};(x.0,y.0)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-10-x-helper",
+			r##"fn f(){let x=(1,2);let y=x;(x).0={x=(7,8);9};(x.0,y.0)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-10-x-closure",
+			r##"pub fn main(_){let f=||{let x=(1,2);let y=x;(x).0={x=(7,8);9};(x.0,y.0)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-10-x-async",
+			r##"pub async fn main(_){let x=(1,2);let y=x;(x).0={x=(7,8);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-10-x-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=(1,2);let y=x;(x).0+={x=(7,8);9};(x.0,y.0)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-10-x-helper",
+			r##"fn f(){let x=(1,2);let y=x;(x).0+={x=(7,8);9};(x.0,y.0)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-10-x-closure",
+			r##"pub fn main(_){let f=||{let x=(1,2);let y=x;(x).0+={x=(7,8);9};(x.0,y.0)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-10-x-async",
+			r##"pub async fn main(_){let x=(1,2);let y=x;(x).0+={x=(7,8);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-10-x-loop",
+			r##"struct S{a} pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=S{a:1};let y=x;(x).a={x=S{a:7};9};(x.a,y.a)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-10-x-helper",
+			r##"struct S{a} fn f(){let x=S{a:1};let y=x;(x).a={x=S{a:7};9};(x.a,y.a)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-10-x-closure",
+			r##"struct S{a} pub fn main(_){let f=||{let x=S{a:1};let y=x;(x).a={x=S{a:7};9};(x.a,y.a)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-10-x-async",
+			r##"struct S{a} pub async fn main(_){let x=S{a:1};let y=x;(x).a={x=S{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-10-x-loop",
+			r##"struct S{a} pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=S{a:1};let y=x;(x).a+={x=S{a:7};9};(x.a,y.a)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-10-x-helper",
+			r##"struct S{a} fn f(){let x=S{a:1};let y=x;(x).a+={x=S{a:7};9};(x.a,y.a)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-10-x-closure",
+			r##"struct S{a} pub fn main(_){let f=||{let x=S{a:1};let y=x;(x).a+={x=S{a:7};9};(x.a,y.a)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-10-x-async",
+			r##"struct S{a} pub async fn main(_){let x=S{a:1};let y=x;(x).a+={x=S{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-10-x-loop",
+			r##"struct S(a); pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=S(1);let y=x;(x).0={x=S(7);9};(x.0,y.0)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-10-x-helper",
+			r##"struct S(a); fn f(){let x=S(1);let y=x;(x).0={x=S(7);9};(x.0,y.0)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-10-x-closure",
+			r##"struct S(a); pub fn main(_){let f=||{let x=S(1);let y=x;(x).0={x=S(7);9};(x.0,y.0)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-10-x-async",
+			r##"struct S(a); pub async fn main(_){let x=S(1);let y=x;(x).0={x=S(7);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-10-x-loop",
+			r##"struct S(a); pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=S(1);let y=x;(x).0+={x=S(7);9};(x.0,y.0)});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-10-x-helper",
+			r##"struct S(a); fn f(){let x=S(1);let y=x;(x).0+={x=S(7);9};(x.0,y.0)} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-10-x-closure",
+			r##"struct S(a); pub fn main(_){let f=||{let x=S(1);let y=x;(x).0+={x=S(7);9};(x.0,y.0)};f()}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-10-x-async",
+			r##"struct S(a); pub async fn main(_){let x=S(1);let y=x;(x).0+={x=S(7);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-11-k-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;(x)[(k)]={k=1;9};(x[0],x[1],y[0],y[1])});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-11-k-helper",
+			r##"fn f(){let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;(x)[(k)]={k=1;9};(x[0],x[1],y[0],y[1])} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-11-k-closure",
+			r##"pub fn main(_){let f=||{let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;(x)[(k)]={k=1;9};(x[0],x[1],y[0],y[1])};f()}"##,
+			None,
+			0,
+		),
+		(
+			"array-set-11-k-async",
+			r##"pub async fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;(x)[(k)]={k=1;9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"control-method",
+			r##"pub fn main(_){let x=[1];let y=x;((x)).push({x=[2];9});(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"control-field",
+			r##"pub fn main(_){let x=#{a:1};let v=(x).a+{x=#{a:7};0};(v,x.a)}"##,
+			None,
+			0,
+		),
+		(
+			"control-tuple",
+			r##"pub fn main(_){let x=(1,2);let v=(x).0+{x=(7,8);0};(v,x.0)}"##,
+			None,
+			0,
+		),
+		(
+			"control-binary",
+			r##"pub fn main(_){let x=1;let v=(x)+{x=7;0};(v,x)}"##,
+			None,
+			0,
+		),
+		(
+			"control-inner",
+			r##"pub fn main(_){let x=[[1]];let y=x;(x)[0][0]={x=[[2]];9};(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"control-key-block",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[({k})]={k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"control-key-add",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[(k+0)]={k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"control-target-block",
+			r##"pub fn main(_){let x=[1,2];let y=x;({x})[0]={x=[7,8];9};(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"control-bytes",
+			r##"pub fn main(_){let x=b"abc";(x)[0]}"##,
+			None,
+			0,
+		),
+		(
+			"control-bytes-set",
+			r##"pub fn main(_){let x=b"abc";(x)[0]=122;x}"##,
+			None,
+			0,
+		),
+		(
+			"control-array-f",
+			r##"pub fn main(_){let x=std::num::Array::from_f64_vec([1.0,2.0]);(x)[0]=3.0;x[0]}"##,
+			None,
+			0,
+		),
+		(
+			"control-array-b",
+			r##"pub fn main(_){let x=std::num::Array::from_bool_vec([true,false]);(x)[0]=false;x[0]}"##,
+			None,
+			0,
+		),
+		(
+			"negative-bytes",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(x)[0]={x=b"b";99};(x[0],y[0])}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"negative-bytes-read",
+			r##"pub fn main(_){println!("once");let x=b"ab";(x)[{x=b"bc";1}]}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"negative-bytes-add",
+			r##"pub fn main(_){println!("once");let x=b"abc";(x)[0]+=1;x}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"negative-bytes-key",
+			r##"pub fn main(_){println!("once");let x=b"abc";let k=0;x[(k)]={k=1;99};x}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"negative-array",
+			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);x[0]={x=std::num::Array::from_i64_vec([3]);9};x[0]}"##,
+			Some("Variable"),
+			0,
+		),
+		(
+			"negative-array-gr",
+			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);(x)[0]={x=std::num::Array::from_i64_vec([3]);9};x[0]}"##,
+			Some("Variable"),
+			0,
+		),
+		(
+			"negative-array-add",
+			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);let k=0;(x)[(k)]+=9;x[0]}"##,
+			Some("Variable"),
+			0,
+		),
+		(
+			"negative-beside",
+			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};(b"a",x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"depth-read-126",
+			r##"pub fn main(_){let x=[1];((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[{x=[2];0}]}"##,
+			None,
+			0,
+		),
+		(
+			"depth-read-127",
+			r##"pub fn main(_){let x=[1];(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[{x=[2];0}]}"##,
+			Some("DepthLimit"),
+			0,
+		),
+		(
+			"depth-target-126",
+			r##"pub fn main(_){let x=[1];((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[0]={x=[2];9};x}"##,
+			None,
+			0,
+		),
+		(
+			"depth-target-127",
+			r##"pub fn main(_){let x=[1];(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[0]={x=[2];9};x}"##,
+			Some("DepthLimit"),
+			0,
+		),
+		(
+			"depth-key-126",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((k))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))]={k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"depth-key-127",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((k)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))]={k=1;9};x}"##,
+			Some("DepthLimit"),
+			0,
+		),
+		(
+			"extra-computed-key-0-main",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[{k}]={k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"extra-computed-key-add-0-main",
+			r##"pub fn main(_){let x=[1,2];let k=0;x[k+0]={k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-read-ctx-0-loop",
+			r##"pub fn main(_){let n=0;while n<2{println!("{:?}",{let x=std::num::Array::from_i64_vec([1,2]);(x)[1]});n+=1;}n}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-read-ctx-0-helper",
+			r##"fn f(){let x=std::num::Array::from_i64_vec([1,2]);(x)[1]} pub fn main(_){f()}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-read-ctx-0-async",
+			r##"pub async fn main(_){let x=std::num::Array::from_i64_vec([1,2]);(x)[1]}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-read-ctx-0-closure",
+			r##"pub fn main(_){let f=||{let x=std::num::Array::from_i64_vec([1,2]);(x)[1]};f()}"##,
+			None,
+			0,
+		),
+	] {
+		check(name, source, refusal, exit);
+	}
+
+	for (name, source, refusal, exit) in [
+		(
+			"vec-set-order-N-key",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");x=[3,4];1}]={println!("value");9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-order-N-rhs",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");1}]={println!("value");x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-order-N-both",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");x=[3,4];1}]={println!("value");x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-set-order-N-none",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");1}]={println!("value");9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-order-N-key",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");x=[3,4];1}]+={println!("value");9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-order-N-rhs",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");1}]+={println!("value");x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-order-N-both",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");x=[3,4];1}]+={println!("value");x=[7,8];9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-add-order-N-none",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;X[{println!("key");1}]+={println!("value");9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-N-0",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;let v=X[{println!("key");1}];(v,x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-N-1",
+			r##"pub fn main(_){let x=[1,2];let y=x;let k=0;let v=X[{println!("key");x=[7,8];1}];(v,x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"vec-read-move-N",
+			r##"pub fn main(_){let x=[1,2];let y=x;let f=move || x;Y[0]}"##,
+			None,
+			1,
+		),
+		(
+			"obj-set-order-N-key",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");x=#{a:3,b:4};"b"}]={println!("value");9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-order-N-rhs",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");"b"}]={println!("value");x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-order-N-both",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");x=#{a:3,b:4};"b"}]={println!("value");x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-set-order-N-none",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");"b"}]={println!("value");9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-order-N-key",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");x=#{a:3,b:4};"b"}]+={println!("value");9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-order-N-rhs",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");"b"}]+={println!("value");x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-order-N-both",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");x=#{a:3,b:4};"b"}]+={println!("value");x=#{a:7,b:8};9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-add-order-N-none",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";X[{println!("key");"b"}]+={println!("value");9};(x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-N-0",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";let v=X[{println!("key");"b"}];(v,x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-N-1",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let k="a";let v=X[{println!("key");x=#{a:7,b:8};"b"}];(v,x.a,x.b,y.a,y.b)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-read-move-N",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let f=move || x;Y["a"]}"##,
+			None,
+			1,
+		),
+		(
+			"array-set-order-N-none",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let y=x;let k=0;X[{println!("key");1}]={println!("value");9};(x[0],x[1],y[0],y[1])}"##,
+			None,
+			0,
+		),
+		(
+			"short-N",
+			r##"pub fn main(_){let x=[1,2];X[1]={x=[3];9};0}"##,
+			None,
+			1,
+		),
+		(
+			"short-add-N",
+			r##"pub fn main(_){let x=[1,2];X[1]+={x=[3];9};0}"##,
+			None,
+			1,
+		),
+		(
+			"short-read-N",
+			r##"pub fn main(_){let x=[1,2];X[{x=[3];1}]}"##,
+			None,
+			1,
+		),
+		(
+			"wrong-set-N",
+			r##"pub fn main(_){let x=[1];X[0]={x=3;9};0}"##,
+			None,
+			1,
+		),
+		(
+			"wrong-read-N",
+			r##"pub fn main(_){let x=[1];X[{x=3;0}]}"##,
+			None,
+			1,
+		),
+		(
+			"wrong-field-N",
+			r##"pub fn main(_){let x=#{a:1};X.a={x=3;9};0}"##,
+			None,
+			1,
+		),
+		(
+			"short-tuple-N",
+			r##"pub fn main(_){let x=(1,2);X.1={x=(3,);9};0}"##,
+			None,
+			1,
+		),
+		(
+			"key-oob-N",
+			r##"pub fn main(_){let x=[1];let k=0;x[K]={k=1;9};x}"##,
+			None,
+			1,
+		),
+		(
+			"key-type-N",
+			r##"pub fn main(_){let x=[1];let k=0;x[K]={k=true;9};x}"##,
+			None,
+			1,
+		),
+		(
+			"missing-read-N",
+			r##"pub fn main(_){let x=#{a:1};X[{x=#{c:2};"a"}]}"##,
+			None,
+			1,
+		),
+		(
+			"field-add-miss-N",
+			r##"pub fn main(_){let x=#{a:1};X.a+={x=#{c:2};9};0}"##,
+			None,
+			1,
+		),
+		(
+			"obj-add-miss-N",
+			r##"pub fn main(_){let x=#{a:1};X["a"]+={x=#{c:2};9};0}"##,
+			None,
+			1,
+		),
+		(
+			"obj-add-absent-N",
+			r##"pub fn main(_){let x=#{a:1};X["b"]+={x=#{c:2};9};0}"##,
+			None,
+			1,
+		),
+		(
+			"field-insert-N",
+			r##"pub fn main(_){let x=#{a:1};X.a={x=#{c:2};9};(x.a,x.c)}"##,
+			None,
+			0,
+		),
+		(
+			"obj-insert-N",
+			r##"pub fn main(_){let x=#{a:1};X["a"]={x=#{c:2};9};(x.a,x.c)}"##,
+			None,
+			0,
+		),
+		(
+			"key-insert-N",
+			r##"pub fn main(_){let x=#{a:1};let k="a";x[K]={k="b";9};(x.a,x.b)}"##,
+			None,
+			0,
+		),
+		(
+			"key-miss-N",
+			r##"pub fn main(_){let x=#{a:1};let k="a";x[K]+={k="b";9};x.a}"##,
+			None,
+			1,
+		),
+		(
+			"array-short-N",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1]);let k=0;X[K]={k=1;9};x[0]}"##,
+			None,
+			1,
+		),
+		(
+			"array-read-N",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);X[1]}"##,
+			None,
+			0,
+		),
+		(
+			"extra-key-moved-N-main",
+			r##"pub fn main(_){let x=#{a:1};let k="a";let j=k;let f=move || j;x[K]=9;x.a}"##,
+			None,
+			1,
+		),
+		(
+			"extra-key-recover-N-main",
+			r##"pub fn main(_){let x=#{a:1,b:2};let k="a";let j=k;let f=move || j;x[K]={k="b";9};(x.a,x.b)}"##,
+			None,
+			0,
+		),
+		(
+			"extra-target-recover-N-main",
+			r##"pub fn main(_){let x=[1];let z=x;let f=move || z;X[0]={x=[2];9};x}"##,
+			None,
+			0,
+		),
+		(
+			"extra-read-recover-N-main",
+			r##"pub fn main(_){let x=[1];let z=x;let f=move || z;X[{x=[2];0}]}"##,
+			None,
+			0,
+		),
+		(
+			"extra-moved-in-rhs-N-main",
+			r##"pub fn main(_){let x=[1];let z=x;X[0]={let f=move || z;9};0}"##,
+			None,
+			1,
+		),
+		(
+			"extra-key-moved-in-rhs-N-main",
+			r##"pub fn main(_){let x=#{a:1};let k="a";let j=k;x[K]={let f=move || j;9};0}"##,
+			None,
+			1,
+		),
+		(
+			"extra-shadow-N-main",
+			r##"pub fn main(_){let x=[1];let k=0;X[K]={let x=[2];let k=1;9};x}"##,
+			None,
+			0,
+		),
+		(
+			"extra-read-order-N-main",
+			r##"pub fn main(_){let x=[1];let y=x;let r=X[{println!("key");x=[2];0}];(r,y,x)}"##,
+			None,
+			0,
+		),
+		(
+			"extra-before-N-main",
+			r##"pub fn main(_){let x=[1];X[{println!("key");x=[2];0}]={println!("value");x=[3];9};x}"##,
+			None,
+			0,
+		),
+		(
+			"extra-as-expr-N-main",
+			r##"pub fn main(_){let x=[1,2];let k=0;let a=X[K]={x=[3,4];k=1;9};(a,x)}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-bool-N-main",
+			r##"pub fn main(_){let x=std::num::Array::from_bool_vec([true,false]);let k=0;X[K]={k=1;true};(x[0],x[1])}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-float-N-main",
+			r##"pub fn main(_){let x=std::num::Array::from_f64_vec([1.0,2.0]);let k=0;X[K]={k=1;9.0};(x[0],x[1])}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-alias-N-main",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let z=x;let k=0;X[K]={k=1;9};(z[0],z[1])}"##,
+			None,
+			0,
+		),
+		(
+			"extra-object-read-N-main",
+			r##"pub fn main(_){let x=#{a:1};X[{x=#{a:2};"a"}]}"##,
+			None,
+			0,
+		),
+		(
+			"extra-array-refused-read-N-main",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1]);X[{x=std::num::Array::from_i64_vec([3]);0}]}"##,
+			Some("Variable"),
+			0,
+		),
+		(
+			"extra-array-internal-N-main",
+			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1,2]);let v=X[1];v}"##,
+			None,
+			0,
+		),
+		(
+			"extra-computed-receiver-N-main",
+			r##"pub fn main(_){let x=[1];let y=x;({X})[0]={x=[2];9};(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"extra-outer-computed-N-main",
+			r##"pub fn main(_){let x=[[1]];let y=x;X[{x=[[2]];0}][0]={x=[[3]];9};(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"flow-string-range-N",
+			r##"pub fn main(_){let x="abc";let s=X[{x="xyz";0}..2];(s,x)}"##,
+			None,
+			0,
+		),
+		(
+			"flow-vec-range-N",
+			r##"pub fn main(_){let x=[1,2,3];let s=X[{x=[7,8,9];0}..2];(s,x)}"##,
+			None,
+			0,
+		),
+		(
+			"flow-vec-to-obj-N",
+			r##"pub fn main(_){let x=[1,2];X[{x=#{a:7};"a"}]}"##,
+			None,
+			0,
+		),
+		(
+			"flow-vec-to-obj-set-N",
+			r##"pub fn main(_){let x=[1,2];X[{x=#{a:7};"a"}]=9;x.a}"##,
+			None,
+			0,
+		),
+		(
+			"flow-vec-to-obj-add-N",
+			r##"pub fn main(_){let x=[1,2];X[{x=#{a:7};"a"}]+=9;x.a}"##,
+			None,
+			0,
+		),
+		(
+			"flow-key-before-value-N",
+			r##"pub fn main(_){let x=[1,2];let k=0;X[{println!("key");k=1;k}]={println!("value");k=0;x=[7,8];9};(x,k)}"##,
+			None,
+			0,
+		),
+		(
+			"flow-break-N",
+			r##"pub fn main(_){let x=[1];let k=0;loop{X[K]={x=[2];break;9};}x}"##,
+			None,
+			0,
+		),
+		(
+			"flow-continue-N",
+			r##"pub fn main(_){let x=[1];let k=0;let i=0;while i<2{i+=1;X[K]={x=[i];continue;9};}x}"##,
+			None,
+			0,
+		),
+	] {
+		for (a, b) in [(0, 0), (1, 1), (2, 2), (3, 3)] {
+			let src = source
+				.replace('X', &group("x", a))
+				.replace('K', &group("k", b))
+				.replace('Y', &group("y", a));
+			let id = name
+				.replace("AB", &format!("{a}{b}"))
+				.replace('N', &a.to_string());
+			check(&id, &src, refusal, exit);
+		}
+	}
+
+	for (name, source, refusal, exit) in [
+		(
+			"vec-set-moved-N",
+			r##"pub fn main(_){let x=[1,2];let y=x;let f=move || x;Y[0]=9;y[0]}"##,
+			None,
+			1,
+		),
+		(
+			"vec-add-moved-N",
+			r##"pub fn main(_){let x=[1,2];let y=x;let f=move || x;Y[0]+=9;y[0]}"##,
+			None,
+			1,
+		),
+		(
+			"obj-set-moved-N",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let f=move || x;Y["a"]=9;y["a"]}"##,
+			None,
+			1,
+		),
+		(
+			"obj-add-moved-N",
+			r##"pub fn main(_){let x=#{a:1,b:2};let y=x;let f=move || x;Y["a"]+=9;y["a"]}"##,
+			None,
+			1,
+		),
+		(
+			"field-set-moved-N",
+			r##"pub fn main(_){let x=#{a:1};let y=x;let f=move || x;Y.a=9;y.a}"##,
+			None,
+			1,
+		),
+		(
+			"field-add-moved-N",
+			r##"pub fn main(_){let x=#{a:1};let y=x;let f=move || x;Y.a+=9;y.a}"##,
+			None,
+			1,
+		),
+		(
+			"tuple-set-moved-N",
+			r##"pub fn main(_){let x=(1,2);let y=x;let f=move || x;Y.0=9;y.0}"##,
+			None,
+			1,
+		),
+		(
+			"tuple-add-moved-N",
+			r##"pub fn main(_){let x=(1,2);let y=x;let f=move || x;Y.0+=9;y.0}"##,
+			None,
+			1,
+		),
+		(
+			"struct-set-moved-N",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;let f=move || x;Y.a=9;y.a}"##,
+			None,
+			1,
+		),
+		(
+			"struct-add-moved-N",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;let f=move || x;Y.a+=9;y.a}"##,
+			None,
+			1,
+		),
+		(
+			"tuple-struct-set-moved-N",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;let f=move || x;Y.0=9;y.0}"##,
+			None,
+			1,
+		),
+		(
+			"tuple-struct-add-moved-N",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;let f=move || x;Y.0+=9;y.0}"##,
+			None,
+			1,
+		),
+	] {
+		for (a, b) in [(0, 0), (2, 2)] {
+			let src = source
+				.replace('X', &group("x", a))
+				.replace('K', &group("k", b))
+				.replace('Y', &group("y", a));
+			let id = name
+				.replace("AB", &format!("{a}{b}"))
+				.replace('N', &a.to_string());
+			check(&id, &src, refusal, exit);
+		}
+	}
+
+	for (name, source, refusal, exit) in [
+		(
+			"field-set-AB-none",
+			r##"pub fn main(_){let x=#{a:1};let y=x;X.a={9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"field-set-AB-x",
+			r##"pub fn main(_){let x=#{a:1};let y=x;X.a={x=#{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-AB-none",
+			r##"pub fn main(_){let x=#{a:1};let y=x;X.a+={9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"field-add-AB-x",
+			r##"pub fn main(_){let x=#{a:1};let y=x;X.a+={x=#{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-AB-none",
+			r##"pub fn main(_){let x=(1,2);let y=x;X.0={9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-set-AB-x",
+			r##"pub fn main(_){let x=(1,2);let y=x;X.0={x=(7,8);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-AB-none",
+			r##"pub fn main(_){let x=(1,2);let y=x;X.0+={9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-add-AB-x",
+			r##"pub fn main(_){let x=(1,2);let y=x;X.0+={x=(7,8);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-AB-none",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;X.a={9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-set-AB-x",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;X.a={x=S{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-AB-none",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;X.a+={9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"struct-add-AB-x",
+			r##"struct S{a} pub fn main(_){let x=S{a:1};let y=x;X.a+={x=S{a:7};9};(x.a,y.a)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-AB-none",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;X.0={9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-set-AB-x",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;X.0={x=S(7);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-AB-none",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;X.0+={9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+		(
+			"tuple-struct-add-AB-x",
+			r##"struct S(a); pub fn main(_){let x=S(1);let y=x;X.0+={x=S(7);9};(x.0,y.0)}"##,
+			None,
+			0,
+		),
+	] {
+		for (a, b) in [(0, 0), (1, 0), (2, 0), (3, 0)] {
+			let src = source
+				.replace('X', &group("x", a))
+				.replace('K', &group("k", b))
+				.replace('Y', &group("y", a));
+			let id = name
+				.replace("AB", &format!("{a}{b}"))
+				.replace('N', &a.to_string());
+			check(&id, &src, refusal, exit);
+		}
+	}
+	assert_eq!(checked, 632);
+}
+
+#[test]
+fn grouped_local_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("grouped-local-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let x=[1,2];let k=0;let i=0;while i<20{println!("{}",i);(x)[(k)]={x=[1,2];k=1;9};i+=1;}x[1]}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n9\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+}

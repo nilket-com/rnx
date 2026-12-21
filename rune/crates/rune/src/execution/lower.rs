@@ -750,14 +750,49 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(slots)
 	}
 
-	/// Assignment operands use deferred local addresses (observed reference
-	/// behavior): a bare local is read when the store executes, after the
-	/// right side; a non-trivial expression materializes in source order.
+	/// Index reads and stores read a local from its slot after evaluating
+	/// the later operands. Parentheses around the local preserve that order.
 	fn assignment_operand(&mut self, id: hir::ExprId, _span: Span) -> Result<u32> {
-		match self.exprs.get(id).kind {
-			hir::ExprKind::Variable(variable) => self.variable(variable, self.exprs.get(id).span),
-			_ => self.expr(id),
+		match self.assignment_local(id) {
+			Some(local) => self.assignment_slot(id, local),
+			None => self.expr(id),
 		}
+	}
+
+	// Fall back to normal lowering at the depth bound so it reports the
+	// original refusal at the original span, including the variable itself.
+	fn assignment_local(&self, mut id: hir::ExprId) -> Option<hir::ExprId> {
+		let mut depth = self.depth;
+		loop {
+			match self.exprs.get(id).kind {
+				hir::ExprKind::Variable(..) => return Some(id),
+				hir::ExprKind::Group(inner) if depth + 1 < 128 => {
+					depth += 1;
+					id = inner;
+				}
+				_ => return None,
+			}
+		}
+	}
+
+	#[inline(never)]
+	fn assignment_slot(&mut self, id: hir::ExprId, local: hir::ExprId) -> Result<u32> {
+		let expr = self.exprs.get(local);
+		let hir::ExprKind::Variable(variable) = expr.kind else {
+			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
+		};
+		let span = expr.span;
+		if id == local {
+			return self.variable(variable, span);
+		}
+
+		// Keep the slot, code and charge positions of the grouped lowering.
+		// The clean scratch slot owns nothing, so Release clears only a scalar.
+		let scratch = self.slot()?;
+		let slot = self.variable(variable, span)?;
+		self.emit(Op::Release { value: scratch }, span)?;
+		self.raise(scratch);
+		Ok(slot)
 	}
 
 	/// `Ok(None)`: not a type this core knows. A script struct is staged locally
@@ -1102,7 +1137,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if self.assign_byte(index, rhs, span)? {
 			return Ok(());
 		}
-		// The reference defers a bare local address rather than copying
+		// The reference defers a local address rather than copying
 		// its value: RHS rebinding changes the receiver read at Set.
 		// Nontrivial target expressions materialize before index/RHS.
 		let array = self.array_store_target(index.target)?;
@@ -2177,7 +2212,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			let key = self.operand(index.index)?;
 			return self.emit_array_call(super::code::ARRAY_INDEX, &[array, key], out, span);
 		}
-		// Stock defers a bare-local receiver until the index has run, as Set
+		// The reference defers a local receiver until the index has run, as Set
 		// and compound assignment already do. Computed targets run first.
 		let target = self.assignment_operand(index.target, span)?;
 		let key = self.operand(index.index)?;

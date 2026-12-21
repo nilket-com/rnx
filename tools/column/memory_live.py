@@ -28,9 +28,9 @@ def raw_headroom(leaf):
 
 
 def check_clean_cache(stream, observations):
-	# Leave about 256 MiB to the refusal line. A busy host can reclaim
-	# most of a larger file before we observe its charge.
-	size = 3*GIB//4
+	# Leave about 96 MiB to the refusal line. A busy host can reclaim
+	# most of the file before we observe its charge.
+	size = 928*1024**2
 	with mmap.mmap(-1, size, flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS) as held:
 		held[::4096] = b'x'*(size//4096)
 		before = resources()
@@ -40,10 +40,10 @@ def check_clean_cache(stream, observations):
 		if start['raw_headroom_bytes'] < 4*GIB:
 			raise ValueError('cache fixture precondition unmet before file write')
 
-		append_extent(stream, GIB//2)
+		append_extent(stream, GIB)
 		cache = resources()
 		leaf = cache['groups'][0]
-		row = dict(phase='clean-cache', file_bytes=GIB//2, reading=cache)
+		row = dict(phase='clean-cache', file_bytes=GIB, reading=cache)
 		observations.append(row)
 		# Establish the contrast from kernel fields independently of the
 		# accounting result under test. Score this same sample once.
@@ -53,7 +53,7 @@ def check_clean_cache(stream, observations):
 		clean -= f['file_dirty'] + f['file_writeback'] + f['file_mapped']
 		row.update(raw_headroom_bytes=raw, clean_inactive_bytes=clean)
 		if not raw < 4*GIB <= raw + clean:
-			raise ValueError('cache fixture precondition unmet after 512 MiB')
+			raise ValueError('cache fixture precondition unmet after 1 GiB')
 		if (cache['binding_cgroup'], cache['binding_limit']) != (leaf['group'], 'memory.high'):
 			raise ValueError('own memory.high did not bind live control')
 		row['workers'] = fixed_budget(cache)

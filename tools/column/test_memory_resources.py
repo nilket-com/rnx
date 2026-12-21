@@ -94,18 +94,32 @@ class Accounting(unittest.TestCase):
 		self.assertEqual(caught.exception.numbers['per_worker_bytes'], 5*GIB)
 
 	def test_live_cache_scores_only_the_qualifying_sample_once(self):
-		def reading(current, cached=0, **fields):
+		def reading(current, cached=0, inactive=None, **fields):
 			self.group('parent/child', high=5*GIB, limit=6*GIB, current=current,
-				file=cached, inactive_file=cached, **fields)
+				file=cached, inactive_file=cached if inactive is None else inactive, **fields)
 			return self.observe()
 
-		before = reading(3*GIB//4)
+		mib = 1024**2
+		held_bytes = 928*mib
+		before = reading(held_bytes)
+
+		# Replay the failed sample, changing only the private charge.
+		def replay(extra):
+			return [reading(820129792+extra, 1142784, 4096),
+				reading(1069940736+extra, 243359744, 243363840)]
+
+		retained = 128*mib
+
 		# At 1.25 GiB charged, exactly 256 MiB of clean credit is enough.
 		def boundary(**fields):
 			return reading(5*GIB//4, GIB//4, **fields)
 
 		ready = boundary()
 		for name, samples, budget, failure in (
+			('768 MiB replay', replay(0), None, 'precondition unmet after'),
+			('928 MiB replay', replay(held_bytes-768*mib), 1, None),
+			('128 MiB retained', [before, reading(held_bytes+retained, retained)], 1, None),
+			('nothing retained', [before, reading(held_bytes)], None, 'precondition unmet after'),
 			('pre-file', [reading(GIB+1)], None, 'precondition unmet before'),
 			('raw boundary', [before, reading(GIB, GIB//4)], None, 'precondition unmet after'),
 			('dirty', [before, boundary(file_dirty=1)], None, 'precondition unmet after'),
@@ -122,28 +136,31 @@ class Accounting(unittest.TestCase):
 				with patch.object(memory_live, 'resources', side_effect=samples) as observe, \
 					patch.object(memory_live.mmap, 'mmap') as allocate, \
 					patch.object(memory_live, 'append_extent') as append, \
-					patch.object(memory_live, 'fixed_budget', return_value=budget) as score:
+					patch.object(memory_live, 'fixed_budget', wraps=fixed_budget) as score:
+					if budget == 2:
+						score.return_value = 2
 					if failure:
 						with self.assertRaisesRegex(ValueError, failure):
 							memory_live.check_clean_cache(None, observations)
 					else:
 						memory_live.check_clean_cache(None, observations)
 						self.assertEqual(observations[-1]['workers'], 1)
-					allocate.assert_called_once_with(-1, 3*GIB//4,
+					allocate.assert_called_once_with(-1, held_bytes,
 						flags=memory_live.mmap.MAP_PRIVATE|memory_live.mmap.MAP_ANONYMOUS)
 					held = allocate.return_value.__enter__.return_value
-					held.__setitem__.assert_called_once_with(slice(None, None, 4096), b'x'*(3*GIB//4//4096))
+					held.__setitem__.assert_called_once_with(slice(None, None, 4096), b'x'*(held_bytes//4096))
 					allocate.return_value.__exit__.assert_called_once()
 					self.assertEqual(observe.call_count, len(samples))
 					self.assertEqual([row['reading'] for row in observations], samples)
 					if len(samples) == 1:
 						append.assert_not_called()
 					else:
-						append.assert_called_once_with(None, GIB//2)
+						append.assert_called_once_with(None, GIB)
+						self.assertEqual(observations[-1]['file_bytes'], GIB)
 					if budget is None:
 						score.assert_not_called()
 					else:
-						score.assert_called_once_with(ready)
+						score.assert_called_once_with(samples[-1])
 						self.assertIs(score.call_args.args[0], observations[-1]['reading'])
 
 	def test_live_cache_and_anonymous_with_high_binding(self):
