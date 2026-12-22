@@ -2,7 +2,23 @@
 //! checked before execution.
 use super::super::error::Refusal;
 use super::*;
-use crate::{Context, Hash};
+use crate::{Context, Hash, TypeHash};
+
+const BYTES: Hash = crate::runtime::Bytes::HASH;
+
+fn byte_adapter(context: &Context, key: Hash) -> Option<NativeBody> {
+	context.lookup_function(key)?;
+	let method = crate::function::methods::ByteMethod::provider(key)?;
+	context
+		.byte_providers
+		.certified(method)
+		.then_some(NativeBody::Intrinsic(method.adapter()?, method.arity()))
+}
+
+fn absent(context: &Context, receiver: Hash, key: Hash) -> bool {
+	context.lookup_function(key).is_none()
+		&& (receiver != BYTES || context.byte_providers.untouched(key))
+}
 
 /// A script method or an ordinary function adapting a certified native method.
 pub(super) struct MethodEntry {
@@ -29,7 +45,9 @@ fn native_method(
 	nominals: impl Iterator<Item = Hash>,
 ) -> Option<NativeBody> {
 	use crate::function::{number, object, text, variant};
-	use crate::TypeHash;
+	if receiver == BYTES {
+		return byte_adapter(context, Hash::associated_function(receiver, name));
+	}
 	if receiver == crate::runtime::Vec::HASH
 		&& Hash::associated_function(receiver, name) == VEC_SORT
 		&& context.default_sort(nominals)
@@ -160,6 +178,31 @@ impl CompileTransaction {
 		Ok(())
 	}
 
+	fn bind_bytes(
+		&mut self,
+		context: &Context,
+		name: Hash,
+		plain: bool,
+		resolve: &mut dyn FnMut(Hash, NativeBody) -> Result<u32>,
+	) -> Result<bool> {
+		let key = Hash::associated_function(BYTES, name);
+		if absent(context, BYTES, key) {
+			self.builder.record_absent(key)?;
+			return Ok(false);
+		}
+		if !plain {
+			return Err(Error::refused(Refusal::Method));
+		}
+		let handler = context
+			.lookup_function(key)
+			.ok_or_else(|| Error::refused(Refusal::Method))?;
+		let body = byte_adapter(context, key).ok_or_else(|| Error::refused(Refusal::Method))?;
+		let function = resolve(key, body)?;
+		self.builder
+			.record_method(key, function, Some(handler.clone()))?;
+		Ok(true)
+	}
+
 	pub(crate) fn missing_method(
 		&mut self,
 		context: &Context,
@@ -167,12 +210,15 @@ impl CompileTransaction {
 		pool: &crate::compile::Pool,
 		name: Hash,
 		effective: Hash,
-	) -> Result<()> {
+		resolve: &mut dyn FnMut(Hash, NativeBody) -> Result<u32>,
+	) -> Result<bool> {
 		if context.method_closed(name) || query.method_script.closed(name) {
 			return Err(Error::refused(Refusal::Method));
 		}
 		if self.checked_absent.contains(&effective) {
-			return Ok(());
+			return Ok(context
+				.lookup_function(Hash::associated_function(BYTES, effective))
+				.is_some());
 		}
 		// Source item hashes are a conservative superset of source nominal hashes.
 		// The complete index is available before new lowering begins.
@@ -181,14 +227,19 @@ impl CompileTransaction {
 			.copied()
 			.chain(query.items.keys().map(|id| pool.item_type_hash(*id)))
 		{
+			if receiver == BYTES {
+				continue;
+			}
 			let hash = Hash::associated_function(receiver, effective);
 			if context.lookup_function(hash).is_some() {
 				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(hash)?;
 		}
+		// A later veto can recover as an exact script call. Resolve only after the scan.
+		let dispatch = self.bind_bytes(context, effective, name == effective, resolve)?;
 		self.checked_absent.try_push(effective)?;
-		Ok(())
+		Ok(dispatch)
 	}
 }
 
@@ -397,6 +448,7 @@ impl CompileTransaction {
 		p: &crate::compile::Pool,
 		m: crate::function::object::Method,
 		proven_object: bool,
+		resolve: &mut dyn FnMut(Hash, NativeBody) -> Result<u32>,
 	) -> Result<()> {
 		if !c.object_method(m) || (!proven_object && m.shared_name()) {
 			return Err(Error::refused(Refusal::Method));
@@ -412,6 +464,9 @@ impl CompileTransaction {
 			.copied()
 			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
 		{
+			if receiver == BYTES && m == crate::function::object::Method::IsEmpty {
+				continue;
+			}
 			if m.provider(receiver).is_some() {
 				continue;
 			}
@@ -420,6 +475,10 @@ impl CompileTransaction {
 				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(h)?;
+		}
+		if m == crate::function::object::Method::IsEmpty {
+			// Direct is_empty never calls this target, but runtime validation needs its handler pin.
+			self.bind_bytes(c, m.hash(), true, resolve)?;
 		}
 		self.checked_object |= m.bit();
 		Ok(())
@@ -580,9 +639,7 @@ impl CompileTransaction {
 				.chain(context.types())
 				.all(|receiver| {
 					super::super::receiver_domain::unreachable(receiver)
-						|| context
-							.lookup_function(Hash::associated_function(receiver, name))
-							.is_none()
+						|| absent(context, receiver, Hash::associated_function(receiver, name))
 						|| native_method(
 							context,
 							receiver,
@@ -640,6 +697,9 @@ impl CompileTransaction {
 				self.builder
 					.record_method(hash, id, Some(handler.clone()))?;
 				continue;
+			}
+			if receiver == BYTES && !context.byte_providers.untouched(hash) {
+				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(hash)?;
 			if let Some(item) = query.instances.get(hash) {

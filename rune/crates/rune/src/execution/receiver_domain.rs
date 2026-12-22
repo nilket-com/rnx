@@ -1,6 +1,6 @@
-//! Receiver identities that no admitted new value can carry.
+//! Reserved identities and the subset with no execution representation.
 //!
-//! These exact stock types have no builtin payload, constructor or host import
+//! The excluded types have no builtin payload, constructor or host import
 //! representation. Nominal admission also reserves their hashes, including enum
 //! parent hashes, so a source declaration in another Context cannot mint one.
 //! Roots preserve this invariant across programs: hosts cannot forge a Nominal.
@@ -9,12 +9,14 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-pub(super) const UNREPRESENTED: [Hash; 4] = [
+pub(super) const RESERVED: [Hash; 4] = [
 	crate::runtime::Bytes::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
 	crate::modules::num::array::iterator::ITER_HASH,
 ];
+
+const UNREPRESENTED: [Hash; 3] = [RESERVED[1], RESERVED[2], RESERVED[3]];
 
 pub(super) fn unreachable(receiver: Hash) -> bool {
 	UNREPRESENTED.contains(&receiver)
@@ -23,7 +25,7 @@ pub(super) fn unreachable(receiver: Hash) -> bool {
 /// Reject before looking up or publishing a nominal, even if an earlier
 /// descriptor already has the hash. A variant dispatches by its enum's hash.
 pub(super) fn check_nominal(hash: u64, enum_hash: u64) -> Result<()> {
-	if unreachable(Hash::new(hash)) || unreachable(Hash::new(enum_hash)) {
+	if RESERVED.contains(&Hash::new(hash)) || RESERVED.contains(&Hash::new(enum_hash)) {
 		return Err(Error::refused(Refusal::TypeExpr));
 	}
 	Ok(())
@@ -38,6 +40,9 @@ mod tests {
 		for receiver in UNREPRESENTED {
 			assert!(!crate::function::methods::RECEIVERS.contains(&receiver));
 			assert!(unreachable(receiver));
+		}
+		assert!(!unreachable(crate::runtime::Bytes::HASH));
+		for receiver in RESERVED {
 			assert_eq!(
 				check_nominal(receiver.into_inner(), 0).unwrap_err().refusal,
 				Some(Refusal::TypeExpr)
@@ -63,8 +68,8 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 	fn covered(name: T) -> bool {
 		match name {
 			T::Struct(_) => true,
-			T::Bytes => name.builtin_hash().is_some_and(unreachable),
-			T::Unit
+			T::Bytes
+			| T::Unit
 			| T::Bool
 			| T::I64
 			| T::U64

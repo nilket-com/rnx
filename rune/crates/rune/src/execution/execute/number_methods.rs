@@ -29,7 +29,7 @@ impl Executor {
 						return self
 							.vec_mutation_call(store, function, base, out, id, start, count);
 					}
-					return Err(invalid());
+					return self.byte_method_call(store, function, base, out, id, start, count);
 				}
 			},
 		};

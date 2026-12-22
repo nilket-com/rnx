@@ -109,6 +109,10 @@ impl Store {
 			Value::Heap(h) => Some(self.entry(h)?.tag()?),
 			_ => receiver.primitive_type(),
 		};
+		if tag == Some(Type::Bytes) && method == Method::IsEmpty {
+			self.argument(receiver, 0, MovedAccess::Read)?;
+			return Ok(Value::Bool(self.local_bytes(receiver)?.is_empty()));
+		}
 		let provided = match tag {
 			Some(Type::Object) => true,
 			Some(Type::Vec | Type::Tuple | Type::String | Type::Unit) => method == Method::IsEmpty,

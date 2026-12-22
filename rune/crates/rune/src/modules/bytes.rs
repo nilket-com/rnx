@@ -59,7 +59,10 @@ pub fn module() -> Result<Module, ContextError> {
 	m.function_meta(debug_fmt__meta)?;
 
 	#[cfg(feature = "execution")]
-	m.mark_format_defaults();
+	{
+		m.mark_format_defaults();
+		m.bytes_prefix = m.associated.len();
+	}
 	Ok(m)
 }
 

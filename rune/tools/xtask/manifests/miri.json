@@ -348,7 +348,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "20fb6ef32ce2a4490dc9763cfc9644dd2e8e80715a044dddec4ed548fce27ba1",
+      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
       "ignored": false,
       "name": "registered-refusal-script-miss",
       "selected_labels": [],
@@ -357,7 +357,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "20fb6ef32ce2a4490dc9763cfc9644dd2e8e80715a044dddec4ed548fce27ba1",
+      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
       "ignored": false,
       "name": "runtime-dispatch-proof",
       "selected_labels": [],
@@ -366,7 +366,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "20fb6ef32ce2a4490dc9763cfc9644dd2e8e80715a044dddec4ed548fce27ba1",
+      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
       "ignored": false,
       "name": "missing-method-preflight",
       "selected_labels": [],
@@ -539,7 +539,7 @@
       "name": "excluded_nominals_refuse_every_shape_and_enum_parent_before_publication",
       "selector": "execution::nominal::receiver_domain_tests::excluded_nominals_refuse_every_shape_and_enum_parent_before_publication",
       "fixture_source": "crates/rune/src/execution/nominal/receiver_domain_tests.rs",
-      "fixture_sha256": "bf433eb312b260edf2234bafbcf0ee841df51b876c6ced44af8507e51e58280d",
+      "fixture_sha256": "1c82fc9091ac707e1ca2903fa89f71b71a2c6ed0f0df834460690d794c2e4338",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []
@@ -548,7 +548,7 @@
       "name": "nominal_publication_rechecks_the_domain_before_any_batch_write",
       "selector": "execution::nominal::receiver_domain_tests::nominal_publication_rechecks_the_domain_before_any_batch_write",
       "fixture_source": "crates/rune/src/execution/nominal/receiver_domain_tests.rs",
-      "fixture_sha256": "bf433eb312b260edf2234bafbcf0ee841df51b876c6ced44af8507e51e58280d",
+      "fixture_sha256": "1c82fc9091ac707e1ca2903fa89f71b71a2c6ed0f0df834460690d794c2e4338",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []
@@ -557,7 +557,7 @@
       "name": "existing_nominal_lookup_does_not_bypass_the_domain_check",
       "selector": "execution::nominal::receiver_domain_tests::existing_nominal_lookup_does_not_bypass_the_domain_check",
       "fixture_source": "crates/rune/src/execution/nominal/receiver_domain_tests.rs",
-      "fixture_sha256": "bf433eb312b260edf2234bafbcf0ee841df51b876c6ced44af8507e51e58280d",
+      "fixture_sha256": "1c82fc9091ac707e1ca2903fa89f71b71a2c6ed0f0df834460690d794c2e4338",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []
@@ -566,7 +566,7 @@
       "name": "excluded_receivers_are_disjoint_from_represented_builtins",
       "selector": "execution::receiver_domain::tests::excluded_receivers_are_disjoint_from_represented_builtins",
       "fixture_source": "crates/rune/src/execution/receiver_domain.rs",
-      "fixture_sha256": "d809de34b69aed5a2e5b2c93031935103480eb5e4b43a446a21eb6a301a603d6",
+      "fixture_sha256": "c949cd5d5beaa292f0d23e2d96bff5120e9fc14b7f670611addad04b7e38fdd2",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []

@@ -95,6 +95,8 @@ pub struct Module {
 	#[cfg(feature = "execution")]
 	pub(crate) vec_resize: bool,
 	#[cfg(feature = "execution")]
+	pub(crate) bytes_prefix: usize,
+	#[cfg(feature = "execution")]
 	pub(crate) clone: u8,
 	/// Private stock numeric pair markers, never set by user registration APIs.
 	#[cfg(feature = "execution")]
@@ -689,6 +691,8 @@ impl Module {
 			vec_constructors: false,
 			#[cfg(feature = "execution")]
 			vec_resize: false,
+			#[cfg(feature = "execution")]
+			bytes_prefix: 0,
 			#[cfg(feature = "execution")]
 			clone: 0,
 			#[cfg(feature = "execution")]

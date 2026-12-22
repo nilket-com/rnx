@@ -1418,7 +1418,7 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 			None => match id {
 				VEC_INSERT => 3,
 				VEC_REMOVE => 2,
-				_ => return None,
+				_ => crate::function::methods::ByteMethod::from_id(id)?.arity(),
 			},
 		},
 	};
@@ -4325,4 +4325,51 @@ pub(crate) fn axpy_fixture_code(extra_charge: bool, coefficient: f64) -> (Code, 
 	b.push(f).unwrap();
 	let code = b.finish_packed_control().unwrap();
 	(code, [header, store, after, done])
+}
+
+#[cfg(test)]
+#[test]
+fn byte_adapter_ids_arity_and_code_budget() {
+	use super::lower::native_method_function;
+	use crate::function::methods::ByteMethod;
+	for (index, arity) in [1, 1, 1, 1, 1, 2, 2, 2, 1].into_iter().enumerate() {
+		let id = 0x8000_3000 + index as u32;
+		assert_eq!(ByteMethod::from_id(id).unwrap().adapter(), Some(id));
+		assert_eq!(
+			certified_intrinsic(CERTIFIED_INTRINSICS, id).unwrap().arity,
+			arity
+		);
+		assert!(CERTIFIED_INTRINSICS.iter().all(|entry| entry.id != id));
+		assert!(crate::function::object::Method::from_id(id).is_none());
+		assert!(crate::function::variant::Method::from_id(id).is_none());
+		assert!(crate::function::numeric::Call::from_id(id).is_none());
+		assert!(crate::function::number::Pair::from_id(id).is_none());
+		assert!(terminal_intrinsic(id).is_none());
+		let mut bad = Builder::default();
+		bad.push(native_method_function(id, 3 - arity).unwrap())
+			.unwrap();
+		assert_eq!(bad.finish().err().unwrap().kind, ErrorKind::InvalidCode);
+	}
+	for id in [0x8000_2fff, 0x8000_3009] {
+		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, id).is_none());
+	}
+	for extra in [0, 1] {
+		let mut builder = Builder::default();
+		let mut function = native_method_function(0x8000_3000, 1).unwrap();
+		let bytes = function.bytes().unwrap();
+		assert_eq!(bytes, 92);
+		function
+			.string(&"a".repeat(MAX_CODE_BYTES - bytes + extra))
+			.unwrap();
+		assert_eq!(function.bytes(), Some(MAX_CODE_BYTES + extra));
+		builder.push(function).unwrap();
+		if extra == 0 {
+			assert!(builder.finish().is_ok());
+		} else {
+			assert_eq!(
+				builder.finish().err().unwrap().refusal,
+				Some(Refusal::CodeLimit)
+			);
+		}
+	}
 }

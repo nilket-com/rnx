@@ -3957,3 +3957,539 @@ fn check_shared_boundary(stage: usize, sibling: bool, fail: bool) {
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 }
+
+fn receiver_context(partial: bool) -> Context {
+	use crate::modules;
+	if !partial {
+		return Context::with_default_modules().unwrap();
+	}
+	let mut c = Context::new();
+	for module in [
+		modules::iter::module(),
+		modules::core::module(),
+		modules::cmp::module(),
+		modules::clone::module(),
+		modules::string::module(),
+		modules::bytes::module(),
+	] {
+		c.install(module.unwrap()).unwrap();
+	}
+	c
+}
+
+fn receiver_program(context: &Context, text: &str) -> frontend::Program {
+	let mut sources = Sources::new();
+	sources.insert(Source::memory(text).unwrap()).unwrap();
+	frontend::compile(&mut sources, context, &mut Diagnostics::new(), 1).unwrap()
+}
+
+fn prepared_bytes(store: &mut Store, bytes: &[u8]) -> crate::execution::value::Root {
+	let mut word = [0; 4];
+	word[..bytes.len()].copy_from_slice(bytes);
+	let value = store
+		.materialize_literal_bytes(&[u32::from_le_bytes(word)], bytes.len())
+		.unwrap();
+	store.export(value)
+}
+
+#[test]
+fn byte_methods_on_shared_roots_follow_argument_order() {
+	let full = receiver_context(false);
+	let partial = receiver_context(true);
+	// Forced VM results with a retained alias. Each row fixes input length,
+	// post-call bytes and capacity (or moved access), and the first error.
+	#[rustfmt::skip]
+ let cases = [
+		("is_empty", "empty", 0, "[]/0", "ok"),
+		("is_empty", "one", 1, "[122]/1", "ok"),
+		("is_empty", "full", 3, "[97, 98, 99]/3", "ok"),
+		("is_empty", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("is_empty", "moved", 3, "Cannot read the value: it has been moved", "Cannot read the value: it has been moved"),
+		("is_empty", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("is_empty", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("reserve_exact", "empty", 0, "[]/1", "ok"),
+		("reserve_exact", "one", 1, "[122]/2", "ok"),
+		("reserve_exact", "full", 3, "[97, 98, 99]/4", "ok"),
+		("reserve_exact", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("reserve_exact", "moved", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve_exact", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 2"),
+		("reserve_exact", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 2"),
+		("reserve_exact", "wrong", 3, "[97, 98, 99]/3", "Expected number type, but found `std::bool`"),
+		("reserve_exact", "moved-wrong", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve_exact", "neg", 3, "[97, 98, 99]/3", "Failed to convert value `-1` to integer `usize`"),
+		("reserve_exact", "moved-neg", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve_exact", "huge", 3, "[97, 98, 99]/3", "Capacity overflow"),
+		("reserve_exact", "moved-huge", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve_exact", "utf8", 3, "[97, 98, 99]/3", "Expected number type, but found `std::string::String`"),
+		("reserve_exact", "moved-utf8", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve_exact", "zero", 3, "[97, 98, 99]/3", "ok"),
+		("reserve_exact", "grow", 3, "[97, 98, 99]/53", "ok"),
+		("shrink_to_fit", "empty", 0, "[]/0", "ok"),
+		("shrink_to_fit", "one", 1, "[122]/1", "ok"),
+		("shrink_to_fit", "full", 3, "[97, 98, 99]/3", "ok"),
+		("shrink_to_fit", "spare", 3, "[97, 98, 99]/3", "ok"),
+		("shrink_to_fit", "moved", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("shrink_to_fit", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("shrink_to_fit", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("first", "empty", 0, "[]/0", "ok"),
+		("first", "one", 1, "[122]/1", "ok"),
+		("first", "full", 3, "[97, 98, 99]/3", "ok"),
+		("first", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("first", "moved", 3, "Cannot read the value: it has been moved", "Cannot read the value: it has been moved"),
+		("first", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("first", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("last", "empty", 0, "[]/0", "ok"),
+		("last", "one", 1, "[122]/1", "ok"),
+		("last", "full", 3, "[97, 98, 99]/3", "ok"),
+		("last", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("last", "moved", 3, "Cannot read the value: it has been moved", "Cannot read the value: it has been moved"),
+		("last", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("last", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("as_vec", "empty", 0, "[]/0", "ok"),
+		("as_vec", "one", 1, "[122]/1", "ok"),
+		("as_vec", "full", 3, "[97, 98, 99]/3", "ok"),
+		("as_vec", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("as_vec", "moved", 3, "Cannot read the value: it has been moved", "Cannot read the value: it has been moved"),
+		("as_vec", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("as_vec", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("into_vec", "empty", 0, "Cannot read the value: it has been moved", "ok"),
+		("into_vec", "one", 1, "Cannot read the value: it has been moved", "ok"),
+		("into_vec", "full", 3, "Cannot read the value: it has been moved", "ok"),
+		("into_vec", "spare", 3, "Cannot read the value: it has been moved", "ok"),
+		("into_vec", "moved", 3, "Cannot read the value: it has been moved", "Cannot take the value: it has been moved"),
+		("into_vec", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("into_vec", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("into_vec", "moved-read", 3, "Cannot read the value: it has been moved", "Cannot read the value: it has been moved"),
+		("extend_str", "empty", 0, "[100]/8", "ok"),
+		("extend_str", "one", 1, "[122, 100]/8", "ok"),
+		("extend_str", "full", 3, "[97, 98, 99, 100]/8", "ok"),
+		("extend_str", "spare", 3, "[97, 98, 99, 100]/53", "ok"),
+		("extend_str", "moved", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("extend_str", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 2"),
+		("extend_str", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 2"),
+		("extend_str", "wrong", 3, "[97, 98, 99]/3", "Expected type `std::string::String` but found `std::i64`"),
+		("extend_str", "moved-wrong", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("extend_str", "neg", 3, "[97, 98, 99]/3", "Expected type `std::string::String` but found `std::i64`"),
+		("extend_str", "moved-neg", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("extend_str", "huge", 3, "[97, 98, 99]/3", "Expected type `std::string::String` but found `std::u64`"),
+		("extend_str", "moved-huge", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("extend_str", "utf8", 3, "[97, 98, 99, 195, 169, 206, 187]/8", "ok"),
+		("extend_str", "moved-utf8", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("extend_str", "moved-arg", 3, "[97, 98, 99]/3", "Cannot read the value: it has been moved"),
+		("from_vec", "empty", 0, "[]/0", "Expected type `std::vec::Vec` but found `std::bytes::Bytes`"),
+		("from_vec", "one", 1, "[122]/1", "Expected type `std::vec::Vec` but found `std::bytes::Bytes`"),
+		("from_vec", "full", 3, "[97, 98, 99]/3", "Expected type `std::vec::Vec` but found `std::bytes::Bytes`"),
+		("from_vec", "spare", 3, "[97, 98, 99]/53", "Expected type `std::vec::Vec` but found `std::bytes::Bytes`"),
+		("from_vec", "moved", 3, "Cannot read the value: it has been moved", "Expected type `std::vec::Vec` but found `std::bytes::Bytes`"),
+		("from_vec", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 1"),
+		("from_vec", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 1"),
+		("reserve", "empty", 0, "[]/8", "ok"),
+		("reserve", "one", 1, "[122]/8", "ok"),
+		("reserve", "full", 3, "[97, 98, 99]/8", "ok"),
+		("reserve", "spare", 3, "[97, 98, 99]/53", "ok"),
+		("reserve", "moved", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve", "arity", 3, "[97, 98, 99]/3", "Wrong number of arguments 4, expected 2"),
+		("reserve", "moved-arity", 3, "Cannot read the value: it has been moved", "Wrong number of arguments 4, expected 2"),
+		("reserve", "wrong", 3, "[97, 98, 99]/3", "Expected number type, but found `std::bool`"),
+		("reserve", "moved-wrong", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve", "neg", 3, "[97, 98, 99]/3", "Failed to convert value `-1` to integer `usize`"),
+		("reserve", "moved-neg", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve", "huge", 3, "[97, 98, 99]/3", "Capacity overflow"),
+		("reserve", "moved-huge", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve", "utf8", 3, "[97, 98, 99]/3", "Expected number type, but found `std::string::String`"),
+		("reserve", "moved-utf8", 3, "Cannot read the value: it has been moved", "Cannot write the value: it has been moved"),
+		("reserve", "zero", 3, "[97, 98, 99]/3", "ok"),
+		("reserve", "grow", 3, "[97, 98, 99]/53", "ok"),
+	];
+	for (name, case, len, state, expected) in cases {
+		let context = if name == "reserve" { &partial } else { &full };
+		let reserve = matches!(name, "reserve" | "reserve_exact");
+		let extend = name == "extend_str";
+		let moved = case == "moved"
+			|| matches!(
+				case,
+				"moved-arity" | "moved-wrong" | "moved-neg" | "moved-huge" | "moved-utf8"
+			);
+		let kind = case.strip_prefix("moved-").unwrap_or(case);
+		let arity = kind == "arity";
+		let prefix = if name == "is_empty" && (arity || case == "one") {
+			"struct Other {} impl Other {fn is_empty(self){false}} "
+		} else {
+			""
+		};
+		let (params, operands) = if arity {
+			("x", "1,2,3")
+		} else if extend || reserve {
+			("x,a", "a")
+		} else {
+			("x", "")
+		};
+		let call = std::format!("x.{name}({operands})");
+		let text = std::format!("{prefix}pub fn main({params}) {{ {call} }}");
+		let program = receiver_program(context, &text);
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [false, true] {
+			let mut store = Store::new(Limits {
+				entries: 16,
+				bytes: 512,
+			})
+			.unwrap();
+			let bytes: &[u8] = match len {
+				0 => b"",
+				1 => b"z",
+				3 => b"abc",
+				_ => panic!(),
+			};
+			let receiver = prepared_bytes(&mut store, bytes);
+			let alias = store.root_retain(&receiver).unwrap();
+			let value = store.import(&receiver).unwrap();
+			if case == "spare" {
+				store
+					.byte_method(
+						crate::function::methods::ByteMethod::ReserveExact,
+						&[value, Value::U64(50)],
+					)
+					.unwrap();
+			}
+			if moved {
+				store.root_invalidate(&receiver).unwrap();
+			}
+			let arg = if arity || !(reserve || extend) {
+				None
+			} else {
+				Some(match kind {
+					"wrong" if !extend => store.root_bool(true),
+					"neg" => store.root_i64(-1),
+					"huge" => store.root_u64(u64::MAX),
+					"utf8" => store.root_string("éλ").unwrap(),
+					"zero" => store.root_i64(0),
+					"grow" => store.root_u64(50),
+					"arg" => {
+						let arg = store.root_string("abc").unwrap();
+						store.root_invalidate(&arg).unwrap();
+						arg
+					}
+					"wrong" => store.root_i64(1),
+					_ if extend => store.root_string("d").unwrap(),
+					_ => store.root_i64(1),
+				})
+			};
+			let mut inputs = std::vec![&receiver];
+			if let Some(arg) = &arg {
+				inputs.push(arg);
+			}
+			let mut executor = Executor::new().unwrap();
+			executor
+				.set_host_runtime(Some(context.execution_runtime().unwrap()))
+				.unwrap();
+			let entry = executor
+				.prepare(&program, &mut store, main, &inputs)
+				.unwrap();
+			let outcome = if sliced {
+				let mut invocation = entry.start_sliced(200).unwrap();
+				loop {
+					match invocation.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Complete(root) => break Ok(root),
+						SliceOutcome::Failed(error) => break Err(error),
+					}
+				}
+			} else {
+				entry.invoke(200)
+			};
+			match outcome {
+				Err(failure) => {
+					let at = failure.error.location.unwrap();
+					let start = text.find(&call).unwrap();
+					assert_eq!(
+						(at.start as usize, at.end as usize),
+						(start, start + call.len()),
+						"{name} {case}"
+					);
+					assert_eq!(
+						std::format!("{}", failure.message(&program)),
+						expected,
+						"{name} {case}"
+					);
+					if !arity && (moved || kind != "huge" || extend) {
+						let index = u8::from(!moved && name != "from_vec");
+						assert_eq!(failure.error.detail.numeric_argument().unwrap().1, index);
+					}
+					assert!(failure.cleanup_error.is_none());
+				}
+				Ok(root) => {
+					if case != "moved-read" {
+						assert_eq!(expected, "ok", "{name} {case}");
+					}
+					let result = store.import(&root).unwrap();
+					match name {
+						"first" | "last" => {
+							let byte = if name == "first" {
+								bytes.first()
+							} else {
+								bytes.last()
+							};
+							assert_eq!(
+								store.variant_parts(result).unwrap(),
+								(
+									Type::Option,
+									byte.is_some(),
+									byte.map(|&b| Value::U64(u64::from(b)))
+								)
+							);
+						}
+						"as_vec" | "into_vec" => {
+							let Value::Heap(h) = result else { panic!() };
+							let Payload::List {
+								tag: Type::Vec,
+								values,
+							} = store.payload(h).unwrap()
+							else {
+								panic!()
+							};
+							assert_eq!(
+								(values.len(), values.capacity()),
+								(bytes.len(), bytes.len())
+							);
+							for (&b, &v) in bytes.iter().zip(values) {
+								assert_eq!(v, Value::U64(u64::from(b)));
+							}
+						}
+						"is_empty" => assert_eq!(result, Value::Bool(bytes.is_empty())),
+						_ => assert_eq!(result, Value::Unit),
+					}
+					store.root_release(root).unwrap();
+				}
+			}
+			if let Some(arg) = arg {
+				store.root_release(arg).unwrap();
+			}
+			store.root_release(receiver).unwrap();
+			let shared = store.import(&alias).unwrap();
+			assert_eq!(store.live_entries(), 1);
+			if state.starts_with("Cannot") {
+				let failure = store.local_bytes(shared).unwrap_err();
+				assert_eq!(failure.kind, ErrorKind::AccessConflict);
+				assert_eq!(std::format!("{}", failure.message(&program)), state);
+				assert_eq!(store.payload_bytes(), 0);
+			} else {
+				let observed = store.local_bytes(shared).unwrap();
+				assert_eq!(
+					std::format!("{:?}/{}", observed.as_slice(), observed.capacity()),
+					state,
+					"{name} {case}"
+				);
+				assert_eq!(store.payload_bytes(), observed.capacity());
+			}
+			store.root_release(alias).unwrap();
+			assert!(executor.is_idle());
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+
+#[test]
+fn byte_adapter_limits_and_halts_preserve_the_shared_value() {
+	use crate::execution::execute::cancel_at_charge_for_test;
+	let full = receiver_context(false);
+	let partial = receiver_context(true);
+	check_append_growth(&full);
+	for (expr, peak, entries) in [
+		("first()", 19, 2),
+		("last()", 19, 2),
+		("as_vec()", 51, 2),
+		("into_vec()", 51, 2),
+		("reserve_exact(1)", 4, 1),
+		("reserve(1)", 8, 1),
+		("extend_str(a)", 9, 2),
+		("shrink_to_fit()", 3, 1),
+		("is_empty()", 3, 1),
+	] {
+		let context = if expr == "reserve(1)" {
+			&partial
+		} else {
+			&full
+		};
+		let append = expr.starts_with("extend");
+		let params = if append { "x,a" } else { "x" };
+		// A separate function entry provides a charged stop after the method returns.
+		let text =
+			std::format!("fn done() {{ 0 }} pub fn main({params}) {{ let r=x.{expr}; done(); r }}");
+		let program = receiver_program(context, &text);
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [false, true] {
+			let mut before = false;
+			let mut after = false;
+			for (limit, slots, cancel) in [
+				(peak - 1, entries, None),
+				(peak, entries, None),
+				(peak, entries - 1, None),
+			]
+			.into_iter()
+			.chain((0..18).map(|n| (peak, entries, Some(n))))
+			{
+				let store = Store::new(Limits {
+					entries: slots,
+					bytes: limit,
+				});
+				if slots == 0 {
+					assert_eq!(store.err().unwrap().kind, ErrorKind::StoreCapacity);
+					continue;
+				}
+				let mut store = store.unwrap();
+				if limit < 3 {
+					assert_eq!(
+						store
+							.materialize_literal_bytes(&[0x636261], 3)
+							.unwrap_err()
+							.kind,
+						ErrorKind::StoreCapacity
+					);
+					continue;
+				}
+				let root = prepared_bytes(&mut store, b"abc");
+				let alias = store.root_retain(&root).unwrap();
+				let mut inputs = std::vec![&root];
+				let arg = if append {
+					if slots < 2 {
+						assert_eq!(
+							store.root_string("d").unwrap_err().kind,
+							ErrorKind::StoreCapacity
+						);
+						store.root_release(root).unwrap();
+						store.root_release(alias).unwrap();
+						continue;
+					}
+					Some(store.root_string("d").unwrap())
+				} else {
+					None
+				};
+				if let Some(arg) = &arg {
+					inputs.push(arg);
+				}
+				let mut executor = Executor::new().unwrap();
+				executor
+					.set_host_runtime(Some(context.execution_runtime().unwrap()))
+					.unwrap();
+				let entry = executor
+					.prepare(&program, &mut store, main, &inputs)
+					.unwrap();
+				cancel_at_charge_for_test(cancel);
+				let result = if sliced {
+					let mut invocation = entry.start_sliced(200).unwrap();
+					loop {
+						match invocation.resume(NonZeroUsize::MIN) {
+							SliceOutcome::Limited => continue,
+							SliceOutcome::Complete(root) => break Ok(root),
+							SliceOutcome::Failed(error) => break Err(error),
+						}
+					}
+				} else {
+					entry.invoke(200)
+				};
+				cancel_at_charge_for_test(None);
+				let current = store.local_bytes(store.import(&alias).unwrap());
+				let committed = match current {
+					Ok(b) => b.capacity() > 3,
+					Err(e) => {
+						assert_eq!(e.kind, ErrorKind::AccessConflict);
+						assert_eq!(expr, "into_vec()");
+						true
+					}
+				};
+				if let Ok(b) = current {
+					assert_eq!(
+						b.as_slice(),
+						if committed && append {
+							&b"abcd"[..]
+						} else {
+							&b"abc"[..]
+						}
+					);
+				}
+				let fits = limit == peak && slots == entries;
+				match result {
+					Ok(v) => {
+						assert!(fits, "{expr}");
+						if append || expr.starts_with("reserve") || expr == "into_vec()" {
+							assert!(committed);
+						}
+						store.root_release(v).unwrap();
+					}
+					Err(f) => {
+						assert!(f.cleanup_error.is_none());
+						if fits {
+							assert!(cancel.is_some());
+							assert_eq!(f.error.kind, ErrorKind::Cancelled);
+							let at = f.error.location.unwrap();
+							let post = &text[at.start as usize..at.end as usize] == "0";
+							let effect =
+								append || expr.starts_with("reserve") || expr == "into_vec()";
+							assert_eq!(committed, post && effect, "{expr}");
+							before |= !post;
+							after |= post;
+						} else {
+							assert_eq!(f.error.kind, ErrorKind::StoreCapacity, "{expr}");
+							assert!(!committed);
+						}
+					}
+				}
+				if let Some(arg) = arg {
+					store.root_release(arg).unwrap();
+				}
+				store.root_release(alias).unwrap();
+				store.root_release(root).unwrap();
+				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+			}
+			assert!(before && after, "{expr}");
+		}
+	}
+}
+
+fn check_append_growth(context: &Context) {
+	let program = receiver_program(context, "pub fn main(x,s) { x.extend_str(s) }");
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	let mut store = Store::new(Limits {
+		entries: 2,
+		bytes: 4097,
+	})
+	.unwrap();
+	let root = prepared_bytes(&mut store, b"abc");
+	let arg = store.root_string("d").unwrap();
+	let alias = store.root_retain(&root).unwrap();
+	let value = store.import(&alias).unwrap();
+	let mut replacements = 0;
+	for i in 0..4000 {
+		let backing = store.local_bytes(value).unwrap();
+		let (address, capacity) = (backing.as_ptr(), backing.capacity());
+		let result = executor
+			.prepare(&program, &mut store, main, &[&root, &arg])
+			.unwrap()
+			.invoke(200)
+			.unwrap();
+		store.root_release(result).unwrap();
+		let bytes = store.local_bytes(value).unwrap();
+		assert_eq!(bytes.len(), i + 4);
+		if bytes.len() <= capacity {
+			assert_eq!(bytes.as_ptr(), address);
+			assert_eq!(bytes.capacity(), capacity);
+		} else {
+			assert_ne!(bytes.as_ptr(), address);
+			assert_eq!(bytes.capacity(), (2 * capacity).max(8));
+			replacements += 1;
+		}
+		assert_eq!(store.payload_bytes(), bytes.capacity() + 1);
+	}
+	assert_eq!(replacements, 10); // 8 through 4096, doubling at each growth.
+	let bytes = store.local_bytes(value).unwrap();
+	assert_eq!(&bytes[..3], b"abc");
+	assert!(bytes[3..].iter().all(|&v| v == b'd'));
+	for entry in [alias, arg, root] {
+		store.root_release(entry).unwrap();
+	}
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}

@@ -32,6 +32,7 @@ receivers! {
  CHARS: crate::modules::string::Chars, SKIP:crate::modules::iter::Skip, TAKE:crate::modules::iter::Take,
  SPLIT_STRING: crate::modules::string::Split<crate::alloc::String>,
  SPLIT_CHAR: crate::modules::string::Split<char>,
+ BYTES: rt::Bytes,
 }
 
 #[derive(Default)]
@@ -113,12 +114,161 @@ impl Instances {
 	}
 }
 
+/// Only the first nine providers use new intrinsic IDs. IsEmpty shares
+/// the existing Object instruction. Other keys are certified for the
+/// admission rules that will eventually let byte values reach these sites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum ByteMethod {
+	First,
+	Last,
+	AsVec,
+	IntoVec,
+	FromVec,
+	ExtendStr,
+	Reserve,
+	ReserveExact,
+	ShrinkToFit,
+	IsEmpty,
+	Len,
+	Push,
+	Insert,
+	Remove,
+	Pop,
+	Construct,
+	WithCapacity,
+	Extend,
+	Capacity,
+	Clear,
+	IndexGet,
+	IndexSet,
+	Clone,
+}
+
+impl ByteMethod {
+	const FIRST_ID: u32 = 0x8000_3000;
+	const CALLS: [Self; 9] = [
+		Self::First,
+		Self::Last,
+		Self::AsVec,
+		Self::IntoVec,
+		Self::FromVec,
+		Self::ExtendStr,
+		Self::Reserve,
+		Self::ReserveExact,
+		Self::ShrinkToFit,
+	];
+
+	pub(crate) fn from_id(id: u32) -> Option<Self> {
+		Self::CALLS
+			.get(id.checked_sub(Self::FIRST_ID)? as usize)
+			.copied()
+	}
+
+	pub(crate) fn adapter(self) -> Option<u32> {
+		if self == Self::IsEmpty {
+			return Some(super::object::Method::IsEmpty.id());
+		}
+		((self as usize) < Self::CALLS.len()).then_some(Self::FIRST_ID + self as u32)
+	}
+
+	pub(crate) fn arity(self) -> u32 {
+		match self {
+			Self::ExtendStr | Self::Reserve | Self::ReserveExact => 2,
+			_ => 1,
+		}
+	}
+
+	pub(crate) fn protocol(self) -> bool {
+		matches!(self, Self::IndexGet | Self::IndexSet | Self::Clone)
+	}
+
+	pub(crate) fn bit(self) -> u32 {
+		1 << self as u32
+	}
+
+	#[inline(never)]
+	pub(crate) fn provider(key: Hash) -> Option<Self> {
+		macro_rules! names {
+			($($key:ident => $variant:ident($name:ident)),* $(,)?) => {{
+				$(const $key: u64 = crate::hash_in!(crate, ::std::bytes::Bytes.$name).into_inner();)*
+				match key.into_inner() {
+					$($key => Some(Self::$variant),)*
+					GET => Some(Self::IndexGet),
+					SET => Some(Self::IndexSet),
+					CLONE => Some(Self::Clone),
+					_ => None,
+				}
+			}};
+		}
+		const BASE: u64 = BYTES ^ ASSOCIATED;
+		const GET: u64 = BASE ^ rt::Protocol::INDEX_GET.hash.into_inner();
+		const SET: u64 = BASE ^ rt::Protocol::INDEX_SET.hash.into_inner();
+		const CLONE: u64 = BASE ^ rt::Protocol::CLONE.hash.into_inner();
+		names! {
+			FIRST => First(first),
+			LAST => Last(last),
+			AS_VEC => AsVec(as_vec),
+			INTO_VEC => IntoVec(into_vec),
+			FROM_VEC => FromVec(from_vec),
+			EXTEND_STR => ExtendStr(extend_str),
+			RESERVE => Reserve(reserve),
+			RESERVE_EXACT => ReserveExact(reserve_exact),
+			SHRINK_TO_FIT => ShrinkToFit(shrink_to_fit),
+			IS_EMPTY => IsEmpty(is_empty),
+			LEN => Len(len),
+			PUSH => Push(push),
+			INSERT => Insert(insert),
+			REMOVE => Remove(remove),
+			POP => Pop(pop),
+			NEW => Construct(new),
+			WITH_CAPACITY => WithCapacity(with_capacity),
+			EXTEND => Extend(extend),
+			CAPACITY => Capacity(capacity),
+			CLEAR => Clear(clear),
+		}
+	}
+}
+
+/// A failed installation can leave functions behind. Only publish bits
+/// after the whole module succeeds, and never reopen a conflicting key.
+#[derive(Default)]
+pub(crate) struct ByteProviders {
+	pub(crate) installed: u32,
+	seen: u32,
+	closed: u32,
+}
+
+impl ByteProviders {
+	pub(crate) fn touch(&mut self, key: Hash) {
+		if let Some(method) = ByteMethod::provider(key) {
+			let bit = method.bit();
+			self.closed |= self.seen & bit;
+			self.seen |= bit;
+		}
+	}
+
+	pub(crate) fn close(&mut self, base: Hash) {
+		if let Some(method) = ByteMethod::provider(base) {
+			self.closed |= method.bit();
+		}
+	}
+
+	pub(crate) fn certified(&self, method: ByteMethod) -> bool {
+		self.installed & !self.closed & method.bit() != 0
+	}
+
+	pub(crate) fn untouched(&self, key: Hash) -> bool {
+		ByteMethod::provider(key).is_none_or(|method| (self.seen | self.closed) & method.bit() == 0)
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 37);
+		assert_eq!(RECEIVERS.len(), 38);
 		for receiver in RECEIVERS {
 			assert!(represented(*receiver));
 			for name in ["unrecognized", "parse", "next_back"] {

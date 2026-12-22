@@ -513,6 +513,8 @@ pub struct Context {
 	number: crate::function::number::State,
 	#[cfg(feature = "execution")]
 	methods: crate::function::methods::State,
+	#[cfg(feature = "execution")]
+	pub(crate) byte_providers: crate::function::methods::ByteProviders,
 	/// Handlers for realizing traits.
 	traits: hash::Map<Option<TraitHandler>>,
 	/// Registered native attribute macro handlers.
@@ -968,7 +970,11 @@ impl Context {
 		}
 
 		tracing::trace!(associated = module.associated.len(), "associated");
-		for assoc in &module.associated {
+		#[cfg(feature = "execution")]
+		let mut bytes_pending = 0;
+		for (position, assoc) in module.associated.iter().enumerate() {
+			#[cfg(not(feature = "execution"))]
+			let _ = position;
 			self.install_associated(
 				assoc,
 				#[cfg(feature = "execution")]
@@ -976,6 +982,23 @@ impl Context {
 			)?;
 			#[cfg(feature = "execution")]
 			{
+				if position < module.bytes_prefix
+					&& assoc.container == crate::runtime::Bytes::HASH
+					&& assoc.name.function_parameters == Hash::EMPTY
+					&& matches!(&assoc.kind,ModuleAssociatedKind::Function(f) if !f.asynchronous && f.trait_hash.is_none())
+				{
+					let key = assoc.name.kind.hash(assoc.container);
+					if let Some(method) = crate::function::methods::ByteMethod::provider(key) {
+						let expected = if method.protocol() {
+							matches!(&assoc.name.kind, meta::AssociatedKind::Protocol(_))
+						} else {
+							matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
+						};
+						if expected && self.lookup_function(key).is_some() {
+							bytes_pending |= method.bit();
+						}
+					}
+				}
 				let bit = VecMutations::bit(assoc.name.kind.hash(assoc.container));
 				if module.object == crate::function::object::marker::VEC {
 					vec_mutations |= bit;
@@ -1096,6 +1119,7 @@ impl Context {
 			self.pipeline.finish_module(pipeline_pending);
 			self.variant.finish_module(variant_pending);
 			self.object.finish_module(object_pending);
+			self.byte_providers.installed |= bytes_pending;
 			self.vec_mutations.installed |= vec_mutations;
 			self.number.finish_module(number_pending);
 			if sort_builtin {
@@ -2099,7 +2123,15 @@ impl Context {
 		let base = assoc.name.kind.hash(assoc.container);
 		let hash = base.with_function_parameters(assoc.name.function_parameters);
 		#[cfg(feature = "execution")]
-		if matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
+		if assoc.container == crate::runtime::Bytes::HASH {
+			// Parameterized registrations also invalidate the plain proof.
+			if hash != base
+				|| self.lookup_function(base).is_some()
+				|| !matches!(&assoc.kind, ModuleAssociatedKind::Function(_))
+			{
+				self.byte_providers.close(base);
+			}
+		} else if matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
 			&& matches!(&assoc.kind, ModuleAssociatedKind::Function(_))
 		{
 			self.methods.associated(assoc.container, base);
@@ -2396,6 +2428,8 @@ impl Context {
 		deprecation: Option<&str>,
 		#[cfg(feature = "execution")] format_default: bool,
 	) -> Result<(), ContextError> {
+		#[cfg(feature = "execution")]
+		self.byte_providers.touch(hash);
 		#[cfg(feature = "execution")]
 		if !self.format.trusted_install {
 			self.format.begin(hash, format_default)?;
@@ -2780,3 +2814,89 @@ mod awaiting_tests;
 
 #[cfg(feature = "host-path-controls")]
 mod host_path_controls;
+
+#[cfg(all(test, feature = "execution"))]
+#[test]
+fn byte_providers_require_the_original_registration() {
+	use crate::alloc::clone::TryClone;
+	use crate::function::methods::ByteMethod;
+	use crate::modules;
+	use crate::runtime::Bytes;
+	let make = || {
+		let mut c = Context::new();
+		c.install(modules::cmp::module().unwrap()).unwrap();
+		c.install(modules::clone::module().unwrap()).unwrap();
+		c
+	};
+	let module = modules::bytes::module().unwrap();
+	let mut standard = make();
+	standard.install(&module).unwrap();
+	let mut seen = 0;
+	for assoc in &module.associated {
+		let key = assoc.name.kind.hash(assoc.container);
+		let Some(method) = ByteMethod::provider(key) else {
+			continue;
+		};
+		assert_eq!(assoc.container, Bytes::HASH);
+		assert!(standard.byte_providers.certified(method), "{method:?}");
+		assert_eq!(seen & method.bit(), 0);
+		seen |= method.bit();
+		let other = if method == ByteMethod::First {
+			ByteMethod::Last
+		} else {
+			ByteMethod::First
+		};
+		let original = standard.lookup_function(key).unwrap();
+		let mut omitted = make();
+		assert!(omitted.byte_providers.untouched(key));
+		assert!(omitted.lookup_function(key).is_none());
+		omitted
+			.insert_native_fn_by_hash_for_test(key, original.clone())
+			.unwrap();
+		assert!(!omitted.byte_providers.certified(method));
+		assert!(!omitted.byte_providers.untouched(key));
+		let mut duplicate = make();
+		duplicate.install(&module).unwrap();
+		assert!(duplicate
+			.insert_native_fn_by_hash_for_test(key, original.clone())
+			.is_err());
+		assert!(!duplicate.byte_providers.certified(method));
+		assert!(duplicate.byte_providers.certified(other));
+		let mut parameterized = assoc.try_clone().unwrap();
+		parameterized.name.function_parameters = Hash::parameters([i64::HASH]);
+		let mut extended = make();
+		extended.install(&module).unwrap();
+		let _ = extended.install_associated(&parameterized, None);
+		assert!(!extended.byte_providers.certified(method));
+		assert!(extended.byte_providers.certified(other));
+		let mut replacement = make();
+		replacement.install(&module).unwrap();
+		let mut foreign = modules::bytes::module().unwrap();
+		let ModuleAssociatedKind::Function(substitute) = &foreign
+			.associated
+			.iter()
+			.find(|a| a.name.kind.hash(a.container) == key)
+			.unwrap()
+			.kind
+		else {
+			panic!()
+		};
+		assert!(!original.same_allocation(&substitute.handler));
+		replacement.functions.remove(&key).unwrap();
+		replacement
+			.insert_native_fn_by_hash_for_test(key, substitute.handler.clone())
+			.unwrap();
+		assert!(!replacement.byte_providers.certified(method));
+		assert!(replacement.byte_providers.certified(other));
+		// A duplicate in the appended suffix fails before any pending bit is published.
+		foreign
+			.associated
+			.try_push(assoc.try_clone().unwrap())
+			.unwrap();
+		let mut partial = make();
+		assert!(partial.install(&foreign).is_err());
+		assert_eq!(partial.byte_providers.installed, 0);
+		assert!(!partial.byte_providers.untouched(key));
+	}
+	assert_eq!(seen, (1 << 23) - 1);
+}

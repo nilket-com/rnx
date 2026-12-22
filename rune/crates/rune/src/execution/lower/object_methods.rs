@@ -44,9 +44,7 @@ impl Lower<'_, '_> {
 		if method == Method::Get && !proven {
 			return self.call_collection_get(call, target, out, span);
 		}
-		self.transaction
-			.object_method(self.context, self.constants, self.pool, method, proven)
-			.map_err(|e| e.at(self.location(span)))?;
+		self.prove_object_method(method, proven, span)?;
 		let mut ids = Vec::try_with_capacity(call.args.len() + 1)?;
 		ids.try_push(target)?;
 		for id in call.args {
@@ -64,6 +62,21 @@ impl Lower<'_, '_> {
 			span,
 		)?;
 		Ok(())
+	}
+	#[inline(never)]
+	fn prove_object_method(&mut self, method: Method, proven: bool, span: Span) -> Result<()> {
+		let at = self.location(span);
+		let resolve = &mut *self.resolve;
+		self.transaction
+			.object_method(
+				self.context,
+				self.constants,
+				self.pool,
+				method,
+				proven,
+				&mut |hash, body| resolve(Resolve::NativeMethod { hash, body }, at),
+			)
+			.map_err(|e| e.at(at))
 	}
 	/// Unknown get receivers require total native coverage before any operands
 	/// are lowered. A user implementation or foreign host provider refuses the

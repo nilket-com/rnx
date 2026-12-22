@@ -1,6 +1,6 @@
 //! A nominal from any compile must preserve the receiver-domain proof.
 use super::*;
-use crate::execution::receiver_domain::UNREPRESENTED;
+use crate::execution::receiver_domain::RESERVED;
 
 fn rejected(result: Result<Nominal>) {
 	assert_eq!(result.unwrap_err().refusal, Some(Refusal::TypeExpr));
@@ -8,7 +8,7 @@ fn rejected(result: Result<Nominal>) {
 
 #[test]
 fn excluded_nominals_refuse_every_shape_and_enum_parent_before_publication() {
-	for receiver in UNREPRESENTED {
+	for receiver in RESERVED {
 		let hash = receiver.into_inner();
 		let mut staging = Staging::default();
 		// Plain staging also covers enum and variant type-value identities.
@@ -37,7 +37,7 @@ fn excluded_nominals_refuse_every_shape_and_enum_parent_before_publication() {
 
 #[test]
 fn nominal_publication_rechecks_the_domain_before_any_batch_write() {
-	for receiver in UNREPRESENTED {
+	for receiver in RESERVED {
 		for parent in [false, true] {
 			let mut staging = Staging::default();
 			staging.stage(0xc18b3b10, format_args!("Good")).unwrap();
@@ -64,7 +64,7 @@ fn nominal_publication_rechecks_the_domain_before_any_batch_write() {
 
 #[test]
 fn existing_nominal_lookup_does_not_bypass_the_domain_check() {
-	for receiver in UNREPRESENTED {
+	for receiver in RESERVED {
 		let mut table = Interner::with_limits(Limits::default()).unwrap();
 		// An isolated corrupted table cannot make a reserved identity admissible.
 		// Never seed the process-global table with this descriptor.

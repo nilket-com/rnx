@@ -22130,3 +22130,43 @@ fn nested_byte_work_preserves_ordered_effect_prefixes() {
 	}
 	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
 }
+
+#[test]
+fn untyped_byte_names_preserve_the_file_route_and_effects() {
+	for (name, source, route, success) in [
+		(
+			"script-first",
+			"struct A {} impl A {fn first(self){7}} struct B {} impl B {fn first(self){8}} fn f(x){x.first()} pub fn main(_) { (f(A {}),f(B {})) }",
+			"execution ",
+			true,
+		),
+		(
+			"typed-first",
+			"fn f(x){x.first::<i64>()} pub fn main(_) { f(1) }",
+			"execution ",
+			false,
+		),
+		(
+			"first-effects",
+			r#"fn f(x) { x.first({println!("effect");1},{println!("second");1}) } pub fn main(_) { f(1) }"#,
+			"execution ",
+			false,
+		),
+		(
+			"empty-effects",
+			r#"fn f(x) { x.is_empty({println!("effect");1},{println!("second");1}) } pub fn main(_) { f(1) }"#,
+			"legacy refusal=Arity",
+			false,
+		),
+		(
+			"byte-receiver",
+			r#"fn f(x){x.first()} pub fn main(_){let x=b"a"; f(x)}"#,
+			"legacy refusal=ByteStr",
+			true,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], &format!("rnx: engine={route}"), success);
+	}
+}

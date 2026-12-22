@@ -18,14 +18,10 @@ impl Lower<'_, '_> {
 			}
 		}
 		let location = self.location(span);
-		if let Some(receiver) = self.nominal_origin(target, 0) {
-			self.transaction.missing_nominal_method(
-				self.context,
-				self.constants,
-				receiver,
-				name,
-				hash,
-			)
+		let dispatch = if let Some(receiver) = self.nominal_origin(target, 0) {
+			self.transaction
+				.missing_nominal_method(self.context, self.constants, receiver, name, hash)
+				.map(|()| false)
 		} else {
 			// A provider-backed builder prevents an absence proof on an unknown
 			// receiver. An exact script method of the same name can still run.
@@ -38,8 +34,15 @@ impl Lower<'_, '_> {
 				}) {
 				return Err(self.refused(span, Refusal::Method));
 			}
-			self.transaction
-				.missing_method(self.context, self.constants, self.pool, name, hash)
+			let resolve = &mut *self.resolve;
+			self.transaction.missing_method(
+				self.context,
+				self.constants,
+				self.pool,
+				name,
+				hash,
+				&mut |hash, body| resolve(Resolve::NativeMethod { hash, body }, location),
+			)
 		}
 		.map_err(|error| error.at(location))?;
 		let mut ids = Vec::try_with_capacity(call.args.len() + 1)?;
@@ -50,6 +53,18 @@ impl Lower<'_, '_> {
 		// Every explicit operand stays alive in its frame slot until failure. The
 		// failing intrinsic only needs the receiver, so its certificate stays arity 2.
 		let values = self.operands(&ids)?;
+		self.emit_missing(&values, hash, dispatch, out, span)
+	}
+
+	#[inline(never)]
+	fn emit_missing(
+		&mut self,
+		values: &[u32],
+		hash: Hash,
+		dispatch: bool,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
 		let method = self.slot()?;
 		self.emit(
 			Op::Literal {
@@ -61,13 +76,26 @@ impl Lower<'_, '_> {
 		let (args_start, args_len) = self.function.arguments(&[method, values[0]])?;
 		self.emit(
 			Op::Call {
-				out,
+				out: if dispatch { method } else { out },
 				function: super::super::code::INSTANCE_METHOD,
 				args_start,
 				args_len,
 			},
 			span,
 		)?;
+		if dispatch {
+			// Lookup reads the key before replacing it with the function token.
+			let (args_start, args_len) = self.function.arguments(values)?;
+			self.emit(
+				Op::CallValue {
+					out,
+					value: method,
+					args_start,
+					args_len,
+				},
+				span,
+			)?;
+		}
 		Ok(())
 	}
 }
