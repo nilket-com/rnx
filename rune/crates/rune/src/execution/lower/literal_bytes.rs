@@ -223,6 +223,14 @@ fn eligible_byte_bindings(
 	let mutation_receiver = |target| {
 		receiver(exprs, target).filter(|v| roots.contains_key(v) || lower.byte_copies.contains(v))
 	};
+	let leaf = |id: hir::ExprId| {
+		byte_tail.is_some_and(|tail| {
+			super::super::frontend::byte_returns::tree_leaf(exprs, tail, id.index())
+		})
+	};
+	// Record the earliest contributing initializer even if the result
+	// mentions its last alias first. A named copy has its own root.
+	let mut origins = HashSet::new();
 	let mut return_origin = None;
 	let mut direct = None;
 	let mut pending = Vec::new();
@@ -270,6 +278,10 @@ fn eligible_byte_bindings(
 				}
 				pending.try_push(i.index)?;
 			}
+			E::Variable(var) if roots.contains_key(&var) && leaf(id) => {
+				eligible.try_insert(var)?;
+				origins.try_insert(root(var))?;
+			}
 			E::Variable(var) if Some(id) == byte_tail && roots.contains_key(&var) => {
 				// Only this read of this binding can return the live handle.
 				eligible.try_insert(var)?;
@@ -280,6 +292,19 @@ fn eligible_byte_bindings(
 				forbidden.try_insert(root(var))?;
 			}
 			E::Call(c) => {
+				if let Some(var) =
+					clone_target(exprs, id).and_then(|target| receiver(exprs, target))
+				{
+					let original = root(var);
+					if roots.contains_key(&var)
+						&& !copies.iter().any(|&(_, copy)| copy == original)
+						&& leaf(id)
+					{
+						eligible.try_insert(var)?;
+						origins.try_insert(original)?;
+						continue;
+					}
+				}
 				if lower
 					.transaction
 					.byte_calls
@@ -381,8 +406,20 @@ fn eligible_byte_bindings(
 		if return_origin == Some(copy) {
 			return_origin = Some(source);
 		}
+		if origins.contains(&copy) {
+			origins.try_insert(source)?;
+		}
 		if forbidden.contains(&copy) {
 			forbidden.try_insert(source)?;
+		}
+	}
+	if !origins.is_empty() {
+		return_origin = lower
+			.text_bindings
+			.iter()
+			.find_map(|(v, _)| origins.contains(v).then_some(*v));
+		if return_origin.is_none() {
+			return Err(Error::new(ErrorKind::InvalidCode, "byte return origin"));
 		}
 	}
 	eligible.retain(|var| !forbidden.contains(&root(*var)));
@@ -552,9 +589,7 @@ impl Lower<'_, '_> {
 			// A failed seal must point back through all copies to this initializer.
 			let at = self.refused(expr.span, refusal);
 			self.transaction.byte_return = Some(at);
-			if proof.direct.is_some() {
-				proof.direct_refusal = Some(at);
-			}
+			proof.direct_refusal = Some(at);
 		}
 		if let Some(source) = source {
 			let slot = self.variable(source, expr.span)?;
@@ -617,6 +652,28 @@ impl Lower<'_, '_> {
 		self.pop_to(out + 1, expr.span)?;
 		self.transaction.byte_return = Some(refusal);
 		Ok(out)
+	}
+
+	// The expression passed to inner is a copy. Require the arena ID
+	// before granting the literal its one permitted consumer.
+	#[inline(never)]
+	pub(super) fn tree_literal(&mut self, id: hir::ExprId, out: u32) -> Result<()> {
+		let expr = self.exprs.get(id);
+		let span = expr.span;
+		let E::Lit(hir::Lit::ByteStr(bytes)) = expr.kind else {
+			return Err(self.refused(span, Refusal::ByteStr));
+		};
+		let at = self.refused(span, Refusal::ByteStr);
+		if !self.file_locals
+			|| !self.context.has_default_modules()
+			|| !self.byte_tail.is_some_and(|tail| {
+				super::super::frontend::byte_returns::tree_leaf(self.exprs, tail, id.index())
+			}) {
+			return Err(at);
+		}
+		self.emit_bytes_binding(bytes, out, span)?;
+		self.transaction.byte_return.get_or_insert(at);
+		Ok(())
 	}
 
 	fn emit_bytes_binding(&mut self, bytes: &[u8], out: u32, span: Span) -> Result<()> {
@@ -793,7 +850,7 @@ impl Lower<'_, '_> {
 
 		let mark = self.next;
 		let slot = if let Some(slot) = self.local_bytes_slot(target, span)? {
-			if function == CLONE_LOCAL_BYTES {
+			if function == CLONE_LOCAL_BYTES && self.transaction.byte_return.is_none() {
 				self.transaction.byte_return = Some(self.byte_clone_refusal(target)?);
 			}
 			slot
@@ -873,6 +930,15 @@ impl Lower<'_, '_> {
 		}
 	}
 
+	#[inline(never)]
+	fn invalid_tree_return(&self, id: hir::ExprId, bindings: &Option<Box<ByteBindings>>) -> bool {
+		super::super::frontend::byte_returns::container(self.exprs.get(id).kind)
+			&& bindings
+				.as_ref()
+				.is_some_and(|proof| proof.return_origin.is_some())
+			&& self.transaction.byte_return.is_none()
+	}
+
 	// Keep the recursive block lowering frame small. An ordinary variable
 	// tail has no byte evidence, even when it shadows a byte local.
 	#[inline(never)]
@@ -882,7 +948,7 @@ impl Lower<'_, '_> {
 		};
 		let expr = self.exprs.get(id);
 		let E::Variable(var) = expr.kind else {
-			return false;
+			return self.invalid_tree_return(id, bindings);
 		};
 		let marker = self.transaction.byte_return;
 		let Some(proof) = bindings else {

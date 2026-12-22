@@ -30,6 +30,10 @@ fn run(
 	debug: &[&str],
 	label: &str,
 ) -> Output {
+	let (color, debug) = match debug {
+		["--color=always", rest @ ..] => ("--color=always", rest),
+		_ => ("--color=never", debug),
+	};
 	let mut c = Command::new("/usr/bin/timeout");
 	c.args(["--kill-after=2s", "60s"])
 		.arg(if legacy {
@@ -41,7 +45,7 @@ fn run(
 		} else {
 			Path::new(env!("CARGO_BIN_EXE_rnx"))
 		})
-		.args(["--color=never", "run"])
+		.args([color, "run"])
 		.arg(if native {
 			"--native=on"
 		} else {
@@ -7759,7 +7763,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-tuple",
 		r#"pub fn main(_){println!("once");let x=b"abc";(x,)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n(b\"abc\",)\n",
 		"",
 	);
@@ -8803,7 +8807,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-tuple",
 		r#"pub fn main(_){println!("once");(b"abc",42)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n(b\"abc\", 42)\n",
 		"",
 	);
@@ -8923,7 +8927,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-vec",
 		r#"pub fn main(_){println!("once");[b"abc"]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n[b\"abc\"]\n",
 		"",
 	);
@@ -14568,7 +14572,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"c16g-mutation-alias-set",
 		r##"pub fn main(_){println!("once");let a=b"abc";let b=a;b[0]=b'z';(a,b)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15738,28 +15742,28 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"deny-tuple",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(x,y)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-vector",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;[y]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-option",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;Some(y)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-object",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;#{b:y}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16158,7 +16162,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-methods-clone",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16172,7 +16176,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-methods-alias",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a;b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16186,14 +16190,14 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-methods-independent",
 		r##"use std::bytes::Bytes;pub fn main(_){(b"ab",b"ab")}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"c16g-mutation-alias-set",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let b=a;b[0]=b'z';(a,b)}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16207,7 +16211,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-observation-nested",
 		r##"use std::bytes::Bytes;pub fn main(_){(Some(b"ab"),[b"ab"],#{bytes:b"ab"})}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16977,7 +16981,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"route-14569",
 		r##"pub fn main(_){println!("once");let a=b"abc";let b=a;b[0]=b'z';(a,b)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -17900,7 +17904,7 @@ fn grouped_locals_match_the_file_oracle() {
 		),
 		(
 			"negative-beside",
-			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};(b"a",x)}"##,
+			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};let t=(b"a",x);t}"##,
 			Some("ByteStr"),
 			0,
 		),
@@ -20554,4 +20558,1575 @@ fn byte_arguments_match_the_file_oracle() {
 		check(name, source, refusal, exit);
 	}
 	assert_eq!(checked, 299);
+}
+
+#[test]
+fn nested_byte_results_match_the_file_oracle() {
+	let budget = "2000000";
+	let mut checked = 0;
+	let mut check = |name: &str, source: &str, refusal: Option<&str>, exit: i32| {
+		let root = scratch(&format!("nested-{name}"));
+		fs::write(root.join("main.rn"), source).unwrap();
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
+			if matches!(name, "depth-byte-64-{" | "depth-byte-64-O") {
+				assert!(actual.stdout.is_empty());
+				let error =
+					"error: the value cannot be shown: the value is nested deeper than 64 levels\n";
+				assert_eq!(actual.stderr, error.as_bytes());
+			}
+			assert_eq!(actual, reference, "{name}: {source}");
+			conditional_number_route(&root, native, budget, refusal, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		checked += 1;
+	};
+
+	fn wrap(i: usize, leaf: &str) -> String {
+		let (open, close) = [
+			("(", ",)"),
+			("[", "]"),
+			("#{b:", "}"),
+			("Some(", ")"),
+			("Ok(", ")"),
+			("Err(", ")"),
+		][i % 6];
+		format!("{open}{leaf}{close}")
+	}
+	for (i, root) in ["tuple", "vec", "obj", "some", "ok", "err"]
+		.iter()
+		.enumerate()
+	{
+		for (kind, pre, v) in [
+			("lit", "", r#"b"a""#),
+			("local", r#"let x=b"a";"#, "x"),
+			("conv", r#"let s="ab";let x=s.into_bytes();"#, "x"),
+			("alias", r#"let x=b"a";let y=x;"#, "y"),
+			("clone", r#"let x=b"a";let y=x;"#, "y.clone()"),
+			("copy", r#"let x=b"a";let c=x.clone();"#, "c"),
+			("copyshare", r#"let x=b"a";let c=x.clone();let z=c;"#, "z"),
+			("vec", "", "[1]"),
+			("str", "", r#""x""#),
+			("num", "", "7"),
+		] {
+			let adjacent = format!(r#"({v},1,"s",[3],#{{b:2}},(),None,P{{code:7}},T(7))"#);
+			for (j, tail) in [
+				wrap(i, v),
+				wrap(i, &wrap(i + 1, v)),
+				wrap(i, &wrap(i + 2, &wrap(i + 4, v))),
+				wrap(i, &adjacent),
+				wrap(4, &wrap(i, v)),
+				wrap(5, &wrap(i, v)),
+			]
+			.iter()
+			.enumerate()
+			{
+				let types = if j == 3 {
+					"struct P{code} struct T(a); "
+				} else {
+					""
+				};
+				check(
+					&format!("{root}-{kind}-{j}"),
+					&format!("{types}pub fn main(_){{{pre}{tail}}}"),
+					None,
+					i32::from(tail.starts_with("Err(")),
+				);
+			}
+		}
+	}
+	for n in 1..=64 {
+		for (kind, value) in [("byte", r#"b"x""#), ("num", "1")] {
+			let item = format!("{}{}{}", "(".repeat(n), value, ",)".repeat(n));
+			for (suffix, tail) in [
+				("{", item.clone()),
+				("O", wrap(4, &item)),
+				("E", wrap(5, &item)),
+			] {
+				if suffix != "{" && n < 63 {
+					continue;
+				}
+				check(
+					&format!("depth-{kind}-{n}-{suffix}"),
+					&format!("pub fn main(_){{{tail}}}"),
+					None,
+					i32::from(n == 64 || suffix == "E"),
+				);
+			}
+		}
+	}
+	for n in [4096, 4097, 4101, 5001] {
+		for tail in ["x", "Ok(x)", "(x,)", "Err(x)", "Err((x,))"] {
+			check(
+				&format!("long-{n}-{tail}"),
+				&format!(
+					r#"pub fn main(_){{let x=b"a";let i=1;while i<{n}{{x.push(97);i+=1;}}{tail}}}"#
+				),
+				None,
+				i32::from(tail.starts_with("Err(")),
+			);
+		}
+	}
+	for depth in 0..4 {
+		for explicit in [false, true] {
+			for group in [false, true] {
+				let mut source = String::new();
+				for i in 0..=depth {
+					let name = if i == depth {
+						"pub fn main(_)".to_owned()
+					} else {
+						format!("fn f{i}()")
+					};
+					let pre = if i == 0 { r#"let x=b"a";"# } else { "" };
+					let mut tail = if i == 0 {
+						"(x,)".to_owned()
+					} else {
+						format!("f{}()", i - 1)
+					};
+					if group {
+						tail = format!("({tail})");
+					}
+					if explicit {
+						tail = format!("return {tail};");
+					}
+					source.push_str(&format!("{name}{{{pre}{tail}}}"));
+				}
+				check(
+					&format!("chain-{depth}-{explicit}-{group}"),
+					&source,
+					None,
+					0,
+				);
+			}
+		}
+	}
+	let all = (0..=255).map(|b| format!("\\x{b:02x}")).collect::<String>();
+	check(
+		"every",
+		&format!(r#"pub fn main(_){{(b"{all}",)}}"#),
+		None,
+		0,
+	);
+	for (name, source, refusal, exit) in [
+		(
+			"object-order",
+			r##"pub fn main(_){let x=b"a";#{z:{println!("z");x.push(99);0},a:{println!("a");x.clear();1},b:x}}"##,
+			None,
+			0,
+		),
+		(
+			"object-v",
+			r##"pub fn main(_){let x=[1];#{z:{println!("z");x.push(99);0},a:{println!("a");x.clear();1},b:x}}"##,
+			Some("Method"),
+			0,
+		),
+		(
+			"object-live",
+			r##"pub fn main(_){let x=b"a";#{z:x,a:{x.push(98);42}}}"##,
+			None,
+			0,
+		),
+		(
+			"distinct",
+			r##"pub fn main(_){let x=b"a";let z=b"b";(x,z)}"##,
+			None,
+			0,
+		),
+		("again", r##"pub fn main(_){let x=b"a";(x,x,x)}"##, None, 0),
+		(
+			"aliases",
+			r##"pub fn main(_){let x=b"a";let y=x;y.push(0);(x,Some(y),[x])}"##,
+			None,
+			0,
+		),
+		(
+			"live-copy",
+			r##"pub fn main(_){let x=b"a";let y=x;let z=x.clone();y.push(255);Err((x,y,z))}"##,
+			None,
+			1,
+		),
+		(
+			"push",
+			r##"pub fn main(_){let x=b"a";let y=x;(x,y.clone(),{x.push(98);y.push(99);0},y)}"##,
+			None,
+			0,
+		),
+		(
+			"capacity",
+			r##"pub fn main(_){let x=b"a";let y=x;(x,{x.push(97);x.clear();y.push(98);0},y)}"##,
+			None,
+			0,
+		),
+		(
+			"clear",
+			r##"pub fn main(_){let x=b"a";let y=x;(y,{x.clear();1},x)}"##,
+			None,
+			0,
+		),
+		(
+			"set",
+			r##"pub fn main(_){let x=b"a";let y=x;(x,{y[0]=98;1},y)}"##,
+			None,
+			0,
+		),
+		(
+			"index-error",
+			r##"pub fn main(_){let x=b"a";(x,{println!("before");x[8]})}"##,
+			None,
+			1,
+		),
+		(
+			"late-error",
+			r##"pub fn main(_){let x=b"a";(x,{println!("before");1/0})}"##,
+			None,
+			1,
+		),
+		(
+			"copy-mutations",
+			r##"pub fn main(_){let x=b"a";let y=x;let c=y.clone();let d=c;(x,y,c,d,{x.push(98);y.push(99);c.push(100);d.push(101);1})}"##,
+			None,
+			0,
+		),
+		("empty", r##"pub fn main(_){(b"",)}"##, None, 0),
+		(
+			"escapes",
+			r##"pub fn main(_){(b"\x00\t\n\"\\'\x7f\xff a",)}"##,
+			None,
+			0,
+		),
+		(
+			"ok-err",
+			r##"pub fn main(_){let x=b"a";Ok(Err((x,)))}"##,
+			None,
+			0,
+		),
+		(
+			"err-ok",
+			r##"pub fn main(_){let x=b"a";Err(Ok((x,)))}"##,
+			None,
+			1,
+		),
+		(
+			"elision",
+			r##"pub fn main(_){Err([b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x",b"x"])}"##,
+			None,
+			1,
+		),
+		(
+			"total",
+			r##"pub fn main(_){let x=b"a";let i=0;while i<1024{x.push(0);i+=1;}Err([x,x,x,x,x])}"##,
+			None,
+			1,
+		),
+		(
+			"group",
+			r##"pub fn main(_){let x=b"a";(((((x)),(x.clone()),(b"b"))))}"##,
+			None,
+			0,
+		),
+		(
+			"mixed-1-[",
+			r##"pub fn main(_){let x=[1];let y=x;(b"a",{x[0]={x=[2,2];99};x},y)}"##,
+			None,
+			0,
+		),
+		(
+			"mixed-1-.",
+			r##"pub fn main(_){let x=[1];let y=x;(b"a",{x.push({x=[2];99});x},y)}"##,
+			None,
+			0,
+		),
+		(
+			"mixed-3-[",
+			r##"pub fn main(_){let x=[1];let y=x;(b"a",{(x)[0]={x=[2,2];99};x},y)}"##,
+			None,
+			0,
+		),
+		(
+			"mixed-3-.",
+			r##"pub fn main(_){let x=[1];let y=x;(b"a",{(x).push({x=[2];99});x},y)}"##,
+			None,
+			0,
+		),
+		("control-literal", r##"pub fn main(_){b"abc"}"##, None, 0),
+		(
+			"control-clone",
+			r##"pub fn main(_){let x=b"a";x.clone()}"##,
+			None,
+			0,
+		),
+		(
+			"control-share",
+			r##"pub fn main(_){let x=b"a";let y=x;y}"##,
+			None,
+			0,
+		),
+		(
+			"control-match",
+			r##"pub fn main(_){let x=b"a";match x {b"q"=>1,_=>x}}"##,
+			None,
+			0,
+		),
+		(
+			"control-match-both",
+			r##"pub fn main(_){let x=b"a";match x {b"q"=>b"q",_=>x}}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"control-direct",
+			r##"pub fn main(_){let x=b"a";x}"##,
+			None,
+			0,
+		),
+		(
+			"control-push",
+			r##"pub fn main(_){let x=b"a";x.push(x);42}"##,
+			None,
+			1,
+		),
+		(
+			"control-len",
+			r##"pub fn main(_){let x=b"a";x.len()}"##,
+			None,
+			0,
+		),
+		(
+			"control-mutation",
+			r##"pub fn main(_){let x=b"a";x[0]=1;x.clear();x.len()}"##,
+			None,
+			0,
+		),
+		(
+			"control-forward",
+			r##"fn f(){let x=b"a";x} pub fn main(_){f().len()}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-bound",
+			r##"pub fn main(_){println!("once");let x=b"a";let t=(x,1);t}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-read",
+			r##"pub fn main(_){println!("once");let x=b"a";(x,1).0}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-arg",
+			r##"fn f(v){v}pub fn main(_){println!("once");let x=b"a";(f(x),1)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-passed",
+			r##"fn f(v){v}pub fn main(_){println!("once");let x=b"a";f((x,1))}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-match",
+			r##"pub fn main(_){println!("once");let x=b"a";(match x {b"q"=>1,_=>x},)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-match-deep",
+			r##"pub fn main(_){println!("once");let x=b"a";Some([(match x {b"q"=>1,_=>x},)])}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-named",
+			r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();(c.clone(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-named-share",
+			r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();let d=c;(d.clone(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-computed",
+			r##"pub fn main(_){println!("once");let x=b"a";({x},1)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-capture",
+			r##"pub fn main(_){println!("once");let x=b"a";let f=||x;(f(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-rebind",
+			r##"pub fn main(_){println!("once");let x=b"a";x=b"a";(x,)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-compound",
+			r##"pub fn main(_){println!("once");let x=b"a";x[0]+=1;(x,)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-range",
+			r##"pub fn main(_){println!("once");let x=b"a";(x[0..1],)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-extend",
+			r##"pub fn main(_){println!("once");let x=b"a";x.extend(x);(x,)}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"neg-pop",
+			r##"pub fn main(_){println!("once");let x=b"a";(x.pop(),x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-into",
+			r##"pub fn main(_){println!("once");let x=b"a";(x.into_vec(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-cmp",
+			r##"pub fn main(_){println!("once");let x=b"a";(x==x,x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-hash",
+			r##"pub fn main(_){println!("once");let x=b"a";(std::hash::hash(x),x)}"##,
+			Some("FrontendDiagnostic"),
+			1,
+		),
+		(
+			"neg-format",
+			r##"pub fn main(_){println!("once");let x=b"a";(format!("{:?}",x),x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-receiver",
+			r##"pub fn main(_){println!("once");let x=b"a";({x}.len(),x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-stored",
+			r##"pub fn main(_){println!("once");let x=b"a";let z=[x];(x,)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-other",
+			r##"pub fn main(_){println!("once");let x=b"a";(x,||{yield 1;})}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-extra",
+			r##"pub fn main(_){println!("once");let x=b"a";if false{return 1;};(x,)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-helper",
+			r##"fn h(){(b"a",)} pub fn main(_){h().len()}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-call",
+			r##"fn h(){b"a"} pub fn main(_){(h(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-conversion",
+			r##"pub fn main(_){let s="a";(s.into_bytes(),1)}"##,
+			Some("Method"),
+			0,
+		),
+		(
+			"neg-struct",
+			r##"struct S{a} pub fn main(_){let x=b"a";(S{a:x},)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-tuple-struct",
+			r##"struct S(a);pub fn main(_){let x=b"a";(S(x),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-const",
+			r##"const X=b"a";pub fn main(_){(X,)}"##,
+			Some("FrontendDiagnostic"),
+			0,
+		),
+		(
+			"neg-async",
+			r##"pub async fn main(_){(b"a",)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"neg-async-helper",
+			r##"fn h(){(b"a",)} pub async fn main(_){h()}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"held-call-tree",
+			r##"pub fn main(_){println!("once");(b"a",{let f=||7;f()})}"##,
+			None,
+			0,
+		),
+		(
+			"neg-async-block",
+			r##"pub fn main(_){println!("once");(b"a",async {1})}"##,
+			Some("AsyncBlock"),
+			0,
+		),
+		(
+			"neg-Some",
+			r##"fn Some(v){v.len()} pub fn main(_){let x=b"a";Some(x)}"##,
+			None,
+			0,
+		),
+		(
+			"neg-Ok",
+			r##"fn Ok(v){v.len()} pub fn main(_){let x=b"a";Ok(x)}"##,
+			None,
+			0,
+		),
+		(
+			"neg-Err",
+			r##"fn Err(v){v.len()} pub fn main(_){let x=b"a";Err(x)}"##,
+			None,
+			0,
+		),
+		(
+			"sample-methods-as-vec",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let v=a.as_vec();a.push(b'c');(a,v)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-methods-pop",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";(a.pop(),a.pop(),a)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-methods-remove",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let r=a.remove(1);(r,a)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-methods-reserve",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";a.reserve(8);a.reserve_exact(2);a.shrink_to_fit();(a,a.capacity()>=a.len())}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-methods-clone",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"sample-methods-alias",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a;b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"sample-methods-independent",
+			r##"use std::bytes::Bytes;pub fn main(_){(b"ab",b"ab")}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"sample-mutation-alias-set",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let b=a;b[0]=b'z';(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"sample-mutation-slice-copy",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let b=a[0..2];b[0]=b'z';(a,b)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-observation-nested",
+			r##"use std::bytes::Bytes;pub fn main(_){(Some(b"ab"),[b"ab"],#{bytes:b"ab"})}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"sample-identity-container",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let v=[a,a];v[0].push(b'c');(a,v)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"sample-identity-clone-equality",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();(a==b,a,b)}pub fn c16g_reuse(){7}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"prior-0-direct-tuple",
+			r##"pub fn main(_){println!("once");let x=b"abc";(x,)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-1-literal-tuple",
+			r##"pub fn main(_){println!("once");(b"abc",42)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-2-literal-vec",
+			r##"pub fn main(_){println!("once");[b"abc"]}"##,
+			None,
+			0,
+		),
+		(
+			"prior-3-mutation-alias-set",
+			r##"pub fn main(_){println!("once");let a=b"abc";let b=a;b[0]=b'z';(a,b)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-4-tuple",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-5-vector",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;[y]}"##,
+			None,
+			0,
+		),
+		(
+			"prior-6-option",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;Some(y)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-7-object",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;#{b:y}}"##,
+			None,
+			0,
+		),
+		(
+			"prior-8-methods-clone",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"prior-9-methods-alias",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a;b.push(b'c');(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"prior-10-methods-independent",
+			r##"use std::bytes::Bytes;pub fn main(_){(b"ab",b"ab")}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"prior-11-mutation-alias-set",
+			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let b=a;b[0]=b'z';(a,b)}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"prior-12-observation-nested",
+			r##"use std::bytes::Bytes;pub fn main(_){(Some(b"ab"),[b"ab"],#{bytes:b"ab"})}pub fn c16g_reuse(){7}"##,
+			None,
+			0,
+		),
+		(
+			"prior-13-set",
+			r##"pub fn main(_){println!("once");let a=b"abc";let b=a;b[0]=b'z';(a,b)}"##,
+			None,
+			0,
+		),
+		(
+			"prior-14-beside",
+			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};(b"a",x)}"##,
+			None,
+			0,
+		),
+		(
+			"mirror-neg-shift",
+			r##"pub fn main(_){println!("once");(1234,{let f=||7;f()})}"##,
+			None,
+			0,
+		),
+		(
+			"mirror-neg-other",
+			r##"pub fn main(_){println!("once");let x=1234;(x,||{yield 1;})}"##,
+			Some("CallClosure"),
+			0,
+		),
+		(
+			"mirror-neg-async-block",
+			r##"pub fn main(_){println!("once");(1234,async {1})}"##,
+			Some("AsyncBlock"),
+			0,
+		),
+		(
+			"more-hash",
+			r##"pub fn main(_){let x=b"ab";(std::ops::hash(x)==std::ops::hash(x),x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"more-match",
+			r##"pub fn main(_){let x=b"a";match x {b"q"=>b"q",_=>x}}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"more-closure",
+			r##"pub fn main(_){let x=b"a";let f=move ||x;(f(),)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"held-call-more",
+			r##"pub fn main(_){let x=b"q";let f=||42;(x,f())}"##,
+			None,
+			0,
+		),
+		(
+			"more-length",
+			r##"fn f(){let x=b"abc";x.clone()}pub fn main(_){f().len()}"##,
+			None,
+			0,
+		),
+		(
+			"more-side",
+			r##"fn x(){42}pub fn main(_){(b"a",x)}"##,
+			None,
+			0,
+		),
+		(
+			"more-other",
+			r##"pub fn main(_){(b"a",println!("{:x}",255))}"##,
+			Some("FormatSpec"),
+			0,
+		),
+		(
+			"mirror-more-other",
+			r##"pub fn main(_){(1234,println!("{:x}",255))}"##,
+			Some("FormatSpec"),
+			0,
+		),
+		(
+			"mirror-more-held",
+			r##"pub fn main(_){let x=1234;let f=||42;(x,f())}"##,
+			None,
+			0,
+		),
+		(
+			"r-int",
+			r##"pub fn main(_){let x=1;(9,x,{x=2;3},x)}"##,
+			None,
+			0,
+		),
+		(
+			"r-vec",
+			r##"pub fn main(_){let v=[1];(9,v,{v=[2];3},v)}"##,
+			None,
+			0,
+		),
+		(
+			"r-int-b",
+			r##"pub fn main(_){let x=1;(b"a",x,{x=2;3},x)}"##,
+			None,
+			0,
+		),
+		(
+			"r-vec-b",
+			r##"pub fn main(_){let v=[1];(b"a",v,{v=[2];3},v)}"##,
+			None,
+			0,
+		),
+		(
+			"r-obj-b",
+			r##"pub fn main(_){let v=[1];#{z: {v=[3];0}, a: v, b: b"a"}}"##,
+			None,
+			0,
+		),
+		(
+			"r-vec2-b",
+			r##"pub fn main(_){let v=[1];[b"a", v, {v=[2];3}]}"##,
+			None,
+			0,
+		),
+		(
+			"grouped-err",
+			r##"pub fn main(_){let x=b"a";((Err((x,))))}"##,
+			None,
+			1,
+		),
+		(
+			"return-err",
+			r##"pub fn main(_){return (Err(b"a"));}"##,
+			None,
+			1,
+		),
+		(
+			"forward-err",
+			r##"fn h(){let s="ab";let x=s.into_bytes();(Err((x,)))}pub fn main(_){h()}"##,
+			None,
+			1,
+		),
+		(
+			"relay-err",
+			r##"fn h(){let x=b"a";return ((Err(Ok(x))));}fn g(){h()}pub fn main(_){return g();}"##,
+			None,
+			1,
+		),
+		(
+			"relay-ok-err",
+			r##"fn h(){let x=b"a";return ((Ok(Err(x))));}fn g(){h()}pub fn main(_){return g();}"##,
+			None,
+			0,
+		),
+	] {
+		check(name, source, refusal, exit);
+	}
+	for (name, source, refusal, exit) in [
+		(
+			"call-lit-1-before-return",
+			r##"fn f(a){a}pub fn main(_){println!("once");f(b"abc")}"##,
+			None,
+			0,
+		),
+		(
+			"call-lit-1-after-return",
+			r##"pub fn main(_){println!("once");f(b"abc")}fn f(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"call-lit-2-before-return",
+			r##"fn f(v){g(v)}fn g(a){a}pub fn main(_){println!("once");f(b"abc")}"##,
+			None,
+			0,
+		),
+		(
+			"call-lit-2-after-return",
+			r##"pub fn main(_){println!("once");f(b"abc")}fn f(v){g(v)}fn g(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"call-local-1-before-return",
+			r##"fn f(a){a}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
+			None,
+			0,
+		),
+		(
+			"call-local-1-after-return",
+			r##"pub fn main(_){println!("once");let x=b"abc";f(x)}fn f(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"call-local-2-before-return",
+			r##"fn f(v){g(v)}fn g(a){a}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
+			None,
+			0,
+		),
+		(
+			"call-local-2-after-return",
+			r##"pub fn main(_){println!("once");let x=b"abc";f(x)}fn f(v){g(v)}fn g(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"call-share-1-before-return",
+			r##"fn f(a){a}pub fn main(_){println!("once");let x=b"abc";let y=x;f(y)}"##,
+			None,
+			0,
+		),
+		(
+			"call-share-1-after-return",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;f(y)}fn f(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"call-share-2-before-return",
+			r##"fn f(v){g(v)}fn g(a){a}pub fn main(_){println!("once");let x=b"abc";let y=x;f(y)}"##,
+			None,
+			0,
+		),
+		(
+			"call-share-2-after-return",
+			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;f(y)}fn f(v){g(v)}fn g(a){a}"##,
+			None,
+			0,
+		),
+		(
+			"probe-some-stmt",
+			r##"fn f(a){a.push(98);} pub fn main(_){let x=b"a";f(x);Some(x)}"##,
+			None,
+			0,
+		),
+		(
+			"probe-pair-stmt",
+			r##"fn f(a){a.push(98);} pub fn main(_){let x=b"a";let y=x;f(y);(x,y)}"##,
+			None,
+			0,
+		),
+		(
+			"probe-err-ret",
+			r##"fn f(a){a} pub fn main(_){let x=b"a";f(x);Err(x)}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"probe-user-some",
+			r##"fn Some(a){a.len()} pub fn main(_){Some(b"abc")}"##,
+			None,
+			0,
+		),
+		(
+			"probe-cycle",
+			r##"pub fn main(_){let v=[];v.push(v);(v,b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Some-x-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Some(x)}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Some-x-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Some(x)}fn f(a){a.push(98);}"##,
+			None,
+			0,
+		),
+		(
+			"user-Somex",
+			r##"mod m{pub fn Some(a){a.len()}}pub fn main(_){let x=b"a";m::Some(x)}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Some-b_a_-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Some(b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Some-b_a_-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Some(b"a")}fn f(a){a.push(98);}"##,
+			None,
+			0,
+		),
+		(
+			"user-Someb_a_",
+			r##"mod m{pub fn Some(a){a.len()}}pub fn main(_){let x=b"a";m::Some(b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"param-Somea",
+			r##"fn f(a){Some(a)}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"param-Somea.clone()",
+			r##"fn f(a){Some(a.clone())}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"stmt-Ok-x-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Ok(x)}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Ok-x-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Ok(x)}fn f(a){a.push(98);}"##,
+			None,
+			0,
+		),
+		(
+			"user-Okx",
+			r##"mod m{pub fn Ok(a){a.len()}}pub fn main(_){let x=b"a";m::Ok(x)}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Ok-b_a_-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Ok(b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Ok-b_a_-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Ok(b"a")}fn f(a){a.push(98);}"##,
+			None,
+			0,
+		),
+		(
+			"user-Okb_a_",
+			r##"mod m{pub fn Ok(a){a.len()}}pub fn main(_){let x=b"a";m::Ok(b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"param-Oka",
+			r##"fn f(a){Ok(a)}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"param-Oka.clone()",
+			r##"fn f(a){Ok(a.clone())}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"stmt-Err-x-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Err(x)}"##,
+			None,
+			1,
+		),
+		(
+			"stmt-Err-x-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Err(x)}fn f(a){a.push(98);}"##,
+			None,
+			1,
+		),
+		(
+			"user-Errx",
+			r##"mod m{pub fn Err(a){a.len()}}pub fn main(_){let x=b"a";m::Err(x)}"##,
+			None,
+			0,
+		),
+		(
+			"stmt-Err-b_a_-False",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";let y=x;f(y);Err(b"a")}"##,
+			None,
+			1,
+		),
+		(
+			"stmt-Err-b_a_-True",
+			r##"pub fn main(_){let x=b"a";let y=x;f(y);Err(b"a")}fn f(a){a.push(98);}"##,
+			None,
+			1,
+		),
+		(
+			"user-Errb_a_",
+			r##"mod m{pub fn Err(a){a.len()}}pub fn main(_){let x=b"a";m::Err(b"a")}"##,
+			None,
+			0,
+		),
+		(
+			"param-Erra",
+			r##"fn f(a){Err(a)}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"param-Erra.clone()",
+			r##"fn f(a){Err(a.clone())}pub fn main(_){f(b"a")}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"late-write",
+			r##"pub fn main(_){let x=b"a";(x,x.push(98),x.len())}"##,
+			None,
+			0,
+		),
+		(
+			"long-share",
+			r##"pub fn main(_){let x=b"a";x.push(98);let y=x;(x,{y.push(99);()},y)}"##,
+			None,
+			0,
+		),
+		(
+			"helper-err",
+			r##"fn f(){return Err((b"a",));}fn g(){f()}pub fn main(_){g()}"##,
+			None,
+			1,
+		),
+		(
+			"wrong-stmt",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);f(x);Some(x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"outer-distinct",
+			r##"pub fn main(_){let x=b"a";let z=b"b";Err((x,z))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-again",
+			r##"pub fn main(_){let x=b"a";Err((x,x,x))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-aliases",
+			r##"pub fn main(_){let x=b"a";let y=x;y.push(0);Err((x,Some(y),[x]))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-push",
+			r##"pub fn main(_){let x=b"a";let y=x;Err((x,y.clone(),{x.push(98);y.push(99);0},y))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-capacity",
+			r##"pub fn main(_){let x=b"a";let y=x;Err((x,{x.push(97);x.clear();y.push(98);0},y))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-clear",
+			r##"pub fn main(_){let x=b"a";let y=x;Err((y,{x.clear();1},x))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-set",
+			r##"pub fn main(_){let x=b"a";let y=x;Err((x,{y[0]=98;1},y))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-copy-mutations",
+			r##"pub fn main(_){let x=b"a";let y=x;let c=y.clone();let d=c;Err((x,y,c,d,{x.push(98);y.push(99);c.push(100);d.push(101);1}))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-index-error",
+			r##"pub fn main(_){let x=b"a";Err((x,{println!("before");x[8]}))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-late-error",
+			r##"pub fn main(_){let x=b"a";Err((x,{println!("before");1/0}))}"##,
+			None,
+			1,
+		),
+		("outer-empty", r##"pub fn main(_){Err((b"",))}"##, None, 1),
+		(
+			"outer-escapes",
+			r##"pub fn main(_){Err((b"\x00\t\n\"\\'\x7f\xff a",))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-late-write",
+			r##"pub fn main(_){let x=b"a";Err((x,x.push(98),x.len()))}"##,
+			None,
+			1,
+		),
+		(
+			"outer-probe-cycle",
+			r##"pub fn main(_){let v=[];v.push(v);Err((v,b"a"))}"##,
+			None,
+			1,
+		),
+		("check-bare-empty", r##"pub fn main(_){b""}"##, None, 0),
+		(
+			"check-forward-empty",
+			r##"pub fn main(_){let x=b"";x}"##,
+			None,
+			0,
+		),
+		("check-ok-unit", r##"pub fn main(_){Ok(())}"##, None, 0),
+		(
+			"check-signed",
+			r##"pub fn main(_){let x=b"a";match x {b"a"=>42,_=>x}}"##,
+			None,
+			0,
+		),
+		(
+			"check-unsigned",
+			r##"pub fn main(_){let x=b"a";match x {b"a"=>42u64,_=>x}}"##,
+			None,
+			0,
+		),
+		(
+			"check-negative-beside",
+			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};let t=(b"a",x);t}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"group-Somex",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Some((x)));}"##,
+			None,
+			0,
+		),
+		(
+			"deny-Somex",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Some(x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"group-Someb_a_",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Some((b"a")));}"##,
+			None,
+			0,
+		),
+		(
+			"deny-Someb_a_",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Some(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"group-Okx",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Ok((x)));}"##,
+			None,
+			0,
+		),
+		(
+			"deny-Okx",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Ok(x)}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"group-Okb_a_",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Ok((b"a")));}"##,
+			None,
+			0,
+		),
+		(
+			"deny-Okb_a_",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Ok(b"a")}"##,
+			Some("ByteStr"),
+			0,
+		),
+		(
+			"group-Errx",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Err((x)));}"##,
+			None,
+			1,
+		),
+		(
+			"deny-Errx",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Err(x)}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"group-Errb_a_",
+			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);return (Err((b"a")));}"##,
+			None,
+			1,
+		),
+		(
+			"deny-Errb_a_",
+			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Err(b"a")}"##,
+			Some("ByteStr"),
+			1,
+		),
+		(
+			"pin-17903",
+			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};(b"a",x)}"##,
+			None,
+			0,
+		),
+	] {
+		check(name, source, refusal, exit);
+	}
+	// A user method named into_bytes can return an ordinary value.
+	for (name, source) in [
+		(
+			"ub-tup",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();(x,1)}"##,
+		),
+		(
+			"ub-some",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();Some(x)}"##,
+		),
+		(
+			"ub-vec",
+			r##"struct S{a} impl S{fn into_bytes(self){self.a}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();[x,x]}"##,
+		),
+		(
+			"ub-alias",
+			r##"struct S{a} impl S{fn into_bytes(self){self.a}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();let y=x;Ok(y)}"##,
+		),
+		(
+			"ub-whole",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();x}"##,
+		),
+		(
+			"ub-plain",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();x+1}"##,
+		),
+		(
+			"ub-clone",
+			r##"struct S{a} impl S{fn clone(self){7}} pub fn main(_){let s=S{a:1};let x=s.clone();(x,1)}"##,
+		),
+		(
+			"ub-param",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} fn f(s){let x=s.into_bytes();(x,1)} pub fn main(_){f(S{a:1})}"##,
+		),
+		(
+			"ub-sibling",
+			r##"struct S{a} impl S{fn into_bytes(self){7}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();(x,b"a")}"##,
+		),
+		(
+			"ub-tuple-result",
+			r##"struct S{a} impl S{fn into_bytes(self){(self.a,7)}} pub fn main(_){let s=S{a:1};let x=s.into_bytes();(x,1)}"##,
+		),
+	] {
+		check(name, source, None, 0);
+	}
+	assert_eq!(checked, 742);
+
+	for (name, source, exit) in [
+		(
+			"m-float",
+			r##"pub fn main(_){(b"", 1.5, -0.0, 1e300, 0.1+0.2, 1.0/0.0, 0.0/0.0)}"##,
+			0,
+		),
+		(
+			"m-int",
+			r##"pub fn main(_){(b"", -1, 9223372036854775807, -9223372036854775807-1, 0)}"##,
+			0,
+		),
+		(
+			"m-char",
+			r##"pub fn main(_){(b"", 'a', '\n', 'é', '\\', '\'')}"##,
+			0,
+		),
+		(
+			"m-str",
+			r##"pub fn main(_){(b"", "é\t\"\\x", "", "a\nb")}"##,
+			0,
+		),
+		(
+			"m-bool",
+			r##"pub fn main(_){(b"", true, false, (), None, Some(()))}"##,
+			0,
+		),
+		(
+			"m-empty",
+			r##"pub fn main(_){(b"", [], #{}, [[]], Some([]))}"##,
+			0,
+		),
+		(
+			"m-keys",
+			r##"pub fn main(_){#{"a b": b"", "": 1, "z\"q": 2, "é": 3}}"##,
+			0,
+		),
+		(
+			"m-wrap",
+			r##"pub fn main(_){[b"", Ok(1), Err(2), Some(Err(())), Ok(Some(b"x"))]}"##,
+			0,
+		),
+		("m-fn", r##"fn f(){1} pub fn main(_){(b"", f)}"##, 0),
+		(
+			"m-float-ctl",
+			r##"pub fn main(_){(1, 1.5, -0.0, 1e300, 0.1+0.2, 1.0/0.0, 0.0/0.0)}"##,
+			0,
+		),
+		("m-char-ctl", r##"pub fn main(_){(1, 'a', '\n', 'é')}"##, 0),
+		(
+			"m-keys-ctl",
+			r##"pub fn main(_){#{"a b": 0, "": 1, "z\"q": 2, "é": 3}}"##,
+			0,
+		),
+		("m-fn-ctl", r##"fn f(){1} pub fn main(_){(1, f)}"##, 0),
+		(
+			"m-cycle",
+			r##"pub fn main(_){let v=[1];v.push(v);(b"a",v)}"##,
+			0,
+		),
+		(
+			"m-cycle-ctl",
+			r##"pub fn main(_){let v=[1];v.push(v);(2,v)}"##,
+			0,
+		),
+		(
+			"m-shared",
+			r##"pub fn main(_){let v=[1];(b"a",v,[v,v])}"##,
+			0,
+		),
+		(
+			"bytes",
+			r##"struct P{a} pub fn main(_){(b"a\x00",1.5,"s",'c',[true],#{k:None},P{a:2},Ok(()))}"##,
+			0,
+		),
+		("whole", r##"pub fn main(_){b"a\x00"}"##, 0),
+		("ok-err", r##"pub fn main(_){let x=b"a";Ok(Err((x,)))}"##, 0),
+		(
+			"depth-byte-64-{",
+			r##"pub fn main(_){((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((b"x",),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),)}"##,
+			1,
+		),
+		(
+			"depth-byte-64-O",
+			r##"pub fn main(_){Ok(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((b"x",),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),),))}"##,
+			1,
+		),
+	] {
+		let root = scratch(&format!("tree-colors-{name}"));
+		fs::write(root.join("main.rn"), source).unwrap();
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			for color in ["always", "never"] {
+				let invoke = |force: bool, debug: bool, role: &str| {
+					let mut flags = Vec::new();
+					if color == "always" {
+						flags.push("--color=always");
+					}
+					flags.extend(["--budget", budget]);
+					if debug {
+						flags.push("--debug-engine");
+					}
+					run(
+						&root,
+						&[],
+						force,
+						native,
+						&flags,
+						&format!("{mode}-{color}-{role}"),
+					)
+				};
+				let expected = invoke(true, false, "reference");
+				assert_eq!(expected.status.code(), Some(exit), "{name}");
+				assert_eq!(
+					invoke(false, false, "auto"),
+					expected,
+					"{name} {mode} {color}"
+				);
+				let selected = invoke(false, true, "debug");
+				assert_eq!(selected.status, expected.status);
+				assert_eq!(selected.stdout, expected.stdout);
+				assert_eq!(
+					selected.stderr,
+					[
+						format!("rnx: engine=execution native-requested={mode}\n").as_bytes(),
+						&expected.stderr
+					]
+					.concat()
+				);
+			}
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	}
+}
+
+#[test]
+fn nested_byte_work_preserves_ordered_effect_prefixes() {
+	let root = scratch("nested-byte-work");
+	fs::write(
+		root.join("main.rn"),
+		r#"pub fn main(_){println!("once");let x=b"a";let i=0;while i<20{println!("{}",i);x.push(98);i+=1;}(x,x)}"#,
+	)
+	.unwrap();
+	for native in [false, true] {
+		let mode = if native { "on" } else { "off" };
+		let mut halted = false;
+		let mut completed = false;
+		for n in [12, 60, 200, 4000] {
+			let invoke = |force, work: i32, role: &str| {
+				let output = run(
+					&root,
+					&[],
+					force,
+					native,
+					&["--budget", &work.to_string()],
+					&format!("{mode}-{work}-{role}"),
+				);
+				match output.status.code() {
+					Some(0) => assert!(output.stderr.is_empty()),
+					Some(1) => assert_eq!(
+						output.stderr,
+						format!("halted: {work} work units exceeded; --budget N raises it\n")
+							.as_bytes()
+					),
+					_ => panic!("{output:?}"),
+				}
+				assert!(output.stdout.is_empty() || output.stdout.ends_with(b"\n"));
+				output
+			};
+			let reference = invoke(true, n, "reference");
+			let actual = invoke(false, n, "auto");
+			let larger = invoke(true, 64 * n, "larger");
+			conditional_number_route(&root, native, &n.to_string(), None, &actual);
+			assert!(larger.status.success());
+			assert_eq!(
+				larger.stdout,
+				b"once\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n(b\"abbbbbbbbbbbbbbbbbbbb\", b\"abbbbbbbbbbbbbbbbbbbb\")\n"
+			);
+			assert!(actual.stdout.starts_with(&reference.stdout));
+			assert!(larger.stdout.starts_with(&actual.stdout));
+			if reference.status.success() {
+				assert_eq!(actual, reference);
+			}
+			if actual.status.success() {
+				assert_eq!(actual, larger);
+				completed = true;
+			} else {
+				halted = true;
+			}
+		}
+		assert!(halted && completed);
+	}
+	fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
 }

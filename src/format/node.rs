@@ -23,6 +23,7 @@ pub(super) enum Shape<'s> {
 	Text(&'s str),
 	LegacyText(BorrowRef<'s, str>),
 	Bytes(Vec<u8>, usize),
+	BorrowedBytes((&'s [u8], usize)),
 	Token(String, Option<Style>),
 	Wrapper(&'static str, bool),
 	Container {
@@ -63,6 +64,43 @@ fn error(error: rune::execution::error::Error) -> String {
 	format!("{}: {:?}", error.operation, error.kind)
 }
 
+fn diagnostic_name(node: &ValueView<'_, '_>) -> Result<Shape<'static>, String> {
+	let name = node.type_name().map_err(error)?;
+	let text = match name {
+		// Script namespaces are literal identity, including a
+		// user's nested module named std. Only built-in names
+		// need absolute std item prefixes.
+		TypeName::Struct(_)
+			if node.host_type_hash().is_ok_and(|hash| {
+				use rune::TypeHash;
+				hash == core::num::ParseIntError::HASH || hash == core::num::ParseFloatError::HASH
+			}) =>
+		{
+			format!("::{name}")
+		}
+		TypeName::Struct(_) => name.to_string(),
+		_ => name.to_string().replace("std::", "::std::"),
+	};
+	Ok(Shape::Token(format!("<{text}>"), None))
+}
+
+// Keep byte observation out of the shared recursive formatting frame.
+#[inline(never)]
+fn opaque_shape<'s>(
+	node: &ValueView<'_, 's>,
+	tag: Type,
+	limit: usize,
+) -> Result<Shape<'s>, String> {
+	if tag == Type::Bytes {
+		match node.byte_prefix(limit) {
+			Ok(view) => return Ok(Shape::BorrowedBytes(view)),
+			Err(e) if e.kind == rune::execution::error::ErrorKind::Type => {}
+			Err(e) => return Err(error(e)),
+		}
+	}
+	diagnostic_name(node)
+}
+
 impl<'v, 's> Node<'v, 's> {
 	pub fn shape(&self, limits: &Limits) -> Result<Shape<'_>, String> {
 		match self {
@@ -71,32 +109,10 @@ impl<'v, 's> Node<'v, 's> {
 				let identity = node.identity().map(Identity::Execution);
 				Ok(match kind {
 					ViewKind::String(text) => Shape::Text(text),
+					ViewKind::Opaque(tag) => return opaque_shape(node, tag, limits.string_bytes),
 					ViewKind::Scalar(Scalar::Ordering(_))
 					| ViewKind::Moved(_)
-					| ViewKind::Opaque(_)
-					| ViewKind::Type(_) =>
-					// Diagnostic names elide absolute item prefixes. Value TypeInfo
-					// includes them, also inside built-in generic arguments.
-					{
-						let name = node.type_name().map_err(error)?;
-						let text = match name {
-							// Script namespaces are literal identity, including a
-							// user's nested module named std. Only built-in names
-							// need absolute std item prefixes.
-							TypeName::Struct(_)
-								if node.host_type_hash().is_ok_and(|hash| {
-									use rune::TypeHash;
-									hash == core::num::ParseIntError::HASH
-										|| hash == core::num::ParseFloatError::HASH
-								}) =>
-							{
-								format!("::{name}")
-							}
-							TypeName::Struct(_) => name.to_string(),
-							_ => name.to_string().replace("std::", "::std::"),
-						};
-						Shape::Token(format!("<{text}>"), None)
-					}
+					| ViewKind::Type(_) => return diagnostic_name(node),
 					ViewKind::Scalar(value) => scalar(value),
 					ViewKind::Function => Shape::Token("<function>".into(), None),
 					ViewKind::Option { some: false } => {

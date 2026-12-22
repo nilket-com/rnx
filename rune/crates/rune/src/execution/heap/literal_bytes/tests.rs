@@ -961,7 +961,7 @@ fn check_byte_binding_contexts() {
 		sources.insert(Source::memory(source).unwrap()).unwrap();
 		let (program, _) =
 			frontend::compile_file(&mut sources, &modules, &mut Diagnostics::new(), 1).unwrap();
-		assert!(program.returns_file_bytes());
+		assert!(program.needs_file_observer());
 	}
 	check(
 		r#"pub fn main(_){let x=b"abc";x}"#,
@@ -3767,19 +3767,17 @@ fn check_shared_returns() {
 			TRACE.replace(Some(std::vec::Vec::new()));
 			READS.replace(Some(std::vec::Vec::new()));
 			let entry = executor
-				.prepare_byte_file(&program, &mut store, program.byte_file_main.unwrap(), &[])
+				.prepare_file_result(&program, &mut store, program.byte_file_main.unwrap(), &[])
 				.unwrap();
-			let observe = |prefix: &[u8], len: usize| {
-				assert_eq!(prefix, b"abc");
-				assert_eq!(len, 3);
-			};
-			if sliced {
-				entry.invoke_sliced_for_test(500, 3, observe)
-			} else {
-				entry.invoke(500, 3, observe)
-			}
-			.unwrap()
-			.unwrap();
+			entry
+				.run_for_test(500, sliced)
+				.unwrap()
+				.observe(|view| {
+					let (prefix, len) = view.root().unwrap().byte_prefix(3).unwrap();
+					assert_eq!(prefix, b"abc");
+					assert_eq!(len, 3);
+				})
+				.unwrap();
 			let t = TRACE.take().unwrap();
 			let r = READS.take().unwrap();
 			let final_read = r.last().unwrap();

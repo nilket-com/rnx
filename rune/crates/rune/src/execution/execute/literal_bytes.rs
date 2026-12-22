@@ -152,38 +152,10 @@ impl Executor {
 	}
 }
 
-/// Prepared synchronous file entry whose only result observer borrows bytes.
-pub struct PreparedByteFile<'a>(PreparedFileResult<'a>);
-
-/// A synchronous file result valid only for the duration of the observation.
-pub enum FileResult<'a> {
-	/// Signed integer literal.
-	Signed(i64),
-	/// Unsigned integer literal.
-	Unsigned(u64),
-	/// Borrowed prefix and the full live length.
-	Bytes(&'a [u8], usize),
-}
-
 /// A certified file invocation whose result stays inside the observer.
 pub struct PreparedFileResult<'a>(PreparedInvocation<'a>);
 
 impl Executor {
-	/// Only a file's certified outer main may bypass its generic-entry refusal.
-	pub fn prepare_byte_file<'a>(
-		&'a mut self,
-		program: &'a Program,
-		store: &'a mut Store,
-		function: u32,
-		args: &'a [&'a Root],
-	) -> core::result::Result<PreparedByteFile<'a>, PrepareError> {
-		if !program.returns_file_bytes() {
-			return Err(PrepareError::Refused(super::super::error::Refusal::Entry));
-		}
-		self.prepare_file_result(program, store, function, args)
-			.map(PreparedByteFile)
-	}
-
 	/// Prepare only the sealed outer entry. All other ids retain their entry policy.
 	#[inline(never)]
 	pub fn prepare_file_result<'a>(
@@ -202,12 +174,12 @@ impl Executor {
 }
 
 /// Keeps the file result rooted for the observation, including unwinding.
-struct ByteRoot<'a> {
+pub struct FileObservation<'a> {
 	store: &'a mut Store,
 	root: Option<Root>,
 }
 
-impl Drop for ByteRoot<'_> {
+impl Drop for FileObservation<'_> {
 	fn drop(&mut self) {
 		if let Some(root) = self.root.take() {
 			let _ = self.store.root_release(root);
@@ -219,39 +191,41 @@ impl<'a> PreparedFileResult<'a> {
 	/// Enter through the same non-generic dispatcher as every other prepared
 	/// call. Keep the store borrow after the invocation to release its root.
 	#[allow(clippy::result_large_err)]
-	fn run(self, work: usize) -> core::result::Result<ByteRoot<'a>, Failure> {
+	pub fn run(self, work: usize) -> core::result::Result<FileObservation<'a>, Failure> {
 		let entry = self.0;
 		let root = PreparedInvocation {
 			store: &mut *entry.store,
 			..entry
 		}
 		.invoke(work)?;
-		Ok(ByteRoot {
+		Ok(FileObservation {
 			store: entry.store,
 			root: Some(root),
 		})
 	}
 
-	/// Invoke once, observe a scalar or at most limit bytes with the full
-	/// length, then release the result before returning to the caller.
+	#[cfg(test)]
 	#[allow(clippy::result_large_err)]
-	pub fn invoke<T>(
+	pub(crate) fn run_for_test(
 		self,
 		work: usize,
-		limit: usize,
-		observe: impl FnOnce(FileResult<'_>) -> T,
-	) -> core::result::Result<Result<T>, Failure> {
-		Ok(self.run(work)?.observe(limit, observe))
+		sliced: bool,
+	) -> core::result::Result<FileObservation<'a>, Failure> {
+		if !sliced {
+			return self.run(work);
+		}
+		self.slice_for_test(work, 0, |_, _| None)
+			.map(Option::unwrap)
 	}
 
 	#[cfg(test)]
 	#[allow(clippy::result_large_err)]
-	pub(crate) fn invoke_sliced_for_test<T>(
+	pub(crate) fn slice_for_test(
 		self,
 		work: usize,
-		limit: usize,
-		observe: impl FnOnce(FileResult<'_>) -> T,
-	) -> core::result::Result<Result<T>, Failure> {
+		target: u32,
+		pause: impl FnOnce(usize, bool) -> Option<bool>,
+	) -> core::result::Result<Option<FileObservation<'a>>, Failure> {
 		let entry = self.0;
 		let root = {
 			let mut call = PreparedInvocation {
@@ -259,38 +233,40 @@ impl<'a> PreparedFileResult<'a> {
 				..entry
 			}
 			.start_sliced(work)?;
+			let mut first = Some(pause);
 			loop {
 				match call.resume(core::num::NonZeroUsize::MIN) {
-					SliceOutcome::Limited => continue,
+					SliceOutcome::Limited => {
+						if let Some(check) = first.take() {
+							match check(call.remaining_work(), call.before_call(target)) {
+								Some(true) => return Err(call.cancel()),
+								Some(false) => return Ok(None),
+								None => {}
+							}
+						}
+					}
 					SliceOutcome::Complete(root) => break root,
 					SliceOutcome::Failed(failure) => return Err(failure),
 				}
 			}
 		};
-		Ok(ByteRoot {
+		Ok(Some(FileObservation {
 			store: entry.store,
 			root: Some(root),
-		}
-		.observe(limit, observe))
+		}))
 	}
 }
 
-impl ByteRoot<'_> {
-	fn observe<T>(mut self, limit: usize, observe: impl FnOnce(FileResult<'_>) -> T) -> Result<T> {
+impl FileObservation<'_> {
+	/// Inspect the live result once. Release it before returning, including on error.
+	pub fn observe<T>(
+		mut self,
+		observe: impl FnOnce(super::super::heap::RootView<'_>) -> T,
+	) -> Result<T> {
 		let result = self
 			.store
-			.import(self.root.as_ref().unwrap())
-			.and_then(|value| {
-				let result = match value {
-					Value::I64(n) => FileResult::Signed(n),
-					Value::U64(n) => FileResult::Unsigned(n),
-					_ => {
-						let bytes = self.store.local_bytes(value)?;
-						FileResult::Bytes(&bytes[..limit.min(bytes.len())], bytes.len())
-					}
-				};
-				Ok(observe(result))
-			});
+			.file_view(self.root.as_ref().unwrap())
+			.map(observe);
 		let released = self.store.root_release(self.root.take().unwrap());
 		if let Err(
 			super::super::value::ReleaseError::Refused { error, .. }
@@ -300,45 +276,5 @@ impl ByteRoot<'_> {
 			return Err(error);
 		}
 		result
-	}
-}
-
-impl<'a> PreparedByteFile<'a> {
-	/// Observe at most `limit` bytes together with the full length. Neither
-	/// the root nor the store leaves the invocation.
-	#[allow(clippy::result_large_err)]
-	pub fn invoke<T>(
-		self,
-		work: usize,
-		limit: usize,
-		observe: impl FnOnce(&[u8], usize) -> T,
-	) -> core::result::Result<Result<T>, Failure> {
-		self.0
-			.invoke(work, limit, |value| match value {
-				FileResult::Bytes(prefix, len) => Ok(observe(prefix, len)),
-				_ => Err(error(ErrorKind::InvalidCode)),
-			})
-			.map(|result| result.and_then(core::convert::identity))
-	}
-
-	#[cfg(test)]
-	#[allow(clippy::result_large_err)]
-	pub(crate) fn invoke_sliced_for_test<T>(
-		self,
-		work: usize,
-		limit: usize,
-		observe: impl FnOnce(&[u8], usize) -> T,
-	) -> core::result::Result<Result<T>, Failure> {
-		self.0
-			.invoke_sliced_for_test(work, limit, |value| match value {
-				FileResult::Bytes(prefix, len) => Ok(observe(prefix, len)),
-				_ => Err(error(ErrorKind::InvalidCode)),
-			})
-			.map(|result| result.and_then(core::convert::identity))
-	}
-
-	#[cfg(test)]
-	pub(crate) fn for_slicing_test(self) -> PreparedInvocation<'a> {
-		self.0 .0
 	}
 }

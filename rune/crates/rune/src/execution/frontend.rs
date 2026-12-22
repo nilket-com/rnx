@@ -32,8 +32,6 @@ pub struct SourceRecord {
 pub(crate) struct FormatAuthority {
 	certificate: Option<crate::sync::Arc<crate::function::formatting::Certificate>>,
 	guard: u8,
-	// A full-range byte adds no niche that could reorder Program fields.
-	mixed_file_result: u8,
 }
 
 impl FormatAuthority {
@@ -43,7 +41,6 @@ impl FormatAuthority {
 	) -> Self {
 		Self {
 			guard: u8::from(certificate.is_some() | has_entry_policy),
-			mixed_file_result: 0,
 			certificate,
 		}
 	}
@@ -107,12 +104,7 @@ impl Program {
 		&self.sources
 	}
 
-	/// Whether this program has a certified synchronous byte-result file entry.
-	pub fn returns_file_bytes(&self) -> bool {
-		self.byte_file_main.is_some() && self.formatting.mixed_file_result == 0
-	}
-
-	/// Whether main needs the scoped file observer for bytes or an integer.
+	/// Whether main needs the scoped file observer for its result.
 	pub fn needs_file_observer(&self) -> bool {
 		self.byte_file_main.is_some()
 	}
@@ -693,7 +685,7 @@ impl Collector {
 				&& !constants.method_script.closed(Hash::ident("push"))
 				&& !constants.method_script.closed(Hash::ident("len"))
 			{
-				self.observe_byte_calls(hash, id, function_at, text, exprs, item)?;
+				self.observe_byte_calls(hash, tail, id, function_at, text, exprs, item)?;
 			}
 		}
 		let revision = self.revision;
@@ -943,6 +935,7 @@ impl Collector {
 		use crate::hir::ExprKind as E;
 		use byte_returns::Producer;
 		let marker = self.transaction.byte_return.take();
+		let tail_id = tail;
 		let tail = tail.map(|id| exprs.get(id));
 		if let Some(expr) =
 			tail.filter(|expr| matches!(expr.kind, E::Lit(crate::hir::Lit::ByteStr(_))))
@@ -964,6 +957,7 @@ impl Collector {
 				.try_push((hash, expected, Producer::Literal))?;
 		} else if let Some(at) = marker {
 			let kind = match tail.map(|expr| expr.kind) {
+				Some(kind) if byte_returns::container(kind) => Producer::Tree,
 				Some(E::Variable(_)) => Producer::Direct,
 				Some(E::Match(_)) => Producer::Match,
 				Some(E::Call(_)) => Producer::Clone,
@@ -973,6 +967,16 @@ impl Collector {
 				}
 			};
 			self.byte_returns.producers.try_push((hash, at, kind))?;
+		} else if let Some(expr) = tail_id.and_then(|id| byte_returns::literal_leaf(exprs, id)) {
+			// A method name alone cannot certify a byte result. Local proofs
+			// are checked in block lowering. A literal needs its own marker.
+			let refusal = Error::refused(Refusal::ByteStr).at(Location {
+				start: expr.span.start.0,
+				end: expr.span.end.0,
+				..function_at
+			});
+			self.record_failure(refusal);
+			return Err(refusal);
 		}
 		if constants.generators.contains_key(&hash) {
 			self.transaction
@@ -1058,12 +1062,8 @@ impl Collector {
 			self.transaction.push(function)?;
 		}
 
-		let mut formatting =
+		let formatting =
 			FormatAuthority::new(context.format_snapshot(), !entry_ineligible.is_empty());
-		formatting.mixed_file_result = u8::from(matches!(
-			self.byte_returns.producers.as_slice(),
-			[(_, _, byte_returns::Producer::Match)]
-		));
 		Ok(Program {
 			epoch: Some(context.execution_epoch.snapshot()?),
 			formatting,

@@ -18,46 +18,6 @@ pub(crate) fn document(
 	limits: &Limits,
 	styled: bool,
 ) -> Result<(String, Vec<presentation::Span>), String> {
-	document_with(fields, limits, styled, |r| r.node(Node::Execution(node), 1))
-}
-
-pub(crate) fn file_result(
-	value: rune::execution::execute::FileResult<'_>,
-	limits: &Limits,
-	styled: bool,
-) -> Result<String, String> {
-	use rune::execution::execute::FileResult;
-	let text = match value {
-		FileResult::Bytes(prefix, len) => return file_bytes(prefix, len, limits, styled),
-		FileResult::Signed(n) => n.to_string(),
-		FileResult::Unsigned(n) => n.to_string(),
-	};
-	let (text, spans) = document_with(None, limits, styled, |r| {
-		r.token(&text, Style::Number);
-		Ok(())
-	})?;
-	Ok(presentation::paint(&text, &spans, styled).into_owned())
-}
-
-pub(crate) fn file_bytes(
-	bytes: &[u8],
-	len: usize,
-	limits: &Limits,
-	styled: bool,
-) -> Result<String, String> {
-	let (text, spans) = document_with(None, limits, styled, |r| {
-		r.marked(Style::Literal, |r| r.bytes(bytes, len));
-		Ok(())
-	})?;
-	Ok(presentation::paint(&text, &spans, styled).into_owned())
-}
-
-fn document_with(
-	fields: Option<&Fields>,
-	limits: &Limits,
-	styled: bool,
-	write: impl FnOnce(&mut Renderer<'_>) -> Result<(), String>,
-) -> Result<(String, Vec<presentation::Span>), String> {
 	let mut renderer = Renderer {
 		out: String::new(),
 		spans: Vec::new(),
@@ -69,7 +29,7 @@ fn document_with(
 		work: Work::default(),
 		failure: None,
 	};
-	write(&mut renderer)?;
+	renderer.node(Node::Execution(node), 1)?;
 	if let Some(reason) = renderer.failure {
 		return Err(reason);
 	}
@@ -156,20 +116,38 @@ mod tests {
 	use rune::{Context, Diagnostics, Hash, Source, Sources};
 	#[test]
 	fn file_byte_prefix_uses_stock_escaping_and_omitted_length() {
-		let bytes = [b'a', b'"', b'\\', 0, 255];
-		let limits = Limits::complete();
-		assert_eq!(
-			file_bytes(&bytes, bytes.len(), &limits, false).unwrap(),
-			r#"b"a\"\\\x00\xff""#
-		);
-		let short = Limits {
-			string_bytes: 1,
-			..limits
-		};
-		assert_eq!(
-			file_bytes(&bytes[..1], bytes.len(), &short, false).unwrap(),
-			"b\"a\"…(+4 bytes)"
-		);
+		let context = Context::with_default_modules().unwrap();
+		let (program, _) = frontend::compile_file(
+			&mut sources(r#"pub fn main(){b"a\"\\\x00\xff"}"#),
+			&context,
+			&mut Diagnostics::new(),
+			1,
+		)
+		.unwrap();
+		let id = program.function(Hash::type_hash(["main"])).unwrap();
+		let mut executor = Executor::new().unwrap();
+		let mut store = Store::new(HeapLimits::default()).unwrap();
+		executor
+			.prepare_file_result(&program, &mut store, id, &[])
+			.unwrap()
+			.run(500)
+			.unwrap()
+			.observe(|view| {
+				let limits = Limits::complete();
+				assert_eq!(
+					render(view.root().unwrap(), None, &limits, false).unwrap(),
+					r#"b"a\"\\\x00\xff""#
+				);
+				let short = Limits {
+					string_bytes: 1,
+					..limits
+				};
+				assert_eq!(
+					render(view.root().unwrap(), None, &short, false).unwrap(),
+					"b\"a\"…(+4 bytes)"
+				);
+			})
+			.unwrap();
 	}
 
 	fn sources(text: &str) -> Sources {

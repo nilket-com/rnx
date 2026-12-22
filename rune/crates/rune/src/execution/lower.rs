@@ -686,11 +686,14 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr(&mut self, id: hir::ExprId) -> Result<u32> {
 		let expr = self.enter(id)?;
 		let out = self.slot()?;
-		let result = self.inner(expr, out);
+		let result = if matches!(expr.kind, hir::ExprKind::Lit(hir::Lit::ByteStr(_))) {
+			self.tree_literal(id, out)
+		} else {
+			self.inner(expr, out)
+		};
 		self.depth -= 1;
 		result?;
-		self.pop_to(out + 1, expr.span)?;
-		Ok(out)
+		self.pop_to(out + 1, expr.span).map(|()| out)
 	}
 
 	/// Evaluate into `out`, a slot the caller allocated earlier (so no operand
@@ -698,7 +701,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr_into(&mut self, id: hir::ExprId, out: u32) -> Result<()> {
 		let expr = self.enter(id)?;
 		let mark = self.next;
-		let result = self.inner(expr, out);
+		let result = if matches!(expr.kind, hir::ExprKind::Lit(hir::Lit::ByteStr(_))) {
+			self.tree_literal(id, out)
+		} else {
+			self.inner(expr, out)
+		};
 		self.depth -= 1;
 		result?;
 		self.pop_to(mark, expr.span)

@@ -356,13 +356,15 @@ fn contract() {
 			let mut store = Store::new(Limits::default()).unwrap();
 			let text = Executor::new()
 				.unwrap()
-				.prepare_byte_file(&program, &mut store, id, &[])
+				.prepare_file_result(&program, &mut store, id, &[])
 				.unwrap()
-				.invoke(FUEL, 2, |bytes, len| {
+				.run(FUEL)
+				.unwrap()
+				.observe(|view| {
+					let (bytes, len) = view.root().unwrap().byte_prefix(2).unwrap();
 					assert_eq!(bytes.len(), len);
 					format!("{bytes:?}")
 				})
-				.unwrap()
 				.unwrap();
 			assert_eq!(text, unhex(stock.record.split('\t').nth(4).unwrap()));
 			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));

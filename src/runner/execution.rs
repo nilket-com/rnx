@@ -203,9 +203,9 @@ fn invoke(
 		Ordinary(PreparedInvocation<'a>),
 		Bytes(PreparedFileResult<'a>),
 	}
-	enum Output {
-		Root(Root),
-		Bytes(Result<String, String>),
+	enum Output<'a> {
+		Root(Held<'a>),
+		Sealed(rune::execution::execute::FileObservation<'a>),
 	}
 	let preparation = if program.needs_file_observer() {
 		executor
@@ -250,46 +250,32 @@ fn invoke(
 		return Some(1);
 	}
 	let outcome = match prepared {
-		Prepared::Bytes(file) => {
-			let limits = crate::format::Limits::complete();
-			Ok(Some(
-				driver
-					.run_sync(|| {
-						file.invoke(budget, limits.string_bytes, |value| {
-							crate::format::execution::file_result(
-								value,
-								&limits,
-								presentation::stdout(),
-							)
-						})
-					})
-					.map(|result| {
-						Output::Bytes(result.map_err(|e| e.operation.to_string()).and_then(|s| s))
-					}),
-			))
-		}
+		Prepared::Bytes(file) => Ok(Some(
+			driver.run_sync(|| file.run(budget)).map(Output::Sealed),
+		)),
 		Prepared::Ordinary(prepared) => if mode.is_async() {
 			awaiting::run(&mut driver, prepared, budget)
 		} else {
 			Ok(Some(driver.run_sync(|| prepared.invoke(budget))))
 		}
-		.map(|result| result.map(|run| run.map(Output::Root))),
+		.map(|result| {
+			result.map(|run| {
+				run.map(|root| {
+					Output::Root(Held {
+						store,
+						root: Some(root),
+					})
+				})
+			})
+		}),
 	};
 	if let Err(error) = lifecycle.finish(!matches!(outcome, Ok(Some(Ok(_))))) {
 		unplaced("error", &error);
 		return Some(1);
 	}
 	drop(driver);
-	let root = match outcome {
-		Ok(Some(Ok(Output::Root(root)))) => root,
-		Ok(Some(Ok(Output::Bytes(Ok(text))))) => {
-			println!("{text}");
-			return Some(0);
-		}
-		Ok(Some(Ok(Output::Bytes(Err(reason))))) => {
-			unplaced("error", &cannot_show(&reason));
-			return Some(1);
-		}
+	let result = match outcome {
+		Ok(Some(Ok(result))) => result,
 		Ok(Some(Err(error))) => {
 			report_failure(&error, program, budget);
 			return Some(1);
@@ -307,18 +293,51 @@ fn invoke(
 	for source in program.sources() {
 		crate::declared::into_fields(&source.text, &mut fields);
 	}
-	let code = match show(store, &root, &fields, options.debug) {
-		Ok(code) => code,
+	let display = match result {
+		Output::Sealed(file) => file
+			.observe(|view| materialize(view, &fields, options.debug))
+			.map_err(|e| e.operation.to_string())
+			.and_then(core::convert::identity),
+		Output::Root(mut held) => {
+			let display = held
+				.store
+				.root_view(
+					held.root.as_ref().unwrap(),
+					ViewLimits {
+						nodes: usize::MAX,
+						depth: usize::MAX,
+					},
+				)
+				.map_err(|e| format!("{}: {:?}", e.operation, e.kind))
+				.and_then(|view| materialize(view, &fields, options.debug));
+			if let Err(error) = held.store.root_release(held.root.take().unwrap()) {
+				unplaced("error", &format!("{error:?}"));
+				return Some(1);
+			}
+			display
+		}
+	};
+	Some(match display {
+		Ok(display) => display.emit(),
 		Err(reason) => {
 			unplaced("error", &cannot_show(&reason));
 			1
 		}
-	};
-	if let Err(error) = store.root_release(root) {
-		unplaced("error", &format!("{error:?}"));
-		return Some(1);
+	})
+}
+
+// A failed lifecycle finish or an unwind still owns the ordinary result.
+struct Held<'a> {
+	store: &'a mut Store,
+	root: Option<Root>,
+}
+
+impl Drop for Held<'_> {
+	fn drop(&mut self) {
+		if let Some(root) = self.root.take() {
+			let _ = self.store.root_release(root);
+		}
 	}
-	Some(code)
 }
 
 fn located_error(kind: &str, program: &Program, location: Option<Location>, message: &str) {
@@ -353,44 +372,58 @@ fn report_failure(error: &Failure, program: &Program, budget: usize) {
 	}
 }
 
-fn show(store: &Store, root: &Root, fields: &Fields, debug: bool) -> Result<i32, String> {
-	let view = store
-		.root_view(
-			root,
-			ViewLimits {
-				nodes: usize::MAX,
-				depth: usize::MAX,
-			},
-		)
-		.map_err(|e| format!("{}: {:?}", e.operation, e.kind))?;
-	show_view(view, fields, debug)
+enum Display {
+	Unit(bool),
+	Text(String),
+	ScriptError(String),
 }
+
+impl Display {
+	fn emit(self) -> i32 {
+		match self {
+			Self::Unit(debug) => {
+				if debug {
+					eprintln!("rnx: result=Unit");
+				}
+			}
+			Self::Text(text) => println!("{text}"),
+			Self::ScriptError(text) => {
+				unplaced("error", &text);
+				return 1;
+			}
+		}
+		0
+	}
+}
+
 fn show_view(
 	view: rune::execution::heap::RootView<'_>,
 	fields: &Fields,
 	debug: bool,
 ) -> Result<i32, String> {
+	materialize(view, fields, debug).map(Display::emit)
+}
+
+fn materialize(
+	view: rune::execution::heap::RootView<'_>,
+	fields: &Fields,
+	debug: bool,
+) -> Result<Display, String> {
 	let node = view
 		.root()
 		.map_err(|e| format!("{}: {:?}", e.operation, e.kind))?;
 	let kind = node
 		.kind()
 		.map_err(|e| format!("{}: {:?}", e.operation, e.kind))?;
-	// A separate debug invocation supplies typed root evidence for the named
-	// L1 unit-clone divergence. Normal script streams remain unchanged.
-	if debug && kind == ViewKind::Scalar(Scalar::Unit) {
-		eprintln!("rnx: result=Unit");
-	}
 	let returned = if let ViewKind::Result { ok } = kind {
 		let child = node
 			.child(0)
 			.map_err(|e| format!("{}: {:?}", e.operation, e.kind))?;
 		if !ok {
-			unplaced(
-				"error",
-				&crate::format::execution::error_text(child, Some(fields))?,
-			);
-			return Ok(1);
+			return Ok(Display::ScriptError(crate::format::execution::error_text(
+				child,
+				Some(fields),
+			)?));
 		}
 		child
 	} else {
@@ -401,7 +434,10 @@ fn show_view(
 		.map_err(|e| format!("{}: {:?}", e.operation, e.kind))?
 		== ViewKind::Scalar(Scalar::Unit)
 	{
-		return Ok(0);
+		// Only an actual top-level unit gets the debug line.
+		return Ok(Display::Unit(
+			debug && kind == ViewKind::Scalar(Scalar::Unit),
+		));
 	}
 	let text = crate::format::execution::render(
 		returned,
@@ -409,8 +445,7 @@ fn show_view(
 		&crate::format::Limits::complete(),
 		presentation::stdout(),
 	)?;
-	println!("{text}");
-	Ok(0)
+	Ok(Display::Text(text))
 }
 
 #[cfg(test)]

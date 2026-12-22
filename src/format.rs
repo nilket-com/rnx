@@ -321,7 +321,8 @@ impl Renderer<'_> {
 		match node.shape(self.limits)? {
 			Shape::Text(text) => self.marked(Style::Literal, |r| r.string(text, text.len())),
 			Shape::LegacyText(text) => self.marked(Style::Literal, |r| r.string(&text, text.len())),
-			Shape::Bytes(bytes, len) => self.marked(Style::Literal, |r| r.bytes(&bytes, len)),
+			Shape::Bytes(bytes, len) => self.byte_literal(&(&bytes, len)),
+			Shape::BorrowedBytes(view) => self.byte_literal(&view),
 			Shape::Token(text, Some(style)) => self.token(&text, style),
 			Shape::Token(text, None) => self.push(&text),
 			Shape::Wrapper(label, styled) => {
@@ -351,11 +352,7 @@ impl Renderer<'_> {
 						("{", "}", false, true)
 					}
 				};
-				let cut = if object {
-					format!("{open}…({total} fields){close}")
-				} else {
-					format!("{open}…({total} items){close}")
-				};
+				let cut = Self::container_cut(open, close, total, object);
 				if !self.enter(identity, depth, &cut) {
 					return Ok(());
 				}
@@ -391,6 +388,20 @@ impl Renderer<'_> {
 		}
 		Ok(())
 	}
+	// Keep the borrowed and owned byte paths out of the recursive frame.
+	#[inline(never)]
+	fn byte_literal(&mut self, &(bytes, len): &(&[u8], usize)) {
+		self.marked(Style::Literal, |r| r.bytes(bytes, len));
+	}
+
+	fn container_cut(open: &str, close: &str, total: usize, object: bool) -> String {
+		if object {
+			format!("{open}…({total} fields){close}")
+		} else {
+			format!("{open}…({total} items){close}")
+		}
+	}
+
 	/// A string, quoted and escaped, cut at the string limit. `original_len`
 	/// is the byte length of the whole string, which a caller knows without
 	/// reading it; truncation and the omitted count come from that, so a

@@ -1,7 +1,8 @@
-//! A file may observe a byte literal, local, clone, clone length or match. Keep the proof
+//! A file may observe a byte tree, literal, local, clone, clone length or match. Keep the proof
 //! on resolved script identities until all bodies and source uses are known.
 use super::super::code::{Op, LOCAL_BYTES_LEN};
 use super::*;
+use crate as rune;
 use crate::alloc::Box;
 use crate::hir::{self, ExprKind as E};
 
@@ -11,6 +12,148 @@ pub(super) enum Producer {
 	Match,
 	Direct,
 	Literal,
+	Tree,
+}
+// A file result may cross only these constructor edges. The arena stores
+// children before parents, so a single forward scan can follow a leaf
+// back to the root without recursion or allocating a traversal stack.
+fn constructor(call: &hir::ExprCall<'_>) -> bool {
+	let hir::Call::Meta { hash } = call.call else {
+		return false;
+	};
+	call.args.len() == 1
+		&& (hash == Hash::type_hash(crate::item!(::std::option::Option::Some))
+			|| hash == Hash::type_hash(crate::item!(::std::result::Result::Ok))
+			|| hash == Hash::type_hash(crate::item!(::std::result::Result::Err)))
+}
+
+pub(in crate::execution) fn container(kind: E<'_>) -> bool {
+	match kind {
+		E::Tuple(_) | E::Vec(_) => true,
+		E::Object(obj) => matches!(obj.kind, hir::ExprObjectKind::Anonymous),
+		E::Call(c) => constructor(c),
+		_ => false,
+	}
+}
+
+pub(in crate::execution) fn tree_leaf(
+	exprs: &hir::Exprs<'_>,
+	tail: hir::ExprId,
+	mut index: usize,
+) -> bool {
+	if index >= tail.index() || !container(exprs.get(tail).kind) {
+		return false;
+	}
+	for (parent, expr) in exprs
+		.expressions()
+		.enumerate()
+		.take(tail.index() + 1)
+		.skip(index + 1)
+	{
+		let contains = match expr.kind {
+			E::Group(child) => child.index() == index,
+			E::Tuple(seq) | E::Vec(seq) => seq.items.iter().any(|id| id.index() == index),
+			E::Object(obj) if matches!(obj.kind, hir::ExprObjectKind::Anonymous) => {
+				obj.assignments.iter().any(|f| f.assign.index() == index)
+			}
+			E::Call(c) if constructor(c) => c.args[0].index() == index,
+			_ => false,
+		};
+		if contains {
+			index = parent;
+		}
+	}
+	index == tail.index()
+}
+
+#[inline(never)]
+pub(super) fn literal_leaf<'a, 'hir>(
+	exprs: &'a hir::Exprs<'hir>,
+	tail: hir::ExprId,
+) -> Option<&'a hir::Expr<'hir>> {
+	if !container(exprs.get(tail).kind) {
+		return None;
+	}
+	exprs
+		.expressions()
+		.enumerate()
+		.take(tail.index())
+		.find_map(|(i, e)| {
+			(matches!(e.kind, E::Lit(hir::Lit::ByteStr(_))) && tree_leaf(exprs, tail, i))
+				.then_some(e)
+		})
+}
+
+// Only a screen. The whole-block proof still has to establish the
+// conversion receiver, every use of each binding and clone provenance.
+fn byte_source<'hir>(exprs: &hir::Exprs<'hir>, body: &hir::Block<'_>, mut kind: E<'hir>) -> bool {
+	let mut prior = body.statements;
+	loop {
+		match kind {
+			E::Lit(hir::Lit::ByteStr(_)) => return true,
+			E::Variable(var) => {
+				let Some((i, init)) = prior.iter().enumerate().rev().find_map(|(i, stmt)| {
+					let hir::Stmt::Local(local) = stmt else {
+						return None;
+					};
+					let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
+						local.pat.pat.kind
+					else {
+						return None;
+					};
+					(*variable == var).then_some((i, local.expr))
+				}) else {
+					return false;
+				};
+				prior = &prior[..i];
+				kind = exprs.get(init).kind;
+			}
+			E::Call(c) if c.args.is_empty() => {
+				let hir::Call::Associated {
+					hash,
+					name_hash,
+					mut target,
+				} = c.call
+				else {
+					return false;
+				};
+				if hash != name_hash {
+					return false;
+				}
+				if hash == Hash::ident("into_bytes") {
+					return prior.len() != body.statements.len();
+				}
+				if hash != Hash::ident("clone") {
+					return false;
+				}
+				while let E::Group(inner) = exprs.get(target).kind {
+					target = inner;
+				}
+				kind = exprs.get(target).kind;
+				if !matches!(kind, E::Variable(_)) {
+					return false;
+				}
+			}
+			_ => return false,
+		}
+	}
+}
+
+#[inline(never)]
+fn has_tree(exprs: &hir::Exprs<'_>, body: &hir::Block<'_>, tail: hir::ExprId) -> bool {
+	container(exprs.get(tail).kind)
+		&& exprs.expressions().any(|expr| match expr.kind {
+			E::Lit(hir::Lit::ByteStr(_)) => true,
+			E::Call(c) => {
+				matches!(c.call,hir::Call::Associated{hash,..} if hash==Hash::ident("into_bytes"))
+			}
+			_ => false,
+		})
+		&& exprs
+			.expressions()
+			.enumerate()
+			.take(tail.index())
+			.any(|(i, e)| byte_source(exprs, body, e.kind) && tree_leaf(exprs, tail, i))
 }
 
 #[derive(Default)]
@@ -171,10 +314,12 @@ impl Returns {
 		while let E::Group(inner) = exprs.get(value).kind {
 			value = inner;
 		}
-		if !matches!(
-			exprs.get(value).kind,
-			E::Call(_) | E::Match(_) | E::Variable(_) | E::Lit(hir::Lit::ByteStr(_))
-		) {
+		let tree = has_tree(exprs, body, value);
+		if !tree
+			&& !matches!(
+				exprs.get(value).kind,
+				E::Call(_) | E::Match(_) | E::Variable(_) | E::Lit(hir::Lit::ByteStr(_))
+			) {
 			return Ok(None);
 		};
 		if body.label.is_some()
@@ -199,6 +344,9 @@ impl Returns {
 		match call.call {
 			hir::Call::Meta { hash } => {
 				self.forward.try_insert(owner, (hash, labeled))?;
+				if tree && !labeled {
+					return Ok(Some(value));
+				}
 			}
 			hir::Call::Associated {
 				hash, name_hash, ..
@@ -255,7 +403,8 @@ impl Returns {
 		// A return literal used to refuse during lowering, before any deferred
 		// producer. Preserve lowering order within each kind.
 		let first = |kind| self.producers.iter().find(|p| p.2 == kind);
-		let Some(&(producer, baseline_refusal, kind)) = first(Producer::Literal)
+		let Some(&(producer, baseline_refusal, kind)) = first(Producer::Tree)
+			.or_else(|| first(Producer::Literal))
 			.or_else(|| first(Producer::Direct))
 			.or_else(|| first(Producer::Match))
 			.or_else(|| self.producers.first())
@@ -616,9 +765,11 @@ impl Body {
 
 impl Collector {
 	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
 	pub(super) fn observe_byte_calls(
 		&mut self,
 		owner: Hash,
+		tail: Option<hir::ExprId>,
 		id: u32,
 		at: Location,
 		text: &str,
@@ -650,6 +801,12 @@ impl Collector {
 				})
 				.chain(block.value.map(|v| (statements.len(), v)))
 			{
+				// A sealed result constructor is data, not another call chain.
+				if Some(stmt) == tail
+					&& matches!(exprs.get(stmt).kind, E::Call(c) if constructor(c))
+				{
+					continue;
+				}
 				let Some(edge) = edge(exprs, stmt, at, i == statements.len()) else {
 					continue;
 				};
