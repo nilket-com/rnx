@@ -7,6 +7,18 @@
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "8a47518c7e89f5ad7b818d08c3c778260d8d873d",
+      "old_sha256": "88b134669119e60db77f3858e9d852d4d7408debabfc04c527b081fb355a612d",
+      "new_sha256": "d318dbd492e6e4677942e595777915b2bf16a55916359231a96f98269e1fff65",
+      "adr": "plans/adr/0490_the_untyped_operations_handle_byte_strings_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
         "name": "intrinsic"
       },
       "baseline": "41245327a25f7d91455299b529f2aa221b45ddbd",

@@ -17,6 +17,11 @@ struct Frame {
 	children: Vec<Value>,
 }
 
+#[cfg(test)]
+pub(super) fn frame_size_for_test() -> usize {
+	size_of::<Frame>()
+}
+
 impl Store {
 	pub(crate) fn option_iterator_receiver(&self, value: Value) -> Result<bool> {
 		Ok(self.tag(value)? == Type::Iterator
@@ -52,6 +57,10 @@ impl Store {
 			return Ok(value);
 		}
 		let payload = match self.payload(h)? {
+			Payload::Bytes(bytes) => {
+				self.clone_room(start, scratch, bytes.len())?;
+				self.copy_byte_leaf(value)?
+			}
 			&Payload::HostFunction {
 				code,
 				function,

@@ -286,7 +286,8 @@ impl Store {
 			})?,
 			_ if matches!(
 				lhs,
-				TypeName::String
+				TypeName::Bytes
+					| TypeName::String
 					| TypeName::Tuple
 					| TypeName::Vec
 					| TypeName::Result
@@ -371,7 +372,15 @@ impl Store {
 					let (lhs, rhs) = if TOTAL {
 						(self.protocol_type(a)?, self.protocol_type(b)?)
 					} else {
-						(self.item_type(a)?, self.item_type(b)?)
+						let lhs = self.item_type(a)?;
+						// A Bytes protocol checks its second argument's type before
+						// borrowing that argument. Preserve the other walks' order.
+						let rhs = if lhs == TypeName::Bytes {
+							self.protocol_type(b)?
+						} else {
+							self.item_type(b)?
+						};
+						(lhs, rhs)
 					};
 					if TOTAL {
 						if let Some(order) = self.protocol_leaf(a, b, lhs, rhs)? {
@@ -417,6 +426,21 @@ impl Store {
 							depth,
 						))?;
 						None
+					} else if lhs == TypeName::Bytes {
+						let Item::Value(left) = a else {
+							return Err(error(ErrorKind::InvalidCode));
+						};
+						let bytes = self.local_bytes(left)?;
+						if rhs != TypeName::Bytes {
+							return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
+								expected: lhs,
+								found: rhs,
+							}));
+						}
+						let Item::Value(right) = b else {
+							return Err(error(ErrorKind::InvalidCode));
+						};
+						Some(Some(bytes.cmp(self.local_bytes(right)?)))
 					} else if lhs == TypeName::String {
 						let left = self
 							.item_text(a)?

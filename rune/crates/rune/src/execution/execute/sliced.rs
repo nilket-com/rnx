@@ -475,7 +475,8 @@ impl Executor {
 												| super::super::value::Type::I64 | super::super::value::Type::U64
 												| super::super::value::Type::F64 | super::super::value::Type::Option
 												| super::super::value::Type::Result | super::super::value::Type::Function
-										) && !store.option_iterator_receiver(value)? {
+										) && !store.option_iterator_receiver(value)?
+										&& store.tag(value)? != super::super::value::Type::Bytes {
 										return Err(error(ErrorKind::Type));
 									}
 									let v = store.clone_value(value)?;
@@ -733,9 +734,10 @@ impl Executor {
 											store.tag(value)?,
 											super::super::value::Type::Vec | super::super::value::Type::String
 										) {
-										return Err(error(ErrorKind::Type));
+										store.push_byte_or_type_error(value, get(new)?)?;
+									} else {
+										store.push(value, get(new)?)?;
 									}
-									store.push(value, get(new)?)?;
 								}
 								Op::Drop { value } => store.invalidate(get(value)?)?,
 							}

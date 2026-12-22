@@ -240,18 +240,44 @@ pub(crate) struct ByteProviders {
 }
 
 impl ByteProviders {
-	pub(crate) fn touch(&mut self, key: Hash) {
-		if let Some(method) = ByteMethod::provider(key) {
-			let bit = method.bit();
-			self.closed |= self.seen & bit;
-			self.seen |= bit;
+	// The named forward and its source protocol can each be replaced alone.
+	pub(crate) const ORDER: u32 = 1 << 26;
+	pub(crate) const FORWARD: u32 = 1 << 28;
+	pub(crate) const NAMED: Hash = crate::hash_in!(crate, ::std::bytes::Bytes.cmp);
+
+	#[inline(never)]
+	pub(crate) fn operation(key: Hash) -> u32 {
+		const BASE: u64 = BYTES ^ ASSOCIATED;
+		const PARTIAL_EQ: u64 = BASE ^ rt::Protocol::PARTIAL_EQ.hash.into_inner();
+		const EQ: u64 = BASE ^ rt::Protocol::EQ.hash.into_inner();
+		const PARTIAL_CMP: u64 = BASE ^ rt::Protocol::PARTIAL_CMP.hash.into_inner();
+		const CMP: u64 = BASE ^ rt::Protocol::CMP.hash.into_inner();
+		const DEBUG: u64 = BASE ^ rt::Protocol::DEBUG_FMT.hash.into_inner();
+		const NAMED: u64 = ByteProviders::NAMED.into_inner();
+		match key.into_inner() {
+			PARTIAL_EQ => 1 << 23,
+			EQ => 1 << 24,
+			PARTIAL_CMP => 1 << 25,
+			CMP => Self::ORDER,
+			DEBUG => 1 << 27,
+			NAMED => Self::FORWARD,
+			_ => 0,
 		}
 	}
 
+	pub(crate) fn touch(&mut self, key: Hash) {
+		let bit = ByteMethod::provider(key).map_or_else(|| Self::operation(key), ByteMethod::bit);
+		self.closed |= self.seen & bit;
+		self.seen |= bit;
+	}
+
 	pub(crate) fn close(&mut self, base: Hash) {
-		if let Some(method) = ByteMethod::provider(base) {
-			self.closed |= method.bit();
-		}
+		self.closed |=
+			ByteMethod::provider(base).map_or_else(|| Self::operation(base), ByteMethod::bit);
+	}
+
+	pub(crate) fn open(&self, bit: u32) -> bool {
+		self.closed & bit == 0
 	}
 
 	pub(crate) fn certified(&self, method: ByteMethod) -> bool {

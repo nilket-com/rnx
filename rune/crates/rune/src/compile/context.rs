@@ -971,6 +971,8 @@ impl Context {
 
 		tracing::trace!(associated = module.associated.len(), "associated");
 		#[cfg(feature = "execution")]
+		use crate::function::methods::ByteProviders;
+		#[cfg(feature = "execution")]
 		let mut bytes_pending = 0;
 		for (position, assoc) in module.associated.iter().enumerate() {
 			#[cfg(not(feature = "execution"))]
@@ -988,6 +990,11 @@ impl Context {
 					&& matches!(&assoc.kind,ModuleAssociatedKind::Function(f) if !f.asynchronous && f.trait_hash.is_none())
 				{
 					let key = assoc.name.kind.hash(assoc.container);
+					if matches!(&assoc.name.kind, meta::AssociatedKind::Protocol(_))
+						&& self.lookup_function(key).is_some()
+					{
+						bytes_pending |= ByteProviders::operation(key) & !ByteProviders::FORWARD;
+					}
 					if let Some(method) = crate::function::methods::ByteMethod::provider(key) {
 						let expected = if method.protocol() {
 							matches!(&assoc.name.kind, meta::AssociatedKind::Protocol(_))
@@ -1090,7 +1097,26 @@ impl Context {
 
 		tracing::trace!(trait_impls = module.trait_impls.len(), "trait impls");
 		for t in &module.trait_impls {
+			#[cfg(feature = "execution")]
+			let forward = bytes_pending & ByteProviders::ORDER != 0
+				&& t.hash == crate::runtime::Bytes::HASH
+				&& t.trait_hash == crate::hash!(::std::cmp::Ord)
+				&& self.lookup_function(ByteProviders::NAMED).is_none();
 			self.install_trait_impl(t)?;
+			// Ord installs cmp outside the direct prefix. Only a fresh alias of
+			// this module's CMP handler qualifies, and publication waits until
+			// the rest of the installation succeeds.
+			#[cfg(feature = "execution")]
+			if forward && self.byte_providers.open(ByteProviders::ORDER) {
+				let key = Hash::associated_function(t.hash, Protocol::CMP.hash);
+				if self
+					.lookup_function(key)
+					.zip(self.lookup_function(ByteProviders::NAMED))
+					.is_some_and(|(a, b)| a.same_allocation(b))
+				{
+					bytes_pending |= ByteProviders::FORWARD;
+				}
+			}
 		}
 		#[cfg(feature = "execution")]
 		if module.number != 0 {
@@ -2899,4 +2925,128 @@ fn byte_providers_require_the_original_registration() {
 		assert!(!partial.byte_providers.untouched(key));
 	}
 	assert_eq!(seen, (1 << 23) - 1);
+}
+
+#[cfg(all(test, feature = "execution"))]
+fn byte_operation_context() -> Context {
+	let mut context = Context::new();
+	context
+		.install(crate::modules::cmp::module().unwrap())
+		.unwrap();
+	context
+		.install(crate::modules::clone::module().unwrap())
+		.unwrap();
+	context
+}
+
+#[cfg(all(test, feature = "execution"))]
+#[test]
+fn byte_protocol_evidence_is_independent_and_stays_closed() {
+	use crate::alloc::clone::TryClone;
+	use crate::function::methods::ByteProviders;
+	use crate::runtime::Bytes;
+	let module = crate::modules::bytes::module().unwrap();
+	let mut standard = byte_operation_context();
+	standard.install(&module).unwrap();
+	let mut other = byte_operation_context();
+	other
+		.install(crate::modules::bytes::module().unwrap())
+		.unwrap();
+	let mut seen = 0;
+	for key in [
+		Protocol::PARTIAL_EQ,
+		Protocol::EQ,
+		Protocol::PARTIAL_CMP,
+		Protocol::CMP,
+		Protocol::DEBUG_FMT,
+	]
+	.iter()
+	.map(|p| Hash::associated_function(Bytes::HASH, p.hash))
+	.chain([ByteProviders::NAMED])
+	{
+		let bit = ByteProviders::operation(key);
+		assert_ne!(bit, 0);
+		assert_eq!(seen & bit, 0);
+		seen |= bit;
+		let certified =
+			|c: &Context| c.byte_providers.installed & bit != 0 && c.byte_providers.open(bit);
+		assert!(certified(&standard));
+		assert!(standard.byte_providers.untouched(key));
+		let original = standard.lookup_function(key).unwrap();
+		let substitute = other.lookup_function(key).unwrap();
+		assert!(!original.same_allocation(substitute));
+		let mut before = byte_operation_context();
+		assert!(!certified(&before));
+		before
+			.insert_native_fn_by_hash_for_test(key, substitute.clone())
+			.unwrap();
+		assert!(before.install(&module).is_err());
+		assert!(!certified(&before));
+		for replace in [true, false] {
+			let mut changed = byte_operation_context();
+			changed.install(&module).unwrap();
+			if replace {
+				changed.functions.remove(&key).unwrap();
+			}
+			assert_eq!(
+				changed
+					.insert_native_fn_by_hash_for_test(key, substitute.clone())
+					.is_ok(),
+				replace
+			);
+			assert!(!certified(&changed));
+			assert!(changed.byte_providers.open(((1 << 29) - (1 << 23)) ^ bit));
+			changed.functions.remove(&key).unwrap();
+			changed
+				.insert_native_fn_by_hash_for_test(key, original.clone())
+				.unwrap();
+			assert!(!certified(&changed));
+		}
+		let mut missing = crate::modules::bytes::module().unwrap();
+		missing.trait_impls.clear();
+		if key != ByteProviders::NAMED {
+			let i = missing
+				.associated
+				.iter()
+				.position(|a| a.name.kind.hash(a.container) == key)
+				.unwrap();
+			let mut variant = missing.associated[i].try_clone().unwrap();
+			variant.name.function_parameters = Hash::parameters([i64::HASH]);
+			let mut extended = byte_operation_context();
+			extended.install(&module).unwrap();
+			let _ = extended.install_associated(&variant, None);
+			assert!(!certified(&extended));
+			missing.associated.remove(i);
+			missing.bytes_prefix -= 1;
+		}
+		let mut omitted = byte_operation_context();
+		omitted.install(&missing).unwrap();
+		assert!(!certified(&omitted));
+		assert!(omitted.lookup_function(key).is_none());
+	}
+	assert_eq!(seen, (1 << 29) - (1 << 23));
+}
+
+#[cfg(all(test, feature = "execution"))]
+#[test]
+fn byte_forward_requires_complete_installation() {
+	use crate::function::methods::ByteProviders;
+	use crate::runtime::Bytes;
+	let mut module = crate::modules::bytes::module().unwrap();
+	module
+		.implement_trait::<Bytes>(crate::item!(::std::cmp::Missing))
+		.unwrap();
+	let mut failed = byte_operation_context();
+	assert!(failed.install(&module).is_err());
+	assert!(failed.lookup_function(ByteProviders::NAMED).is_some());
+	assert_eq!(failed.byte_providers.installed, 0);
+	let mut standard = byte_operation_context();
+	standard
+		.install(crate::modules::bytes::module().unwrap())
+		.unwrap();
+	let cmp = Hash::associated_function(Bytes::HASH, Protocol::CMP.hash);
+	assert!(standard
+		.lookup_function(cmp)
+		.unwrap()
+		.same_allocation(standard.lookup_function(ByteProviders::NAMED).unwrap()));
 }

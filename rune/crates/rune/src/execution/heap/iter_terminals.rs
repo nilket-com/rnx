@@ -12,7 +12,11 @@ impl Store {
 	#[cold]
 	pub(crate) fn iterator_method_len(&self, mut value: Value) -> Result<usize> {
 		use super::boxed_iterator::Kind;
-		if self.tag(value)? != Type::Iterator {
+		let tag = self.tag(value)?;
+		if tag != Type::Iterator {
+			if tag == Type::Bytes {
+				return Ok(self.local_bytes(value)?.len());
+			}
 			return Err(err(ErrorKind::Type));
 		}
 		loop {

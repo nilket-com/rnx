@@ -1826,6 +1826,7 @@ impl Executor {
 											| super::value::Type::Function
 									)
 									&& !store.option_iterator_receiver(value)?
+									&& store.tag(value)? != super::value::Type::Bytes
 								{
 									return Err(error(ErrorKind::Type));
 								}
@@ -2086,9 +2087,10 @@ impl Executor {
 										store.tag(value)?,
 										super::value::Type::Vec | super::value::Type::String
 									) {
-									return Err(error(ErrorKind::Type));
+									store.push_byte_or_type_error(value, get(new)?)?;
+								} else {
+									store.push(value, get(new)?)?;
 								}
-								store.push(value, get(new)?)?;
 							}
 							Op::Drop { value } => store.invalidate(get(value)?)?,
 						}

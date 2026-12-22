@@ -944,7 +944,8 @@ impl Store {
 			if let Value::Heap(h) = value {
 				if matches!(
 					self.entry(h)?.tag()?,
-					Type::Vec
+					Type::Bytes
+						| Type::Vec
 						| Type::Tuple
 						| Type::Object
 						| Type::Option
@@ -985,7 +986,7 @@ impl Store {
 					};
 					format_parse_error(error, debug, sink)?;
 				}
-				Payload::Bytes(bytes) if sink.debug_line => {
+				Payload::Bytes(bytes) if debug || sink.debug_line => {
 					sink.formatted(format_args!("{:?}", bytes.as_slice()))?;
 				}
 				Payload::String(text) if debug => {

@@ -94,10 +94,7 @@ impl Executor {
 						let slot = base.checked_add(key as usize).ok_or_else(invalid)?;
 						// Key conversion takes precedence even on an empty leaf.
 						let at = index_value(*self.slots.get(slot).ok_or_else(invalid)?)?;
-						let byte = store.local_bytes(value)?.get(at).copied().ok_or_else(|| {
-							error(ErrorKind::Panic).with_detail(Detail::MissingBytesSlice)
-						})?;
-						Value::U64(u64::from(byte))
+						store.read_byte(value, at)?
 					}
 					ByteRead::Pattern(words, len) => {
 						let bytes = store.local_bytes(value)?;

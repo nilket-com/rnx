@@ -37,6 +37,14 @@ pub(super) fn observe_read(store: &Store, handle: Handle, len: usize) {
 	});
 }
 
+std::thread_local! {
+ static BYTE_COPIES:core::cell::Cell<usize>=const {core::cell::Cell::new(0)};
+}
+
+pub(super) fn note_byte_copy() {
+	BYTE_COPIES.with(|n| n.set(n.get() + 1));
+}
+
 type Mutation = (Option<usize>, Observation);
 std::thread_local! {
 	static PUSHES: RefCell<Option<std::vec::Vec<(bool,Observation)>>> = const { RefCell::new(None) };
@@ -4492,4 +4500,927 @@ fn check_append_growth(context: &Context) {
 		store.root_release(entry).unwrap();
 	}
 	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn string_operations_reject_byte_arguments() {
+	let context = Context::with_default_modules().unwrap();
+	for (source, column, expected) in [
+		(
+			r#"fn f(x,y) { let s="abc"; s.push(x); s } pub fn main(x,y) { f(x,y) }"#,
+			26,
+			"Expected type `std::char` but found `std::bytes::Bytes`",
+		),
+		(
+			r#"fn f(x,y) { let s="abc"; s += x; s } pub fn main(x,y) { f(x,y) }"#,
+			26,
+			"Expected type `std::string::String` but found `std::bytes::Bytes`",
+		),
+		(
+			r#"fn f(x,y) { "abc"[x] } pub fn main(x,y) { f(x,y) }"#,
+			13,
+			"The index get operation `std::string::String[std::bytes::Bytes]` is not supported",
+		),
+	] {
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let program = frontend::compile_file(&mut sources, &context, &mut Diagnostics::new(), 1)
+			.unwrap()
+			.0;
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let x = prepared_bytes(&mut store, b"abc");
+			let y = prepared_bytes(&mut store, b"abd");
+			let mut executor = Executor::new().unwrap();
+			executor
+				.set_host_runtime(Some(context.execution_runtime().unwrap()))
+				.unwrap();
+			let args = [&x, &y];
+			let entry = executor.prepare(&program, &mut store, main, &args).unwrap();
+			let failure = if sliced {
+				let mut invocation = entry.start_sliced(200).unwrap();
+				loop {
+					match invocation.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Failed(e) => break e,
+						SliceOutcome::Complete(_) => panic!("{source}"),
+					}
+				}
+			} else {
+				entry.invoke(200).expect_err(source)
+			};
+			assert_eq!(
+				std::format!("{}", failure.message(&program)),
+				expected,
+				"{source}"
+			);
+			assert_eq!(failure.error.location.unwrap().start + 1, column);
+			assert!(failure.cleanup_error.is_none());
+			for (root, bytes) in [(x, b"abc"), (y, b"abd")] {
+				let value = store.import(&root).unwrap();
+				assert_eq!(store.local_bytes(value).unwrap().as_slice(), bytes);
+				store.root_release(root).unwrap();
+			}
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
+	}
+}
+// Prepared byte operation fixtures use byte-free helpers and retained roots.
+// Each row gives the VM result or diagnostic at a one-based column and
+// both post-call states (live bytes/capacity, or the moved-read error).
+fn observed_byte_result(store: &Store, value: Value) -> std::string::String {
+	use std::format;
+	match value {
+		Value::Bool(v) => format!("{v}"),
+		Value::I64(v) => format!("{v}"),
+		Value::U64(v) => format!("{v}"),
+		Value::Type(Type::Bytes) => std::string::String::from("<::std::any::Type>"),
+		Value::Ordering(order) => format!("{order:?}"),
+		Value::Heap(h) => match store.payload(h).unwrap() {
+			Payload::Bytes(v) => format!(
+				"b\"{}\"",
+				std::string::String::from_utf8(v.as_slice().escape_ascii().collect()).unwrap()
+			),
+			Payload::String(s) => format!("{:?}", s.as_str()),
+			Payload::List { tag, values } => {
+				let items = values
+					.iter()
+					.map(|&v| observed_byte_result(store, v))
+					.collect::<std::vec::Vec<_>>()
+					.join(", ");
+				match tag {
+					Type::Tuple => format!("({items})"),
+					Type::Vec => format!("[{items}]"),
+					_ => panic!("wrong sequence"),
+				}
+			}
+			Payload::Object { fields, .. } => {
+				assert_eq!(fields.len(), 1);
+				format!(
+					"{{{:?}: {}}}",
+					fields[0].0.as_str(),
+					observed_byte_result(store, fields[0].1)
+				)
+			}
+			Payload::Variant {
+				tag,
+				success,
+				payload: Some(v),
+			} => {
+				let name = match (tag, success) {
+					(Type::Option, true) => "Some",
+					(Type::Result, true) => "Ok",
+					(Type::Result, false) => "Err",
+					_ => panic!("unexpected variant"),
+				};
+				format!("{name}({})", observed_byte_result(store, *v))
+			}
+			_ => panic!("unexpected payload"),
+		},
+		_ => panic!("unexpected result {value:?}"),
+	}
+}
+
+#[test]
+fn untyped_byte_operations_match_retained_vm_observations() {
+	type ByteCase = (
+		&'static str,
+		&'static str,
+		&'static [u8],
+		&'static [u8],
+		&'static str,
+		&'static str,
+		u32,
+		&'static str,
+	);
+	let context = Context::with_default_modules().unwrap();
+	#[rustfmt::skip]
+	static CASES:&[ByteCase]=&[
+		("len-abc", "fn f(x,y) { x.len() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "3"),
+		("len-empty", "fn f(x,y) { x.len() } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "0"),
+		("len-one", "fn f(x,y) { x.len() } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "1"),
+		("len-high", "fn f(x,y) { x.len() } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "3"),
+		("push-abc", "fn f(x,y) { { x.push(100); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 100]/8", "[97, 98, 100]/3", 0, "b\"abcd\""),
+		("push-empty", "fn f(x,y) { { x.push(100); x } } pub fn main(x,y) { f(x,y) }", b"", b"a", "[100]/8", "[97]/1", 0, "b\"d\""),
+		("push-one", "fn f(x,y) { { x.push(100); x } } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97, 100]/8", "[97]/1", 0, "b\"ad\""),
+		("push-high", "fn f(x,y) { { x.push(100); x } } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128, 100]/8", "[128]/1", 0, "b\"\\xff\\x00\\x80d\""),
+		("push_bad-abc", "fn f(x,y) { { x.push(300); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Failed to convert value `300` to integer `u8`"),
+		("get-abc", "fn f(x,y) { x[1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "98"),
+		("get-empty", "fn f(x,y) { x[1] } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 13, "Panicked: missing bytes slice"),
+		("get-one", "fn f(x,y) { x[1] } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 13, "Panicked: missing bytes slice"),
+		("get-high", "fn f(x,y) { x[1] } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "0"),
+		("get_oob-abc", "fn f(x,y) { x[9] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("range-abc", "fn f(x,y) { x[0..2] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"ab\""),
+		("range_open-abc", "fn f(x,y) { x[1..] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"bc\""),
+		("range_oob-abc", "fn f(x,y) { x[2..9] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("set-abc", "fn f(x,y) { { x[0] = 65; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[65, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"Abc\""),
+		("set-empty", "fn f(x,y) { { x[0] = 65; x } } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 15, "Index out of bounds, the length is `0` but the index is `0`"),
+		("set-one", "fn f(x,y) { { x[0] = 65; x } } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[65]/1", "[97]/1", 0, "b\"A\""),
+		("set-high", "fn f(x,y) { { x[0] = 65; x } } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[65, 0, 128]/3", "[128]/1", 0, "b\"A\\x00\\x80\""),
+		("set_bad-abc", "fn f(x,y) { { x[0] = 300; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Failed to convert value `300` to integer `u8`"),
+		("set_key-abc", "fn f(x,y) { { x[\"a\"] = 1; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Expected number type, but found `std::string::String`"),
+		("clone-abc", "fn f(x,y) { x.clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("clone-empty", "fn f(x,y) { x.clone() } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "b\"\""),
+		("clone-one", "fn f(x,y) { x.clone() } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "b\"a\""),
+		("clone-high", "fn f(x,y) { x.clone() } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "b\"\\xff\\x00\\x80\""),
+		("tuple_clone-abc", "fn f(x,y) { (x, 1).clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(b\"abc\", 1)"),
+		("eq-abc", "fn f(x,y) { x == y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("eq-empty", "fn f(x,y) { x == y } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "false"),
+		("eq-one", "fn f(x,y) { x == y } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "true"),
+		("eq-high", "fn f(x,y) { x == y } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "false"),
+		("lt-abc", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("eq_str-abc", "fn f(x,y) { x == \"abc\" } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::bytes::Bytes` but found `std::string::String`"),
+		("eq_vec-abc", "fn f(x,y) { x == [97] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::bytes::Bytes` but found `std::vec::Vec`"),
+		("vec_eq-abc", "fn f(x,y) { [97, 98, 99] == x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Missing protocol function `INTO_ITER` for `std::bytes::Bytes`"),
+		("cmp-abc", "fn f(x,y) { x.cmp(y) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Less"),
+		("cmp-empty", "fn f(x,y) { x.cmp(y) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "Less"),
+		("cmp-one", "fn f(x,y) { x.cmp(y) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "Equal"),
+		("cmp-high", "fn f(x,y) { x.cmp(y) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "Greater"),
+		("sort-abc", "fn f(x,y) { let v=[y,x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "[b\"abc\", b\"abd\"]"),
+		("sort-empty", "fn f(x,y) { let v=[y,x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "[b\"\", b\"a\"]"),
+		("sort-one", "fn f(x,y) { let v=[y,x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "[b\"a\", b\"a\"]"),
+		("sort-high", "fn f(x,y) { let v=[y,x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "[b\"\\x80\", b\"\\xff\\x00\\x80\"]"),
+		("debug-abc", "fn f(x,y) { format!(\"{:?}\", x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"[97, 98, 99]\""),
+		("debug-empty", "fn f(x,y) { format!(\"{:?}\", x) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "\"[]\""),
+		("debug-one", "fn f(x,y) { format!(\"{:?}\", x) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "\"[97]\""),
+		("debug-high", "fn f(x,y) { format!(\"{:?}\", x) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "\"[255, 0, 128]\""),
+		("debug_nested-abc", "fn f(x,y) { format!(\"{:?}\", [x]) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"[[97, 98, 99]]\""),
+		("display-abc", "fn f(x,y) { format!(\"{}\", x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 27, "`std::bytes::Bytes` cannot be formatted with `{}`"),
+		("display-empty", "fn f(x,y) { format!(\"{}\", x) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 27, "`std::bytes::Bytes` cannot be formatted with `{}`"),
+		("display-one", "fn f(x,y) { format!(\"{}\", x) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 27, "`std::bytes::Bytes` cannot be formatted with `{}`"),
+		("display-high", "fn f(x,y) { format!(\"{}\", x) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 27, "`std::bytes::Bytes` cannot be formatted with `{}`"),
+		("for-abc", "fn f(x,y) { { for i in x { } } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 24, "Cannot iterate over `std::bytes::Bytes`"),
+		("iter-abc", "fn f(x,y) { x.iter() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` has no method named `iter`"),
+		("key-abc", "fn f(x,y) { { let m = #{}; m[x] = 1; m } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 28, "The index set operation `std::object::Object[std::bytes::Bytes] = std::i64` is not supported"),
+		("concat-abc", "fn f(x,y) { x + x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `+` to `std::bytes::Bytes` and `std::bytes::Bytes`"),
+		("host-abc", "fn f(x,y) { \"abc\".contains(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::string::String` but found `std::bytes::Bytes`"),
+		("obj-abc", "fn f(x,y) { { let o = #{a: x}; o.a.push(1); o } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 1]/8", "[97, 98, 100]/3", 0, "{\"a\": b\"abc\\x01\"}"),
+		("closure-abc", "fn f(x,y) { { let f = || x.len(); f() } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "3"),
+		("type_of-abc", "fn f(x,y) { std::any::type_name_of_val(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"::std::bytes::Bytes\""),
+		("range_rev-abc", "fn f(x,y) { x[2..1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("range_inc-abc", "fn f(x,y) { x[0..=1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"ab\""),
+		("range_to-abc", "fn f(x,y) { x[..2] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"ab\""),
+		("range_full-abc", "fn f(x,y) { x[..] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("range_full-empty", "fn f(x,y) { x[..] } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "b\"\""),
+		("range_full-one", "fn f(x,y) { x[..] } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "b\"a\""),
+		("range_full-high", "fn f(x,y) { x[..] } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "b\"\\xff\\x00\\x80\""),
+		("range_neg-abc", "fn f(x,y) { x[-1..2] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `-1` to integer `usize`"),
+		("get_neg-abc", "fn f(x,y) { x[-1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `-1` to integer `usize`"),
+		("get_str-abc", "fn f(x,y) { x[\"a\"] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::string::String`"),
+		("get_float-abc", "fn f(x,y) { x[1.0] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::f64`"),
+		("set_neg-abc", "fn f(x,y) { { x[-1] = 1; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Failed to convert value `-1` to integer `usize`"),
+		("set_oob-abc", "fn f(x,y) { { x[9] = 1; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Index out of bounds, the length is `3` but the index is `9`"),
+		("set_range-abc", "fn f(x,y) { { x[0..1] = 1; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Expected number type, but found `std::ops::Range`"),
+		("set_str-abc", "fn f(x,y) { { x[0] = \"a\"; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Expected number type, but found `std::string::String`"),
+		("compound-abc", "fn f(x,y) { { x[0] += 1; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[98, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"bbc\""),
+		("compound-empty", "fn f(x,y) { { x[0] += 1; x } } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 15, "Panicked: missing bytes slice"),
+		("compound-one", "fn f(x,y) { { x[0] += 1; x } } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[98]/1", "[97]/1", 0, "b\"b\""),
+		("compound-high", "fn f(x,y) { { x[0] += 1; x } } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 15, "Failed to convert value `256` to integer `u8`"),
+		("compound_over-abc", "fn f(x,y) { { x[0] += 200; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Failed to convert value `297` to integer `u8`"),
+		("push_self-abc", "fn f(x,y) { { x.push(x); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Expected number type, but found `std::bytes::Bytes`"),
+		("push_neg-abc", "fn f(x,y) { { x.push(-1); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Failed to convert value `-1` to integer `u8`"),
+		("push_char-abc", "fn f(x,y) { { x.push('a'); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 15, "Expected number type, but found `std::char`"),
+		("push_u8-abc", "fn f(x,y) { { x.push(7u8); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 7]/8", "[97, 98, 100]/3", 0, "b\"abc\\x07\""),
+		("share_range-abc", "fn f(x,y) { { let y = x[0..2]; y.push(1); (x, y) } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(b\"abc\", b\"ab\\x01\")"),
+		("share_clone-abc", "fn f(x,y) { { let y = x.clone(); y.push(1); (x, y) } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(b\"abc\", b\"abc\\x01\")"),
+		("alias-abc", "fn f(x,y) { { let y = x; y.push(1); x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 1]/8", "[97, 98, 100]/3", 0, "b\"abc\\x01\""),
+		("vec_clone_share-abc", "fn f(x,y) { { let v = [x]; let w = v.clone(); w[0].push(1); v } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 1]/8", "[97, 98, 100]/3", 0, "[b\"abc\\x01\"]"),
+		("some_clone-abc", "fn f(x,y) { { let v = Some(x); let w = v.clone(); w?.push(1); v } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Some(b\"abc\")"),
+		("ne-abc", "fn f(x,y) { x != y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("nested_eq-abc", "fn f(x,y) { [x] == [y] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("tuple_lt-abc", "fn f(x,y) { (x, 1) < (y, 0) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("obj_eq-abc", "fn f(x,y) { #{a: x} == #{a: y} } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("cmp_bad-abc", "fn f(x,y) { x.cmp(\"a\") } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::bytes::Bytes` but found `std::string::String`"),
+		("str_cmp-abc", "fn f(x,y) { \"a\".cmp(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::string::String` but found `std::bytes::Bytes`"),
+		("str_eq-abc", "fn f(x,y) { \"abc\" == x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected type `std::string::String` but found `std::bytes::Bytes`"),
+		("int_eq-abc", "fn f(x,y) { 1 == x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `==` to `i64` and `std::bytes::Bytes`"),
+		("sort_mixed-abc", "fn f(x,y) { { let v = [y, \"a\"]; v.sort(); v } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 33, "Expected type `std::bytes::Bytes` but found `std::string::String`"),
+		("high-abc", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("prefix-abc", "fn f(x,y) { x > y } pub fn main(x,y) { f(x,y) }", b"abc", b"ab", "[97, 98, 99]/3", "[97, 98]/2", 0, "true"),
+		("debug_w-abc", "fn f(x,y) { format!(\"{:>20?}\", x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"[97, 98, 99]\""),
+		("dbg_t-abc", "fn f(x,y) { format!(\"{:?}\", (x, Some(x))) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"([97, 98, 99], Some([97, 98, 99]))\""),
+		("moved_get-abc", "fn f(x,y) { { let y = x; drop(y); x[0] } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot read the value: it has been moved"),
+		("moved_set-abc", "fn f(x,y) { { let y = x; drop(y); x[-1] = 256; x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot write the value: it has been moved"),
+		("moved_eq-abc", "fn f(x,y) { { let y = x; drop(y); x == x } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot read the value: it has been moved"),
+		("moved_clone-abc", "fn f(x,y) { { let y = x; drop(y); x.clone() } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot read the value: it has been moved"),
+		("moved_cmp-abc", "fn f(x,y) { { let y = x; drop(y); x.cmp(x) } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot read the value: it has been moved"),
+		("moved_push-abc", "fn f(x,y) { { let y = x; drop(y); x.push(300) } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 35, "Cannot write the value: it has been moved"),
+		("tup0-abc", "fn f(x,y) { x.0 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "The tuple index get 0 operation is not supported on `std::bytes::Bytes`"),
+		("call-abc", "fn f(x,y) { x(1) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` cannot be called since it's not a function"),
+		("neg-abc", "fn f(x,y) { -x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `-` to `std::bytes::Bytes`"),
+		("if-abc", "fn f(x,y) { { if x { 1 } else { 2 } } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 18, "Expected type `std::bool` but found `std::bytes::Bytes`"),
+		("cast-abc", "fn f(x,y) { x as i64 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` cannot be converted with `as`, which only converts between `i64`, `u64` and `f64`"),
+		("destr-abc", "fn f(x,y) { { let [a, ..] = x; a } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 19, "Panicked: pattern did not match"),
+		("q-abc", "fn f(x,y) { x? } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` is not supported as try operand"),
+		("sum-abc", "fn f(x,y) { { let v = [x]; v.iter().map(|y| y.len()).collect::<Vec>() } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "[3]"),
+		("is_readable-abc", "fn f(x,y) { is_readable(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("drop-abc", "fn f(x,y) { { drop(x); 1 } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 0, "1"),
+		("globalclone-abc", "fn f(x,y) { std::clone::clone(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("globalclone-empty", "fn f(x,y) { std::clone::clone(x) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "b\"\""),
+		("globalclone-one", "fn f(x,y) { std::clone::clone(x) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "b\"a\""),
+		("globalclone-high", "fn f(x,y) { std::clone::clone(x) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "b\"\\xff\\x00\\x80\""),
+		("getmethod-abc", "fn f(x,y) { x.get(1) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` has no method named `get`"),
+		("miss-abc", "fn f(x,y) { match x { [a,..]=>a,_=>0 } } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "0"),
+		("typeid-abc", "fn f(x,y) { std::any::Type::of_val(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "<::std::any::Type>"),
+		("setcopy-abc", "fn f(x,y) { x[0]=x[1];x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[98, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"bbc\""),
+		("range_end-abc", "fn f(x,y) { x[..=1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"ab\""),
+		("bad_range-abc", "fn f(x,y) { x[0..=999] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("range_write-abc", "fn f(x,y) { x[0..]+=1 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `+=` to `std::bytes::Bytes` and `i64`"),
+		("bool_key-abc", "fn f(x,y) { x[true] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bool`"),
+		("val_key-abc", "fn f(x,y) { x[y] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("val_rhs-abc", "fn f(x,y) { x[0]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("revkey-abc", "fn f(x,y) { [1][x] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("int_rhs-abc", "fn f(x,y) { 3 + x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `+` to `i64` and `std::bytes::Bytes`"),
+		("bool_rhs-abc", "fn f(x,y) { false == x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Cannot apply `==` to `bool` and `std::bytes::Bytes`"),
+		("movcmp_rhs-abc", "fn f(x,y) { let z=y;drop(z);x.cmp(y) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "Cannot read the value: it has been moved", 29, "Cannot read the value: it has been moved"),
+		("movdisp-abc", "fn f(x,y) { let z=x;drop(z);format!(\"{}\",x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 42, "`std::bytes::Bytes` cannot be formatted with `{}`"),
+		("movdbg-abc", "fn f(x,y) { let z=x;drop(z);format!(\"{:?}\",x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 44, "Cannot read the value: it has been moved"),
+		("alias_cmp-abc", "fn f(x,y) { x.cmp(x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Equal"),
+		("alias_sort-abc", "fn f(x,y) { let v=[x,x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "[b\"abc\", b\"abc\"]"),
+		("sortby-abc", "fn f(x,y) { let v=[y,x];v.sort_by(|a,b|a.cmp(b));v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "[b\"abc\", b\"abd\"]"),
+		("sortby-empty", "fn f(x,y) { let v=[y,x];v.sort_by(|a,b|a.cmp(b));v } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "[b\"\", b\"a\"]"),
+		("sortby-one", "fn f(x,y) { let v=[y,x];v.sort_by(|a,b|a.cmp(b));v } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "[b\"a\", b\"a\"]"),
+		("sortby-high", "fn f(x,y) { let v=[y,x];v.sort_by(|a,b|a.cmp(b));v } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "[b\"\\x80\", b\"\\xff\\x00\\x80\"]"),
+		("sorttree-abc", "fn f(x,y) { let v=[(x,1),(y,0)]; v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "[(b\"abc\", 1), (b\"abd\", 0)]"),
+		("sort_bad-abc", "fn f(x,y) { let v=[y,x,1];v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 27, "Expected type `std::bytes::Bytes` but found `std::i64`"),
+		("cloneok-abc", "fn f(x,y) { let a=Ok(x);let b=a.clone();b.unwrap().push(2);a } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Ok(b\"abc\")"),
+		("cloneerr-abc", "fn f(x,y) { let a=Err(x);let b=a.clone();b.unwrap_err().push(2);a } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 42, "Type `std::result::Result` has no method named `unwrap_err`"),
+		("clonepair-abc", "fn f(x,y) { let a=(x,x);let b=a.clone();b.0.push(2);(a,b) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "((b\"abc\", b\"abc\"), (b\"abc\\x02\", b\"abc\"))"),
+		("clonepair-empty", "fn f(x,y) { let a=(x,x);let b=a.clone();b.0.push(2);(a,b) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "((b\"\", b\"\"), (b\"\\x02\", b\"\"))"),
+		("clonepair-one", "fn f(x,y) { let a=(x,x);let b=a.clone();b.0.push(2);(a,b) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "((b\"a\", b\"a\"), (b\"a\\x02\", b\"a\"))"),
+		("clonepair-high", "fn f(x,y) { let a=(x,x);let b=a.clone();b.0.push(2);(a,b) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "((b\"\\xff\\x00\\x80\", b\"\\xff\\x00\\x80\"), (b\"\\xff\\x00\\x80\\x02\", b\"\\xff\\x00\\x80\"))"),
+		("objshare-abc", "fn f(x,y) { let v=#{a:x};let w=v.clone();w.a.push(3);v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 3]/8", "[97, 98, 100]/3", 0, "{\"a\": b\"abc\\x03\"}"),
+		("capture-abc", "fn f(x,y) { let a=x;let f=|| a.push(1);f();x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 1]/8", "[97, 98, 100]/3", 0, "b\"abc\\x01\""),
+		("dbg-abc", "fn f(x,y) { dbg!(x);x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("orderpush-abc", "fn f(x,y) { let a=x;x.push({x=y;33});(a,x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 33]/8", "[97, 98, 100]/3", 0, "(b\"abc!\", b\"abd\")"),
+		("orderread-abc", "fn f(x,y) { let a=x;(x)[{x=y;2}] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "100"),
+		("orderwrite-abc", "fn f(x,y) { let a=x;x[0]={x=y;90};(x,a) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[90, 98, 100]/3", 0, "(b\"Zbd\", b\"abc\")"),
+		("ordercomp-abc", "fn f(x,y) { let a=x;x[0]+={x=y;1};(x,a) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[98, 98, 100]/3", 0, "(b\"bbd\", b\"abc\")"),
+		("keyeffect-abc", "fn f(x,y) { x[{x.push(77);3}] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 77]/8", "[97, 98, 100]/3", 0, "77"),
+		("rhsfail-abc", "fn f(x,y) { x[9]={x.push(11);300} } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 11]/8", "[97, 98, 100]/3", 13, "Failed to convert value `300` to integer `u8`"),
+		("rhsfail_comp-abc", "fn f(x,y) { x[9]+={x.push(11);300} } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 11]/8", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("clone_nested-abc", "fn f(x,y) { (Some(x),Ok(y),[x],#{k:y}).clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(Some(b\"abc\"), Ok(b\"abd\"), [b\"abc\"], {\"k\": b\"abd\"})"),
+		("debug_tree-abc", "fn f(x,y) { format!(\"{:?}\",(Some(x),Err(y),[x],#{k:y})) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"(Some([97, 98, 99]), Err([97, 98, 100]), [[97, 98, 99]], {\\\"k\\\": [97, 98, 100]})\""),
+		("iterbytes-abc", "fn f(x,y) { let a=0;for b in [x,y]{a+=b.len();}a } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "6"),
+		("range_nested-abc", "fn f(x,y) { (x..y).clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::ops::Range` has no method named `clone`"),
+		("cmp_nested-abc", "fn f(x,y) { (x,1).cmp((y,2)) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Less"),
+		("vectorne-abc", "fn f(x,y) { [97]!=x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Missing protocol function `INTO_ITER` for `std::bytes::Bytes`"),
+		("samenested-abc", "fn f(x,y) { [x]==[x] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("neg_key_moved-abc", "fn f(x,y) { let a=x;drop(a);x[-1] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Failed to convert value `-1` to integer `usize`"),
+		("bool_key_moved-abc", "fn f(x,y) { let a=x;drop(a);x[true] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Expected number type, but found `std::bool`"),
+		("str_key_moved-abc", "fn f(x,y) { let a=x;drop(a);x[\"a\"] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("movrange-abc", "fn f(x,y) { let z=x;drop(z);x[..] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("movlen-abc", "fn f(x,y) { let z=x;drop(z);x.len() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("movcompound-abc", "fn f(x,y) { let z=x;drop(z);x[-1]+=256 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Failed to convert value `-1` to integer `usize`"),
+		("set_high-abc", "fn f(x,y) { x[9]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `300` to integer `u8`"),
+		("comp_high-abc", "fn f(x,y) { x[9]+=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("local_nested-abc", "fn f(x,y) { let a=(x,y);a.0[0]=a.1[0];a } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(b\"abc\", b\"abd\")"),
+		("alias_write-abc", "fn f(x,y) { let a=x;a[0]=120;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[120, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"xbc\""),
+		("aliaslen-abc", "fn f(x,y) { let a=x;a.push(7);x.len() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 7]/8", "[97, 98, 100]/3", 0, "4"),
+		("aliaslen-empty", "fn f(x,y) { let a=x;a.push(7);x.len() } pub fn main(x,y) { f(x,y) }", b"", b"a", "[7]/8", "[97]/1", 0, "1"),
+		("aliaslen-one", "fn f(x,y) { let a=x;a.push(7);x.len() } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97, 7]/8", "[97]/1", 0, "2"),
+		("aliaslen-high", "fn f(x,y) { let a=x;a.push(7);x.len() } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128, 7]/8", "[128]/1", 0, "4"),
+		("aliasget-abc", "fn f(x,y) { let a=x;a[0]=44;x[0] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[44, 98, 99]/3", "[97, 98, 100]/3", 0, "44"),
+		("aliasget-empty", "fn f(x,y) { let a=x;a[0]=44;x[0] } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 21, "Index out of bounds, the length is `0` but the index is `0`"),
+		("aliasget-one", "fn f(x,y) { let a=x;a[0]=44;x[0] } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[44]/1", "[97]/1", 0, "44"),
+		("aliasget-high", "fn f(x,y) { let a=x;a[0]=44;x[0] } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[44, 0, 128]/3", "[128]/1", 0, "44"),
+		("aliasrange-abc", "fn f(x,y) { let a=x;let b=a[..];a.push(7);b } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 7]/8", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("aliasrange-empty", "fn f(x,y) { let a=x;let b=a[..];a.push(7);b } pub fn main(x,y) { f(x,y) }", b"", b"a", "[7]/8", "[97]/1", 0, "b\"\""),
+		("aliasrange-one", "fn f(x,y) { let a=x;let b=a[..];a.push(7);b } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97, 7]/8", "[97]/1", 0, "b\"a\""),
+		("aliasrange-high", "fn f(x,y) { let a=x;let b=a[..];a.push(7);b } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128, 7]/8", "[128]/1", 0, "b\"\\xff\\x00\\x80\""),
+		("aliasdebug-abc", "fn f(x,y) { let a=x;a.push(7);format!(\"{:?}\",x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 7]/8", "[97, 98, 100]/3", 0, "\"[97, 98, 99, 7]\""),
+		("aliasdebug-empty", "fn f(x,y) { let a=x;a.push(7);format!(\"{:?}\",x) } pub fn main(x,y) { f(x,y) }", b"", b"a", "[7]/8", "[97]/1", 0, "\"[7]\""),
+		("aliasdebug-one", "fn f(x,y) { let a=x;a.push(7);format!(\"{:?}\",x) } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97, 7]/8", "[97]/1", 0, "\"[97, 7]\""),
+		("aliasdebug-high", "fn f(x,y) { let a=x;a.push(7);format!(\"{:?}\",x) } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128, 7]/8", "[128]/1", 0, "\"[255, 0, 128, 7]\""),
+		("nativeprobe-abc", "fn f(x,y) { let i=0;let n=0;while i<4096 {n+=x[0];i+=1;}n } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "397312"),
+		("ord0-abc", "fn f(x,y) { x == y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("ord1-abc", "fn f(x,y) { x != y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("ord2-abc", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("ord2-empty", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"", b"a", "[]/0", "[97]/1", 0, "true"),
+		("ord2-one", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"a", b"a", "[97]/1", "[97]/1", 0, "false"),
+		("ord2-high", "fn f(x,y) { x < y } pub fn main(x,y) { f(x,y) }", b"\xff\x00\x80", b"\x80", "[255, 0, 128]/3", "[128]/1", 0, "false"),
+		("ord3-abc", "fn f(x,y) { x <= y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "true"),
+		("ord4-abc", "fn f(x,y) { x > y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("ord5-abc", "fn f(x,y) { x >= y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("compound0-abc", "fn f(x,y) { x[0] += 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[98, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"bbc\""),
+		("compound1-abc", "fn f(x,y) { x[0] -= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[96, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"`bc\""),
+		("compound2-abc", "fn f(x,y) { x[0] *= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("compound3-abc", "fn f(x,y) { x[0] /= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("compound4-abc", "fn f(x,y) { x[0] %= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[0, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"\\x00bc\""),
+		("compound5-abc", "fn f(x,y) { x[0] &= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[1, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"\\x01bc\""),
+		("compound6-abc", "fn f(x,y) { x[0] |= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("compound7-abc", "fn f(x,y) { x[0] ^= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[96, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"`bc\""),
+		("compound8-abc", "fn f(x,y) { x[0] <<= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[194, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"\\xc2bc\""),
+		("compound9-abc", "fn f(x,y) { x[0] >>= 1;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[48, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"0bc\""),
+		("keyval171-abc", "fn f(x,y) { x[0]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `300` to integer `u8`"),
+		("keyval172-abc", "fn f(x,y) { x[0]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("keyval173-abc", "fn f(x,y) { x[-1]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `-1` to integer `usize`"),
+		("keyval174-abc", "fn f(x,y) { x[-1]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Failed to convert value `-1` to integer `usize`"),
+		("keyval175-abc", "fn f(x,y) { x[true]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bool`"),
+		("keyval176-abc", "fn f(x,y) { x[true]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bool`"),
+		("keyval177-abc", "fn f(x,y) { x[1.0]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::f64`"),
+		("keyval178-abc", "fn f(x,y) { x[1.0]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::f64`"),
+		("keyval179-abc", "fn f(x,y) { x[\"k\"]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::string::String`"),
+		("keyval180-abc", "fn f(x,y) { x[\"k\"]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::string::String`"),
+		("keyval181-abc", "fn f(x,y) { x[y]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("keyval182-abc", "fn f(x,y) { x[y]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("keyval183-abc", "fn f(x,y) { x[0..1]=300 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::ops::Range`"),
+		("keyval184-abc", "fn f(x,y) { x[0..1]=y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::ops::Range`"),
+		("bare_key-abc", "fn f(x,y) { x[{x=y;2}] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "100"),
+		("late_key-abc", "fn f(x,y) { let a=0;x[a]={a=1;32};x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 32, 99]/3", "[97, 98, 100]/3", 0, "b\"a c\""),
+		("prefixeq-abc", "fn f(x,y) { x==y } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "false"),
+		("aliasgetm-abc", "fn f(x,y) { let a=x;drop(a);x[0] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("aliassortm-abc", "fn f(x,y) { let a=x;drop(a);let v=[x,y];v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 41, "Cannot read the value: it has been moved"),
+		("aliasrangefail-abc", "fn f(x,y) { let a=x;drop(a);x[..0] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("aliasclonefail-abc", "fn f(x,y) { let a=x;drop(a);(y,x).clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("early-abc", "fn f(x,y) { let z=0; let a=x; (x)[{z+=1;x=y;2}]+=1;(a,x,z) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 101]/3", 0, "(b\"abc\", b\"abe\", 1)"),
+		("getatend-abc", "fn f(x,y) { x[3..3] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"\""),
+		("emptyinc-abc", "fn f(x,y) { x[1..=0] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"\""),
+		("nonnumbound-abc", "fn f(x,y) { x[true..] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bool`"),
+		("getinclmax-abc", "fn f(x,y) { x[..=18446744073709551615u64] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Panicked: missing bytes slice"),
+		("samekey-abc", "fn f(x,y) { x[x] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("selfwrite-abc", "fn f(x,y) { x[0]=x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Expected number type, but found `std::bytes::Bytes`"),
+		("keyread-abc", "fn f(x,y) { let v=#{};v[x] } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 23, "The index get operation `std::object::Object[std::bytes::Bytes]` is not supported"),
+		("getmissing-abc", "fn f(x,y) { x.get(0) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 13, "Type `std::bytes::Bytes` has no method named `get`"),
+		("readsame-abc", "fn f(x,y) { let a=x;a[0]=x[1];a } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[98, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"bbc\""),
+		("getpair-abc", "fn f(x,y) { (x[0],x.len()) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(97, 3)"),
+		("writekey-abc", "fn f(x,y) { x[{x.push(33);3}]=99;x } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 99]/8", "[97, 98, 100]/3", 0, "b\"abcc\""),
+		("selfnested-abc", "fn f(x,y) { let a=x;(a,x).clone() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "(b\"abc\", b\"abc\")"),
+		("eqmovwrong-abc", "fn f(x,y) { let a=x;drop(a);x==12 } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "Cannot read the value: it has been moved", "[97, 98, 100]/3", 29, "Cannot read the value: it has been moved"),
+		("latepush-abc", "fn f(x,y) { let a=x;(x).push({x=y;33});(a,x) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 33]/8", "[97, 98, 100]/3", 0, "(b\"abc!\", b\"abd\")"),
+		("capture2-abc", "fn f(x,y) { let a=x;let g=||a[1];x=y;g() } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "98"),
+		("debug_obj-abc", "fn f(x,y) { format!(\"{:?}\",#{k:x}) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"{\\\"k\\\": [97, 98, 99]}\""),
+		("debug_res-abc", "fn f(x,y) { format!(\"{:?}\",Ok(x)) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "\"Ok([97, 98, 99])\""),
+		("mixed_sort-abc", "fn f(x,y) { let v=[\"a\",x];v.sort();v } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 27, "Expected type `std::string::String` but found `std::bytes::Bytes`"),
+		("nested_cmp-abc", "fn f(x,y) { [Some(x)].cmp([Some(y)]) } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "Less"),
+		("nativevec-abc", "fn f(x,y) { let n=0;let i=0;while i<4096 {n+=x.len();i+=1;}n } pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "12288"),
+		("gen-abc", "fn g(x){yield x;yield x;} fn f(x,y){let a=0;for z in g(x){a+=z.len();}a} pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "6"),
+		("async-abc", "async fn f(x,y){x} pub async fn main(x,y) { f(x,y).await }", b"abc", b"abd", "[97, 98, 99]/3", "[97, 98, 100]/3", 0, "b\"abc\""),
+		("asyncop-abc", "async fn echo(x){x} async fn f(x,y){let z=echo(x).await;z.push(66);z} pub async fn main(x,y) { f(x,y).await }", b"abc", b"abd", "[97, 98, 99, 66]/8", "[97, 98, 100]/3", 0, "b\"abcB\""),
+		("nominal-abc", "struct S{v} fn f(x,y){let s=S{v:x};s.v.push(100);s.v} pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 100]/8", "[97, 98, 100]/3", 0, "b\"abcd\""),
+		("tuple_struct-abc", "struct T(a); fn f(x,y){let s=T(x);s.0.push(100);s.0} pub fn main(x,y) { f(x,y) }", b"abc", b"abd", "[97, 98, 99, 100]/8", "[97, 98, 100]/3", 0, "b\"abcd\""),
+	];
+	for &(name, source, left, right, after_left, after_right, column, expected) in CASES {
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let program = frontend::compile_file(&mut sources, &context, &mut Diagnostics::new(), 1)
+			.unwrap()
+			.0;
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let helper = program.function(Hash::type_hash(["f"])).unwrap();
+		let body = program.code.function(helper).unwrap();
+		use crate::execution::code::Op;
+		let operation = name.split_once('-').unwrap().0;
+		assert!(
+			(0..body.instructions().len()).any(|pc| {
+				let op = body.operation(pc).unwrap();
+				match operation {
+					"get" | "range" => matches!(op, Op::Get { .. }),
+					"push" => matches!(op, Op::Push { .. }),
+					"len" => matches!(op, Op::Len { .. }),
+					"set" => matches!(op, Op::Set { .. }),
+					"eq" => matches!(op, Op::Binary { .. }),
+					"clone" | "globalclone" => matches!(op, Op::Clone { .. }),
+					"debug" => matches!(op, Op::Template { .. }),
+					"cmp" | "sort" => matches!(op, Op::Call { .. }),
+					_ => true,
+				}
+			}),
+			"{name}"
+		);
+		for sliced in [true, false] {
+			// File async entries require the resumable driver.
+			if !sliced && source.contains("pub async") {
+				continue;
+			}
+			let mut store = Store::new(Limits::default()).unwrap();
+			let x = prepared_bytes(&mut store, left);
+			let y = prepared_bytes(&mut store, right);
+			let mut executor = Executor::new().unwrap();
+			executor.test_output = Some(std::vec::Vec::new());
+			executor
+				.set_host_runtime(Some(context.execution_runtime().unwrap()))
+				.unwrap();
+			let args = [&x, &y];
+			let entry = executor.prepare(&program, &mut store, main, &args).unwrap();
+			let result = if sliced {
+				let mut invocation = entry.start_sliced(500000).unwrap();
+				if name.starts_with("async") || name == "gen-abc" {
+					assert!(matches!(
+						invocation.resume(NonZeroUsize::MIN),
+						SliceOutcome::Limited
+					));
+				}
+				loop {
+					match invocation.resume(NonZeroUsize::MIN) {
+						SliceOutcome::Limited => continue,
+						SliceOutcome::Failed(e) => break Err(e),
+						SliceOutcome::Complete(root) => break Ok(root),
+					}
+				}
+			} else {
+				entry.invoke(500000)
+			};
+			let (actual_column, actual) = match result {
+				Err(failure) => {
+					assert!(failure.cleanup_error.is_none());
+					(
+						failure.error.location.unwrap().start + 1,
+						std::format!("{}", failure.message(&program)),
+					)
+				}
+				Ok(root) => {
+					let value = store.import(&root).unwrap();
+					let result = observed_byte_result(&store, value);
+					store.root_release(root).unwrap();
+					(0, result)
+				}
+			};
+			assert_eq!(
+				(actual_column, actual.as_str()),
+				(column, expected),
+				"{name} sliced={sliced} {source}"
+			);
+			let side = if name == "dbg-abc" {
+				"[97, 98, 99]\n"
+			} else {
+				""
+			};
+			assert_eq!(
+				executor.test_output.as_deref(),
+				Some(side.as_bytes()),
+				"{name}"
+			);
+			for (root, state) in [(x, after_left), (y, after_right)] {
+				let observed = match store.local_bytes(store.import(&root).unwrap()) {
+					Ok(bytes) => std::format!("{:?}/{}", bytes.as_slice(), bytes.capacity()),
+					Err(e) => {
+						assert_eq!(e.kind, ErrorKind::AccessConflict);
+						std::format!("{}", e.message(&program))
+					}
+				};
+				assert_eq!(observed, state, "{name}");
+				store.root_release(root).unwrap();
+			}
+			assert_eq!(
+				(store.live_entries(), store.payload_bytes()),
+				(0, 0),
+				"{name}"
+			);
+		}
+	}
+}
+
+#[test]
+fn ordinary_byte_storage_checks_room_before_allocating() {
+	use rune_alloc::limit;
+	for (operation, extra) in [
+		("push", 5),
+		("clone", 3),
+		("range", 2),
+		("debug", 12),
+		("sort", 88 + 4 * size_of::<usize>()),
+	] {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let root = prepared_bytes(&mut store, b"abc");
+		let value = store.import(&root).unwrap();
+		let other = match operation {
+			"range" => store.range(1, 3).unwrap(),
+			"sort" => store.list(Type::Vec, &[value, value]).unwrap(),
+			_ => Value::Unit,
+		};
+		let initial = (store.live_entries(), store.payload_bytes());
+		let address = store.local_bytes(value).unwrap().as_ptr();
+		let perform = |s: &mut Store| match operation {
+			"push" => s
+				.push_byte_or_type_error(value, Value::I64(100))
+				.map(|()| Value::Unit),
+			"range" => s.dynamic_get(value, other),
+			"debug" => s
+				.format_template_parts(
+					core::iter::once(Ok((value, true))),
+					&FormatLimits::default(),
+				)
+				.map(|text| {
+					assert_eq!(text.as_str(), "[97, 98, 99]");
+					Value::Unit
+				}),
+			"sort" => s.sort_begin(other),
+			_ => s.clone_value(value),
+		};
+		store.limits.bytes = initial.1 + extra - 1;
+		// A reserve before rejection would report Allocation under this budget.
+		let e = limit::with(0, || perform(&mut store)).call().unwrap_err();
+		assert_eq!(e.kind, ErrorKind::StoreCapacity, "{operation}");
+		let bytes = store.local_bytes(value).unwrap();
+		assert_eq!(
+			(bytes.as_slice(), bytes.capacity(), bytes.as_ptr()),
+			(b"abc".as_slice(), 3, address)
+		);
+		assert_eq!((store.live_entries(), store.payload_bytes()), initial);
+		store.limits.bytes += 1;
+		let result = perform(&mut store).unwrap();
+		if operation != "debug" {
+			assert_eq!(store.payload_bytes(), initial.1 + extra);
+		}
+		if operation == "range" || operation == "clone" {
+			let copy = store.local_bytes(result).unwrap();
+			assert_eq!(copy.as_slice(), &b"abc"[3 - extra..]);
+			assert_eq!(copy.capacity(), extra);
+			assert_ne!(copy.as_ptr(), address);
+		}
+		store.release(result).unwrap();
+		store.release(other).unwrap();
+		assert_eq!(
+			store.payload_bytes(),
+			if operation == "push" { 8 } else { 3 }
+		);
+		store.root_release(root).unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+#[test]
+fn ordinary_byte_clone_rolls_back_children_and_copies_err_payload() {
+	let mut s = Store::new(Limits::default()).unwrap();
+	let x = prepared_bytes(&mut s, b"abc");
+	let y = prepared_bytes(&mut s, b"abd");
+	let a = s.import(&x).unwrap();
+	let b = s.import(&y).unwrap();
+	let err = s.variant(Type::Result, false, Some(a)).unwrap();
+	let copy = s.clone_value(err).unwrap();
+	let (Type::Result, false, Some(child)) = s.variant_parts(copy).unwrap() else {
+		panic!("lost Err child")
+	};
+	assert_ne!(child, a);
+	s.push_byte_or_type_error(child, Value::U64(1)).unwrap();
+	assert_eq!(s.local_bytes(a).unwrap().as_slice(), b"abc");
+	s.release(copy).unwrap();
+	s.release(err).unwrap();
+	let pair = s.list(Type::Tuple, &[a, b]).unwrap();
+	let initial = (s.live_entries(), s.payload_bytes());
+	// One traversal frame, two scratch children, the two copied leaves,
+	// and the final pair. Only the leaves and pair survive the walk.
+	let extra = super::super::cloning::frame_size_for_test() + 4 * size_of::<Value>() + 6;
+	// At the first leaf there is room for the traversal scratch but not
+	// its byte payload. At the final pair the leaves must roll back.
+	s.limits.bytes =
+		initial.1 + super::super::cloning::frame_size_for_test() + 2 * size_of::<Value>() + 2;
+	let start = BYTE_COPIES.get();
+	assert_eq!(
+		s.clone_value(pair).unwrap_err().kind,
+		ErrorKind::StoreCapacity
+	);
+	assert_eq!(BYTE_COPIES.get(), start);
+	assert_eq!((s.live_entries(), s.payload_bytes()), initial);
+	s.limits.bytes = initial.1 + extra - 1;
+	assert_eq!(
+		s.clone_value(pair).unwrap_err().kind,
+		ErrorKind::StoreCapacity
+	);
+	assert_eq!((s.live_entries(), s.payload_bytes()), initial);
+	assert_eq!(BYTE_COPIES.get(), start + 2);
+	assert_eq!(s.local_bytes(a).unwrap().as_slice(), b"abc");
+	assert_eq!(s.local_bytes(b).unwrap().as_slice(), b"abd");
+	s.limits.bytes += 1;
+	let copy = s.clone_value(pair).unwrap();
+	assert_eq!(s.payload_bytes(), initial.1 + 2 * size_of::<Value>() + 6);
+	s.release(copy).unwrap();
+	s.root_invalidate(&y).unwrap();
+	let moved = (s.live_entries(), s.payload_bytes());
+	assert_eq!(
+		s.clone_value(pair).unwrap_err().kind,
+		ErrorKind::AccessConflict
+	);
+	assert_eq!((s.live_entries(), s.payload_bytes()), moved);
+	s.release(pair).unwrap();
+	s.root_release(x).unwrap();
+	s.root_release(y).unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn ordinary_byte_scalar_access_does_not_allocate() {
+	use rune_alloc::limit;
+	let mut s = Store::new(Limits::default()).unwrap();
+	let words = std::vec![0x80808080;16384];
+	let bytes = s.materialize_literal_bytes(&words, 65536).unwrap();
+	let other = s.clone_value(bytes).unwrap();
+	let pointer = s.local_bytes(bytes).unwrap().as_ptr();
+	let range = s.range(65534, 65536).unwrap();
+	s.limits.bytes = s.payload_bytes() + 2;
+	limit::with(0, || {
+		for at in 0..4000 {
+			let key = Value::I64(at * 13);
+			assert_eq!(s.iterator_method_len(bytes).unwrap(), 65536);
+			assert_eq!(s.dynamic_get(bytes, key).unwrap(), Value::U64(128));
+			s.dynamic_set(bytes, key, Value::I64(128)).unwrap();
+		}
+		assert_eq!(
+			s.protocol_cmp(bytes, other).unwrap(),
+			core::cmp::Ordering::Equal
+		);
+		for at in [65535, 0] {
+			s.dynamic_set(bytes, Value::I64(at), Value::U64(255))
+				.unwrap();
+			assert_eq!(
+				s.protocol_cmp(bytes, other).unwrap(),
+				core::cmp::Ordering::Greater
+			);
+		}
+	})
+	.call();
+	let copy = s.dynamic_get(bytes, range).unwrap();
+	assert_eq!(s.local_bytes(copy).unwrap().as_slice(), &[128, 255]);
+	assert_eq!(s.local_bytes(bytes).unwrap().as_ptr(), pointer);
+	for v in [copy, range, other, bytes] {
+		s.release(v).unwrap();
+	}
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn ordinary_byte_push_doubles_capacity_through_the_driver() {
+	let context = Context::with_default_modules().unwrap();
+	let program = receiver_program(&context, "pub fn main(x) { x.push(100); x.len() }");
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut s = Store::new(Limits::default()).unwrap();
+	let root = prepared_bytes(&mut s, b"");
+	let v = s.import(&root).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	for length in 1usize..=4000 {
+		let result = executor
+			.prepare(&program, &mut s, main, &[&root])
+			.unwrap()
+			.invoke(100)
+			.unwrap();
+		assert_eq!(s.import(&result).unwrap(), Value::U64(length as u64));
+		s.root_release(result).unwrap();
+		let bytes = s.local_bytes(v).unwrap();
+		assert_eq!(
+			(bytes.len(), bytes.capacity()),
+			(length, length.next_power_of_two().max(8))
+		);
+		assert_eq!(s.payload_bytes(), bytes.capacity());
+	}
+	assert!(s.local_bytes(v).unwrap().iter().all(|&b| b == 100));
+	s.root_release(root).unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn byte_append_loop_rechecks_the_receiver_before_effects() {
+	let context = Context::with_default_modules().unwrap();
+	let program = receiver_program(
+		&context,
+		"fn f(x,n){let i=0;while i<n{x.push(1);i+=1;}i} pub fn main(x,n){f(x,n)}",
+	);
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut s = Store::new(Limits::default()).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	let vector = s.root_list(Type::Vec, &[&s.root_i64(1)]).unwrap();
+	let bytes = prepared_bytes(&mut s, b"abc");
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	use crate::execution::region::cache;
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	{
+		cache::clear_for_test();
+		cache::enable_for_test(true);
+	}
+	let run =
+		|executor: &mut Executor, s: &mut Store, root: &crate::execution::value::Root, count| {
+			let n = s.root_i64(count);
+			let result = executor
+				.prepare(&program, s, main, &[root, &n])
+				.unwrap()
+				.invoke(500000)
+				.unwrap();
+			assert_eq!(s.import(&result).unwrap(), Value::I64(count));
+			s.root_release(result).unwrap();
+		};
+	run(&mut executor, &mut s, &vector, 4096);
+	assert_eq!(s.root_len(&vector).unwrap(), 4097);
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	let prior = cache::regions_for_test(program.code.id()).unwrap();
+	run(&mut executor, &mut s, &bytes, 1);
+	assert_eq!(
+		s.local_bytes(s.import(&bytes).unwrap()).unwrap().as_slice(),
+		b"abc\x01"
+	);
+	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+	{
+		let later = cache::regions_for_test(program.code.id()).unwrap();
+		cache::clear_for_test();
+		cache::enable_for_test(false);
+		assert!(
+			prior.iter().zip(&later).any(|(a, b)| a.entries > 0
+				&& a.entries == b.entries
+				&& b.refused_tag + b.refused_store > a.refused_tag + a.refused_store),
+			"{prior:?} {later:?}"
+		);
+	}
+	s.root_release(vector).unwrap();
+	s.root_release(bytes).unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn byte_sort_failure_preserves_the_input_multiset() {
+	let context = Context::with_default_modules().unwrap();
+	let program = receiver_program(&context, "pub fn main(v){v.sort()}");
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	for sliced in [true, false] {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let x = prepared_bytes(&mut store, b"abc");
+		let y = prepared_bytes(&mut store, b"abd");
+		let one = store.root_i64(1);
+		let vector = store.root_list(Type::Vec, &[&y, &x, &one]).unwrap();
+		let initial = (store.live_entries(), store.payload_bytes());
+		let mut executor = Executor::new().unwrap();
+		executor
+			.set_host_runtime(Some(context.execution_runtime().unwrap()))
+			.unwrap();
+		let args = [&vector];
+		let entry = executor.prepare(&program, &mut store, main, &args).unwrap();
+		let failure = if sliced {
+			let mut task = entry.start_sliced(5000).unwrap();
+			loop {
+				match task.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => continue,
+					SliceOutcome::Complete(_) => panic!("mixed sort"),
+					SliceOutcome::Failed(e) => break e,
+				}
+			}
+		} else {
+			entry.invoke(5000).err().unwrap()
+		};
+		assert_eq!(
+			std::format!("{}", failure.message(&program)),
+			"Expected type `std::bytes::Bytes` but found `std::i64`"
+		);
+		assert!(failure.cleanup_error.is_none());
+		assert_eq!((store.live_entries(), store.payload_bytes()), initial);
+		let mut expected = [&x, &y, &one].map(|r| Some(store.import(r).unwrap()));
+		for i in 0..3 {
+			let child = store.root_get(&vector, i).unwrap();
+			let value = store.import(&child).unwrap();
+			let position = expected.iter().position(|v| *v == Some(value)).unwrap();
+			expected[position] = None;
+			store.root_release(child).unwrap();
+		}
+		for root in [vector, x, y] {
+			store.root_release(root).unwrap();
+		}
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
+}
+
+#[test]
+fn byte_mutation_waits_for_matching_runtime() {
+	let context = Context::with_default_modules().unwrap();
+	let different = Context::with_default_modules().unwrap();
+	let program = receiver_program(&context, "pub fn main(x){x.push(100);x.first()}");
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let mut s = Store::new(Limits::default()).unwrap();
+	let x = prepared_bytes(&mut s, b"abc");
+	let value = s.import(&x).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(different.execution_runtime().unwrap()))
+		.unwrap();
+	assert!(executor.prepare(&program, &mut s, main, &[&x]).is_err());
+	assert_eq!(s.local_bytes(value).unwrap().as_slice(), b"abc");
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	let result = executor
+		.prepare(&program, &mut s, main, &[&x])
+		.unwrap()
+		.invoke(200)
+		.unwrap();
+	assert_eq!(s.local_bytes(value).unwrap().as_slice(), b"abcd");
+	s.root_release(result).unwrap();
+	s.root_release(x).unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+}
+
+#[test]
+fn ordinary_byte_operations_release_temporaries_at_both_halt_boundaries() {
+	use crate::execution::execute::cancel_at_charge_for_test;
+	let context = Context::with_default_modules().unwrap();
+	for expr in [
+		"x.push(100)",
+		"x[1]=100",
+		"x.clone()",
+		"x[1..]",
+		"(x,x).clone()",
+		"format!(\"{:?}\",x)",
+		"{let v=[x,x];v.sort();v}",
+	] {
+		let source =
+			std::format!("fn done(){{0}} pub fn main(x){{let result={expr};done();result}}");
+		let program = receiver_program(&context, &source);
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for sliced in [true, false] {
+			let mut seen = [false; 3];
+			for cancel in 0..16 {
+				let mut s = Store::new(Limits::default()).unwrap();
+				let x = prepared_bytes(&mut s, b"abc");
+				let mut executor = Executor::new().unwrap();
+				executor
+					.set_host_runtime(Some(context.execution_runtime().unwrap()))
+					.unwrap();
+				let args = [&x];
+				let entry = executor.prepare(&program, &mut s, main, &args).unwrap();
+				cancel_at_charge_for_test(Some(cancel));
+				let result = if sliced {
+					let mut task = entry.start_sliced(5000).unwrap();
+					loop {
+						match task.resume(NonZeroUsize::MIN) {
+							SliceOutcome::Limited => continue,
+							SliceOutcome::Complete(r) => break Ok(r),
+							SliceOutcome::Failed(e) => break Err(e),
+						}
+					}
+				} else {
+					entry.invoke(5000)
+				};
+				cancel_at_charge_for_test(None);
+				let stage = match result {
+					Ok(r) => {
+						s.root_release(r).unwrap();
+						2
+					}
+					Err(e) => {
+						assert!(e.cleanup_error.is_none());
+						assert_eq!(e.error.kind, ErrorKind::Cancelled);
+						let at = e.error.location.unwrap();
+						usize::from(&source[at.start as usize..at.end as usize] == "0")
+					}
+				};
+				seen[stage] = true;
+				let expected: &[u8] = match (expr, stage) {
+					("x.push(100)", 1 | 2) => b"abcd",
+					("x[1]=100", 1 | 2) => b"adc",
+					_ => b"abc",
+				};
+				let bytes = s.local_bytes(s.import(&x).unwrap()).unwrap();
+				assert_eq!(bytes.as_slice(), expected, "{expr} {stage}");
+				assert_eq!((s.live_entries(), s.payload_bytes()), (1, bytes.capacity()));
+				s.root_release(x).unwrap();
+				assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+				if stage == 2 {
+					break;
+				}
+			}
+			assert_eq!(seen, [true; 3], "{expr}");
+		}
+	}
 }

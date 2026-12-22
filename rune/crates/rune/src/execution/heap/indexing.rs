@@ -297,16 +297,19 @@ impl Store {
 					e
 				}
 			})?;
-			return self.tuple_get(value, i).map_err(|e| {
-				if matches!(e.detail, Detail::TupleIndexGet { .. }) {
-					e.with_detail(Detail::IndexTarget {
-						target: self.diagnostic_type(value).expect("validated target"),
-						index: self.diagnostic_type(index).expect("inline index"),
-					})
-				} else {
-					e
+			return match self.tuple_get(value, i) {
+				Err(e) if matches!(e.detail, Detail::TupleIndexGet { .. }) => {
+					let target = self.index_type(value)?;
+					if target == TypeName::Bytes {
+						return self.read_byte(value, i);
+					}
+					Err(e.with_detail(Detail::IndexTarget {
+						target,
+						index: self.index_type(index)?,
+					}))
 				}
-			});
+				result => result,
+			};
 		}
 		if self.index_tag(index)? == Some(Type::String)
 			&& match self.index_tag(value)? {
@@ -349,6 +352,26 @@ impl Store {
 					found: self.index_type(index)?,
 				},
 			));
+		}
+		if self.index_tag(value)? == Some(Type::Bytes) {
+			// Heap keys enter INDEX_GET before conversion, unlike inline indices.
+			if matches!(
+				self.index_tag(index)?,
+				Some(
+					Type::Range
+						| Type::RangeFrom
+						| Type::RangeFull
+						| Type::RangeInclusive
+						| Type::RangeToInclusive
+						| Type::RangeTo
+				)
+			) {
+				return self.byte_range(value, index);
+			}
+			self.local_bytes(value)?;
+			return Err(err(ErrorKind::Type).with_detail(Detail::ExpectedNumber {
+				found: self.index_type(index)?,
+			}));
 		}
 		Err(unsupported(value).with_detail(Detail::IndexTarget {
 			target: self.index_type(value)?,
@@ -408,6 +431,9 @@ impl Store {
 					e
 				}
 			});
+		}
+		if self.index_tag(value)? == Some(Type::Bytes) {
+			return self.write_byte(value, index, new);
 		}
 		Err(err(ErrorKind::Type).with_detail(Detail::IndexSet {
 			target: self.index_type(value)?,

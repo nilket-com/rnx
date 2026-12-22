@@ -1,7 +1,108 @@
-//! Literal Bytes leaves, owned by proven locals or discarded immediately.
+//! Byte leaves shared by ordinary dispatch and proof-dependent instructions.
 use super::*;
 
 impl Store {
+	pub(crate) fn read_byte(&self, receiver: Value, index: usize) -> Result<Value> {
+		let byte = self.local_bytes(receiver)?.get(index).ok_or_else(|| {
+			err(ErrorKind::Panic).with_detail(super::super::error::Detail::MissingBytesSlice)
+		})?;
+		Ok(Value::U64(u64::from(*byte)))
+	}
+
+	// Keep Vec and String range reads on their existing inline path.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn byte_range(&mut self, value: Value, index: Value) -> Result<Value> {
+		use super::super::error::Detail;
+		let bytes = self.local_bytes(value)?;
+		let Value::Heap(range) = index else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let (start, end, inclusive) = match self.payload(range)? {
+			Payload::OtherRange(shape) => (
+				shape.start,
+				shape.end,
+				matches!(shape.tag, Type::RangeInclusive | Type::RangeToInclusive),
+			),
+			payload => {
+				let (start, end) = payload.range_values()?;
+				(Some(start), Some(end), false)
+			}
+		};
+		let bound = |value| match super::super::execute::index_value(value) {
+			Err(error) if error.detail == Detail::None => {
+				Err(error.with_detail(Detail::ExpectedNumber {
+					found: self
+						.diagnostic_type(value)
+						.ok_or_else(|| err(ErrorKind::InvalidCode))?,
+				}))
+			}
+			result => result,
+		};
+		let start = start.map(&bound).transpose()?.unwrap_or(0);
+		let missing = || err(ErrorKind::Panic).with_detail(Detail::MissingBytesSlice);
+		let end = match end {
+			Some(value) if inclusive => bound(value)?.checked_add(1).ok_or_else(missing)?,
+			Some(value) => bound(value)?,
+			None => bytes.len(),
+		};
+		let slice = bytes.get(start..end).ok_or_else(missing)?;
+		let mut copy = self.byte_copy_buffer(slice.len())?;
+		copy.try_extend_from_slice(slice)?;
+		self.admit(Payload::Bytes(copy))
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn push_byte_or_type_error(&mut self, receiver: Value, input: Value) -> Result<()> {
+		if !matches!(receiver, Value::Heap(_)) || self.tag(receiver)? != Type::Bytes {
+			return Err(Error::new(ErrorKind::Type, "execute"));
+		}
+		// Ordinary calls borrow the receiver even if the argument cannot convert.
+		self.local_bytes_mut(receiver)?;
+		self.push_local_byte(receiver, input)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn write_byte(&mut self, receiver: Value, key: Value, input: Value) -> Result<()> {
+		use super::super::error::{Detail, IntTarget, IntValue};
+		self.local_bytes_mut(receiver)?;
+		let expected_number = |value| match self.diagnostic_type(value) {
+			Some(found) => err(ErrorKind::Type).with_detail(Detail::ExpectedNumber { found }),
+			None => err(ErrorKind::InvalidCode),
+		};
+		let at = super::super::execute::index_value(key).map_err(|e| {
+			if e.detail == Detail::None {
+				expected_number(key)
+			} else {
+				e
+			}
+		})?;
+		let integer = IntValue::of(input).ok_or_else(|| expected_number(input))?;
+		let byte = u8::try_from(integer.wide()).map_err(|_| {
+			err(ErrorKind::IntegerCoercion).with_detail(Detail::Coerce {
+				value: integer,
+				to: IntTarget::U8,
+			})
+		})?;
+		self.set_local_byte(receiver, at, byte)
+	}
+
+	pub(super) fn byte_copy_buffer(&self, length: usize) -> Result<Vec<u8>> {
+		self.admission_room(length)?;
+		#[cfg(test)]
+		tests::note_byte_copy();
+		Ok(Vec::try_with_capacity(length)?)
+	}
+
+	pub(super) fn copy_byte_leaf(&self, source: Value) -> Result<Payload> {
+		// Check the charge from the live length, then borrow again for the copy.
+		let mut copy = self.byte_copy_buffer(self.local_bytes(source)?.len())?;
+		copy.try_extend_from_slice(self.local_bytes(source)?)?;
+		Ok(Payload::Bytes(copy))
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn materialize_literal_bytes(
@@ -138,11 +239,8 @@ impl Store {
 
 	/// Stock copies the live slice, even if the source has spare capacity.
 	pub(crate) fn clone_local_bytes(&mut self, source: Value) -> Result<Value> {
-		let length = self.local_bytes(source)?.len();
-		self.admission_room(length)?;
-		let mut copy = Vec::try_with_capacity(length)?;
-		copy.try_extend_from_slice(self.local_bytes(source)?)?;
-		let result = self.admit(Payload::Bytes(copy))?;
+		let payload = self.copy_byte_leaf(source)?;
+		let result = self.admit(payload)?;
 		#[cfg(test)]
 		tests::observe(self, result);
 		Ok(result)

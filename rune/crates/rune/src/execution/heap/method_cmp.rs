@@ -107,6 +107,14 @@ impl Store {
 					.diagnostic_type(lhs)
 					.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "Method"))?;
 				match target {
+					TypeName::Bytes => {
+						self.cmp_structural_argument(lhs, 0)?;
+						if self.diagnostic_type(rhs) != Some(TypeName::Bytes) {
+							return Err(self.cmp_argument_type(TypeName::Bytes, rhs)?);
+						}
+						self.cmp_structural_argument(rhs, 1)?;
+						self.local_bytes(lhs)?.cmp(self.local_bytes(rhs)?)
+					}
 					TypeName::String => {
 						// Borrow the receiver first; a moved receiver wins over a bad rhs.
 						let a = self.cmp_text(lhs, 0)?;
