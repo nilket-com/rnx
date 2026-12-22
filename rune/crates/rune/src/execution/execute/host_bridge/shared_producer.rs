@@ -5,6 +5,30 @@ use crate::host::{
 use std::string::String as Text;
 use std::vec::Vec as List;
 
+// Only the native miss path can receive Bytes, even after a move.
+fn native_input(
+	store: &Store,
+	value: Value,
+	expected: crate::Hash,
+	arg: u8,
+) -> Result<stock::Value> {
+	let (tag, live) = store.host_tag(value)?;
+	if !live || !matches!(tag, Type::Host(_)) {
+		if tag == Type::Bytes {
+			return Err(
+				error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
+					expected,
+					actual: stock::Bytes::HASH,
+					arg: Some(arg),
+				}),
+			);
+		}
+		if !live {
+			return Err(moved(arg));
+		}
+	}
+	store.host_snapshot(value)
+}
 fn cap() -> Error {
 	error(ErrorKind::StoreCapacity)
 }
@@ -213,10 +237,7 @@ impl Executor {
 			.and_then(|args| args.split_first())
 			.ok_or_else(invalid)?;
 		let receiver = self.slots[slot(*r)?];
-		if !store.host_tag(receiver)?.1 {
-			return Err(moved(0));
-		}
-		let receiver = store.host_snapshot(receiver)?;
+		let receiver = native_input(store, receiver, native.hash, 0)?;
 		if receiver.type_hash() != native.hash {
 			return Err(
 				error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
@@ -253,9 +274,6 @@ impl Executor {
 					initial - available,
 				)
 			} else {
-				if !store.host_tag(value)?.1 {
-					return Err(moved(1));
-				}
 				let expected = opaque
 					.producer_inputs
 					.get(&binding.hash)
@@ -268,7 +286,7 @@ impl Executor {
 				{
 					return Err(invalid());
 				}
-				let argument = store.host_snapshot(value)?;
+				let argument = native_input(store, value, expected.hash, 1)?;
 				if argument.type_hash() != expected.hash {
 					return Err(
 						error(ErrorKind::Host).with_detail(Detail::HostExpectedType {
@@ -291,7 +309,7 @@ impl Executor {
 				return Err(moved(1));
 			}
 			let (tag, readable) = store.host_tag(dtype)?;
-			if !readable {
+			if !readable && tag != Type::Bytes {
 				return Err(moved(2));
 			}
 			if tag != Type::String {
@@ -516,6 +534,80 @@ mod tests {
 		));
 		assert!(!ctx.opaque.types.contains_key(&Source::HASH));
 		assert!(ctx.host(key).is_none());
+	}
+	#[test]
+	fn binary_arguments_reject_opaque_and_dtype_slots() {
+		let calls = Arc::new(AtomicUsize::new(0));
+		let c = context(calls.clone());
+		let foreign = context(calls.clone());
+		let mut store = Store::new(Limits {
+			bytes: BYTES + 1024,
+			..Limits::default()
+		})
+		.unwrap();
+		let mut vm = Executor::new().unwrap();
+		vm.active_host_runtime = Some(c.execution_runtime().unwrap().inner);
+		let desc = c
+			.opaque
+			.types
+			.get(&Source::HASH)
+			.unwrap()
+			.descriptor
+			.clone();
+		let source = store
+			.host_value(&stock::Value::new(Source).unwrap(), desc)
+			.unwrap();
+		let name = store.string("x").unwrap();
+		let names = store.list(Type::Vec, &[name]).unwrap();
+		let dtype = store.string("f32").unwrap();
+		for slot in [source, names, dtype, Value::Unit] {
+			vm.slots.try_push(slot).unwrap();
+		}
+		let mut f = Function::new(4, 3).unwrap();
+		let (start, n) = f.arguments(&[0, 1, 2]).unwrap();
+		let key = Hash::associated_function(Source::HASH, Hash::ident("matrix"));
+		let invoke = |vm: &mut Executor, store: &mut Store, ctx: &Context| {
+			vm.sliced_shared_producer(store, ctx.host(key).unwrap(), &f, 0, 3, start, n)
+		};
+		assert_eq!(
+			invoke(&mut vm, &mut store, &foreign).unwrap_err().kind,
+			ErrorKind::InvalidCode
+		);
+		assert_eq!(calls.load(SeqCst), 0);
+
+		let value = store.materialize_literal_bytes(&[1], 1).unwrap();
+		for moved in [false, true] {
+			if moved {
+				store.invalidate(value).unwrap();
+			}
+			for (at, expected) in [(0, Source::HASH), (2, crate::alloc::String::HASH)] {
+				let saved = core::mem::replace(&mut vm.slots[at], value);
+				let failure = invoke(&mut vm, &mut store, &c).unwrap_err();
+				assert_eq!(
+					failure.detail,
+					Detail::HostExpectedType {
+						expected,
+						actual: stock::Bytes::HASH,
+						arg: Some(at as u8)
+					}
+				);
+				vm.slots[at] = saved;
+			}
+			let failure = native_input(&store, value, Matrix::HASH, 1).unwrap_err();
+			assert_eq!(
+				failure.detail,
+				Detail::HostExpectedType {
+					expected: Matrix::HASH,
+					actual: stock::Bytes::HASH,
+					arg: Some(1)
+				}
+			);
+		}
+		assert_eq!(calls.load(SeqCst), 0);
+		for v in [source, names, name, dtype, value] {
+			store.release(v).unwrap();
+		}
+		assert_eq!(store.live_entries(), 0);
 	}
 	#[test]
 	fn authenticates_the_handler_and_accounts_for_retained_results() {

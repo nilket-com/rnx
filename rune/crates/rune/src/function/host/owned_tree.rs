@@ -9,6 +9,7 @@ pub enum TreeKind {
 	DepthCut,
 	Scalar(Value),
 	String(String),
+	Bytes(crate::runtime::Bytes),
 	Vec,
 	Tuple,
 	Object,

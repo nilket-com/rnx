@@ -339,7 +339,7 @@ impl Module {
 			adapter.call(stack, addr, args, output)
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
-			rejects_non_string: false,
+			policy: crate::function::host::InputPolicy::Ordinary,
 			await_only: false,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
@@ -423,7 +423,45 @@ impl Module {
 			adapter.call(stack, addr, args, output)
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
-			rejects_non_string: true,
+			policy: crate::function::host::InputPolicy::TextLast,
+			await_only: false,
+			handler,
+			enrollment: crate::function::host::HostEnrollment {
+				signature,
+				certificate,
+			},
+		});
+		self.function_inner(data, Docs::EMPTY, None)
+	}
+
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_binary_input<N, F, A, G, B>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: Option<crate::function::host::OutputCertificate>,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Plain, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::BinaryInputFunction<B, Return: MaybeTypeOf>,
+		B: FunctionArgs,
+	{
+		use crate::function::host::InputPolicy;
+		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
+		let signature = G::binary_signature();
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
+			adapter.call(stack, addr, args, output)
+		})?;
+		data.alternate_host = Some(crate::function::host::AlternateHost {
+			policy: if certificate == Some(crate::host::OutputCertificate::WEB_RESPONSE) {
+				InputPolicy::WebLast
+			} else {
+				InputPolicy::BytesLast
+			},
 			await_only: false,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
@@ -482,7 +520,42 @@ impl Module {
 			adapter.call(stack, addr, args, output)
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
-			rejects_non_string: false,
+			policy: crate::function::host::InputPolicy::Ordinary,
+			await_only: false,
+			handler,
+			enrollment: crate::function::host::HostEnrollment {
+				signature,
+				certificate: None,
+			},
+		});
+		self.function_inner(data, Docs::EMPTY, None)
+	}
+
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_binary_tree<N, F, A, G>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Plain, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::TreeInputFunction<
+			(crate::function::host::OwnedTreeInput,),
+			Return: MaybeTypeOf,
+		>,
+	{
+		use crate::function::host::InputPolicy;
+		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
+		let signature = G::tree_signature();
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
+			adapter.call(stack, addr, args, output)
+		})?;
+		data.alternate_host = Some(crate::function::host::AlternateHost {
+			policy: InputPolicy::TreeBytes,
 			await_only: false,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
@@ -537,7 +610,50 @@ impl Module {
 			adapter.call(stack, addr, args, output)
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
-			rejects_non_string: false,
+			policy: crate::function::host::InputPolicy::Ordinary,
+			await_only: false,
+			handler,
+			enrollment: crate::function::host::HostEnrollment {
+				signature,
+				certificate,
+			},
+		});
+		self.function_inner(data, Docs::EMPTY, None)
+	}
+
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_binary_trees<N, F, A, G, B>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: Option<crate::function::host::OutputCertificate>,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Plain, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::MixedTreeInputFunction<B, Return: MaybeTypeOf>,
+		B: FunctionArgs,
+	{
+		use crate::function::host::InputPolicy;
+		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
+		let signature = G::tree_signature();
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
+			adapter.call(stack, addr, args, output)
+		})?;
+		data.alternate_host = Some(crate::function::host::AlternateHost {
+			policy: if certificate == Some(crate::host::OutputCertificate::WEB_RESPONSE) {
+				InputPolicy::WebTree
+			} else if signature.arity == 2
+				&& signature.arguments[0] == crate::host::HostType::OwnedTreeInput
+				&& signature.arguments[1] == crate::host::HostType::String
+			{
+				InputPolicy::ObjectFirst
+			} else {
+				InputPolicy::TreeBytes
+			},
 			await_only: false,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
@@ -608,7 +724,44 @@ impl Module {
 			adapter.call(stack, addr, args, output)
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
-			rejects_non_string: false,
+			policy: crate::function::host::InputPolicy::Ordinary,
+			await_only: true,
+			handler,
+			enrollment: crate::function::host::HostEnrollment {
+				signature,
+				certificate: Some(certificate),
+			},
+		});
+		self.function_inner(data, Docs::EMPTY, None)
+	}
+
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_binary_await<N, F, A, G>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: crate::function::host::OutputCertificate,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Async, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::AwaitHostFunction<(
+			crate::function::Ref<str>,
+			crate::function::Ref<str>,
+			crate::host::OwnedTreeInput,
+		)>,
+	{
+		use crate::function::host::InputPolicy;
+		let mut data = FunctionData::new::<N, F, A, crate::function::Async>(name, vm_handler)?;
+		let signature = G::await_signature();
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
+			adapter.call(stack, addr, args, output)
+		})?;
+		data.alternate_host = Some(crate::function::host::AlternateHost {
+			policy: InputPolicy::TreeBytes,
 			await_only: true,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {

@@ -13,6 +13,7 @@ mod sealed {
 	pub trait Arguments {}
 	pub trait Callable<A> {}
 	pub trait StringCallable<A> {}
+	pub trait BinaryCallable<A> {}
 	pub trait TreeCallable<A> {}
 	pub trait MixedTreeCallable<A> {}
 }
@@ -83,6 +84,7 @@ pub struct OpaqueProducerLimit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OutputShape {
+	Bytes,
 	Scalar(HostType),
 	Ordering,
 	Vec(usize),
@@ -106,6 +108,24 @@ pub struct OutputCertificate {
 	pub root: usize,
 }
 impl OutputCertificate {
+	/// Only the response adapters may return binary bodies and header values.
+	pub const WEB_RESPONSE: Self = {
+		use OutputShape as S;
+		Self {
+			nodes: &[
+				S::Scalar(HostType::String),
+				S::Scalar(HostType::I64),
+				S::Bytes,
+				S::Union(&[0, 2]),
+				S::Vec(3),
+				S::Object(4),
+				S::Union(&[1, 3, 5]),
+				S::Object(6),
+				S::Result(7, 0),
+			],
+			root: 8,
+		}
+	};
 	/// A concrete shared-receiver shape result.
 	pub const I64_PAIR: Self = Self {
 		nodes: &[
@@ -137,7 +157,7 @@ impl OutputCertificate {
 				OutputShape::Tuple(items) => items.iter().all(|i| valid(*i)),
 				OutputShape::Union(items) => !items.is_empty() && items.iter().all(|i| valid(*i)),
 				OutputShape::Result(ok, err) => valid(*ok) && valid(*err),
-				OutputShape::Unsupported(_) => false,
+				OutputShape::Bytes | OutputShape::Unsupported(_) => false,
 			})
 	}
 	fn certifies(self, output: HostOutputKind) -> bool {
@@ -502,11 +522,30 @@ where
 	}
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum InputPolicy {
+	Ordinary,
+	TextLast,
+	BytesLast,
+	TreeBytes,
+	ObjectFirst,
+	WebLast,
+	WebTree,
+}
+impl InputPolicy {
+	pub(crate) fn tree(self) -> bool {
+		matches!(self, Self::TreeBytes | Self::ObjectFirst | Self::WebTree)
+	}
+	pub(crate) fn web(self) -> bool {
+		matches!(self, Self::WebLast | Self::WebTree)
+	}
+}
 /// Certificate retains the allocation of the installed handler, never a code-address token.
 #[derive(Clone)]
 pub(crate) struct HostBinding {
-	/// The sealed adapter accepts a payload-free rejection in its final slot.
-	pub(crate) rejects_non_string: bool,
+	/// Permissions are part of the installed handler identity.
+	pub(crate) policy: InputPolicy,
 	pub(crate) hash: Hash,
 	pub(crate) handler: FunctionHandler,
 	pub(crate) signature: HostSignature,
@@ -525,7 +564,7 @@ const _: () = {
 impl HostBinding {
 	pub(crate) fn same(&self, other: &Self) -> bool {
 		self.hash == other.hash
-			&& self.rejects_non_string == other.rejects_non_string
+			&& self.policy == other.policy
 			&& self.signature == other.signature
 			&& self.certificate == other.certificate
 			&& self.handler.same_allocation(&other.handler)
@@ -561,6 +600,57 @@ impl crate::runtime::MaybeTypeOf for StringOrRejected {
 		<crate::runtime::Value as crate::runtime::MaybeTypeOf>::maybe_type_of()
 	}
 }
+/// Only a final argument can opt into binary input. The adapter owns
+/// the scratch value for the entire call, including its read lease.
+#[doc(hidden)]
+pub enum TextOrBytes {
+	Text(crate::alloc::String),
+	Binary(crate::runtime::Ref<crate::runtime::Bytes>),
+	Rejected,
+}
+impl TextOrBytes {
+	pub fn as_bytes(&self) -> Option<&[u8]> {
+		match self {
+			Self::Text(s) => Some(s.as_bytes()),
+			Self::Binary(b) => Some(b.as_slice()),
+			Self::Rejected => None,
+		}
+	}
+}
+impl crate::runtime::FromValue for TextOrBytes {
+	fn from_value(value: crate::runtime::Value) -> Result<Self, crate::runtime::RuntimeError> {
+		if value.type_hash() == <crate::runtime::Bytes as crate::runtime::TypeHash>::HASH {
+			return Ok(Self::Binary(value.into_ref()?));
+		}
+		Ok(match StringOrRejected::from_value(value)?.0 {
+			Some(s) => Self::Text(s),
+			None => Self::Rejected,
+		})
+	}
+}
+impl crate::runtime::MaybeTypeOf for TextOrBytes {
+	fn maybe_type_of() -> crate::alloc::Result<crate::compile::meta::DocType> {
+		<crate::runtime::Value as crate::runtime::MaybeTypeOf>::maybe_type_of()
+	}
+}
+#[doc(hidden)]
+pub trait BinaryInputFunction<A>: Function<A, Plain> + sealed::BinaryCallable<A> {
+	fn binary_signature() -> HostSignature;
+}
+macro_rules! binary_input {
+ (($($arg:ty,)*),($($rust:ty,)*), $n:expr, $first:ident, $second:ident) => {
+ impl<F,R> sealed::BinaryCallable<($($arg,)*TextOrBytes,)> for F where
+ F:Fn($($rust,)*TextOrBytes)->R+Function<($($arg,)*TextOrBytes,),Plain,Return=R>,R:HostOutput{}
+ impl<F,R> BinaryInputFunction<($($arg,)*TextOrBytes,)> for F where
+ F:Fn($($rust,)*TextOrBytes)->R+Function<($($arg,)*TextOrBytes,),Plain,Return=R>,R:HostOutput{
+ fn binary_signature()->HostSignature {HostSignature{arity:$n,arguments:[HostType::$first,HostType::$second,HostType::Unit,HostType::Unit],output:R::SHAPE}}
+ }
+ };
+}
+binary_input!((), (), 1, String, Unit);
+binary_input!((Ref<str>,), (&str,), 2, String, String);
+binary_input!((i64,), (i64,), 2, I64, String);
+
 /// Sealed supported arrangements: one final rejection-bearing argument.
 #[doc(hidden)]
 pub trait StringInputFunction<A>: Function<A, Plain> + sealed::StringCallable<A> {
@@ -642,10 +732,32 @@ where
 
 #[derive(Clone)]
 pub(crate) struct AlternateHost {
-	pub rejects_non_string: bool,
+	pub policy: InputPolicy,
 	pub handler: FunctionHandler,
 	pub enrollment: HostEnrollment,
 	pub await_only: bool,
+}
+impl AlternateHost {
+	pub(crate) fn admitted(&self) -> bool {
+		use HostType::{OwnedTreeInput, String, I64};
+		let e = self.enrollment;
+		let s = e.signature;
+		if !self.policy.web() {
+			return e.admitted();
+		}
+		s.valid()
+			&& !self.await_only
+			&& s.output == HostOutputKind::ResultDynamicString
+			&& e.certificate == Some(OutputCertificate::WEB_RESPONSE)
+			&& matches!(
+				(self.policy, &s.arguments[..s.arity as usize]),
+				(InputPolicy::WebLast, [I64, String])
+					| (
+						InputPolicy::WebTree,
+						[I64, OwnedTreeInput, String, OwnedTreeInput]
+					)
+			)
+	}
 }
 impl TryClone for AlternateHost {
 	fn try_clone(&self) -> crate::alloc::Result<Self> {

@@ -842,10 +842,8 @@ impl Context {
 					if function.asynchronous {
 						asynchronous.try_insert(item.hash, function.handler.clone())?;
 					}
-					if let Some(alternate) = function
-						.alternate_host
-						.as_ref()
-						.filter(|a| a.enrollment.admitted())
+					if let Some(alternate) =
+						function.alternate_host.as_ref().filter(|a| a.admitted())
 					{
 						alternates.try_insert(
 							item.hash,
@@ -856,7 +854,7 @@ impl Context {
 									hash: item.hash,
 									handler: alternate.handler.clone(),
 									signature: alternate.enrollment.signature,
-									rejects_non_string: alternate.rejects_non_string,
+									policy: alternate.policy,
 									certificate: alternate.enrollment.certificate,
 								},
 							},
@@ -869,7 +867,7 @@ impl Context {
 								hash: item.hash,
 								handler: function.handler.clone(),
 								signature: enrollment.signature,
-								rejects_non_string: false,
+								policy: crate::function::host::InputPolicy::Ordinary,
 								certificate: enrollment.certificate,
 							},
 						)?;
@@ -883,10 +881,8 @@ impl Context {
 						.kind
 						.hash(associated.container)
 						.with_function_parameters(associated.name.function_parameters);
-					if let Some(alternate) = function
-						.alternate_host
-						.as_ref()
-						.filter(|a| a.enrollment.admitted())
+					if let Some(alternate) =
+						function.alternate_host.as_ref().filter(|a| a.admitted())
 					{
 						alternates.try_insert(
 							key,
@@ -897,7 +893,7 @@ impl Context {
 									hash: key,
 									handler: alternate.handler.clone(),
 									signature: alternate.enrollment.signature,
-									rejects_non_string: alternate.rejects_non_string,
+									policy: alternate.policy,
 									certificate: alternate.enrollment.certificate,
 								},
 							},
@@ -910,7 +906,7 @@ impl Context {
 								hash: key,
 								handler: function.handler.clone(),
 								signature: enrollment.signature,
-								rejects_non_string: false,
+								policy: crate::function::host::InputPolicy::Ordinary,
 								certificate: enrollment.certificate,
 							},
 						)?;
@@ -1344,7 +1340,7 @@ impl Context {
 				hash,
 				handler,
 				signature,
-				rejects_non_string: false,
+				policy: crate::function::host::InputPolicy::Ordinary,
 				certificate: None,
 			},
 		)?;

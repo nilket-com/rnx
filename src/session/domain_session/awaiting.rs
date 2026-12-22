@@ -609,27 +609,11 @@ mod http_tests {
 			let legacy = old.eval(&input).unwrap();
 			let rendered = crate::format::render(&legacy, None, &crate::format::Limits::default());
 			assert!(rendered.starts_with("Err(\"cannot get "), "{rendered}");
-			let number = fresh.inputs.len() + 1;
-			let column = input.find("http::request").unwrap() + 1;
-			let error = fresh
-				.eval_rendered(&input, &crate::format::Limits::default())
-				.unwrap_err();
-			let Failure::Runtime {
-				message,
-				origin: Some(origin),
-			} = error
-			else {
-				panic!("wrong moved-value failure: {error:?}")
-			};
 			assert_eq!(
-				message,
-				format!(
-					"Cannot read the value: it has been moved\n  at input {number}, line 1, column {column}"
-				)
-			);
-			assert_eq!(
-				(origin.input, origin.line, origin.column),
-				(number, 1, column)
+				fresh
+					.eval_rendered(&input, &crate::format::Limits::default())
+					.unwrap(),
+				Some(rendered)
 			);
 			assert!(
 				matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock),

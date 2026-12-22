@@ -323,7 +323,7 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	module.host_function("rfc3339", rfc3339)?;
 	module.host_function("parse", parse)?;
 	module.host_function_with_output("parts", parts, crate::host::outputs::PARTS)?;
-	module.host_function_tree_inputs("from_parts", from_parts, from_parts_execution, None)?;
+	module.host_function_binary_trees("from_parts", from_parts, from_parts_execution, None)?;
 	module.host_function_await(
 		"sleep",
 		sleep,

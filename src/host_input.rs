@@ -71,6 +71,7 @@ impl<'a> Input<'a> {
 			}
 			Self::Owned(_, _) => match self.node()?.kind() {
 				TreeKind::String(s) => f(s.as_bytes()),
+				TreeKind::Bytes(b) => f(b.as_slice()),
 				_ => Err(not_bytes.to_owned()),
 			},
 		}
@@ -80,11 +81,16 @@ impl<'a> Input<'a> {
 			Self::Legacy(v) => v.borrow_string_ref().is_ok() || v.borrow_ref::<Bytes>().is_ok(),
 			Self::Owned(_, _) => self
 				.node()
-				.is_ok_and(|n| matches!(n.kind(), TreeKind::String(_))),
+				.is_ok_and(|n| matches!(n.kind(), TreeKind::String(_) | TreeKind::Bytes(_))),
 		}
 	}
 	pub(crate) fn copy_bytes(self, not_bytes: &str) -> Result<Value, String> {
 		match self {
+			Self::Owned(_, _) if matches!(self.node()?.kind(), TreeKind::Bytes(_)) => self
+				.with_bytes(not_bytes, |b| {
+					rune::to_value(Bytes::from_slice(b).map_err(|e| e.to_string())?)
+						.map_err(|e| e.to_string())
+				}),
 			Self::Legacy(value) if value.borrow_ref::<Bytes>().is_ok() => {
 				self.with_bytes(not_bytes, |b| {
 					rune::to_value(Bytes::from_slice(b).map_err(|e| e.to_string())?)

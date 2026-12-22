@@ -119,18 +119,18 @@ fn write_bytes(path: &str, bytes: &[u8], mode: WriteMode) -> Result<()> {
 		.and_then(|mut f| f.write_all(bytes))
 		.map_err(|e| about("write", path, e))
 }
-fn write_string(path: &str, data: rune::host::StringOrRejected, mode: WriteMode) -> Result<()> {
-	let text = data.as_str().ok_or_else(|| write_input_error(path))?;
-	write_bytes(path, text.as_bytes(), mode)
+fn write_payload(path: &str, data: rune::host::TextOrBytes, mode: WriteMode) -> Result<()> {
+	let payload = data.as_bytes().ok_or_else(|| write_input_error(path))?;
+	write_bytes(path, payload, mode)
 }
-fn write_new_execution(path: &str, data: rune::host::StringOrRejected) -> Result<()> {
-	write_string(path, data, WriteMode::New)
+fn write_new_execution(path: &str, data: rune::host::TextOrBytes) -> Result<()> {
+	write_payload(path, data, WriteMode::New)
 }
-fn write_execution(path: &str, data: rune::host::StringOrRejected) -> Result<()> {
-	write_string(path, data, WriteMode::Replace)
+fn write_execution(path: &str, data: rune::host::TextOrBytes) -> Result<()> {
+	write_payload(path, data, WriteMode::Replace)
 }
-fn append_execution(path: &str, data: rune::host::StringOrRejected) -> Result<()> {
-	write_string(path, data, WriteMode::Append)
+fn append_execution(path: &str, data: rune::host::TextOrBytes) -> Result<()> {
+	write_payload(path, data, WriteMode::Append)
 }
 pub(crate) fn write_new(path: &str, data: Value) -> Result<()> {
 	write_data(path, data, WriteMode::New)
@@ -354,7 +354,7 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	let mut names = Vec::new();
 	macro_rules! reg {
 		(string_input $name:ident, $adapter:ident, $doc:literal) => {{
-			module.host_function_string_input(stringify!($name), $name, $adapter, None)?;
+			module.host_function_binary_input(stringify!($name), $name, $adapter, None)?;
 			reg!(@record $name, $doc);
 		}};
 		(certified $name:ident, $certificate:expr, $doc:literal) => {{

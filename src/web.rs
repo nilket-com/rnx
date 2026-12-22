@@ -141,9 +141,8 @@ const STRING_OR_BYTES_ERROR: &str = "web: expected String or Bytes";
 fn form(body: Value) -> Result<Value, String> {
 	with_bytes(&body, form_bytes)
 }
-fn form_execution(body: rune::host::StringOrRejected) -> Result<Value, String> {
-	let text = body.as_str().ok_or(STRING_OR_BYTES_ERROR)?;
-	form_bytes(text.as_bytes())
+fn form_execution(body: rune::host::TextOrBytes) -> Result<Value, String> {
+	form_bytes(body.as_bytes().ok_or(STRING_OR_BYTES_ERROR)?)
 }
 fn form_bytes(bytes: &[u8]) -> Result<Value, String> {
 	bounded(bytes.len(), BODY, "parse_form input")?;
@@ -247,12 +246,12 @@ fn values(v: Input<'_>, mut visit: impl FnMut(&[u8]) -> Result<(), String>) -> R
 	)?;
 	Ok(())
 }
-// Only the execution adapter narrows the body to a string. Both entries use
-// the same validation and constructor, and copy their result payload.
+// Each entry copies its result independently of the borrowed input.
 enum ResponseBody<'a> {
 	Legacy(&'a Value),
 	Owned(Input<'a>),
 	Text(&'a str),
+	Binary(&'a [u8]),
 }
 impl ResponseBody<'_> {
 	fn validate(&self, code: i64) -> Result<(), String> {
@@ -261,6 +260,7 @@ impl ResponseBody<'_> {
 			Self::Owned(value) => {
 				value.with_bytes(STRING_OR_BYTES_ERROR, |b| status(code, b.len()))
 			}
+			Self::Binary(bytes) => status(code, bytes.len()),
 			Self::Text(text) => status(code, text.len()),
 		}
 	}
@@ -268,6 +268,9 @@ impl ResponseBody<'_> {
 		match self {
 			Self::Legacy(value) => copy_payload(value),
 			Self::Owned(value) => value.copy_bytes(STRING_OR_BYTES_ERROR),
+			Self::Binary(bytes) => {
+				rune::to_value(Bytes::from_slice(*bytes).map_err(fail)?).map_err(fail)
+			}
 			Self::Text(text) => rune::to_value((*text).to_owned()).map_err(fail),
 		}
 	}
@@ -394,23 +397,25 @@ fn text(status: i64, body: Value) -> Result<Value, String> {
 
 fn simple_response_execution(
 	status: i64,
-	body: rune::host::StringOrRejected,
+	body: rune::host::TextOrBytes,
 	content_type: &str,
 ) -> Result<Value, String> {
-	let text = body
-		.as_str()
-		.ok_or_else(|| STRING_OR_BYTES_ERROR.to_owned())?;
+	let input = match &body {
+		rune::host::TextOrBytes::Text(s) => ResponseBody::Text(s),
+		rune::host::TextOrBytes::Binary(b) => ResponseBody::Binary(b.as_slice()),
+		rune::host::TextOrBytes::Rejected => return Err(STRING_OR_BYTES_ERROR.to_owned()),
+	};
 	response_body(
 		status,
-		ResponseBody::Text(text),
+		input,
 		content_type,
 		Input::Legacy(&rune::to_value(Object::new()).map_err(fail)?),
 	)
 }
-fn html_execution(status: i64, body: rune::host::StringOrRejected) -> Result<Value, String> {
+fn html_execution(status: i64, body: rune::host::TextOrBytes) -> Result<Value, String> {
 	simple_response_execution(status, body, HTML_TYPE)
 }
-fn text_execution(status: i64, body: rune::host::StringOrRejected) -> Result<Value, String> {
+fn text_execution(status: i64, body: rune::host::TextOrBytes) -> Result<Value, String> {
 	simple_response_execution(status, body, TEXT_TYPE)
 }
 fn response_execution(
@@ -426,36 +431,20 @@ fn response_execution(
 		Input::owned(&headers),
 	)
 }
-const STRING_RESPONSE: rune::host::OutputCertificate = {
-	use rune::host::{HostType as T, OutputShape as S};
-	rune::host::OutputCertificate {
-		nodes: &[
-			S::Scalar(T::String),
-			S::Scalar(T::I64),
-			S::Vec(0),
-			S::Object(2),
-			S::Union(&[0, 1, 3]),
-			S::Object(4),
-			S::Result(5, 0),
-		],
-		root: 6,
-	}
-};
-
 pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	let mut module = Module::with_crate("web")?;
 	let mut registered = Vec::new();
 	macro_rules! register {
 		(tree_input $name:literal, $function:expr, $adapter:expr, $certificate:expr, $doc:literal) => {
-			module.host_function_tree_inputs($name, $function, $adapter, Some($certificate))?;
+			module.host_function_binary_trees($name, $function, $adapter, Some($certificate))?;
 			register!(@record $name, $doc);
 		};
 		(string_input $name:literal, $function:expr, $adapter:expr, $certificate:expr, $doc:literal) => {
-			module.host_function_string_input($name, $function, $adapter, Some($certificate))?;
+			module.host_function_binary_input($name, $function, $adapter, Some($certificate))?;
 			register!(@record $name, $doc);
 		};
 		(string_input $name:literal, $function:expr, $adapter:expr, $doc:literal) => {
-			module.host_function_string_input($name, $function, $adapter,
+			module.host_function_binary_input($name, $function, $adapter,
 				Some(rune::host::OutputCertificate { nodes: &[
 					rune::host::OutputShape::Result(1,2),
 					rune::host::OutputShape::Object(2),
@@ -495,17 +484,17 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	);
 	register!(
 		tree_input "response",
-		response, response_execution, STRING_RESPONSE,
+		response, response_execution, rune::host::OutputCertificate::WEB_RESPONSE,
 		"response(status, String|Bytes body, content_type, headers) -> Result<Object>: canonical response; scalar/vector String|Bytes headers; empty vectors accepted; lowercase names, duplicates/reserved names refused; 200..599; 204/304 empty; body <=1 MiB; <=64 names/values and 16 KiB headers; all inputs borrowed, output independent"
 	);
 	register!(
 		string_input "html",
-		html, html_execution, STRING_RESPONSE,
+		html, html_execution, rune::host::OutputCertificate::WEB_RESPONSE,
 		"html(status, String|Bytes body) -> Result<Object>: response with text/html; charset=utf-8, no extra headers; body not escaped; response limits; borrowed"
 	);
 	register!(
 		string_input "text",
-		text, text_execution, STRING_RESPONSE,
+		text, text_execution, rune::host::OutputCertificate::WEB_RESPONSE,
 		"text(status, String|Bytes body) -> Result<Object>: response with text/plain; charset=utf-8, no extra headers; response limits; borrowed"
 	);
 	context.install(module)?;

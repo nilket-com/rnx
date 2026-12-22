@@ -1,7 +1,38 @@
 //! Byte leaves shared by ordinary dispatch and proof-dependent instructions.
 use super::*;
 
+#[cfg(all(rnx_host_fixture, not(debug_assertions)))]
+compile_error!("rnx_host_fixture requires a debug build");
+
 impl Store {
+	// General admission removes both fixture methods. Until then only the
+	// dedicated debug test may supply and observe these byte roots.
+	#[doc(hidden)]
+	#[cfg(rnx_host_fixture)]
+	pub fn host_fixture_view(&self, root: &super::super::value::Root) -> Result<RootView<'_>> {
+		self.file_view(root)
+	}
+
+	/// Make a charged byte root for the host fixture.
+	#[doc(hidden)]
+	#[cfg(rnx_host_fixture)]
+	pub fn host_fixture_bytes(&mut self, bytes: &[u8]) -> Result<super::super::value::Root> {
+		self.admission_room(bytes.len())?;
+		let mut words = Vec::try_with_capacity(bytes.len().div_ceil(4))?;
+		for chunk in bytes.chunks(4) {
+			let mut padded = [0; 4];
+			padded[..chunk.len()].copy_from_slice(chunk);
+			words.try_push(u32::from_le_bytes(padded))?;
+		}
+		let value = self.materialize_literal_bytes(&words, bytes.len())?;
+		Ok(self.export(value))
+	}
+	pub(crate) fn import_host_bytes(&mut self, bytes: &[u8]) -> Result<Value> {
+		let mut copy = self.byte_copy_buffer(bytes.len())?;
+		copy.try_extend_from_slice(bytes)?;
+		self.admit(Payload::Bytes(copy))
+	}
+
 	pub(crate) fn read_byte(&self, receiver: Value, index: usize) -> Result<Value> {
 		let byte = self.local_bytes(receiver)?.get(index).ok_or_else(|| {
 			err(ErrorKind::Panic).with_detail(super::super::error::Detail::MissingBytesSlice)

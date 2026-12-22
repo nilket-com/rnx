@@ -1485,13 +1485,13 @@
   },
   "registration_policy": {
     "whole_files_sha256": {
-      "src/fs.rs": "b41eefdb5446cc04596b23567345312609bb4524444ad3242a6bbdfdece4e5aa",
+      "src/fs.rs": "089b8ca5b28eedf37b847952273ce564baf4cfeb60cfc01e2c3a4e3f9be7f494",
       "src/io.rs": "3171fff7c5077c5862a27152978164bbb383b1dcb20d832a9bb4310852cf5c3d",
-      "src/json.rs": "97ed8976d1544b30de932eabff8f4165b8f0d12d83a8628b0336fd0550b92e76",
+      "src/json.rs": "ac34a6bbf4d2e7263812272b5f9b48c03d1a48cd1529e544c436782ad8aac3f6",
       "src/path.rs": "c43463be50ac5f9292f72588d9db2508571c0cc8e3c4c3f2b93ba2661fe37051",
       "src/text.rs": "07d3fa43908ab4c1ee8c1022f469334aeb8f08db038b3a4a795c5c6d5105367c",
-      "src/time.rs": "3569a5445989a7b8af4ac81c00cfb6390cf7b6936107ce0861faeaa35dc2ab30",
-      "src/web.rs": "e6cb2d761a4a524de6b024f95a1b7aabe2a7c549e191b7b9ca98e49ad77c122d"
+      "src/time.rs": "261585a089ade45de6e592404e36c7c4a75e17a74148a2bfbe0988c19f23e183",
+      "src/web.rs": "9ea4a5fefc0aab1ad442ef1cfef0281f5f802cc375703c6bd4f8ad800912f92e"
     },
     "install_core": {
       "path": "src/lib.rs",

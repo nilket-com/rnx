@@ -58,7 +58,7 @@ fn time_and_response_errors_options_and_owned_results() {
 	engine_session.close().unwrap();
 }
 #[test]
-fn moved_descendants_stop_before_handler_even_in_ignored_fields() {
+fn moved_descendants_follow_field_validation() {
 	for (input, host) in [
 		(
 			"let v=[1];let p=#{year:1970,month:1,day:1,ignored:v};drop(v);time::from_parts(p,\"UTC\")",
@@ -84,14 +84,7 @@ fn moved_descendants_stop_before_handler_even_in_ignored_fields() {
 		let (mut vm_session, mut engine_session) = contexts();
 		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
 		assert_eq!(a["outcome"], "ok", "{input}: {a}");
-		assert_eq!(b["outcome"], "runtime");
-		let column = input.find(host).unwrap() + 1;
-		assert_eq!(
-			b["message"],
-			format!(
-				"Cannot read the value: it has been moved\n  at input 1, line 1, column {column}"
-			)
-		);
+		assert_eq!(a, b, "{host}: {input}");
 		assert_eq!(
 			engine_session
 				.eval_rendered("7", &crate::format::Limits::default())

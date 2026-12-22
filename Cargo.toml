@@ -183,3 +183,6 @@ incremental = true
 name = "legacy_file_oracle_stock"
 path = "tests/fixtures/legacy_file_oracle.rs"
 required-features = ["legacy-file-oracle"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(rnx_host_fixture)'] }

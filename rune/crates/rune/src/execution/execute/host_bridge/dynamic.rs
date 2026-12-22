@@ -27,9 +27,10 @@ enum Source {
 	Object(Ref<stock::Object>),
 	Option(Ref<Option<stock::Value>>),
 	Result(Ref<NativeResult>),
+	Bytes(Ref<stock::Bytes>),
 }
 impl Source {
-	fn read(value: stock::Value) -> Result<Self> {
+	fn read(value: stock::Value, grant: bool, has_bytes: &mut bool) -> Result<Self> {
 		macro_rules! read {
 			($ty:ty, $variant:ident) => {
 				let supported = match value.try_borrow_ref::<$ty>() {
@@ -52,10 +53,15 @@ impl Source {
 		read!(stock::Object, Object);
 		read!(Option<stock::Value>, Option);
 		read!(NativeResult, Result);
+		if grant && value.type_hash() == stock::Bytes::HASH {
+			*has_bytes = true;
+			read!(stock::Bytes, Bytes);
+		}
 		Err(failed(Reason::Unsupported, Some(value.type_hash())))
 	}
 	fn identity(&self) -> (u8, usize) {
 		match self {
+			Self::Bytes(v) => (6, (&**v as *const stock::Bytes).addr()),
 			Self::String(v) => (0, (&**v as *const crate::alloc::String).addr()),
 			Self::Vec(v) => (1, (&**v as *const stock::Vec).addr()),
 			Self::Tuple(v) => (2, (&**v as *const stock::OwnedTuple).addr()),
@@ -66,7 +72,7 @@ impl Source {
 	}
 	fn len(&self) -> usize {
 		match self {
-			Self::String(_) => 0,
+			Self::Bytes(_) | Self::String(_) => 0,
 			Self::Vec(v) => v.len(),
 			Self::Tuple(v) => v.len(),
 			Self::Object(v) => v.len(),
@@ -77,6 +83,7 @@ impl Source {
 	fn payload(&self) -> Result<usize> {
 		match self {
 			Self::String(v) => Ok(v.len()),
+			Self::Bytes(v) => Ok(v.len()),
 			Self::Vec(v) => bytes::<Value>(v.len()),
 			Self::Tuple(v) => bytes::<Value>(v.len()),
 			Self::Object(v) => v.iter().try_fold(
@@ -90,7 +97,7 @@ impl Source {
 		// Capacity was checked and reserved jointly before any clone. Value::clone
 		// only retains its stock allocation; it never dispatches CLONE.
 		match self {
-			Self::String(_) => (),
+			Self::Bytes(_) | Self::String(_) => (),
 			Self::Vec(v) => {
 				for child in v.iter() {
 					edges.try_push(Link::Pending(child.clone()))?;
@@ -182,10 +189,14 @@ struct Plan {
 	order: Vec<usize>,
 	frames: Vec<(usize, usize)>,
 	budget: Budget,
+	grant: bool,
+	has_bytes: bool,
 }
 impl Plan {
-	fn new(store: &Store) -> Result<Self> {
+	fn new(store: &Store, grant: bool) -> Result<Self> {
 		Ok(Self {
+			grant,
+			has_bytes: false,
 			nodes: Vec::new(),
 			edges: Vec::new(),
 			memo: Vec::new(),
@@ -285,7 +296,8 @@ impl Plan {
 				}
 			}));
 		}
-		self.intern(Source::read(value.clone())?, value, store)
+		let source = Source::read(value.clone(), self.grant, &mut self.has_bytes)?;
+		self.intern(source, value, store)
 	}
 	fn walk(&mut self, value: &stock::Value, store: &Store) -> Result<Link> {
 		let root = self.enter(value.clone(), store)?;
@@ -343,6 +355,55 @@ impl Plan {
 		}
 		Ok(root)
 	}
+	// Child-first completion reversed visits every parent before its children.
+	// A node reached through two different contexts must satisfy both. In
+	// particular an illegal path stays illegal even across a shared subgraph.
+	#[cold]
+	fn check_positions(&mut self, root: &Link) -> Result<()> {
+		const ROOT: u8 = 1;
+		const RESPONSE: u8 = 2;
+		const HEADERS: u8 = 4;
+		const VALUES: u8 = 8;
+		const LEAF: u8 = 16;
+		const DENIED: u8 = 32;
+		let Link::Node(top) = root else {
+			return Err(error(ErrorKind::InvalidCode));
+		};
+		let mut states = Vec::new();
+		self.budget.reserve(&mut states, self.nodes.len())?;
+		states.try_resize_with(self.nodes.len(), || 0u8)?;
+		states[*top] = ROOT;
+		for &id in self.order.iter().rev() {
+			let node = &self.nodes[id];
+			let state = states[id];
+			if matches!(node.source, Source::Bytes(_)) && state != LEAF {
+				return Err(failed(Reason::Unsupported, Some(stock::Bytes::HASH)));
+			}
+			let mut keys = match &node.source {
+				Source::Object(o) => Some(o.iter()),
+				_ => None,
+			};
+			for link in &self.edges[node.start..node.start + node.len] {
+				let key = keys
+					.as_mut()
+					.and_then(|it| it.next())
+					.map(|(key, _)| key.as_str());
+				let Link::Node(child) = link else {
+					continue;
+				};
+				let next = match (&node.source, state, key) {
+					(Source::Result(v), ROOT, _) if v.is_ok() => RESPONSE,
+					(Source::Object(_), RESPONSE, Some("body")) => LEAF,
+					(Source::Object(_), RESPONSE, Some("headers")) => HEADERS,
+					(Source::Object(_), HEADERS, _) => VALUES,
+					(Source::Vec(_), VALUES, _) => LEAF,
+					_ => DENIED,
+				};
+				states[*child] |= next;
+			}
+		}
+		Ok(())
+	}
 	fn value(&self, link: &Link) -> Result<Value> {
 		match link {
 			Link::Leaf(value) => Ok(*value),
@@ -377,6 +438,7 @@ impl Plan {
 			let before_bytes = store.payload_bytes();
 			let value = match &node.source {
 				Source::String(text) => store.string(text)?,
+				Source::Bytes(data) => store.import_host_bytes(data.as_slice())?,
 				Source::Vec(_) | Source::Tuple(_) => {
 					let mut values = Vec::try_with_capacity(node.len)?;
 					self.budget.check(bytes::<Value>(values.capacity())?)?;
@@ -451,11 +513,15 @@ pub(super) fn convert(
 	executor: &mut Executor,
 	store: &mut Store,
 	value: &stock::Value,
+	grant: bool,
 ) -> Result<Value> {
-	let mut plan = Plan::new(store)?;
+	let mut plan = Plan::new(store, grant)?;
 	#[cfg(test)]
 	fault_tests::observe("dynamic-plan");
 	let root = plan.walk(value, store)?;
+	if plan.has_bytes {
+		plan.check_positions(&root)?;
+	}
 	if let Err(primary) = plan.build(store) {
 		executor.pending_host_cleanup = plan.release(store);
 		return Err(primary);

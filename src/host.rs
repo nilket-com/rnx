@@ -1607,3 +1607,179 @@ pub(crate) mod outputs {
 		root: 6,
 	};
 }
+
+// General admission replaces this fixture with ordinary file inputs.
+#[cfg(all(test, rnx_host_fixture))]
+#[test]
+fn prepared_binary_arguments() {
+	use rune::execution::{
+		execute::{Executor, SliceOutcome},
+		frontend,
+		heap::{Limits, Store, ViewKind},
+		value::{Scalar, Type},
+	};
+	use rune::{Diagnostics, Hash, Source, Sources};
+	use serde_json::{Value, json};
+
+	let life = crate::lifecycle::Lifecycle::new(true).unwrap();
+	let (mut context, _hosts, _http) = crate::serving_context(&life, true).unwrap();
+	crate::file_arguments(&mut context, vec![]).unwrap();
+	let runtime = context.execution_runtime().unwrap();
+	let mut driver = crate::execute::Runtime::new().unwrap();
+
+	let mut check = |case: &Value, native: bool, sliced: bool| {
+		if case["interrupt"] == true {
+			crate::platform::watch_for_interrupt();
+		}
+		let source = case["helper"].as_str().unwrap();
+		let data: Vec<u8> = serde_json::from_value(case["bytes"].clone()).unwrap();
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let (program, _) =
+			frontend::compile_file(&mut sources, &context, &mut Diagnostics::new(), 1).unwrap();
+		let f = program.function(Hash::type_hash(["f"])).unwrap();
+		assert!(program.entry_eligible(f));
+		let mut store = Store::new(Limits::default()).unwrap();
+		let x = store.host_fixture_bytes(&data).unwrap();
+		let alias = store.root_retain(&x).unwrap();
+		let moved = case["moved"] == true;
+		if moved {
+			store.root_invalidate(&alias).unwrap();
+		}
+		let held = if case["shared"] == true {
+			Some(alias)
+		} else {
+			store.root_release(alias).unwrap();
+			None
+		};
+		let mut executor = Executor::new().unwrap();
+		executor.set_native_enabled(native);
+		executor.set_host_runtime(Some(runtime.clone())).unwrap();
+		life.begin().unwrap();
+		let args = [&x];
+		let prepared = executor.prepare(&program, &mut store, f, &args).unwrap();
+		let outcome = driver
+			.with_host_wait(|| {
+				if !sliced {
+					return prepared.invoke(2_000_000).map_err(Box::new);
+				}
+				let mut call = prepared.start_sliced(2_000_000).map_err(Box::new)?;
+				loop {
+					match call.resume(std::num::NonZeroUsize::MIN) {
+						SliceOutcome::Limited => (),
+						SliceOutcome::Complete(root) => break Ok(root),
+						SliceOutcome::Failed(failure) => break Err(Box::new(failure)),
+					}
+				}
+			})
+			.unwrap();
+		life.finish(outcome.is_err()).unwrap();
+		if case["interrupt"] == true {
+			assert!(interrupted() && outcome.is_err());
+			clear_interrupt();
+		}
+		let actual = match outcome {
+			Err(failure) => {
+				let at = failure.error.location.unwrap();
+				json!([
+					"runtime",
+					at.start,
+					at.end,
+					failure.message(&program).to_string()
+				])
+			}
+			Ok(root) => {
+				let view = store.host_fixture_view(&root).unwrap();
+				let node = view.root().unwrap();
+				let (variant, value) = match node.kind().unwrap() {
+					ViewKind::Result { ok } => {
+						(if ok { "ok" } else { "err" }, node.child(0).unwrap())
+					}
+					_ => ("value", node),
+				};
+				let text = if variant == "err" {
+					crate::format::execution::error_text(value, None).unwrap()
+				} else if value.kind().unwrap() == ViewKind::Scalar(Scalar::Unit) {
+					String::new()
+				} else {
+					crate::format::execution::render(
+						value,
+						None,
+						&crate::format::Limits::complete(),
+						false,
+					)
+					.unwrap()
+				};
+				store.root_release(root).unwrap();
+				json!([variant, text])
+			}
+		};
+		let view = store.host_fixture_view(&x).unwrap();
+		let node = view.root().unwrap();
+		if moved {
+			assert_eq!(node.kind().unwrap(), ViewKind::Moved(Type::Bytes));
+		} else {
+			let expected: Vec<u8> =
+				serde_json::from_value(case.get("after").unwrap_or(&case["bytes"]).clone())
+					.unwrap();
+			assert_eq!(
+				node.byte_prefix(usize::MAX).unwrap(),
+				(expected.as_slice(), expected.len())
+			);
+		}
+		if let Some(root) = held {
+			store.root_release(root).unwrap();
+		}
+		store.root_release(x).unwrap();
+		store.close().unwrap();
+		actual
+	};
+	if let Some(path) = std::env::var_os("RNX_HOST_CASES") {
+		let input = std::fs::read_to_string(path).unwrap();
+		assert!(!input.is_empty());
+		for line in input.lines() {
+			let case: Value = serde_json::from_str(line).unwrap();
+			let actual = check(&case, case["native"] == true, case["sliced"] == true);
+			println!("observation {actual}");
+		}
+		return;
+	}
+	for (expr, moved, want) in [
+		(
+			"json::stringify(x)",
+			false,
+			json!(["ok", r#""[97,61,98]""#]),
+		),
+		(
+			"web::text(200,x)",
+			true,
+			json!(["err", "web: expected String or Bytes"]),
+		),
+		(
+			"web::response(200,x,\"t\",#{h:[x,x]})",
+			false,
+			json!([
+				"ok",
+				r#"{"body": b"a=b", "headers": {"content-type": ["t"], "h": [b"a=b", b"a=b"]}, "status": 200}"#
+			]),
+		),
+		(
+			"fs::read(x)",
+			false,
+			json!([
+				"runtime",
+				8,
+				19,
+				"Expected type `std::string::String` but found `std::bytes::Bytes`"
+			]),
+		),
+	] {
+		let helper = format!("fn f(x){{{expr}}} pub fn main(x){{f(x)}}");
+		let case = json!({"helper":helper,"bytes":b"a=b","moved":moved,"shared":true});
+		for native in [false, true] {
+			for sliced in [false, true] {
+				assert_eq!(check(&case, native, sliced), want, "{expr}");
+			}
+		}
+	}
+}

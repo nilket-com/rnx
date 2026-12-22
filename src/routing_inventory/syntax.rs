@@ -328,10 +328,10 @@ impl<'ast> Visit<'ast> for Scan {
 			"host_function",
 			"host_function_with_output",
 			"host_function_owned_output",
-			"host_function_string_input",
-			"host_function_tree_input",
-			"host_function_tree_inputs",
-			"host_function_await",
+			"host_function_string_input", "host_function_binary_input",
+			"host_function_tree_input", "host_function_binary_tree",
+			"host_function_tree_inputs", "host_function_binary_trees",
+			"host_function_await", "host_function_binary_await",
 			"field_function",
 			"index_function",
 		]
@@ -373,9 +373,12 @@ impl<'ast> Visit<'ast> for Scan {
 				"opaque_shared_constructor" => "opaque-shared-constructor",
 				"host_function" => "typed",
 				"host_function_with_output" | "host_function_owned_output" => "dynamic-output",
-				"host_function_string_input" => "string-input",
-				"host_function_tree_input" | "host_function_tree_inputs" => "tree-input",
-				"host_function_await" => "awaited",
+				"host_function_string_input" | "host_function_binary_input" => "string-input",
+				"host_function_tree_input"
+				| "host_function_binary_tree"
+				| "host_function_tree_inputs"
+				| "host_function_binary_trees" => "tree-input",
+				"host_function_await" | "host_function_binary_await" => "awaited",
 				_ => "undeclared",
 			};
 			if method == "function_meta"
@@ -456,9 +459,13 @@ impl<'ast> Visit<'ast> for Scan {
 					"host_function_with_output",
 					"host_function_owned_output",
 					"host_function_string_input",
+					"host_function_binary_input",
 					"host_function_tree_input",
+					"host_function_binary_tree",
 					"host_function_tree_inputs",
+					"host_function_binary_trees",
 					"host_function_await",
+					"host_function_binary_await",
 					"field_function",
 					"index_function",
 				]
@@ -477,9 +484,14 @@ impl<'ast> Visit<'ast> for Scan {
 						"host_function_with_output" | "host_function_owned_output" => {
 							"dynamic-output"
 						}
-						"host_function_string_input" => "string-input",
-						"host_function_tree_input" | "host_function_tree_inputs" => "tree-input",
-						"host_function_await" => "awaited",
+						"host_function_string_input" | "host_function_binary_input" => {
+							"string-input"
+						}
+						"host_function_tree_input"
+						| "host_function_binary_tree"
+						| "host_function_tree_inputs"
+						| "host_function_binary_trees" => "tree-input",
+						"host_function_await" | "host_function_binary_await" => "awaited",
 						_ => "undeclared",
 					};
 					self.templates.push(Registration {

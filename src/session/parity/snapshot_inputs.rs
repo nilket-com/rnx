@@ -63,12 +63,6 @@ fn pair(input: &str, message: &str) -> (Value, Value) {
 		json!({"outcome":"runtime","message":format!("Cannot read the value: it has been moved\n  at input 1, line 1, column {column}"),"origin":{"input":1,"line":1,"column":column}}),
 	)
 }
-pub(super) fn reviewed_moved_pair(a: &Value, b: &Value) -> bool {
-	MOVED.iter().any(|(_, input, message)| {
-		let (vm_observation, engine_observation) = pair(input, message);
-		*a == vm_observation && *b == engine_observation
-	})
-}
 pub(crate) const LEAVES: &[(&str, &str)] = &[
 	(
 		"http-leaf",
@@ -135,6 +129,9 @@ pub(super) fn report() -> Value {
 		]) {
 		let (mut engine_session, mut vm_session) = super::awaiting::contexts().unwrap();
 		let (a, b) = parity_observe(&mut vm_session, &mut engine_session, input);
+		if MOVED.iter().any(|(_, s, _)| *s == input) {
+			assert_eq!(a, b, "{input}");
+		}
 		let (class, rule, worse) = super::classify(&a, &b);
 		rows.push(json!({"construct":name,"input":input,"legacy":a,"domain":b,"class":class,"wording_rule":rule,"domain_worse":worse}));
 		vm_session.close().unwrap();
@@ -174,12 +171,12 @@ fn observations() {
 fn moved_rule_rejects_changed_message_or_origin() {
 	for (_, input, message) in MOVED {
 		let (a, b) = pair(input, message);
-		assert!(reviewed_moved_pair(&a, &b));
+		assert_eq!(super::classify(&a, &b).0, "Domain-only failure");
 		let mut changed = b.clone();
 		changed["message"] = format!("{} extra", b["message"].as_str().unwrap()).into();
-		assert!(!reviewed_moved_pair(&a, &changed));
+		assert_eq!(super::classify(&a, &changed).0, "Domain-only failure");
 		let mut changed = b;
 		changed["origin"]["column"] = 0.into();
-		assert!(!reviewed_moved_pair(&a, &changed));
+		assert_eq!(super::classify(&a, &changed).0, "Domain-only failure");
 	}
 }

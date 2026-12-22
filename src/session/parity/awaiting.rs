@@ -94,7 +94,9 @@ pub(super) fn options_report() -> serde_json::Value {
 		let (mut engine_session, mut vm_session) = contexts().unwrap();
 		let (legacy, domain) = parity_observe(&mut vm_session, &mut engine_session, input);
 		let (class, wording_rule, domain_worse) = classify(&legacy, &domain);
-		rows.push(serde_json::json!({"function":"http::request","construct":construct,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":wording_rule,"domain_worse":domain_worse,"reason":"A moved value within the bounded snapshotted tree fails before the handler. Unsupported kinds and depth/frontier bounds are unentered diagnostic leaves."}));
+		assert_eq!(legacy, domain, "{input}");
+		let reason = super::MOVED_REASON;
+		rows.push(serde_json::json!({"function":"http::request","construct":construct,"input":input,"legacy":legacy,"domain":domain,"class":class,"wording_rule":wording_rule,"domain_worse":domain_worse,"reason":reason}));
 		engine_session.close().unwrap();
 		vm_session.close().unwrap();
 	}
@@ -138,28 +140,15 @@ fn moved_pair(value: &str, column: usize) -> (serde_json::Value, serde_json::Val
 		serde_json::json!({"outcome":"runtime","message":format!("Cannot read the value: it has been moved\n  at input 1, line 1, column {column}"),"origin":{"input":1,"line":1,"column":column}}),
 	)
 }
-pub(super) fn reviewed_moved_pair(a: &serde_json::Value, b: &serde_json::Value) -> bool {
-	MOVED_PAIRS.iter().any(|(_, value, column)| {
-		let (vm_observation, engine_observation) = moved_pair(value, *column);
-		*a == vm_observation && *b == engine_observation
-	})
-}
 #[test]
 fn moved_option_rule_is_exact() {
 	for (_, value, column) in MOVED_PAIRS {
 		let (a, b) = moved_pair(value, *column);
-		assert_eq!(
-			classify(&a, &b),
-			(
-				"Intentional difference",
-				Some("snapshot-moved-argument"),
-				false
-			)
-		);
+		assert_eq!(classify(&a, &b), ("Domain-only failure", None, false));
 		for key in ["outcome", "message", "origin"] {
 			let mut changed = b.clone();
 			changed[key] = serde_json::Value::Null;
-			assert_ne!(classify(&a, &changed).1, Some("snapshot-moved-argument"));
+			assert_eq!(classify(&a, &changed).0, "Domain-only failure");
 		}
 		let mut changed = a.clone();
 		changed["value"] = "Err(\"unreviewed\")".into();

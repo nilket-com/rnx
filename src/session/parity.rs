@@ -490,27 +490,33 @@ fn moved_json_pair(value: &str, column: usize) -> (serde_json::Value, serde_json
 		"origin":{"input":1,"line":1,"column":column}}),
 	)
 }
+const MOVED_REASON: &str = "A moved value is an unreadable leaf with its original type. The handler decides whether to use it.";
 fn moved_json_report() -> serde_json::Value {
-	let rows: Vec<_> = MOVED_JSON_CASES.iter().map(|(input, value, column)| {
-		let mut row = observe_host("json::stringify", input,
-			crate::routing_inventory::session_parity_context().unwrap()).unwrap();
-		let (a,b) = moved_json_pair(value, *column);
-		assert_eq!(row["legacy"], a);
-		assert_eq!(row["domain"], b);
-		assert_eq!(row["class"], "Intentional difference");
-		row["reason"] = "Use after move raises the truthful access error before the host body instead of an external-reference serialization refusal.".into();
-		row
-	}).collect();
+	let rows: Vec<_> = MOVED_JSON_CASES
+		.iter()
+		.map(|(input, value, column)| {
+			let mut row = observe_host(
+				"json::stringify",
+				input,
+				crate::routing_inventory::session_parity_context().unwrap(),
+			)
+			.unwrap();
+			let (a, b) = moved_json_pair(value, *column);
+			assert_eq!(row["legacy"], a);
+			assert_eq!(row["domain"], a);
+			assert_ne!(row["domain"], b);
+			assert_eq!(row["class"], "Equal");
+			row["reason"] = MOVED_REASON.into();
+			row
+		})
+		.collect();
 	serde_json::json!(rows)
 }
 #[test]
 fn moved_json_rule_is_exact() {
 	for (_, value, column) in MOVED_JSON_CASES {
 		let (a, b) = moved_json_pair(value, *column);
-		assert_eq!(
-			classify(&a, &b),
-			("Intentional difference", Some("use-after-move"), false)
-		);
+		assert_eq!(classify(&a, &b), ("Domain-only failure", None, false));
 		for key in ["outcome", "message", "origin"] {
 			let mut bad = b.clone();
 			bad[key] = serde_json::Value::Null;
@@ -578,19 +584,6 @@ fn classify(
 		return ("Different result", None, false);
 	}
 	if a["outcome"] == "ok" {
-		if awaiting::reviewed_moved_pair(a, b) || snapshot_inputs::reviewed_moved_pair(a, b) {
-			return (
-				"Intentional difference",
-				Some("snapshot-moved-argument"),
-				false,
-			);
-		}
-		if MOVED_JSON_CASES.iter().any(|(_, value, column)| {
-			let (vm_observation, engine_observation) = moved_json_pair(value, *column);
-			*a == vm_observation && *b == engine_observation
-		}) {
-			return ("Intentional difference", Some("use-after-move"), false);
-		}
 		return ("Domain-only failure", None, false);
 	}
 	if b["outcome"] == "ok" {

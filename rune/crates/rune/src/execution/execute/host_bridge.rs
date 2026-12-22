@@ -5,7 +5,9 @@ use crate as rune;
 use crate::TypeHash;
 mod shared_producer;
 
-use crate::function::host::{HostOutputKind, HostSignature, HostType, OpaqueProducerLimit};
+use crate::function::host::{
+	HostOutputKind, HostSignature, HostType, InputPolicy, OpaqueProducerLimit,
+};
 use crate::runtime::{self as stock, FromValue};
 
 // A private type which cannot satisfy a typed host conversion. Its conversion
@@ -165,7 +167,8 @@ fn witness(tag: Type) -> Result<stock::Value> {
 			stock::Value::from(0i64),
 			stock::Value::from(0i64),
 		))?,
-		Type::Iterator
+		Type::Bytes
+		| Type::Iterator
 		| Type::Function
 		| Type::RangeInclusive
 		| Type::RangeFull
@@ -378,6 +381,17 @@ impl Executor {
 		value: &stock::Value,
 		shape: HostOutputKind,
 	) -> Result<Value> {
+		self.import_output(store, value, shape, false)
+	}
+	#[cold]
+	#[inline(never)]
+	fn import_output(
+		&mut self,
+		store: &mut Store,
+		value: &stock::Value,
+		shape: HostOutputKind,
+		grant: bool,
+	) -> Result<Value> {
 		match shape {
 			HostOutputKind::OwnedTree => {
 				use crate::function::host::owned_output::contract;
@@ -408,7 +422,7 @@ impl Executor {
 				}
 				result
 			}
-			HostOutputKind::Dynamic => dynamic::convert(self, store, value),
+			HostOutputKind::Dynamic => dynamic::convert(self, store, value, grant),
 			HostOutputKind::ResultDynamicString => {
 				// A malformed raw adapter is corruption. A value outside its declared
 				// dynamic domain is a host contract violation, never a fallback signal.
@@ -419,7 +433,7 @@ impl Executor {
 					leaf_type(err, HostType::String)?;
 				}
 				drop(outer);
-				dynamic::convert(self, store, value)
+				dynamic::convert(self, store, value, grant)
 			}
 			HostOutputKind::Scalar(kind) => {
 				let (bytes, entries) = leaf_type(value, kind)?;
@@ -603,6 +617,33 @@ impl Executor {
 				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
 				.ok_or_else(invalid)?;
 		}
+		let policy = binding.policy;
+		if policy == InputPolicy::ObjectFirst {
+			let first = values[0];
+			match first {
+				Value::Heap(_) if store.host_tag(first)?.0 == Type::Object => {
+					if !store.host_tag(first)?.1 {
+						return Err(self.host_error(
+							stock::VmError::new(stock::VmErrorKind::AccessError {
+								error: stock::AccessError::moved_read(),
+							})
+							.with_error(stock::VmErrorKind::BadArgument { arg: 0 }),
+						));
+					}
+				}
+				_ => {
+					let actual = store.host_diagnostic_type(first)?;
+					return Err(self.host_error(
+						stock::VmError::new(stock::VmErrorKind::ExpectedType {
+							expected: stock::TypeInfo::any::<stock::Object>(),
+							actual,
+						})
+						.with_error(stock::VmErrorKind::BadArgument { arg: 0 }),
+					));
+				}
+			}
+		}
+		let mut delivered = policy.tree().then_some(false);
 		let mut stop = None;
 		let mut bytes = 0usize;
 		for i in 0..count as usize {
@@ -615,6 +656,10 @@ impl Executor {
 							.ok_or_else(|| error(ErrorKind::Overflow))?;
 					}
 				}
+				Input::Failed(failure)
+					if policy.tree()
+						&& signature.arguments[i] == HostType::OwnedTreeInput
+						&& matches!(failure.detail, Detail::Moved { .. }) => {}
 				other => {
 					stop = Some((i, other));
 					break;
@@ -634,7 +679,28 @@ impl Executor {
 					continue;
 				}
 			}
-			scratch[i] = snapshot(store, values[i])?;
+			// Only a packet failure can preempt an earlier adapter error.
+			// Successful packets belong to the call even when the adapter fails.
+			if policy.tree()
+				&& signature.arguments[i] == HostType::OwnedTreeInput
+				&& matches!(values[i], Value::Heap(_))
+				&& !matches!(store.host_tag(values[i])?, (Type::String, true))
+			{
+				scratch[i] = match store.host_packet(values[i], &mut delivered) {
+					Ok(packet) => packet,
+					Err(_)
+						if (0..i).any(|j| {
+							signature.arguments[j] != HostType::OwnedTreeInput
+								&& !prefix_conversion_succeeds(&scratch[j], signature.arguments[j])
+						}) =>
+					{
+						stock::Value::unit()
+					}
+					Err(failure) => return Err(failure),
+				};
+			} else {
+				scratch[i] = snapshot(store, values[i])?;
+			}
 		}
 		if let Some((at, state)) = stop {
 			for slot in &mut scratch[at..count as usize] {
@@ -644,8 +710,33 @@ impl Executor {
 				(0..at).any(|i| !prefix_conversion_succeeds(&scratch[i], signature.arguments[i]));
 			if !earlier {
 				scratch[at] = match state {
+					_ if matches!(policy, InputPolicy::BytesLast | InputPolicy::WebLast)
+						&& at + 1 == count as usize =>
+					{
+						match state {
+							Input::Wrong(Type::Bytes) if store.host_tag(values[at])?.1 => {
+								let data = store.local_bytes(values[at])?;
+								store.host_scratch_room(
+									bytes
+										.checked_add(data.len())
+										.ok_or_else(|| error(ErrorKind::Overflow))?,
+								)?;
+								let owned =
+									stock::Value::new(stock::Bytes::from_slice(data.as_slice())?)?;
+								delivered = Some(true);
+								owned
+							}
+							Input::Failed(failure)
+								if !matches!(failure.detail, Detail::Moved { .. }) =>
+							{
+								return Err(failure)
+							}
+							_ => stock::Value::unit(),
+						}
+					}
+
 					Input::Wrong(_) | Input::Function | Input::TypeValue
-						if binding.rejects_non_string && at + 1 == count as usize =>
+						if policy == InputPolicy::TextLast && at + 1 == count as usize =>
 					{
 						// This adapter only distinguishes text from non-text.
 						stock::Value::unit()
@@ -710,7 +801,12 @@ impl Executor {
 		clear(&mut scratch[..count as usize]);
 		#[cfg(test)]
 		fault_tests::observe("output-start");
-		let result = self.host_output(store, &output, signature.output);
+		let result = self.import_output(
+			store,
+			&output,
+			signature.output,
+			policy.web() && delivered == Some(true),
+		);
 		drop(output);
 		let value = result?;
 		#[cfg(test)]
@@ -1703,5 +1799,522 @@ mod nominal_shape_tests {
 			.unwrap(),
 		);
 		assert_eq!(witness(Type::Struct(n)).unwrap().type_info(), expected);
+	}
+}
+
+#[cfg(test)]
+mod binary_arguments {
+	use super::minimal_tests::{executor, installed};
+	use super::*;
+	use crate::execution::{frontend::Program, heap::Limits};
+	use crate::host::{
+		OutputCertificate as Certificate, OutputShape, OwnedTreeInput, TextOrBytes, TreeKind,
+	};
+	use crate::{Context, Module};
+	use std::cell::Cell;
+
+	fn binary(store: &mut Store, data: &[u8]) -> Root {
+		let mut words = std::vec::Vec::new();
+		for c in data.chunks(4) {
+			let mut buf = [0; 4];
+			buf[..c.len()].copy_from_slice(c);
+			words.push(u32::from_le_bytes(buf));
+		}
+		let v = store.materialize_literal_bytes(&words, data.len()).unwrap();
+		store.export(v)
+	}
+	fn run(
+		vm: &mut Executor,
+		program: &Program,
+		store: &mut Store,
+		args: &[&Root],
+		sliced: bool,
+	) -> core::result::Result<Root, std::boxed::Box<Failure>> {
+		let ready = vm
+			.prepare(
+				program,
+				store,
+				program.function(crate::Hash::type_hash(["main"])).unwrap(),
+				args,
+			)
+			.unwrap();
+		if !sliced {
+			return ready.invoke(100).map_err(std::boxed::Box::new);
+		}
+		let mut state = ready.start_sliced(100).unwrap();
+		loop {
+			match state.resume(core::num::NonZeroUsize::new(1).unwrap()) {
+				SliceOutcome::Limited => (),
+				SliceOutcome::Complete(root) => return Ok(root),
+				SliceOutcome::Failed(f) => return Err(std::boxed::Box::new(f)),
+			}
+		}
+	}
+	fn program(c: &Context, name: &str, n: u32) -> Program {
+		let names = ["a", "b", "c", "d"][..n as usize].join(",");
+		let text = std::format!("pub fn main({names}) {{ tiny::{name}({names}) }}");
+		let mut sources = crate::Sources::new();
+		sources
+			.insert(crate::Source::memory(&text).unwrap())
+			.unwrap();
+		crate::execution::frontend::compile(&mut sources, c, &mut crate::Diagnostics::new(), 1)
+			.unwrap()
+	}
+	fn empty(s: &Store) {
+		assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+	}
+	#[test]
+	fn typed_slots_reject_binary_before_payload_access() {
+		let mut m = Module::with_item(["tiny"]).unwrap();
+		m.host_function("unit", |_: ()| ()).unwrap();
+		m.host_function("flag", |_: bool| ()).unwrap();
+		m.host_function("signed", |_: i64| ()).unwrap();
+		m.host_function("unsigned", |_: u64| ()).unwrap();
+		m.host_function("real", |_: f64| ()).unwrap();
+		m.host_function("character", |_: char| ()).unwrap();
+		m.host_function("string", |_: &str| ()).unwrap();
+		m.host_function("four", |_: bool, _: bool, _: bool, _: bool| ())
+			.unwrap();
+		let ctx = installed(m);
+		let mut vm = executor(&ctx);
+		let mut s = Store::new(Limits::default()).unwrap();
+		let input = binary(&mut s, b"x");
+		let good = s.root_bool(true);
+		for moved in [false, true] {
+			if moved {
+				s.root_invalidate(&input).unwrap();
+			}
+			for sliced in [false, true] {
+				for name in [
+					"unit",
+					"flag",
+					"signed",
+					"unsigned",
+					"real",
+					"character",
+					"string",
+					"four",
+				] {
+					let n = if name == "four" { 4 } else { 1 };
+					let p = program(&ctx, name, n);
+					for pos in 0..n as usize {
+						let mut args = std::vec![&good;n as usize];
+						args[pos..].fill(&input);
+						let trace = Executor::host_trace_begin();
+						let f = run(&mut vm, &p, &mut s, &args, sliced).unwrap_err();
+						assert_eq!(trace.finish(), ["adapter-start"]);
+						assert!(
+							matches!(f.error.detail,Detail::HostExpectedNumber{actual,arg:Some(i)}|Detail::HostExpectedType{actual,arg:Some(i),..} if actual==stock::Bytes::HASH && i as usize==pos),
+							"{name} {f:?}"
+						);
+						assert!(f.host_message.unwrap().contains("std::bytes::Bytes"));
+						assert!(vm.is_idle());
+					}
+				}
+			}
+		}
+		s.root_release(input).unwrap();
+		s.root_release(good).unwrap();
+		empty(&s);
+	}
+
+	#[test]
+	fn binary_last_slot_is_opt_in_and_authenticated() {
+		fn context() -> Context {
+			let mut m = Module::with_item(["tiny"]).unwrap();
+			m.host_function_string_input(
+				"text",
+				|_: crate::Value| false,
+				|v: crate::host::StringOrRejected| v.as_str().is_some(),
+				None,
+			)
+			.unwrap();
+			m.host_function_binary_input(
+				"data",
+				|_: crate::Value| false,
+				|v: TextOrBytes| v.as_bytes().is_some(),
+				None,
+			)
+			.unwrap();
+			installed(m)
+		}
+		let c = context();
+		let mut vm = executor(&c);
+		let p = program(&c, "data", 1);
+		let text = program(&c, "text", 1);
+		let mut s = Store::new(Limits::default()).unwrap();
+		for x in [
+			binary(&mut s, b""),
+			binary(&mut s, b"\0\xff"),
+			s.root_string("str").unwrap(),
+			s.root_list(Type::Vec, &[]).unwrap(),
+		] {
+			let trace = Executor::host_trace_begin();
+			assert!(executor(&context())
+				.invoke_code(&p.code, &mut s, 0, &[&x], 100)
+				.is_err());
+			assert!(trace.finish().is_empty());
+			let tag = s.root_tag(&x).unwrap();
+			for sliced in [false, true] {
+				for (code, want) in [(&p, tag != Type::Vec), (&text, tag == Type::String)] {
+					let root = run(&mut vm, code, &mut s, &[&x], sliced).unwrap();
+					assert_eq!(root.value, Value::Bool(want));
+					s.root_release(root).unwrap();
+				}
+			}
+			s.root_invalidate(&x).unwrap();
+			let root = run(&mut vm, &p, &mut s, &[&x], false).unwrap();
+			assert_eq!(root.value, Value::Bool(false));
+			s.root_release(root).unwrap();
+			s.root_release(x).unwrap();
+		}
+		empty(&s);
+	}
+
+	#[test]
+	fn tree_binary_leaves_and_object_precedence() {
+		let mut m = Module::with_item(["tiny"]).unwrap();
+		let has = |t: OwnedTreeInput| matches!(t.node(0).unwrap().kind(), TreeKind::Bytes(_));
+		m.host_function_tree_input("tree", |_: crate::Value| false, has)
+			.unwrap();
+		m.host_function_binary_tree("packet", |_: crate::Value| false, has)
+			.unwrap();
+		m.host_function_binary_trees(
+			"object",
+			|_: crate::Value, _: &str| false,
+			|_: OwnedTreeInput, _: &str| true,
+			None,
+		)
+		.unwrap();
+		let c = installed(m);
+		let mut vm = executor(&c);
+		let mut s = Store::new(Limits::default()).unwrap();
+		let x = binary(&mut s, b"x");
+		let bad = s.root_bool(false);
+		for (name, want) in [("tree", false), ("packet", true)] {
+			let root = run(&mut vm, &program(&c, name, 1), &mut s, &[&x], true).unwrap();
+			assert_eq!(root.value, Value::Bool(want));
+			s.root_release(root).unwrap();
+		}
+		let p = program(&c, "object", 2);
+		for moved in [false, true] {
+			if moved {
+				s.root_invalidate(&x).unwrap();
+			}
+			let f = run(&mut vm, &p, &mut s, &[&x, &bad], false).unwrap_err();
+			assert_eq!(
+				f.error.detail,
+				Detail::HostExpectedType {
+					expected: stock::Object::HASH,
+					actual: stock::Bytes::HASH,
+					arg: Some(0)
+				}
+			);
+		}
+		let obj = s.record(Type::Object, &[]).unwrap();
+		let obj = s.export(obj);
+		s.root_invalidate(&obj).unwrap();
+		let f = run(&mut vm, &p, &mut s, &[&obj, &bad], true).unwrap_err();
+		assert!(f.host_message.unwrap().contains("moved"));
+		let v = s.root_list(Type::Vec, &[&bad, &bad]).unwrap();
+		let guard = s.sort_begin(v.value).unwrap();
+		assert_eq!(
+			s.host_packet(v.value, &mut Some(false)).unwrap_err().kind,
+			ErrorKind::AccessConflict
+		);
+		s.release(guard).unwrap();
+		for root in [x, bad, obj, v] {
+			s.root_release(root).unwrap();
+		}
+		empty(&s);
+	}
+
+	fn object(fields: &[(&str, stock::Value)]) -> stock::Value {
+		let mut obj = stock::Object::new();
+		for (name, v) in fields {
+			obj.insert(crate::alloc::String::try_from(*name).unwrap(), v.clone())
+				.unwrap();
+		}
+		stock::Value::new(obj).unwrap()
+	}
+	fn leaf(data: &[u8]) -> stock::Value {
+		stock::Value::new(stock::Bytes::from_slice(data).unwrap()).unwrap()
+	}
+	fn list(xs: &[stock::Value]) -> stock::Value {
+		let mut items = crate::alloc::Vec::new();
+		for x in xs {
+			items.try_push(x.clone()).unwrap();
+		}
+		stock::Value::vec(items).unwrap()
+	}
+	std::thread_local! {static EFFECTS:Cell<usize>=const{Cell::new(0)};}
+	fn response(
+		status: i64,
+		_: TextOrBytes,
+	) -> core::result::Result<stock::Value, std::string::String> {
+		EFFECTS.with(|c| c.set(c.get() + 1));
+		let b = leaf(b"abc");
+		let values = list(&[b.clone(), leaf(b""), leaf(b"")]);
+		let headers = object(&[("x", values.clone())]);
+		Ok(match status {
+			1 => object(&[("headers", headers), ("bad", values)]),
+			2 => object(&[("body", b.clone()), ("other", b)]),
+			3 => panic!("binary response failure"),
+			4 => object(&[("body", list(&[b]))]),
+			_ => object(&[("body", b), ("headers", headers)]),
+		})
+	}
+	fn responses() -> Context {
+		let mut m = Module::with_item(["tiny"]).unwrap();
+		m.host_function_binary_input(
+			"web",
+			|_: i64, _: crate::Value| (),
+			response,
+			Some(Certificate::WEB_RESPONSE),
+		)
+		.unwrap();
+		m.host_function_binary_input(
+			"other",
+			|_: i64, _: crate::Value| (),
+			response,
+			Some(Certificate::JSON_RESULT),
+		)
+		.unwrap();
+		m.host_function_with_output("unauthorized", || leaf(b""), Certificate::WEB_RESPONSE)
+			.unwrap();
+		m.host_function_with_output(
+			"marker",
+			|| leaf(b""),
+			Certificate {
+				nodes: &[OutputShape::Bytes],
+				root: 0,
+			},
+		)
+		.unwrap();
+		m.host_function_binary_trees(
+			"tree",
+			|_: i64, _: crate::Value, _: &str, _: crate::Value| (),
+			|i: i64, _: OwnedTreeInput, _: &str, _: OwnedTreeInput| {
+				response(i, TextOrBytes::Rejected)
+			},
+			Some(Certificate::WEB_RESPONSE),
+		)
+		.unwrap();
+		installed(m)
+	}
+	#[test]
+	fn result_requires_evidence_and_every_path() {
+		let ctx = responses();
+		for name in ["unauthorized", "marker"] {
+			assert!(ctx.host(crate::Hash::type_hash(["tiny", name])).is_none());
+		}
+		let mut vm = executor(&ctx);
+		// The first slot must still win over a packet too large to build.
+		let mut limited = Store::new(Limits {
+			bytes: 16384,
+			..Limits::default()
+		})
+		.unwrap();
+		let no = limited.root_bool(false);
+		let yes = limited.root_i64(1);
+		let text = limited.root_string("x").unwrap();
+		let leaf = binary(&mut limited, &[0; 1024]);
+		let packet = limited.root_list(Type::Vec, &[&leaf; 20]).unwrap();
+		assert_eq!(
+			limited
+				.host_packet(packet.value, &mut Some(false))
+				.unwrap_err()
+				.kind,
+			ErrorKind::StoreCapacity
+		);
+		let tree = program(&ctx, "tree", 4);
+		let before = (limited.live_entries(), limited.payload_bytes());
+		for sliced in [false, true] {
+			let trace = Executor::host_trace_begin();
+			let bad = run(
+				&mut vm,
+				&tree,
+				&mut limited,
+				&[&no, &packet, &text, &yes],
+				sliced,
+			)
+			.unwrap_err();
+			assert_eq!(trace.finish(), ["adapter-start"]);
+			assert!(
+				matches!(
+					bad.error.detail,
+					Detail::HostExpectedNumber { arg: Some(0), .. }
+				),
+				"{bad:?}"
+			);
+			let trace = Executor::host_trace_begin();
+			let good = run(
+				&mut vm,
+				&tree,
+				&mut limited,
+				&[&yes, &packet, &text, &yes],
+				sliced,
+			)
+			.unwrap_err();
+			assert!(trace.finish().is_empty());
+			assert_eq!(good.error.kind, ErrorKind::StoreCapacity);
+			assert!(vm.is_idle());
+			assert_eq!(before, (limited.live_entries(), limited.payload_bytes()));
+		}
+		for root in [packet, leaf, text, yes, no] {
+			limited.root_release(root).unwrap();
+		}
+		empty(&limited);
+		let mut s = Store::new(Limits::default()).unwrap();
+		let x = binary(&mut s, b"");
+		let status = s.root_i64(0);
+		let text = s.root_string("a").unwrap();
+		let p = program(&ctx, "web", 2);
+		for sliced in [false, true] {
+			let y = run(&mut vm, &p, &mut s, &[&status, &x], sliced).unwrap();
+			s.root_release(y).unwrap();
+			for (name, id, arg) in [
+				("web", 0, &text),
+				("web", 0, &status),
+				("other", 0, &x),
+				("web", 1, &x),
+				("web", 2, &x),
+				("web", 4, &x),
+			] {
+				let code = program(&ctx, name, 2);
+				let n = s.root_i64(id);
+				let before = EFFECTS.with(Cell::get);
+				let f = run(&mut vm, &code, &mut s, &[&n, arg], sliced).unwrap_err();
+				assert!(
+					matches!(f.error.detail, Detail::HostDynamic { .. }),
+					"{f:?}"
+				);
+				assert_eq!(EFFECTS.with(Cell::get), before + 1);
+				s.root_release(n).unwrap();
+			}
+		}
+		let tree = program(&ctx, "tree", 4);
+		let mut deep = s.root_retain(&x).unwrap();
+		for _ in 0..stock::MAX_VALUE_DEPTH {
+			let parent = s.root_list(Type::Vec, &[&deep]).unwrap();
+			s.root_release(deep).unwrap();
+			deep = parent;
+		}
+		assert!(run(
+			&mut vm,
+			&tree,
+			&mut s,
+			&[&status, &deep, &text, &status],
+			false
+		)
+		.is_err());
+		s.root_release(deep).unwrap();
+		s.root_invalidate(&x).unwrap();
+		assert!(run(&mut vm, &tree, &mut s, &[&status, &x, &text, &status], true).is_err());
+		assert!(run(&mut vm, &p, &mut s, &[&status, &x], false).is_err());
+		for root in [x, status, text] {
+			s.root_release(root).unwrap();
+		}
+		empty(&s);
+	}
+	#[test]
+	fn binary_response_shares_only_its_own_graph() {
+		let ctx = responses();
+		let mut vm = executor(&ctx);
+		let mut s = Store::new(Limits::default()).unwrap();
+		let p = program(&ctx, "web", 2);
+		let x = binary(&mut s, b"abc");
+		let status = s.root_i64(0);
+		let y = run(&mut vm, &p, &mut s, &[&status, &x], false).unwrap();
+		let obj = s.variant_parts(y.value).unwrap().2.unwrap();
+		let body = s.field(obj, "body").unwrap();
+		let headers = s.field(obj, "headers").unwrap();
+		let items = s.field(headers, "x").unwrap();
+		let first = s.get(items, 0).unwrap();
+		let second = s.get(items, 1).unwrap();
+		let third = s.get(items, 2).unwrap();
+		assert_eq!(body, first);
+		assert_ne!(second, third);
+		assert_ne!(body, x.value);
+		s.set_local_byte(body, 0, 0).unwrap();
+		s.set_local_byte(x.value, 1, 1).unwrap();
+		assert_eq!(s.local_bytes(first).unwrap().as_slice(), b"\0bc");
+		assert_eq!(s.local_bytes(x.value).unwrap().as_slice(), b"a\x01c");
+		for v in [body, headers, items, first, second, third] {
+			s.release(v).unwrap();
+		}
+		s.root_release(y).unwrap();
+		let n = s.root_i64(3);
+		let before = EFFECTS.with(Cell::get);
+		let f = run(&mut vm, &p, &mut s, &[&n, &x], false).unwrap_err();
+		assert_eq!(f.error.detail, Detail::HostPanicked);
+		assert_eq!(EFFECTS.with(Cell::get), before + 1);
+		let blocked = leaf(b"x");
+		let lease = blocked.borrow_mut::<stock::Bytes>().unwrap();
+		let root =
+			stock::Value::new(Ok::<_, stock::Value>(object(&[("body", blocked.clone())]))).unwrap();
+		assert!(matches!(
+			dynamic::convert(&mut vm, &mut s, &root, true)
+				.unwrap_err()
+				.detail,
+			Detail::HostDynamic {
+				reason: crate::execution::error::HostDynamicReason::OutputAccess,
+				..
+			}
+		));
+		drop(lease);
+		for r in [x, n, status] {
+			s.root_release(r).unwrap();
+		}
+		empty(&s);
+	}
+	#[test]
+	fn binary_import_charges_and_unwinds() {
+		let mut vm = Executor::new().unwrap();
+		let result = stock::Value::new(Ok::<_, stock::Value>(object(&[
+			("body", leaf(&[42; 4096])),
+			("headers", object(&[("x", list(&[leaf(&[43; 4096])]))])),
+		])))
+		.unwrap();
+		let mut s = Store::new(Limits::default()).unwrap();
+		let v = dynamic::convert(&mut vm, &mut s, &result, true).unwrap();
+		let required = s.payload_bytes();
+		s.release(v).unwrap();
+		empty(&s);
+		for bytes in [required - 1, required] {
+			let mut s = Store::new(Limits {
+				bytes,
+				..Limits::default()
+			})
+			.unwrap();
+			let imported = dynamic::convert(&mut vm, &mut s, &result, true);
+			assert_eq!(imported.is_ok(), bytes == required);
+			if let Ok(v) = imported {
+				s.release(v).unwrap();
+			}
+			empty(&s);
+		}
+		let mut partial = false;
+		let mut complete = false;
+		for limit in 0..=32768 {
+			let mut s = Store::new(Limits::default()).unwrap();
+			let trace = Executor::host_trace_begin();
+			let out = crate::alloc::limit::with(limit, || {
+				dynamic::convert(&mut vm, &mut s, &result, true)
+			})
+			.call();
+			let calls = trace.finish();
+			if let Ok(v) = out {
+				s.release(v).unwrap();
+				complete = true;
+			} else if calls.iter().filter(|x| **x == "dynamic-node").count() > 1 {
+				partial = true;
+			}
+			empty(&s);
+			if complete {
+				break;
+			}
+		}
+		assert!(partial && complete);
 	}
 }

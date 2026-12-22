@@ -265,7 +265,7 @@ impl<'a> View<'a> {
 					return Err("owned JSON depth frontier reached without depth check".into());
 				}
 				K::Scalar(value) => View::Legacy(value.clone()).kind()?,
-				K::String(_) => Kind::Leaf,
+				K::String(_) | K::Bytes(_) => Kind::Leaf,
 				K::Vec | K::Tuple | K::Object => Kind::Sequence {
 					object: matches!(node.kind(), K::Object),
 					len: node.len(),
@@ -478,6 +478,7 @@ impl serde::Serialize for Serialized<'_> {
 			// Delegate every primitive to the SAME Rune Value Serialize implementation.
 			K::Scalar(v) => v.serialize(s),
 			K::String(v) => s.serialize_str(v.as_str()),
+			K::Bytes(b) => s.serialize_bytes(b.as_slice()),
 			K::Option(false) => s.serialize_none(),
 			K::Option(true) => s.serialize_some(&Serialized(
 				self.0,
@@ -521,7 +522,7 @@ pub(crate) fn install(
 ) -> crate::Result<Vec<crate::host::HostFunction>> {
 	let mut module = rune::Module::with_crate("json")?;
 	module.host_function_owned_output("parse", parse, parse_owned)?;
-	module.host_function_tree_input(
+	module.host_function_binary_tree(
 		"stringify",
 		|value: Value| stringify(&value),
 		stringify_owned,

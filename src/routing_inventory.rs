@@ -105,7 +105,7 @@ fn host_policy() -> Vec<HostPolicy> {
 		"json::stringify",
 		"()",
 		Class::TreeInput,
-		"OwnedTreeInput: bounded owned tree",
+		"OwnedTreeInput: bounded owned tree including Bytes",
 		"Result<String,String>",
 	);
 	add(
@@ -119,7 +119,7 @@ fn host_policy() -> Vec<HostPolicy> {
 		"process::run",
 		"\"\",[],#{}",
 		Class::TreeInput,
-		"(&str, owned args, owned options)",
+		"(&str, owned args, owned options with String or Bytes input)",
 		"certified owned process result",
 	);
 	add(
@@ -140,22 +140,22 @@ fn host_policy() -> Vec<HostPolicy> {
 		"web::parse_form",
 		"()",
 		Class::StringInput,
-		"String or payload-free rejection",
+		"String, Bytes or payload-free rejection",
 		"Result<Object<String>,String>",
 	);
 	add(
 		"web::response",
 		"200,\"\",\"text/plain\",#{}",
 		Class::TreeInput,
-		"Value options/body",
-		"undeclared dynamic output",
+		"status, String or Bytes body, content type, owned headers",
+		"certified response with String or Bytes body and header values",
 	);
 	add(
 		"web::html web::text",
 		"200,()",
 		Class::StringInput,
-		"(i64, String or payload-free rejection)",
-		"certified owned string-body response result",
+		"(i64, String, Bytes or payload-free rejection)",
+		"certified response with String or Bytes body",
 	);
 	add(
 		"fs::read_bytes",
@@ -168,7 +168,7 @@ fn host_policy() -> Vec<HostPolicy> {
 		"fs::write_new fs::write fs::append",
 		"\"\",\"\"",
 		Class::StringInput,
-		"(&str, String or payload-free rejection)",
+		"(&str, String, Bytes or payload-free rejection)",
 		"Result<(),String>",
 	);
 	add(
@@ -252,7 +252,7 @@ fn host_policy() -> Vec<HostPolicy> {
 		"http::request",
 		"\"GET\",\"\",#{}",
 		Class::Awaited,
-		"Value options",
+		"owned options with String or Bytes body",
 		"tracked future",
 	);
 	add(

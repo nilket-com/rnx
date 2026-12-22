@@ -161,6 +161,11 @@ impl<'a> OptionValue<'a> {
 				.map(|v| v.as_slice().to_vec())
 				.map_err(|_| "body must be String or Bytes".into());
 		}
+		if let Self::Owned(tree, id) = self
+			&& let Some(rune::host::TreeKind::Bytes(b)) = tree.node(id).map(|n| n.kind())
+		{
+			return Ok(b.as_slice().to_vec());
+		}
 		Err("body must be String or Bytes".into())
 	}
 	fn fields(
@@ -453,7 +458,7 @@ pub fn install(
 		let legacy_scope = scope.clone();
 		let fresh_state = state.clone();
 		let fresh_scope = scope.clone();
-		module.host_function_await(
+		module.host_function_binary_await(
 			"request",
 			move |method: &str, url: &str, options: Value| {
 				let url = url.to_owned();

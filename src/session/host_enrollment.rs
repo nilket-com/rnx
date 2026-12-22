@@ -403,8 +403,7 @@ fn string_responses_moved_and_bytes_contracts() {
 		let a = parity_old(&mut vm_session, &moved);
 		let b = parity_new(&mut engine_session, &moved);
 		assert_eq!(a["value"], "Err(\"web: expected String or Bytes\")", "{a}");
-		assert_ne!(b["outcome"], "ok", "{b}");
-		assert!(b["message"].as_str().unwrap().contains("moved"), "{b}");
+		assert_eq!(a, b, "{moved}");
 		let bytes = format!(r#"web::{name}(200,b"x").unwrap().body == b"x""#);
 		let a = parity_old(&mut vm_session, &bytes);
 		let b = parity_new(&mut engine_session, &bytes);

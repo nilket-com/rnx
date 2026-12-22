@@ -271,7 +271,7 @@ pub(crate) fn install_with_exit(
 	exit: fn(i64) -> Result<()>,
 ) -> crate::Result<Vec<crate::host::HostFunction>> {
 	let mut module = Module::with_crate("process")?;
-	module.host_function_tree_inputs(
+	module.host_function_binary_trees(
 		"run",
 		|program: &str, args: Value, options: Value| run(program, args, options, false),
 		run_execution,
