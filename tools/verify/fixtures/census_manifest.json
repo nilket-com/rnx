@@ -1485,7 +1485,7 @@
   },
   "registration_policy": {
     "whole_files_sha256": {
-      "src/fs.rs": "089b8ca5b28eedf37b847952273ce564baf4cfeb60cfc01e2c3a4e3f9be7f494",
+      "src/fs.rs": "d345776f9cb8c336d3fdeade4c9960159df9d3f72b5d293ad30b80764c17a587",
       "src/io.rs": "3171fff7c5077c5862a27152978164bbb383b1dcb20d832a9bb4310852cf5c3d",
       "src/json.rs": "ac34a6bbf4d2e7263812272b5f9b48c03d1a48cd1529e544c436782ad8aac3f6",
       "src/path.rs": "c43463be50ac5f9292f72588d9db2508571c0cc8e3c4c3f2b93ba2661fe37051",

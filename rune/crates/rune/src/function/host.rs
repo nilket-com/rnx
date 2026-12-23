@@ -95,6 +95,8 @@ pub enum OutputShape {
 	Union(&'static [usize]),
 	/// Declare a type outside the closed importer domain. The execution core refuses the call.
 	Unsupported(Hash),
+	/// Exactly these keys, each with its own value shape.
+	Fields(&'static [(&'static str, usize)]),
 }
 
 /// A trusted host promise about all outputs, bound to the installed handler.
@@ -147,6 +149,69 @@ impl OutputCertificate {
 		nodes: &[OutputShape::Vec(1), OutputShape::Scalar(HostType::String)],
 		root: 0,
 	};
+	// Membership is a least fixed point. A bit can only be added once.
+	pub(crate) fn close_unions(self, mut mask: u64) -> u64 {
+		loop {
+			let before = mask;
+			for (i, node) in self.nodes.iter().enumerate() {
+				if let OutputShape::Union(arms) = node {
+					if arms.iter().any(|&arm| mask & (1 << arm) != 0) {
+						mask |= 1 << i;
+					}
+				}
+			}
+			if mask == before {
+				return mask;
+			}
+		}
+	}
+
+	#[cold]
+	fn valid_producer(self) -> bool {
+		use OutputShape as S;
+		const LIMIT: usize = u64::BITS as usize;
+		let nodes = self.nodes;
+		let len = nodes.len();
+		if len > LIMIT || !nodes.contains(&S::Bytes) {
+			return false;
+		}
+		let Some(S::Result(_, err)) = nodes.get(self.root) else {
+			return false;
+		};
+		if nodes.get(*err) != Some(&S::Scalar(HostType::String)) {
+			return false;
+		}
+		let mut concrete = 0;
+		for (i, shape) in nodes.iter().enumerate() {
+			let valid = match *shape {
+				S::Unsupported(_)
+				| S::Scalar(HostType::OwnedTreeInput | HostType::OpaqueShared) => false,
+				S::Scalar(_) | S::Ordering | S::Bytes => true,
+				S::Vec(n) | S::Object(n) | S::Option(n) => n < len,
+				S::Tuple(items) | S::Union(items) => {
+					items.len() <= LIMIT && items.iter().all(|&n| n < len)
+				}
+				S::Result(ok, err) => ok < len && err < len,
+				S::Fields(fields) => {
+					fields.len() <= LIMIT
+						&& fields.iter().enumerate().all(|(j, &(key, n))| {
+							n < len
+								&& key.len() <= LIMIT
+								&& !fields[..j].iter().any(|&(other, _)| key == other)
+						})
+				}
+			};
+			if !valid {
+				return false;
+			}
+			if !matches!(shape, S::Union(_)) {
+				concrete |= 1 << i;
+			}
+		}
+		// Even an unused union must have a path to a non-union node.
+		self.close_unions(concrete).count_ones() as usize == len
+	}
+
 	fn importable(self) -> bool {
 		let valid = |i: usize| i < self.nodes.len();
 		valid(self.root)
@@ -157,7 +222,7 @@ impl OutputCertificate {
 				OutputShape::Tuple(items) => items.iter().all(|i| valid(*i)),
 				OutputShape::Union(items) => !items.is_empty() && items.iter().all(|i| valid(*i)),
 				OutputShape::Result(ok, err) => valid(*ok) && valid(*err),
-				OutputShape::Bytes | OutputShape::Unsupported(_) => false,
+				OutputShape::Bytes | OutputShape::Unsupported(_) | OutputShape::Fields(_) => false,
 			})
 	}
 	fn certifies(self, output: HostOutputKind) -> bool {
@@ -532,10 +597,18 @@ pub(crate) enum InputPolicy {
 	ObjectFirst,
 	WebLast,
 	WebTree,
+	Producer,
+	ProducerTree,
 }
 impl InputPolicy {
+	pub(crate) fn producer(self) -> bool {
+		matches!(self, Self::Producer | Self::ProducerTree)
+	}
 	pub(crate) fn tree(self) -> bool {
-		matches!(self, Self::TreeBytes | Self::ObjectFirst | Self::WebTree)
+		matches!(
+			self,
+			Self::TreeBytes | Self::ObjectFirst | Self::WebTree | Self::ProducerTree
+		)
 	}
 	pub(crate) fn web(self) -> bool {
 		matches!(self, Self::WebLast | Self::WebTree)
@@ -742,6 +815,16 @@ impl AlternateHost {
 		use HostType::{OwnedTreeInput, String, I64};
 		let e = self.enrollment;
 		let s = e.signature;
+		if self.policy.producer() {
+			return s.valid()
+				&& !s.arguments.contains(&HostType::OpaqueShared)
+				&& self.policy.tree() == s.arguments.contains(&OwnedTreeInput)
+				&& matches!(
+					(self.await_only, s.output),
+					(false, HostOutputKind::ResultDynamicString) | (true, HostOutputKind::Dynamic)
+				)
+				&& e.certificate.is_some_and(OutputCertificate::valid_producer);
+		}
 		if !self.policy.web() {
 			return e.admitted();
 		}

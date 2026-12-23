@@ -557,6 +557,8 @@ mod http_tests {
 		] {
 			for expression in [
 				format!("{path}({arguments})"),
+				format!("{path}({arguments});42"),
+				format!("let held={path};42"),
 				path.to_owned(),
 				format!("{path}({arguments}).await"),
 			] {

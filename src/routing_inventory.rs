@@ -18,8 +18,6 @@ enum Class {
 	StringInput,
 	TreeInput,
 	Awaited,
-	AsyncBytes,
-	Undeclared,
 	HostValue,
 }
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +25,7 @@ struct HostPolicy {
 	path: &'static str,
 	args: &'static str,
 	class: Class,
+	producer: bool,
 	input: &'static str,
 	output: &'static str,
 }
@@ -46,6 +45,13 @@ fn host_policy() -> Vec<HostPolicy> {
 				path,
 				args,
 				class,
+				producer: matches!(
+					path,
+					"process::run_bytes"
+						| "fs::read_bytes"
+						| "http::get_bytes"
+						| "http::request_bytes"
+				),
 				input,
 				output,
 			});
@@ -111,9 +117,9 @@ fn host_policy() -> Vec<HostPolicy> {
 	add(
 		"process::run_bytes",
 		"\"\",[],#{}",
-		Class::Undeclared,
+		Class::TreeInput,
 		"Value args/options",
-		"undeclared dynamic output",
+		"process result with Bytes stdout and stderr",
 	);
 	add(
 		"process::run",
@@ -160,9 +166,9 @@ fn host_policy() -> Vec<HostPolicy> {
 	add(
 		"fs::read_bytes",
 		"\"\"",
-		Class::Undeclared,
+		Class::DynamicOutput,
 		"&str",
-		"Bytes: no Root representation",
+		"Result<Bytes,String>",
 	);
 	add(
 		"fs::write_new fs::write fs::append",
@@ -258,16 +264,16 @@ fn host_policy() -> Vec<HostPolicy> {
 	add(
 		"http::get_bytes",
 		"\"\"",
-		Class::AsyncBytes,
+		Class::Awaited,
 		"&str",
-		"bytes output remains unavailable",
+		"response with Bytes body",
 	);
 	add(
 		"http::request_bytes",
 		"\"GET\",\"\",#{}",
-		Class::AsyncBytes,
+		Class::Awaited,
 		"Value options",
-		"bytes output remains unavailable",
+		"response with Bytes body",
 	);
 	add(
 		"interchange::Dense::shape interchange::Dense::names interchange::Dense::dtype",
@@ -419,8 +425,6 @@ fn host_inventory(root: &Path) -> Result<Json> {
 			Class::StringInput => "string-input",
 			Class::TreeInput => "tree-input",
 			Class::Awaited => "awaited",
-			Class::AsyncBytes => "undeclared",
-			Class::Undeclared => "undeclared",
 			Class::HostValue => "host-value",
 		};
 		assert_eq!(
@@ -457,14 +461,10 @@ fn host_inventory(root: &Path) -> Result<Json> {
 					assert!(observed.is_ok(), "{}: {:?}", p.path, observed.err());
 					"conditional-admission"
 				}
-				Class::Awaited | Class::AsyncBytes => {
+				Class::Awaited => {
 					assert_eq!(
 						observed.err().and_then(|e| e.refusal),
-						Some(if p.class == Class::Awaited {
-							Refusal::AwaitRequired
-						} else {
-							Refusal::Native
-						}),
+						Some(Refusal::AwaitRequired),
 						"{}",
 						p.path
 					);
@@ -480,25 +480,24 @@ fn host_inventory(root: &Path) -> Result<Json> {
 					));
 					let result =
 						domain.compile_session(&c, &mut src, &mut Diagnostics::new(), 1, &[], &[]);
-					if p.class == Class::Awaited {
-						assert!(result.is_ok(), "{}: {:?}", p.path, result.err());
-					} else {
+					if p.producer {
 						assert_eq!(result.err().and_then(|e| e.refusal), Some(Refusal::Native));
-					}
-					if p.class == Class::Awaited {
-						"direct-await-only; bare call requires await"
+						let file = format!("pub async fn main(){{{}({}).await}}", p.path, p.args);
+						assert!(
+							frontend::compile_file(
+								&mut sources(&file),
+								&c,
+								&mut Diagnostics::new(),
+								1
+							)
+							.is_ok(),
+							"{}",
+							p.path
+						);
 					} else {
-						"compile-refusal:Native"
+						assert!(result.is_ok(), "{}: {:?}", p.path, result.err());
 					}
-				}
-				Class::Undeclared => {
-					assert_eq!(
-						observed.err().and_then(|e| e.refusal),
-						Some(Refusal::Native),
-						"{}",
-						p.path
-					);
-					"compile-refusal:Native"
+					"direct-await-only; bare call requires await"
 				}
 				Class::HostValue => {
 					assert_eq!(
@@ -1020,7 +1019,7 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::RangeTo => "range",
 			Type::Iterator => "builtin iterator",
 			Type::Function => "same-program function",
-			Type::Bytes => "discarded or length-only local literal; no Root type",
+			Type::Bytes => "shared byte string in the execution store",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");
@@ -1039,7 +1038,7 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 	>;
 	let _: PrepareEntry = Executor::prepare;
 	Ok(
-		json!({"Bytes":"no Root type; HTTP input envelope cannot be imported","host_values":"session Store owns runtime::Value, the legacy Any object; replace its native ownership/borrow and host-handler ABI before removing the legacy runtime","executor_api":"synchronous complete invoke and exclusive resumable sliced invocation; async remains legacy"}),
+		json!({"Bytes":"shared byte strings outside sessions","host_values":"session Store owns runtime::Value, the legacy Any object; replace its native ownership/borrow and host-handler ABI before removing the legacy runtime","executor_api":"synchronous complete invoke and exclusive resumable sliced invocation; async remains legacy"}),
 	)
 }
 
@@ -1061,12 +1060,15 @@ fn registered_host_shapes_and_source_entry_paths_match_policy() {
 fn host_refusal_reasons_match_registration_policy() {
 	for policy in host_policy() {
 		let reason = crate::session::domain_session::host_wait_reason(policy.path);
-		match policy.class {
-			Class::Undeclared | Class::AsyncBytes => assert_ne!(
+		if policy.producer {
+			assert_ne!(
 				reason, "host enrollment",
 				"missing specific refusal reason: {}",
 				policy.path
-			),
+			);
+			continue;
+		}
+		match policy.class {
 			Class::Typed
 			| Class::DynamicOutput
 			| Class::StringInput
@@ -1107,11 +1109,9 @@ pub(crate) fn session_parity_hosts(remove: bool) -> Result<Json> {
 			rows.push(crate::session::parity::observe_host_value(p.path)?);
 			continue;
 		}
-		if matches!(p.class, Class::Awaited | Class::AsyncBytes) {
+		if p.class == Class::Awaited {
 			rows.extend(crate::session::parity::awaiting::host(
-				p.path,
-				p.args,
-				p.class == Class::AsyncBytes,
+				p.path, p.args, p.producer,
 			)?);
 			continue;
 		}
@@ -1125,7 +1125,33 @@ pub(crate) fn session_parity_hosts(remove: bool) -> Result<Json> {
 			life.close()?;
 			continue;
 		}
-		match compile(&c, &source) {
+		let observed = if p.producer {
+			let mut domain = rune::execution::domain::ProgramDomain::new(
+				Default::default(),
+				Default::default(),
+				c.execution_runtime()?,
+			)
+			.map_err(|e| format!("{e:?}"))?;
+			let input = format!("pub fn main(s){{let r={input};(#{{}},r)}}");
+			let result = domain
+				.compile_session(
+					&c,
+					&mut sources(&input),
+					&mut Diagnostics::new(),
+					1,
+					&[],
+					&[],
+				)
+				.map(|_| ());
+			assert_eq!(
+				result.as_ref().err().and_then(|e| e.refusal),
+				Some(Refusal::Native)
+			);
+			result
+		} else {
+			compile(&c, &source).map(|_| ())
+		};
+		match observed {
 			Err(e) if e.refusal.is_some() => {
 				rows.push(json!({"function":p.path,"input":input,"class":"Refused for a host function","reason":crate::session::domain_session::host_wait_reason(p.path),"construct":p.path,"input_shape":p.input,"work_group":crate::session::domain_session::host_wait_reason(p.path)}));
 			}

@@ -801,12 +801,21 @@ impl Executor {
 		clear(&mut scratch[..count as usize]);
 		#[cfg(test)]
 		fault_tests::observe("output-start");
-		let result = self.import_output(
-			store,
-			&output,
-			signature.output,
-			policy.web() && delivered == Some(true),
-		);
+		let result = if policy.producer() {
+			dynamic::producer(
+				self,
+				store,
+				&output,
+				binding.certificate.ok_or_else(invalid)?,
+			)
+		} else {
+			self.import_output(
+				store,
+				&output,
+				signature.output,
+				policy.web() && delivered == Some(true),
+			)
+		};
 		drop(output);
 		let value = result?;
 		#[cfg(test)]
@@ -2323,5 +2332,174 @@ mod binary_arguments {
 			}
 		}
 		assert!(partial && complete);
+	}
+
+	const BINARY_FIELDS: Certificate = {
+		use OutputShape as S;
+		Certificate {
+			nodes: &[
+				S::Result(1, 2),
+				S::Fields(&[("body", 3), ("headers", 4), ("status", 5)]),
+				S::Scalar(HostType::String),
+				S::Bytes,
+				S::Object(6),
+				S::Scalar(HostType::I64),
+				S::Vec(2),
+			],
+			root: 0,
+		}
+	};
+
+	fn reply(mode: i64) -> core::result::Result<stock::Value, std::string::String> {
+		EFFECTS.with(|v| v.set(v.get() + 1));
+		let b = leaf(b"abc");
+		let status = stock::Value::from(200i64);
+		let headers = object(&[("h", list(&[crate::to_value("value").unwrap()]))]);
+		Ok(match mode {
+			1 => object(&[("body", b), ("headers", headers)]),
+			2 => object(&[
+				("status", status.clone()),
+				("body", b),
+				("headers", headers),
+				("extra", status),
+			]),
+			3 => object(&[
+				("body", b),
+				("headers", headers),
+				("status", leaf(b"wrong")),
+			]),
+			4 => object(&[
+				("body", b.clone()),
+				("headers", object(&[("h", list(&[b]))])),
+				("status", status),
+			]),
+			5 => object(&[
+				("body", status.clone()),
+				("headers", headers),
+				("status", status),
+			]),
+			6 => stock::Value::from(1i64),
+			7 => return Err("script error".into()),
+			_ => object(&[("status", status), ("headers", headers), ("body", b)]),
+		})
+	}
+
+	fn byte_context() -> Context {
+		let mut m = Module::with_item(["tiny"]).unwrap();
+		m.host_function_producer("read", |_: i64| (), reply, BINARY_FIELDS)
+			.unwrap();
+		m.host_function_with_output("ordinary", || leaf(b"bad"), Certificate::JSON_RESULT)
+			.unwrap();
+		installed(m)
+	}
+
+	#[test]
+	fn byte_producer_checks_the_entire_result_before_import() {
+		let ctx = byte_context();
+		let mut vm = executor(&ctx);
+		let mut s = Store::new(Limits::default()).unwrap();
+		let read = program(&ctx, "read", 1);
+		for mode in 0..=7 {
+			let arg = s.root_i64(mode);
+			EFFECTS.with(|v| v.set(0));
+			let trace = Executor::host_trace_begin();
+			let out = run(&mut vm, &read, &mut s, &[&arg], true);
+			let steps = trace.finish();
+			assert_eq!(EFFECTS.with(Cell::get), 1);
+			if matches!(mode, 0 | 7) {
+				s.root_release(out.unwrap()).unwrap();
+			} else {
+				let failure = out.unwrap_err();
+				assert_eq!(failure.error.kind, ErrorKind::Host);
+				assert!(failure.error.location.is_some());
+				assert!(!steps.contains(&"dynamic-build"));
+			}
+			s.root_release(arg).unwrap();
+			empty(&s);
+		}
+		let ordinary = program(&ctx, "ordinary", 0);
+		assert_eq!(
+			run(&mut vm, &ordinary, &mut s, &[], false)
+				.unwrap_err()
+				.error
+				.kind,
+			ErrorKind::Host
+		);
+		empty(&s);
+	}
+
+	#[test]
+	fn byte_producer_validates_each_edge_and_the_outer_tag() {
+		use OutputShape as S;
+		const CERT: Certificate = Certificate {
+			nodes: &[
+				S::Result(1, 2),
+				S::Fields(&[("a", 3), ("b", 4)]),
+				S::Scalar(HostType::String),
+				S::Vec(5),
+				S::Vec(6),
+				S::Bytes,
+				S::Union(&[5, 2]),
+			],
+			root: 0,
+		};
+		let mut vm = Executor::new().unwrap();
+		let mut s = Store::new(Limits::default()).unwrap();
+		let bad = stock::Value::new(Err::<stock::Value, _>(leaf(b"bad"))).unwrap();
+		for value in [bad, stock::Value::unit(), leaf(b"bad")] {
+			assert!(dynamic::producer(&mut vm, &mut s, &value, CERT).is_err());
+			empty(&s);
+		}
+		for valid in [true, false] {
+			let shared = list(&[if valid {
+				leaf(b"same")
+			} else {
+				crate::to_value("string").unwrap()
+			}]);
+			let graph = object(&[("b", shared.clone()), ("a", shared)]);
+			let root = stock::Value::new(Ok::<_, stock::Value>(graph)).unwrap();
+			let result = dynamic::producer(&mut vm, &mut s, &root, CERT);
+			assert_eq!(result.is_ok(), valid);
+			if let Ok(value) = result {
+				s.release(value).unwrap();
+			}
+			empty(&s);
+		}
+	}
+
+	#[test]
+	fn byte_producer_failure_restores_the_store_without_repeating_the_call() {
+		let ctx = byte_context();
+		let read = program(&ctx, "read", 1);
+		for partial in [false, true] {
+			let mut vm = executor(&ctx);
+			let mut s = Store::new(Limits {
+				bytes: if partial { 65536 } else { 1 },
+				..Limits::default()
+			})
+			.unwrap();
+			let arg = s.root_i64(0);
+			EFFECTS.with(|v| v.set(0));
+			let trace = Executor::host_trace_begin();
+			dynamic::FAIL_SECOND.with(|flag| flag.set(partial));
+			let failure = run(&mut vm, &read, &mut s, &[&arg], false).unwrap_err();
+			let steps = trace.finish();
+			assert_eq!(failure.error.kind, ErrorKind::StoreCapacity);
+			let at = failure.error.location.unwrap();
+			assert_eq!(
+				&"pub fn main(a) { tiny::read(a) }"[at.start as usize..at.end as usize],
+				"tiny::read(a)"
+			);
+			assert_eq!(EFFECTS.with(Cell::get), 1);
+			assert_eq!(
+				steps
+					.iter()
+					.filter(|&&event| event == "dynamic-node")
+					.count(),
+				if partial { 2 } else { 0 }
+			);
+			s.root_release(arg).unwrap();
+			empty(&s);
+		}
 	}
 }

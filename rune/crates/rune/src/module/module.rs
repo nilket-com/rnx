@@ -666,6 +666,109 @@ impl Module {
 		self.function_inner(data, Docs::EMPTY, None)
 	}
 
+	/// Declare a synchronous byte producer.
+	/// The alternate must return an owned snapshot matching the certificate,
+	/// rooted at Result(ok, String) with at least one Bytes node.
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_producer<N, F, A, G, B>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: crate::host::OutputCertificate,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Plain, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::HostFunction<B>,
+		B: FunctionArgs,
+	{
+		let data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
+		self.install_producer(data, adapter, G::signature(), certificate, false)
+	}
+
+	/// Declare a synchronous byte producer with owned tree arguments.
+	/// The alternate must return an owned snapshot matching the certificate,
+	/// rooted at Result(ok, String) with at least one Bytes node.
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_producer_trees<N, F, A, G, B>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: crate::host::OutputCertificate,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Plain, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::MixedTreeInputFunction<B>,
+		B: FunctionArgs,
+	{
+		let data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
+		self.install_producer(data, adapter, G::tree_signature(), certificate, false)
+	}
+
+	/// Declare a byte producer for an immediate await.
+	/// The alternate must return an owned snapshot matching the certificate,
+	/// rooted at Result(ok, String) with at least one Bytes node.
+	#[doc(hidden)]
+	#[cfg(feature = "execution")]
+	pub fn host_function_producer_await<N, F, A, G, B>(
+		&mut self,
+		name: N,
+		vm_handler: F,
+		adapter: G,
+		certificate: crate::host::OutputCertificate,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		F: Function<A, crate::function::Async, Return: MaybeTypeOf>,
+		A: FunctionArgs,
+		G: crate::function::host::AwaitHostFunction<B>,
+		B: FunctionArgs,
+	{
+		let data = FunctionData::new::<N, F, A, crate::function::Async>(name, vm_handler)?;
+		self.install_producer(data, adapter, G::await_signature(), certificate, true)
+	}
+
+	#[cfg(feature = "execution")]
+	fn install_producer<G, B>(
+		&mut self,
+		mut data: FunctionData,
+		adapter: G,
+		signature: crate::function::host::HostSignature,
+		certificate: crate::host::OutputCertificate,
+		await_only: bool,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		G: Function<B, crate::function::Plain>,
+		B: FunctionArgs,
+	{
+		use crate::function::host::{AlternateHost, HostEnrollment, HostType, InputPolicy};
+		let policy = if signature.arguments.contains(&HostType::OwnedTreeInput) {
+			InputPolicy::ProducerTree
+		} else {
+			InputPolicy::Producer
+		};
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
+			adapter.call(stack, addr, args, output)
+		})?;
+		data.alternate_host = Some(AlternateHost {
+			policy,
+			await_only,
+			handler,
+			enrollment: HostEnrollment {
+				signature,
+				certificate: Some(certificate),
+			},
+		});
+		self.function_inner(data, Docs::EMPTY, None)
+	}
+
 	/// Enroll a session-only direct awaited host call, preserving its legacy future.
 	/// The adapter drives owned native work without callbacks or script reentry.
 	/// Ordinary calls and future values are refused by the execution compiler.

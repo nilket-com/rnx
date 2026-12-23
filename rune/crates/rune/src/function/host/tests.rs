@@ -322,3 +322,152 @@ fn owned_output_effect_once_and_failed_conversion_releases_nothing_twice() {
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 }
+
+const BINARY: OutputCertificate = OutputCertificate {
+	nodes: &[
+		OutputShape::Result(1, 2),
+		OutputShape::Bytes,
+		OutputShape::Scalar(HostType::String),
+	],
+	root: 0,
+};
+
+fn binary_result() -> Result<crate::Value, std::string::String> {
+	Ok(crate::Value::new(crate::runtime::Bytes::from_slice(b"abc").unwrap()).unwrap())
+}
+
+#[test]
+fn producer_certificate_is_checked_at_installation() {
+	use OutputShape as S;
+	const ERR: S = S::Scalar(HostType::String);
+	const ROOT: S = S::Result(1, 2);
+	let invalid: &[&'static [S]] = &[
+		&[],
+		&[S::Bytes],
+		&[ROOT, S::Bytes],
+		&[ROOT, S::Bytes, S::Bytes],
+		&[ROOT, S::Scalar(HostType::I64), ERR],
+		&[ROOT, S::Bytes, ERR, S::Object(4)],
+		&[ROOT, S::Bytes, ERR, S::Fields(&[("a", 1), ("a", 2)])],
+		&[ROOT, S::Bytes, ERR, S::Fields(&[("a", 4)])],
+		&[ROOT, S::Bytes, ERR, S::Union(&[])],
+		&[ROOT, S::Bytes, ERR, S::Union(&[4]), S::Union(&[3])],
+		&[ROOT, S::Bytes, ERR, S::Union(&[1; 65])],
+		&[ROOT, S::Bytes, ERR, S::Tuple(&[1; 65])],
+		&[
+			ROOT,
+			S::Bytes,
+			ERR,
+			S::Fields(&[(
+				"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklm",
+				1,
+			)]),
+		],
+		&[ROOT, S::Bytes, ERR, S::Scalar(HostType::OwnedTreeInput)],
+		&[ROOT, S::Bytes, ERR, S::Unsupported(Hash::EMPTY)],
+	];
+	for &nodes in invalid {
+		let mut m = Module::new();
+		m.host_function_producer(
+			"source",
+			value,
+			binary_result,
+			OutputCertificate { nodes, root: 0 },
+		)
+		.unwrap();
+		let mut c = Context::new();
+		c.install(m).unwrap();
+		assert!(c.lookup_function(Hash::type_hash(["source"])).is_some());
+		assert!(c.host(Hash::type_hash(["source"])).is_none(), "{nodes:?}");
+	}
+	const fn nodes<const N: usize>() -> [S; N] {
+		let mut v = [S::Bytes; N];
+		v[0] = ROOT;
+		v[2] = ERR;
+		v
+	}
+	const FULL: [S; 64] = nodes();
+	const LARGE: [S; 65] = nodes();
+	for (nodes, ok) in [(&FULL[..], true), (&LARGE[..], false)] {
+		assert_eq!(OutputCertificate { nodes, root: 0 }.valid_producer(), ok);
+	}
+	assert!(!OutputCertificate {
+		root: usize::MAX,
+		..BINARY
+	}
+	.valid_producer());
+	assert!(OutputCertificate {
+		nodes: &[ROOT, S::Union(&[3]), ERR, S::Union(&[1, 4]), S::Bytes],
+		root: 0
+	}
+	.valid_producer());
+}
+
+#[test]
+fn producer_permission_belongs_to_one_installed_adapter() {
+	use std::sync::{
+		atomic::{AtomicUsize, Ordering},
+		Arc,
+	};
+	let calls = Arc::new(AtomicUsize::new(0));
+	let install = |mode| {
+		let mut m = Module::new();
+		let count = calls.clone();
+		let call = move || {
+			count.fetch_add(1, Ordering::SeqCst);
+			binary_result()
+		};
+		match mode {
+			0 => {
+				m.function("produce", call).build().unwrap();
+			}
+			1 => {
+				m.host_function_with_output("produce", call, BINARY)
+					.unwrap();
+			}
+			_ => {
+				m.host_function_producer("produce", value, call, BINARY)
+					.unwrap();
+			}
+		}
+		let mut c = Context::with_default_modules().unwrap();
+		c.install(m).unwrap();
+		c
+	};
+	let source = "pub fn main(){produce()}";
+	let original = install(2);
+	let program = compile(&original, source).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let main = Hash::type_hash(["main"]);
+	for mode in 0..3 {
+		let other = install(mode);
+		executor
+			.set_host_runtime(Some(other.execution_runtime().unwrap()))
+			.unwrap();
+		assert!(executor
+			.invoke(
+				&program,
+				&mut store,
+				program.function(main).unwrap(),
+				&[],
+				100
+			)
+			.unwrap_err()
+			.remaining_work
+			.is_none());
+		assert_eq!(calls.load(Ordering::SeqCst), 0);
+		let own = compile(&other, source);
+		if mode < 2 {
+			assert_eq!(own.err().unwrap().refusal, Some(Refusal::Native));
+		} else {
+			let own = own.unwrap();
+			let root = executor
+				.invoke(&own, &mut store, own.function(main).unwrap(), &[], 100)
+				.unwrap();
+			store.root_release(root).unwrap();
+			assert_eq!(calls.load(Ordering::SeqCst), 1);
+		}
+	}
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+}

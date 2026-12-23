@@ -1,6 +1,7 @@
 //! Transactional dynamic host output import. No protocols or recursive data walk.
 use super::*;
 use crate::execution::error::HostDynamicReason as Reason;
+use crate::function::host::{OutputCertificate, OutputShape};
 use crate::runtime::{Inline, Ref, Repr};
 use core::mem::size_of;
 
@@ -130,6 +131,36 @@ enum Link {
 	Leaf(Value),
 	Node(usize),
 }
+impl Link {
+	// Inline values have no plan node. Classify them where the edge is read.
+	fn membership(&self, cert: OutputCertificate, masks: &[u64]) -> u64 {
+		let kind = match self {
+			Self::Node(id) => return masks[*id],
+			Self::Leaf(Value::Unit) => HostType::Unit,
+			Self::Leaf(Value::Bool(_)) => HostType::Bool,
+			Self::Leaf(Value::I64(_)) => HostType::I64,
+			Self::Leaf(Value::U64(_)) => HostType::U64,
+			Self::Leaf(Value::F64(_)) => HostType::F64,
+			Self::Leaf(Value::Char(_)) => HostType::Char,
+			Self::Leaf(Value::Ordering(_)) => {
+				return shape_mask(cert, |shape| shape == OutputShape::Ordering)
+			}
+			_ => return 0,
+		};
+		shape_mask(cert, |shape| shape == OutputShape::Scalar(kind))
+	}
+}
+
+fn shape_mask(cert: OutputCertificate, matches: impl Fn(OutputShape) -> bool) -> u64 {
+	let mut mask = 0;
+	for (i, &shape) in cert.nodes.iter().enumerate() {
+		if matches(shape) {
+			mask |= 1 << i;
+		}
+	}
+	cert.close_unions(mask)
+}
+
 struct Node {
 	original: stock::Value,
 	source: Source,
@@ -182,6 +213,9 @@ impl Budget {
 		self.check(0)
 	}
 }
+#[cfg(test)]
+std::thread_local! {pub(super) static FAIL_SECOND:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+
 struct Plan {
 	nodes: Vec<Node>,
 	edges: Vec<Link>,
@@ -355,6 +389,55 @@ impl Plan {
 		}
 		Ok(root)
 	}
+	// Classify each allocation once in child-first order. Every parent checks
+	// its own edge, including when two fields share the same allocation.
+	fn check_producer(&mut self, root: &Link, cert: OutputCertificate) -> Result<()> {
+		use OutputShape as S;
+		let mut masks = Vec::new();
+		let scratch = self.budget.scratch;
+		self.budget.reserve(&mut masks, self.nodes.len())?;
+		masks.try_resize_with(self.nodes.len(), || 0u64)?;
+		for &id in &self.order {
+			let node = &self.nodes[id];
+			let children = &self.edges[node.start..node.start + node.len];
+			let accepts =
+				|edge: &Link, index: usize| edge.membership(cert, &masks) & (1 << index) != 0;
+			let mask = shape_mask(cert, |shape| match (&node.source, shape) {
+				(Source::Bytes(_), S::Bytes) | (Source::String(_), S::Scalar(HostType::String)) => {
+					true
+				}
+				(Source::Vec(_), S::Vec(n))
+				| (Source::Object(_), S::Object(n))
+				| (Source::Option(_), S::Option(n)) => children.iter().all(|edge| accepts(edge, n)),
+				(Source::Tuple(_), S::Tuple(items)) => {
+					items.len() == node.len
+						&& children
+							.iter()
+							.zip(items)
+							.all(|(edge, &n)| accepts(edge, n))
+				}
+				(Source::Result(value), S::Result(ok, err)) => {
+					accepts(&children[0], if value.is_ok() { ok } else { err })
+				}
+				(Source::Object(object), S::Fields(fields)) => {
+					fields.len() == node.len
+						&& object.iter().zip(children).all(|((key, _), edge)| {
+							fields
+								.iter()
+								.any(|&(name, n)| name == key.as_str() && accepts(edge, n))
+						})
+				}
+				_ => false,
+			});
+			masks[id] = mask;
+		}
+		if root.membership(cert, &masks) & (1 << cert.root) == 0 {
+			return Err(failed(Reason::Unsupported, None));
+		}
+		self.budget.scratch = scratch;
+		Ok(())
+	}
+
 	// Child-first completion reversed visits every parent before its children.
 	// A node reached through two different contexts must satisfy both. In
 	// particular an illegal path stays illegal even across a shared subgraph.
@@ -434,6 +517,10 @@ impl Plan {
 			let links = &self.edges[node.start..node.start + node.len];
 			#[cfg(test)]
 			fault_tests::observe("dynamic-node");
+			#[cfg(test)]
+			if self.order.get(1) == Some(&id) && FAIL_SECOND.with(|flag| flag.replace(false)) {
+				return Err(error(ErrorKind::StoreCapacity));
+			}
 			let planned_bytes = node.source.payload()?;
 			let before_bytes = store.payload_bytes();
 			let value = match &node.source {
@@ -522,6 +609,28 @@ pub(super) fn convert(
 	if plan.has_bytes {
 		plan.check_positions(&root)?;
 	}
+	finish(executor, store, plan, root)
+}
+
+#[cold]
+#[inline(never)]
+pub(super) fn producer(
+	executor: &mut Executor,
+	store: &mut Store,
+	value: &stock::Value,
+	cert: OutputCertificate,
+) -> Result<Value> {
+	let mut plan = Plan::new(store, true)?;
+	#[cfg(test)]
+	fault_tests::observe("dynamic-plan");
+	let root = plan.walk(value, store)?;
+	// A result with no bytes still has to satisfy the complete certificate.
+	plan.check_producer(&root, cert)?;
+	finish(executor, store, plan, root)
+}
+
+#[inline(always)]
+fn finish(executor: &mut Executor, store: &mut Store, mut plan: Plan, root: Link) -> Result<Value> {
 	if let Err(primary) = plan.build(store) {
 		executor.pending_host_cleanup = plan.release(store);
 		return Err(primary);

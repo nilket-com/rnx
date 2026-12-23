@@ -192,6 +192,21 @@ fn compiler_reports_resolved_host_for_imported_and_aliased_calls() {
 			.insert(rune::Source::memory(source).unwrap())
 			.unwrap();
 		let mut diagnostics = rune::Diagnostics::new();
+		assert!(
+			rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 1).is_ok()
+		);
+	}
+	for source in [
+		"pub fn main(){std::future::join(())}",
+		"use std::future::join as save; pub fn main(){save(())}",
+		"use std::future::join;pub fn main(){join(())}",
+	] {
+		let context = crate::routing_inventory::session_parity_context().unwrap();
+		let mut sources = rune::Sources::new();
+		sources
+			.insert(rune::Source::memory(source).unwrap())
+			.unwrap();
+		let mut diagnostics = rune::Diagnostics::new();
 		let error = rune::execution::frontend::compile(&mut sources, &context, &mut diagnostics, 1)
 			.err()
 			.unwrap();
@@ -208,7 +223,7 @@ fn compiler_reports_resolved_host_for_imported_and_aliased_calls() {
 			.expect("resolved host diagnostic");
 		assert_eq!(
 			host.to_string().trim_start_matches("::"),
-			"process::run_bytes"
+			"std::future::join"
 		);
 	}
 }

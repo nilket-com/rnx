@@ -227,13 +227,14 @@ fn run_execution(
 	program: &str,
 	args: rune::host::OwnedTreeInput,
 	options: rune::host::OwnedTreeInput,
+	bytes: bool,
 ) -> std::result::Result<Result<Value>, rune::runtime::VmError> {
 	let request = Request::parse(program, Input::owned(&args), Input::owned(&options))
 		.map_err(|e| format!("cannot run {program}: {e}"));
 	// No packet or borrowed view lives across child spawn/wait/cleanup.
 	drop(args);
 	drop(options);
-	finish_execution(request.and_then(|request| launch(program, request, false)))
+	finish_execution(request.and_then(|request| launch(program, request, bytes)))
 }
 pub(crate) fn finish_execution(
 	result: Result<Value>,
@@ -243,6 +244,32 @@ pub(crate) fn finish_execution(
 	}
 	Ok(result)
 }
+
+const BINARY_PROCESS: rune::host::OutputCertificate = {
+	use rune::host::{HostType as T, OutputShape as S};
+	rune::host::OutputCertificate {
+		nodes: &[
+			S::Result(1, 2),
+			S::Fields(&[
+				("code", 3),
+				("timed_out", 4),
+				("cancelled", 4),
+				("truncated", 4),
+				("cut_short", 4),
+				("unreadable", 4),
+				("stdout", 5),
+				("stderr", 5),
+			]),
+			S::Scalar(T::String),
+			S::Union(&[6, 7]),
+			S::Scalar(T::Bool),
+			S::Bytes,
+			S::Scalar(T::I64),
+			S::Scalar(T::Unit),
+		],
+		root: 0,
+	}
+};
 
 const STRING_PROCESS: rune::host::OutputCertificate = {
 	use rune::host::{HostType as T, OutputShape as S};
@@ -274,14 +301,15 @@ pub(crate) fn install_with_exit(
 	module.host_function_binary_trees(
 		"run",
 		|program: &str, args: Value, options: Value| run(program, args, options, false),
-		run_execution,
+		|program: &str, args, options| run_execution(program, args, options, false),
 		Some(STRING_PROCESS),
 	)?;
-	module
-		.function("run_bytes", |program: &str, args: Value, options: Value| {
-			run(program, args, options, true)
-		})
-		.build()?;
+	module.host_function_producer_trees(
+		"run_bytes",
+		|program: &str, args: Value, options: Value| run(program, args, options, true),
+		|program: &str, args, options| run_execution(program, args, options, true),
+		BINARY_PROCESS,
+	)?;
 	module.host_function("exit", exit)?;
 	context.install(module)?;
 	Ok(vec![

@@ -22324,3 +22324,22 @@ fn byte_values_flow_through_captures_and_collections() {
 		}
 	}
 }
+
+#[test]
+fn file_and_process_byte_results_use_the_execution_engine() {
+	for (case, source) in [
+		(
+			"binary-file",
+			r#"pub fn main(_){let read=fs::read_bytes;let x=read("input")?;let y=x;y[0]=42;(x,y.len())}"#,
+		),
+		(
+			"binary-process",
+			r#"pub fn main(_){let r=process::run_bytes("/bin/cat",["input"],#{})?;(r.stdout,r.stderr,r.code)}"#,
+		),
+	] {
+		let root = scratch(case);
+		fs::write(root.join("input"), [0, 255, 128, 97]).unwrap();
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify(&root, &[], "rnx: engine=execution ");
+	}
+}

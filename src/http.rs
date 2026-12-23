@@ -422,6 +422,22 @@ impl reqwest::dns::Resolve for FixtureResolver {
 	}
 }
 
+const BINARY_RESPONSE: rune::host::OutputCertificate = {
+	use rune::host::{HostType as T, OutputShape as S};
+	rune::host::OutputCertificate {
+		nodes: &[
+			S::Result(1, 2),
+			S::Fields(&[("status", 3), ("url", 2), ("headers", 4), ("body", 5)]),
+			S::Scalar(T::String),
+			S::Scalar(T::I64),
+			S::Object(6),
+			S::Bytes,
+			S::Vec(2),
+		],
+		root: 0,
+	}
+};
+
 pub fn install(
 	context: &mut Context,
 	state: &State,
@@ -479,31 +495,53 @@ pub fn install(
 		)?;
 	}
 	{
-		let state = state.clone();
-		let scope = scope.clone();
-		module
-			.function("get_bytes", move |url: &str| {
+		let vm_state = state.clone();
+		let vm_scope = scope.clone();
+		let wait_state = state.clone();
+		let wait_scope = scope.clone();
+		module.host_function_producer_await(
+			"get_bytes",
+			move |url: &str| {
 				let url = url.to_owned();
 				let request = Request::parse("GET", &url, None);
-				let state = state.clone();
-				scope.track(async move { state.request(url, request, true).await })
-			})
-			.build()?;
+				let state = vm_state.clone();
+				vm_scope.track(async move { state.request(url, request, true).await })
+			},
+			move |url: &str| {
+				let url = url.to_owned();
+				let request = Request::parse("GET", &url, None);
+				let state = wait_state.clone();
+				let future =
+					wait_scope.track(async move { state.request(url, request, true).await });
+				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+			},
+			BINARY_RESPONSE,
+		)?;
 	}
 	{
-		let state = state.clone();
-		let scope = scope.clone();
-		module
-			.function(
-				"request_bytes",
-				move |method: &str, url: &str, options: Value| {
-					let url = url.to_owned();
-					let request = Request::parse(method, &url, Some(options));
-					let state = state.clone();
-					scope.track(async move { state.request(url, request, true).await })
-				},
-			)
-			.build()?;
+		let vm_state = state.clone();
+		let vm_scope = scope.clone();
+		let wait_state = state.clone();
+		let wait_scope = scope.clone();
+		module.host_function_producer_await(
+			"request_bytes",
+			move |method: &str, url: &str, options: Value| {
+				let url = url.to_owned();
+				let request = Request::parse(method, &url, Some(options));
+				let state = vm_state.clone();
+				vm_scope.track(async move { state.request(url, request, true).await })
+			},
+			move |method: &str, url: &str, options: rune::host::OwnedTreeInput| {
+				let url = url.to_owned();
+				let request = Request::parse_owned(method, &url, &options);
+				let state = wait_state.clone();
+				drop(options);
+				let future =
+					wait_scope.track(async move { state.request(url, request, true).await });
+				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+			},
+			BINARY_RESPONSE,
+		)?;
 	}
 	for (name, doc) in [
 		("get", "get(url).await -> Result<object>: bounded HTTP GET"),

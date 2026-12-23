@@ -115,6 +115,7 @@ impl Lower<'_, '_> {
 
 	#[cold]
 	pub(super) fn host_value(&mut self, hash: Hash, out: u32, span: Span) -> Result<bool> {
+		self.check_byte_host(hash, span)?;
 		let id = if let Some(&id) = self.transaction.callable_ids.get(&hash) {
 			id
 		} else {

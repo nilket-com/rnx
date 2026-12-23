@@ -4,6 +4,18 @@
   "source_transitions": [
     {
       "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute/host_bridge.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "host_call"
+      },
+      "baseline": "ab499936f1e28311bc6c512d61e96a6ca08978e9",
+      "old_sha256": "fe467f0c525cb55471ee6a0207583f2af3b3d3f4812a30ed31a5b600203916d0",
+      "new_sha256": "72be09615daa4748c2edbf498cb8db001473cb9c82388fe6f2df360f4f7efe7f",
+      "adr": "plans/adr/0493_host_functions_that_produce_byte_strings_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",

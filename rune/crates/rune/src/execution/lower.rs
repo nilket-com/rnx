@@ -1857,6 +1857,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Fn(hash) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
+		self.check_byte_host(hash, span)?;
 		if self.context.host_is_wait_adapter(hash) {
 			return self.refuse_async_host(hash, Refusal::FutureValue, expr.span);
 		}
@@ -2508,6 +2509,29 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
+	// Refuse at the original resolution site, before choosing wait advice or
+	// checking arity. Only missing byte evidence maps to the named host error.
+	#[inline(never)]
+	fn check_byte_host(&mut self, hash: Hash, span: Span) -> Result<()> {
+		if !self
+			.context
+			.host(hash)
+			.is_some_and(|host| host.policy.producer())
+		{
+			return Ok(());
+		}
+		if self.file_locals {
+			match self.transaction.byte_producer(self.context, false) {
+				Ok(()) => return Ok(()),
+				Err(e) if e.refusal == Some(Refusal::ByteStr) => (),
+				Err(e) => return Err(e.at(self.location(span))),
+			}
+		}
+		let at = self.location(span);
+		(self.resolve)(Resolve::Script(hash), at)?;
+		Err(self.refused(span, Refusal::Native))
+	}
+
 	// Error-only state must not enlarge every ordinary recursive call frame.
 	#[cold]
 	#[inline(never)]
@@ -2680,6 +2704,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 			return Err(self.refused(span, Refusal::Await));
 		}
+		self.check_byte_host(hash, expr.span)?;
 		if !self.context.host_is_wait_adapter(hash) {
 			// Preserve the named unenrolled-host diagnostic; this can never execute.
 			let at = self.location(expr.span);
@@ -2714,6 +2739,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	#[inline(never)]
 	fn call(&mut self, call: &hir::ExprCall<'_>, out: u32, span: Span) -> Result<()> {
 		if let hir::Call::Meta { hash } = call.call {
+			self.check_byte_host(hash, span)?;
 			if self.context.host_is_wait_adapter(hash) {
 				return self.refuse_async_host(hash, Refusal::AwaitRequired, span);
 			}

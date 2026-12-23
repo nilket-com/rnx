@@ -349,6 +349,21 @@ fn remove_dir_all(path: &str) -> Result<()> {
 	}
 	disk::remove_dir_all(path).map_err(err)
 }
+fn read_binary(path: &str) -> std::result::Result<Result<Value>, rune::runtime::VmError> {
+	Ok(match read_bytes(path) {
+		Ok(bytes) => Ok(rune::to_value(bytes)?),
+		Err(message) => Err(message),
+	})
+}
+
+const FILE_BYTES: rune::host::OutputCertificate = {
+	use rune::host::{HostType, OutputShape as S};
+	rune::host::OutputCertificate {
+		nodes: &[S::Result(1, 2), S::Bytes, S::Scalar(HostType::String)],
+		root: 0,
+	}
+};
+
 pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	let mut module = Module::with_crate("fs")?;
 	let mut names = Vec::new();
@@ -365,10 +380,6 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 			module.host_function(stringify!($name), $name)?;
 			reg!(@record $name, $doc);
 		}};
-		($name:ident, $doc:literal) => {{
-			module.function(stringify!($name), $name).build()?;
-			reg!(@record $name, $doc);
-		}};
 		(@record $name:ident, $doc:literal) => {{
 			names.push(HostFunction {
 				path: concat!("fs::", stringify!($name)).into(),
@@ -380,8 +391,9 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 		execution read,
 		"read(path) -> Result<String>: a regular file as UTF-8, up to 8 MiB; use read_bytes for other bytes"
 	);
+	module.host_function_producer("read_bytes", read_bytes, read_binary, FILE_BYTES)?;
 	reg!(
-		read_bytes,
+		@record read_bytes,
 		"read_bytes(path) -> Result<Bytes>: a regular file's bytes, up to 8 MiB"
 	);
 	reg!(

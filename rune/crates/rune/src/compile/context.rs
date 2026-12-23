@@ -3169,4 +3169,120 @@ mod byte_evidence_tests {
 		}
 		assert_eq!(counts, [36, 47]);
 	}
+	#[test]
+	fn host_sources_require_byte_evidence_even_before_the_first_effect() {
+		use crate::host::{HostType, OutputCertificate, OutputShape as S};
+		use std::sync::{
+			atomic::{AtomicUsize, Ordering},
+			Arc,
+		};
+		const CERT: OutputCertificate = OutputCertificate {
+			nodes: &[S::Result(1, 2), S::Bytes, S::Scalar(HostType::String)],
+			root: 0,
+		};
+		let calls = Arc::new(AtomicUsize::new(0));
+		let mut m = crate::Module::new();
+		let count = calls.clone();
+		m.host_function("mark", move || {
+			count.fetch_add(1, Ordering::SeqCst);
+		})
+		.unwrap();
+		m.host_function_producer(
+			"produce",
+			|| (),
+			|| -> core::result::Result<crate::Value, std::string::String> {
+				Err("script error".into())
+			},
+			CERT,
+		)
+		.unwrap();
+		m.host_function_producer_await(
+			"wait_for_bytes",
+			|_: &str| async {},
+			|_: &str| Ok::<_, crate::runtime::VmError>(crate::Value::unit()),
+			CERT,
+		)
+		.unwrap();
+		let other = Context::with_default_modules().unwrap();
+		let cases = [
+			"pub fn main(){mark();produce()}",
+			"pub fn main(){mark();produce();42}",
+			"pub fn main(){mark();let unused=produce;42}",
+			"pub fn main(){mark();if false {produce();} 42}",
+			"pub fn main(){mark();produce(1)}",
+			"pub async fn main(){mark();wait_for_bytes(\"\").await}",
+			"pub fn main(){mark();wait_for_bytes(\"\")}",
+			"pub fn main(){mark();let f=wait_for_bytes;42}",
+			"pub async fn main(){mark();wait_for_bytes().await}",
+		];
+		let file = |c: &Context, source: &str| {
+			let mut inputs = crate::Sources::new();
+			inputs
+				.insert(crate::Source::memory(source).unwrap())
+				.unwrap();
+			frontend::compile_file(&mut inputs, c, &mut crate::Diagnostics::new(), 1)
+				.map(|(p, _)| p)
+		};
+		for &(key, present) in BYTE_KEYS {
+			for remove in [false, true] {
+				if remove && !present {
+					continue;
+				}
+				let mut c = Context::with_default_modules().unwrap();
+				c.install(&m).unwrap();
+				let programs: std::vec::Vec<_> = cases[..6]
+					.iter()
+					.map(|src| file(&c, src).unwrap())
+					.collect();
+				if present {
+					c.functions.remove(&key).unwrap();
+					c.byte_providers.snapshot.take();
+				}
+				if !remove {
+					let replacement = other
+						.lookup_function(if present { key } else { INTO_BYTES })
+						.unwrap();
+					c.insert_native_fn_by_hash_for_test(key, replacement.clone())
+						.unwrap();
+				}
+				for text in cases {
+					let result = file(&c, text);
+					if key == INTO_BYTES {
+						// Conversion is independent of the complete method record.
+						if cases[..6].contains(&text) {
+							assert!(result.is_ok())
+						}
+						continue;
+					}
+					let failure = result.err().expect("missing evidence");
+					assert_eq!(failure.refusal, Some(Refusal::Native), "{text}");
+					let at = failure.location.unwrap();
+					assert_eq!(
+						at.start as usize,
+						text.find(if text.contains("produce") {
+							"produce"
+						} else {
+							"wait_for_bytes"
+						})
+						.unwrap()
+					);
+				}
+				let mut vm = Executor::new().unwrap();
+				vm.set_host_runtime(Some(c.execution_runtime().unwrap()))
+					.unwrap();
+				let mut store = Store::new(Default::default()).unwrap();
+				for program in programs {
+					let main = program.function(Hash::type_hash(["main"])).unwrap();
+					assert!(vm.prepare(&program, &mut store, main, &[]).is_err());
+					assert!(vm
+						.invoke(&program, &mut store, main, &[], 100)
+						.unwrap_err()
+						.remaining_work
+						.is_none());
+					assert_eq!(calls.load(Ordering::SeqCst), 0);
+					assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+				}
+			}
+		}
+	}
 }

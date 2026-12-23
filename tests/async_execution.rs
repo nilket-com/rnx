@@ -2474,3 +2474,55 @@ fn interrupted_nested_byte_result_is_not_repeated() {
 		}
 	}
 }
+
+#[test]
+fn interrupted_byte_requests_are_not_repeated() {
+	let oracle = file_oracle::fixture(
+		"stock",
+		env!("CARGO_MANIFEST_DIR"),
+		env!("CARGO_BIN_EXE_rnx"),
+	);
+	let cli = std::path::Path::new(env!("CARGO_BIN_EXE_rnx"));
+	for mode in ["off", "on"] {
+		for (binary, selection) in [
+			(oracle, "rnx: engine=legacy".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
+		] {
+			for get in [true, false] {
+				let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+				let url = format!("http://{}/wait", listener.local_addr().unwrap());
+				let path = script(
+					"interrupt-byte-request.rn",
+					&if get {
+						format!(
+							r#"pub async fn main(_){{println!("ready");http::get_bytes({url:?}).await?.body}}"#
+						)
+					} else {
+						format!(
+							r#"pub async fn main(_){{println!("ready");http::request_bytes("GET",{url:?},#{{}}).await?.body}}"#
+						)
+					},
+				);
+				let ran = interrupt_file(
+					binary,
+					&[
+						"run",
+						"--debug-engine",
+						&format!("--native={mode}"),
+						"--budget",
+						"2000000000",
+						path.to_str().unwrap(),
+					],
+					None,
+					Signal::WhenRequest(listener),
+				);
+				assert_eq!(ran.code, Some(130), "{}", ran.stderr);
+				assert_eq!(ran.stdout, "ready\n");
+				assert_eq!(ran.stderr, format!("{selection}\ninterrupted\n"));
+			}
+		}
+	}
+}
