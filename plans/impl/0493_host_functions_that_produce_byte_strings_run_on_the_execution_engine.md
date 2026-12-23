@@ -1,0 +1,50 @@
+# Implementation plan 0493: Host functions that produce byte strings run on the execution engine
+
+Plan: plans/adr/0493_host_functions_that_produce_byte_strings_run_on_the_execution_engine.md.
+
+## Steps
+
+1. Map on the published base ab499936, read-only except for a pilot in
+   scratch, with everything Control 1 asks for. Both reviewers accept it
+   before any edit. The map and its hash stay in scratch.
+2. The change, one unsigned commit on the plan, with the gate's
+   declarations if an item of its inventory changed. The comparison of
+   all 40 items runs first. The order of the work inside the commit is:
+   the certificate with its check and its walk, the declaration of a
+   source with the check of the context and the session's refusal, then
+   `fs::read_bytes` and `process::run_bytes`, then the two HTTP
+   functions, then the deletions. No source is enrolled in any build
+   that is tested before its check of the context and the session's
+   refusal are in it. A mistake in an added test's fixture is corrected
+   without a stop if the product, the map and every assertion stay as
+   strong, and the hand-off lists it. On nano, stopping at the first
+   failure:
+   - development compilation, formatting, Clippy, the naming check, the
+     preflight, the recorded hashes and
+     `ci/commit_subjects.py --development`;
+   - the exact exports, with the list of scored bodies that changed and
+     the cause of each, then the small loops and the startup count of
+     Decision 10, then the gate;
+   - the differential, the compiled-code digests, the engine tests, the
+     context tests, the tests of the host functions with their effects,
+     the session tests with the notebook's, both stack headroom tests,
+     the frame bounds and the allocation comparison;
+   - all 56 shared contracts of `rune-suite`, and then `wrong_arity`
+     alone with nothing beside it;
+   - the guard's tests, the Rune library's tests in every configuration
+     the final runs for it, the root suites, the final's controls, the
+     engine image's controls, the adapters, `cross` and the measurement
+     cases;
+   - a compile-only sweep of every configuration the final builds for a
+     touched package, with dependency info, that covers every touched
+     Rust file.
+3. On the exact unsigned candidate, on nano: Controls 3 to 6, the
+   identities and the corpus, and the gate and the startup count again
+   if the exports differ from those of Step 2. Commands and output
+   hashes are kept for the Results. No log is overwritten: each step
+   writes to its own directory.
+4. Hand-off: the complete unsigned candidate with the command and result
+   of every check and the attribution of each gate difference.
+5. Review and signing. The signed commit is checked to have the reviewed
+   tree and parent.
+6. One complete final on nano, then Results.
