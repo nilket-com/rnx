@@ -127,27 +127,26 @@ mod tests {
 		let id = program.function(Hash::type_hash(["main"])).unwrap();
 		let mut executor = Executor::new().unwrap();
 		let mut store = Store::new(HeapLimits::default()).unwrap();
-		executor
-			.prepare_file_result(&program, &mut store, id, &[])
+		let root = executor
+			.prepare(&program, &mut store, id, &[])
 			.unwrap()
-			.run(500)
-			.unwrap()
-			.observe(|view| {
-				let limits = Limits::complete();
-				assert_eq!(
-					render(view.root().unwrap(), None, &limits, false).unwrap(),
-					r#"b"a\"\\\x00\xff""#
-				);
-				let short = Limits {
-					string_bytes: 1,
-					..limits
-				};
-				assert_eq!(
-					render(view.root().unwrap(), None, &short, false).unwrap(),
-					"b\"a\"…(+4 bytes)"
-				);
-			})
+			.invoke(500)
 			.unwrap();
+		let view = store.root_view(&root, ViewLimits::default()).unwrap();
+		let limits = Limits::complete();
+		assert_eq!(
+			render(view.root().unwrap(), None, &limits, false).unwrap(),
+			r#"b"a\"\\\x00\xff""#
+		);
+		let short = Limits {
+			string_bytes: 1,
+			..limits
+		};
+		assert_eq!(
+			render(view.root().unwrap(), None, &short, false).unwrap(),
+			"b\"a\"…(+4 bytes)"
+		);
+		store.root_release(root).unwrap();
 	}
 
 	fn sources(text: &str) -> Sources {

@@ -28,7 +28,6 @@ mod literal_bytes;
 mod packed_array;
 #[cfg(test)]
 pub(crate) use cross::inject_stage as inject_cross_stage;
-pub use literal_bytes::{FileObservation, PreparedFileResult};
 pub use sliced::{SliceOutcome, SlicedInvocation};
 
 const MAX_FRAMES: usize = {
@@ -645,6 +644,13 @@ impl Executor {
 		program
 			.code
 			.validate_hosts(self.configured_host_runtime.as_deref())?;
+		if store.byte_mark {
+			self.check_byte_arguments(&program.code, store, Args::Roots(args))
+				.map_err(|e| match e.refusal {
+					Some(reason) => PrepareError::Refused(reason),
+					None => PrepareError::Invalid(e),
+				})?;
+		}
 		// This is a read-only admission operation. Classify its explicit refusal,
 		// not a runtime ErrorKind, and never run this mapping after execution.
 		self.validate_format_entry(
@@ -799,6 +805,9 @@ impl Executor {
 				return Err(error);
 			}
 			code.validate_hosts(self.configured_host_runtime.as_deref())?;
+			if store.byte_mark {
+				self.check_byte_arguments(code, store, Args::Roots(args))?;
+			}
 			Ok(())
 		})();
 		if let Err(error) = admission {
@@ -1298,7 +1307,7 @@ impl Executor {
 		if let Some(intrinsic) = crate::function::iter_terminal::Intrinsic::from_id(id) {
 			return self.terminal_call(store, function, base, out, intrinsic, args_start, args_len);
 		}
-		if (super::code::CLONE_LOCAL_BYTES..=super::code::DISCARD_LITERAL_BYTES).contains(&id) {
+		if (super::code::STRING_INTO_LOCAL_BYTES..=super::code::BIND_LITERAL_BYTES).contains(&id) {
 			return self.literal_bytes_call(store, function, base, out, id, args_start, args_len);
 		}
 		if args_len != certificate.arity
@@ -3253,6 +3262,17 @@ impl Executor {
 		args: Args<'_>,
 		fuel: usize,
 	) -> core::result::Result<Value, Failure> {
+		self.check_test_bytes(code, store, args)
+			.map_err(|error| Failure {
+				remaining_work: None,
+				numeric_context: None,
+				error,
+				missing_key: None,
+				panic_message: None,
+				host_message: None,
+				call_chain: Vec::new(),
+				cleanup_error: None,
+			})?;
 		#[cfg(not(all(feature = "native-code", target_arch = "x86_64", target_os = "linux")))]
 		return self
 			.invoke_args(code, store, function, args, fuel)
@@ -3272,6 +3292,17 @@ impl Executor {
 		args: &[Value],
 		fuel: usize,
 	) -> core::result::Result<Value, Failure> {
+		self.check_test_bytes(code, store, Args::Values(args))
+			.map_err(|error| Failure {
+				remaining_work: None,
+				numeric_context: None,
+				error,
+				missing_key: None,
+				panic_message: None,
+				host_message: None,
+				call_chain: Vec::new(),
+				cleanup_error: None,
+			})?;
 		#[cfg(not(all(feature = "native-code", target_arch = "x86_64", target_os = "linux")))]
 		return self
 			.invoke_args(code, store, function, Args::Values(args), fuel)
@@ -3353,6 +3384,8 @@ impl Executor {
 		fuel: usize,
 		entries: &impl super::region::cache::methods::EntryProgram,
 	) -> Root {
+		self.check_test_bytes(code, store, Args::Roots(args))
+			.expect("frame arguments");
 		let guard = super::region::cache::checkout_for_test(code).expect("loaded header");
 		let regions = guard.program().regions();
 		assert_eq!(regions.function(0).first().unwrap().0, 0);
@@ -3671,3 +3704,39 @@ mod logical_frame_tests {
 
 #[cfg(test)]
 mod entry_authority_tests;
+
+impl Executor {
+	#[cold]
+	#[inline(never)]
+	fn check_byte_arguments(&self, code: &Code, store: &Store, args: Args<'_>) -> Result<()> {
+		if !code.permits_bytes(self.configured_host_runtime.as_deref()) {
+			if let Args::Roots(roots) = args {
+				store.import_all(roots.iter().copied())?;
+			}
+			store.reject_byte_arguments((0..args.len()).map(|i| args.get(&self.slots, i)))?;
+		}
+		Ok(())
+	}
+
+	pub(super) fn validate_member_bytes(&self, code: &Code) -> Result<()> {
+		if !self
+			.configured_host_runtime
+			.as_deref()
+			.is_some_and(|r| code.matches_byte_runtime(r))
+		{
+			return Err(error(ErrorKind::InvalidCode));
+		}
+		Ok(())
+	}
+
+	#[cfg(test)]
+	fn check_test_bytes(&self, code: &Code, store: &Store, args: Args<'_>) -> Result<()> {
+		if store.is_closed() {
+			return Err(error(ErrorKind::ClosedStore));
+		}
+		if store.byte_mark {
+			self.check_byte_arguments(code, store, args)?;
+		}
+		Ok(())
+	}
+}

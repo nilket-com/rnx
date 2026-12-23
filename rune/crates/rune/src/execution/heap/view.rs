@@ -144,7 +144,6 @@ pub enum ViewKind<'a> {
 /// }
 /// ```
 pub struct RootView<'s> {
-	file: bool,
 	store: &'s Store,
 	root: Value,
 	remaining: Cell<usize>,
@@ -159,23 +158,11 @@ impl Store {
 			self.entry(handle)?;
 		}
 		Ok(RootView {
-			file: false,
 			store: self,
 			root: value,
 			remaining: Cell::new(limits.nodes),
 			depth: limits.depth,
 		})
-	}
-	pub(in crate::execution) fn file_view(&self, root: &Root) -> Result<RootView<'_>> {
-		let mut view = self.root_view(
-			root,
-			ViewLimits {
-				nodes: usize::MAX,
-				depth: usize::MAX,
-			},
-		)?;
-		view.file = true;
-		Ok(view)
 	}
 }
 
@@ -255,19 +242,14 @@ impl<'v, 's> ValueView<'v, 's> {
 		self.view.store.payload(handle)
 	}
 
-	/// Borrow a byte prefix and its untruncated length inside a file observation.
-	/// Ordinary views and non-byte nodes have no such access.
+	/// Borrow a byte prefix and its untruncated length.
+	/// Only a readable byte node supplies a prefix.
 	pub fn byte_prefix(&self, limit: usize) -> Result<(&'s [u8], usize)> {
-		if !self.view.file || !matches!(self.payload()?, Payload::Bytes(_)) {
+		if !matches!(self.payload()?, Payload::Bytes(_)) {
 			return Err(err(ErrorKind::Type));
 		}
 		let bytes = self.view.store.local_bytes(self.value)?;
 		Ok((&bytes[..limit.min(bytes.len())], bytes.len()))
-	}
-
-	#[cfg(test)]
-	pub(super) fn test_parts(&self) -> (&'s Store, Value) {
-		(self.view.store, self.value)
 	}
 
 	/// Inspect the node's shape without copying any children.

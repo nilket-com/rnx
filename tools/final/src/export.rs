@@ -262,7 +262,7 @@ const PROJECT_AFTER: &str = "tools/project/src/catalog.rs";
 const WORDING_BEFORE: &str = "d1_message.rs";
 const WORDING_AFTER: &str = "missing_method_wording.rs";
 
-fn wording_path(core: &str, leaf: &str) -> String {
+fn core_path(core: &str, leaf: &str) -> String {
 	format!("{}/{core}/{leaf}", crate::module_paths::REPO)
 }
 
@@ -277,12 +277,18 @@ const WATCHER_AFTER: &str = "cargo:rerun-if-env-changed=CARGO_FEATURE_BUILTIN_CL
 // A historical layout undoes a prefix of these steps, newest first.
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
+	ByteProofs,
 	Builtin,
 	CatalogAndWording,
 	ModuleRoots,
 }
 
-const STEPS: [Step; 3] = [Step::Builtin, Step::CatalogAndWording, Step::ModuleRoots];
+const STEPS: [Step; 4] = [
+	Step::ByteProofs,
+	Step::Builtin,
+	Step::CatalogAndWording,
+	Step::ModuleRoots,
+];
 
 #[derive(Clone, Copy)]
 struct ExportLayout {
@@ -352,6 +358,29 @@ fn undo_files(data: &[u8], moves: &[(&str, &str)]) -> Result<Vec<u8>> {
 	Ok(out)
 }
 
+// Older layouts always have both files, including before the module root move.
+const PROOFS: [&str; 2] = ["frontend/byte_returns.rs", "lower/literal_bytes.rs"];
+
+fn has_proofs(source: &Path, core: &str) -> Result<bool> {
+	let [a, b] = PROOFS.map(|leaf| {
+		crate::module_paths::disk(source, &core_path(core, leaf)).map_err(anyhow::Error::msg)
+	});
+	match (a?, b?) {
+		(Some(false), Some(false)) => Ok(true),
+		(None, None) => Ok(false),
+		_ => bail!("mixed byte proof layout"),
+	}
+}
+
+fn restore_proofs(data: &[u8], core: &str) -> Result<Vec<u8>> {
+	use std::io::Write;
+	let mut manifest = data.to_vec();
+	for leaf in PROOFS {
+		writeln!(manifest, "RE\tsource\t100644\t{}", core_path(core, leaf))?;
+	}
+	undo_files(&manifest, &[])
+}
+
 // Both names must be checked, including links at an otherwise absent path.
 fn uses_prior_name(source: &Path, prior: &str, current: &str) -> Result<bool> {
 	let kind = |p| crate::module_paths::disk(source, p).map_err(anyhow::Error::msg);
@@ -373,6 +402,7 @@ fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
 	let mut layout = ExportLayout::CURRENT;
 	for (index, step) in STEPS.into_iter().enumerate() {
 		let prior = match step {
+			Step::ByteProofs => has_proofs(source, core)?,
 			Step::Builtin => uses_prior_name(source, IMAGE_BEFORE, IMAGE_AFTER)?,
 			Step::CatalogAndWording => {
 				let prior = uses_prior_name(source, PROJECT_BEFORE, PROJECT_AFTER)?;
@@ -380,8 +410,8 @@ fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
 					prior
 						== uses_prior_name(
 							source,
-							&wording_path(core, WORDING_BEFORE),
-							&wording_path(core, WORDING_AFTER)
+							&core_path(core, WORDING_BEFORE),
+							&core_path(core, WORDING_AFTER)
 						)?,
 					"mixed export paths"
 				);
@@ -394,14 +424,15 @@ fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
 		}
 		ensure!(layout.undone == index, "out-of-order export layout");
 		expected = match step {
+			Step::ByteProofs => restore_proofs(&expected, map[0][1])?,
 			Step::Builtin => undo_files(&expected, &[(IMAGE_AFTER, IMAGE_BEFORE)])?,
 			Step::CatalogAndWording => undo_files(
 				&expected,
 				&[
 					(PROJECT_AFTER, PROJECT_BEFORE),
 					(
-						&wording_path(map[0][1], WORDING_AFTER),
-						&wording_path(map[0][1], WORDING_BEFORE),
+						&core_path(map[0][1], WORDING_AFTER),
+						&core_path(map[0][1], WORDING_BEFORE),
 					),
 				],
 			)?,
@@ -783,10 +814,12 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let embedded = include_str!("../../identity/inputs.tsv");
-		let base_bytes = undo_files(embedded.as_bytes(), &[(IMAGE_AFTER, IMAGE_BEFORE)])?;
+		let previous_bytes = restore_proofs(embedded.as_bytes(), map[0][1])?;
+		let previous = std::str::from_utf8(&previous_bytes)?;
+		let base_bytes = undo_files(&previous_bytes, &[(IMAGE_AFTER, IMAGE_BEFORE)])?;
 		let base = std::str::from_utf8(&base_bytes)?;
-		let prior_path = wording_path(map[0][1], WORDING_BEFORE);
-		let current_path = wording_path(map[0][1], WORDING_AFTER);
+		let prior_path = core_path(map[0][1], WORDING_BEFORE);
+		let current_path = core_path(map[0][1], WORDING_AFTER);
 		let pair = [
 			(PROJECT_AFTER, PROJECT_BEFORE),
 			(current_path.as_str(), prior_path.as_str()),
@@ -801,7 +834,10 @@ mod tests {
 		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
-			for (depth, other) in [embedded, base, middle, original].into_iter().enumerate() {
+			for (depth, other) in [embedded, previous, base, middle, original]
+				.into_iter()
+				.enumerate()
+			{
 				if other == expected {
 					assert_eq!(layout.undone, depth);
 				} else {
@@ -809,7 +845,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if expected == embedded {
+				if expected == embedded || expected == previous {
 					(
 						IMAGE_AFTER,
 						IMAGE_BEFORE,
@@ -881,6 +917,11 @@ mod tests {
 		for [a, _] in &map[..2] {
 			fs::create_dir(src.join(a))?;
 		}
+		for leaf in PROOFS {
+			let path = first.join(leaf);
+			fs::create_dir(path.parent().unwrap())?;
+			fs::write(path, [])?;
+		}
 		fs::write(first.join(WORDING_BEFORE), [])?;
 		let leaf = src.join(map[2][0]);
 		assert!(approve(original).is_err());
@@ -896,13 +937,10 @@ mod tests {
 		out_of_order(&impossible);
 		assert!(approve(embedded).is_err());
 		fs::rename(&image_before, &image_after)?;
-		out_of_order(&project_paths(
-			embedded.as_bytes(),
-			map.map(|[a, b]| [b, a]),
-		)?);
+		out_of_order(&project_paths(&previous_bytes, map.map(|[a, b]| [b, a]))?);
 		fs::rename(first.join(WORDING_AFTER), first.join(WORDING_BEFORE))?;
 		fs::rename(&catalog, &project)?;
-		let newer_image = undo_files(embedded.as_bytes(), &pair)?;
+		let newer_image = undo_files(&previous_bytes, &pair)?;
 		out_of_order(&project_paths(&newer_image, map.map(|[a, b]| [b, a]))?);
 		fs::rename(&image_after, &image_before)?;
 		only(original)?;
@@ -962,6 +1000,10 @@ mod tests {
 		fs::write(&generic, [])?;
 		assert!(approve(original).is_err());
 		fs::remove_file(first.join(WORDING_BEFORE))?;
+		for leaf in PROOFS {
+			let dir = Path::new(leaf).parent().unwrap();
+			fs::rename(first.join(dir), core.join(dir))?;
+		}
 		fs::remove_dir(&first)?;
 		assert!(approve(original).is_err());
 		for [a, b] in &map[1..] {
@@ -984,7 +1026,7 @@ mod tests {
 			let a = root.0.join(from);
 			let b = root.0.join(to);
 			fs::rename(&a, &b)?;
-			for text in [middle, base, embedded, &partial] {
+			for text in [middle, base, previous, embedded, &partial] {
 				assert!(approve(text).is_err());
 			}
 			fs::rename(&b, &a)?;
@@ -1020,6 +1062,16 @@ mod tests {
 		fs::rename(&generic, &wording)?;
 		fs::rename(&project, &catalog)?;
 		only(base)?;
+		for leaf in PROOFS {
+			fs::remove_file(core.join(leaf))?;
+		}
+		out_of_order(&undo_files(
+			embedded.as_bytes(),
+			&[(IMAGE_AFTER, IMAGE_BEFORE)],
+		)?);
+		for leaf in PROOFS {
+			fs::write(core.join(leaf), [])?;
+		}
 		assert!(undo_files(&middle_bytes, &pair).is_err());
 		assert!(undo_files(format!("{base}{base}").as_bytes(), &pair).is_err());
 		assert!(
@@ -1033,6 +1085,41 @@ mod tests {
 		assert!(approve(base).is_err());
 		assert!(approve(embedded).is_err());
 		fs::remove_file(&image_before)?;
+		only(previous)?;
+		assert!(restore_proofs(&previous_bytes, map[0][1]).is_err());
+		assert!(approve(&swap(previous)).is_err());
+		assert!(approve(&format!("{previous}R\tsource\t100644\tzzzz.rs\n")).is_err());
+		for leaf in PROOFS {
+			let path = core.join(leaf);
+			let row = format!("RE\tsource\t100644\t{}\n", core_path(map[0][1], leaf));
+			assert!(previous.contains(&row));
+			for replacement in [
+				String::new(),
+				row.repeat(2),
+				row.replace("RE\t", "R\t"),
+				row.replace("100644", "100755"),
+			] {
+				assert!(approve(&previous.replace(&row, &replacement)).is_err());
+			}
+			let mixed = || {
+				assert!(approve(previous).is_err());
+				assert!(approve(embedded).is_err());
+				assert!(approve(&previous.replace(&row, "")).is_err());
+			};
+			fs::remove_file(&path)?;
+			mixed();
+			symlink(root.0.join("Cargo.toml"), &path)?;
+			mixed();
+			fs::remove_file(&path)?;
+			fs::create_dir(&path)?;
+			mixed();
+			fs::remove_dir(&path)?;
+			fs::write(&path, [])?;
+		}
+		only(previous)?;
+		for leaf in PROOFS {
+			fs::remove_file(core.join(leaf))?;
+		}
 		only(embedded)?;
 		symlink("missing-target", &image_before)?;
 		assert!(approve(embedded).is_err());

@@ -62,6 +62,7 @@ pub fn module() -> Result<Module, ContextError> {
 	{
 		m.mark_format_defaults();
 		m.bytes_prefix = m.associated.len();
+		m.remember_byte_handlers(0)?;
 	}
 	Ok(m)
 }

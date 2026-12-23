@@ -105,19 +105,21 @@ impl Executor {
 		{
 			let _prepared = self.prepare(&programs[index].program, store, function, args)?;
 		}
-		programs[index].consume_entry_lease();
-		// Return this shared reborrow for both invocation and diagnostic owners.
-		let programs: &'a [Member] = programs;
-		let program = &programs[index].program;
 		for member in programs.iter() {
+			self.validate_member_bytes(&member.program.code)?;
 			member
 				.program
 				.code
 				.validate_hosts(self.configured_host_runtime.as_deref())?;
-			if member.program.epoch != program.epoch || program.epoch.is_none() {
+			if member.program.epoch != programs[index].program.epoch
+				|| member.program.epoch.is_none()
+			{
 				return Err(error(ErrorKind::InvalidCode).into());
 			}
 		}
+		programs[index].consume_entry_lease();
+		let programs: &'a [Member] = programs;
+		let program = &programs[index].program;
 		let mut owners = Vec::new();
 		owners.try_push(entry).map_err(Error::from)?;
 		let mut failure_frames = Vec::new();

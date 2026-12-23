@@ -706,7 +706,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
 		"sibling/bytes",
 		r#"pub fn main(){let v=b"abc"; v[0..2];()}"#,
 		"c7-main",
-		"Refused-ByteStr",
+		"Exact",
 	),
 	(
 		"ownership/shared-child",
@@ -1960,19 +1960,4 @@ pub fn main(){money(1234.56)=="1,234.56"}"#,
 		"c7-main",
 		"Exact",
 	),
-];
-
-// Explicit source-bound locations of the eleven refused controls.
-const REFUSAL_SITES: &[(&str, usize, usize)] = &[
-	("sibling/string/from", 27, 33),
-	("sibling/string/to", 27, 33),
-	("sibling/string/full", 27, 32),
-	("sibling/string/inclusive", 27, 35),
-	("sibling/string/to-inclusive", 27, 34),
-	("sibling/vec/from", 29, 35),
-	("sibling/vec/to", 29, 35),
-	("sibling/vec/full", 29, 34),
-	("sibling/vec/inclusive", 29, 37),
-	("sibling/vec/to-inclusive", 29, 36),
-	("sibling/bytes", 20, 26),
 ];

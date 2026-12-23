@@ -268,7 +268,7 @@ fn byte_payload_is_a_childless_capacity_charged_root() {
 	let capacity = bytes.capacity();
 	let mut store = Store::new(Limits::default()).unwrap();
 	let before = (store.live_entries(), store.payload_bytes());
-	let value = store.admit(Payload::Bytes(bytes)).unwrap();
+	let value = store.admit_bytes(bytes).unwrap();
 	assert_eq!(store.tag(value).unwrap(), Type::Bytes);
 	assert_eq!(store.live_entries(), before.0 + 1);
 	assert_eq!(store.payload_bytes(), before.1 + capacity);

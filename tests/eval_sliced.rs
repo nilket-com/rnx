@@ -137,3 +137,54 @@ for legacy in (False,True):
 		String::from_utf8_lossy(&result.stderr)
 	);
 }
+
+#[test]
+fn one_shot_validates_the_outer_pair_before_displaying_its_value() {
+	for source in [
+		"return (1,2);",
+		r#"return (b"ab".len(),2);"#,
+		"return (#{},2,1);",
+		"return [1,2];",
+		"let x=#{}; let y=x; drop(y); return (x,2);",
+		r#"return (b"a",b"b");"#,
+		"return ();",
+		"return (1,);",
+		"None?",
+		"return Ok(1);",
+		"return 1;",
+		r#"return (#{},b"ab",1);"#,
+		r#"return [b"a",2];"#,
+	] {
+		let expected = run(source, true, None, false);
+		let actual = run(source, false, None, true);
+		assert_eq!(expected.status.code(), Some(1), "{source}");
+		assert_eq!(actual.status, expected.status, "{source}");
+		assert!(actual.stdout.is_empty());
+		let text = String::from_utf8(actual.stderr).unwrap();
+		let (route, message) = text.split_once('\n').unwrap();
+		assert!(route.contains("engine=execution"), "{text}");
+		assert_eq!(message.as_bytes(), expected.stderr, "{source}");
+	}
+	for (source, status, out, err) in [
+		(
+			r#"println!("once");return (#{},b"ab");"#,
+			0,
+			"once\nb\"ab\"\n",
+			"",
+		),
+		(
+			r#"println!("once");Err(b"ab")?"#,
+			1,
+			"once\n",
+			"error: b\"ab\"\n",
+		),
+	] {
+		let actual = run(source, false, None, true);
+		assert_eq!(actual.status.code(), Some(status));
+		assert_eq!(actual.stdout, out.as_bytes());
+		let text = String::from_utf8(actual.stderr).unwrap();
+		let (route, message) = text.split_once('\n').unwrap();
+		assert!(route.contains("engine=execution"));
+		assert_eq!(message, err);
+	}
+}

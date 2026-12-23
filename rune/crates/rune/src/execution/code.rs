@@ -13,12 +13,7 @@ mod escape;
 mod generators;
 mod literal_bytes;
 mod ready_select;
-#[cfg(test)]
-pub(super) use literal_bytes::byte_pattern_descriptor;
-pub(super) use literal_bytes::{
-	byte_read_descriptor, literal_bytes_descriptor, ByteRead, CLEAR_TAG, FIRST_BYTE_TAG, INDEX_TAG,
-	LAST_BYTE_TAG, SET_TAG,
-};
+pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
 use missing_methods::MethodEntry;
 pub(crate) use missing_methods::{NativeBody, VEC_SORT};
@@ -905,14 +900,9 @@ pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
 pub(super) const GENERATOR_COMPLETE: u32 = FIRST_INTRINSIC_ID + 0xf4;
-pub(super) const CLONE_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf5;
 pub(super) const STRING_INTO_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf6;
-pub(super) const LOCAL_BYTES_CAPACITY: u32 = FIRST_INTRINSIC_ID + 0xf7;
-pub(super) const LOCAL_BYTES_PUSH: u32 = FIRST_INTRINSIC_ID + 0xf8;
 pub(super) const MATCH_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf9;
-pub(super) const LOCAL_BYTES_LEN: u32 = FIRST_INTRINSIC_ID + 0xfa;
 pub(super) const BIND_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfb;
-pub(super) const DISCARD_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfc;
 pub(crate) const OWN_CALLBACK: u32 = FIRST_INTRINSIC_ID + 0xfd;
 pub(crate) const QUALIFIED_CMP: u32 = FIRST_INTRINSIC_ID + 0xfe;
 pub(crate) const HOST_FUNCTION_CREATE: u32 = FIRST_INTRINSIC_ID + 0xff;
@@ -1303,35 +1293,15 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 		arity: 0,
 	},
 	CertifiedIntrinsic {
-		id: CLONE_LOCAL_BYTES,
-		arity: 1,
-	},
-	CertifiedIntrinsic {
 		id: STRING_INTO_LOCAL_BYTES,
 		arity: 1,
-	},
-	CertifiedIntrinsic {
-		id: LOCAL_BYTES_CAPACITY,
-		arity: 1,
-	},
-	CertifiedIntrinsic {
-		id: LOCAL_BYTES_PUSH,
-		arity: 2,
 	},
 	CertifiedIntrinsic {
 		id: MATCH_LITERAL_BYTES,
 		arity: 1,
 	},
 	CertifiedIntrinsic {
-		id: LOCAL_BYTES_LEN,
-		arity: 1,
-	},
-	CertifiedIntrinsic {
 		id: BIND_LITERAL_BYTES,
-		arity: 0,
-	},
-	CertifiedIntrinsic {
-		id: DISCARD_LITERAL_BYTES,
 		arity: 0,
 	},
 ];
@@ -1351,9 +1321,7 @@ fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 
 impl CertifiedIntrinsic {
 	fn accepts(self, len: u32) -> bool {
-		self.id == DEBUG_LINES
-			|| self.arity == len
-			|| (self.id == MATCH_LITERAL_BYTES && matches!(len, 2 | 3))
+		self.id == DEBUG_LINES || self.arity == len
 	}
 }
 
@@ -1427,6 +1395,8 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 
 /// Sealed host descriptors and absence proofs are immutable in length.
 pub struct Code {
+	pub(super) byte_evidence: Option<crate::sync::Arc<crate::function::methods::ByteEvidence>>,
+	produces_bytes: bool,
 	pub(super) interpreted_generators: bool,
 	callables: crate::alloc::Box<[(u32, HostCallable)]>,
 	/// Process-unique, never 0 (the lowerer's "unstamped" marker), never
@@ -1499,7 +1469,7 @@ impl Builder {
 
 	#[cfg_attr(not(test), allow(dead_code))]
 	pub fn finish(self) -> Result<Code> {
-		// Bytes and Array locals require a use proof. In particular, only the
+		// Byte producers need context evidence. Only the
 		// lowering loop may publish a completely filled Array destination.
 		for function in &self.functions {
 			for pc in 0..function.len() {
@@ -1508,11 +1478,9 @@ impl Builder {
 					Op::Call {
 						function: PACK_I64
 							..=ITER_LAST
-								| CLONE_LOCAL_BYTES
 								| BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES
-								| MATCH_LITERAL_BYTES
-								| LOCAL_BYTES_PUSH,
+								| MATCH_LITERAL_BYTES,
 						..
 					}
 				) {
@@ -1659,6 +1627,8 @@ impl Builder {
 
 		Ok(Code {
 			interpreted_generators: false,
+			byte_evidence: None,
+			produces_bytes: false,
 			callables: self.callables.try_into_boxed_slice()?,
 			id,
 			functions: self.functions,
@@ -1674,11 +1644,10 @@ impl Builder {
 /// separately supplied Staging. The public Builder seal remains strict.
 #[derive(Default)]
 pub(crate) struct CompileTransaction {
+	produces_bytes: bool,
 	select: Option<crate::alloc::Box<ready_select::Readiness>>,
 	pub(super) generators: Vec<(u32, crate::Hash, Location)>,
 	generator_drives: Vec<generators::Drive>,
-	pub(super) byte_return: Option<Error>,
-	pub(super) byte_calls: Option<crate::alloc::Box<super::frontend::byte_returns::ByteCalls>>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
 	staging: nominal::Staging,
@@ -1751,6 +1720,7 @@ impl CompileTransaction {
 			.builder
 			.finish_validated(&|tag| tag.nominal().is_none_or(|n| self.staging.valid(n)))?;
 		code.interpreted_generators = !self.generators.is_empty();
+		code.produces_bytes = self.produces_bytes;
 		// All validation, decoded allocation, audit and remap allocation precede
 		// global publication. No Result-returning operation follows publication.
 		for f in &code.functions {
@@ -2317,12 +2287,10 @@ fn validate_operands(
 					let valid = if let Some(host) = host_binding(hosts, function) {
 						host.signature.valid() && args_len == u32::from(host.signature.arity)
 					} else {
-						if matches!(function, BIND_LITERAL_BYTES | DISCARD_LITERAL_BYTES) {
+						if function == BIND_LITERAL_BYTES {
 							literal_bytes_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						} else if function == MATCH_LITERAL_BYTES {
-							let descriptor =
-								byte_read_descriptor(&f.args[..args_prefix], args_start, args_len)?;
-							descriptor.check_output(f.args[args_start as usize], out)?;
+							byte_pattern_descriptor(&f.args[..args_prefix], args_start, args_len)?;
 						}
 						call_certificate(function).is_some_and(|cert| cert.accepts(args_len))
 					};
@@ -3753,7 +3721,11 @@ mod intrinsic_partition_tests {
 		// C18b3c adds two Vec constructors and C17f adds resize.
 		// C17c numeric intrinsics live outside this table.
 		// 0337 adds Readable, CheckCallback and CheckReturn.
-		assert_eq!(CERTIFIED_INTRINSICS.len(), 83);
+		// Five proof-only byte operations have no remaining certificate.
+		assert_eq!(CERTIFIED_INTRINSICS.len(), 78);
+		for offset in [0xf5, 0xf7, 0xf8, 0xfa, 0xfc] {
+			assert!(call_certificate(FIRST_INTRINSIC_ID + offset).is_none());
+		}
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, DEBUG_LINES).is_none());
 		let debug = call_certificate(DEBUG_LINES).unwrap();
 		for arity in [0, 1, 2, u32::MAX] {
@@ -3816,10 +3788,8 @@ mod intrinsic_partition_tests {
 		);
 		for (id, arity) in [
 			(MATCH_LITERAL_BYTES, 1),
-			(CLONE_LOCAL_BYTES, 1),
+			(BIND_LITERAL_BYTES, 0),
 			(GENERATOR_COMPLETE, 0),
-			(LOCAL_BYTES_PUSH, 2),
-			(LOCAL_BYTES_CAPACITY, 1),
 			(STRING_INTO_LOCAL_BYTES, 1),
 			(PRINT_RAW, 1),
 			(VARIANT_SUCCESS, 1),
@@ -4149,7 +4119,7 @@ mod template_layout_tests {
 		// C13 adds one 24-byte absence-proof Vec to Code only; C18b1 adds the
 		// 24-byte script method table.
 		// ADR 0448 adds the private iterator descriptor vector.
-		assert_eq!(sizes, [224, 104, 24, 16, 32]);
+		assert_eq!(sizes, [224, 112, 24, 16, 32]);
 	}
 }
 

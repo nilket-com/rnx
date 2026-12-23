@@ -2,13 +2,13 @@
   "summary": {
     "rows": 70,
     "classifications": {
-      "Exact": 60,
-      "Inherited-refusal": 10
+      "Exact": 61,
+      "Inherited-refusal": 9
     },
     "status": "FROZEN",
     "rulings": {
       "key_copy": "collect::<Object> and Object::insert copy their String key in both engines; aliases of the key stay readable",
-      "refusals": "rows the fresh frontend refuses at compile time (stored iterators, push_str, receivers not proven Object-origin, Bytes literals) run on stock and keep their earlier refusal"
+      "refusals": "rows the fresh frontend refuses at compile time (stored iterators, push_str, receivers not proven Object-origin) run on stock and keep their earlier refusal"
     }
   },
   "rows": [
@@ -417,18 +417,7 @@
       "label": "key-type/bytes",
       "source_sha256": "f6a3358d0b78ce42b68dad1ef56088d413ac26758b80f67db5ff7362af6dd191",
       "stock_canonical_sha256": "74b2016ce6f5222774553b32d63bf8cc2e8988fa9fb071595f0a927136776b28",
-      "fresh": {
-        "location": {
-          "end": 68,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 68 }), operation: \"ByteStr\", refusal: Some(ByteStr), detail: None }",
-        "refusal": "ByteStr",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:68, kind: Custom { error: \"ByteStr\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 44,

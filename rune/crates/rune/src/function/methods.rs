@@ -67,7 +67,6 @@ impl State {
 #[derive(Default)]
 pub(crate) struct Instances {
 	pub(crate) result_callback_site: bool,
-	pub(crate) byte_string: bool,
 	items: hash::Map<(Hash, usize)>,
 	incomplete: bool,
 }
@@ -160,11 +159,22 @@ impl ByteMethod {
 	];
 
 	pub(crate) fn from_id(id: u32) -> Option<Self> {
+		if id == Self::Capacity.known_id() {
+			return Some(Self::Capacity);
+		}
+		if id == Self::Clear.known_id() {
+			return Some(Self::Clear);
+		}
 		Self::CALLS
 			.get(id.checked_sub(Self::FIRST_ID)? as usize)
 			.copied()
 	}
 
+	// Only emitted for a statically known Bytes receiver. Keep adapter()
+	// closed for unknown receivers, including script-method collisions.
+	pub(crate) fn known_id(self) -> u32 {
+		Self::FIRST_ID + self as u32
+	}
 	pub(crate) fn adapter(self) -> Option<u32> {
 		if self == Self::IsEmpty {
 			return Some(super::object::Method::IsEmpty.id());
@@ -234,6 +244,9 @@ impl ByteMethod {
 /// after the whole module succeeds, and never reopen a conflicting key.
 #[derive(Default)]
 pub(crate) struct ByteProviders {
+	pub(crate) snapshot: std::sync::OnceLock<crate::sync::Arc<ByteEvidence>>,
+	attempted: u8,
+	valid: u8,
 	pub(crate) installed: u32,
 	seen: u32,
 	closed: u32,
@@ -286,6 +299,430 @@ impl ByteProviders {
 
 	pub(crate) fn untouched(&self, key: Hash) -> bool {
 		ByteMethod::provider(key).is_none_or(|method| (self.seen | self.closed) & method.bit() == 0)
+	}
+}
+
+// The named comparison and clone forwards are checked separately from the
+// protocol registrations. The conversion belongs to String, independently.
+const BYTE_GROUP: u8 = 1;
+const CONVERSION: u8 = 2;
+pub(crate) const INTO_BYTES: Hash = crate::hash_in!(crate, ::std::string::String.into_bytes);
+pub(crate) const BYTE_KEYS: &[(Hash, bool)] = &[
+	(crate::hash_in!(crate, ::std::bytes::Bytes.is_empty), true),
+	(
+		crate::hash_in!(crate, ::std::bytes::Bytes.reserve_exact),
+		true,
+	),
+	(
+		crate::hash_in!(crate, ::std::bytes::Bytes.shrink_to_fit),
+		true,
+	),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.first), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.last), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.as_vec), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.into_vec), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.extend_str), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.from_vec), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.reserve), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.clear), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.capacity), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.pop), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.extend), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.insert), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.remove), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.new), true),
+	(
+		crate::hash_in!(crate, ::std::bytes::Bytes.with_capacity),
+		true,
+	),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.len), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.push), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.clone), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.eq), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.ne), true),
+	(
+		crate::hash_in!(crate, ::std::bytes::Bytes.partial_cmp),
+		true,
+	),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.lt), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.le), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.gt), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.ge), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.cmp), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.min), true),
+	(crate::hash_in!(crate, ::std::bytes::Bytes.max), true),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::GET.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SET.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::INDEX_GET.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::INDEX_SET.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::PARTIAL_EQ.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::EQ.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::PARTIAL_CMP.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::GT.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::GE.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::LT.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::LE.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::MAX.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::MIN.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::CMP.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NEG.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NOT.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::ADD.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::ADD_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SUB.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SUB_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::MUL.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::MUL_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::DIV.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::DIV_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::REM.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::REM_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_AND.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_AND_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_XOR.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_XOR_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_OR.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::BIT_OR_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SHL.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SHL_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SHR.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SHR_ASSIGN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::DISPLAY_FMT.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::DEBUG_FMT.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::INTO_ITER.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NEXT.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NTH.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NTH_BACK.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::SIZE_HINT.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::LEN.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::NEXT_BACK.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::INTO_FUTURE.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::INTO_TYPE_NAME.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::IS_VARIANT.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::TRY.hash.into_inner()),
+		false,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::HASH.hash.into_inner()),
+		true,
+	),
+	(
+		Hash::new(BYTES ^ ASSOCIATED ^ rt::Protocol::CLONE.hash.into_inner()),
+		true,
+	),
+	(
+		crate::hash_in!(crate, ::std::string::String.into_bytes),
+		true,
+	),
+];
+
+pub(crate) struct ByteEvidence {
+	pub(crate) complete: bool,
+	pub(crate) conversion: bool,
+	history: (u8, u8, u32, u32, u32),
+	handlers: crate::alloc::Vec<(Hash, rt::FunctionHandler)>,
+}
+
+impl ByteEvidence {
+	pub(crate) fn matches(&self, other: &Self) -> bool {
+		core::ptr::eq(self, other)
+			|| (self.history == other.history
+				&& self.complete == other.complete
+				&& self.conversion == other.conversion
+				&& self.handlers.len() == other.handlers.len()
+				&& self
+					.handlers
+					.iter()
+					.zip(&other.handlers)
+					.all(|((ka, a), (kb, b))| ka == kb && a.same_allocation(b)))
+	}
+
+	pub(crate) fn protects(key: Hash) -> bool {
+		BYTE_KEYS.iter().any(|&(k, _)| k == key)
+	}
+}
+
+impl ByteProviders {
+	fn group(key: Hash) -> u8 {
+		if key == INTO_BYTES {
+			CONVERSION
+		} else if ByteEvidence::protects(key) {
+			BYTE_GROUP
+		} else {
+			0
+		}
+	}
+
+	#[cfg(test)]
+	pub(crate) fn invalidate(&mut self, key: Hash) {
+		let group = Self::group(key);
+		if group != 0 {
+			self.snapshot.take();
+			self.valid &= !group;
+			self.attempted |= group;
+		}
+	}
+
+	// Begin before preflight and unique-module deduplication. Only a complete,
+	// first installation can publish an original group again at the end.
+	pub(crate) fn begin_module(&mut self, module: &crate::Module, trusted: bool) -> u8 {
+		self.snapshot.take();
+		let candidate = if module.bytes_prefix != 0 {
+			BYTE_GROUP
+		} else if !module.byte_originals.is_empty() {
+			CONVERSION
+		} else {
+			0
+		};
+		let mut touched = candidate;
+		let mut allowed = candidate & !self.attempted;
+		if !trusted {
+			for item in &module.items {
+				let group = Self::group(item.hash);
+				touched |= group;
+				allowed &= !group;
+			}
+			for (position, assoc) in module.associated.iter().enumerate() {
+				let key = assoc.name.kind.hash(assoc.container);
+				let group =
+					if assoc.container == rt::Bytes::HASH {
+						BYTE_GROUP
+					} else {
+						Self::group(key)
+					} | Self::group(key.with_function_parameters(assoc.name.function_parameters));
+				touched |= group;
+				if group != 0 && !module.byte_originals.iter().any(|(i, _, _)| *i == position) {
+					allowed &= !group;
+				}
+			}
+			if module.trait_impls.iter().any(|t| t.hash == rt::Bytes::HASH) {
+				touched |= BYTE_GROUP;
+				if module.trait_impls.len() != 5 {
+					allowed &= !BYTE_GROUP;
+				}
+			}
+		}
+		if allowed!=0 && (module.byte_originals.len()!=if candidate==BYTE_GROUP {29} else {1}
+            || !module.byte_originals.iter().all(|(position,key,original)| {
+                module.associated.get(*position).is_some_and(|assoc| {
+                    assoc.name.function_parameters==Hash::EMPTY
+                    && assoc.name.kind.hash(assoc.container)==*key
+                    && matches!(&assoc.kind, crate::module::ModuleAssociatedKind::Function(f)
+                        if f.handler.same_allocation(original) && !f.asynchronous && f.trait_hash.is_none())
+                })
+            })) {allowed=0;}
+		self.attempted |= touched;
+		self.valid &= !touched;
+		allowed
+	}
+
+	pub(crate) fn finish_group(&mut self, pending: u8) {
+		self.valid |= pending;
+	}
+
+	pub(crate) fn evidence(
+		&self,
+		context: &crate::Context,
+	) -> crate::alloc::Result<crate::sync::Arc<ByteEvidence>> {
+		if let Some(evidence) = self.snapshot.get() {
+			return Ok(evidence.clone());
+		}
+		let mut complete =
+			self.valid & BYTE_GROUP != 0 && self.installed == (1 << 29) - 1 && self.closed == 0;
+		let mut conversion = self.valid & CONVERSION != 0;
+		// Reserve for the standard context. Unexpected keys still enter
+		// the evidence through try_push and invalidate the record.
+		const PRESENT: usize = {
+			let mut count = 0;
+			let mut i = 0;
+			while i < BYTE_KEYS.len() {
+				count += BYTE_KEYS[i].1 as usize;
+				i += 1;
+			}
+			count
+		};
+		let mut handlers = crate::alloc::Vec::try_with_capacity(PRESENT)?;
+		for &(key, expected) in BYTE_KEYS {
+			let function = context.lookup_function(key);
+			if key == INTO_BYTES {
+				conversion &= function.is_some();
+			} else {
+				complete &= expected == function.is_some();
+			}
+			if let Some(f) = function {
+				handlers.try_push((key, f.clone()))?;
+			}
+		}
+		for (named, protocol) in [
+			(Self::NAMED, rt::Protocol::CMP.hash),
+			(
+				crate::hash_in!(crate, ::std::bytes::Bytes.clone),
+				rt::Protocol::CLONE.hash,
+			),
+		] {
+			complete &= context
+				.lookup_function(named)
+				.zip(context.lookup_function(Hash::associated_function(rt::Bytes::HASH, protocol)))
+				.is_some_and(|(a, b)| a.same_allocation(b));
+		}
+		let evidence = crate::sync::Arc::try_new(ByteEvidence {
+			complete,
+			conversion,
+			history: (
+				self.attempted,
+				self.valid,
+				self.seen,
+				self.closed,
+				self.installed,
+			),
+			handlers,
+		})?;
+		Ok(self.snapshot.get_or_init(|| evidence).clone())
 	}
 }
 

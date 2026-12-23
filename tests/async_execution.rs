@@ -1912,7 +1912,10 @@ fn interrupted_async_file_never_reaches_forwarded_byte_length() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -1953,7 +1956,10 @@ fn interrupted_byte_alias_with_dead_self_push_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -1994,7 +2000,10 @@ fn interrupted_async_byte_match_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -2035,7 +2044,10 @@ fn interrupted_async_byte_return_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -2076,7 +2088,10 @@ fn interrupted_async_literal_return_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -2205,7 +2220,10 @@ fn interrupted_async_byte_block_key_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -2243,17 +2261,13 @@ fn interrupted_async_byte_mutation_is_not_repeated() {
 		env!("CARGO_BIN_EXE_rnx"),
 	);
 	let cli = std::path::Path::new(env!("CARGO_BIN_EXE_rnx"));
-	for (mutation, admitted) in [("x.clear()", true), ("x[0]=1", true), ("x[{0}]=1", false)] {
+	for mutation in ["x.clear()", "x[0]=1", "x[{0}]=1"] {
 		for mode in ["off", "on"] {
 			for (binary, selection) in [
 				(oracle, "rnx: engine=legacy".to_owned()),
 				(
 					cli,
-					if admitted {
-						format!("rnx: engine=execution native-requested={mode}")
-					} else {
-						"rnx: engine=legacy refusal=ByteStr".to_owned()
-					},
+					format!("rnx: engine=execution native-requested={mode}"),
 				),
 			] {
 				let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2384,7 +2398,10 @@ fn interrupted_byte_argument_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());
@@ -2425,7 +2442,10 @@ fn interrupted_nested_byte_result_is_not_repeated() {
 	for mode in ["off", "on"] {
 		for (binary, selection) in [
 			(oracle, "rnx: engine=legacy".to_owned()),
-			(cli, "rnx: engine=legacy refusal=ByteStr".to_owned()),
+			(
+				cli,
+				format!("rnx: engine=execution native-requested={mode}"),
+			),
 		] {
 			let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 			let url = format!("http://{}/wait", listener.local_addr().unwrap());

@@ -82,7 +82,7 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){let v=[1];v[0].max(1)}",
 		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
 		"pub fn main(){let v=[1];v[0].max(1.max())}",
-		r#"pub fn main(){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
+		r#"pub fn main(){let v=[1];v[{if false{let _=async {1};}0}].max(2)}"#,
 	] {
 		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
 	}
@@ -96,10 +96,10 @@ fn shared_names_need_a_proven_receiver() {
 	}
 	assert_eq!(
 		refusal(
-			r#"pub fn main(){(if true{1}else{let _=b"B";2}).max(1)}"#,
+			r#"pub fn main(){(if true{1}else{let _=async {1};2}).max(1)}"#,
 			&context
 		),
-		Some(Refusal::ByteStr)
+		Some(Refusal::AsyncBlock)
 	);
 	// Outer group and If cost two. Thirty arms and literals cost sixty.
 	for (tail, expected) in [
@@ -124,7 +124,14 @@ fn shared_names_need_a_proven_receiver() {
 			r#"pub fn main(){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
 			&context
 		),
-		Some(Refusal::ByteStr)
+		None
+	);
+	assert_eq!(
+		refusal(
+			r#"pub fn main(){let v=[1];v[{if false{let _=async {1};}0}].max(2)}"#,
+			&context
+		),
+		Some(Refusal::AsyncBlock)
 	);
 	// Grouped writes alone refuse Assignment. After a method they
 	// disqualify the proof, so the earlier Method refusal must stand.

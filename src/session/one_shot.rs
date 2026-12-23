@@ -13,6 +13,46 @@ pub(crate) struct FreshValue {
 }
 
 impl FreshValue {
+	// A top-level return or ? can bypass the generated (delta, value) pair.
+	// Check the wrapper while a malformed return can still be a runtime error.
+	fn check_wrapper(&self) -> std::result::Result<(), String> {
+		use rune::execution::value::Type;
+		let fault = |e: rune::execution::error::Error| format!("{}: {:?}", e.operation, e.kind);
+		let view = self
+			.store
+			.root_view(&self.root, ViewLimits { nodes: 2, depth: 2 })
+			.map_err(fault)?;
+		let outer = view.root().map_err(fault)?;
+		let wrong = |expected: &str, node: &rune::execution::heap::ValueView<'_, '_>| match node
+			.type_name()
+		{
+			Ok(actual) => format!("Expected type `{expected}` but found `{actual}`"),
+			Err(e) => fault(e),
+		};
+		let moved = "Cannot read the value: it has been moved";
+		let len = match outer.kind().map_err(fault)? {
+			ViewKind::Result { ok: false } => return Ok(()),
+			ViewKind::Moved(Type::Tuple) => return Err(moved.to_owned()),
+			ViewKind::Scalar(Scalar::Unit) => 0,
+			ViewKind::List {
+				tag: Type::Tuple,
+				len,
+			} => len,
+			_ => return Err(wrong("std::tuple::Tuple", &outer)),
+		};
+		if len != 2 {
+			return Err(format!(
+				"Expected a tuple of length `2`, but found one with length `{len}`"
+			));
+		}
+		let delta = outer.child(0).map_err(fault)?;
+		match delta.kind().map_err(fault)? {
+			ViewKind::Object { .. } => Ok(()),
+			ViewKind::Moved(Type::Object) => Err(moved.to_owned()),
+			_ => Err(wrong("std::object::Object", &delta)),
+		}
+	}
+
 	/// Render the wrapper's result without converting it through stock Value.
 	pub(crate) fn show(&self, fields: &crate::declared::Fields) -> std::result::Result<(), String> {
 		let fault = |e: rune::execution::error::Error| format!("{}: {:?}", e.operation, e.kind);
@@ -137,7 +177,16 @@ impl Session {
 		}
 		let outcome = crate::execute::slice_fresh(prepared, self.budget);
 		let result = match outcome {
-			crate::execute::FreshOutcome::Complete(root) => Ok(FreshValue { store, root }),
+			crate::execute::FreshOutcome::Complete(root) => {
+				let value = FreshValue { store, root };
+				value
+					.check_wrapper()
+					.map(|()| value)
+					.map_err(|message| Failure::Runtime {
+						message,
+						origin: None,
+					})
+			}
 			crate::execute::FreshOutcome::Interrupted => Err(Failure::Interrupted),
 			crate::execute::FreshOutcome::Budget => Err(Failure::Budget(self.budget)),
 			crate::execute::FreshOutcome::Failed(error) => {

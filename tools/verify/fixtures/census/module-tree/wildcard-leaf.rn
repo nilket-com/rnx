@@ -1,4 +1,4 @@
 pub fn value() {
-	let _ = b"abc";
+	let _ = async {1};
 	42
 }

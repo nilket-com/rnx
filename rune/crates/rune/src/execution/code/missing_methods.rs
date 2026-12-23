@@ -261,6 +261,9 @@ impl Code {
 		&self,
 		runtime: Option<&crate::runtime::RuntimeContext>,
 	) -> Result<()> {
+		if self.produces_bytes && !self.permits_bytes(runtime) {
+			return Err(invalid());
+		}
 		if let Some(runtime) = runtime {
 			for hash in self.absent.iter() {
 				if runtime.function(hash).is_some() {
@@ -709,5 +712,42 @@ impl CompileTransaction {
 		}
 		self.checked_dynamic.try_push(name)?;
 		Ok(())
+	}
+}
+
+impl CompileTransaction {
+	pub(crate) fn byte_producer(&mut self, context: &Context, conversion: bool) -> Result<()> {
+		let evidence = context.byte_providers.evidence(context)?;
+		if !evidence.complete || (conversion && !evidence.conversion) {
+			return Err(Error::refused(if conversion {
+				Refusal::Method
+			} else {
+				Refusal::ByteStr
+			}));
+		}
+		// Route producers through the existing cold runtime validation,
+		// including programs that otherwise have no host dependencies.
+		if !self.produces_bytes {
+			self.builder.record_absent(Hash::associated_function(
+				BYTES,
+				crate::runtime::Protocol::DISPLAY_FMT.hash,
+			))?;
+			self.produces_bytes = true;
+		}
+		Ok(())
+	}
+}
+
+impl Code {
+	pub(crate) fn matches_byte_runtime(&self, runtime: &crate::runtime::RuntimeContext) -> bool {
+		self.byte_evidence
+			.as_ref()
+			.zip(runtime.bytes.as_ref())
+			.is_some_and(|(a, b)| a.matches(b))
+	}
+
+	pub(crate) fn permits_bytes(&self, runtime: Option<&crate::runtime::RuntimeContext>) -> bool {
+		self.byte_evidence.as_ref().is_some_and(|e| e.complete)
+			&& runtime.is_none_or(|r| self.matches_byte_runtime(r))
 	}
 }

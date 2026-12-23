@@ -347,7 +347,7 @@ mod tests {
 			assert_eq!(loader.opens, 2);
 		}
 
-		std::fs::write(&helper, r#"pub fn value() { let _ = b"abc"; 42 }"#).unwrap();
+		std::fs::write(&helper, "pub fn value(){let _=async {1};42}").unwrap();
 
 		let mut loader = Loader::new();
 		let entry = loader.entry(&main).unwrap();
@@ -364,7 +364,7 @@ mod tests {
 		);
 		assert_eq!(
 			fresh.err().unwrap().refusal,
-			Some(rune::execution::error::Refusal::ByteStr)
+			Some(rune::execution::error::Refusal::AsyncBlock)
 		);
 		assert_eq!(loader.opens, 2);
 		let remaining = loader.remaining;

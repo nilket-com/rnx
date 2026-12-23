@@ -314,7 +314,6 @@ RE	source	100644	rune/crates/rune/src/execution/execute/vec_constructors.rs
 RE	source	100644	rune/crates/rune/src/execution/execute/vec_resize.rs
 RE	source	100644	rune/crates/rune/src/execution/format_spec.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend.rs
-RE	source	100644	rune/crates/rune/src/execution/frontend/byte_returns.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend/opaque.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend/receiver_proofs.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend/receiver_proofs/fields.rs
@@ -370,7 +369,6 @@ RE	source	100644	rune/crates/rune/src/execution/lower/generators.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/held_await.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/host_callables.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/iter_terminals.rs
-RE	source	100644	rune/crates/rune/src/execution/lower/literal_bytes.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/missing_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/number_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/object_methods.rs

@@ -4,6 +4,30 @@
   "source_transitions": [
     {
       "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_checked"
+      },
+      "baseline": "52fcceb609b7a2003640e1a10661145ea304f71b",
+      "old_sha256": "88a8b7ea774f10f570d35832563827df20431d80ef3cf72764e3376a448f215e",
+      "new_sha256": "d177aeda7b216b8fda7b413b3e041f9b0f5133008916e9495a9c426b214db149",
+      "adr": "plans/adr/0492_byte_strings_run_anywhere_in_a_program_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
+      "baseline": "52fcceb609b7a2003640e1a10661145ea304f71b",
+      "old_sha256": "2712f0db77f5c50a442e02b57f395f288f4ed15b986ca3d8d7f6fbe7b3547f72",
+      "new_sha256": "0ca65b399939c0d08fd06361971d4b6e9cc9c3d260d3687faf715dc583a5243b",
+      "adr": "plans/adr/0492_byte_strings_run_anywhere_in_a_program_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute/host_bridge.rs",
         "kind": "method",
         "receiver": "Executor",

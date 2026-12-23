@@ -101,4 +101,4 @@ fn verify_case(
 	assert_eq!(hex(stderr), stock["stderr_hex"]);
 }
 
-const EXPECTED_COUNTS: [(&str, u64); 2] = [("Exact", 60), ("Inherited-refusal", 10)];
+const EXPECTED_COUNTS: [(&str, u64); 2] = [("Exact", 61), ("Inherited-refusal", 9)];

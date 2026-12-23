@@ -11,7 +11,8 @@ fn has_address(text: &str) -> bool {
 			&& text.as_bytes()[i + 2..]
 				.iter()
 				.take_while(|b| b.is_ascii_hexdigit())
-				.count() >= 9
+				.count()
+				>= 9
 	})
 }
 fn project(o: &Json) -> Json {
@@ -160,50 +161,6 @@ fn contract() {
 			assert_ne!(e["outcome"]["class"], "UNMAPPED");
 			let mut category = policy;
 			match policy {
-				"Refused-ByteStr" => {
-					let o = &e["outcome"];
-					exact_keys(
-						o.as_object().unwrap(),
-						&[
-							"status",
-							"kind",
-							"error",
-							"refusal",
-							"diagnostics",
-							"location",
-							"operation",
-						],
-					);
-					assert_eq!(o["status"], "refused");
-					assert_eq!(o["kind"], "Unsupported");
-					let refusal = if policy == "Refused-Range" {
-						"Range"
-					} else {
-						"ByteStr"
-					};
-					assert_eq!(o["refusal"], refusal);
-					let (_, start, end) = REFUSAL_SITES
-						.iter()
-						.find(|(name, _, _)| *name == label)
-						.unwrap();
-					// These explicit source-bound controls cover the entire indexed
-					// expression (Range) or literal (ByteStr), with no exemption.
-					if refusal == "Range" {
-						assert!(
-							source[*start..*end].starts_with("v[")
-								&& source[*start..*end].ends_with(']')
-						);
-					} else {
-						assert_eq!(&source[*start..*end], "b\"abc\"");
-					}
-					assert_eq!(o["location"], json!({"source":0,"start":start,"end":end}));
-					assert_eq!(audit["invoked"], false);
-					assert_eq!(audit["returned_root"], false);
-					assert!(audit["typed_failure_kind"].is_null());
-					assert!(audit["call_chain"].as_array().unwrap().is_empty());
-					assert_eq!(stdout, b"\nrunning 1 test\n");
-					assert!(stderr.is_empty());
-				}
 				"Retained-resource" => {
 					assert_eq!(label, "limits/result-entry");
 					assert_eq!(mode, "c7-small-store");
@@ -277,12 +234,11 @@ fn contract() {
 	assert_eq!(
 		policies,
 		std::collections::BTreeMap::from([
-			("Exact", 286),
+			("Exact", 287),
 			("Retained-chain", 17),
 			("Retained-frame", 2),
 			("Retained-display", 1),
 			("C12-admitted-range", 10),
-			("Refused-ByteStr", 1),
 			("Retained-resource", 1),
 		])
 	);
@@ -311,8 +267,13 @@ fn launch(engine: &str, index: usize, folder: &Path) -> super::live_oracle::Run 
 		],
 	);
 	let e = &mut run.observation;
-	e["outcome"] =
-		super::display_record_diagnostics::before("deferred_index", label, source, engine, &e["outcome"]);
+	e["outcome"] = super::display_record_diagnostics::before(
+		"deferred_index",
+		label,
+		source,
+		engine,
+		&e["outcome"],
+	);
 	let keys = [
 		"schema",
 		"engine",

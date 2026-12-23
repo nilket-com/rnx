@@ -1608,10 +1608,9 @@ pub(crate) mod outputs {
 	};
 }
 
-// General admission replaces this fixture with ordinary file inputs.
-#[cfg(all(test, rnx_host_fixture))]
+#[cfg(test)]
 #[test]
-fn prepared_binary_arguments() {
+fn binary_arguments_from_rune_literals() {
 	use rune::execution::{
 		execute::{Executor, SliceOutcome},
 		frontend,
@@ -1640,7 +1639,28 @@ fn prepared_binary_arguments() {
 		let f = program.function(Hash::type_hash(["f"])).unwrap();
 		assert!(program.entry_eligible(f));
 		let mut store = Store::new(Limits::default()).unwrap();
-		let x = store.host_fixture_bytes(&data).unwrap();
+		let literal = data
+			.iter()
+			.map(|byte| format!("\\x{byte:02x}"))
+			.collect::<String>();
+		let mut inputs = Sources::new();
+		inputs
+			.insert(Source::memory(format!("pub fn main(){{b\"{literal}\"}}")).unwrap())
+			.unwrap();
+		let (input, _) =
+			frontend::compile_file(&mut inputs, &context, &mut Diagnostics::new(), 1).unwrap();
+		let mut maker = Executor::new().unwrap();
+		maker.set_native_enabled(native);
+		maker.set_host_runtime(Some(runtime.clone())).unwrap();
+		let x = maker
+			.invoke(
+				&input,
+				&mut store,
+				input.function(Hash::type_hash(["main"])).unwrap(),
+				&[],
+				2_000_000,
+			)
+			.unwrap();
 		let alias = store.root_retain(&x).unwrap();
 		let moved = case["moved"] == true;
 		if moved {
@@ -1689,7 +1709,9 @@ fn prepared_binary_arguments() {
 				])
 			}
 			Ok(root) => {
-				let view = store.host_fixture_view(&root).unwrap();
+				let view = store
+					.root_view(&root, rune::execution::heap::ViewLimits::default())
+					.unwrap();
 				let node = view.root().unwrap();
 				let (variant, value) = match node.kind().unwrap() {
 					ViewKind::Result { ok } => {
@@ -1714,7 +1736,9 @@ fn prepared_binary_arguments() {
 				json!([variant, text])
 			}
 		};
-		let view = store.host_fixture_view(&x).unwrap();
+		let view = store
+			.root_view(&x, rune::execution::heap::ViewLimits::default())
+			.unwrap();
 		let node = view.root().unwrap();
 		if moved {
 			assert_eq!(node.kind().unwrap(), ViewKind::Moved(Type::Bytes));

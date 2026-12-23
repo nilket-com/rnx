@@ -342,8 +342,7 @@ fn contract() {
 		assert_no_addresses(label, &run.record, &run.stdout, &run.stderr);
 		let actual: Vec<_> = run.record.split('\t').collect();
 		if label == "method/bytes/clone" {
-			// The generic entry remains refused. Exercise this very source through
-			// the file-only observer and compare its bytes to the stock Debug field.
+			// Also observe the returned byte prefix through the public view.
 			let context = Context::with_default_modules().unwrap();
 			let (program, _) = frontend::compile_file(
 				&mut super::sources(&path, "main"),
@@ -354,30 +353,23 @@ fn contract() {
 			.unwrap();
 			let id = program.function(Hash::type_hash(["main"])).unwrap();
 			let mut store = Store::new(Limits::default()).unwrap();
-			let text = Executor::new()
+			let root = Executor::new()
 				.unwrap()
-				.prepare_file_result(&program, &mut store, id, &[])
+				.prepare(&program, &mut store, id, &[])
 				.unwrap()
-				.run(FUEL)
-				.unwrap()
-				.observe(|view| {
-					let (bytes, len) = view.root().unwrap().byte_prefix(2).unwrap();
-					assert_eq!(bytes.len(), len);
-					format!("{bytes:?}")
-				})
+				.invoke(FUEL)
 				.unwrap();
+			let view = store.root_view(&root, Default::default()).unwrap();
+			let (bytes, len) = view.root().unwrap().byte_prefix(2).unwrap();
+			assert_eq!(bytes.len(), len);
+			let text = format!("{bytes:?}");
+			store.root_release(root).unwrap();
 			assert_eq!(text, unhex(stock.record.split('\t').nth(4).unwrap()));
 			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 		}
 		let pieces: Vec<_> = label.split('/').collect();
 		let refusal = if pieces[0] == "method" {
-			if pieces[1] == "bytes"
-				&& !matches!(
-					pieces[2],
-					"len" | "push-integer" | "push-string" | "push-effect"
-				) {
-				Some("Some(ByteStr)")
-			} else if matches!(pieces[2], "len-extra" | "clone-extra")
+			if matches!(pieces[2], "len-extra" | "clone-extra")
 				&& !matches!(pieces[1], "tuple-struct" | "unit-struct")
 			{
 				Some("Some(Method)")
@@ -423,7 +415,7 @@ fn contract() {
 			"stderr drift: {label}"
 		);
 	}
-	assert_eq!(coverage, 47);
+	assert_eq!(coverage, 46);
 	assert_eq!(presented, 1);
 	super::contract_completed("fresh", generated.len());
 }

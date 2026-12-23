@@ -75,6 +75,8 @@ pub fn module() -> Result<Module, ContextError> {
 	m.function_meta(from_utf8)?;
 	m.function_meta(as_bytes)?;
 	m.function_meta(into_bytes)?;
+	#[cfg(feature = "execution")]
+	m.remember_byte_handlers(m.associated.len() - 1)?;
 	m.function_meta(shrink_to_fit)?;
 	m.function_meta(char_at)?;
 	m.function_meta(split)?;

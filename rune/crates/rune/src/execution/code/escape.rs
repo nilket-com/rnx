@@ -131,15 +131,9 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		// may_escape checks that table before instructions. With no entry it fails.
 		INSTANCE_METHOD => Some(false),
 		// Literal operations cannot produce a function token.
-		DISCARD_LITERAL_BYTES
-		| GENERATOR_COMPLETE
-		| CLONE_LOCAL_BYTES
-		| BIND_LITERAL_BYTES
-		| LOCAL_BYTES_CAPACITY
-		| STRING_INTO_LOCAL_BYTES
-		| LOCAL_BYTES_LEN
-		| MATCH_LITERAL_BYTES
-		| LOCAL_BYTES_PUSH => Some(false),
+		GENERATOR_COMPLETE | BIND_LITERAL_BYTES | STRING_INTO_LOCAL_BYTES | MATCH_LITERAL_BYTES => {
+			Some(false)
+		}
 		// Scalar results and forwarding from captures, variants, ranges, iterators,
 		// sort scratch or collection arguments; none manufactures a code ID.
 		OWN_CALLBACK | QUALIFIED_CMP | PRINT_RAW | DEBUG_LINES | VARIANT_SUCCESS

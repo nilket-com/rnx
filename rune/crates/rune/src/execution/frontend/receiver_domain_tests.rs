@@ -265,6 +265,10 @@ fn excluded_native_payload_construction_and_constants_remain_refused() {
 			.with_diagnostics(&mut Diagnostics::new())
 			.build_vm()
 			.unwrap();
+		if source == r#"pub fn main(){b"x"}"# {
+			compile_source(source, &context).unwrap();
+			continue;
+		}
 		let error = compile_source(source, &context).err().unwrap();
 		assert_eq!(error.kind, ErrorKind::Unsupported, "{source}");
 		// Byte constants stop during frontend constant materialization;

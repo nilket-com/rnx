@@ -1,36 +1,11 @@
-//! Byte leaves shared by ordinary dispatch and proof-dependent instructions.
+//! Byte leaves shared by ordinary dispatch and literal instructions.
 use super::*;
 
-#[cfg(all(rnx_host_fixture, not(debug_assertions)))]
-compile_error!("rnx_host_fixture requires a debug build");
-
 impl Store {
-	// General admission removes both fixture methods. Until then only the
-	// dedicated debug test may supply and observe these byte roots.
-	#[doc(hidden)]
-	#[cfg(rnx_host_fixture)]
-	pub fn host_fixture_view(&self, root: &super::super::value::Root) -> Result<RootView<'_>> {
-		self.file_view(root)
-	}
-
-	/// Make a charged byte root for the host fixture.
-	#[doc(hidden)]
-	#[cfg(rnx_host_fixture)]
-	pub fn host_fixture_bytes(&mut self, bytes: &[u8]) -> Result<super::super::value::Root> {
-		self.admission_room(bytes.len())?;
-		let mut words = Vec::try_with_capacity(bytes.len().div_ceil(4))?;
-		for chunk in bytes.chunks(4) {
-			let mut padded = [0; 4];
-			padded[..chunk.len()].copy_from_slice(chunk);
-			words.try_push(u32::from_le_bytes(padded))?;
-		}
-		let value = self.materialize_literal_bytes(&words, bytes.len())?;
-		Ok(self.export(value))
-	}
 	pub(crate) fn import_host_bytes(&mut self, bytes: &[u8]) -> Result<Value> {
 		let mut copy = self.byte_copy_buffer(bytes.len())?;
 		copy.try_extend_from_slice(bytes)?;
-		self.admit(Payload::Bytes(copy))
+		self.admit_bytes(copy)
 	}
 
 	pub(crate) fn read_byte(&self, receiver: Value, index: usize) -> Result<Value> {
@@ -80,7 +55,7 @@ impl Store {
 		let slice = bytes.get(start..end).ok_or_else(missing)?;
 		let mut copy = self.byte_copy_buffer(slice.len())?;
 		copy.try_extend_from_slice(slice)?;
-		self.admit(Payload::Bytes(copy))
+		self.admit_bytes(copy)
 	}
 
 	#[cold]
@@ -128,6 +103,7 @@ impl Store {
 	}
 
 	pub(super) fn copy_byte_leaf(&self, source: Value) -> Result<Payload> {
+		debug_assert!(self.byte_mark);
 		// Check the charge from the live length, then borrow again for the copy.
 		let mut copy = self.byte_copy_buffer(self.local_bytes(source)?.len())?;
 		copy.try_extend_from_slice(self.local_bytes(source)?)?;
@@ -148,7 +124,7 @@ impl Store {
 			let take = (length - bytes.len()).min(4);
 			bytes.try_extend_from_slice(&word.to_le_bytes()[..take])?;
 		}
-		let value = self.admit(Payload::Bytes(bytes))?;
+		let value = self.admit_bytes(bytes)?;
 		#[cfg(test)]
 		tests::observe(self, value);
 		Ok(value)
@@ -171,6 +147,7 @@ impl Store {
 			unreachable!()
 		};
 		*payload = Payload::Bytes(core::mem::take(text).into_bytes());
+		self.byte_mark = true;
 		#[cfg(test)]
 		tests::observe(self, dest);
 		Ok(dest)
@@ -269,6 +246,7 @@ impl Store {
 	}
 
 	/// Stock copies the live slice, even if the source has spare capacity.
+	#[cfg(test)]
 	pub(crate) fn clone_local_bytes(&mut self, source: Value) -> Result<Value> {
 		let payload = self.copy_byte_leaf(source)?;
 		let result = self.admit(payload)?;
@@ -319,13 +297,20 @@ impl Store {
 					}),
 				)
 			}
-			M::First | M::Last | M::AsVec => MovedAccess::Read,
+			M::First | M::Last | M::AsVec | M::Capacity => MovedAccess::Read,
 			M::IntoVec => MovedAccess::Take,
-			M::ExtendStr | M::Reserve | M::ReserveExact | M::ShrinkToFit => MovedAccess::Write,
+			M::Clear | M::ExtendStr | M::Reserve | M::ReserveExact | M::ShrinkToFit => {
+				MovedAccess::Write
+			}
 			_ => return Err(err(ErrorKind::InvalidCode)),
 		};
 		self.argument(receiver, 0, access)?;
 		match method {
+			M::Clear => {
+				self.clear_local_bytes(receiver)?;
+				Ok(Value::Unit)
+			}
+			M::Capacity => Ok(Value::U64(self.local_bytes(receiver)?.capacity() as u64)),
 			M::First | M::Last => {
 				let bytes = self.local_bytes(receiver)?;
 				let byte = if method == M::First {
@@ -445,5 +430,51 @@ impl Store {
 		self.entry_mut(handle)?.set_charged_bytes(capacity);
 		self.bytes = total;
 		Ok(Value::Unit)
+	}
+}
+
+impl Store {
+	pub(super) fn admit_bytes(&mut self, bytes: Vec<u8>) -> Result<Value> {
+		let value = self.admit(Payload::Bytes(bytes))?;
+		self.byte_mark = true;
+		Ok(value)
+	}
+
+	// Walk retained edges, including iterator parents. Reading the retained
+	// tag directly also covers moved values without borrowing their contents.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn reject_byte_arguments(&self, args: impl Iterator<Item = Value>) -> Result<()> {
+		use crate::alloc::HashSet;
+		let mut visited = HashSet::new();
+		let mut pending = Vec::new();
+		let discover = |value: Value,
+		                visited: &mut HashSet<Handle>,
+		                pending: &mut Vec<Handle>|
+		 -> Result<()> {
+			if let Value::Heap(handle) = value {
+				if visited.try_insert(handle)? {
+					pending.try_push(handle)?;
+				}
+			}
+			Ok(())
+		};
+		for value in args {
+			discover(value, &mut visited, &mut pending)?;
+		}
+		while let Some(handle) = pending.pop() {
+			let payload = self
+				.entry(handle)?
+				.payload
+				.as_ref()
+				.ok_or_else(|| err(ErrorKind::InvalidHandle))?;
+			if payload.tag() == Type::Bytes {
+				return Err(Error::refused(super::super::error::Refusal::Entry));
+			}
+			for child in payload.admission_children() {
+				discover(child, &mut visited, &mut pending)?;
+			}
+		}
+		Ok(())
 	}
 }

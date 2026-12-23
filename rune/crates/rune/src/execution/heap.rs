@@ -445,6 +445,7 @@ pub(crate) struct Iter {
 pub struct Store {
 	id: u64,
 	closed: bool,
+	pub(super) byte_mark: bool,
 	limits: Limits,
 	slots: Vec<Slot>,
 	free: Vec<u32>,
@@ -501,6 +502,7 @@ impl Store {
 		Ok(Self {
 			id,
 			closed: false,
+			byte_mark: false,
 			limits,
 			slots: Vec::try_with_capacity(limits.entries.min(INITIAL_ENTRIES))?,
 			free: Vec::try_with_capacity(limits.entries.min(INITIAL_ENTRIES))?,

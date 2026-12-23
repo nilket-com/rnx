@@ -97,6 +97,8 @@ pub struct Module {
 	#[cfg(feature = "execution")]
 	pub(crate) bytes_prefix: usize,
 	#[cfg(feature = "execution")]
+	pub(crate) byte_originals: Vec<(usize, Hash, crate::runtime::FunctionHandler)>,
+	#[cfg(feature = "execution")]
 	pub(crate) clone: u8,
 	/// Private stock numeric pair markers, never set by user registration APIs.
 	#[cfg(feature = "execution")]
@@ -846,6 +848,8 @@ impl Module {
 			vec_resize: false,
 			#[cfg(feature = "execution")]
 			bytes_prefix: 0,
+			#[cfg(feature = "execution")]
+			byte_originals: Vec::new(),
 			#[cfg(feature = "execution")]
 			clone: 0,
 			#[cfg(feature = "execution")]
@@ -2190,5 +2194,24 @@ impl Module {
 	#[cfg(feature = "execution")]
 	pub(crate) fn mark_stdio_println(&mut self) {
 		self.stdio_println = true;
+	}
+}
+
+#[cfg(feature = "execution")]
+impl Module {
+	// Called only at the two factories, before embedders can extend the module.
+	pub(crate) fn remember_byte_handlers(&mut self, start: usize) -> alloc::Result<()> {
+		self.byte_originals
+			.try_reserve(self.associated.len() - start)?;
+		for (position, assoc) in self.associated.iter().enumerate().skip(start) {
+			if let ModuleAssociatedKind::Function(f) = &assoc.kind {
+				self.byte_originals.try_push((
+					position,
+					assoc.name.kind.hash(assoc.container),
+					f.handler.clone(),
+				))?;
+			}
+		}
+		Ok(())
 	}
 }

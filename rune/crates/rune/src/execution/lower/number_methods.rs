@@ -44,32 +44,6 @@ impl Lower<'_, '_> {
 		same.then_some(expected)
 	}
 
-	/// A direct read can borrow its receiver across the key only when
-	/// evaluating the key cannot run arbitrary code or mutate a binding.
-	pub(super) fn byte_index_key(&self, key: hir::ExprId) -> Result<bool> {
-		use hir::ExprKind as E;
-		let mut pending = Vec::new();
-		pending.try_push(key)?;
-		while let Some(id) = pending.pop() {
-			match self.exprs.get(id).kind {
-				E::Lit(hir::Lit::Signed(_) | hir::Lit::Unsigned(_)) | E::Variable(_) => {}
-				E::Group(inner) => pending.try_push(inner)?,
-				E::Unary(u) if matches!(u.op, crate::ast::UnOp::Neg(_)) => {
-					pending.try_push(u.expr)?
-				}
-				E::Binary(b) if arithmetic(b.op) => {
-					pending.try_push(b.lhs)?;
-					pending.try_push(b.rhs)?;
-				}
-				_ => return Ok(false),
-			}
-		}
-		Ok(matches!(
-			self.number_receiver(key, 1, &mut Vec::new()),
-			Some(Receiver::I64 | Receiver::U64)
-		))
-	}
-
 	/// The receiver type every evaluation of `id` has when it completes. Locals
 	/// count when their initializer and every write have that type; a local
 	/// being proven is assumed to have it (each write then preserves it).

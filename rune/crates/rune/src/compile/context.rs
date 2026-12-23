@@ -697,6 +697,7 @@ impl Context {
 		let runtime = {
 			let mut runtime = runtime;
 			runtime.opaque = self.opaque.try_clone()?;
+			runtime.bytes = Some(self.byte_providers.evidence(self)?);
 			runtime
 		};
 		Ok(runtime)
@@ -734,6 +735,10 @@ impl Context {
 		self.execution_epoch.invalidate()?;
 		let module = module.as_ref();
 		tracing::trace!("installing");
+		#[cfg(feature = "execution")]
+		let byte_group = self
+			.byte_providers
+			.begin_module(module, self.format.trusted_install);
 
 		if module.unique.is_some_and(|id| self.unique.contains(id)) {
 			return Ok(());
@@ -1142,6 +1147,7 @@ impl Context {
 			self.variant.finish_module(variant_pending);
 			self.object.finish_module(object_pending);
 			self.byte_providers.installed |= bytes_pending;
+			self.byte_providers.finish_group(byte_group);
 			self.vec_mutations.installed |= vec_mutations;
 			self.number.finish_module(number_pending);
 			if sort_builtin {
@@ -2650,6 +2656,7 @@ impl Context {
 		hash: Hash,
 		handler: FunctionHandler,
 	) -> Result<(), ContextError> {
+		self.byte_providers.invalidate(hash);
 		self.insert_native_fn(
 			&"C13 raw fixture",
 			hash,
@@ -3045,4 +3052,121 @@ fn byte_forward_requires_complete_installation() {
 		.lookup_function(cmp)
 		.unwrap()
 		.same_allocation(standard.lookup_function(ByteProviders::NAMED).unwrap()));
+}
+
+#[cfg(all(test, feature = "execution"))]
+mod byte_evidence_tests {
+	use super::*;
+	use crate::execution::{error::Refusal, execute::Executor, frontend, heap::Store};
+	use crate::function::methods::{BYTE_KEYS, INTO_BYTES};
+
+	fn compile(
+		context: &Context,
+		conversion: bool,
+	) -> crate::execution::error::Result<frontend::Program> {
+		let source = if conversion {
+			r#"pub fn main(){println!("started");"xy".into_bytes()}"#
+		} else {
+			r#"pub fn main(){println!("started");b"xy"}"#
+		};
+		let mut inputs = crate::Sources::new();
+		inputs.insert(crate::Source::memory(source)?)?;
+		frontend::compile(&mut inputs, context, &mut crate::Diagnostics::new(), 1)
+	}
+
+	#[test]
+	fn repeated_installation_does_not_restore_byte_evidence() {
+		for conversion in [false, true] {
+			let mut context = Context::with_default_modules().unwrap();
+			let module = if conversion {
+				crate::modules::string::module()
+			} else {
+				crate::modules::bytes::module()
+			}
+			.unwrap();
+			let runtime = context.runtime().unwrap();
+			let frozen = runtime.bytes.as_ref().unwrap();
+			assert!(frozen.complete && frozen.conversion);
+			for _ in 0..2 {
+				let _ = context.install(&module);
+				let evidence = context.byte_providers.evidence(&context).unwrap();
+				assert!(!evidence.matches(frozen));
+				assert_eq!(
+					(evidence.complete, evidence.conversion),
+					(conversion, !conversion)
+				);
+				assert!(frozen.complete && frozen.conversion);
+				assert!(compile(&context, conversion).is_err());
+				if conversion {
+					compile(&context, false).unwrap();
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn byte_producer_checks_every_provider_before_effects() {
+		let other = Context::with_default_modules().unwrap();
+		let mut counts = [0usize; 2];
+		for &(key, present) in BYTE_KEYS {
+			counts[usize::from(present)] += 1;
+			let conversion = key == INTO_BYTES;
+			for case in 0..if present { 4 } else { 1 } {
+				let mut context = Context::with_default_modules().unwrap();
+				let program = compile(&context, conversion).unwrap();
+				let main = program.function(Hash::type_hash(["main"])).unwrap();
+				let original = context.lookup_function(key).cloned();
+				assert_eq!(original.is_some(), present);
+				let before = context.execution_runtime().unwrap();
+				let replacement = other
+					.lookup_function(if present { key } else { INTO_BYTES })
+					.unwrap();
+				if present && case < 2 {
+					context.functions.remove(&key).unwrap();
+					context.byte_providers.snapshot.take();
+				}
+				if case != 0 || !present {
+					let handler = if case == 3 {
+						original.as_ref().unwrap()
+					} else {
+						replacement
+					};
+					let changed = context.insert_native_fn_by_hash_for_test(key, handler.clone());
+					assert_eq!(changed.is_ok(), case < 2);
+				}
+				let rejection = compile(&context, conversion)
+					.err()
+					.expect("provider must be checked");
+				assert_eq!(
+					rejection.refusal,
+					Some(if conversion {
+						Refusal::Method
+					} else {
+						Refusal::ByteStr
+					})
+				);
+				assert!(rejection.location.is_some());
+				let mut executor = Executor::new().unwrap();
+				executor.test_output = Some(std::vec::Vec::new());
+				executor
+					.set_host_runtime(Some(context.execution_runtime().unwrap()))
+					.unwrap();
+				let mut store = Store::new(Default::default()).unwrap();
+				assert!(executor.prepare(&program, &mut store, main, &[]).is_err());
+				let failure = executor
+					.invoke(&program, &mut store, main, &[], 100)
+					.unwrap_err();
+				assert!(failure.remaining_work.is_none());
+				assert_eq!(store.live_entries(), 0);
+				assert!(executor.test_output.as_ref().unwrap().is_empty());
+				executor.set_host_runtime(Some(before)).unwrap();
+				let result = executor
+					.invoke(&program, &mut store, main, &[], 100)
+					.unwrap();
+				assert_eq!(executor.test_output.as_deref(), Some(&b"started\n"[..]));
+				store.root_release(result).unwrap();
+			}
+		}
+		assert_eq!(counts, [36, 47]);
+	}
 }

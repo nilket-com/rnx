@@ -1804,7 +1804,7 @@ mod nominal_shape_tests {
 
 #[cfg(test)]
 mod binary_arguments {
-	use super::minimal_tests::{executor, installed};
+	use super::minimal_tests::executor;
 	use super::*;
 	use crate::execution::{frontend::Program, heap::Limits};
 	use crate::host::{
@@ -1812,6 +1812,13 @@ mod binary_arguments {
 	};
 	use crate::{Context, Module};
 	use std::cell::Cell;
+
+	// These calls must get past the byte entry check to test the host boundary.
+	fn installed(module: Module) -> Context {
+		let mut context = Context::with_default_modules().unwrap();
+		context.install(module).unwrap();
+		context
+	}
 
 	fn binary(store: &mut Store, data: &[u8]) -> Root {
 		let mut words = std::vec::Vec::new();

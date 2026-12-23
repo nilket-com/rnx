@@ -453,6 +453,25 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 							let hir::ExprKind::Lit(lit) = expr.kind else {
 								return Err(self.refused(pat.span, Refusal::Pattern));
 							};
+							if let hir::Lit::ByteStr(bytes) = lit {
+								if !self.file_locals {
+									return Err(self.refused(pat.span, Refusal::Pattern));
+								}
+								let (args_start, args_len) = self.function.arguments(&[value])?;
+								self.function.pack_literal_bytes(bytes)?;
+								let condition = self.slot()?;
+								self.emit(
+									Op::Call {
+										out: condition,
+										function: super::super::code::MATCH_LITERAL_BYTES,
+										args_start,
+										args_len,
+									},
+									pat.span,
+								)?;
+								self.pattern_require(condition, true, &mut misses, pat.span)?;
+								continue;
+							}
 							let tag = match lit {
 								hir::Lit::Bool(_) => Type::Bool,
 								hir::Lit::Unsigned(_) => Type::U64,
@@ -598,30 +617,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
-	#[cold]
-	fn byte_pattern_arm(&mut self, pat: &hir::PatBinding<'hir>, root: u32) -> Result<Vec<Miss>> {
-		let mut misses = Vec::new();
-		if let hir::PatKind::Lit(id) = pat.pat.kind {
-			let hir::ExprKind::Lit(hir::Lit::ByteStr(bytes)) = self.exprs.get(id).kind else {
-				return Err(self.refused(pat.pat.span, Refusal::Match));
-			};
-			let (args_start, args_len) = self.function.arguments(&[root])?;
-			self.function.pack_literal_bytes(bytes)?;
-			let condition = self.slot()?;
-			self.emit(
-				Op::Call {
-					out: condition,
-					function: super::super::code::MATCH_LITERAL_BYTES,
-					args_start,
-					args_len,
-				},
-				pat.pat.span,
-			)?;
-			self.pattern_require(condition, true, &mut misses, pat.pat.span)?;
-		}
-		Ok(misses)
-	}
-
 	fn state_pattern(
 		&mut self,
 		binding: &hir::PatBinding<'hir>,
@@ -704,7 +699,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
-		let byte_root = self.byte_match_root(hir)?;
 		let state = self.resume_pattern_root(hir.expr)?;
 		if state.is_some()
 			&& hir
@@ -714,10 +708,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		{
 			return Err(self.refused(span, Refusal::Match));
 		}
-		let root = match (byte_root, state) {
-			(_, Some((item, _))) => item,
-			(Some(slot), _) => slot,
-			_ => self.pattern_root(hir.expr, Refusal::Match)?,
+		let root = match state {
+			Some((item, _)) => item,
+			None => self.pattern_root(hir.expr, Refusal::Match)?,
 		};
 		let count = hir
 			.branches
@@ -731,8 +724,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			let arm_mark = self.next;
 			let misses = if let Some((item, done)) = state {
 				self.state_pattern(&arm.pat, item, done, &linear, true)?
-			} else if byte_root.is_some() {
-				self.byte_pattern_arm(&arm.pat, root)?
 			} else {
 				self.pattern_tree(&arm.pat, root, &linear)
 					.map_err(|e| self.pattern_refusal(e, Refusal::Match, span))?

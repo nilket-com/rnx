@@ -376,12 +376,6 @@ impl<'a> Processor<'a> {
 				node.replace(Closure(idx.item.id));
 			}
 			#[cfg(feature = "execution")]
-			Lit if !idx.q.inner.instances.byte_string
-				&& node.children().any(|n| matches!(n.kind(), K![bytestr])) =>
-			{
-				idx.q.inner.instances.byte_string = true;
-			}
-			#[cfg(feature = "execution")]
 			ExprField if !idx.q.inner.instances.result_callback_site => {
 				if let Some(path) = node.find(Path) {
 					if let Some([name]) = path.nodes() {

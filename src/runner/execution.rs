@@ -198,24 +198,7 @@ fn invoke(
 	lifecycle: &crate::lifecycle::Lifecycle,
 ) -> Option<i32> {
 	let args = [argv];
-	use rune::execution::execute::{PreparedFileResult, PreparedInvocation};
-	enum Prepared<'a> {
-		Ordinary(PreparedInvocation<'a>),
-		Bytes(PreparedFileResult<'a>),
-	}
-	enum Output<'a> {
-		Root(Held<'a>),
-		Sealed(rune::execution::execute::FileObservation<'a>),
-	}
-	let preparation = if program.needs_file_observer() {
-		executor
-			.prepare_file_result(program, store, entry, &args)
-			.map(Prepared::Bytes)
-	} else {
-		executor
-			.prepare(program, store, entry, &args)
-			.map(Prepared::Ordinary)
-	};
+	let preparation = executor.prepare(program, store, entry, &args);
 	let prepared = match preparation {
 		Ok(prepared) => prepared,
 		Err(PrepareError::Refused(refusal)) => {
@@ -249,26 +232,19 @@ fn invoke(
 		unplaced("error", &error);
 		return Some(1);
 	}
-	let outcome = match prepared {
-		Prepared::Bytes(file) => Ok(Some(
-			driver.run_sync(|| file.run(budget)).map(Output::Sealed),
-		)),
-		Prepared::Ordinary(prepared) => if mode.is_async() {
-			awaiting::run(&mut driver, prepared, budget)
-		} else {
-			Ok(Some(driver.run_sync(|| prepared.invoke(budget))))
-		}
-		.map(|result| {
-			result.map(|run| {
-				run.map(|root| {
-					Output::Root(Held {
-						store,
-						root: Some(root),
-					})
-				})
+	let outcome = if mode.is_async() {
+		awaiting::run(&mut driver, prepared, budget)
+	} else {
+		Ok(Some(driver.run_sync(|| prepared.invoke(budget))))
+	}
+	.map(|result| {
+		result.map(|run| {
+			run.map(|root| Held {
+				store,
+				root: Some(root),
 			})
-		}),
-	};
+		})
+	});
 	if let Err(error) = lifecycle.finish(!matches!(outcome, Ok(Some(Ok(_))))) {
 		unplaced("error", &error);
 		return Some(1);
@@ -293,29 +269,24 @@ fn invoke(
 	for source in program.sources() {
 		crate::declared::into_fields(&source.text, &mut fields);
 	}
-	let display = match result {
-		Output::Sealed(file) => file
-			.observe(|view| materialize(view, &fields, options.debug))
-			.map_err(|e| e.operation.to_string())
-			.and_then(core::convert::identity),
-		Output::Root(mut held) => {
-			let display = held
-				.store
-				.root_view(
-					held.root.as_ref().unwrap(),
-					ViewLimits {
-						nodes: usize::MAX,
-						depth: usize::MAX,
-					},
-				)
-				.map_err(|e| format!("{}: {:?}", e.operation, e.kind))
-				.and_then(|view| materialize(view, &fields, options.debug));
-			if let Err(error) = held.store.root_release(held.root.take().unwrap()) {
-				unplaced("error", &format!("{error:?}"));
-				return Some(1);
-			}
-			display
+	let display = {
+		let mut held = result;
+		let display = held
+			.store
+			.root_view(
+				held.root.as_ref().unwrap(),
+				ViewLimits {
+					nodes: usize::MAX,
+					depth: usize::MAX,
+				},
+			)
+			.map_err(|e| format!("{}: {:?}", e.operation, e.kind))
+			.and_then(|view| materialize(view, &fields, options.debug));
+		if let Err(error) = held.store.root_release(held.root.take().unwrap()) {
+			unplaced("error", &format!("{error:?}"));
+			return Some(1);
 		}
+		display
 	};
 	Some(match display {
 		Ok(display) => display.emit(),
@@ -560,7 +531,7 @@ mod tests {
 			}
 			for helper in [
 				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let bytes = b"x"; value }"#,
-				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let _ = b"x"; value }"#,
+				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let _ = async {1}; value }"#,
 			] {
 				typed.store(0, Ordering::SeqCst);
 				macros.store(0, Ordering::SeqCst);

@@ -18,6 +18,8 @@ use super::FunctionHandler;
 #[derive(Default, TryClone)]
 pub struct RuntimeContext {
 	#[cfg(feature = "execution")]
+	pub(crate) bytes: Option<crate::sync::Arc<crate::function::methods::ByteEvidence>>,
+	#[cfg(feature = "execution")]
 	pub(crate) opaque: crate::function::host::opaque::State,
 	#[cfg(feature = "execution")]
 	pub(crate) execution_epoch: Option<crate::execution::provenance::Epoch>,
@@ -59,6 +61,8 @@ impl RuntimeContext {
 	) -> Self {
 		Self {
 			#[cfg(feature = "execution")]
+			bytes: None,
+			#[cfg(feature = "execution")]
 			opaque: Default::default(),
 			#[cfg(feature = "execution")]
 			execution_epoch,
@@ -77,6 +81,9 @@ impl RuntimeContext {
 		hash: Hash,
 		handler: FunctionHandler,
 	) -> crate::alloc::Result<()> {
+		if crate::function::methods::ByteEvidence::protects(hash) {
+			self.bytes = None;
+		}
 		self.functions.try_insert(hash, handler)?;
 		Ok(())
 	}

@@ -308,6 +308,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 				#[cfg(feature = "execution")]
 				if let Some(collector) = self.collector.as_deref_mut() {
 					use crate::execution::frontend::SecondaryPolicy;
+					let has_byte_source = crate::execution::frontend::has_byte_source(&exprs);
 					let mut secondary = Vec::new();
 					let mut closures = Vec::new();
 					for build in &secondary_builds {
@@ -460,6 +461,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 							type_hash,
 							location.source_id.into_index() as u32,
 							&exprs,
+							has_byte_source,
 							&hir,
 							&[],
 							self.q.inner,
@@ -467,15 +469,6 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 							self.q.context,
 							&secondary,
 							&closures,
-							if self.q.inner.instances.byte_string
-								&& matches!(f.call, crate::runtime::Call::Immediate)
-								&& f.impl_item.is_none()
-								&& matches!(&f.ast, FunctionAst::Node(..))
-							{
-								self.q.sources.get(location.source_id).map(|s| s.as_str())
-							} else {
-								None
-							},
 						)
 						.map_err(|e| {
 							let at = e
@@ -500,6 +493,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.pool.item_type_hash(build.item_meta.item),
 										location.source_id.into_index() as u32,
 										&exprs,
+										has_byte_source,
 										b.hir,
 										self.q.inner,
 										self.q.pool,
@@ -544,6 +538,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										None,
 										location.source_id.into_index() as u32,
 										&exprs,
+										has_byte_source,
 										&closure,
 										c.hir.captures,
 										self.q.inner,
@@ -551,7 +546,6 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 										self.q.context,
 										&secondary,
 										&[],
-										None,
 									)
 									.map_err(|e| collector.compile_error(e, c.hir.span))?;
 							}

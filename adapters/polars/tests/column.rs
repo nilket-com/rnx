@@ -85,41 +85,41 @@ fn script_signature_errors_are_explicit_and_preparation_runs_no_body() {
 	let pair = "pub fn first(x) { x + 1 } pub fn second(x) { x + 2 }";
 	let trap = "pub fn map(x) { panic(\"must not execute\") }";
 	for (source, entry, count, expected) in [
-		("pub fn map(x) { x + 1 }", "map", 1, Ok((true, 2128))),
-		("pub fn map(x, y) { x * 2 + y }", "map", 2, Ok((true, 2279))),
+		("pub fn map(x) { x + 1 }", "map", 1, Ok((true, 4024))),
+		("pub fn map(x, y) { x * 2 + y }", "map", 2, Ok((true, 4175))),
 		(
 			"pub fn map(x, y, z) { x + y + z }",
 			"map",
 			3,
-			Ok((true, 2274)),
+			Ok((true, 4170)),
 		),
 		(
 			"pub fn map(x) { if x < 0 { -x } else { x } }",
 			"map",
 			1,
-			Ok((false, 482465)),
+			Ok((false, 483665)),
 		),
 		(
 			"pub fn map(x, y) { if x < 0 { y } else { x } }",
 			"map",
 			2,
-			Ok((false, 482484)),
+			Ok((false, 483684)),
 		),
 		(
 			"pub fn map(x, y, z) { if x < 0 { y } else { z } }",
 			"map",
 			3,
-			Ok((false, 482504)),
+			Ok((false, 483704)),
 		),
-		(trap, "map", 1, Ok((false, 480661))),
+		(trap, "map", 1, Ok((false, 481861))),
 		(
 			"pub async fn map(x) { x + 1 }",
 			"map",
 			1,
-			Ok((false, 480551)),
+			Ok((false, 481751)),
 		),
-		(pair, "first", 1, Ok((true, 2477))),
-		(pair, "second", 1, Ok((true, 2477))),
+		(pair, "first", 1, Ok((true, 4373))),
+		(pair, "second", 1, Ok((true, 4373))),
 		(
 			"pub fn map(x,y) { panic(\"must not execute\") }",
 			"map",

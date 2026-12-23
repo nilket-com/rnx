@@ -18,7 +18,7 @@ cat >terminal.rn <<'RUNE'
 pub fn main(a) { fs::append(a[0], "x")?; panic!("{}", a[1]); }
 RUNE
 cat >refused.rn <<'RUNE'
-pub fn main(a) { fs::append(a[0], "x")?; b"bytes" }
+pub fn main(a) { fs::append(a[0], "x")?; let _=async {1};42 }
 RUNE
 for code in 0 23; do
 	cat >"exit-$code.rn" <<RUNE

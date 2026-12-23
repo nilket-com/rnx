@@ -210,7 +210,8 @@ fn existing_codec_layout_stays_fixed() {
 	if cfg!(target_pointer_width = "64") {
 		// H1 host descriptors, C13 absence proofs and the C18b1 script method
 		// table each add a 24-byte Vec; opcode layouts stay fixed.
-		assert_eq!(core::mem::size_of::<Code>(), 104);
+		// The shared byte evidence adds one pointer.
+		assert_eq!(core::mem::size_of::<Code>(), 112);
 		assert_eq!(core::mem::size_of::<Op>(), 24);
 		assert_eq!(
 			core::mem::size_of::<crate::execution::code::CachedInstruction>(),

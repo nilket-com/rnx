@@ -373,6 +373,68 @@ mod tests {
 		let error = super::evaluate(source).err().unwrap();
 		assert!(error.contains("fixture"), "{error}");
 	}
+
+	#[test]
+	fn byte_values_follow_config_selection_and_validation() {
+		for (source, selected) in [
+			(r##"b"ab""##, true),
+			(r##"#{palette:b"ab"}"##, true),
+			(r##"#{palette:#{result_number:b"red"}}"##, true),
+			(
+				r##"#{palette:#{result_number:if b"ab".len()==2 {"red"} else {"blue"}}}"##,
+				true,
+			),
+			(r##"let x=b"ab";x[9]"##, true),
+			(
+				r##"#{palette:#{result_number:if [b"ab"][0].len()==2 {"red"} else {"blue"}}}"##,
+				true,
+			),
+			(
+				r##"#{color:b"always",splash:b"true",palette:#{error:b"red"}}"##,
+				true,
+			),
+			(r##"#{unknown:b"abc"}"##, true),
+			(r##"let _=async {1}; #{splash:true}"##, false),
+			(r##"let x=b"a";x.pop();#{splash:true}"##, false),
+			(
+				r##"#{color:"always",splash:false,palette:#{error:"red"}}"##,
+				true,
+			),
+			(r##"let x=[b"ab"];x[0][9]"##, true),
+			(r##"fn f(x){x[9]} f(b"ab")"##, true),
+		] {
+			let wrapped = format!("pub fn main() {{\n{source}\n}}");
+			for native in [false, true] {
+				let options = crate::engine::Options {
+					native,
+					..Default::default()
+				};
+				let context = Context::with_config(false).unwrap();
+				assert_eq!(
+					execution::evaluate(&context, &wrapped, options).is_some(),
+					selected,
+					"{source}"
+				);
+				let reference = evaluate_selected(
+					source,
+					crate::engine::Options {
+						choice: crate::engine::EngineChoice::Legacy,
+						..options
+					},
+				);
+				let selected = evaluate_selected(source, options);
+				match (reference, selected) {
+					(Ok((a, w)), Ok((b, v))) => assert_eq!(
+						(a.mode, a.splash, a.palette, w),
+						(b.mode, b.splash, b.palette, v),
+						"{source}"
+					),
+					(Err(a), Err(b)) => assert_eq!(a, b, "{source}"),
+					_ => panic!("config selection changed the outcome: {source}"),
+				}
+			}
+		}
+	}
 	use super::*;
 	#[test]
 	fn every_colour_name_and_rgb_value_is_validated_before_emission() {

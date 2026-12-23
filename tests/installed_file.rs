@@ -194,7 +194,7 @@ fn inherited_evidence_fd_distinguishes_routes_and_terminal_failures() {
 	assert_eq!(events[0]["route"], "execution");
 	fs::write(
 		app.root.join(path),
-		"pub fn main(args){let _=b\"a\";println!(\"once\");42}",
+		"pub fn main(args){let _=async {1};println!(\"once\");42}",
 	)
 	.unwrap();
 	let (out, events) = app.observed(&[path]);

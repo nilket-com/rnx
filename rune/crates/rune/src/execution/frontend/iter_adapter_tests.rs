@@ -40,8 +40,8 @@ fn default_modules_certify_every_adapter_and_consumer() {
 			Some(Refusal::Arity),
 		),
 		(
-			r#"pub fn main(){let n=[1].iter();n.take({if false{let _=b"B";}1}).count()}"#,
-			Some(Refusal::ByteStr),
+			r#"pub fn main(){let n=[1].iter();n.take({if false{let _=async {1};}1}).count()}"#,
+			Some(Refusal::AsyncBlock),
 		),
 		("pub fn main(){[1].iter().take(1).count()}", None),
 		("pub fn main(){let n=[1].iter();n.count()}", None),
@@ -50,8 +50,8 @@ fn default_modules_certify_every_adapter_and_consumer() {
 			Some(Refusal::Arity),
 		),
 		(
-			r#"pub fn main(){[1].iter().take({if false{let _=b"B";}1}).count()}"#,
-			Some(Refusal::ByteStr),
+			r#"pub fn main(){[1].iter().take({if false{let _=async {1};}1}).count()}"#,
+			Some(Refusal::AsyncBlock),
 		),
 	] {
 		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");

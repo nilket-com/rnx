@@ -65,7 +65,6 @@ pub struct Program {
 	pub(crate) formatting: FormatAuthority,
 	pub(crate) code: Code,
 	functions: Vec<Hash>,
-	pub(super) byte_file_main: Option<u32>,
 	entry_ineligible: Vec<u32>,
 	pub(crate) sources: Vec<SourceRecord>,
 }
@@ -78,7 +77,6 @@ impl Program {
 			code,
 			formatting: FormatAuthority::new(None, false),
 			functions: Vec::new(),
-			byte_file_main: None,
 			entry_ineligible: Vec::new(),
 			sources: Vec::new(),
 		}
@@ -102,11 +100,6 @@ impl Program {
 	/// Source records for rendering error locations after frontend teardown.
 	pub fn sources(&self) -> &[SourceRecord] {
 		&self.sources
-	}
-
-	/// Whether main needs the scoped file observer for its result.
-	pub fn needs_file_observer(&self) -> bool {
-		self.byte_file_main.is_some()
 	}
 
 	/// Whether a function id may be invoked directly by a host.
@@ -143,7 +136,6 @@ impl Program {
 	}
 }
 
-pub(super) mod byte_returns;
 pub(crate) mod opaque;
 pub(crate) mod receiver_proofs;
 
@@ -202,11 +194,25 @@ pub(crate) struct Collector {
 	async_block_value: Option<(Location, bool)>,
 	retained_async_move: Option<(Location, crate::alloc::String)>,
 	async_block_control: Option<(Location, crate::compile::ErrorKind)>,
-	byte_returns: byte_returns::Returns,
 	source_uses: Vec<Hash>,
 	self_proofs: Vec<(u32, Hash, Hash, Location)>,
 	proofs: receiver_proofs::Proofs,
 	proof_entries: Vec<u32>,
+}
+
+// An item and its secondary bodies share one expression arena. Scan it once
+// after HIR lowering, before handing the same fact to each body.
+pub(crate) fn has_byte_source(exprs: &crate::hir::Exprs<'_>) -> bool {
+	use crate::hir::{Call, ExprKind, Lit};
+
+	let conversion = Hash::ident("into_bytes");
+	exprs.expressions().any(|expr| match expr.kind {
+		ExprKind::Lit(Lit::ByteStr(_)) => true,
+		ExprKind::Call(call) => {
+			matches!(call.call, Call::Associated { hash, .. } if hash == conversion)
+		}
+		_ => false,
+	})
 }
 
 impl Collector {
@@ -320,6 +326,7 @@ impl Collector {
 		hash: Hash,
 		source: u32,
 		exprs: &crate::hir::Exprs<'_>,
+		has_byte_source: bool,
 		block: &crate::hir::AsyncBlock<'_>,
 		query: &crate::query::QueryInner<'_>,
 		pool: &Pool,
@@ -337,6 +344,7 @@ impl Collector {
 			None,
 			source,
 			exprs,
+			has_byte_source,
 			&item,
 			block.captures,
 			query,
@@ -344,7 +352,6 @@ impl Collector {
 			context,
 			secondary,
 			&[],
-			None,
 		);
 		let Err(error) = result else { return result };
 		if error.refusal != Some(Refusal::LoopControl) {
@@ -520,6 +527,7 @@ impl Collector {
 		receiver: Option<Hash>,
 		source: u32,
 		exprs: &crate::hir::Exprs<'_>,
+		has_byte_source: bool,
 		item: &crate::hir::ItemFn<'_>,
 		captures: &[crate::hir::Variable],
 		constants: &crate::query::QueryInner<'_>,
@@ -527,7 +535,6 @@ impl Collector {
 		context: &Context,
 		secondary: &[(Hash, SecondaryPolicy)],
 		closures: &[(Hash, crate::hir::ExprClosure<'_>)],
-		byte_source: Option<&str>,
 	) -> Result<()> {
 		let file_main = self.checked_files
 			&& matches!(body_kind, BodyKind::PublicFileMain)
@@ -660,34 +667,6 @@ impl Collector {
 				return Err(error);
 			}
 		};
-		let tail = if matches!(self.file_entry, Some(FileEntry::Sync))
-			&& receiver.is_none()
-			&& method.is_none()
-			&& matches!(body_kind, BodyKind::PublicFileMain | BodyKind::Function)
-			&& !constants.async_functions.contains(&hash)
-		{
-			self.byte_returns
-				.tail(hash, self.is_file_main(hash), exprs, item)?
-		} else {
-			None
-		};
-		if let Some(text) = byte_source {
-			if !self.checked_files
-				&& self.opaque_session.is_none()
-				&& context.has_default_modules()
-				&& matches!(self.file_entry, Some(FileEntry::Sync))
-				&& receiver.is_none()
-				&& captures.is_empty()
-				&& matches!(body_kind, BodyKind::Function)
-				&& !constants.async_functions.contains(&hash)
-				&& !constants.generators.contains_key(&hash)
-				&& constants.instances.complete()
-				&& !constants.method_script.closed(Hash::ident("push"))
-				&& !constants.method_script.closed(Hash::ident("len"))
-			{
-				self.observe_byte_calls(hash, tail, id, function_at, text, exprs, item)?;
-			}
-		}
 		let revision = self.revision;
 		let entries = &mut self.entries;
 		let sort_helper = &mut self.sort_helper;
@@ -896,8 +875,7 @@ impl Collector {
 			opaque.as_ref(),
 			self.checked_files,
 			self.opaque_session.is_none(),
-			tail,
-			self.byte_returns.length_for(hash),
+			has_byte_source,
 			if matches!(body_kind, BodyKind::FileAsync { .. }) {
 				super::lower::AwaitPolicy::File
 			} else if self.opaque_session.is_some()
@@ -932,52 +910,6 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
-		use crate::hir::ExprKind as E;
-		use byte_returns::Producer;
-		let marker = self.transaction.byte_return.take();
-		let tail_id = tail;
-		let tail = tail.map(|id| exprs.get(id));
-		if let Some(expr) =
-			tail.filter(|expr| matches!(expr.kind, E::Lit(crate::hir::Lit::ByteStr(_))))
-		{
-			// Require evidence of emission even when the marker is missing.
-			let expected = Error::refused(Refusal::ByteStr).at(Location {
-				start: expr.span.start.0,
-				end: expr.span.end.0,
-				..function_at
-			});
-			#[cfg(test)]
-			let marker = marker.filter(|_| !byte_returns::INVALIDATE_LITERAL.replace(false));
-			if marker != Some(expected) {
-				self.record_failure(expected);
-				return Err(expected);
-			}
-			self.byte_returns
-				.producers
-				.try_push((hash, expected, Producer::Literal))?;
-		} else if let Some(at) = marker {
-			let kind = match tail.map(|expr| expr.kind) {
-				Some(kind) if byte_returns::container(kind) => Producer::Tree,
-				Some(E::Variable(_)) => Producer::Direct,
-				Some(E::Match(_)) => Producer::Match,
-				Some(E::Call(_)) => Producer::Clone,
-				_ => {
-					self.record_failure(at);
-					return Err(at);
-				}
-			};
-			self.byte_returns.producers.try_push((hash, at, kind))?;
-		} else if let Some(expr) = tail_id.and_then(|id| byte_returns::literal_leaf(exprs, id)) {
-			// A method name alone cannot certify a byte result. Local proofs
-			// are checked in block lowering. A literal needs its own marker.
-			let refusal = Error::refused(Refusal::ByteStr).at(Location {
-				start: expr.span.start.0,
-				end: expr.span.end.0,
-				..function_at
-			});
-			self.record_failure(refusal);
-			return Err(refusal);
-		}
 		if constants.generators.contains_key(&hash) {
 			self.transaction
 				.generators
@@ -1005,22 +937,12 @@ impl Collector {
 			self.proofs.ready_to_seal(),
 			"unresolved receiver site at sealing"
 		);
-		let main = self.file_main_hash();
 		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
 		self.transaction.seal_callbacks(&mut entry_ineligible)?;
 		self.transaction.seal_generators(
 			&self.entries,
 			&self.source_uses,
 			context,
-			&mut entry_ineligible,
-		)?;
-		self.seal_byte_calls(&mut entry_ineligible)?;
-		let byte_file_main = self.byte_returns.seal(
-			matches!(self.file_entry, Some(FileEntry::Sync)) && !self.checked_main,
-			main,
-			&self.source_uses,
-			&mut self.entries,
-			&self.transaction,
 			&mut entry_ineligible,
 		)?;
 		for &id in self.transaction.callable_ids.values() {
@@ -1064,12 +986,15 @@ impl Collector {
 
 		let formatting =
 			FormatAuthority::new(context.format_snapshot(), !entry_ineligible.is_empty());
+		let epoch = Some(context.execution_epoch.snapshot()?);
+		let evidence = context.byte_providers.evidence(context)?;
+		let mut code = self.transaction.finish()?;
+		code.byte_evidence = Some(evidence);
 		Ok(Program {
-			epoch: Some(context.execution_epoch.snapshot()?),
+			epoch,
 			formatting,
-			code: self.transaction.finish()?,
+			code,
 			functions,
-			byte_file_main,
 			entry_ineligible,
 			sources: Vec::new(),
 		})
@@ -1348,7 +1273,6 @@ pub(super) fn compile_with_entry(
 		async_block_value: None,
 		retained_async_move: None,
 		async_block_control: None,
-		byte_returns: Default::default(),
 		source_uses: Vec::new(),
 		self_proofs: Vec::new(),
 		proofs: receiver_proofs::Proofs::default(),
@@ -1397,7 +1321,6 @@ pub(super) fn compile_with_entry(
 	}
 	compiled?;
 
-	collector.restore_byte_refusal(diagnostics.has_error());
 	collector.resolve_with_diagnostics(context, diagnostics)?;
 
 	if let Some(error) = collector.failure {

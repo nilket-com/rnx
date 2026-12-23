@@ -311,7 +311,8 @@ impl Store {
 				result => result,
 			};
 		}
-		if self.index_tag(index)? == Some(Type::String)
+		let string_key = self.index_tag(index)? == Some(Type::String);
+		if string_key
 			&& match self.index_tag(value)? {
 				Some(Type::Object) => true,
 				Some(Type::Struct(n)) => {
@@ -346,6 +347,14 @@ impl Store {
 				_ => unreachable!(),
 			};
 		}
+		if string_key {
+			self.text(index)?;
+		}
+		if let Value::Heap(h) = value {
+			if matches!(self.index_tag(value)?, Some(Type::String | Type::Vec)) {
+				self.payload(h)?;
+			}
+		}
 		if self.index_tag(value)? == Some(Type::Vec) {
 			return Err(Error::new(ErrorKind::Type, "execute").with_detail(
 				Detail::ExpectedNumber {
@@ -379,8 +388,8 @@ impl Store {
 		}))
 	}
 	pub(crate) fn dynamic_set(&mut self, value: Value, index: Value, new: Value) -> Result<()> {
-		if self.index_tag(index)? == Some(Type::String)
-			&& matches!(
+		if self.index_tag(index)? == Some(Type::String) {
+			if matches!(
 				value,
 				Value::Unit
 					| Value::Bool(_)
@@ -390,14 +399,14 @@ impl Store {
 					| Value::F64(_)
 					| Value::Type(_)
 			) {
-			return Err(
-				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::MissingKey {
-					target: self.index_type(value)?,
-				}),
-			);
-		}
-		if self.index_tag(index)? == Some(Type::String)
-			&& match self.index_tag(value)? {
+				self.text(index)?;
+				return Err(
+					err(ErrorKind::IndexOutOfBounds).with_detail(Detail::MissingKey {
+						target: self.index_type(value)?,
+					}),
+				);
+			}
+			if match self.index_tag(value)? {
 				Some(Type::Object) => true,
 				Some(Type::Struct(n)) => {
 					matches!(
@@ -407,13 +416,29 @@ impl Store {
 				}
 				_ => false,
 			} {
-			return self.set_key(value, RecordKey::Dynamic(index), new);
+				return match self.set_key(value, RecordKey::Dynamic(index), new) {
+					Ok(()) => Ok(()),
+					Err(error) => {
+						// The VM reads the key before borrowing the receiver for writing.
+						self.text(index)?;
+						Err(error)
+					}
+				};
+			}
+			self.text(index)?;
 		}
 		if self.index_tag(value)? == Some(Type::Vec) {
 			let Value::Heap(h) = value else {
 				unreachable!()
 			};
-			self.mutable(h)?;
+			// The write check already gives us the list and its length.
+			let length = match self.mutable(h)? {
+				Payload::List {
+					tag: Type::Vec,
+					values,
+				} => Some(values.len()),
+				_ => None,
+			};
 			let i = super::super::execute::index_value(index).map_err(|e| {
 				if e.detail == Detail::None {
 					e.with_detail(Detail::ExpectedNumber {
@@ -423,7 +448,7 @@ impl Store {
 					e
 				}
 			})?;
-			let length = self.len(value)?;
+			let length = length.ok_or_else(|| err(ErrorKind::Type))?;
 			return self.set(value, i, new).map_err(|e| {
 				if e.kind == ErrorKind::IndexOutOfBounds {
 					e.with_detail(Detail::OutOfRange { index: i, length })

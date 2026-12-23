@@ -352,6 +352,7 @@ impl CheckedMain {
 			domain: domain.id,
 			code: self.program.code.id(),
 		};
+		domain.executor.validate_member_bytes(&self.program.code)?;
 		domain.programs.try_push(Member {
 			program: self.program,
 			leased: true,

@@ -12,7 +12,6 @@ mod adapter_escape;
 mod array_iter;
 mod async_blocks;
 mod dynamic_methods;
-mod literal_bytes;
 mod packed_array;
 pub(super) use dynamic_methods::native_function as native_method_function;
 mod generators;
@@ -132,8 +131,7 @@ pub(super) fn function(
 	opaque: Option<&super::frontend::opaque::Proof>,
 	sealed_file: bool,
 	file_locals: bool,
-	byte_tail: Option<hir::ExprId>,
-	length_site: Option<&mut super::frontend::byte_returns::LengthSite>,
+	has_byte_source: bool,
 	await_policy: AwaitPolicy,
 ) -> Result<Function> {
 	let producer = constants.generators.contains_key(&body_hash);
@@ -145,8 +143,6 @@ pub(super) fn function(
 		secondary,
 		closures,
 		file_locals,
-		byte_tail,
-		length_site,
 		await_policy,
 		opaque,
 		sealed_file,
@@ -163,7 +159,7 @@ pub(super) fn function(
 		moved_error,
 		invalid_break,
 		text_bindings: Vec::new(),
-		byte_copies: crate::alloc::HashSet::new(),
+		receiver_facts: None,
 		adapter_sites: Vec::new(),
 		loops: Vec::new(),
 		dirty: Vec::new(),
@@ -204,13 +200,13 @@ pub(super) fn function(
 		}
 	}
 
-	cx.record_byte_parameter();
 	cx.function.parameters = if producer { 1 } else { cx.next };
 	if producer {
 		cx.restore_generator_slots(cx.next, None, item.span)?;
 	}
 	// Reserve every incoming argument before allocating extraction slots.
 	// Destructuring consumes only its retained argument root.
+	cx.receiver_facts = cx.receiver_facts(&item.body, has_byte_source)?;
 	for (index, arg) in item.args.iter().enumerate() {
 		let hir::FnArg::Pat(pat) = arg;
 		if !matches!(
@@ -229,12 +225,6 @@ pub(super) fn function(
 		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
-	if let Some(calls) = cx.transaction.byte_calls.as_deref_mut() {
-		calls.formats(cx.body_hash, cx.function.args.len(), &cx.format_specs)?;
-	}
-	if let Some(site) = cx.length_site {
-		site.record_formats(cx.function.args.len(), &cx.format_specs)?;
-	}
 	for (descriptor, words) in core::mem::take(&mut cx.format_specs) {
 		let (start, len) = cx.function.arguments(&words)?;
 		if len != 6 {
@@ -279,8 +269,6 @@ struct Lower<'a, 'hir> {
 	generator_locals: Option<crate::alloc::Box<generators::Locals>>,
 	held_calls: Option<crate::alloc::Box<held_await::Sites>>,
 	secondary: &'a [(Hash, super::frontend::SecondaryPolicy)],
-	byte_tail: Option<hir::ExprId>,
-	length_site: Option<&'a mut super::frontend::byte_returns::LengthSite>,
 	file_locals: bool,
 	await_policy: AwaitPolicy,
 	opaque: Option<&'a super::frontend::opaque::Proof>,
@@ -296,7 +284,7 @@ struct Lower<'a, 'hir> {
 	moved_error: &'a core::cell::Cell<Option<(Span, Span)>>,
 	invalid_break: &'a core::cell::Cell<Option<Location>>,
 	text_bindings: Vec<(hir::Variable, hir::ExprId)>,
-	byte_copies: crate::alloc::HashSet<hir::Variable>,
+	receiver_facts: Option<crate::alloc::Box<string_builder::ReceiverFacts>>,
 	/// Emitted text adapter operations by receiver edge. A for-loop has no method hash.
 	adapter_sites: Vec<(hir::ExprId, Option<Hash>)>,
 	loops: Vec<Loop>,
@@ -577,7 +565,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let array_mark = self.array_bindings.len();
 		let mark = self.next;
 		let mut held_uses = None;
-		let mut byte_locals = None;
 		let mut forbidden_generator_uses = None;
 
 		for statement in block.statements {
@@ -596,20 +583,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					if self.bind_private_local(block, &mut forbidden_generator_uses, local, slot)? {
 						continue;
 					}
-					let bound = match local.pat.pat.kind {
-						hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => self
-							.bind_local_bytes(
-								block,
-								&mut byte_locals,
-								local.expr,
-								*variable,
-								slot,
-							)?,
-						_ => false,
-					};
-					if !bound {
-						self.expr_into(local.expr, slot)?;
-					}
+					self.expr_into(local.expr, slot)?;
 					self.pattern_local(&local.pat, slot)?;
 					if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) =
 						local.pat.pat.kind
@@ -618,20 +592,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					}
 				}
 
-				hir::Stmt::Expr(_, expr) => match byte_locals
-					.as_deref()
-					.and_then(|proof| self.byte_clone_source(proof, *expr))
-				{
-					Some(source) => self.emit_local_clone(*expr, source, None),
-					None => self.statement(*expr),
-				}?,
+				hir::Stmt::Expr(_, expr) => self.statement(*expr)?,
 			}
 		}
-
-		if matches!(mode, Mode::Return) && self.invalid_direct_return(&byte_locals) {
-			return self.direct_refusal(&byte_locals);
-		}
-
 		match (mode, block.value) {
 			(Mode::Into(out), Some(value)) => {
 				self.expr_into(value, out)?;
@@ -650,7 +613,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			(Mode::Discard, None) => self.pop_to(mark, block.span)?,
 			(Mode::Return, value) => {
 				let value = match value {
-					Some(id) => self.return_operand(id)?,
+					Some(id) => self.operand(id)?,
 					None => {
 						let slot = self.slot()?;
 						self.unit_into(slot, block.span)?;
@@ -686,11 +649,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr(&mut self, id: hir::ExprId) -> Result<u32> {
 		let expr = self.enter(id)?;
 		let out = self.slot()?;
-		let result = if matches!(expr.kind, hir::ExprKind::Lit(hir::Lit::ByteStr(_))) {
-			self.tree_literal(id, out)
-		} else {
-			self.inner(expr, out)
-		};
+		let result = self.inner(expr, out);
 		self.depth -= 1;
 		result?;
 		self.pop_to(out + 1, expr.span).map(|()| out)
@@ -701,11 +660,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr_into(&mut self, id: hir::ExprId, out: u32) -> Result<()> {
 		let expr = self.enter(id)?;
 		let mark = self.next;
-		let result = if matches!(expr.kind, hir::ExprKind::Lit(hir::Lit::ByteStr(_))) {
-			self.tree_literal(id, out)
-		} else {
-			self.inner(expr, out)
-		};
+		let result = self.inner(expr, out);
 		self.depth -= 1;
 		result?;
 		self.pop_to(mark, expr.span)
@@ -972,20 +927,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
 				self.generator_yield(value, None, span)
 			}
-			E::Lit(hir::Lit::ByteStr(bytes)) => {
-				let args_start = self.function.pack_literal_bytes(bytes)?;
-				let out = self.slot()?;
-				self.emit(
-					Op::Call {
-						out,
-						function: super::code::DISCARD_LITERAL_BYTES,
-						args_start,
-						args_len: 0,
-					},
-					span,
-				)?;
-				Ok(())
-			}
 			E::Assign(assign) => self.assign(assign, span),
 			E::Binary(binary) if binary.op.is_assign() => self.compound_assign(binary, span),
 			E::Block(block) => self.block(block, Mode::Discard),
@@ -1037,10 +978,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					&& call.args.len() == 1
 					&& !self.constants.method_script.closed(hash) =>
 			{
-				// A proven Bytes receiver uses the same private call in value and statement positions.
-				if self.local_bytes_slot(target, span)?.is_some() {
-					return Ok(false);
-				}
 				self.emit_push_site(call, target, span)?;
 				Ok(true)
 			}
@@ -1138,9 +1075,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 	#[inline(never)]
 	fn assign_index(&mut self, index: &hir::ExprIndex, rhs: hir::ExprId, span: Span) -> Result<()> {
-		if self.assign_byte(index, rhs, span)? {
-			return Ok(());
-		}
 		// The reference defers a local address rather than copying
 		// its value: RHS rebinding changes the receiver read at Set.
 		// Nontrivial target expressions materialize before index/RHS.
@@ -2007,7 +1941,25 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.emit(Op::String { out, text }, span)?;
 				return Ok(());
 			}
-			hir::Lit::ByteStr(_) => return Err(self.refused(span, Refusal::ByteStr)),
+			hir::Lit::ByteStr(bytes) => {
+				if !self.file_locals {
+					return Err(self.refused(span, Refusal::ByteStr));
+				}
+				self.transaction
+					.byte_producer(self.context, false)
+					.map_err(|e| e.at(self.location(span)))?;
+				let args_start = self.function.pack_literal_bytes(bytes)?;
+				self.emit(
+					Op::Call {
+						out,
+						function: super::code::BIND_LITERAL_BYTES,
+						args_start,
+						args_len: 0,
+					},
+					span,
+				)?;
+				return Ok(());
+			}
 		};
 
 		self.emit(Op::Literal { out, value }, span)?;
@@ -2204,9 +2156,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Index(index) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
-		if self.byte_index(index.target, index.index, out, span)? {
-			return Ok(());
-		}
 		self.ordinary_index(index, out, span)
 	}
 
@@ -2218,7 +2167,17 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 		// The reference defers a local receiver until the index has run, as Set
 		// and compound assignment already do. Computed targets run first.
-		self.emit_get_site(index, out, span)
+		let value = self.assignment_operand(index.target, span)?;
+		let key = self.operand(index.index)?;
+		self.emit(
+			Op::Get {
+				out,
+				value,
+				index: key,
+			},
+			span,
+		)?;
+		Ok(())
 	}
 
 	#[inline(never)]
@@ -2388,7 +2347,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
 		let value = match value {
-			Some(id) => self.return_operand(id)?,
+			Some(id) => self.operand(id)?,
 			None => {
 				let slot = self.slot()?;
 				self.unit_into(slot, span)?;
@@ -3125,29 +3084,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if self.generator_locals.is_some() && self.local_generator_next(call, out, span)? {
 			return Ok(());
 		}
-		if hash == name_hash {
-			if call.args.is_empty() && self.byte_query_or_clone(target, hash, out, span)? {
-				return Ok(());
-			}
-			if hash == Hash::ident("push") {
-				if let &[argument] = call.args {
-					if let Some(slot) = self.local_bytes_slot(target, span)? {
-						// The proof excludes rebinding or moving the receiver in the argument.
-						let rhs = self.operand(argument)?;
-						let (args_start, args_len) = self.function.arguments(&[slot, rhs])?;
-						self.emit(
-							Op::Call {
-								out,
-								function: super::code::LOCAL_BYTES_PUSH,
-								args_start,
-								args_len,
-							},
-							span,
-						)?;
-						return Ok(());
-					}
-				}
-			}
+		if hash == name_hash
+			&& self.receiver_facts.is_some()
+			&& self.byte_receiver_call(call, target, hash, out, span)?
+		{
+			return Ok(());
 		}
 		let callback = (hash == name_hash)
 			.then(|| crate::function::variant::Callback::from_name(hash))
@@ -3389,7 +3330,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return self.call_missing_method(call, target, name_hash, hash, out, span);
 		}
 		if hash == Hash::ident("len") && call.args.is_empty() {
-			self.emit_length_site(call, target, out, span)?;
+			let value = self.operand(target)?;
+			self.emit(Op::Len { out, value }, span)?;
 		} else if hash == Hash::ident("clone") && call.args.is_empty() {
 			let value = self.operand(target)?;
 			self.emit(
@@ -3816,4 +3758,41 @@ fn ordering_constructor(hash: Hash) -> Option<core::cmp::Ordering> {
 			return None;
 		},
 	)
+}
+
+impl Lower<'_, '_> {
+	#[inline(never)]
+	fn emit_push_site(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		span: Span,
+	) -> Result<()> {
+		let slots = self.operands(&[target, call.args[0]])?;
+		self.emit(
+			Op::Push {
+				value: slots[0],
+				new: slots[1],
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
+	#[inline(never)]
+	fn emit_script_site(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		hash: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let at = self.location(span);
+		let function = (self.resolve)(Resolve::Script(hash), at).map_err(|e| e.at(at))?;
+		let args = self.operands(call.args)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		let call = self.transaction.script_call(function, args_len, at)?;
+		self.emit(call.op(out, args_start), span)?;
+		Ok(())
+	}
 }

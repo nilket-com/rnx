@@ -223,8 +223,8 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		}
 	};
 	check_sources("named");
-	fs::write(root.join("helper.rn"), "pub fn value(){let _=b\"abc\";42}").unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=ByteStr");
+	fs::write(root.join("helper.rn"), "pub fn value(){let _=async {1};42}").unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=AsyncBlock");
 	check_sources("wildcard");
 	fs::write(
 		root.join("helper.rn"),
@@ -1743,8 +1743,8 @@ fn conditional_number_methods_match_the_file_oracle() {
 	);
 	check(
 		"dead-operand",
-		r#"pub fn main(_){(if true{1}else{let _=b"B";2}).max(1)}"#,
-		Some("ByteStr"),
+		r#"pub fn main(_){(if true{1}else{let _=async {1};2}).max(1)}"#,
+		Some("AsyncBlock"),
 		Some("1\n"),
 	);
 	check(
@@ -2292,8 +2292,8 @@ fn indexed_number_methods_match_the_file_oracle() {
 	);
 	check(
 		"index-body",
-		r#"pub fn main(_){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
-		Some("ByteStr"),
+		r#"pub fn main(_){let v=[1];v[{if false{let _=async {1};}0}].max(2)}"#,
+		Some("AsyncBlock"),
 		Ok("2\n"),
 	);
 
@@ -2863,8 +2863,8 @@ fn held_adapter_methods_match_the_file_oracle() {
 	);
 	check(
 		"byte",
-		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take({if false{let _=b"x";}1}).count()}"#,
-		Some("ByteStr"),
+		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take({if false{let _=async {1};}1}).count()}"#,
+		Some("AsyncBlock"),
 		Ok("1\n"),
 	);
 
@@ -4070,21 +4070,21 @@ fn unused_byte_bindings_match_the_file_oracle() {
 	check(
 		"bytes-wildcard",
 		r#"pub fn main(_){println!("once");let _=b"abc";42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-conversion",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-alias",
 		r#"pub fn main(_){println!("once");let x=b"xy";let y=(x);42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4098,98 +4098,98 @@ fn unused_byte_bindings_match_the_file_oracle() {
 	check(
 		"bytes-aggregate",
 		r#"pub fn main(_){println!("once");let x=b"xy";let y=[x];42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-assign",
 		r#"pub fn main(_){println!("once");let x=b"xy";x=1;42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-argument",
 		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"xy";f(x)}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-capture",
 		r#"pub fn main(_){println!("once");let x=b"xy";let f=|| x.len();f()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"bytes-capture-async",
 		r#"pub fn main(_){println!("once");let x=b"xy";let f=async {x.len()};42}"#,
-		Some("ByteStr"),
+		Some("AsyncBlock"),
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-indirect",
 		r#"pub fn main(_){println!("once");let x=b"xy";if false{x()};42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-dead",
 		r#"pub fn main(_){println!("once");let x=b"xy";if false{let y=(x);};42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-read-and-escape",
 		r#"pub fn main(_){println!("once");let x=b"xy";x.len();let y=(x);42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-nested-escape",
 		r#"pub fn main(_){println!("once");let x=b"xy";{let y=(x);42}}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-shadow-bad",
 		r#"pub fn main(_){println!("once");let x=b"xy";let y=(x);let x=b"x";x.len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n1\n",
 		None,
 	);
 	check(
 		"bytes-mixed-literal-first-unused",
 		r#"pub fn main(_){println!("once");let a=b"a";let b=b"b";let alias=(b);42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-mixed-literal-first-bad",
 		r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";let alias=(b);42}"#,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-mixed-conversion-first-unused",
 		r#"pub fn main(_){println!("once");let s="bc";let a=b"a";let b=s.into_bytes();let alias=(b);42}"#,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
 	check(
 		"bytes-mixed-conversion-first-bad",
 		r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";let alias=(b);42}"#,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4605,7 +4605,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-wildcard",
 		r#"pub fn main(_){println!("once");let x=b"abc";let _=x.clone();42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4613,7 +4613,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-chain",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.clone().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -4621,7 +4621,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-argument",
 		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";f(x.clone())}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4629,7 +4629,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-block-tail",
 		r#"pub fn main(_){println!("once");let x=b"abc";{x.clone()};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4637,7 +4637,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-conditional",
 		r#"pub fn main(_){println!("once");let x=b"abc";if true{x.clone()}else{x.clone()}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -4645,7 +4645,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-nested",
 		r#"pub fn main(_){println!("once");let x=b"abc";{x.clone();};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4653,7 +4653,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-nested-held",
 		r#"pub fn main(_){println!("once");let x=b"abc";{let c=x.clone();c.len()}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -4661,7 +4661,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-closure",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x.clone();42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4669,7 +4669,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-arity",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.clone(1)};42}"#,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		"once\n42\n",
 		None,
 	);
@@ -4677,7 +4677,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-group",
 		r#"pub fn main(_){println!("once");let x=b"abc";(x.clone());42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4685,7 +4685,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-unsealed-return",
 		r#"pub fn main(_){println!("once");let x=b"abc";if true{return x.clone()};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -4693,7 +4693,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-original-escape",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(x);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4701,7 +4701,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(c);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4717,7 +4717,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-aggregate",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=[c];42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4725,7 +4725,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-assign",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c=1;42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4733,7 +4733,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-argument",
 		r#"fn f(_){42}pub fn main(_){println!("once");let x=b"abc";let c=x.clone();f(c)}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4741,7 +4741,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=|| c.len();f()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -4749,7 +4749,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-capture-async",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let f=async {c.len()};42}"#,
 		None,
-		Some("ByteStr"),
+		Some("AsyncBlock"),
 		"once\n42\n",
 		None,
 	);
@@ -4757,7 +4757,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-indirect",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{c()};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4765,7 +4765,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-dead",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();if false{let y=(c);};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4773,7 +4773,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-read-and-escape",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.len();let y=(c);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4789,7 +4789,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-copy-tail",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -4797,7 +4797,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-bad-copy-chain",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -4805,7 +4805,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-converted-bad-tail",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let c=x.clone();c.clone()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -4821,7 +4821,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-conversion",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();42}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4853,7 +4853,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-mixed-literal-first-good",
 		r#"pub fn main(_){println!("once");let a=b"a";a.clone();let b=b"b";let alias=(b);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4861,7 +4861,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-mixed-literal-first-bad",
 		r#"pub fn main(_){println!("once");let b=b"b";let a=b"a";a.clone();let alias=(b);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4869,7 +4869,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-mixed-conversion-first-good",
 		r#"pub fn main(_){println!("once");let s="bc";let a=b"a";a.clone();let b=s.into_bytes();let alias=(b);42}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -4877,7 +4877,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-mixed-conversion-first-bad",
 		r#"pub fn main(_){println!("once");let s="bc";let b=s.into_bytes();let a=b"a";a.clone();let alias=(b);42}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -5155,7 +5155,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-clone",
 		r#"pub fn main(_){println!("once");let x=b"ab";x.clone().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
@@ -5183,175 +5183,175 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-arithmetic",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf().len()+1;println!("after");n}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n3\n",
 		None,
 	);
 	check(
 		"length-binding",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let b=leaf();let n=b.len();println!("after");n}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n2\n",
 		None,
 	);
 	check(
 		"length-held-length",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf().len();println!("after");n}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n2\n",
 		None,
 	);
 	check(
 		"length-argument",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn sink(n){println!("after");n}pub fn main(_){println!("once");sink(leaf().len())}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n2\n",
 		None,
 	);
 	check(
 		"length-condition",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if leaf().len()==2{println!("after");1}else{0}}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n1\n",
 		None,
 	);
 	check(
 		"length-conditional",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if true{leaf().len()}else{0}}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-non-tail",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len();println!("after");42}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n42\n",
 		None,
 	);
 	check(
 		"length-early",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if true{return leaf().len()};0}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-extra-return",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{return 0};leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-label",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");'a: {leaf().len()}}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-try",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");Some(2)?;leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-second",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{leaf()};leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-token",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let f=leaf;leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-main-call",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{main(0)};leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-mixed-lit",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let a=b"bad";let alias=(a);leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-mixed-conv",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let s="bad";let a=s.into_bytes();let alias=(a);leaf().len()}"#,
-		Some("Method"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-helper",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){leaf().len()}pub fn main(_){println!("once");let n=relay();println!("after");n}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n2\n",
 		None,
 	);
 	check(
 		"length-other-caller",
 		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}pub fn other(){leaf().len()}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-other-token",
 		r#"fn leaf(){let x=b"ab";x.clone()} fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-other-producer",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn other(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-helper-return",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-async",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub async fn main(_){println!("once");leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-mixed-order",
 		r#"fn leaf(){let s="é!";let x=s.into_bytes();x.clone()}pub fn main(_){println!("once");let x=b"bad";let y=(x);leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
 	check(
 		"length-alias",
 		r#"fn leaf(){let x=b"ab";let a=(x);x.clone()}pub fn main(_){println!("once");leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-cycle",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn a(){if true{panic!("cycle")};b()} fn b(){a()}pub fn main(_){println!("once");a().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(48),
 	);
@@ -5372,14 +5372,14 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-mixed-main-first",
 		r#"pub fn main(_){let x=b"bad";let y=(x);leaf().len()}fn leaf(){let x=b"ab";x.clone()}"#,
-		Some("ByteStr"),
+		None,
 		"2\n",
 		None,
 	);
 	check(
 		"length-mixed-before",
 		r#"pub fn main(_){let s="bad";let a=s.into_bytes();let z=(a);leaf().len()}fn leaf(){let x=b"ab";x.clone()}"#,
-		Some("Method"),
+		None,
 		"2\n",
 		None,
 	);
@@ -5393,14 +5393,14 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-helper-try",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){Some(1)?;leaf()}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-arity-receiver",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf(1).len()}"#,
-		Some("ByteStr"),
+		Some("Arity"),
 		"once\n",
 		Some(65),
 	);
@@ -5428,56 +5428,56 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-wrong-helper",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){leaf(4)}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		Some("Arity"),
 		"once\n",
 		Some(44),
 	);
 	check(
 		"length-helper-label",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){'label: {leaf()}}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-helper-conditional",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){if true{leaf()}else{[]}}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-holder",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let n=leaf();println!("after");n.len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n2\n",
 		None,
 	);
 	check(
 		"length-forwarded-token",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");let f=leaf;f().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-reexport-second",
 		r#"mod inner{fn leaf(){let x=b"ab";x.clone()}pub fn work(_){leaf().len()}pub fn other(){work(0)}}pub use inner::work as main;"#,
-		Some("ByteStr"),
+		None,
 		"2\n",
 		None,
 	);
 	check(
 		"length-bad-helper-return",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){return leaf();42}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-mixed-arity",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn f(a){1}pub fn main(_){if false{f()};leaf().len()}"#,
-		Some("ByteStr"),
+		Some("Arity"),
 		"2\n",
 		None,
 	);
@@ -5491,28 +5491,28 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-self-in-main",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");if false{let f=main;};leaf().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
 	check(
 		"length-unreachable-leaf",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){[1]}pub fn main(_){println!("once");relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n1\n",
 		None,
 	);
 	check(
 		"length-other-length",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn other(){[1,2,3]}pub fn main(_){println!("once");other().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
 	check(
 		"length-method-call",
 		r#"fn leaf(){let x=b"ab";x.clone()}struct S;impl S{fn relay(self){leaf()}}pub fn main(_){println!("once");S.relay().len()}"#,
-		Some("ByteStr"),
+		None,
 		"once\n2\n",
 		None,
 	);
@@ -6021,7 +6021,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-other",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"b";x.push(y);println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(57),
 	);
@@ -6029,7 +6029,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-group-other",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"b";x.push(((y)));println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(57),
 	);
@@ -6037,7 +6037,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-other-dead",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"b";if false{x.push(y)};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6045,7 +6045,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-copy-arg",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();x.push(y);println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(62),
 	);
@@ -6053,7 +6053,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-original-arg",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();y.push(x);println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(62),
 	);
@@ -6061,7 +6061,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=x;x.push(y);println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(54),
 	);
@@ -6069,7 +6069,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-alias-receiver",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);y.push(y);println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(56),
 	);
@@ -6077,7 +6077,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-same-name",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.push({let x=b"b";x});println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(46),
 	);
@@ -6085,7 +6085,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-block",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.push({x});println!("late");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(46),
 	);
@@ -6093,7 +6093,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-two",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push(x,1)};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		"once\n4\n",
 		None,
 	);
@@ -6101,7 +6101,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-zero",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push()};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		"once\n4\n",
 		None,
 	);
@@ -6109,7 +6109,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-parameter",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push::<i64>(x)};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		"once\n4\n",
 		None,
 	);
@@ -6117,7 +6117,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x.len();f()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -6125,7 +6125,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-async-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=async {x.len()};42}"#,
 		None,
-		Some("ByteStr"),
+		Some("AsyncBlock"),
 		"once\n42\n",
 		None,
 	);
@@ -6133,7 +6133,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-escape",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};let a=(x);a.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -6141,7 +6141,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-escape-first",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);if false {x.push(x)};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6149,7 +6149,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-reverse",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};let c=x.clone();let y=(c);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6173,7 +6173,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-unreachable",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};if false{let y=(x);};42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6197,7 +6197,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-self-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};let f=|| x.len();f()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -6205,7 +6205,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-bad-after-live",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.push(x);let y=(x);42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(46),
 	);
@@ -6213,7 +6213,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-pass",
 		r#"fn foo(_){println!("called");1}pub fn main(_){println!("once");let x=b"abc";x.push({foo(x);1});x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\ncalled\n4\n",
 		None,
 	);
@@ -6221,7 +6221,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-self-pass",
 		r#"fn foo(_){println!("called");1}pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};foo(x)}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\ncalled\n1\n",
 		None,
 	);
@@ -6229,7 +6229,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-nested-pass",
 		r#"fn foo(_){println!("called");1}pub fn main(_){println!("once");let x=b"abc";x.push({if false {x.push(x)};foo(x);1});x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\ncalled\n4\n",
 		None,
 	);
@@ -6237,7 +6237,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-lit",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};let y=b"bad";let z=(y);x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6245,7 +6245,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-conv",
 		r#"pub fn main(_){println!("once");let s="é!";let x=s.into_bytes();if false {x.push(x)};let t="bad";let y=t.into_bytes();let z=(y);x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6253,7 +6253,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-lit-conv",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false {x.push(x)};let t="bad";let y=t.into_bytes();let z=(y);x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6261,7 +6261,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-conv-lit",
 		r#"pub fn main(_){println!("once");let s="é!";let x=s.into_bytes();if false {x.push(x)};let y=b"bad";let z=(y);x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6269,7 +6269,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-copy",
 		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();if false {x.push(x)};let y=b"bad";let z=(y);x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6277,7 +6277,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-before",
 		r#"pub fn main(_){println!("once");let y=b"bad";let z=(y);let x=b"abc";if false {x.push(x)};x.push(65);x.len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6285,7 +6285,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-mixed-earlier-conv",
 		r#"pub fn main(_){println!("once");let t="bad";let y=t.into_bytes();let z=(y);let x=b"abc";if false {x.push(x)};x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6814,7 +6814,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-only",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -6822,7 +6822,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-guard",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc" if true=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6830,7 +6830,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-wild-guard",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_ if true=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6838,7 +6838,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-wild-first",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {_=>x,b"abc"=>42}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -6846,7 +6846,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-binding",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {v=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6854,7 +6854,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-other-pattern",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {1=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -6862,7 +6862,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-literal-block",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>{42},_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6870,7 +6870,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-expression",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>1+2,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -6878,7 +6878,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-float",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>1.0,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n1.0\n",
 		None,
 	);
@@ -6886,7 +6886,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-read-body",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>x.len(),_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -6894,7 +6894,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-read-arg",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>x,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nb\"abc\"\n",
 		None,
 	);
@@ -6902,7 +6902,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bool",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>true,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\ntrue\n",
 		None,
 	);
@@ -6910,7 +6910,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-block",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>{x}}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6918,7 +6918,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-method-body",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x.clone()}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6926,7 +6926,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-clone-wildcard",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();match x {b"abc"=>42,_=>c}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6934,7 +6934,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-second-local",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"abc";match x {b"abc"=>42,_=>y}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6942,7 +6942,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6950,7 +6950,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=||x.len();match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6958,7 +6958,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-other-use",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{let a=(x);};match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6966,7 +6966,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-copy-veto",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(c);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6974,7 +6974,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-not-tail",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x};println!("after");42}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n42\n",
 		None,
 	);
@@ -6982,7 +6982,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-held",
 		r#"pub fn main(_){println!("once");let x=b"abc";let v=match x {b"abc"=>42,_=>x};v}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6990,7 +6990,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-branch",
 		r#"pub fn main(_){println!("once");let x=b"abc";if true{match x {b"abc"=>42,_=>x}}else{0}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -6998,7 +6998,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-nested",
 		r#"pub fn main(_){println!("once");let x=b"abc";{match x {b"abc"=>42,_=>x}}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7006,7 +7006,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-return-early",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{return 1};match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7014,7 +7014,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-forward-use",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=match x {b"abc"=>42,_=>x};match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7022,7 +7022,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-try",
 		r#"pub fn main(_){println!("once");let x=b"abc";Some(1)?;match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7038,7 +7038,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-other-binding",
 		r#"pub fn main(_){println!("once");let a=b"abc";let x=b"abc";match x {b"abc"=>42,_=>a}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7046,7 +7046,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-async",
 		r#"pub async fn main(_){println!("once");let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7054,7 +7054,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-async-helper",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub async fn main(_){println!("once");leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7062,7 +7062,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-len",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(82),
 	);
@@ -7070,7 +7070,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-len-forward",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(100),
 	);
@@ -7086,7 +7086,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bound",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");let v=leaf();println!("after");v}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nafter\n42\n",
 		None,
 	);
@@ -7094,7 +7094,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-argument",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn sink(n){println!("sink");n}pub fn main(_){println!("once");sink(leaf())}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\nsink\n42\n",
 		None,
 	);
@@ -7102,7 +7102,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-condition",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if leaf()==42{1}else{2}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n1\n",
 		None,
 	);
@@ -7110,7 +7110,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-expression-use",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf()+1}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n43\n",
 		None,
 	);
@@ -7118,7 +7118,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-conditional",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if true{leaf()}else{1}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7126,7 +7126,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-extra-call",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{leaf()};leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7134,7 +7134,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-token",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");let f=leaf;leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7142,7 +7142,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-call-main",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{main(0)};leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7150,7 +7150,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-token-main",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{let f=main;};leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7158,7 +7158,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-extra-return",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");if false{return 1};leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7166,7 +7166,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-label",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");'a: {leaf()}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7174,7 +7174,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-wrong-arity",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some("ByteStr"),
+		Some("Arity"),
 		"once\n",
 		Some(82),
 	);
@@ -7182,7 +7182,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bad-copy",
 		r#"fn leaf(){let a=b"abc";let x=a.clone();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -7190,7 +7190,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bad-conv",
 		r#"fn leaf(){let s="abc";let x=s.into_bytes();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -7198,7 +7198,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bad-conv-copy",
 		r#"fn leaf(){let s="abc";let a=s.into_bytes();let x=a.clone();match x {b"xyz"=>42,_=>x}}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n3\n",
 		None,
 	);
@@ -7206,7 +7206,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-extra-caller",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn other(){leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7214,7 +7214,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-forward-token",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7222,7 +7222,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-two-producers",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn other(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7230,7 +7230,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-clone-pair",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn other(){let y=b"a";y.clone()}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7238,7 +7238,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-cycle",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn a(){if true{panic!("stop")};b()}fn b(){a()}pub fn main(_){println!("once");a()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n",
 		Some(65),
 	);
@@ -7254,7 +7254,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-bad-forward",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7262,7 +7262,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-main-alias",
 		r#"mod inner{fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn work(_){leaf()}pub fn other(){work(0)}}pub use inner::work as main;"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"42\n",
 		None,
 	);
@@ -7270,7 +7270,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-shift-lit",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7278,7 +7278,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-shift-conv",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7286,7 +7286,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-shift-copy",
 		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7294,7 +7294,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-shift-lit-conv",
 		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=(y);match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7302,7 +7302,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-earlier",
 		r#"pub fn main(_){println!("once");let y=b"bad";let z=(y);let x=b"abc";match x {b"abc"=>42,_=>x}}"#,
 		None,
-		Some("ByteStr"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -7739,7 +7739,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-only",
 		r#"pub fn main(_){println!("once");let x=b"abc";match x {_=>x}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7747,7 +7747,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-block",
 		r#"pub fn main(_){println!("once");let x=b"abc";{x}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7771,7 +7771,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);y}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7779,7 +7779,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=||x.len();x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7787,7 +7787,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-use",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{let a=(x);};x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7795,7 +7795,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-copy-veto",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(c);x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7803,7 +7803,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-copy",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=(c);c}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7811,7 +7811,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-branch",
 		r#"pub fn main(_){println!("once");let x=b"abc";if true{x}else{x}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7819,7 +7819,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-early",
 		r#"pub fn main(_){println!("once");let x=b"abc";if true{return x};42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7827,7 +7827,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-return-early",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{return 1};x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7835,7 +7835,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-try",
 		r#"pub fn main(_){println!("once");let x=b"abc";Some(1)?;x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7843,7 +7843,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-labeled",
 		r#"pub fn main(_){println!("once");let x=b"abc";'a: {42};x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7851,7 +7851,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-copy-clone",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clone()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7859,7 +7859,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-shadow-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);let x=b"b";x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"b\"\n",
 		"",
 	);
@@ -7875,7 +7875,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-async",
 		r#"pub async fn main(_){println!("once");let x=b"abc";x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7883,7 +7883,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-async-helper",
 		r#"fn leaf(){let x=b"abc";x}pub async fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7891,7 +7891,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-len",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -7899,7 +7899,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-len-forward",
 		r#"fn leaf(){let x=b"abc";x}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -7915,7 +7915,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bound",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");let v=leaf();println!("after");v}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nafter\nb\"abc\"\n",
 		"",
 	);
@@ -7923,7 +7923,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-argument",
 		r#"fn leaf(){let x=b"abc";x}fn sink(n){println!("sink");n}pub fn main(_){println!("once");sink(leaf())}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nsink\nb\"abc\"\n",
 		"",
 	);
@@ -7931,7 +7931,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-conditional",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");if true{leaf()}else{1}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7939,7 +7939,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-extra-call",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");if false{leaf()};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7947,7 +7947,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-token",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");let f=leaf;leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7955,7 +7955,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-call-main",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");if false{main(0)};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7963,7 +7963,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-token-main",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");if false{let f=main;};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7971,7 +7971,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-extra-return",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");if false{return 1};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7979,7 +7979,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-label",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");'a: {leaf()}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7987,7 +7987,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-label-before",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");'a: {42};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -7995,7 +7995,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-wrong-arity",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Arity"),
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 58: Wrong number of arguments 1, expected 0\n  fn leaf(){let x=b\"abc\";x}pub fn main(_){println!(\"once\");leaf(4)}\n                                                           ^\n",
 	);
@@ -8003,7 +8003,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-seal-copy",
 		r#"fn leaf(){let a=b"abc";let x=a.clone();x}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8011,7 +8011,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-use-copy",
 		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=(x);x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8019,7 +8019,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-seal-conv",
 		r#"fn leaf(){let s="abc";let x=s.into_bytes();x}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8027,7 +8027,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-use-conv",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=(x);x}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8035,7 +8035,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-seal-conv-copy",
 		r#"fn leaf(){let s="abc";let a=s.into_bytes();let x=a.clone();x}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8043,7 +8043,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-use-conv-copy",
 		r#"pub fn main(_){println!("once");let s="abc";let a=s.into_bytes();let x=a.clone();let y=(x);x}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8051,7 +8051,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-extra-caller",
 		r#"fn leaf(){let x=b"abc";x}fn relay(){leaf()}pub fn other(){leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8059,7 +8059,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-forward-token",
 		r#"fn leaf(){let x=b"abc";x}fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8067,7 +8067,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-clone-pair-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();x.clone()}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8075,7 +8075,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-clone-pair-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x.clone()}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8083,7 +8083,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-match-pair-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();match x {b"z"=>42,_=>x}}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8091,7 +8091,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-match-pair-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();match x {b"z"=>42,_=>x}}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8099,7 +8099,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-direct-pair-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8107,7 +8107,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-direct-pair-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8115,7 +8115,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-cycle",
 		r#"fn leaf(){let x=b"abc";x}fn a(){if true{panic!("stop")};b()}fn b(){a()}pub fn main(_){println!("once");a()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 41: Panicked: stop\n  fn leaf(){let x=b\"abc\";x}fn a(){if true{panic!(\"stop\")};b()}fn b(){a()}pub fn main(_){println!(\"once\");a()}\n                                          ^\n",
 	);
@@ -8131,7 +8131,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-forward",
 		r#"fn leaf(){let x=b"abc";x}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8139,7 +8139,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-main-alias",
 		r#"mod inner{fn leaf(){let x=b"abc";x}pub fn work(_){leaf()}pub fn other(){work(0)}}pub use inner::work as main;"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"b\"abc\"\n",
 		"",
 	);
@@ -8147,7 +8147,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-shift-lit",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=b"bad";let z=(y);x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8155,7 +8155,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-shift-conv",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"bad";let z=(y);x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8163,7 +8163,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-shift-copy",
 		r#"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let t="bad";let y=t.into_bytes();let z=(y);x}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8171,7 +8171,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-shift-lit-conv",
 		r#"pub fn main(_){println!("once");let x=b"abc";let t="bad";let y=t.into_bytes();let z=(y);x}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8179,7 +8179,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-earlier",
 		r#"pub fn main(_){println!("once");let y=b"bad";let z=(y);let x=b"abc";x}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8187,7 +8187,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-clone-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();x.clone()}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8195,7 +8195,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-clone-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x.clone()}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8203,7 +8203,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-match-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();match x {b"z"=>42,_=>x}}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8211,7 +8211,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-match-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();match x {b"z"=>42,_=>x}}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8219,7 +8219,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-direct-first",
 		r#"fn leaf(){let x=b"abc";x}fn other(){let s="abc";let x=s.into_bytes();x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8227,7 +8227,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-other-direct-last",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x}fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8243,7 +8243,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-sibling-conversion",
 		r#"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=b"ok";y}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"ok\"\n",
 		"",
 	);
@@ -8259,7 +8259,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-bad-sibling",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let other=(c);let y=b"ok";y}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ok\"\n",
 		"",
 	);
@@ -8775,7 +8775,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-wildcard",
 		r#"pub fn main(_){println!("once");let _=b"abc";42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n42\n",
 		"",
 	);
@@ -8783,7 +8783,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-same-bad",
 		r#"pub fn main(_){println!("once");let _=b"abc";b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8791,7 +8791,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-block",
 		r#"pub fn main(_){println!("once");{b"abc"}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8815,7 +8815,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);y}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8823,7 +8823,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-capture",
 		r#"pub fn main(_){println!("once");let f=||b"abc";f()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8831,7 +8831,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-dead",
 		r#"pub fn main(_){println!("once");if false{let _=b"abc";};b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8839,7 +8839,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-branch",
 		r#"pub fn main(_){println!("once");if true{b"abc"}else{b"abc"}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8847,7 +8847,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-early",
 		r#"pub fn main(_){println!("once");if true{return b"abc"};42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8855,7 +8855,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-return-early",
 		r#"pub fn main(_){println!("once");if false{return 1};b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8863,7 +8863,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-try",
 		r#"pub fn main(_){println!("once");Some(1)?;b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8871,7 +8871,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-labeled",
 		r#"pub fn main(_){println!("once");'a: {42};b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8879,7 +8879,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-comparison",
 		r#"pub fn main(_){println!("once");b"abc"==b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\ntrue\n",
 		"",
 	);
@@ -8895,7 +8895,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-conversion",
 		r#"pub fn main(_){println!("once");let s="abc";s.into_bytes()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8919,7 +8919,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-sibling",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8935,7 +8935,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-nonfinal",
 		r#"pub fn main(_){println!("once");return b"abc";42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8959,7 +8959,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-async",
 		r#"pub async fn main(_){println!("once");b"abc"}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8967,7 +8967,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-async-helper",
 		r#"fn leaf(){b"abc"}pub async fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -8975,7 +8975,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-len",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8983,7 +8983,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-len-forward",
 		r#"fn leaf(){b"abc"}fn relay(){leaf()}pub fn main(_){println!("once");relay().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8999,7 +8999,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-bind",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");let v=leaf();println!("after");v}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nafter\nb\"abc\"\n",
 		"",
 	);
@@ -9007,7 +9007,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-argument",
 		r#"fn leaf(){b"abc"}fn sink(n){println!("sink");n}pub fn main(_){println!("once");sink(leaf())}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nsink\nb\"abc\"\n",
 		"",
 	);
@@ -9015,7 +9015,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-conditional",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");if true{leaf()}else{1}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9023,7 +9023,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-extra-call",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");if false{leaf()};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9031,7 +9031,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-token",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");let f=leaf;leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9039,7 +9039,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-call-main",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");if false{main(0)};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9047,7 +9047,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-token-main",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");if false{let f=main;};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9055,7 +9055,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-extra-return",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");if false{return 1};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9063,7 +9063,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-label",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");'a: {leaf()}}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9071,7 +9071,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-label-before",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");'a: {42};leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9079,7 +9079,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-wrong-arity",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Arity"),
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 50: Wrong number of arguments 1, expected 0\n  fn leaf(){b\"abc\"}pub fn main(_){println!(\"once\");leaf(4)}\n                                                   ^\n",
 	);
@@ -9087,7 +9087,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-extra-caller",
 		r#"fn leaf(){b"abc"}fn relay(){leaf()}pub fn other(){leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9095,7 +9095,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-forward-token",
 		r#"fn leaf(){b"abc"}fn relay(){leaf()}pub fn other(){relay}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9103,7 +9103,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-clone-pair-first-leaf",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";x.clone()}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9111,7 +9111,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-clone-pair-first-other",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";x.clone()}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9119,7 +9119,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-clone-pair-last-leaf",
 		r#"fn other(){let x=b"abc";x.clone()}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9127,7 +9127,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-clone-pair-last-other",
 		r#"fn other(){let x=b"abc";x.clone()}fn leaf(){b"abc"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9135,7 +9135,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-match-pair-first-leaf",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";match x {b"z"=>42,_=>x}}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9143,7 +9143,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-match-pair-first-other",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";match x {b"z"=>42,_=>x}}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9151,7 +9151,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-match-pair-last-leaf",
 		r#"fn other(){let x=b"abc";match x {b"z"=>42,_=>x}}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9159,7 +9159,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-match-pair-last-other",
 		r#"fn other(){let x=b"abc";match x {b"z"=>42,_=>x}}fn leaf(){b"abc"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9167,7 +9167,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-direct-pair-first-leaf",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9175,7 +9175,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-direct-pair-first-other",
 		r#"fn leaf(){b"abc"}fn other(){let x=b"abc";x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9183,7 +9183,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-direct-pair-last-leaf",
 		r#"fn other(){let x=b"abc";x}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9191,7 +9191,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-direct-pair-last-other",
 		r#"fn other(){let x=b"abc";x}fn leaf(){b"abc"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9199,7 +9199,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-converted-pair-first-leaf",
 		r#"fn leaf(){b"abc"}fn other(){let s="abc";let x=s.into_bytes();x}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9207,7 +9207,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-converted-pair-first-other",
 		r#"fn leaf(){b"abc"}fn other(){let s="abc";let x=s.into_bytes();x}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9215,7 +9215,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-converted-pair-last-leaf",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9223,7 +9223,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-converted-pair-last-other",
 		r#"fn other(){let s="abc";let x=s.into_bytes();x}fn leaf(){b"abc"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9231,7 +9231,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-literal-pair-first-leaf",
 		r#"fn leaf(){b"abc"}fn other(){b"d"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9239,7 +9239,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-literal-pair-first-other",
 		r#"fn leaf(){b"abc"}fn other(){b"d"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"d\"\n",
 		"",
 	);
@@ -9247,7 +9247,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-literal-pair-last-leaf",
 		r#"fn other(){b"d"}fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9255,7 +9255,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-literal-pair-last-other",
 		r#"fn other(){b"d"}fn leaf(){b"abc"}pub fn main(_){println!("once");other()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"d\"\n",
 		"",
 	);
@@ -9263,7 +9263,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-cycle",
 		r#"fn leaf(){b"abc"}fn a(){if true{panic!("stop")};b()}fn b(){a()}pub fn main(_){println!("once");a()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: stop\n  fn leaf(){b\"abc\"}fn a(){if true{panic!(\"stop\")};b()}fn b(){a()}pub fn main(_){println!(\"once\");a()}\n                                  ^\n",
 	);
@@ -9287,7 +9287,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-bad-forward",
 		r#"fn leaf(){b"abc"}fn relay(){if false{return 1};leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9295,7 +9295,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-main-alias",
 		r#"mod inner{fn leaf(){b"abc"}pub fn work(_){leaf()}pub fn other(){work(0)}}pub use inner::work as main;"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"b\"abc\"\n",
 		"",
 	);
@@ -9909,7 +9909,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-other",
 		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Method"),
 		"once\nSome(97)\n",
 		"",
 	);
@@ -9917,7 +9917,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-arity",
 		r#"pub fn main(_){println!("once");let x=b"a";x.is_empty(1)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Arity"),
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.is_empty(1)}\n                                             ^\n",
 	);
@@ -9925,7 +9925,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-alias",
 		r#"pub fn main(_){println!("once");let x=b"a";let y=(x);y.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9933,7 +9933,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-computed",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clone().is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9941,7 +9941,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-computed-len",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clone().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n1\n",
 		"",
 	);
@@ -9949,7 +9949,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-dead-alias",
 		r#"pub fn main(_){println!("once");let x=b"a";if false{let y=(x);}x.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9957,7 +9957,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-capture",
 		r#"pub fn main(_){println!("once");let x=b"a";let f=|| x.is_empty();f()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9965,7 +9965,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-host",
 		r#"pub fn main(_){println!("once");let x=b"a";dbg!([x]);42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n[[97]]\n42\n",
 		"",
 	);
@@ -9973,7 +9973,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-veto",
 		r#"pub fn main(_){println!("once");let x=b"a";let y=x.clone();let z=y.clone();if false{let q=(z);}x.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -9981,7 +9981,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-store",
 		r#"pub fn main(_){println!("once");let x=b"a";x=b"c";x.is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10005,7 +10005,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-computed-convert",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes().is_empty()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10037,7 +10037,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-branch",
 		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"}).len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n0\n",
 		"",
 	);
@@ -10045,7 +10045,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-literal-clone",
 		r#"pub fn main(_){println!("once");b"a".clone().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n1\n",
 		"",
 	);
@@ -10061,7 +10061,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-call-len",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -10069,7 +10069,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-call-is_empty",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10221,7 +10221,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-bad-seal",
 		r#"fn leaf(){let x=b"abc";x.is_empty();x}pub fn main(_){println!("once");leaf().is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10245,7 +10245,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-conversion-control",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -10253,7 +10253,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-computed-cap",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clone().capacity()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n1\n",
 		"",
 	);
@@ -10261,7 +10261,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-computed-method",
 		r#"pub fn main(_){println!("once");let x=b"a";let c=x.clone();c.clone().is_empty()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10884,7 +10884,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-range",
 		r#"pub fn main(_){println!("once");let x=b"a";x[0..1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -10900,7 +10900,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-compound",
 		r#"pub fn main(_){println!("once");let x=b"a";x[0]+=1;x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n1\n",
 		"",
 	);
@@ -10908,7 +10908,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-get",
 		r#"pub fn main(_){println!("once");let x=b"a";x.get(0)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: no method `get` on `std::bytes::Bytes`\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.get(0)}\n                                             ^\n",
 	);
@@ -10924,7 +10924,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-other",
 		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Method"),
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10932,7 +10932,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-arity",
 		r#"pub fn main(_){println!("once");let x=b"a";x.first(1)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.first(1)}\n                                             ^\n",
 	);
@@ -10940,7 +10940,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-alias",
 		r#"pub fn main(_){println!("once");let x=b"a";let y=(x);y.last()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10948,7 +10948,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-computed",
 		r#"pub fn main(_){println!("once");let x=b"a";x.clone().first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10956,7 +10956,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-dead-alias",
 		r#"pub fn main(_){println!("once");let x=b"a";if false{let y=(x);}x.first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10964,7 +10964,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-capture",
 		r#"pub fn main(_){println!("once");let x=b"a";let f=|| x.first();f()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10972,7 +10972,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-host",
 		r#"pub fn main(_){println!("once");let x=b"a";dbg!([x]);42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n[[97]]\n42\n",
 		"",
 	);
@@ -10980,7 +10980,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-veto",
 		r#"pub fn main(_){println!("once");let x=b"a";let y=x.clone();let z=y.clone();if false{let q=(z);}x.first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10988,7 +10988,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-store",
 		r#"pub fn main(_){println!("once");let x=b"a";x=b"c";x.last()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(99)\n",
 		"",
 	);
@@ -11004,7 +11004,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-direct-arity",
 		r#"pub fn main(_){println!("once");b"a".last(0)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".last(0)}\n                                  ^\n",
 	);
@@ -11012,7 +11012,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-computed-convert",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes().last()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -11036,7 +11036,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-branch",
 		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"}).first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nNone\n",
 		"",
 	);
@@ -11044,7 +11044,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-literal-clone",
 		r#"pub fn main(_){println!("once");b"a".clone().last()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -11052,7 +11052,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-conversion",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -11068,7 +11068,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-call-first",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().first()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -11076,7 +11076,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-call-last",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().last()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nSome(99)\n",
 		"",
 	);
@@ -11252,7 +11252,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-key-effect",
 		r#"pub fn main(_){println!("once");let x=b"a";x[{x.push(98);1}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11260,7 +11260,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-key-bool",
 		r#"pub fn main(_){println!("once");let x=b"a";x[true]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"a\";x[true]}\n                                             ^\n",
 	);
@@ -11268,7 +11268,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-bogus-arity",
 		r#"pub fn main(_){println!("once");let x=b"a";x.last(0)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.last(0)}\n                                             ^\n",
 	);
@@ -11276,7 +11276,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-converted-index",
 		r#"pub fn main(_){println!("once");let s="a";let x=s.into_bytes();x[0..1]}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -11809,7 +11809,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-block",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[{1}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11817,7 +11817,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-method",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[(1).abs()]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11825,7 +11825,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-nested",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1+{1}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n99\n",
 		"",
 	);
@@ -11833,7 +11833,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-nestedcall",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1+((1).abs())]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n99\n",
 		"",
 	);
@@ -11841,7 +11841,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-string",
 		r#"pub fn main(_){println!("once");let x=b"abc";x["a"]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[\"a\"]}\n                                               ^\n",
 	);
@@ -11849,7 +11849,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-float",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1.0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[1.0]}\n                                               ^\n",
 	);
@@ -11857,7 +11857,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-boolean",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[true]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 46: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x[true]}\n                                               ^\n",
 	);
@@ -11865,7 +11865,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-mixed",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0+1u64]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11873,7 +11873,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-bit",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1&1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11881,7 +11881,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-range",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[..=1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ab\"\n",
 		"",
 	);
@@ -11889,7 +11889,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-assign",
 		r#"pub fn main(_){println!("once");let x=b"abc";let j=0;x[j=1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 54: Expected number type, but found `std::tuple::Tuple`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=0;x[j=1]}\n                                                       ^\n",
 	);
@@ -11897,7 +11897,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-var-wrong",
 		r#"pub fn main(_){println!("once");let x=b"abc";let j=1;j="a";x[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 60: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=1;j=\"a\";x[j]}\n                                                             ^\n",
 	);
@@ -11905,7 +11905,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-var-later",
 		r#"pub fn main(_){println!("once");let x=b"abc";let j=1;if false{j=1.0;}x[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11913,7 +11913,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-var-float",
 		r#"pub fn main(_){println!("once");let x=b"abc";let j=1.0;x[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 56: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let j=1.0;x[j]}\n                                                         ^\n",
 	);
@@ -11921,7 +11921,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-reject-var-pattern",
 		r#"pub fn main(_){println!("once");let x=b"abc";let (j,b)=(0,1);x[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -11929,7 +11929,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-for",
 		r#"pub fn main(_){println!("once");let x=b"abc";for i in 0..2{println!("{}",x[i]);}42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n98\n42\n",
 		"",
 	);
@@ -11937,7 +11937,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-const",
 		r#"const I=1;pub fn main(_){println!("once");let x=b"abc";x[I]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11945,7 +11945,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-call",
 		r#"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[key()]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -11953,7 +11953,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-local-await",
 		r#"pub async fn main(_){println!("once");let x=b"abc";x[key().await]}async fn key(){1}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12281,7 +12281,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-block",
 		r#"pub fn main(_){println!("once");b"abc"[{1}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12289,7 +12289,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-method",
 		r#"pub fn main(_){println!("once");b"abc"[(1).abs()]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12297,7 +12297,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-nested",
 		r#"pub fn main(_){println!("once");b"abc"[1+{1}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n99\n",
 		"",
 	);
@@ -12305,7 +12305,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-nestedcall",
 		r#"pub fn main(_){println!("once");b"abc"[1+((1).abs())]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n99\n",
 		"",
 	);
@@ -12313,7 +12313,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-string",
 		r#"pub fn main(_){println!("once");b"abc"["a"]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");b\"abc\"[\"a\"]}\n                                  ^\n",
 	);
@@ -12321,7 +12321,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-float",
 		r#"pub fn main(_){println!("once");b"abc"[1.0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");b\"abc\"[1.0]}\n                                  ^\n",
 	);
@@ -12329,7 +12329,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-boolean",
 		r#"pub fn main(_){println!("once");b"abc"[true]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");b\"abc\"[true]}\n                                  ^\n",
 	);
@@ -12337,7 +12337,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-mixed",
 		r#"pub fn main(_){println!("once");b"abc"[0+1u64]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12345,7 +12345,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-bit",
 		r#"pub fn main(_){println!("once");b"abc"[1&1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12353,7 +12353,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-range",
 		r#"pub fn main(_){println!("once");b"abc"[..=1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ab\"\n",
 		"",
 	);
@@ -12361,7 +12361,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-assign",
 		r#"pub fn main(_){println!("once");let j=0;b"abc"[j=1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 41: Expected number type, but found `std::tuple::Tuple`\n  pub fn main(_){println!(\"once\");let j=0;b\"abc\"[j=1]}\n                                          ^\n",
 	);
@@ -12369,7 +12369,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-var-wrong",
 		r#"pub fn main(_){println!("once");let j=1;j="a";b"abc"[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 47: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");let j=1;j=\"a\";b\"abc\"[j]}\n                                                ^\n",
 	);
@@ -12377,7 +12377,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-var-later",
 		r#"pub fn main(_){println!("once");let j=1;if false{j=1.0;}b"abc"[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12385,7 +12385,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-var-float",
 		r#"pub fn main(_){println!("once");let j=1.0;b"abc"[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 43: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let j=1.0;b\"abc\"[j]}\n                                            ^\n",
 	);
@@ -12393,7 +12393,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-reject-var-pattern",
 		r#"pub fn main(_){println!("once");let (j,b)=(0,1);b"abc"[j]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12401,7 +12401,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-for",
 		r#"pub fn main(_){println!("once");for i in 0..2{println!("{}",b"abc"[i]);}42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n98\n42\n",
 		"",
 	);
@@ -12409,7 +12409,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-const",
 		r#"const I=1;pub fn main(_){println!("once");b"abc"[I]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12417,7 +12417,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-call",
 		r#"fn key(){1}pub fn main(_){println!("once");b"abc"[key()]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12425,7 +12425,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-await",
 		r#"pub async fn main(_){println!("once");b"abc"[key().await]}async fn key(){1}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12705,7 +12705,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-effect",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[{x.push(100);3}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n100\n",
 		"",
 	);
@@ -12713,7 +12713,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-method-effect",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[(0).max({x.push(100);3})]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n100\n",
 		"",
 	);
@@ -12721,7 +12721,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-nested-effect",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1+{x.push(100);2}]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n100\n",
 		"",
 	);
@@ -12729,7 +12729,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-range",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0..1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -12745,7 +12745,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-compound",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[0]+=1;x.len()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -12753,7 +12753,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-get",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.get(0)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 46: no method `get` on `std::bytes::Bytes`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";x.get(0)}\n                                               ^\n",
 	);
@@ -12769,7 +12769,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-other",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.pop()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		Some("Method"),
 		"once\nSome(99)\n",
 		"",
 	);
@@ -12777,7 +12777,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=(x);y[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12785,7 +12785,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-computed",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.clone()[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12793,7 +12793,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-dead-alias",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{let y=(x);}x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12801,7 +12801,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-capture",
 		r#"pub fn main(_){println!("once");let x=b"abc";let f=|| x[0];f()}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12809,7 +12809,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-host",
 		r#"pub fn main(_){println!("once");let x=b"abc";dbg!([x]);42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n[[97, 98, 99]]\n42\n",
 		"",
 	);
@@ -12817,7 +12817,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-veto",
 		r#"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();let z=y.clone();if false{let q=(z);}x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12825,7 +12825,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-store",
 		r#"pub fn main(_){println!("once");let x=b"abc";x=b"c";x[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n99\n",
 		"",
 	);
@@ -12841,7 +12841,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-mixed-clone",
 		r#"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c[true]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 62: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");let x=b\"abc\";let c=x.clone();c[true]}\n                                                               ^\n",
 	);
@@ -12849,7 +12849,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-write-lit",
 		r#"pub fn main(_){println!("once");b"a"[0]=1;42}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n42\n",
 		"",
 	);
@@ -12857,7 +12857,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-computed-convert",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()[0]}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12873,7 +12873,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-branch",
 		r#"pub fn main(_){println!("once");(if true{b""}else{b"a"})[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");(if true{b\"\"}else{b\"a\"})[0]}\n                                  ^\n",
 	);
@@ -12881,7 +12881,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-literal-clone",
 		r#"pub fn main(_){println!("once");b"a".clone()[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12889,7 +12889,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-conversion",
 		r#"pub fn main(_){println!("once");let s="a";s.into_bytes()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\nb\"a\"\n",
 		"",
 	);
@@ -12897,7 +12897,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-converted-veto",
 		r#"pub fn main(_){println!("once");let s="a";let x=s.into_bytes();x[1.0]}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 64: Expected number type, but found `std::f64`\n  pub fn main(_){println!(\"once\");let s=\"a\";let x=s.into_bytes();x[1.0]}\n                                                                 ^\n",
 	);
@@ -12913,7 +12913,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-call-result",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf()[0]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -12921,7 +12921,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-argument",
 		r#"fn f(i){let x=b"abc";x[i]}pub fn main(_){println!("once");f(1)}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n98\n",
 		"",
 	);
@@ -12961,7 +12961,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-4",
 		r#"pub fn main(_){println!("once");b"abc"[0..2]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ab\"\n",
 		"",
 	);
@@ -12969,7 +12969,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-5",
 		r#"pub fn main(_){println!("once");b"abc"[1..]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"bc\"\n",
 		"",
 	);
@@ -12977,7 +12977,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-6",
 		r#"pub fn main(_){println!("once");b"abc"[..2]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ab\"\n",
 		"",
 	);
@@ -12985,7 +12985,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-7",
 		r#"pub fn main(_){println!("once");b"abc"[..]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -12993,7 +12993,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-8",
 		r#"pub fn main(_){println!("once");b"abc"[1..=2]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"bc\"\n",
 		"",
 	);
@@ -13001,7 +13001,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-9",
 		r#"pub fn main(_){println!("once");b"abc"[2..1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[2..1]}\n                                  ^\n",
 	);
@@ -13009,7 +13009,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-10",
 		r#"pub fn main(_){println!("once");b"abc"[0..4]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");b\"abc\"[0..4]}\n                                  ^\n",
 	);
@@ -13017,7 +13017,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-11",
 		r#"pub fn main(_){println!("once");b"abc"[true]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::bool`\n  pub fn main(_){println!(\"once\");b\"abc\"[true]}\n                                  ^\n",
 	);
@@ -13025,7 +13025,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-12",
 		r#"pub fn main(_){println!("once");b"abc"["x"]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Expected number type, but found `std::string::String`\n  pub fn main(_){println!(\"once\");b\"abc\"[\"x\"]}\n                                  ^\n",
 	);
@@ -13033,7 +13033,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-13",
 		r#"pub fn main(_){println!("once");b"abc"[..=1]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"ab\"\n",
 		"",
 	);
@@ -13041,7 +13041,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-c16g-14",
 		r#"pub fn main(_){println!("once");b"abc"[3..3]}"#,
 		None,
-		Some(r#"ByteStr"#),
+		None,
 		"once\nb\"\"\n",
 		"",
 	);
@@ -13267,7 +13267,14 @@ fn byte_mutations_match_the_file_oracle() {
 				}
 				assert_eq!(actual, reference, "{name}: {source}");
 				let mut diagnostic = actual;
-				if name.ends_with("-unit") {
+				if name.ends_with("-unit")
+					|| matches!(
+						name,
+						"literal" | "literalset" | "computed" | "computedset" | "call-write"
+					) {
+					assert_eq!(refusal, None);
+					assert_eq!(diagnostic.status.code(), Some(0));
+					assert!(diagnostic.stderr.is_empty());
 					diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
 				}
 				conditional_number_route(&root, native, budget, refusal, &diagnostic);
@@ -13830,28 +13837,28 @@ fn byte_mutations_match_the_file_oracle() {
 		"literal",
 		r##"pub fn main(_){println!("once");b"abc".clear()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"literalset",
 		r##"pub fn main(_){println!("once");b"abc"[0]=1}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"computed",
 		r##"pub fn main(_){println!("once");let s="abc";s.into_bytes().clear()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"computedset",
 		r##"pub fn main(_){println!("once");let s="abc";s.into_bytes()[0]=1}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -13865,462 +13872,462 @@ fn byte_mutations_match_the_file_oracle() {
 		"call-write",
 		r##"fn f(){b"abc"}pub fn main(_){println!("once");f()[0]=1}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-alias",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=(x);y[0]=120;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-alias-clear",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=(x);y.clear();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-alias-other",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=(x);x[0]=120;y}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-rebind",
 		r##"pub fn main(_){println!("once");let x=b"abc";x=b"d";x.clear();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-capture",
 		r##"pub fn main(_){println!("once");let x=b"abc";let f=||x.len();x.clear();f()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-pop",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.pop()}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
 		"deny-extend",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.extend(b"x");x}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
 		"deny-truncate",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.truncate(1);x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"deny-cleararg",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.clear(1)}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		1,
 	);
 	check(
 		"deny-clone",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.clone().clear();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-cloneset",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.clone()[0]=120;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-veto",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x.clone();let z=y.clone();z[0]=x[1];x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-overflow",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=255;x[0]+=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"deny-wrong-reassign",
 		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;if false{i=1.0;}x[i]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-block-effect",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[{x.push(100);3}]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-value-effect",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]={x.push(100);120};x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-other",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=b"c";x[0]=y[0];x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-effect-method",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[(0).max({x.push(100);3})]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-compound-group",
 		r##"pub fn main(_){println!("once");let x=b"abc";(x)[0]+=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-conditional",
 		r##"pub fn main(_){println!("once");let x=b"abc";(if true{x}else{x})[0]=2;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-alias-capture",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.clear();f();x}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
 		"compound-0",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]+=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-1",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]-=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-2",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]*=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-3",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]/=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-4",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]%=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-5",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]&=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-6",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]|=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-7",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]^=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-8",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]<<=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"compound-9",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]>>=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"underflow",
 		r##"pub fn main(_){println!("once");let x=b"\x00";x[0]-=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"overflow",
 		r##"pub fn main(_){println!("once");let x=b"\xff";x[0]+=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-call",
 		r##"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[key()]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-call",
 		r##"fn key(){1}pub fn main(_){println!("once");let x=b"abc";x[0]=key();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-block",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[{1}]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-block",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]={1};x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-nested",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[1+{1}]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-nested",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1+{1};x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-method",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[(1).abs()]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-method",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=(1).abs();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-neg",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[-(1+{1})]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-neg",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=-(1+{1});x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-const",
 		r##"const I=1;pub fn main(_){println!("once");let x=b"abc";x[I]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-const",
 		r##"const I=1;pub fn main(_){println!("once");let x=b"abc";x[0]=I;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-read",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[x[1]]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-read",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=x[1];x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-length",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[x.len()]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-length",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=x.len();x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-float",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[1.0]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-float",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1.0;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-text",
 		r##"pub fn main(_){println!("once");let x=b"abc";x["s"]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-text",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]="s";x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-boolean",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[true]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-boolean",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=true;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-mixed",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0+1u64]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-mixed",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=0+1u64;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-bit",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[1&1]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-v-bit",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1&1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"reject-k-range",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0..1]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-range",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=0..1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-assign",
 		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;x[i=1]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-assign",
 		r##"pub fn main(_){println!("once");let x=b"abc";let i=0;x[0]=i=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-k-badvar",
 		r##"pub fn main(_){println!("once");let x=b"abc";let i=1.0;x[i]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"reject-v-badvar",
 		r##"pub fn main(_){println!("once");let x=b"abc";let i=1.0;x[0]=i;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
@@ -14341,7 +14348,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"param",
 		r##"fn f(i){let x=b"abc";x[i]=1;x.len()}pub fn main(_){println!("once");f(1)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -14579,7 +14586,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"c16g-mutation-slice-copy",
 		r##"pub fn main(_){println!("once");let a=b"abc";let b=a[0..2];b[0]=b'z';(a,b)}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -14607,7 +14614,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"c16g-effects-set",
 		r##"pub fn main(_){println!("once");let a=b"ab";a[{println!("1");0}]={println!("2");b'z'};a}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -14775,56 +14782,56 @@ fn byte_mutations_match_the_file_oracle() {
 		"await-key",
 		r##"pub async fn main(_){println!("once");let x=b"abc";x[f().await]=1;x.len()}async fn f(){1}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"await-rhs",
 		r##"pub async fn main(_){println!("once");let x=b"abc";x[0]=f().await;x.len()}async fn f(){1}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-converted",
 		r##"pub fn main(_){println!("once");let s="ab";let x=s.into_bytes();x[0]=x[1];42}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"veto-copy",
 		r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();let y=c.clone();y[0]={1};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-bind",
 		r##"pub fn main(_){println!("once");let x=b"a";x=b"b";x[0]=1;x}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-copy-call",
 		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();c.clear();let z=(c);z}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-literal-group",
 		r##"pub fn main(_){println!("once");(b"abc")[0]=1;42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-bare",
 		r##"pub fn main(_){println!("once");let x=b"";x.pop();true}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
@@ -14845,14 +14852,14 @@ fn byte_mutations_match_the_file_oracle() {
 		"group-write",
 		r##"pub fn main(_){println!("once");let x=b"abc";(x[0])=122;x}"##,
 		None,
-		Some("ByteStr"),
+		Some("Assignment"),
 		1,
 	);
 	check(
 		"group-compound",
 		r##"pub fn main(_){println!("once");let x=b"abc";(x[0])+=1;x}"##,
 		None,
-		Some("ByteStr"),
+		Some("Assignment"),
 		1,
 	);
 }
@@ -15126,98 +15133,98 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"lit-veto-cross",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x.push(y);42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"lit-veto-other-arm",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;match x {b"a"=>0,_=>y}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-outside-clone",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;{let c=y.clone();c.len()}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-dead",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let z=y;if false{[z];};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-dead-parent",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;if false{[x];};y.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-dead-copy",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let c=y.clone();let z=c;if false{[z];};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-clone-tail",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let c=y.clone();let z=c;z.clone()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-rebind",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x=y;x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-self-rebind",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x=x;x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-assign",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y=b"b";x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-argument",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x.push({x=b"b";99});(x[0],y.len())}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-late",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-group-late",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(x)[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"lit-veto-key",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[{x=b"b";0}]=99;(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15322,98 +15329,98 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"converted-veto-cross",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x.push(y);42}"##,
 		None,
-		Some("Method"),
+		None,
 		1,
 	);
 	check(
 		"converted-veto-other-arm",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;match x {b"a"=>0,_=>y}}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-outside-clone",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;{let c=y.clone();c.len()}}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-dead",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;let z=y;if false{[z];};x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-dead-parent",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;if false{[x];};y.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-dead-copy",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;let c=y.clone();let z=c;if false{[z];};x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-clone-tail",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;let c=y.clone();let z=c;z.clone()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-rebind",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x=y;x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-self-rebind",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x=x;x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-assign",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;y=b"b";x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-argument",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x.push({x=b"b";99});(x[0],y.len())}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-late",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-group-late",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;(x)[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
 		"converted-veto-key",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;x[{x=b"b";0}]=99;(x[0],y[0])}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -15518,98 +15525,98 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"named-veto-cross",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x.push(y);42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"named-veto-other-arm",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;match x {b"a"=>0,_=>y}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-outside-clone",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;{let c=y.clone();c.len()}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-dead",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;let z=y;if false{[z];};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-dead-parent",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;if false{[x];};y.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-dead-copy",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;let c=y.clone();let z=c;if false{[z];};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-clone-tail",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;let c=y.clone();let z=c;z.clone()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-rebind",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x=y;x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-self-rebind",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x=x;x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-assign",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;y=b"b";x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-argument",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x.push({x=b"b";99});(x[0],y.len())}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-late",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-group-late",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;(x)[0]={x=b"b";99};(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-veto-key",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;x[{x=b"b";0}]=99;(x[0],y[0])}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15770,77 +15777,77 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"deny-closure",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.len();f()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-move",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=move||x;(is_readable(y),f())}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-async",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=async {y.len()};42}"##,
 		None,
-		Some("ByteStr"),
+		Some("AsyncBlock"),
 		0,
 	);
 	check(
 		"deny-computed",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(if true{x}else{y}).len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-computed-write",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(if true{x}else{y})[0]=1;x[0]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-extend",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x.extend(y);x.len()}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		1,
 	);
 	check(
 		"deny-pop",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y.pop()}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
 		"deny-vec",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y.into_vec()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-compound",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y[0]+=1;x[0]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-range",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y[0..1]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-compare",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x==y}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15854,70 +15861,70 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"deny-format",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;println!("{:?}",y);42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-nested-return",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;{y}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-early-return",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;if true{return y};0}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-indexed-value",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[0]=y[1];x[0]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-inner-key",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[{y.push(100);3}]=1;x[3]}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-discard",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let _=y;42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"deny-unbound-clone",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;{y.clone();};x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"init-group",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=(x);y.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"init-block",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y={x};y.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"init-branch",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=if true{x}else{x};y.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15938,7 +15945,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"failed-seal-lit",
 		r##"fn f(){let x=b"abc";let y=x;y}pub fn main(_){println!("once");let v=f();v.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15952,7 +15959,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"failed-copy-lit",
 		r##"fn f(){let x=b"abc";let y=x;y.clone()}pub fn main(_){println!("once");let v=f();v.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -15973,7 +15980,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"failed-seal-converted",
 		r##"fn f(){let s="abc";let x=s.into_bytes();let y=x;y}pub fn main(_){println!("once");let v=f();v.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -15987,7 +15994,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"failed-copy-converted",
 		r##"fn f(){let s="abc";let x=s.into_bytes();let y=x;y.clone()}pub fn main(_){println!("once");let v=f();v.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -16008,14 +16015,14 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"failed-seal-named",
 		r##"fn f(){let a=b"abc";let x=a.clone();let y=x;y}pub fn main(_){println!("once");let v=f();v.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"named-alias-tail",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();let y=x;y.clone()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16218,7 +16225,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-observation-capture",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";let f=move||{a.push(b'b');a};f()}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16239,7 +16246,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-identity-container",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let v=[a,a];v[0].push(b'c');(a,v)}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -16624,7 +16631,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"route-6058",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x.push(y);println!("late");42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
@@ -16974,7 +16981,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"route-14009",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.clear();f();x}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		0,
 	);
 	check(
@@ -16995,7 +17002,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"hash-valid",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;std::ops::hash(y)==std::ops::hash(x)}"##,
 		None,
-		Some("ByteStr"),
+		Some("Native"),
 		0,
 	);
 	check(
@@ -17009,7 +17016,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"copy-provenance",
 		r##"pub fn main(_){println!("once");let x=b"abc";let c=x.clone();let y=c;y.clone()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -17037,35 +17044,35 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"scalar-container",
 		r##"pub fn main(_){println!("once");let a=b"ab";let v=[a,a];v[0].push(99);(a.len(),v[1].len())}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"scalar-nested",
 		r##"pub fn main(_){println!("once");let a=b"ab";let v=(Some(a),[a],#{bytes:a});v.1[0].push(99);a.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"scalar-capture",
 		r##"pub fn main(_){println!("once");let a=b"a";let f=||a.push(98);f();a.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"alias-operand-key",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x[y]=1;42}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"clone-same-name",
 		r##"pub fn main(_){println!("once");let x=b"abc";let x=x.clone();let y=x;y.clone()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -17093,21 +17100,21 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-mutation-self-extend",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";a.extend(a);a}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		Some("Method"),
 		1,
 	);
 	check(
 		"c16g-mutation-consumed",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";let b=a;a.into_vec();b.len()}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
 		"c16g-mutation-dropped",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";drop(a);a.len()}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
@@ -17121,21 +17128,21 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-identity-clone-equality",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();(a==b,a,b)}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"scalar-eq",
 		r##"pub fn main(_){println!("once");let a=b"ab";let b=a.clone();a==b}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
 		"veto-drop",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;drop(y);x.len()}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		1,
 	);
 	check(
@@ -17156,7 +17163,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"lit-veto-iflet",
 		r##"pub fn main(_){println!("once");let x=b"abc";if let y=x{y.len()}else{0}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 	check(
@@ -17177,7 +17184,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"converted-veto-iflet",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();if let y=x{y.len()}else{0}}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -17198,7 +17205,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"named-veto-iflet",
 		r##"pub fn main(_){println!("once");let a=b"abc";let x=a.clone();if let y=x{y.len()}else{0}}"##,
 		None,
-		Some("ByteStr"),
+		None,
 		0,
 	);
 }
@@ -17863,25 +17870,25 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"negative-bytes",
 			r##"pub fn main(_){println!("once");let x=b"abc";let y=x;(x)[0]={x=b"b";99};(x[0],y[0])}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"negative-bytes-read",
 			r##"pub fn main(_){println!("once");let x=b"ab";(x)[{x=b"bc";1}]}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"negative-bytes-add",
 			r##"pub fn main(_){println!("once");let x=b"abc";(x)[0]+=1;x}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"negative-bytes-key",
 			r##"pub fn main(_){println!("once");let x=b"abc";let k=0;x[(k)]={k=1;99};x}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -17905,7 +17912,7 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"negative-beside",
 			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};let t=(b"a",x);t}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -18746,7 +18753,16 @@ fn byte_arguments_match_the_file_oracle() {
 			assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
 			assert_eq!(actual, reference, "{name}: {source}");
 			let mut diagnostic = actual;
-			if matches!(name, "push-unit" | "unit") {
+			if matches!(
+				name,
+				"push-unit"
+					| "unit"
+					| "deny-push-var"
+					| "deny-push-expr"
+					| "deny-group-push"
+					| "deny-set"
+					| "deny-addset"
+			) {
 				assert_eq!(refusal, None);
 				assert_eq!(diagnostic.status.code(), Some(0));
 				assert_eq!(diagnostic.stdout, b"once\n");
@@ -19201,67 +19217,67 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"caller-set",
 			r##"fn f(a){a[0]=122}pub fn main(_){println!("once");let x=b"abc";f(x);x[0]}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"caller-clear",
 			r##"fn f(a){a.clear()}pub fn main(_){println!("once");let x=b"abc";f(x);x.len()}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"return-share",
 			r##"fn f(a){a}pub fn main(_){println!("once");let x=b"abc";let z=f(x);z.push(100);x.len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"return-clone",
 			r##"fn f(a){a.clone()}pub fn main(_){println!("once");let x=b"abc";let z=f(x);z.push(100);x.len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"rebind-push",
 			r##"fn f(a){let y=a;a.push({a=b"b";99});(y.len(),a.len())}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"rebind-set",
 			r##"fn f(a){let y=a;a[0]={a=b"b";99};(y[0],a[0])}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"extend-share",
 			r##"fn f(a){let y=a;a.extend(y)}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			1,
 		),
 		(
 			"push-self",
 			r##"fn f(a){a.push(a)}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
 			"mixed",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"abc";(f([1]),f(x))}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"dead",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"abc";if false {f([1]);}f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"returned-len",
 			r##"fn f(a){a}pub fn main(_){println!("once");let x=b"abc";f(x).len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19273,19 +19289,19 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"local-alias",
 			r##"fn f(a){let y=a;y.push(100);a.len()}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"caller-argclone",
 			r##"fn f(a){a.push(100)}pub fn main(_){println!("once");let x=b"abc";let z=x.clone();f(z);x.len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"priority",
 			r##"fn f(a){a[8]=256}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
@@ -19339,19 +19355,19 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"early",
 			r##"fn f(a){if a.len()>0 {return false;}a}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"leaf-alt",
 			r##"fn f(a){if a.len()>0 {return 5;}a}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"early-return",
 			r##"fn f(a){return a;}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19387,7 +19403,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"unsigned-neg",
 			r##"fn f(a){a[-1u8]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
@@ -19399,7 +19415,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"push-invalid",
 			r##"fn f(a){a.push(256u8)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
@@ -19429,7 +19445,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"group",
 			r##"fn f(a){(a).len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19441,7 +19457,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"separate",
 			r##"fn f(a){b"def"}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19459,13 +19475,13 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"forward",
 			r##"fn g(a){a}fn f(b){if true {return false;}g(b)}pub fn main(_){f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-early",
 			r##"fn f(a){a}pub fn main(args){if args.len()==0 {return false;}f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19483,7 +19499,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"conversion",
 			r##"fn f(a){a.len()}pub fn main(_){let s="foo";let x=s.into_bytes();f(x)}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -19495,43 +19511,43 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"separate-literal",
 			r##"fn f(a){b"def"}pub fn main(_){let x=b"abc";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-early-leaf",
 			r##"fn leaf(a){if false {return 1;} a} pub fn main(_){println!("once");leaf(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-early-fwd",
 			r##"fn outer(a){if false {return 1;} inner(a)} fn inner(a){a} pub fn main(_){println!("once");outer(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-early-main",
 			r##"pub fn main(_){println!("once");if false {return 1;} f(b"abc")} fn f(a){a}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-early-scalar",
 			r##"fn f(a){if false {return 1;} a.len()} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-ret-tail",
 			r##"fn f(a){return a;} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"g-ret-fwd",
 			r##"fn outer(a){return inner(a);} fn inner(a){a.len()} pub fn main(_){println!("once");outer(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19543,19 +19559,19 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"g-negpar",
 			r##"fn f(a){a[-(1)]} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
 			"g-impl",
 			r##"struct S; impl S {fn len(self){7}} fn f(a){a.len()} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"g-grouped-recv",
 			r##"fn f(a){(a).len()} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -19633,37 +19649,37 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"number-5-get",
 			r##"fn f(a){a[-1u8]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"number-5-push",
 			r##"fn f(a){a.push(-1u8);a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"number-6-get",
 			r##"fn f(a){a[256u8]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"number-6-push",
 			r##"fn f(a){a.push(256u8);a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"number-7-get",
 			r##"fn f(a){a[18446744073709551615]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"number-7-push",
 			r##"fn f(a){a.push(18446744073709551615);a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
@@ -20017,7 +20033,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"alias-in-main",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"ab";let y=(x);f(y)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20083,151 +20099,151 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"deny-pop",
 			r##"fn f(a){a.pop()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"deny-clone",
 			r##"fn f(a){a.clone()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-alias",
 			r##"fn f(a){let b=a;b.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-store",
 			r##"fn f(a){[a]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-capture",
 			r##"fn f(a){let g=move||{a.len()};g()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-hold",
 			r##"fn f(a){let g=||a.len();g()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-dead-bad",
 			r##"fn f(a){if false {a.clear();}a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"deny-key-var",
 			r##"fn f(a){let i=0;a[i]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-push-var",
 			r##"fn f(a){let i=0;a.push(i)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-range",
 			r##"fn f(a){a[0..1]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-arith",
 			r##"fn f(a){a[0+1]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-const",
 			r##"fn f(a){const N=0;a[N]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-push-expr",
 			r##"fn f(a){a.push(1+1)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-neg-group",
 			r##"fn f(a){a.push(-(1))}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
 			"deny-group-key",
 			r##"fn f(a){a[(0)]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-group-tail",
 			r##"fn f(a){(a)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-group-read",
 			r##"fn f(a){(a)[0]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-group-push",
 			r##"fn f(a){(a).push(1)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-rebind",
 			r##"fn f(a){a=b"c";a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-set",
 			r##"fn f(a){a[0]=99}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-addset",
 			r##"fn f(a){a[0]+=1}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-direct-return",
 			r##"fn f(a){return a;}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-double-neg",
 			r##"fn f(a){a[- -1]}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-label",
 			r##"fn f(a){'tag: loop {break 'tag;}a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-try",
 			r##"fn f(a){let i=Some(1)?;Some(a.len())}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20239,175 +20255,175 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"deny-other",
 			r##"fn f(a){let x=b"c";a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-capacity",
 			r##"fn f(a){a.capacity()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"deny-first",
 			r##"fn f(a){a.first()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-dead-capture",
 			r##"fn f(a){if false {let g=move||a.len();}a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("FrontendDiagnostic"),
 			1,
 		),
 		(
 			"deny-extension",
 			r##"fn f(a){a.extend(a)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			1,
 		),
 		(
 			"deny-nested",
 			r##"fn f(a){Some(a)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-other-conversion",
 			r##"fn f(a){let s="abc";let x=s.into_bytes();a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"deny-method-args",
 			r##"fn f(a){a.len(1)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			1,
 		),
 		(
 			"deny-group-scalar-tail",
 			r##"fn f(a){(a.len())}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-branch",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");if true {f(b"a")}else{42}}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-nested-block",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");{f(b"a")}}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-loop",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let i=0;while i<1 {f(b"a");i+=1;}42}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-expr",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f(b"a")+1}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-bind",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let y=f(b"a");y}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-group",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");(f(b"a"))}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-return",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");return f(b"a");}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-group-lit",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f((b"a"))}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-group-var",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";f((x))}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-clone",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";f(x.clone())}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-twice",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";f(x);f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-value",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let g=f;f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-second-arg",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f(b"a",1)}"##,
-			Some("ByteStr"),
+			Some("Arity"),
 			1,
 		),
 		(
 			"main-conversion",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let s="ab";f(s.into_bytes())}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
 			"main-main-value",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let g=main;f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-main-call",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");if false {main([]);}f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-clone-share",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";let y=x.clone();let z=y;f(z)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-conv-share",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let s="a";let x=s.into_bytes();let y=x;f(y)}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
 			"main-wrong-arg",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f([1]);f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-mut-key",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";x.push({f(x);1});42}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20419,13 +20435,13 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"main-capture",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let g=||f(b"a");g()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"main-bad-use",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");let x=b"a";let y=x;let v=[y];f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20437,31 +20453,31 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"exception-stmt-byte",
 			r##"fn f(a){a}pub fn main(_){println!("once");let x=b"a";f(x);x.len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-multi",
 			r##"fn f(x,y){x.len()}pub fn main(_){f(b"a",1)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-unused",
 			r##"fn f(_){42}pub fn main(_){println!("once");let x=b"xy";f(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-pattern",
 			r##"fn f((a,b)){a}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
 			"exception-async",
 			r##"fn f(a){a.len()}pub async fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20473,37 +20489,37 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"exception-script-push",
 			r##"struct S;impl S{fn push(self,x){42}}fn f(a){a.push(2)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"exception-two-chains",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f(b"a");g(b"a")}fn g(b){b.len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-recursion",
 			r##"fn f(a){if false {f(a);}a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-other-helper",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");g()}fn g(){f(b"abc")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-forward-use",
 			r##"fn f(a){a.len();g(a)}pub fn main(_){println!("once");f(b"abc")}fn g(v){v}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-forward-group",
 			r##"fn f(a){g((a))}pub fn main(_){println!("once");f(b"abc")}fn g(v){v}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20515,25 +20531,25 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"exception-forward-mixed",
 			r##"fn f(a){g(a)}pub fn main(_){println!("once");if false {g(1);}f(b"a")}fn g(v){v}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-nested",
 			r##"fn f(a){a}pub fn main(_){println!("once");(f(b"abc"),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-main-try",
 			r##"fn f(a){a}pub fn main(_){println!("once");let x=Some(1)?;f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"exception-main-label",
 			r##"fn f(a){a}pub fn main(_){println!("once");'lbl: loop {break 'lbl;}f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20881,7 +20897,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"control-match-both",
 			r##"pub fn main(_){let x=b"a";match x {b"q"=>b"q",_=>x}}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -20911,109 +20927,109 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"control-forward",
 			r##"fn f(){let x=b"a";x} pub fn main(_){f().len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-bound",
 			r##"pub fn main(_){println!("once");let x=b"a";let t=(x,1);t}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-read",
 			r##"pub fn main(_){println!("once");let x=b"a";(x,1).0}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-arg",
 			r##"fn f(v){v}pub fn main(_){println!("once");let x=b"a";(f(x),1)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-passed",
 			r##"fn f(v){v}pub fn main(_){println!("once");let x=b"a";f((x,1))}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-match",
 			r##"pub fn main(_){println!("once");let x=b"a";(match x {b"q"=>1,_=>x},)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-match-deep",
 			r##"pub fn main(_){println!("once");let x=b"a";Some([(match x {b"q"=>1,_=>x},)])}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-named",
 			r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();(c.clone(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-named-share",
 			r##"pub fn main(_){println!("once");let x=b"a";let c=x.clone();let d=c;(d.clone(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-computed",
 			r##"pub fn main(_){println!("once");let x=b"a";({x},1)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-capture",
 			r##"pub fn main(_){println!("once");let x=b"a";let f=||x;(f(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-rebind",
 			r##"pub fn main(_){println!("once");let x=b"a";x=b"a";(x,)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-compound",
 			r##"pub fn main(_){println!("once");let x=b"a";x[0]+=1;(x,)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-range",
 			r##"pub fn main(_){println!("once");let x=b"a";(x[0..1],)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-extend",
 			r##"pub fn main(_){println!("once");let x=b"a";x.extend(x);(x,)}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			1,
 		),
 		(
 			"neg-pop",
 			r##"pub fn main(_){println!("once");let x=b"a";(x.pop(),x)}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"neg-into",
 			r##"pub fn main(_){println!("once");let x=b"a";(x.into_vec(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-cmp",
 			r##"pub fn main(_){println!("once");let x=b"a";(x==x,x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21025,61 +21041,61 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"neg-format",
 			r##"pub fn main(_){println!("once");let x=b"a";(format!("{:?}",x),x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-receiver",
 			r##"pub fn main(_){println!("once");let x=b"a";({x}.len(),x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-stored",
 			r##"pub fn main(_){println!("once");let x=b"a";let z=[x];(x,)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-other",
 			r##"pub fn main(_){println!("once");let x=b"a";(x,||{yield 1;})}"##,
-			Some("ByteStr"),
+			Some("CallClosure"),
 			0,
 		),
 		(
 			"neg-extra",
 			r##"pub fn main(_){println!("once");let x=b"a";if false{return 1;};(x,)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-helper",
 			r##"fn h(){(b"a",)} pub fn main(_){h().len()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-call",
 			r##"fn h(){b"a"} pub fn main(_){(h(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-conversion",
 			r##"pub fn main(_){let s="a";(s.into_bytes(),1)}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
 			"neg-struct",
 			r##"struct S{a} pub fn main(_){let x=b"a";(S{a:x},)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"neg-tuple-struct",
 			r##"struct S(a);pub fn main(_){let x=b"a";(S(x),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21088,16 +21104,11 @@ fn nested_byte_results_match_the_file_oracle() {
 			Some("FrontendDiagnostic"),
 			0,
 		),
-		(
-			"neg-async",
-			r##"pub async fn main(_){(b"a",)}"##,
-			Some("ByteStr"),
-			0,
-		),
+		("neg-async", r##"pub async fn main(_){(b"a",)}"##, None, 0),
 		(
 			"neg-async-helper",
 			r##"fn h(){(b"a",)} pub async fn main(_){h()}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21133,25 +21144,25 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"sample-methods-as-vec",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let v=a.as_vec();a.push(b'c');(a,v)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"sample-methods-pop",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";(a.pop(),a.pop(),a)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"sample-methods-remove",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let r=a.remove(1);(r,a)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
 			"sample-methods-reserve",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";a.reserve(8);a.reserve_exact(2);a.shrink_to_fit();(a,a.capacity()>=a.len())}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			Some("Method"),
 			0,
 		),
 		(
@@ -21181,7 +21192,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"sample-mutation-slice-copy",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let b=a[0..2];b[0]=b'z';(a,b)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21193,13 +21204,13 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"sample-identity-container",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let v=[a,a];v[0].push(b'c');(a,v)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"sample-identity-clone-equality",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"ab";let b=a.clone();(a==b,a,b)}pub fn c16g_reuse(){7}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21313,19 +21324,19 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"more-hash",
 			r##"pub fn main(_){let x=b"ab";(std::ops::hash(x)==std::ops::hash(x),x)}"##,
-			Some("ByteStr"),
+			Some("Native"),
 			0,
 		),
 		(
 			"more-match",
 			r##"pub fn main(_){let x=b"a";match x {b"q"=>b"q",_=>x}}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"more-closure",
 			r##"pub fn main(_){let x=b"a";let f=move ||x;(f(),)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21521,7 +21532,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"probe-err-ret",
 			r##"fn f(a){a} pub fn main(_){let x=b"a";f(x);Err(x)}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
@@ -21575,13 +21586,13 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"param-Somea",
 			r##"fn f(a){Some(a)}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"param-Somea.clone()",
 			r##"fn f(a){Some(a.clone())}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21623,13 +21634,13 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"param-Oka",
 			r##"fn f(a){Ok(a)}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
 			"param-Oka.clone()",
 			r##"fn f(a){Ok(a.clone())}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21671,13 +21682,13 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"param-Erra",
 			r##"fn f(a){Err(a)}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
 			"param-Erra.clone()",
 			r##"fn f(a){Err(a.clone())}pub fn main(_){f(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
@@ -21701,7 +21712,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"wrong-stmt",
 			r##"fn f(a){a.push(98);}pub fn main(_){let x=b"a";f(x);f(x);Some(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21806,7 +21817,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"check-negative-beside",
 			r##"pub fn main(_){println!("once");let x=[1];(x)[0]={x=[2];9};let t=(b"a",x);t}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21818,7 +21829,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Somex",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Some(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21830,7 +21841,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Someb_a_",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Some(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21842,7 +21853,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Okx",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Ok(x)}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21854,7 +21865,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Okb_a_",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Ok(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			0,
 		),
 		(
@@ -21866,7 +21877,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Errx",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Err(x)}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
@@ -21878,7 +21889,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"deny-Errb_a_",
 			r##"fn f(a){a}pub fn main(_){let x=b"a";f(x);Err(b"a")}"##,
-			Some("ByteStr"),
+			None,
 			1,
 		),
 		(
@@ -22161,12 +22172,155 @@ fn untyped_byte_names_preserve_the_file_route_and_effects() {
 		(
 			"byte-receiver",
 			r#"fn f(x){x.first()} pub fn main(_){let x=b"a"; f(x)}"#,
-			"legacy refusal=ByteStr",
+			"execution ",
 			true,
 		),
 	] {
 		let root = scratch(name);
 		fs::write(root.join("main.rn"), source).unwrap();
 		verify_outcome(&root, &[], &format!("rnx: engine={route}"), success);
+	}
+}
+
+#[test]
+fn byte_values_flow_through_captures_and_collections() {
+	for (name, source, success) in [
+		(
+			"byte-capture",
+			r#"pub fn main(_){let x=b"\x00\xff";let f=|| x;let y=f();y.push(65);(x,[y])}"#,
+			true,
+		),
+		(
+			"byte-callback",
+			r#"fn apply(f,x){f(x)} pub fn main(_){let x=b""; apply(|y| [y,y],x)}"#,
+			true,
+		),
+		(
+			"byte-field",
+			r#"pub fn main(_){let o=#{a:b"ab"};o.a[1]}"#,
+			true,
+		),
+		(
+			"byte-moved",
+			r#"pub fn main(_){let x=b"xy";let y=x;drop(y);println!("before");x.len()}"#,
+			false,
+		),
+		(
+			"byte-key",
+			r#"pub fn main(_){let x=b"a";println!("before");[1,2][x]}"#,
+			false,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
+	}
+	for (name, source) in [
+		(
+			"key-object-1-r",
+			r#"pub fn main(_) { let x=#{a:1}; let k="a"; drop(x); drop(k); x[k] }"#,
+		),
+		(
+			"key-object-1-w",
+			r#"pub fn main(_) { let x=#{a:1}; let k="a"; drop(x); drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-object-0-r",
+			r#"pub fn main(_) { let x=#{a:1}; let k="a"; drop(k); x[k] }"#,
+		),
+		(
+			"key-object-0-w",
+			r#"pub fn main(_) { let x=#{a:1}; let k="a"; drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-vec-1-r",
+			r#"pub fn main(_) { let x=[1]; let k="a"; drop(x); drop(k); x[k] }"#,
+		),
+		(
+			"key-vec-1-w",
+			r#"pub fn main(_) { let x=[1]; let k="a"; drop(x); drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-string-1-w",
+			r#"pub fn main(_) { let x="s"; let k="a"; drop(x); drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-number-0-r",
+			r#"pub fn main(_) { let x=1; let k="a"; drop(k); x[k] }"#,
+		),
+		(
+			"key-number-0-w",
+			r#"pub fn main(_) { let x=1; let k="a"; drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-struct-0-w",
+			r#"struct S {a} pub fn main(_) { let x=S{a:1}; let k="a"; drop(k); x[k]=1; }"#,
+		),
+		(
+			"key-struct-1-w",
+			r#"struct S {a} pub fn main(_) { let x=S{a:1}; let k="a"; drop(x); drop(k); x[k]=1; }"#,
+		),
+		(
+			"vec-receiver",
+			r#"pub fn main(_) {let x=[1];let k="a";drop(x);x[k]=1;}"#,
+		),
+		(
+			"vec-key",
+			r#"pub fn main(_) {let x=[1];let k="a";drop(k);x[k]=1;}"#,
+		),
+		(
+			"bytes-receiver",
+			r#"pub fn main(_) {let x=b"abc";let k="a";drop(x);x[k]=1;}"#,
+		),
+		(
+			"bytes-key",
+			r#"pub fn main(_) {let x=b"abc";let k="a";drop(k);x[k]=1;}"#,
+		),
+		(
+			"bytes-both",
+			r#"pub fn main(_) {let x=b"abc";let k="a";drop(k);drop(x);x[k]=1;}"#,
+		),
+		(
+			"tuple-receiver",
+			r#"pub fn main(_) {let x=(1,2);let k="a";drop(x);x[k]=1;}"#,
+		),
+		(
+			"tuple-key",
+			r#"pub fn main(_) {let x=(1,2);let k="a";drop(k);x[k]=1;}"#,
+		),
+		(
+			"tuple-both",
+			r#"pub fn main(_) {let x=(1,2);let k="a";drop(k);drop(x);x[k]=1;}"#,
+		),
+		(
+			"vec-index-9",
+			r#"pub fn main(_) {let x=[1];let k=9;x[k]=1;}"#,
+		),
+		(
+			"vec-index-true",
+			r#"pub fn main(_) {let x=[1];let k=true;x[k]=1;}"#,
+		),
+		(
+			"vec-index-string",
+			r#"pub fn main(_) {let x=[1];let k="ok";x[k]=1;}"#,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", false);
+		for mode in ["off", "on"] {
+			let error = fs::read_to_string(root.join(format!("{mode}-auto.stderr"))).unwrap();
+			let expected = match name {
+				"vec-receiver" | "bytes-receiver" => "Cannot write the value: it has been moved",
+				"tuple-receiver" => {
+					"The index set operation `std::tuple::Tuple[std::string::String] = std::i64` is not supported"
+				}
+				"vec-index-9" => "Index out of bounds, the length is `1` but the index is `9`",
+				"vec-index-true" => "Expected number type, but found `std::bool`",
+				"vec-index-string" => "Expected number type, but found `std::string::String`",
+				_ => "Cannot read the value: it has been moved",
+			};
+			assert!(error.contains(expected), "{name} {error}");
+		}
 	}
 }

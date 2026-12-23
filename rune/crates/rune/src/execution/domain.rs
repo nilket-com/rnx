@@ -373,6 +373,7 @@ impl ProgramDomain {
 			return Err(invalid());
 		}
 		let code = program.code.id();
+		self.executor.validate_member_bytes(&program.code)?;
 		self.programs.try_push(Member {
 			session: None,
 			may_escape: program.code.may_escape(),
@@ -439,6 +440,7 @@ impl ProgramDomain {
 			.function(crate::Hash::type_hash(["main"]))
 			.ok_or_else(invalid)?;
 		let code = program.code.id();
+		self.executor.validate_member_bytes(&program.code)?;
 		self.programs.try_push(Member {
 			may_escape: program.code.may_escape(),
 			program,
