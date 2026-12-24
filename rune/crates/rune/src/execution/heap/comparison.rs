@@ -5,7 +5,7 @@ use crate::alloc::{String, Vec};
 use crate::execution::{
 	arithmetic::{self, Binary},
 	error::{BinarySymbol, Detail, Error, ErrorKind, Result, TypeName},
-	value::{Type, Value},
+	value::{Handle, Type, Value},
 };
 use core::cmp::Ordering;
 
@@ -205,7 +205,21 @@ impl Store {
 
 	/// Iterative DFS: a non-equal child decides every enclosing comparison.
 	/// Continuations retain only borrowed views; errors leave roots/edges untouched.
-	pub(crate) fn compare(&self, op: Binary, a: Value, b: Value) -> Result<Value> {
+	#[inline(always)]
+	pub(crate) fn compare(&mut self, op: Binary, a: Value, b: Value) -> Result<Value> {
+		let result = match self.compare_order::<false>(op, a, b, false) {
+			Ok(result) => result,
+			Err(error) => return self.compare_after_error(op, a, b, error),
+		};
+		arithmetic::compare(
+			op,
+			result == Some(Ordering::Equal),
+			result == Some(Ordering::Less),
+			result == Some(Ordering::Greater),
+		)
+	}
+
+	pub(crate) fn compare_read_only(&self, op: Binary, a: Value, b: Value) -> Result<Value> {
 		let result = self.compare_order::<false>(op, a, b, false)?;
 		arithmetic::compare(
 			op,
@@ -691,6 +705,552 @@ impl Store {
 	}
 }
 
+// Each continuation can be resumed after a draw without borrowing the store.
+#[derive(Clone, Copy)]
+enum DrawItem {
+	Value(Value),
+	FieldText(Handle, usize),
+	FieldPair(Handle, usize, Value),
+}
+
+impl DrawItem {
+	fn borrow(self, store: &Store) -> Result<Item<'_>> {
+		Ok(match self {
+			Self::Value(value) => Item::Value(value),
+			Self::FieldText(owner, at) => Item::Text(store.draw_field_key(owner, at)?),
+			Self::FieldPair(owner, at, value) => {
+				Item::Pair(store.draw_field_key(owner, at)?, value)
+			}
+		})
+	}
+
+	fn owner(self) -> Result<Handle> {
+		match self {
+			Self::Value(Value::Heap(handle))
+			| Self::FieldText(handle, _)
+			| Self::FieldPair(handle, ..) => Ok(handle),
+			_ => Err(error(ErrorKind::InvalidCode)),
+		}
+	}
+}
+
+#[derive(Clone, Copy)]
+enum DrawSequence {
+	Values(Handle),
+	Fields(Handle),
+	Pairs(Handle),
+	Range(i64, i64),
+	UnsignedRange(u64, u64),
+	CharRange(char, char),
+	One(Option<Value>),
+	FieldPair(Handle, usize, Value),
+	Bounds(Value, Value),
+}
+
+impl DrawSequence {
+	fn from_view(item: DrawItem, view: Sequence<'_>) -> Result<Self> {
+		Ok(match view {
+			Sequence::Values(v) if matches!(item, DrawItem::Value(Value::Unit)) && v.is_empty() => {
+				Self::One(None)
+			}
+			Sequence::Values(_) => Self::Values(item.owner()?),
+			Sequence::Fields(_) => Self::Fields(item.owner()?),
+			Sequence::Pairs(_) => Self::Pairs(item.owner()?),
+			Sequence::Range(a, b) => Self::Range(a, b),
+			Sequence::UnsignedRange(a, b) => Self::UnsignedRange(a, b),
+			Sequence::CharRange(a, b) => Self::CharRange(a, b),
+			Sequence::One(value) => Self::One(value),
+			Sequence::Pair(_, value) => {
+				let DrawItem::FieldPair(owner, at, _) = item else {
+					return Err(error(ErrorKind::InvalidCode));
+				};
+				Self::FieldPair(owner, at, value)
+			}
+			Sequence::Bounds(a, b) => Self::Bounds(a, b),
+		})
+	}
+
+	fn get(self, store: &Store, index: u64) -> Result<Option<DrawItem>> {
+		let field = |owner, at, item| match item {
+			Item::Value(value) => DrawItem::Value(value),
+			Item::Text(_) => DrawItem::FieldText(owner, at),
+			Item::Pair(_, value) => DrawItem::FieldPair(owner, at, value),
+		};
+		let view = match self {
+			Self::Values(owner) => Sequence::Values(store.draw_list_values(owner)?),
+			Self::Fields(owner) => Sequence::Fields(store.payload(owner)?.record_fields()?),
+			Self::Pairs(owner) => {
+				let pairs = Sequence::Pairs(store.payload(owner)?.record_fields()?);
+				return Ok(pairs
+					.get(index)
+					.map(|item| field(owner, index as usize, item)));
+			}
+			Self::Range(a, b) => Sequence::Range(a, b),
+			Self::UnsignedRange(a, b) => Sequence::UnsignedRange(a, b),
+			Self::CharRange(a, b) => Sequence::CharRange(a, b),
+			Self::One(value) => Sequence::One(value),
+			Self::FieldPair(owner, at, value) => {
+				let pair = Sequence::Pair(store.draw_field_key(owner, at)?, value);
+				return Ok(pair.get(index).map(|item| field(owner, at, item)));
+			}
+			Self::Bounds(a, b) => Sequence::Bounds(a, b),
+		};
+		match view.get(index) {
+			None => Ok(None),
+			Some(Item::Value(value)) => Ok(Some(DrawItem::Value(value))),
+			Some(_) => Err(error(ErrorKind::InvalidCode)),
+		}
+	}
+}
+
+enum DrawTask {
+	Pair(DrawItem, DrawItem, usize),
+	Sequence(DrawSequence, DrawSequence, u64, usize),
+	Object(Handle, Handle, usize, usize),
+	StartDraw {
+		left: Handle,
+		cursor: Value,
+		depth: usize,
+	},
+	Draw {
+		left: Handle,
+		cursor: Value,
+		index: usize,
+		depth: usize,
+	},
+	Release(Value),
+}
+
+impl Store {
+	#[cold]
+	#[inline(never)]
+	fn compare_after_error(
+		&mut self,
+		op: Binary,
+		a: Value,
+		b: Value,
+		original: Error,
+	) -> Result<Value> {
+		use crate::execution::error::MovedAccess;
+		if !matches!(op, Binary::Eq | Binary::Ne)
+			|| !matches!(
+				original.detail,
+				Detail::MissingIntoIter { .. }
+					| Detail::Moved {
+						access: MovedAccess::Read
+					}
+			) {
+			return Err(original);
+		}
+		let result = self.compare_with_draws(
+			op,
+			a,
+			b,
+			#[cfg(test)]
+			&mut |_, _| {},
+		)?;
+		let equal = result == Some(Ordering::Equal);
+		Ok(Value::Bool(equal ^ matches!(op, Binary::Ne)))
+	}
+
+	fn draw_list_values(&self, owner: Handle) -> Result<&[Value]> {
+		match self.payload(owner)? {
+			Payload::List { values, .. } => Ok(values),
+			_ => Err(error(ErrorKind::InvalidCode)),
+		}
+	}
+
+	fn draw_field_key(&self, owner: Handle, at: usize) -> Result<&str> {
+		self.payload(owner)?
+			.record_fields()?
+			.get(at)
+			.map(|(key, _)| key.as_str())
+			.ok_or_else(|| error(ErrorKind::InvalidCode))
+	}
+
+	fn compare_draw_step(
+		&self,
+		task: DrawTask,
+		op: Binary,
+		stack: &mut Vec<DrawTask>,
+	) -> Result<Option<Option<Ordering>>> {
+		let (left, right, depth) = match task {
+			DrawTask::Sequence(a, b, index, depth) => {
+				return Ok(match (a.get(self, index)?, b.get(self, index)?) {
+					(Some(a_child), Some(b_child)) => {
+						stack.try_push(DrawTask::Sequence(a, b, index + 1, depth))?;
+						stack.try_push(DrawTask::Pair(a_child, b_child, depth + 1))?;
+						None
+					}
+					(None, None) => None,
+					(None, Some(_)) => Some(Some(Ordering::Less)),
+					(Some(_), None) => Some(Some(Ordering::Greater)),
+				});
+			}
+			DrawTask::Object(a, b, index, depth) => {
+				let fields = self.payload(a)?.record_fields()?;
+				let other = self.payload(b)?;
+				let Some((key, value)) = fields.get(index) else {
+					return Ok(None);
+				};
+				let Some(at) = other.key_position(key)? else {
+					return Ok(Some(Some(Ordering::Less)));
+				};
+				let rhs = other.record_fields()?[at].1;
+				stack.try_push(DrawTask::Object(a, b, index + 1, depth))?;
+				stack.try_push(DrawTask::Pair(
+					DrawItem::Value(*value),
+					DrawItem::Value(rhs),
+					depth + 1,
+				))?;
+				return Ok(None);
+			}
+			DrawTask::Pair(a, b, depth) => (a, b, depth),
+			_ => return Err(error(ErrorKind::InvalidCode)),
+		};
+		if depth > 64 {
+			return Err(error(ErrorKind::ValueDepth).with_detail(Detail::ValueDepth));
+		}
+		let a = left.borrow(self)?;
+		let lhs = self.item_type(a)?;
+		if matches!(lhs, TypeName::Vec | TypeName::Tuple) {
+			if let (Item::Value(Value::Heap(left)), DrawItem::Value(cursor)) = (a, right) {
+				if self.sequence_draw_candidate(cursor)? {
+					stack.try_push(DrawTask::StartDraw {
+						left,
+						cursor,
+						depth,
+					})?;
+					return Ok(None);
+				}
+			}
+		}
+		let b = right.borrow(self)?;
+		let rhs = if lhs == TypeName::Bytes {
+			self.protocol_type(b)?
+		} else {
+			self.item_type(b)?
+		};
+		let mut sequence = |left, right| -> Result<Option<Option<Ordering>>> {
+			stack.try_push(DrawTask::Sequence(left, right, 0, depth))?;
+			Ok(None)
+		};
+		if let (TypeName::Struct(lhs), TypeName::Struct(rhs)) = (lhs, rhs) {
+			if lhs == rhs {
+				use super::super::nominal::variant_info;
+				if let (Some((a_variant, _)), Some((b_variant, _))) =
+					(variant_info(lhs), variant_info(rhs))
+				{
+					if a_variant != b_variant {
+						return Ok(Some(Some(Ordering::Less)));
+					}
+				}
+				let symbol = BinarySymbol::from_op(op, false);
+				return sequence(
+					DrawSequence::from_view(left, self.nominal_sequence(a, symbol)?)?,
+					DrawSequence::from_view(right, self.nominal_sequence(b, symbol)?)?,
+				);
+			}
+		}
+		if lhs == TypeName::Bytes {
+			let Item::Value(left) = a else {
+				return Err(error(ErrorKind::InvalidCode));
+			};
+			let bytes = self.local_bytes(left)?;
+			if rhs != TypeName::Bytes {
+				return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
+					expected: lhs,
+					found: rhs,
+				}));
+			}
+			let Item::Value(right) = b else {
+				return Err(error(ErrorKind::InvalidCode));
+			};
+			return Ok(Some(Some(bytes.cmp(self.local_bytes(right)?))));
+		}
+		if lhs == TypeName::String {
+			let left = self
+				.item_text(a)?
+				.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+			let right = self
+				.item_text(b)?
+				.ok_or_else(|| self.expected_pair(TypeName::String, b))?;
+			return Ok(Some(Some(left.cmp(right))));
+		}
+		let list_type = if lhs == TypeName::Vec {
+			Type::Vec
+		} else {
+			Type::Tuple
+		};
+		if let Some(view) = self.list_view(a, list_type)? {
+			if matches!(a, Item::Value(Value::Unit)) {
+				return if matches!(b, Item::Value(Value::Unit)) {
+					Ok(None)
+				} else {
+					Err(self.unsupported_pair(op, a, b))
+				};
+			}
+			return sequence(
+				DrawSequence::from_view(left, view)?,
+				DrawSequence::from_view(right, self.iterable_view(b)?)?,
+			);
+		}
+		if let Item::Value(Value::Heap(owner)) = a {
+			let decision = match self.payload(owner)? {
+				Payload::List { .. } | Payload::Record { .. } => {
+					return Err(self.unsupported_pair(op, a, b))
+				}
+				Payload::Object { fields, .. } => {
+					let Item::Value(Value::Heap(other)) = b else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					let obj = self.payload(other)?;
+					if !matches!(obj, Payload::Object { .. }) {
+						return Err(self.expected_pair(lhs, b));
+					}
+					if fields.len() == obj.record_fields()?.len() {
+						stack.try_push(DrawTask::Object(owner, other, 0, depth))?;
+						return Ok(None);
+					}
+					Ordering::Less
+				}
+				Payload::Variant {
+					tag,
+					success,
+					payload,
+				} => {
+					let Item::Value(Value::Heap(other)) = b else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					match self.payload(other)? {
+						Payload::Variant {
+							tag: rhs,
+							success: flag,
+							payload: other,
+						} if tag == rhs => {
+							if success == flag {
+								return sequence(
+									DrawSequence::One(*payload),
+									DrawSequence::One(*other),
+								);
+							}
+							success.cmp(flag)
+						}
+						_ => return Err(self.expected_pair(lhs, b)),
+					}
+				}
+				Payload::OtherRange(shape) => {
+					let Item::Value(Value::Heap(other)) = b else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					let Payload::OtherRange(other) = self.payload(other)? else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					if shape.tag != other.tag {
+						return Err(self.expected_pair(lhs, b));
+					}
+					let view = |shape: &super::ranges::RangeShape| match (shape.start, shape.end) {
+						(Some(start), Some(end)) => DrawSequence::Bounds(start, end),
+						(Some(value), None) | (None, Some(value)) => DrawSequence::One(Some(value)),
+						(None, None) => DrawSequence::One(None),
+					};
+					return sequence(view(shape), view(other));
+				}
+				payload @ (Payload::Range { .. } | Payload::ValueRange { .. }) => {
+					let Item::Value(Value::Heap(other)) = b else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					let other = self.payload(other)?;
+					if !matches!(other, Payload::Range { .. } | Payload::ValueRange { .. }) {
+						return Err(self.expected_pair(lhs, b));
+					}
+					let (a0, a1) = payload.range_values()?;
+					let (b0, b1) = other.range_values()?;
+					return sequence(DrawSequence::Bounds(a0, a1), DrawSequence::Bounds(b0, b1));
+				}
+				_ => return Err(self.unsupported_pair(op, a, b)),
+			};
+			return Ok(Some(Some(decision)));
+		}
+		if let (Item::Value(a_value), Item::Value(b_value)) = (a, b) {
+			if matches!(a_value, Value::I64(_) | Value::U64(_))
+				&& !matches!(
+					b_value,
+					Value::I64(_) | Value::U64(_) | Value::Heap(_) | Value::Function { .. }
+				) {
+				return Err(
+					error(ErrorKind::Type).with_detail(Detail::ExpectedNumber { found: rhs })
+				);
+			}
+			if let (Value::Type(a), Value::Type(b)) = (a_value, b_value) {
+				return Ok(Some(Some(type_hash(a)?.cmp(&type_hash(b)?))));
+			}
+			let equal = arithmetic::binary(Binary::Eq, a_value, b_value).map_err(|e| {
+				if e.kind == ErrorKind::Type {
+					self.unsupported_pair(op, a, b)
+				} else {
+					e
+				}
+			})?;
+			return Ok((equal != Value::Bool(true)).then_some(Some(Ordering::Less)));
+		}
+		Err(self.unsupported_pair(op, a, b))
+	}
+
+	fn sequence_draw_candidate(&self, value: Value) -> Result<bool> {
+		let Value::Heap(handle) = value else {
+			return Ok(false);
+		};
+		Ok(match self.entry(handle)?.payload.as_ref() {
+			Some(Payload::OtherRange(shape)) => {
+				matches!(shape.tag, Type::RangeFrom | Type::RangeInclusive)
+			}
+			Some(Payload::OtherRangeIterator(state)) => matches!(
+				state.kind,
+				super::boxed_iterator::Kind::Range(_)
+					| super::boxed_iterator::Kind::Chars(_)
+					| super::boxed_iterator::Kind::Split(_)
+			),
+			Some(
+				Payload::VectorIterator(_)
+				| Payload::OptionIterator { .. }
+				| Payload::RangeIterator { .. }
+				| Payload::ValueRangeIterator { .. },
+			) => true,
+			Some(Payload::Moved(Type::Iterator)) => matches!(
+				self.moved_iterator_name(handle),
+				Some(
+					TypeName::VecIter
+						| TypeName::ObjectIter
+						| TypeName::OptionIter
+						| TypeName::RangeIter
+						| TypeName::UnsignedRangeIter
+						| TypeName::CharRangeIter
+						| TypeName::RangeFromIter
+						| TypeName::UnsignedRangeFromIter
+						| TypeName::CharRangeFromIter
+						| TypeName::RangeInclusiveIter
+						| TypeName::UnsignedRangeInclusiveIter
+						| TypeName::CharRangeInclusiveIter
+						| TypeName::Chars
+						| TypeName::StringSplit
+						| TypeName::CharSplit
+				)
+			),
+			_ => false,
+		})
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn compare_with_draws(
+		&mut self,
+		op: Binary,
+		a: Value,
+		b: Value,
+		#[cfg(test)] observe: &mut dyn FnMut(Value, Option<Value>),
+	) -> Result<Option<Ordering>> {
+		let mut stack = Vec::<DrawTask>::new();
+		let mut first = Some(DrawTask::Pair(DrawItem::Value(a), DrawItem::Value(b), 1));
+		let result = (|| {
+			while let Some(task) = first.take().or_else(|| stack.pop()) {
+				let next = match task {
+					DrawTask::StartDraw {
+						left,
+						cursor,
+						depth,
+					} => {
+						// Reserve the cleanup slot before taking a cursor root.
+						stack.try_reserve(2)?;
+						let cursor = self.iterator(cursor)?;
+						stack.try_push(DrawTask::Release(cursor))?;
+						stack.try_push(DrawTask::Draw {
+							left,
+							cursor,
+							index: 0,
+							depth,
+						})?;
+						None
+					}
+					DrawTask::Draw {
+						left,
+						cursor,
+						index,
+						depth,
+					} => {
+						let a = self.draw_list_values(left)?.get(index).copied();
+						// No borrowed view survives the advance. If pushing a
+						// child fails after a draw, its release task stays pending.
+						stack.try_reserve(1)?;
+						let b = self.iterator_next(cursor)?;
+						#[cfg(test)]
+						observe(cursor, b);
+						if let Some(value @ Value::Heap(_)) = b {
+							stack.try_push(DrawTask::Release(value))?;
+						}
+
+						match (a, b) {
+							(Some(a), Some(b)) => {
+								// Keep the child above its release and next draw
+								// below it, so re-entrance sees the current cursor.
+								let release = if matches!(b, Value::Heap(_)) {
+									Some(stack.len() - 1)
+								} else {
+									None
+								};
+								let next = DrawTask::Draw {
+									left,
+									cursor,
+									index: index + 1,
+									depth,
+								};
+								if let Some(release) = release {
+									stack.try_insert(release, next)?;
+								} else {
+									stack.try_push(next)?;
+								}
+								stack.try_push(DrawTask::Pair(
+									DrawItem::Value(a),
+									DrawItem::Value(b),
+									depth + 1,
+								))?;
+								None
+							}
+							(None, None) => None,
+							(None, Some(_)) => Some(Some(Ordering::Less)),
+							(Some(_), None) => Some(Some(Ordering::Greater)),
+						}
+					}
+					DrawTask::Release(value) => {
+						self.release(value)?;
+						None
+					}
+					other => self.compare_draw_step(other, op, &mut stack)?,
+				};
+
+				if let Some(order) = next {
+					if order != Some(Ordering::Equal) {
+						return Ok(order);
+					}
+				}
+			}
+			Ok(Some(Ordering::Equal))
+		})();
+
+		let mut result = result;
+		while let Some(task) = stack.pop() {
+			if let DrawTask::Release(value) = task {
+				if let Err(error) = self.release(value) {
+					if result.is_ok() {
+						result = Err(error);
+					}
+				}
+			}
+		}
+		result
+	}
+}
+
 /// The stock type hash of a type value. Type values order by this hash, as in
 /// stock, and print as `Type(<hash>)`.
 pub(super) fn type_hash(tag: Type) -> Result<u64> {
@@ -743,7 +1303,7 @@ mod tests {
 		let outer = s.list(Type::Tuple, &[inner]).unwrap();
 		let before = s.state_for_test();
 		assert_eq!(
-			limit::with(0, || s.compare(Binary::Eq, outer, outer))
+			limit::with(0, || s.compare_read_only(Binary::Eq, outer, outer))
 				.call()
 				.unwrap_err()
 				.kind,
@@ -751,12 +1311,12 @@ mod tests {
 		);
 		assert_eq!(before, s.state_for_test());
 		assert_eq!(
-			s.compare(Binary::Eq, outer, outer).unwrap(),
+			s.compare_read_only(Binary::Eq, outer, outer).unwrap(),
 			Value::Bool(true)
 		);
 		s.invalidate(inner).unwrap();
 		let before = s.state_for_test();
-		let e = s.compare(Binary::Eq, outer, outer).unwrap_err();
+		let e = s.compare_read_only(Binary::Eq, outer, outer).unwrap_err();
 		assert_eq!(e.kind, ErrorKind::AccessConflict);
 		assert_eq!(
 			e.detail,
@@ -772,7 +1332,7 @@ mod tests {
 		let s = store();
 		for op in [Binary::Eq, Binary::Lt, Binary::Le, Binary::Gt, Binary::Ge] {
 			assert_eq!(
-				limit::with(0, || s.compare(
+				limit::with(0, || s.compare_read_only(
 					op,
 					Value::F64(f64::NAN),
 					Value::F64(f64::NAN)
@@ -783,9 +1343,13 @@ mod tests {
 			);
 		}
 		assert_eq!(
-			limit::with(0, || s.compare(Binary::Eq, Value::Unit, Value::Unit))
-				.call()
-				.unwrap(),
+			limit::with(0, || s.compare_read_only(
+				Binary::Eq,
+				Value::Unit,
+				Value::Unit
+			))
+			.call()
+			.unwrap(),
 			Value::Bool(true)
 		);
 	}
@@ -799,10 +1363,13 @@ mod tests {
 			s.release(v).unwrap();
 			v = next;
 		}
-		assert_eq!(s.compare(Binary::Eq, v, v).unwrap(), Value::Bool(true));
+		assert_eq!(
+			s.compare_read_only(Binary::Eq, v, v).unwrap(),
+			Value::Bool(true)
+		);
 		let deeper = s.list(Type::Vec, &[v]).unwrap();
 		let before = s.state_for_test();
-		let e = s.compare(Binary::Eq, deeper, deeper).unwrap_err();
+		let e = s.compare_read_only(Binary::Eq, deeper, deeper).unwrap_err();
 		assert_eq!(
 			(e.kind, e.detail),
 			(ErrorKind::ValueDepth, Detail::ValueDepth)
@@ -811,12 +1378,17 @@ mod tests {
 		let cycle = s.list(Type::Vec, &[]).unwrap();
 		s.push(cycle, cycle).unwrap();
 		assert_eq!(
-			s.compare(Binary::Eq, cycle, cycle).unwrap_err().kind,
+			s.compare_read_only(Binary::Eq, cycle, cycle)
+				.unwrap_err()
+				.kind,
 			ErrorKind::ValueDepth
 		);
 		let a = s.list(Type::Vec, &[Value::I64(1), cycle]).unwrap();
 		let b = s.list(Type::Vec, &[Value::I64(2), cycle]).unwrap();
-		assert_eq!(s.compare(Binary::Eq, a, b).unwrap(), Value::Bool(false));
+		assert_eq!(
+			s.compare_read_only(Binary::Eq, a, b).unwrap(),
+			Value::Bool(false)
+		);
 	}
 
 	#[test]
@@ -828,7 +1400,7 @@ mod tests {
 			.list(Type::Tuple, &[Value::I64(1), Value::I64(2)])
 			.unwrap();
 		assert_eq!(
-			s.compare(Binary::Eq, a, b).unwrap_err().detail,
+			s.compare_read_only(Binary::Eq, a, b).unwrap_err().detail,
 			Detail::ExpectedType {
 				expected: TypeName::String,
 				found: TypeName::I64
@@ -838,8 +1410,403 @@ mod tests {
 		let seq = s.list(Type::Vec, &[pair]).unwrap();
 		let object = s.record(Type::Object, &[("a", Value::I64(3))]).unwrap();
 		assert_eq!(
-			s.compare(Binary::Eq, seq, object).unwrap(),
+			s.compare_read_only(Binary::Eq, seq, object).unwrap(),
 			Value::Bool(true)
 		);
+	}
+
+	#[test]
+	fn comparison_draws_preserve_iterator_state() {
+		// Both walks must agree on every kind of read-only continuation and its errors.
+		use crate::execution::nominal::{Shape, Staging, PROVISIONAL};
+		let mut staging = Staging::default();
+		let named = staging
+			.stage_variant_order(
+				0x4950_0001,
+				format_args!("ComparisonRecord"),
+				Shape::Named,
+				0,
+				0,
+				&["x"],
+			)
+			.unwrap();
+		let tuple = staging
+			.stage_variant_order(
+				0x4950_0002,
+				format_args!("ComparisonTuple"),
+				Shape::Tuple(1),
+				0,
+				0,
+				&[],
+			)
+			.unwrap();
+		let variant_a = staging
+			.stage_variant_order(
+				0x4950_0003,
+				format_args!("ComparisonVariant::A"),
+				Shape::Tuple(1),
+				0x4950_0005,
+				0,
+				&[],
+			)
+			.unwrap();
+		let variant_b = staging
+			.stage_variant_order(
+				0x4950_0004,
+				format_args!("ComparisonVariant::B"),
+				Shape::Tuple(1),
+				0x4950_0005,
+				1,
+				&[],
+			)
+			.unwrap();
+		let mut remap = staging.prepare_remap().unwrap();
+		staging.commit(&mut remap).unwrap();
+		let resolve = |tag: crate::execution::value::Nominal| {
+			Type::Struct(if tag.0 & PROVISIONAL == 0 {
+				tag
+			} else {
+				remap[(tag.0 & !PROVISIONAL) as usize]
+			})
+		};
+		let mut finite = self::store();
+		let one = Value::I64(1);
+		let two = Value::I64(2);
+		let text = finite.string("a").unwrap();
+		let other_text = finite.string("b").unwrap();
+		let bytes = finite.import_host_bytes(b"a").unwrap();
+		let other_bytes = finite.import_host_bytes(b"b").unwrap();
+		let vector = finite.list(Type::Vec, &[one, two]).unwrap();
+		let tuple_value = finite.list(Type::Tuple, &[one, two]).unwrap();
+		let object = finite.record(Type::Object, &[("a", one)]).unwrap();
+		let object_other = finite.record(Type::Object, &[("b", one)]).unwrap();
+		let object_empty = finite.record(Type::Object, &[]).unwrap();
+		let pair = finite.list(Type::Tuple, &[text, one]).unwrap();
+		let pairs = finite.list(Type::Vec, &[pair]).unwrap();
+		let record = finite.record(resolve(named), &[("x", one)]).unwrap();
+		let nominal_tuple = finite.list(resolve(tuple), &[one]).unwrap();
+		let variant_a = finite.list(resolve(variant_a), &[one]).unwrap();
+		let variant_b = finite.list(resolve(variant_b), &[one]).unwrap();
+		let present = finite.variant(Type::Option, true, Some(one)).unwrap();
+		let absent = finite.variant(Type::Option, false, None).unwrap();
+		let ok = finite.variant(Type::Result, true, Some(one)).unwrap();
+		let err = finite.variant(Type::Result, false, Some(one)).unwrap();
+		let range = finite.range(1, 3).unwrap();
+		let unsigned_range = finite.range_values(Value::U64(1), Value::U64(3)).unwrap();
+		let unsigned_list = finite
+			.list(Type::Vec, &[Value::U64(1), Value::U64(2)])
+			.unwrap();
+		let chars = finite
+			.range_values(Value::Char('a'), Value::Char('c'))
+			.unwrap();
+		let char_list = finite
+			.list(Type::Vec, &[Value::Char('a'), Value::Char('b')])
+			.unwrap();
+		let ranged_string = finite.range_values(text, other_text).unwrap();
+		let inclusive = finite
+			.other_range(Type::RangeInclusive, &[one, two])
+			.unwrap();
+		let from = finite.other_range(Type::RangeFrom, &[one]).unwrap();
+		let full = finite.other_range(Type::RangeFull, &[]).unwrap();
+		let moved = finite.string("gone").unwrap();
+		finite.invalidate(moved).unwrap();
+		let mut depth64 = one;
+		for _ in 0..63 {
+			depth64 = finite.list(Type::Vec, &[depth64]).unwrap();
+		}
+		let depth65 = finite.list(Type::Vec, &[depth64]).unwrap();
+		let cases = [
+			("unit", Value::Unit, Value::Unit),
+			("unit with rhs", Value::Unit, vector),
+			("numeric", one, Value::U64(1)),
+			("numeric differs", one, two),
+			("number error", one, Value::Bool(true)),
+			("unsupported scalar", Value::Bool(true), text),
+			("nan", Value::F64(f64::NAN), Value::F64(f64::NAN)),
+			(
+				"type hash",
+				Value::Type(Type::Vec),
+				Value::Type(Type::Tuple),
+			),
+			(
+				"invalid type hash",
+				Value::Type(Type::Iterator),
+				Value::Type(Type::Iterator),
+			),
+			("string", text, other_text),
+			("string type error", text, one),
+			("string moved error", text, moved),
+			("bytes", bytes, other_bytes),
+			("bytes type error", bytes, one),
+			("bytes moved error", bytes, moved),
+			("list", vector, tuple_value),
+			("shorter", vector, Value::Unit),
+			("longer rhs", finite.list(Type::Vec, &[]).unwrap(), vector),
+			("object pairs", pairs, object),
+			("object fields", object, object),
+			("object missing field", object, object_other),
+			("object size", object, object_empty),
+			("object type error", object, one),
+			("record", record, record),
+			("record mismatch", record, nominal_tuple),
+			("nominal tuple", nominal_tuple, nominal_tuple),
+			("tuple mismatch", nominal_tuple, record),
+			("variants same case", variant_a, variant_a),
+			("variants different cases", variant_a, variant_b),
+			("option", present, present),
+			("option empty", present, absent),
+			("option type error", present, ok),
+			("result", ok, ok),
+			("result different case", ok, err),
+			("range elements", vector, range),
+			("unsigned elements", unsigned_list, unsigned_range),
+			("char elements", char_list, chars),
+			("range bounds", range, unsigned_range),
+			("range bounds type error", range, ranged_string),
+			("range type error", range, one),
+			("invalid iterable range", vector, ranged_string),
+			("two bounds", inclusive, inclusive),
+			("one bound", from, from),
+			("zero bounds", full, full),
+			("range kind error", inclusive, from),
+			("missing iterator protocol", vector, one),
+			("depth 64", depth64, depth64),
+			("depth 65", depth65, depth65),
+			("moved left", moved, text),
+			("moved right", vector, moved),
+		];
+		for (label, left, right) in cases {
+			for operation in [Binary::Eq, Binary::Ne] {
+				let borrowed = finite.compare_order::<false>(operation, left, right, false);
+				let drawing =
+					finite.compare_with_draws(operation, left, right, &mut |_, _| unreachable!());
+				let equal = |result: Result<Option<Ordering>>| {
+					result.map(|order| order == Some(Ordering::Equal))
+				};
+				assert_eq!(equal(drawing), equal(borrowed), "{label} for {operation:?}");
+			}
+		}
+
+		let mut store = store();
+		let inner = store.list(Type::Vec, &[]).unwrap();
+		let source = store.list(Type::Vec, &[inner, Value::I64(9)]).unwrap();
+		let iterator = store.iterator(source).unwrap();
+		store.push(inner, iterator).unwrap();
+		let item = store.list(Type::Vec, &[Value::I64(9)]).unwrap();
+		let middle = store.list(Type::Vec, &[item]).unwrap();
+		let left = store.list(Type::Vec, &[middle]).unwrap();
+
+		assert_eq!(
+			store.compare(Binary::Eq, left, iterator).unwrap(),
+			Value::Bool(true)
+		);
+		assert_eq!(store.iterator_next(iterator).unwrap(), None);
+		assert_eq!(store.shared_readers(source), Some(1));
+
+		store.set(inner, 0, Value::Unit).unwrap();
+		for root in [left, middle, item, iterator, source, inner] {
+			store.release(root).unwrap();
+		}
+		assert_eq!((store.live, store.bytes, store.edges), (0, 0, 0));
+	}
+
+	#[test]
+	fn comparison_draw_cleanup_preserves_store_accounting() {
+		use crate::function::text::Method;
+		#[derive(Clone, Copy, Debug)]
+		enum Case {
+			Range,
+			HeldRange,
+			Vector,
+			Option,
+			Object,
+			Chars,
+			Split,
+			Reentrant,
+		}
+		for case in [
+			Case::Range,
+			Case::HeldRange,
+			Case::Vector,
+			Case::Option,
+			Case::Object,
+			Case::Chars,
+			Case::Split,
+			Case::Reentrant,
+		] {
+			for memory in 0.. {
+				let mut store = store();
+				let text = store.string("a").unwrap();
+				let pair = store.list(Type::Tuple, &[text, Value::I64(1)]).unwrap();
+				let inner = store.list(Type::Vec, &[]).unwrap();
+				let leaf = store.list(Type::Vec, &[text]).unwrap();
+				let middle = store.list(Type::Vec, &[leaf]).unwrap();
+				let mut owns_source = true;
+				let (source, right, expected, next) = match case {
+					Case::Range => {
+						let range = store
+							.other_range(Type::RangeFrom, &[Value::I64(1)])
+							.unwrap();
+						owns_source = false;
+						(range, range, Some(Value::I64(1)), ["1", "2", "3"])
+					}
+					Case::HeldRange => {
+						let range = store
+							.other_range(Type::RangeFrom, &[Value::I64(1)])
+							.unwrap();
+						(
+							range,
+							store.iterator(range).unwrap(),
+							Some(Value::I64(1)),
+							["1", "2", "3"],
+						)
+					}
+					Case::Vector => {
+						let vec = store.list(Type::Vec, &[text, text]).unwrap();
+						(
+							vec,
+							store.iterator(vec).unwrap(),
+							Some(text),
+							["\"a\"", "\"a\"", ""],
+						)
+					}
+					Case::Option => {
+						let option = store.variant(Type::Option, true, Some(text)).unwrap();
+						(
+							option,
+							store.iterator(option).unwrap(),
+							Some(text),
+							["\"a\"", "", ""],
+						)
+					}
+					Case::Object => {
+						let object = store
+							.record(Type::Object, &[("a", Value::I64(1)), ("b", Value::I64(2))])
+							.unwrap();
+						(
+							object,
+							store.iterator(object).unwrap(),
+							Some(pair),
+							["(\"a\", 1)", "(\"b\", 2)", ""],
+						)
+					}
+					Case::Chars => {
+						let source = store.string("ab").unwrap();
+						(
+							source,
+							store.pipeline_chars(source).unwrap(),
+							Some(Value::Char('a')),
+							["'a'", "'b'", ""],
+						)
+					}
+					Case::Split => {
+						let source = store.string("a,b").unwrap();
+						let it = store
+							.text_method(Method::Split, &[source, Value::Char(',')])
+							.unwrap();
+						// Empty left means the allocated string is never compared.
+						(source, it, None, ["\"a\"", "\"b\"", ""])
+					}
+					Case::Reentrant => {
+						let source = store.list(Type::Vec, &[inner, text]).unwrap();
+						let iterator = store.iterator(source).unwrap();
+						store.push(inner, iterator).unwrap();
+						(
+							source,
+							iterator,
+							Some(middle),
+							["[<iterator>]", "\"a\"", ""],
+						)
+					}
+				};
+				let left = store.list(Type::Vec, expected.as_slice()).unwrap();
+				let before = (store.live, store.bytes, store.edges);
+				let readers = store.shared_readers(source);
+
+				// The observer counts successful draws, irrespective of the
+				// result of the comparison or its subsequent stack insertion.
+				let mut draws = 0;
+				let result = limit::with(memory, || {
+					store.compare_with_draws(Binary::Eq, left, right, &mut |cursor, value| {
+						if (cursor == right || matches!(case, Case::Range)) && value.is_some() {
+							draws += 1;
+						}
+					})
+				})
+				.call();
+				assert!(draws <= 2, "{case:?} with {memory} bytes");
+				let expected_order = match case {
+					Case::Option | Case::Reentrant => Ordering::Equal,
+					_ => Ordering::Less,
+				};
+				match result {
+					Ok(order) => {
+						assert_eq!(order, Some(expected_order), "{case:?} with {memory} bytes")
+					}
+					Err(error) => assert_eq!(
+						error.kind,
+						ErrorKind::Allocation,
+						"{case:?} with {memory} bytes"
+					),
+				}
+				if result.is_ok() {
+					assert_eq!(
+						draws,
+						match case {
+							Case::Option | Case::Split => 1,
+							_ => 2,
+						},
+						"{case:?}"
+					);
+				}
+
+				let taken_option = usize::from(matches!(case, Case::Option) && draws != 0);
+				assert_eq!(
+					(store.live, store.bytes, store.edges),
+					(before.0, before.1, before.2 - taken_option),
+					"{case:?} with {memory} bytes"
+				);
+				assert_eq!(store.shared_readers(source), readers);
+				if owns_source {
+					let next_value = store.iterator_next(right).unwrap();
+					if let Some(value) = next_value {
+						if matches!(case, Case::Reentrant) && draws == 0 {
+							assert_eq!(value, inner);
+						} else {
+							assert_eq!(
+								store.format_value(value, true).unwrap().as_str(),
+								next[draws]
+							);
+						}
+						store.release(value).unwrap();
+					} else {
+						assert!(next[draws].is_empty(), "{case:?} with {memory} bytes");
+					}
+				} else {
+					let cursor = store.iterator(right).unwrap();
+					assert_eq!(store.iterator_next(cursor).unwrap(), Some(Value::I64(1)));
+					store.release(cursor).unwrap();
+				}
+
+				if matches!(case, Case::Reentrant) {
+					store.set(inner, 0, Value::Unit).unwrap();
+				}
+				store.release(right).unwrap();
+				if owns_source {
+					store.release(source).unwrap();
+				}
+				for root in [left, middle, leaf, inner, pair, text] {
+					store.release(root).unwrap();
+				}
+				assert_eq!(
+					(store.live, store.bytes, store.edges),
+					(0, 0, 0),
+					"{case:?} with {memory} bytes"
+				);
+				if result.is_ok() {
+					break;
+				}
+			}
+		}
 	}
 }

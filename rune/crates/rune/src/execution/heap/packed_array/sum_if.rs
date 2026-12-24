@@ -31,7 +31,10 @@ pub(super) fn checked(
 					Comparison::Ne => a != b,
 				}
 			} else {
-				let Value::Bool(keep) = s.compare(op.binary(), a, b).map_err(|e| e.at(at))? else {
+				let Value::Bool(keep) = s
+					.compare_read_only(op.binary(), a, b)
+					.map_err(|e| e.at(at))?
+				else {
 					return Err(err(ErrorKind::InvalidCode));
 				};
 				keep
