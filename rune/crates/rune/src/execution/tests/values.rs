@@ -139,13 +139,21 @@ fn iterator_blocks_mutation_and_close() {
 		s.invalidate(row).unwrap_err().kind,
 		ErrorKind::AccessConflict
 	);
-	assert_eq!(s.close().unwrap_err().kind, ErrorKind::AccessConflict);
 	assert_eq!(s.next(&mut iter).unwrap(), Some(Value::I64(2)));
 	assert_eq!(s.next(&mut iter).unwrap(), None);
 	s.end_iter(iter).unwrap();
 	s.push(row, Value::I64(3)).unwrap();
 	s.release(row).unwrap();
 	assert_eq!(s.live_entries(), 0);
+
+	let mut s = store();
+	let row = s.list(Type::Vec, &[Value::I64(2)]).unwrap();
+	let mut iter = s.begin_iter(row).unwrap();
+	s.close().unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+	s.close().unwrap();
+	assert_eq!(s.next(&mut iter).unwrap_err().kind, ErrorKind::ClosedStore);
+	assert_eq!(s.end_iter(iter).unwrap_err().kind, ErrorKind::ClosedStore);
 }
 
 #[test]

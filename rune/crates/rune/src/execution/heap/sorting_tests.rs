@@ -47,7 +47,6 @@ fn exclusive_blocks_access_but_inert_aliases_and_children_survive() {
 	let aliased = s.sort_value(g, 0).unwrap();
 	assert_eq!(aliased, child);
 	s.release(aliased).unwrap();
-	assert_eq!(s.close().unwrap_err().kind, ErrorKind::AccessConflict);
 	s.release(g).unwrap();
 	assert_eq!(s.len(child).unwrap(), 2);
 	s.release(v).unwrap();
@@ -69,6 +68,14 @@ fn exclusive_blocks_access_but_inert_aliases_and_children_survive() {
 	s.release(v).unwrap();
 	s.release(g).unwrap();
 	assert_eq!((s.live, s.bytes, s.edges, s.work.len()), (0, 0, 0, 0));
+
+	let mut s = Store::new(Limits::default()).unwrap();
+	let receiver = parent(&mut s);
+	let guard = s.sort_begin(receiver).unwrap();
+	s.close().unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+	s.close().unwrap();
+	assert_eq!(s.sort_len(guard).unwrap_err().kind, ErrorKind::ClosedStore);
 }
 #[test]
 fn commit_and_abort_have_exact_owner_balance() {

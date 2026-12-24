@@ -22343,3 +22343,72 @@ fn file_and_process_byte_results_use_the_execution_engine() {
 		verify(&root, &[], "rnx: engine=execution ");
 	}
 }
+
+#[test]
+fn file_close_drains_iterators_in_cycles() {
+	for (name, source, success) in [
+		(
+			"vector-cycle",
+			r#"pub fn main(_a) {
+let inner=[]; let i=[inner,9].iter(); inner.push(i); println!("x");
+}"#,
+			true,
+		),
+		(
+			"tuple-cycle",
+			r#"pub fn main(_a) {
+let inner=[]; let i=(inner,9).iter(); inner.push(i); println!("x");
+}"#,
+			true,
+		),
+		(
+			"object-cycle",
+			r#"pub fn main(_a) {
+let inner=[]; let i=#{a:inner}.iter(); inner.push(i); println!("x");
+}"#,
+			true,
+		),
+		(
+			"split-held",
+			r#"pub fn main(_a) {
+let s="a,b"; let l=[]; let p=s.split(","); l.push(p); l.push(l); println!("x");
+}"#,
+			true,
+		),
+		(
+			"chars-held",
+			r#"pub fn main(_a) {
+let l=[]; let i="abc".chars(); l.push(i); l.push(l); println!("x");
+}"#,
+			true,
+		),
+		(
+			"crossed-iterators",
+			r#"
+pub fn main(_) { let a=[];let b=[];let i=[a].iter();let j=(b,1).iter();a.push(j);b.push(i);println!("ok"); }"#,
+			true,
+		),
+		(
+			"returned-iterator",
+			r#"
+pub fn main(_) { let l=[];let i=[l].iter();l.push(i);i }"#,
+			true,
+		),
+		(
+			"sort-error",
+			r#"pub fn main(_) { let h=[]; let i=[h].iter(); h.push(i); let v=[3,1]; v.sort_by(|a,b| panic!("sort stopped")); }"#,
+			false,
+		),
+		(
+			"range-control",
+			r#"pub fn main(_a) {
+let l=[]; let i=(0..3).iter(); l.push(i); l.push(l); println!("x");
+}"#,
+			true,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
+	}
+}

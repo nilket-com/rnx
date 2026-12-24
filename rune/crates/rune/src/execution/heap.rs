@@ -2135,21 +2135,12 @@ impl Store {
 		self.drain_work(failure)
 	}
 
-	/// Closes the store and frees every entry, including cycles. Closing twice is a
-	/// no-op. Refused with [`ErrorKind::AccessConflict`] while an iteration holds an entry.
-	/// Afterwards every root of this store is refused with [`ErrorKind::ClosedStore`].
+	/// Closes the store and frees every entry, including cycles and leased entries.
+	/// Reports the first host disposal error after freeing the entries. Closing
+	/// twice is a no-op. Afterwards every root is refused with [`ErrorKind::ClosedStore`].
 	pub fn close(&mut self) -> Result<()> {
 		if self.closed {
 			return Ok(());
-		}
-
-		if self
-			.slots
-			.iter()
-			.filter_map(|s| s.entry.as_ref())
-			.any(|e| e.readers != 0)
-		{
-			return Err(err(ErrorKind::AccessConflict));
 		}
 
 		self.drain().map_or(Ok(()), Err)

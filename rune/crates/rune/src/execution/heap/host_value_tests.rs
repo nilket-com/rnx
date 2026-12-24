@@ -388,6 +388,77 @@ fn close_keeps_draining_after_native_destructor_panics() {
 	s.close().unwrap();
 }
 #[test]
+fn close_drains_active_leases_and_host_values() {
+	let mut fixture = fixture(false, false);
+	let mut store = store();
+	let host = make(&mut fixture, &mut store, 0);
+	let holder = store.list(Type::Vec, &[host.value]).unwrap();
+	let vector = store.iterator(holder).unwrap();
+	// Keep the admitted iterator and the counted host reachable from a cycle.
+	let wrapper = store.list(Type::Vec, &[vector]).unwrap();
+	store.push(wrapper, wrapper).unwrap();
+	let tuple = store.list(Type::Tuple, &[Value::I64(1)]).unwrap();
+	let object = store
+		.record(Type::Object, &[("key", Value::I64(2))])
+		.unwrap();
+	let text = store.string("a,b").unwrap();
+	let sort = store
+		.list(Type::Vec, &[Value::I64(2), Value::I64(1)])
+		.unwrap();
+	let raw_source = store.list(Type::Vec, &[Value::I64(3)]).unwrap();
+	let mut token = store.begin_iter(raw_source).unwrap();
+	let tuple_iter = store.iterator(tuple).unwrap();
+	let object_iter = store.iterator(object).unwrap();
+	let split = store
+		.text_method(
+			crate::function::text::Method::Split,
+			&[text, Value::Char(',')],
+		)
+		.unwrap();
+	let chars = store.pipeline_chars(text).unwrap();
+	let adapter = store.pipeline_adapter(chars, Value::I64(1), true).unwrap();
+	let guard = store.sort_begin(sort).unwrap();
+	store.release(chars).unwrap();
+	store.release(vector).unwrap();
+	store.release(holder).unwrap();
+	store.release(wrapper).unwrap();
+	store.root_release(host).unwrap();
+	assert_eq!(fixture.drops.load(Ordering::SeqCst), 0);
+	assert_eq!(store.shared_readers(text), Some(2));
+	store.close().unwrap();
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	for value in [tuple_iter, object_iter, split, adapter, guard] {
+		assert_eq!(store.tag(value).unwrap_err().kind, ErrorKind::ClosedStore);
+	}
+	assert_eq!(
+		store.next(&mut token).unwrap_err().kind,
+		ErrorKind::ClosedStore
+	);
+	store.close().unwrap();
+	drop(store);
+	assert_eq!(fixture.drops.load(Ordering::SeqCst), 1);
+
+	let mut normal = self::fixture(false, false);
+	let mut failing = self::fixture(true, false);
+	let mut closing = self::store();
+	let other_host = make(&mut normal, &mut closing, 0);
+	let failing_host = make(&mut failing, &mut closing, 0);
+	let values = closing
+		.list(Type::Vec, &[other_host.value, failing_host.value])
+		.unwrap();
+	let _iterator = closing.iterator(values).unwrap();
+	assert_eq!(closing.close().unwrap_err().kind, ErrorKind::Host);
+	assert_eq!((closing.live_entries(), closing.payload_bytes()), (0, 0));
+	assert_eq!(
+		closing.root_tag(&failing_host).unwrap_err().kind,
+		ErrorKind::ClosedStore
+	);
+	closing.close().unwrap();
+	drop(closing);
+	assert_eq!(failing.drops.load(Ordering::SeqCst), 1);
+	assert_eq!(normal.drops.load(Ordering::SeqCst), 1);
+}
+#[test]
 fn native_panic_releases_shared_guard_and_preserves_receiver() {
 	let mut f = fixture(false, false);
 	let mut s = store();

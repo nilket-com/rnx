@@ -396,9 +396,13 @@ mod vector_snapshot_tests {
 					s.set_generation_for_test(source, handle.generation + 1);
 				}
 				_ => {
-					assert!(s.close().is_err(), "live iterator prevents store close");
-					s.release(iterator).unwrap();
 					s.close().unwrap();
+					assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+					s.close().unwrap();
+					assert_eq!(
+						s.tag(iterator).unwrap_err().kind,
+						crate::execution::error::ErrorKind::ClosedStore
+					);
 				}
 			}
 			let invalid = s.state_for_test();
