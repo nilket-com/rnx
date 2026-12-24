@@ -9,18 +9,6 @@ pub(super) enum ParseError {
 	Float(ParseFloatError),
 }
 
-impl ParseError {
-	pub(super) fn names_type(ty: super::super::error::TypeName) -> bool {
-		let super::super::error::TypeName::Struct(nominal) = ty else {
-			return false;
-		};
-		let hash = super::super::nominal::hash_copy(nominal);
-		Target::ALL
-			.iter()
-			.any(|t| hash == Some(t.error_hash().into_inner()))
-	}
-}
-
 impl Store {
 	#[cold]
 	#[inline(never)]

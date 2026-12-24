@@ -207,7 +207,7 @@ impl Store {
 	/// Continuations retain only borrowed views; errors leave roots/edges untouched.
 	#[inline(always)]
 	pub(crate) fn compare(&mut self, op: Binary, a: Value, b: Value) -> Result<Value> {
-		let result = match self.compare_order::<false>(op, a, b, false) {
+		let result = match self.compare_order::<false, false>(op, a, b) {
 			Ok(result) => result,
 			Err(error) => return self.compare_after_error(op, a, b, error),
 		};
@@ -220,7 +220,7 @@ impl Store {
 	}
 
 	pub(crate) fn compare_read_only(&self, op: Binary, a: Value, b: Value) -> Result<Value> {
-		let result = self.compare_order::<false>(op, a, b, false)?;
+		let result = self.compare_order::<false, false>(op, a, b)?;
 		arithmetic::compare(
 			op,
 			result == Some(Ordering::Equal),
@@ -232,8 +232,12 @@ impl Store {
 	/// Associated cmp uses the stock tuple/sequence relation, including unit
 	/// as an empty tuple. Binary operators retain their own stricter behavior.
 	pub(super) fn method_compare_order(&self, a: Value, b: Value) -> Result<Ordering> {
-		self.compare_order::<false>(Binary::Lt, a, b, true)?
-			.ok_or_else(|| Error::new(ErrorKind::Type, "Method"))
+		self.compare_order::<true, true>(Binary::Lt, a, b)
+			.map_err(|mut error| {
+				error.operation = "Method";
+				error
+			})?
+			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "Method"))
 	}
 
 	/// Vec::sort uses Value::cmp recursively, including for the leaves of a
@@ -241,7 +245,7 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn protocol_cmp(&self, a: Value, b: Value) -> Result<Ordering> {
-		self.compare_order::<true>(Binary::Lt, a, b, true)?
+		self.compare_order::<true, false>(Binary::Lt, a, b)?
 			.ok_or_else(|| error(ErrorKind::InvalidCode))
 	}
 
@@ -256,17 +260,53 @@ impl Store {
 		}
 	}
 
-	fn protocol_borrow(&self, item: Item<'_>, arg: Option<u8>) -> Result<()> {
+	fn protocol_access<const NAMED: bool>(error: Error, arg: Option<u8>) -> Error {
+		match (arg, error.detail) {
+			(Some(arg), Detail::ReadExclusive) => error.with_detail(Detail::ExclusiveArgument {
+				arg,
+				access: super::super::error::MovedAccess::Read,
+			}),
+			(Some(arg), Detail::Moved { access }) if NAMED => {
+				error.with_detail(Detail::CmpArgumentAccess { arg, access })
+			}
+			_ => error,
+		}
+	}
+
+	fn protocol_borrow<const NAMED: bool>(&self, item: Item<'_>, arg: Option<u8>) -> Result<()> {
 		if let Item::Value(Value::Heap(handle)) = item {
-			self.payload(handle).map_err(|e| match (arg, e.detail) {
-				(Some(arg), Detail::ReadExclusive) => e.with_detail(Detail::ExclusiveArgument {
-					arg,
-					access: super::super::error::MovedAccess::Read,
-				}),
-				_ => e,
-			})?;
+			self.payload(handle)
+				.map_err(|e| Self::protocol_access::<NAMED>(e, arg))?;
 		}
 		Ok(())
+	}
+
+	fn protocol_text<'a>(&'a self, item: Item<'a>, arg: u8) -> Result<&'a str> {
+		self.item_text(item)
+			.map_err(|e| Self::protocol_access::<false>(e, Some(arg)))?
+			.ok_or_else(|| error(ErrorKind::InvalidCode))
+	}
+
+	fn protocol_argument_type(lhs: TypeName, rhs: TypeName) -> Result<()> {
+		if lhs != rhs && !(lhs == TypeName::Tuple && rhs == TypeName::Unit) {
+			return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
+				expected: lhs,
+				found: rhs,
+			}));
+		}
+		Ok(())
+	}
+
+	fn protocol_arguments<const NAMED: bool>(
+		&self,
+		a: Item<'_>,
+		b: Item<'_>,
+		lhs: TypeName,
+		rhs: TypeName,
+	) -> Result<()> {
+		self.protocol_borrow::<NAMED>(a, Some(0))?;
+		Self::protocol_argument_type(lhs, rhs)?;
+		self.protocol_borrow::<NAMED>(b, Some(1))
 	}
 
 	/// Inline values have same-type implementations. Heap sequences that implement
@@ -281,8 +321,8 @@ impl Store {
 		use Item::Value as V;
 		if matches!((lhs, rhs), (TypeName::Struct(_), TypeName::Struct(_))) {
 			// Dynamic::borrow_ref on both operands precedes the nominal hash check.
-			self.protocol_borrow(a, None)?;
-			self.protocol_borrow(b, None)?;
+			self.protocol_borrow::<false>(a, None)?;
+			self.protocol_borrow::<false>(b, None)?;
 		}
 		let order = match (a, b) {
 			(V(Value::Unit), V(Value::Unit)) => Ordering::Equal,
@@ -298,10 +338,14 @@ impl Store {
 					rhs_bits: y.to_bits(),
 				})
 			})?,
+			_ if lhs == TypeName::String => {
+				let left = self.protocol_text(a, 0)?;
+				Self::protocol_argument_type(lhs, rhs)?;
+				left.cmp(self.protocol_text(b, 1)?)
+			}
 			_ if matches!(
 				lhs,
 				TypeName::Bytes
-					| TypeName::String
 					| TypeName::Tuple
 					| TypeName::Vec
 					| TypeName::Result
@@ -314,14 +358,7 @@ impl Store {
 					| TypeName::RangeInclusive
 			) =>
 			{
-				self.protocol_borrow(a, Some(0))?;
-				if lhs != rhs && !(lhs == TypeName::Tuple && rhs == TypeName::Unit) {
-					return Err(error(ErrorKind::Type).with_detail(Detail::ExpectedType {
-						expected: lhs,
-						found: rhs,
-					}));
-				}
-				self.protocol_borrow(b, Some(1))?;
+				self.protocol_arguments::<false>(a, b, lhs, rhs)?;
 				return Ok(None);
 			}
 			_ if matches!(lhs, TypeName::Struct(_)) && lhs == rhs => return Ok(None),
@@ -330,18 +367,17 @@ impl Store {
 					op: BinarySymbol::Cmp,
 					lhs,
 					rhs,
-				}))
+				}));
 			}
 		};
 		Ok(Some(order))
 	}
 
-	fn compare_order<const TOTAL: bool>(
+	fn compare_order<const TOTAL: bool, const NAMED: bool>(
 		&self,
 		op: Binary,
 		a: Value,
 		b: Value,
-		method: bool,
 	) -> Result<Option<Ordering>> {
 		let equality = matches!(op, Binary::Eq | Binary::Ne);
 		let mut stack = Vec::new();
@@ -380,7 +416,7 @@ impl Store {
 				Task::Pair(a, b, depth) => {
 					// Associated cmp's receiver occupies one level outside the stock
 					// value walk; binary comparisons count the root within it.
-					if depth > if method && !TOTAL { 65 } else { 64 } {
+					if depth > if NAMED { 65 } else { 64 } {
 						return Err(error(ErrorKind::ValueDepth).with_detail(Detail::ValueDepth));
 					}
 					let (lhs, rhs) = if TOTAL {
@@ -397,7 +433,18 @@ impl Store {
 						(lhs, rhs)
 					};
 					if TOTAL {
-						if let Some(order) = self.protocol_leaf(a, b, lhs, rhs)? {
+						let order = if NAMED && depth == 1 {
+							let receiver = if lhs == TypeName::Unit {
+								TypeName::Tuple
+							} else {
+								lhs
+							};
+							self.protocol_arguments::<true>(a, b, receiver, rhs)?;
+							None
+						} else {
+							self.protocol_leaf(a, b, lhs, rhs)?
+						};
+						if let Some(order) = order {
 							if order != Ordering::Equal {
 								return Ok(Some(order));
 							}
@@ -472,7 +519,7 @@ impl Store {
 						},
 					)? {
 						// Unit is inline on the left, even though it is an empty iterable RHS.
-						if matches!(a, Item::Value(Value::Unit)) && !method {
+						if matches!(a, Item::Value(Value::Unit)) && !TOTAL {
 							if matches!(b, Item::Value(Value::Unit)) {
 								None
 							} else {
@@ -666,20 +713,6 @@ impl Store {
 							} else {
 								let lt = arithmetic::binary(Binary::Lt, a_value, b_value)?;
 								let gt = arithmetic::binary(Binary::Gt, a_value, b_value)?;
-								if method && lt != Value::Bool(true) && gt != Value::Bool(true) {
-									if let (Value::F64(left), Value::F64(right)) =
-										(a_value, b_value)
-									{
-										return Err(Error::new(
-											ErrorKind::IllegalFloatComparison,
-											"Method",
-										)
-										.with_detail(Detail::FloatComparison {
-											lhs_bits: left.to_bits(),
-											rhs_bits: right.to_bits(),
-										}));
-									}
-								}
 								Some(if lt == Value::Bool(true) {
 									Some(Ordering::Less)
 								} else if gt == Value::Bool(true) {
@@ -1577,7 +1610,7 @@ mod tests {
 		];
 		for (label, left, right) in cases {
 			for operation in [Binary::Eq, Binary::Ne] {
-				let borrowed = finite.compare_order::<false>(operation, left, right, false);
+				let borrowed = finite.compare_order::<false, false>(operation, left, right);
 				let drawing =
 					finite.compare_with_draws(operation, left, right, &mut |_, _| unreachable!());
 				let equal = |result: Result<Option<Ordering>>| {

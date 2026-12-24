@@ -1494,3 +1494,119 @@ fn comparison_draws_match_the_oracle() {
 		}
 	}
 }
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn structural_cmp_matches_the_oracle() {
+	use crate::execution::value::Scalar;
+
+	let context = Context::with_default_modules().unwrap();
+	let cases = [
+		("", "[1].cmp([1u64])", None),
+		(
+			"",
+			"[1,1].cmp([2,1u64]) == std::cmp::Ordering::Less",
+			Some(true),
+		),
+		("", "[()].cmp([(1,2)])", None),
+		(
+			"",
+			"[(1,2)].cmp([()]) == std::cmp::Ordering::Greater",
+			Some(true),
+		),
+		("", "().cmp((1,2)) == std::cmp::Ordering::Less", Some(true)),
+		("", "().cmp(\"x\")", None),
+		("", "[\"a\"].cmp([1])", None),
+		("", "[1].cmp([\"a\"])", None),
+		(
+			"",
+			"[\"a\",\"b\"].cmp([\"a\",\"c\"]) == std::cmp::Ordering::Less",
+			Some(true),
+		),
+		("let a=[1]; let b=\"x\"; drop(b);", "a.cmp(b)", None),
+		("let a=[1]; let b=[2]; drop(b);", "a.cmp(b)", None),
+		("let a=[1]; drop(a);", "a.cmp(\"x\")", None),
+		(
+			"let a=\"a\"; let b=\"b\"; let z=[b]; drop(b);",
+			"[a].cmp(z)",
+			None,
+		),
+		("let a=\"a\"; let z=[a]; drop(a);", "z.cmp([1])", None),
+		(
+			"let a=[1,2]; let z=[a,a];",
+			"a.sort_by(|x,y|z.cmp(a))",
+			None,
+		),
+		(
+			"let a=[1,2]; let z=[a,a];",
+			"a.sort_by(|x,y|a.cmp(z))",
+			None,
+		),
+		(
+			"let a=[1,2]; let z=[a,a];",
+			"a.sort_by(|x,y|z.cmp(z))",
+			None,
+		),
+		("", "(1..).cmp(1u64..)", None),
+		("", "1.cmp(1u64) == std::cmp::Ordering::Equal", Some(true)),
+	];
+	for (setup, expression, known) in cases {
+		let source = std::format!("pub fn target() {{ {setup} {expression} }}");
+		let (mut vm, program) = compile(&context, &source);
+		let oracle = vm.call(["target"], ());
+		let expected = if let Some(want) = known {
+			assert_eq!(oracle.unwrap().as_bool().unwrap(), want);
+			Ok(want)
+		} else {
+			let error = oracle.unwrap_err();
+			let at = error.first_location().unwrap();
+			let span = at
+				.unit
+				.debug_info()
+				.unwrap()
+				.instruction_at(at.ip)
+				.unwrap()
+				.span;
+			Err((error.to_string(), span.range()))
+		};
+
+		let entry = program.function(Hash::type_hash(["target"])).unwrap();
+		for native in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let mut executor = Executor::new().unwrap();
+			executor.set_native_enabled(native);
+			let result = executor.invoke(&program, &mut store, entry, &[], 100_000);
+			match &expected {
+				Ok(want) => {
+					let root = result.unwrap();
+					assert_eq!(
+						store.root_scalar(&root).unwrap(),
+						Some(Scalar::Bool(*want)),
+						"{source}"
+					);
+					store.root_release(root).unwrap();
+				}
+				Err((message, span)) => {
+					let failure = result.unwrap_err();
+					assert_eq!(
+						failure.error.message(&program).to_string(),
+						*message,
+						"{source}"
+					);
+					let location = failure.error.location.unwrap();
+					assert_eq!(
+						location.start as usize..location.end as usize,
+						*span,
+						"{source}"
+					);
+					assert!(failure.cleanup_error.is_none());
+				}
+			}
+			assert!(executor.is_idle());
+			assert_eq!(store.live_entries(), 0);
+		}
+	}
+}
