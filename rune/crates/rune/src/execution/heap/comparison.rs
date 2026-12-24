@@ -575,7 +575,7 @@ impl Store {
 									None
 								}
 							}
-							Payload::OtherRange(shape) if method => {
+							Payload::OtherRange(shape) => {
 								let other = match b {
 									Item::Value(Value::Heap(h)) => match self.payload(h)? {
 										Payload::OtherRange(other) if shape.tag == other.tag => {

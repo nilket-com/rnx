@@ -747,6 +747,129 @@ fn nested_comparison_leaf_messages_keep_the_whole_expression_span() {
 	miri,
 	ignore = "full default-module frontend compilation; opt in explicitly"
 )]
+fn range_operators_compare_bounds_in_source_order() {
+	use crate::execution::value::Scalar;
+
+	let context = Context::with_default_modules().unwrap();
+	let check = |body: &str| {
+		let text = std::format!("pub fn target() {{ {body} }}");
+		let (mut vm, program) = compile(&context, &text);
+		let expected = vm.call(["target"], ()).unwrap().as_bool().unwrap();
+		let entry = program.function(Hash::type_hash(["target"])).unwrap();
+		for native in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let mut executor = Executor::new().unwrap();
+			executor.set_native_enabled(native);
+			let root = executor
+				.invoke(&program, &mut store, entry, &[], 100_000)
+				.unwrap();
+			assert_eq!(
+				store.root_scalar(&root).unwrap(),
+				Some(Scalar::Bool(expected)),
+				"{text}"
+			);
+			store.root_release(root).unwrap();
+			assert!(executor.is_idle());
+			assert_eq!(store.live_entries(), 0);
+		}
+	};
+	for op in ["==", "!=", "<", "<=", ">", ">="] {
+		for (a, b) in [
+			("(..)", "(..)"),
+			("(1..)", "(2..)"),
+			("(..2)", "(..1)"),
+			("(..=2)", "(..=2)"),
+			("(1..=2)", "(1..=3)"),
+			("(1..2)", "(1..3)"),
+			("(-1..)", "(1u64..)"),
+			("(..=1u64)", "(..=1)"),
+			("(..-0.0)", "(..0.0)"),
+			("(1..=(0.0/0.0))", "(1..=2.0)"),
+			("[Some((1..=2,))]", "[Some((1..=3,))]"),
+		] {
+			check(&std::format!("{a} {op} {b}"));
+		}
+	}
+	// A deciding start must leave even an unreadable end alone.
+	check("let m=[1]; let x=1..=m; drop(m); x < (2..=[1])");
+	check("(1..=true) < (2..=1)");
+	check("let x=(..); for _ in 0..63 { x=[x]; } x == x");
+	check("let x=1..=2; for _ in 0..62 { x=[x]; } x == x");
+}
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn range_comparison_failures_keep_the_expression_span() {
+	let context = Context::with_default_modules().unwrap();
+	for (setup, expression, moved_wrong_type) in [
+		("", "(1..=2) == (1..)", false),
+		("", "(..2) != false", false),
+		("", "(1..=true) < (1..=1)", false),
+		("let m=[1]; let x=1..=m; drop(m);", "x == (1..=[1])", false),
+		("let x=(..); drop(x);", "(..) == x", false),
+		("let x=(..); for _ in 0..64 { x=[x]; }", "x == x", false),
+		("let x=1..=2; for _ in 0..63 { x=[x]; }", "x == x", false),
+		("let y=[1]; drop(y);", "(1..=2) == y", true),
+	] {
+		let text = std::format!("pub fn target() {{ {setup} {expression} }}");
+		let (mut vm, program) = compile(&context, &text);
+		let error = vm.call(["target"], ()).unwrap_err();
+		let at = error.first_location().unwrap();
+		let span = at
+			.unit
+			.debug_info()
+			.unwrap()
+			.instruction_at(at.ip)
+			.unwrap()
+			.span
+			.range();
+		let start = text.rfind(expression).unwrap();
+		assert_eq!(span, start..start + expression.len(), "{text}");
+		let message = error.into_kind().to_string();
+		// Like an exclusive range, the engine borrows the right operand before comparing types.
+		let expected = if moved_wrong_type {
+			assert_eq!(
+				message,
+				"Expected type `std::ops::RangeInclusive` but found `std::vec::Vec`"
+			);
+			"Cannot read the value: it has been moved"
+		} else {
+			&message
+		};
+		let entry = program.function(Hash::type_hash(["target"])).unwrap();
+		for native in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let mut executor = Executor::new().unwrap();
+			executor.set_native_enabled(native);
+			let failure = executor
+				.invoke(&program, &mut store, entry, &[], 100_000)
+				.unwrap_err();
+			assert_eq!(
+				failure.error.message(&program).to_string(),
+				expected,
+				"{text}"
+			);
+			let location = failure.error.location.unwrap();
+			assert_eq!(
+				location.start as usize..location.end as usize,
+				span,
+				"{text}"
+			);
+			assert!(failure.cleanup_error.is_none());
+			assert!(executor.is_idle());
+			assert_eq!(store.live_entries(), 0);
+		}
+	}
+}
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
 fn comparison_type_values_use_stock_hash_order_including_nominals() {
 	let context = Context::with_default_modules().unwrap();
 	for (a, b) in [
