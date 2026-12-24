@@ -22412,3 +22412,48 @@ let l=[]; let i=(0..3).iter(); l.push(i); l.push(l); println!("x");
 		verify_outcome(&root, &[], "rnx: engine=execution ", success);
 	}
 }
+
+#[test]
+fn iterator_type_values_match_the_file_oracle() {
+	for (name, source) in [
+		(
+			"iterator-type-identities",
+			r#"pub fn main(_) {
+				let v=std::any::Type::of_val([1,2].iter());
+				let t=std::any::Type::of_val((1,2).iter());
+				let o=std::any::Type::of_val(#{a:1}.iter());
+				let i=std::any::Type::of_val((0..=2u64).iter());
+				let u=std::any::Type::of_val((0u64..=2).iter());
+				println!("{} {} {} {}", v==t, v==o, i==u, t is std::any::Type);
+				println!("{:?}", [v].cmp([o]));
+				let list=[v,o,i,u]; list.sort(); println!("{:?}", list);
+			}"#,
+		),
+		(
+			"iterator-type-after-capture",
+			r#"pub fn main(_) {
+				let a=#{a:1}.iter(); let b=a; let f=move || a;
+				println!("{}", std::any::type_name_of_val(b));
+				println!("{:?}", std::any::Type::of_val(b));
+			}"#,
+		),
+		(
+			"iterator-type-after-exhaustion",
+			r#"pub fn main(_) {
+				let s="a"; let a=s.split(","); a.next(); a.next(); drop(s);
+				println!("[{:>30}]", std::any::Type::of_val(a));
+			}"#,
+		),
+		(
+			"iterator-type-kept-after-drop",
+			r#"pub fn main(_) {
+				let a=Some(1).iter(); let t=std::any::Type::of_val(a); drop(a);
+				println!("{:?}", #{type_value:t}); println!("{}", std::any::type_name_of_val(t));
+			}"#,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify(&root, &[], "rnx: engine=execution ");
+	}
+}

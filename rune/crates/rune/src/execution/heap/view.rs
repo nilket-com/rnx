@@ -268,6 +268,7 @@ impl<'v, 's> ValueView<'v, 's> {
 			Value::Char(v) => ViewKind::Scalar(Scalar::Char(v)),
 			Value::Ordering(v) => ViewKind::Scalar(Scalar::Ordering(v)),
 			Value::Function { .. } => ViewKind::Function,
+			Value::Type(tag) if tag.iterator_name().is_some() => ViewKind::Type(Type::Iterator),
 			Value::Type(tag) => ViewKind::Type(tag),
 			Value::Heap(_) => match self.payload()? {
 				Payload::String(text) => ViewKind::String(text.as_str()),

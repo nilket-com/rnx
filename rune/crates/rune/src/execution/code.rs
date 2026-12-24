@@ -2070,7 +2070,11 @@ fn validate_operands(
 	let args_prefix = template_args_prefix(f)?;
 	// Every tag operand (Is, Cast, Record, List, Variant) is drawn from this
 	// pool, so one pass checks every Struct nominal the function names.
-	if !f.types.iter().all(|&tag| valid(tag)) {
+	if !f
+		.types
+		.iter()
+		.all(|&tag| tag.iterator_name().is_none() && valid(tag))
+	{
 		return Err(invalid());
 	}
 
@@ -2134,6 +2138,8 @@ fn validate_operands(
 					{
 						return Err(invalid());
 					}
+					Value::Type(Type::Iterator) => return Err(invalid()),
+					Value::Type(tag) if tag.iterator_name().is_some() => return Err(invalid()),
 					Value::Type(tag) if !valid(tag) => return Err(invalid()),
 					_ => (),
 				}
@@ -3018,6 +3024,21 @@ mod predecode_tests {
 
 	#[test]
 	fn cached_tokens_float_bits_and_charge_flags_match_and_mismatch_is_detected() {
+		for tag in [Type::Iterator, Type::VecIter] {
+			let mut f = Function::new(1, 0).unwrap();
+			f.push(
+				Op::Literal {
+					out: 0,
+					value: Value::Type(tag),
+				},
+				location(),
+			)
+			.unwrap();
+			f.push(Op::Return { value: 0 }, location()).unwrap();
+			let mut builder = Builder::default();
+			builder.push(f).unwrap();
+			assert!(builder.finish().is_err());
+		}
 		let mut f = Function::new(1, 0).unwrap();
 		for value in [
 			Value::Function { code: 0, id: 0 },

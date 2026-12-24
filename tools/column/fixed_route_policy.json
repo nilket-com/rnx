@@ -4,6 +4,18 @@
   "source_transitions": [
     {
       "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "any_value_call"
+      },
+      "baseline": "737b9cb9909dd1bfe81550d019d6efc36f3dae98",
+      "old_sha256": "91f77cbd37bab8706d0d68ef3e4732ecfbc3261426756368e322173f5a88ede4",
+      "new_sha256": "5825fa6c4c7b23b832faa0e05f63ad1c3ce3ae75bcc993b8ebd4973ef998b1fe",
+      "adr": "plans/adr/0498_the_type_of_an_iterator_is_a_value_like_any_other_type.md"
+    },
+    {
+      "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute/host_bridge.rs",
         "kind": "method",
         "receiver": "Executor",

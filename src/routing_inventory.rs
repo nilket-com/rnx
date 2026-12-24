@@ -1020,6 +1020,23 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			Type::Iterator => "builtin iterator",
 			Type::Function => "same-program function",
 			Type::Bytes => "shared byte string in the execution store",
+			Type::VecIter
+			| Type::ObjectIter
+			| Type::OptionIter
+			| Type::RangeIter
+			| Type::UnsignedRangeIter
+			| Type::CharRangeIter
+			| Type::RangeFromIter
+			| Type::UnsignedRangeFromIter
+			| Type::CharRangeFromIter
+			| Type::RangeInclusiveIter
+			| Type::UnsignedRangeInclusiveIter
+			| Type::CharRangeInclusiveIter
+			| Type::StringSplit
+			| Type::CharSplit
+			| Type::Chars
+			| Type::Skip
+			| Type::Take => "iterator type value",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");

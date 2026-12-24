@@ -86,6 +86,92 @@ pub enum Type {
 	Host(Nominal),
 	/// A mutable sequence of bytes.
 	Bytes,
+	/// The iterator type `VecIter`, only ever held by a type value.
+	VecIter,
+	/// The iterator type `ObjectIter`, only ever held by a type value.
+	ObjectIter,
+	/// The iterator type `OptionIter`, only ever held by a type value.
+	OptionIter,
+	/// The iterator type `RangeIter`, only ever held by a type value.
+	RangeIter,
+	/// The iterator type `UnsignedRangeIter`, only ever held by a type value.
+	UnsignedRangeIter,
+	/// The iterator type `CharRangeIter`, only ever held by a type value.
+	CharRangeIter,
+	/// The iterator type `RangeFromIter`, only ever held by a type value.
+	RangeFromIter,
+	/// The iterator type `UnsignedRangeFromIter`, only ever held by a type value.
+	UnsignedRangeFromIter,
+	/// The iterator type `CharRangeFromIter`, only ever held by a type value.
+	CharRangeFromIter,
+	/// The iterator type `RangeInclusiveIter`, only ever held by a type value.
+	RangeInclusiveIter,
+	/// The iterator type `UnsignedRangeInclusiveIter`, only ever held by a type value.
+	UnsignedRangeInclusiveIter,
+	/// The iterator type `CharRangeInclusiveIter`, only ever held by a type value.
+	CharRangeInclusiveIter,
+	/// The iterator type `StringSplit`, only ever held by a type value.
+	StringSplit,
+	/// The iterator type `CharSplit`, only ever held by a type value.
+	CharSplit,
+	/// The iterator type `Chars`, only ever held by a type value.
+	Chars,
+	/// The iterator type `Skip`, only ever held by a type value.
+	Skip,
+	/// The iterator type `Take`, only ever held by a type value.
+	Take,
+}
+
+impl Type {
+	/// The type value of an iterator with this name.
+	pub(crate) fn of_iterator(name: super::error::TypeName) -> Option<Self> {
+		use super::error::TypeName as N;
+		Some(match name {
+			N::VecIter => Self::VecIter,
+			N::ObjectIter => Self::ObjectIter,
+			N::OptionIter => Self::OptionIter,
+			N::RangeIter => Self::RangeIter,
+			N::UnsignedRangeIter => Self::UnsignedRangeIter,
+			N::CharRangeIter => Self::CharRangeIter,
+			N::RangeFromIter => Self::RangeFromIter,
+			N::UnsignedRangeFromIter => Self::UnsignedRangeFromIter,
+			N::CharRangeFromIter => Self::CharRangeFromIter,
+			N::RangeInclusiveIter => Self::RangeInclusiveIter,
+			N::UnsignedRangeInclusiveIter => Self::UnsignedRangeInclusiveIter,
+			N::CharRangeInclusiveIter => Self::CharRangeInclusiveIter,
+			N::StringSplit => Self::StringSplit,
+			N::CharSplit => Self::CharSplit,
+			N::Chars => Self::Chars,
+			N::Skip => Self::Skip,
+			N::Take => Self::Take,
+			_ => return None,
+		})
+	}
+
+	/// The exact iterator name, when this is the type value of an iterator.
+	pub(crate) fn iterator_name(self) -> Option<super::error::TypeName> {
+		use super::error::TypeName as N;
+		Some(match self {
+			Self::VecIter => N::VecIter,
+			Self::ObjectIter => N::ObjectIter,
+			Self::OptionIter => N::OptionIter,
+			Self::RangeIter => N::RangeIter,
+			Self::UnsignedRangeIter => N::UnsignedRangeIter,
+			Self::CharRangeIter => N::CharRangeIter,
+			Self::RangeFromIter => N::RangeFromIter,
+			Self::UnsignedRangeFromIter => N::UnsignedRangeFromIter,
+			Self::CharRangeFromIter => N::CharRangeFromIter,
+			Self::RangeInclusiveIter => N::RangeInclusiveIter,
+			Self::UnsignedRangeInclusiveIter => N::UnsignedRangeInclusiveIter,
+			Self::CharRangeInclusiveIter => N::CharRangeInclusiveIter,
+			Self::StringSplit => N::StringSplit,
+			Self::CharSplit => N::CharSplit,
+			Self::Chars => N::Chars,
+			Self::Skip => N::Skip,
+			Self::Take => N::Take,
+			_ => return None,
+		})
+	}
 }
 
 /// The executor's slot value. A `Heap` variant can only be produced by a

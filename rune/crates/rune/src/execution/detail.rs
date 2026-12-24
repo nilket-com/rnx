@@ -550,6 +550,23 @@ impl TypeName {
 			Type::RangeFrom => Self::RangeFrom,
 			Type::Iterator => Self::VecIter,
 			Type::Function => Self::Function,
+			Type::VecIter
+			| Type::ObjectIter
+			| Type::OptionIter
+			| Type::RangeIter
+			| Type::UnsignedRangeIter
+			| Type::CharRangeIter
+			| Type::RangeFromIter
+			| Type::UnsignedRangeFromIter
+			| Type::CharRangeFromIter
+			| Type::RangeInclusiveIter
+			| Type::UnsignedRangeInclusiveIter
+			| Type::CharRangeInclusiveIter
+			| Type::StringSplit
+			| Type::CharSplit
+			| Type::Chars
+			| Type::Skip
+			| Type::Take => Self::Type,
 		}
 	}
 }
@@ -1283,6 +1300,60 @@ mod iteration_hash_tests {
 	use crate::runtime as rt;
 	#[test]
 	fn builtin_receiver_hashes_match_stock_values() {
+		use super::super::value::Type as Tag;
+		use TypeName::*;
+		assert_eq!(core::mem::size_of::<Tag>(), 8);
+		assert_eq!(core::mem::size_of::<Value>(), 16);
+		for name in [
+			Unit,
+			Bool,
+			I64,
+			U64,
+			F64,
+			Char,
+			Ordering,
+			String,
+			Vec,
+			Tuple,
+			Object,
+			Option,
+			Result,
+			Range,
+			RangeInclusive,
+			Function,
+			Type,
+			RangeFrom,
+			RangeFull,
+			RangeToInclusive,
+			RangeTo,
+			Bytes,
+			Struct(Nominal(0)),
+		] {
+			assert!(Tag::of_iterator(name).is_none(), "{name:?}");
+		}
+		for name in [
+			VecIter,
+			ObjectIter,
+			OptionIter,
+			RangeIter,
+			UnsignedRangeIter,
+			CharRangeIter,
+			RangeFromIter,
+			UnsignedRangeFromIter,
+			CharRangeFromIter,
+			RangeInclusiveIter,
+			UnsignedRangeInclusiveIter,
+			CharRangeInclusiveIter,
+			StringSplit,
+			CharSplit,
+			Chars,
+			Skip,
+			Take,
+		] {
+			let tag = Tag::of_iterator(name).unwrap();
+			assert_eq!(tag.iterator_name(), Some(name));
+			assert!(name.builtin_hash().is_some(), "{name:?}");
+		}
 		let rows = [
 			(TypeName::Unit, rt::Value::unit()),
 			(TypeName::Bool, crate::to_value(true).unwrap()),

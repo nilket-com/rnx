@@ -169,6 +169,23 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		))?,
 		Type::Bytes
 		| Type::Iterator
+		| Type::VecIter
+		| Type::ObjectIter
+		| Type::OptionIter
+		| Type::RangeIter
+		| Type::UnsignedRangeIter
+		| Type::CharRangeIter
+		| Type::RangeFromIter
+		| Type::UnsignedRangeFromIter
+		| Type::CharRangeFromIter
+		| Type::RangeInclusiveIter
+		| Type::UnsignedRangeInclusiveIter
+		| Type::CharRangeInclusiveIter
+		| Type::StringSplit
+		| Type::CharSplit
+		| Type::Chars
+		| Type::Skip
+		| Type::Take
 		| Type::Function
 		| Type::RangeInclusive
 		| Type::RangeFull

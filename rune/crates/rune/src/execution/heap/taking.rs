@@ -56,6 +56,11 @@ impl Store {
 		}
 		let tag = payload.tag();
 		let charged = entry.charged_bytes();
+		let iterator_name = if tag == Type::Iterator {
+			self.prepare_opaque_drop(old)?
+		} else {
+			None
+		};
 		// Reserve metadata before mutation. This empty payload has no child edges,
 		// byte charge or lease, so admission cannot alter the old payload's owners.
 		let destination = self.admit(Payload::List {
@@ -82,6 +87,11 @@ impl Store {
 			.expect("reserved capture destination");
 		entry.payload = Some(payload);
 		entry.set_charged_bytes(charged);
+		if let Some(name) = iterator_name {
+			self.opaque_names
+				.try_push((old, name))
+				.expect("iterator name was reserved before the capture");
+		}
 		self.assert_work();
 		Ok(destination)
 	}
@@ -172,7 +182,23 @@ mod tests {
 		assert_eq!(s.iterator_next(old).unwrap(), Some(Value::I64(7)));
 		let new = s.take_capture(old).unwrap();
 		assert_eq!(s.iterator_next(new).unwrap(), Some(Value::I64(8)));
+		assert_eq!(s.tag(new).unwrap(), Type::Iterator);
+		let name = s.diagnostic_type(old).unwrap();
+		let exact = crate::execution::value::Type::of_iterator(name).unwrap();
+		let root = s.export(Value::Type(exact));
+		let view = s.root_view(&root, ViewLimits::default()).unwrap();
+		let node = view.root().unwrap();
+		assert_eq!(node.kind().unwrap(), ViewKind::Type(Type::Iterator));
+		assert!(node.nominal().unwrap().is_none());
+		assert_eq!(
+			node.type_name().unwrap(),
+			crate::execution::error::TypeName::Type
+		);
 		assert!(s.iterator_next(old).is_err());
+		assert_eq!(
+			s.diagnostic_type(old),
+			Some(crate::execution::error::TypeName::VecIter)
+		);
 		if let Value::Heap(h) = v {
 			assert_eq!(s.entry(h).unwrap().readers, 1);
 		} else {
@@ -188,6 +214,29 @@ mod tests {
 		s.release(v).unwrap();
 		assert_eq!(s.live_entries(), 0);
 	}
+	#[test]
+	fn capture_name_reservation_failure_preserves_the_iterator() {
+		let mut s = Store::new(Limits {
+			entries: 8,
+			bytes: 4096,
+		})
+		.unwrap();
+		let source = s.list(Type::Vec, &[Value::I64(7), Value::I64(8)]).unwrap();
+		let iterator = s.iterator(source).unwrap();
+		assert_eq!(s.iterator_next(iterator).unwrap(), Some(Value::I64(7)));
+		let before = s.state_for_test();
+		let error = rune_alloc::limit::with(0, || s.take_capture(iterator))
+			.call()
+			.unwrap_err();
+		assert_eq!(error.kind, ErrorKind::Allocation);
+		assert_eq!(s.state_for_test(), before);
+		assert_eq!(s.iterator_next(iterator).unwrap(), Some(Value::I64(8)));
+		assert_eq!(s.shared_readers(source), Some(1));
+		s.release(iterator).unwrap();
+		assert_eq!(s.shared_readers(source), Some(0));
+		s.release(source).unwrap();
+	}
+
 	#[test]
 	fn self_edge_stays_an_alias_of_the_moved_original() {
 		let mut s = Store::new(Limits {

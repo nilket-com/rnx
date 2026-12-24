@@ -1315,8 +1315,13 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 			crate::execution::nominal::hash_copy(nominal)
 				.ok_or_else(|| error(ErrorKind::InvalidCode))?
 		}
-		// One new tag stands for several stock iterator types.
+		// The coarse tag cannot be produced as a type value.
 		Type::Iterator => return Err(error(ErrorKind::InvalidCode)),
+		tag => tag
+			.iterator_name()
+			.and_then(|name| name.builtin_hash())
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?
+			.into_inner(),
 	})
 }
 
@@ -1562,9 +1567,9 @@ mod tests {
 				Value::Type(Type::Tuple),
 			),
 			(
-				"invalid type hash",
-				Value::Type(Type::Iterator),
-				Value::Type(Type::Iterator),
+				"iterator type hash",
+				Value::Type(Type::VecIter),
+				Value::Type(Type::ObjectIter),
 			),
 			("string", text, other_text),
 			("string type error", text, one),

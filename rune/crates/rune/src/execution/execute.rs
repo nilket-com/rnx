@@ -3565,7 +3565,13 @@ impl Executor {
 					t
 				}
 				Value::Function { .. } => super::value::Type::Function,
-				_ => store.tag(value)?,
+				_ => match store.tag(value)? {
+					super::value::Type::Iterator => store
+						.diagnostic_type(value)
+						.and_then(super::value::Type::of_iterator)
+						.ok_or_else(invalid)?,
+					tag => tag,
+				},
 			};
 			Value::Type(tag)
 		} else {
