@@ -49,6 +49,10 @@ pub trait Hooks: Send + Sync {
 	fn route_builds(&self) -> bool {
 		false
 	}
+	/// Checks the approvals of `HEAD` before a run that counts starts.
+	fn approvals(&self, _: &Path) -> Result<()> {
+		Ok(())
+	}
 	fn suite_debug_target(
 		&self,
 		build_targets: Option<&crate::build_targets::BuildTargets>,
@@ -339,6 +343,9 @@ pub struct Live;
 impl Hooks for Live {
 	fn route_builds(&self) -> bool {
 		true
+	}
+	fn approvals(&self, root: &Path) -> Result<()> {
+		crate::approval_origin::check(root)
 	}
 	fn disk_free(&self, path: &Path) -> Result<u64> {
 		disk_free(path)
@@ -3227,6 +3234,10 @@ fn run_with_failure_mode(settings: &Settings, failure_mode: FailureMode) -> Resu
 	publication_eligible(scope)?;
 	let development = crate::cli::development(scope);
 	let root = std::fs::canonicalize(&settings.root)?;
+	if !development {
+		// The first stage that needs an approval comes after long builds.
+		settings.hooks.approvals(&root)?;
+	}
 	let out = &settings.out;
 	// Inspect fresh targets before this invocation creates any directory.
 	let violation = fresh_violation(&root, settings.fresh, &settings.environment);

@@ -84,6 +84,25 @@ pub(crate) fn owner(build: &Value) -> Result<&str> {
 	build["binary"].as_str().context("missing runner")
 }
 
+/// How often each reviewed instruction of `__ptmalloc_init` runs, by the digest
+/// of the library: the read of the heap key once, its retry never. A live gate
+/// measures with the first library only. The other is for retained receipts.
+fn allocator_reads(library: &str) -> Option<Value> {
+	match library {
+		"74e5624e4c170ab0583b76f7dd2ccbb84a97abdfbb3aeccd8b20780d2fcbfbfa" => {
+			Some(serde_json::json!({
+				"0xb4a25": 1, "0xb4a2a": 1, "0xb4a4d": 1, "0xb4a52": 1, "0xb4c55": 1, "0xb4a70": 0
+			}))
+		}
+		"84039e504775f21108120293af37094656c586ae974c9b9b13aae26463e4a476" => {
+			Some(serde_json::json!({
+				"0xb49e5": 1, "0xb49ea": 1, "0xb4a0d": 1, "0xb4a12": 1, "0xb4c15": 1, "0xb4a30": 0
+			}))
+		}
+		_ => None,
+	}
+}
+
 /// Bind the outer exec observation to the same artifact set and mode as the
 /// inner observation. Paths may move together when evidence enters a cache.
 pub(crate) fn dispatch_proof(row: &Value, desc: &Value, proof: &Value) -> Result<()> {
@@ -109,10 +128,11 @@ pub(crate) fn dispatch_proof(row: &Value, desc: &Value, proof: &Value) -> Result
 		ensure!(
 			expected.is_string()
 				&& d["allocator"]["library_sha256"] == *expected
-				&& d["allocator"]["site_visits"]
-					== serde_json::json!({
-						"0xb49e5": 1, "0xb49ea": 1, "0xb4a0d": 1, "0xb4a12": 1, "0xb4c15": 1, "0xb4a30": 0
-					}),
+				&& d["allocator"]["site_visits"].is_object()
+				&& expected
+					.as_str()
+					.and_then(allocator_reads)
+					.is_some_and(|visits| visits == d["allocator"]["site_visits"]),
 			"missing accepted allocator read"
 		);
 	}
@@ -224,6 +244,34 @@ pub(crate) fn validate_row(row: &Value, desc: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// The policy, the script that counts the visits and the table here name the
+	/// same library and the same instructions.
+	#[test]
+	fn the_allocator_table_is_the_one_of_the_live_library() {
+		let policy: Value =
+			serde_json::from_str(include_str!("../../column/fixed_route_policy.json")).unwrap();
+		let library = policy["installed_setup"]["outer_reference"]["host_inputs"]["libraries"]
+			["/usr/lib/x86_64-linux-gnu/libc.so.6"]
+			.as_str()
+			.unwrap();
+		let visits = allocator_reads(library).unwrap();
+		let script = include_str!("../../column/ir_accounting.py");
+		assert!(script.contains(&format!("if library_sha256 != '{library}':")));
+		let table = script.split_once("dict.fromkeys((").unwrap().1;
+		let table = table.split_once("), 0)").unwrap().0;
+		let mut counted = table.split(", ").collect::<Vec<_>>();
+		counted.sort_unstable();
+		let visits = visits.as_object().unwrap();
+		let mut reviewed = visits.keys().map(String::as_str).collect::<Vec<_>>();
+		reviewed.sort_unstable();
+		assert_eq!(counted, reviewed);
+		let retry = visits.iter().filter(|(_, n)| **n == 0).map(|(pc, _)| pc);
+		for pc in retry {
+			assert!(script.contains(&format!("if visits[{pc}]:")), "{pc}");
+		}
+		assert!(allocator_reads("unreviewed").is_none());
+	}
 	use serde_json::json;
 
 	#[test]

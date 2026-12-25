@@ -6813,7 +6813,6 @@ file::validate_cli	rust.parameter	stock	stock	1
 file::delta	rust.binding	old	old	1
 file::impl Session::start	rust.binding	tmp	tmp	1
 @	tools/final/src/strix_anchor.rs
-file::approved_runtime	rust.binding	fresh	fresh	1
 file::changed_functions	rust.parameter	new	new	1
 file::changed_functions	rust.parameter	old	old	1
 file::differences	rust.binding	new	new	2

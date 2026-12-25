@@ -342,6 +342,38 @@ fn a_selected_scope_is_not_a_complete_final() {
 }
 
 #[test]
+fn a_refused_approval_stops_a_run_that_counts_before_it_writes() {
+	struct Refused;
+	impl Hooks for Refused {
+		fn approvals(&self, root: &Path) -> Result<()> {
+			controller::Live.approvals(root)
+		}
+		fn disk_free(&self, _: &Path) -> Result<u64> {
+			Ok(common::AMPLE_DISK_BYTES)
+		}
+		fn select(
+			&self,
+			_: &Path,
+			_: &Path,
+			_: Option<&[String]>,
+			_: &str,
+			_: &Environment,
+		) -> Result<Value> {
+			panic!("a stage was selected")
+		}
+	}
+	// The directory is no repository, so it holds no approval.
+	for scope in ["required", "complete", "docs"] {
+		let dir = Dir::new();
+		let mut s = settings(&dir.0, scope, None, Arc::new(Refused), Instant::now());
+		s.out = dir.0.join("out");
+		let refusal = controller::run(&s).unwrap_err();
+		assert!(format!("{refusal:#}").starts_with("approval tools/final/"));
+		assert!(!s.out.exists());
+	}
+}
+
+#[test]
 fn snapshot_errors_do_not_skip_release_and_a_passing_manifest_failure_keeps_bulk() {
 	struct Broken;
 	impl Hooks for Broken {

@@ -2,7 +2,7 @@
 use crate::{
 	fixed_route as fr,
 	pyjson::identity,
-	receipt::{atomic_json, digest},
+	receipt::digest,
 	strix_anchor::{runtime_capture, runtime_directory},
 };
 use anyhow::{Context, Result, ensure};
@@ -13,7 +13,7 @@ use std::{
 };
 
 const PREVIOUS: &str = "tools/final/nano-binutils-approval.json";
-const APPROVAL: &str = "tools/final/nano-recipe-approval.json";
+pub(crate) const APPROVAL: &str = "tools/final/nano-recipe-approval.json";
 const MAP: &str = "ci/execute_guard/module-map.tsv";
 pub const INPUTS: [&str; 6] = [
 	MAP,
@@ -28,7 +28,7 @@ fn read(p: &Path) -> Result<Value> {
 	Ok(serde_json::from_slice(&std::fs::read(p)?)?)
 }
 
-fn slot(area: &Path, recipe: &Value) -> Result<PathBuf> {
+pub(crate) fn slot(area: &Path, recipe: &Value) -> Result<PathBuf> {
 	Ok(area
 		.join("tool-recipes")
 		.join(identity(&fr::measurement_recipe(recipe)?)?))
@@ -109,19 +109,28 @@ fn witness(mut b: Value) -> Result<Value> {
 	Ok(b)
 }
 
-pub fn equality(before: &Value, after: &Value, policy: &Value) -> Result<Value> {
-	for item in [before, after] {
+/// Each capture is checked with the policy of its own time.
+pub fn equality(before: &Value, after: &Value, policies: [&Value; 2]) -> Result<Value> {
+	for (item, policy) in [before, after].into_iter().zip(policies) {
 		fr::validate_capture_matrix(&item["records"], policy)?;
 		ensure!(
 			item["revision"] == policy["anchor"] && item["status"] == "PASS",
 			"wrong anchor"
 		);
+		ensure!(
+			item["measurement_policy_sha256"] == identity(&fr::measurement_policy(policy)?)?,
+			"the capture is of another policy"
+		);
 	}
+	let same_policy = policies[0] == policies[1];
 	for key in [
 		"binary_sha256",
 		"measurement_policy_sha256",
 		"policy_sha256",
 	] {
+		if key != "binary_sha256" && !same_policy {
+			continue;
+		}
 		ensure!(
 			before[key].is_string() && before[key] == after[key],
 			"anchor changed {key}"
@@ -249,7 +258,6 @@ fn derive(
 	policy: &Value,
 	expected: &Value,
 	prior: &Value,
-	create: bool,
 ) -> Result<(Value, Value)> {
 	let prev = digest(&root.join(PREVIOUS))?;
 	ensure!(
@@ -290,12 +298,8 @@ fn derive(
 			&& fr::measurement_recipe(&capture["recipe"])? == fr::measurement_recipe(expected)?,
 		"wrong recipe"
 	);
-	let comparison = equality(prior, &capture, policy)?;
+	let comparison = equality(prior, &capture, [policy; 2])?;
 	let file = dir.join("EQUALITY.json");
-	if create {
-		ensure!(!file.try_exists()?, "occupied equality");
-		atomic_json(&file, &comparison)?;
-	}
 	ensure!(read(&file)? == comparison, "changed equality");
 	let fields = json!({"schema":"nano-tool-recipe-v1","host":"nano","publication":tool["publication"],"anchor":policy["anchor"],
  "host_inputs_sha256":identity(&policy["installed_setup"]["outer_reference"]["host_inputs"])?,
@@ -310,30 +314,6 @@ fn derive(
 	Ok((capture, approval))
 }
 
-pub(crate) fn prepare(area: &Path, root: &Path, dir: &Path) -> Result<()> {
-	let policy = read(&root.join(fr::POLICY))?;
-	let approval = read(&root.join(PREVIOUS))?;
-	let pins = read(&root.join("tools/final/host-tools.json"))?;
-	let (nano, _) = runtime_capture(
-		area,
-		&policy,
-		"nano",
-		&read(&root.join("tools/final/nano-anchor-approval.json"))?,
-	)?;
-	let prior_area = crate::strix_anchor::tool_area(area, &pins, &approval, &nano)?;
-	let (prior, _) = runtime_capture(&prior_area, &policy, "nano", &approval)?;
-	let result = read(&dir.join("RESULT.json"))?;
-	let path = Path::new(
-		result["runtime_capture_path"]
-			.as_str()
-			.context("missing runtime capture")?,
-	);
-	let recipe = &read(&path.join("ANCHOR.json"))?["recipe"];
-	ensure!(directory(area, &policy, recipe)? == dir, "wrong slot");
-	let (_, value) = derive(area, root, &policy, recipe, &prior, true)?;
-	atomic_json(&dir.join("APPROVAL.json"), &value)
-}
-
 pub(crate) fn verify(
 	area: &Path,
 	root: &Path,
@@ -344,9 +324,9 @@ pub(crate) fn verify(
 ) -> Result<Value> {
 	let path = root.join(APPROVAL);
 	if !standalone {
-		crate::gate_inputs::signed_approval(root, APPROVAL)?;
+		crate::approval_origin::recipe(root, APPROVAL)?;
 	}
-	let (capture, value) = derive(area, root, policy, expected, prior, false)?;
+	let (capture, value) = derive(area, root, policy, expected, prior)?;
 	ensure!(read(&path)? == value, "stale recipe approval");
 	Ok(capture)
 }

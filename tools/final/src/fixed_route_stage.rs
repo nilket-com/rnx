@@ -1276,7 +1276,7 @@ pub fn gate(o: &Options, root: &Path, env: &Environment, host: &mut dyn Host) ->
 	let status = result["status"].as_str().unwrap_or("FAIL");
 	if o.refresh_runtime_anchor
 		&& status == "PASS"
-		&& let Err(error) = crate::recipe_anchor::prepare(
+		&& let Err(error) = crate::runtime_anchor::prepare(
 			Path::new(env.get("RNX_FINAL_GATE_AREA").context("missing area")?),
 			root,
 			&retained,
@@ -1565,6 +1565,7 @@ fn run_gate(
 				json!(digest(&retained.join("HOST.json"))?),
 			),
 			("anchor_publication".into(), json!(publication)),
+			("before".into(), json!(baseline)),
 			(
 				"previous_capture_key".into(),
 				previous["capture_key"].clone(),
@@ -1690,6 +1691,7 @@ fn run_gate(
 		let on_strix = crate::strix_anchor::on_strix()?;
 		if standalone {
 			r.insert("publication_eligible".into(), json!(false));
+			r.insert("approval_origin_checked".into(), json!(false));
 		}
 		let approved = crate::strix_anchor::approved_runtime(
 			area,

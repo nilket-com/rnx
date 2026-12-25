@@ -101,25 +101,67 @@ fn key_set(value: &Value) -> Result<BTreeSet<String>> {
 }
 
 #[test]
-fn previous_libgcc_setup_is_for_retained_receipts_only() {
-	let mut policy: Value =
+fn earlier_libraries_are_for_retained_receipts_only() {
+	const LIB: &str = "/usr/lib/x86_64-linux-gnu";
+	let live: Value =
 		serde_json::from_str(include_str!("../../column/fixed_route_policy.json")).unwrap();
-	validate_policy(&policy).unwrap();
-	let libraries = "/installed_setup/outer_reference/host_inputs/libraries";
-	let libgcc = "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1";
-	policy.pointer_mut(libraries).unwrap()[libgcc] =
-		json!("9d339ecb409578d6a5d587e6c537a8f9589b8a13fefba30d167433a4b5758bee");
-	assert!(validate_policy(&policy).is_err());
-	validate_policy_for(&policy, true).unwrap();
-	policy.pointer_mut(libraries).unwrap()[libgcc] = json!("unreviewed");
-	assert!(validate_policy_for(&policy, true).is_err());
+	validate_policy(&live).unwrap();
+	let set = |policy: &mut Value, name: &str, digest: &str| {
+		let path = format!("{LIB}/{name}");
+		let libraries = "/installed_setup/outer_reference/host_inputs/libraries";
+		policy.pointer_mut(libraries).unwrap()[path] = json!(digest);
+		if name.starts_with("ld-") {
+			policy["relative_relocations"]["sha256"] = json!(digest);
+		}
+	};
+	let mut earlier = live.clone();
+	for (name, digest) in [
+		(
+			"ld-linux-x86-64.so.2",
+			"8ca1a184ad6a9326fa2a9aca9b21e78ee73b74eaf2970ee92131e17b1ba531df",
+		),
+		(
+			"libc.so.6",
+			"84039e504775f21108120293af37094656c586ae974c9b9b13aae26463e4a476",
+		),
+		(
+			"libm.so.6",
+			"5b6e6e88a31ee02d3b4587bdfe7a116a4cb21b941b1b3af09d03ff59b2212cb0",
+		),
+	] {
+		// One library of another update is no setup that was ever reviewed.
+		let mut mixed = live.clone();
+		set(&mut mixed, name, digest);
+		assert!(validate_policy_for(&mixed, true).is_err(), "{name}");
+		set(&mut earlier, name, digest);
+	}
+	let libgcc = "9d339ecb409578d6a5d587e6c537a8f9589b8a13fefba30d167433a4b5758bee";
+	let mut before = earlier.clone();
+	set(&mut before, "libgcc_s.so.1", libgcc);
+	for mut policy in [earlier, before] {
+		assert!(validate_policy(&policy).is_err());
+		validate_policy_for(&policy, true).unwrap();
+		// The calibration belongs to the loader of the same setup.
+		policy["relative_relocations"] = live["relative_relocations"].clone();
+		assert!(validate_policy_for(&policy, true).is_err());
+		set(&mut policy, "libgcc_s.so.1", "unreviewed");
+		assert!(validate_policy_for(&policy, true).is_err());
+	}
 }
+
+/// The installed setup with the libraries of the host, which a live gate needs.
+const INSTALLED_SETUP: &str = "aa377a9d347a44b78065b13dfafb140b83d9e84ae6ebff55ef6315fff389f6cb";
+/// The setups before the last two library updates, for retained receipts.
+const EARLIER_SETUPS: [&str; 2] = [
+	"0191ac80480c3bd570a7d83090c31bbf4ed08400f5ba70acd9f11355cbf96671",
+	"01cdc7083ecad6f275aa7da3b857785885c4999054f62c6c07a8d8e09330bcd4",
+];
 
 pub fn validate_policy(policy: &Value) -> Result<()> {
 	validate_policy_for(policy, false)
 }
 
-fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
+pub(crate) fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 	let kernels: BTreeSet<String> = match at(policy, "kernels")? {
 		Value::Array(a) => a.iter().map(|v| v.to_string()).collect(),
 		_ => BTreeSet::new(),
@@ -138,9 +180,8 @@ fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 			&& identity(&policy["native_setup"])?
 				== "b31375e03b1fa886b5d8534069a1f62496b42f523896e7e6e27573553d7e0bd2"
 			&& (historic_runtime
-				|| (retained_receipt
-					&& setup == "0191ac80480c3bd570a7d83090c31bbf4ed08400f5ba70acd9f11355cbf96671")
-				|| setup == "01cdc7083ecad6f275aa7da3b857785885c4999054f62c6c07a8d8e09330bcd4")
+				|| (retained_receipt && EARLIER_SETUPS.contains(&setup.as_str()))
+				|| setup == INSTALLED_SETUP)
 	} else {
 		(*version == 1 && policy.get("native_setup").is_none())
 			|| (*version == 2
@@ -166,21 +207,21 @@ fn validate_policy_for(policy: &Value, retained_receipt: bool) -> Result<()> {
 	}
 	if let Some(rule) = policy.get("relative_relocations") {
 		let calibration = identity(rule)?;
+		let reviewed: &[&str] = if historic_runtime {
+			&[
+				"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0",
+				"8d55bf9c3619a65eb0713938e89ce6ede725591c32f74814ea946ae8b8e7f33b",
+			]
+		} else if setup == INSTALLED_SETUP {
+			&["ba14d5e41fa753c01aa6633ad32a3de2e5cf5fe0c3775299bac0828efb08b1f6"]
+		} else {
+			&[
+				"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0",
+				"a19c316ac2984700d8edcd5a06145eb41ff88711f5ea2648f7a5dd7957df522d",
+			]
+		};
 		anyhow::ensure!(
-			meter.is_some()
-				&& if historic_runtime {
-					matches!(
-						calibration.as_str(),
-						"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0"
-							| "8d55bf9c3619a65eb0713938e89ce6ede725591c32f74814ea946ae8b8e7f33b"
-					)
-				} else {
-					matches!(
-						calibration.as_str(),
-						"d1936c1ce3a08e25e05cb91732022dc0ba3d59ad750a94bd15abda290b11c3b0"
-							| "a19c316ac2984700d8edcd5a06145eb41ff88711f5ea2648f7a5dd7957df522d"
-					)
-				},
+			meter.is_some() && reviewed.contains(&calibration.as_str()),
 			"unreviewed relocation calibration"
 		);
 	}

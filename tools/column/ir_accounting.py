@@ -320,10 +320,10 @@ def outer_stack_query(path, executable):
 
 def allocator_path(profile, library, library_sha256):
 	"""Witness only control flow in the reviewed libc. Never inspect the heap key."""
-	if library_sha256 != '84039e504775f21108120293af37094656c586ae974c9b9b13aae26463e4a476':
+	if library_sha256 != '74e5624e4c170ab0583b76f7dd2ccbb84a97abdfbb3aeccd8b20780d2fcbfbfa':
 		raise ValueError('unreviewed outer allocator implementation')
 	# Argument setup, syscall, full-read successor, clock-based retry.
-	visits = dict.fromkeys((0xb49e5, 0xb49ea, 0xb4a0d, 0xb4a12, 0xb4c15, 0xb4a30), 0)
+	visits = dict.fromkeys((0xb4a25, 0xb4a2a, 0xb4a4d, 0xb4a52, 0xb4c55, 0xb4a70), 0)
 	lines = Path(profile).read_text().splitlines()
 	names = {'ob': {}, 'fn': {}}
 	for line in lines:
@@ -352,8 +352,8 @@ def allocator_path(profile, library, library_sha256):
 			if obj == library and fn == '__ptmalloc_init' and not call and pc in visits:
 				visits[pc] += int(m[2] or 0)
 			call = False
-	if visits[0xb4a30]:
+	if visits[0xb4a70]:
 		raise ValueError('allocator entropy retry observed')
-	if any(count != 1 for pc, count in visits.items() if pc != 0xb4a30):
+	if any(count != 1 for pc, count in visits.items() if pc != 0xb4a70):
 		raise ValueError('missing verified allocator entropy read or full return')
 	return {'library_sha256': library_sha256, 'site_visits': {hex(pc): v for pc, v in visits.items()}}

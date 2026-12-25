@@ -117,6 +117,11 @@ fn main() {
 			rnx_final::file_adapter_parity::worker(&root(), &arguments[1..])
 		}
 		Some("stage") => rnx_final::stage::main(&arguments[1..], &root()),
+		Some("approvals") if arguments.len() == 1 => rnx_final::approval_origin::check(&root())
+			.map(|()| {
+				println!("PASS approvals");
+				0
+			}),
 		Some("corpus") => rnx_final::corpus::main(&arguments[1..]),
 		// Never resolved: a copied controller's build checkout may be gone.
 		Some("jobs") => rnx_final::jobs::main(

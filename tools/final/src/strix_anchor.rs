@@ -2,6 +2,7 @@
 //! payload. A signed implementation must approve its immutable receipt.
 use crate::fixed_route::{self, Cache};
 use crate::receipt::digest;
+use crate::runtime_anchor::{Chain, Inputs};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,6 +118,37 @@ pub(crate) fn approved_runtime(
 	if approval.get("previous_capture_key").is_none() {
 		return Ok(None);
 	}
+	let chain = Chain::read(root, policy, expected)?;
+	let (first, build) = recipe_capture(area, root, chain.first(), on_strix, standalone)?;
+	let capture = chain.verify(area, root, first, standalone)?;
+	let recipe = &capture["recipe"];
+	ensure!(
+		capture["revision"] == policy["anchor"]
+			&& capture["binary_sha256"] == build["sha256"]
+			&& capture["capture_paths"]["measured"] == build["measured"]
+			&& recipe["build"] == expected["build"]
+			&& recipe["toolchain"] == expected["toolchain"]
+			&& fixed_route::measurement_recipe(recipe)?
+				== fixed_route::measurement_recipe(expected)?,
+		"approved runtime anchor differs from the published build or host measurement recipe"
+	);
+	Ok(Some((capture, build)))
+}
+
+/// The capture and the build that were approved before any later update of the
+/// library, checked with the policy and the recipe of that time.
+pub(crate) fn recipe_capture(
+	area: &Path,
+	root: &Path,
+	inputs: &Inputs,
+	on_strix: bool,
+	standalone: bool,
+) -> Result<(Value, Value)> {
+	let Inputs {
+		policy,
+		recipe: expected,
+	} = inputs;
+	let approval = read(&root.join(NANO_APPROVAL))?;
 	let (publication, previous, build) = runtime_reference(area, root, policy)?;
 	let (nano, nano_packet) = runtime_capture(area, policy, "nano", &approval)?;
 	ensure!(
@@ -148,27 +180,16 @@ pub(crate) fn approved_runtime(
 		let tool = read(&root.join("tools/final/nano-binutils-approval.json"))?;
 		let pins = read(&root.join("tools/final/host-tools.json"))?;
 		let path = tool_area(area, &pins, &tool, &nano)?;
-		let (fresh, packet) = runtime_capture(&path, policy, "nano", &tool)?;
+		let (tool_capture, packet) = runtime_capture(&path, policy, "nano", &tool)?;
 		ensure!(
 			packet["anchor_publication"] == publication
 				&& packet["previous_capture_key"] == previous["capture_key"]
-				&& fresh["recipe"]["tooling"]["nm"] == tool["nm_sha256"],
+				&& tool_capture["recipe"]["tooling"]["nm"] == tool["nm_sha256"],
 			"wrong nano tool capture"
 		);
-		crate::recipe_anchor::verify(area, root, policy, expected, &fresh, standalone)?
+		crate::recipe_anchor::verify(area, root, policy, expected, &tool_capture, standalone)?
 	};
-	let recipe = &capture["recipe"];
-	ensure!(
-		capture["revision"] == policy["anchor"]
-			&& capture["binary_sha256"] == build["sha256"]
-			&& capture["capture_paths"]["measured"] == build["measured"]
-			&& recipe["build"] == expected["build"]
-			&& recipe["toolchain"] == expected["toolchain"]
-			&& fixed_route::measurement_recipe(recipe)?
-				== fixed_route::measurement_recipe(expected)?,
-		"approved runtime anchor differs from the published build or host measurement recipe"
-	);
-	Ok(Some((capture, build)))
+	Ok((capture, build))
 }
 
 pub(crate) fn tool_area(
