@@ -86,6 +86,19 @@ impl HostValue {
 		}
 	}
 
+	pub(super) fn parse_error_mut(&mut self) -> Option<&mut ParseError> {
+		match &mut self.contents {
+			Contents::ParseError(error) => Some(error),
+			Contents::Adapter { .. } | Contents::Array(_) => None,
+		}
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn is_utf8_error(&self) -> bool {
+		matches!(self.parse_error(), Some(ParseError::Utf8 { .. }))
+	}
+
 	pub(super) fn parse_error(&self) -> Option<&ParseError> {
 		match &self.contents {
 			Contents::ParseError(error) => Some(error),

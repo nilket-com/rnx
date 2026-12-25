@@ -22,6 +22,9 @@ impl Store {
 			.payload
 			.as_ref()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "readable value"))?;
+		if payload.is_utf8_error() {
+			return Ok(!self.utf8_error_taken(h)?);
+		}
 		Ok(entry.readers != super::sorting::EXCLUSIVE && !matches!(payload, Payload::Moved(_)))
 	}
 

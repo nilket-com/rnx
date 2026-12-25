@@ -81,6 +81,26 @@ impl Lower<'_, '_> {
 		let hir::Call::Meta { hash } = call.call else {
 			return Ok(false);
 		};
+		if let Some(function) = crate::function::methods::ByteFunction::named(hash) {
+			let (id, arity) = function.intrinsic();
+			if arity as usize == call.args.len() {
+				if !self.byte_function(function, hash, span)? {
+					return Ok(false);
+				}
+				let args = self.operands(call.args)?;
+				let (args_start, args_len) = self.function.arguments(&args)?;
+				self.emit(
+					Op::Call {
+						out,
+						function: id,
+						args_start,
+						args_len,
+					},
+					span,
+				)?;
+				return Ok(true);
+			}
+		}
 		let value = self.slot()?;
 		if !self.host_value(hash, value, span)? {
 			return Ok(false);
@@ -99,6 +119,28 @@ impl Lower<'_, '_> {
 		Ok(true)
 	}
 
+	/// Binds the program to the registration of `function` under `hash`, so that
+	/// a runtime with another one is refused before anything runs. False when
+	/// the context's own is not the standard one, and in a session.
+	fn byte_function(
+		&mut self,
+		function: crate::function::methods::ByteFunction,
+		hash: Hash,
+		span: Span,
+	) -> Result<bool> {
+		if !self.file_locals || !function.certified(self.context) {
+			return Ok(false);
+		}
+		let at = self.location(span);
+		let (id, arity) = function.intrinsic();
+		let body = code::NativeBody::Intrinsic(id, arity);
+		let target = (self.resolve)(Resolve::NativeMethod { hash, body }, at)?;
+		self.transaction
+			.byte_function(self.context, hash, target)
+			.map_err(|e| e.at(at))?;
+		Ok(true)
+	}
+
 	#[cold]
 	pub(super) fn host_count_error(
 		&mut self,
@@ -114,27 +156,36 @@ impl Lower<'_, '_> {
 	}
 
 	#[cold]
-	pub(super) fn host_value(&mut self, hash: Hash, out: u32, span: Span) -> Result<bool> {
+	fn host_callable(&mut self, hash: Hash, span: Span) -> Result<Option<u32>> {
 		self.check_byte_host(hash, span)?;
-		let id = if let Some(&id) = self.transaction.callable_ids.get(&hash) {
-			id
-		} else {
-			let Some(handler) = self.context.lookup_function(hash) else {
-				return Ok(false);
-			};
-			let identity = handler.debug_identity();
-			let Some((body, receiver)) = self.host_body(hash, span)? else {
-				return Ok(false);
-			};
-			let descriptor = code::HostCallable {
-				identity,
-				variadic_debug: matches!(body, Body::Debug),
-				receiver,
-			};
-			let at = self.location(span);
-			let id = (self.resolve)(Resolve::HostCallable(body), at)?;
-			self.transaction.register_callable(hash, id, descriptor)?;
-			id
+		Ok(Some(
+			if let Some(&id) = self.transaction.callable_ids.get(&hash) {
+				id
+			} else {
+				let Some(handler) = self.context.lookup_function(hash) else {
+					return Ok(None);
+				};
+				let identity = handler.debug_identity();
+				let Some((body, receiver)) = self.host_body(hash, span)? else {
+					return Ok(None);
+				};
+				let descriptor = code::HostCallable {
+					identity,
+					variadic_debug: matches!(body, Body::Debug),
+					receiver,
+				};
+				let at = self.location(span);
+				let id = (self.resolve)(Resolve::HostCallable(body), at)?;
+				self.transaction.register_callable(hash, id, descriptor)?;
+				id
+			},
+		))
+	}
+
+	#[cold]
+	pub(super) fn host_value(&mut self, hash: Hash, out: u32, span: Span) -> Result<bool> {
+		let Some(id) = self.host_callable(hash, span)? else {
+			return Ok(false);
 		};
 		let key = self.slot()?;
 		self.emit(
@@ -237,6 +288,12 @@ impl Lower<'_, '_> {
 					| crate::hash_in!(crate, ::std::string::String.from)
 			);
 			return Ok(Some((body, string_arg.then_some(TypeName::String))));
+		}
+		if let Some(function) = crate::function::methods::ByteFunction::named(hash) {
+			let (id, arity) = function.intrinsic();
+			return Ok(self
+				.byte_function(function, hash, span)?
+				.then_some((Intrinsic(id, arity), None)));
 		}
 		if let Some(cap) = vec_constructors::constructor(hash) {
 			return Ok(self.context.vec_constructor(cap).then_some((

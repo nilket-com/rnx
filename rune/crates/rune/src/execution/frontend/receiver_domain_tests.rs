@@ -244,6 +244,10 @@ fn excluded_native_payload_construction_and_constants_remain_refused() {
 	for (source, frontend_refusal) in [
 		("pub fn main(){Bytes::new()}", false),
 		(
+			"use std::collections::VecDeque;pub fn main(){VecDeque::new()}",
+			false,
+		),
+		(
 			"use std::collections::HashMap;pub fn main(){HashMap::new()}",
 			false,
 		),
@@ -265,7 +269,7 @@ fn excluded_native_payload_construction_and_constants_remain_refused() {
 			.with_diagnostics(&mut Diagnostics::new())
 			.build_vm()
 			.unwrap();
-		if source == r#"pub fn main(){b"x"}"# {
+		if [r#"pub fn main(){b"x"}"#, "pub fn main(){Bytes::new()}"].contains(&source) {
 			compile_source(source, &context).unwrap();
 			continue;
 		}

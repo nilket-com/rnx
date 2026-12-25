@@ -165,6 +165,12 @@ impl ByteMethod {
 		if id == Self::Clear.known_id() {
 			return Some(Self::Clear);
 		}
+		if id == Self::Construct.known_id() {
+			return Some(Self::Construct);
+		}
+		if id == Self::WithCapacity.known_id() {
+			return Some(Self::WithCapacity);
+		}
 		Self::CALLS
 			.get(id.checked_sub(Self::FIRST_ID)? as usize)
 			.copied()
@@ -185,6 +191,7 @@ impl ByteMethod {
 	pub(crate) fn arity(self) -> u32 {
 		match self {
 			Self::ExtendStr | Self::Reserve | Self::ReserveExact => 2,
+			Self::Construct => 0,
 			_ => 1,
 		}
 	}
@@ -250,6 +257,8 @@ pub(crate) struct ByteProviders {
 	pub(crate) installed: u32,
 	seen: u32,
 	closed: u32,
+	/// A module added a function to `FromUtf8Error`, which has none.
+	pub(crate) error_type: bool,
 }
 
 impl ByteProviders {
@@ -297,6 +306,12 @@ impl ByteProviders {
 		self.installed & !self.closed & method.bit() != 0
 	}
 
+	/// Whether nothing ever registered the byte function of `String` with the
+	/// method's key `key`. A removed one is not known to be absent.
+	pub(crate) fn never_registered(&self, key: Hash) -> bool {
+		ByteFunction::associated(key).is_none_or(|f| self.attempted & f.groups() == 0)
+	}
+
 	pub(crate) fn untouched(&self, key: Hash) -> bool {
 		ByteMethod::provider(key).is_none_or(|method| (self.seen | self.closed) & method.bit() == 0)
 	}
@@ -306,6 +321,12 @@ impl ByteProviders {
 // protocol registrations. The conversion belongs to String, independently.
 const BYTE_GROUP: u8 = 1;
 const CONVERSION: u8 = 2;
+const FROM_UTF8: u8 = 4;
+const AS_BYTES: u8 = 8;
+// The qualified names of the constructors and of the conversion. Only a use
+// of one of those functions depends on these.
+const CONSTRUCTOR_PATHS: u8 = 16;
+const CONVERSION_PATH: u8 = 32;
 pub(crate) const INTO_BYTES: Hash = crate::hash_in!(crate, ::std::string::String.into_bytes);
 pub(crate) const BYTE_KEYS: &[(Hash, bool)] = &[
 	(crate::hash_in!(crate, ::std::bytes::Bytes.is_empty), true),
@@ -564,6 +585,9 @@ pub(crate) const BYTE_KEYS: &[(Hash, bool)] = &[
 pub(crate) struct ByteEvidence {
 	pub(crate) complete: bool,
 	pub(crate) conversion: bool,
+	/// The groups whose only registration is the standard one. `matches`
+	/// ignores it: only a use of a `ByteFunction` depends on it.
+	standard: u8,
 	history: (u8, u8, u32, u32, u32),
 	handlers: crate::alloc::Vec<(Hash, rt::FunctionHandler)>,
 }
@@ -582,6 +606,10 @@ impl ByteEvidence {
 					.all(|((ka, a), (kb, b))| ka == kb && a.same_allocation(b)))
 	}
 
+	fn provides(&self, function: ByteFunction) -> bool {
+		self.standard & function.groups() == function.groups()
+	}
+
 	pub(crate) fn protects(key: Hash) -> bool {
 		BYTE_KEYS.iter().any(|&(k, _)| k == key)
 	}
@@ -589,12 +617,14 @@ impl ByteEvidence {
 
 impl ByteProviders {
 	fn group(key: Hash) -> u8 {
-		if key == INTO_BYTES {
-			CONVERSION
-		} else if ByteEvidence::protects(key) {
-			BYTE_GROUP
-		} else {
-			0
+		match ByteFunction::named(key) {
+			Some(ByteFunction::FromUtf8) => FROM_UTF8,
+			Some(ByteFunction::AsBytes) => AS_BYTES,
+			Some(ByteFunction::IntoBytes) if key == INTO_BYTES => CONVERSION,
+			Some(ByteFunction::IntoBytes) => CONVERSION_PATH,
+			_ if ByteEvidence::protects(key) => BYTE_GROUP,
+			Some(_) => CONSTRUCTOR_PATHS,
+			None => 0,
 		}
 	}
 
@@ -613,11 +643,13 @@ impl ByteProviders {
 	pub(crate) fn begin_module(&mut self, module: &crate::Module, trusted: bool) -> u8 {
 		self.snapshot.take();
 		let candidate = if module.bytes_prefix != 0 {
-			BYTE_GROUP
-		} else if !module.byte_originals.is_empty() {
-			CONVERSION
+			BYTE_GROUP | CONSTRUCTOR_PATHS
 		} else {
-			0
+			module
+				.byte_originals
+				.iter()
+				.filter_map(|(_, key, _)| ByteFunction::associated(*key))
+				.fold(0, |groups, function| groups | function.groups())
 		};
 		let mut touched = candidate;
 		let mut allowed = candidate & !self.attempted;
@@ -647,15 +679,22 @@ impl ByteProviders {
 				}
 			}
 		}
-		if allowed!=0 && (module.byte_originals.len()!=if candidate==BYTE_GROUP {29} else {1}
-            || !module.byte_originals.iter().all(|(position,key,original)| {
-                module.associated.get(*position).is_some_and(|assoc| {
-                    assoc.name.function_parameters==Hash::EMPTY
-                    && assoc.name.kind.hash(assoc.container)==*key
-                    && matches!(&assoc.kind, crate::module::ModuleAssociatedKind::Function(f)
-                        if f.handler.same_allocation(original) && !f.asynchronous && f.trait_hash.is_none())
-                })
-            })) {allowed=0;}
+		if candidate & BYTE_GROUP != 0 && module.byte_originals.len() != 29 {
+			allowed = 0;
+		}
+		if allowed != 0 {
+			for (position, key, original) in &module.byte_originals {
+				let genuine = module.associated.get(*position).is_some_and(|assoc| {
+					assoc.name.function_parameters == Hash::EMPTY
+						&& assoc.name.kind.hash(assoc.container) == *key
+						&& matches!(&assoc.kind, crate::module::ModuleAssociatedKind::Function(f)
+							if f.handler.same_allocation(original) && !f.asynchronous && f.trait_hash.is_none())
+				});
+				if !genuine {
+					allowed &= !Self::group(*key);
+				}
+			}
+		}
 		self.attempted |= touched;
 		self.valid &= !touched;
 		allowed
@@ -713,9 +752,11 @@ impl ByteProviders {
 		let evidence = crate::sync::Arc::try_new(ByteEvidence {
 			complete,
 			conversion,
+			// A function on `FromUtf8Error` spoils only the one that makes it.
+			standard: self.valid & if self.error_type { !FROM_UTF8 } else { !0 },
 			history: (
-				self.attempted,
-				self.valid,
+				self.attempted & (BYTE_GROUP | CONVERSION),
+				self.valid & (BYTE_GROUP | CONVERSION),
 				self.seen,
 				self.closed,
 				self.installed,
@@ -723,6 +764,125 @@ impl ByteProviders {
 			handlers,
 		})?;
 		Ok(self.snapshot.get_or_init(|| evidence).clone())
+	}
+}
+
+/// The functions that build a byte string or convert one, by either of the two
+/// keys of a registration: the method's and that of its qualified name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ByteFunction {
+	Construct,
+	WithCapacity,
+	FromVec,
+	FromUtf8,
+	AsBytes,
+	IntoBytes,
+}
+
+impl ByteFunction {
+	pub(crate) const FROM_UTF8_ID: u32 = 0x8000_3018;
+	pub(crate) const AS_BYTES_ID: u32 = 0x8000_3019;
+
+	/// The function registered under the method key `key`.
+	pub(crate) fn associated(key: Hash) -> Option<Self> {
+		Some(match key {
+			crate::hash_in!(crate, ::std::bytes::Bytes.new) => Self::Construct,
+			crate::hash_in!(crate, ::std::bytes::Bytes.with_capacity) => Self::WithCapacity,
+			crate::hash_in!(crate, ::std::bytes::Bytes.from_vec) => Self::FromVec,
+			crate::hash_in!(crate, ::std::string::String.from_utf8) => Self::FromUtf8,
+			crate::hash_in!(crate, ::std::string::String.as_bytes) => Self::AsBytes,
+			INTO_BYTES => Self::IntoBytes,
+			_ => return None,
+		})
+	}
+
+	/// The function that `hash` names in a path.
+	pub(crate) fn named(hash: Hash) -> Option<Self> {
+		Some(match hash {
+			crate::hash_in!(crate, ::std::bytes::Bytes::new) => Self::Construct,
+			crate::hash_in!(crate, ::std::bytes::Bytes::with_capacity) => Self::WithCapacity,
+			crate::hash_in!(crate, ::std::bytes::Bytes::from_vec) => Self::FromVec,
+			crate::hash_in!(crate, ::std::string::String::from_utf8) => Self::FromUtf8,
+			crate::hash_in!(crate, ::std::string::String::as_bytes) => Self::AsBytes,
+			crate::hash_in!(crate, ::std::string::String::into_bytes) => Self::IntoBytes,
+			_ => return Self::associated(hash),
+		})
+	}
+
+	/// The method's key and that of the qualified name.
+	pub(crate) fn keys(self) -> [Hash; 2] {
+		match self {
+			Self::Construct => [
+				crate::hash_in!(crate, ::std::bytes::Bytes.new),
+				crate::hash_in!(crate, ::std::bytes::Bytes::new),
+			],
+			Self::WithCapacity => [
+				crate::hash_in!(crate, ::std::bytes::Bytes.with_capacity),
+				crate::hash_in!(crate, ::std::bytes::Bytes::with_capacity),
+			],
+			Self::FromVec => [
+				crate::hash_in!(crate, ::std::bytes::Bytes.from_vec),
+				crate::hash_in!(crate, ::std::bytes::Bytes::from_vec),
+			],
+			Self::FromUtf8 => [
+				crate::hash_in!(crate, ::std::string::String.from_utf8),
+				crate::hash_in!(crate, ::std::string::String::from_utf8),
+			],
+			Self::AsBytes => [
+				crate::hash_in!(crate, ::std::string::String.as_bytes),
+				crate::hash_in!(crate, ::std::string::String::as_bytes),
+			],
+			Self::IntoBytes => [
+				INTO_BYTES,
+				crate::hash_in!(crate, ::std::string::String::into_bytes),
+			],
+		}
+	}
+
+	/// Every group of its keys.
+	fn groups(self) -> u8 {
+		match self {
+			Self::Construct | Self::WithCapacity | Self::FromVec => BYTE_GROUP | CONSTRUCTOR_PATHS,
+			Self::FromUtf8 => FROM_UTF8,
+			Self::AsBytes => AS_BYTES,
+			Self::IntoBytes => CONVERSION | CONVERSION_PATH,
+		}
+	}
+
+	/// The engine's operation and its number of arguments.
+	pub(crate) fn intrinsic(self) -> (u32, u32) {
+		match self {
+			Self::Construct => (ByteMethod::Construct.known_id(), 0),
+			Self::WithCapacity => (ByteMethod::WithCapacity.known_id(), 1),
+			Self::FromVec => (ByteMethod::FromVec.known_id(), 1),
+			Self::FromUtf8 => (Self::FROM_UTF8_ID, 1),
+			Self::AsBytes => (Self::AS_BYTES_ID, 1),
+			Self::IntoBytes => (crate::execution::code::STRING_INTO_LOCAL_BYTES, 1),
+		}
+	}
+
+	/// Whether this is still the standard function under both of its keys, in a
+	/// context whose byte strings are the standard ones.
+	pub(crate) fn certified(self, context: &crate::Context) -> bool {
+		let [method, path] = self.keys().map(|key| context.lookup_function(key));
+		method.zip(path).is_some_and(|(a, b)| a.same_allocation(b))
+			&& context
+				.byte_providers
+				.evidence(context)
+				.is_ok_and(|evidence| evidence.complete && evidence.provides(self))
+	}
+
+	/// Whether `runtime` has `expected` under both keys, registered once.
+	pub(crate) fn matches_runtime(
+		self,
+		runtime: &rt::RuntimeContext,
+		expected: &rt::FunctionHandler,
+	) -> bool {
+		self.keys().iter().all(|key| {
+			runtime
+				.function(key)
+				.is_some_and(|actual| expected.same_allocation(actual))
+		}) && runtime.bytes.as_ref().is_some_and(|b| b.provides(self))
 	}
 }
 

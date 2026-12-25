@@ -2,12 +2,16 @@
 //! checked before execution.
 use super::super::error::Refusal;
 use super::*;
+use crate::function::methods::ByteFunction;
 use crate::{Context, Hash, TypeHash};
 
 const BYTES: Hash = crate::runtime::Bytes::HASH;
 
 fn byte_adapter(context: &Context, key: Hash) -> Option<NativeBody> {
 	context.lookup_function(key)?;
+	if ByteFunction::associated(key).is_some_and(|f| !f.certified(context)) {
+		return None;
+	}
 	let method = crate::function::methods::ByteMethod::provider(key)?;
 	context
 		.byte_providers
@@ -18,6 +22,7 @@ fn byte_adapter(context: &Context, key: Hash) -> Option<NativeBody> {
 fn absent(context: &Context, receiver: Hash, key: Hash) -> bool {
 	context.lookup_function(key).is_none()
 		&& (receiver != BYTES || context.byte_providers.untouched(key))
+		&& (receiver != crate::alloc::String::HASH || context.byte_providers.never_registered(key))
 }
 
 /// A script method or an ordinary function adapting a certified native method.
@@ -42,6 +47,7 @@ fn native_method(
 	receiver: Hash,
 	name: Hash,
 	script_provider: bool,
+	files: bool,
 	nominals: impl Iterator<Item = Hash>,
 ) -> Option<NativeBody> {
 	use crate::function::{number, object, text, variant};
@@ -59,6 +65,16 @@ fn native_method(
 		&& context.vec_resize()
 	{
 		return Some(NativeBody::Intrinsic(super::VEC_RESIZE, 3));
+	}
+
+	if receiver == crate::alloc::String::HASH && files {
+		let key = Hash::associated_function(receiver, name);
+		if let Some(function) = ByteFunction::associated(key) {
+			let (id, arity) = function.intrinsic();
+			return function
+				.certified(context)
+				.then_some(NativeBody::Intrinsic(id, arity));
+		}
 	}
 
 	if receiver == crate::alloc::String::HASH && !script_provider {
@@ -318,6 +334,11 @@ impl Code {
 				if let Some(expected) = &method.native {
 					let actual = runtime.function(&method.hash).ok_or_else(invalid)?;
 					if !expected.same_allocation(actual) {
+						return Err(invalid());
+					}
+					if ByteFunction::named(method.hash)
+						.is_some_and(|f| !f.matches_runtime(runtime, expected))
+					{
 						return Err(invalid());
 					}
 				}
@@ -648,6 +669,7 @@ impl CompileTransaction {
 							receiver,
 							name,
 							query.method_script.closed(name),
+							self.files,
 							query.items.keys().map(|id| pool.item_type_hash(*id)),
 						)
 						.is_some()
@@ -693,15 +715,21 @@ impl CompileTransaction {
 					receiver,
 					name,
 					query.method_script.closed(name),
+					self.files,
 					query.items.keys().map(|id| pool.item_type_hash(*id)),
 				)
 				.ok_or_else(|| Error::refused(Refusal::Method))?;
+				if receiver == crate::alloc::String::HASH
+					&& ByteFunction::associated(hash).is_some()
+				{
+					self.byte_producer(context, false)?;
+				}
 				let id = resolve(hash, Some(native))?;
 				self.builder
 					.record_method(hash, id, Some(handler.clone()))?;
 				continue;
 			}
-			if receiver == BYTES && !context.byte_providers.untouched(hash) {
+			if !absent(context, receiver, hash) {
 				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(hash)?;
@@ -716,6 +744,19 @@ impl CompileTransaction {
 }
 
 impl CompileTransaction {
+	/// Admits the use of `function` under `key`, bound to its registration.
+	/// `target` is an ordinary function that runs it.
+	pub(crate) fn byte_function(
+		&mut self,
+		context: &Context,
+		key: Hash,
+		target: u32,
+	) -> Result<()> {
+		let handler = context.lookup_function(key).ok_or_else(invalid)?.clone();
+		self.byte_producer(context, false)?;
+		self.builder.record_method(key, target, Some(handler))
+	}
+
 	pub(crate) fn byte_producer(&mut self, context: &Context, conversion: bool) -> Result<()> {
 		let evidence = context.byte_providers.evidence(context)?;
 		if !evidence.complete || (conversion && !evidence.conversion) {

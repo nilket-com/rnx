@@ -8887,7 +8887,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-ctor",
 		r#"pub fn main(_){println!("once");std::bytes::Bytes::new()}"#,
 		None,
-		Some(r#"Native"#),
+		None,
 		"once\nb\"\"\n",
 		"",
 	);
@@ -10013,7 +10013,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-constructor",
 		r#"pub fn main(_){println!("once");let x=Bytes::new();x.is_empty()}"#,
 		None,
-		Some(r#"Native"#),
+		None,
 		"once\ntrue\n",
 		"",
 	);
@@ -11020,7 +11020,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-constructor",
 		r#"pub fn main(_){println!("once");let x=Bytes::new();x.first()}"#,
 		None,
-		Some(r#"Native"#),
+		None,
 		"once\nNone\n",
 		"",
 	);
@@ -12865,7 +12865,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-constructor",
 		r#"pub fn main(_){println!("once");let x=Bytes::new();x[0]}"#,
 		None,
-		Some(r#"Native"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 52: Panicked: missing bytes slice\n  pub fn main(_){println!(\"once\");let x=Bytes::new();x[0]}\n                                                     ^\n",
 	);
@@ -22455,5 +22455,61 @@ fn iterator_type_values_match_the_file_oracle() {
 		let root = scratch(name);
 		fs::write(root.join("main.rn"), source).unwrap();
 		verify(&root, &[], "rnx: engine=execution ");
+	}
+}
+
+#[test]
+fn byte_conversions_match_the_file_oracle() {
+	for (name, source, success) in [
+		(
+			"byte-conversions-round-trip",
+			r#"fn bytes(s) { s.as_bytes() }
+			pub fn main(_) {
+				let make=std::bytes::Bytes::from_vec; let read=String::from_utf8;
+				for s in ["", "a\0b", "h\u{e9}\u{20ac}\u{1f600}"] {
+					let b=bytes(s); b.push(33); println!("{:?} {:?} {}", b, read(b), s);
+				}
+				println!("{:?} {:?}", make([104u8, 105, 255]), read(make([104, 105])));
+				let t="owned"; let u=t; println!("{:?} {}", t.into_bytes(), is_readable(u));
+				let b=Bytes::with_capacity(9); println!("{} {}", b.capacity(), b.len());
+			}"#,
+			true,
+		),
+		(
+			"byte-conversions-invalid-text",
+			r#"pub fn main(_) {
+				for b in [b"\x80", b"\xe2\x82", b"\xc0\xaf", b"\xed\xa0\x80", b"\xf4\x90\x80\x80"] {
+					let e=match String::from_utf8(b) { Err(e) => e, _ => "text" };
+					let other=e; let f=move || is_readable(e);
+					println!("{} {}", std::any::type_name_of_val(other), std::any::Type::of_val(other));
+					println!("{} {}", is_readable(other), f());
+				}
+			}"#,
+			true,
+		),
+		(
+			"byte-conversions-returned-error",
+			r#"pub fn main(_) { String::from_utf8(b"\xff")? }"#,
+			false,
+		),
+		(
+			"byte-conversions-bad-element",
+			r#"pub fn main(_) { println!("once"); let v=[1, 256, "a"]; Bytes::from_vec(v) }"#,
+			false,
+		),
+		(
+			"byte-conversions-bad-capacity",
+			r#"pub fn main(_) { println!("once"); Bytes::with_capacity(-1) }"#,
+			false,
+		),
+		(
+			"byte-conversions-wrong-type",
+			r#"pub fn main(_) { println!("once"); "ab".from_utf8() }"#,
+			false,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
 	}
 }

@@ -434,6 +434,10 @@ pub enum Detail {
 	},
 	/// A byte-string index was outside the live slice.
 	MissingBytesSlice,
+	/// No allocator can provide this many bytes.
+	AllocationFailed {
+		bytes: usize,
+	},
 }
 
 impl Detail {
@@ -855,6 +859,9 @@ impl fmt::Display for Message<'_> {
 			),
 			ExpectedBool { found } => messages::expected_type(f, TypeName::Bool, found),
 			CapacityOverflow => f.write_str("Capacity overflow"),
+			AllocationFailed { bytes } => {
+				write!(f, "Failed to allocate {bytes} bytes of memory")
+			}
 			ValueDepth => f.write_str("Value is nested too deeply to walk, limit is 64"),
 			ExpectedType { expected, found } => messages::expected_type(f, expected, found),
 			NumericArgumentType {

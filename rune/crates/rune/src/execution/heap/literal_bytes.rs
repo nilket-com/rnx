@@ -1,5 +1,10 @@
 //! Byte leaves shared by ordinary dispatch and literal instructions.
+use super::host_value::HostValue;
+use super::parse_number::ParseError;
 use super::*;
+use crate::execution::error::{Detail, HostCause, IntTarget, IntValue, MovedAccess, TypeName};
+use crate::TypeHash;
+use core::alloc::Layout;
 
 impl Store {
 	pub(crate) fn import_host_bytes(&mut self, bytes: &[u8]) -> Result<Value> {
@@ -9,9 +14,10 @@ impl Store {
 	}
 
 	pub(crate) fn read_byte(&self, receiver: Value, index: usize) -> Result<Value> {
-		let byte = self.local_bytes(receiver)?.get(index).ok_or_else(|| {
-			err(ErrorKind::Panic).with_detail(super::super::error::Detail::MissingBytesSlice)
-		})?;
+		let byte = self
+			.local_bytes(receiver)?
+			.get(index)
+			.ok_or_else(|| err(ErrorKind::Panic).with_detail(Detail::MissingBytesSlice))?;
 		Ok(Value::U64(u64::from(*byte)))
 	}
 
@@ -19,7 +25,6 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn byte_range(&mut self, value: Value, index: Value) -> Result<Value> {
-		use super::super::error::Detail;
 		let bytes = self.local_bytes(value)?;
 		let Value::Heap(range) = index else {
 			return Err(err(ErrorKind::InvalidCode));
@@ -72,7 +77,6 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn write_byte(&mut self, receiver: Value, key: Value, input: Value) -> Result<()> {
-		use super::super::error::{Detail, IntTarget, IntValue};
 		self.local_bytes_mut(receiver)?;
 		let expected_number = |value| match self.diagnostic_type(value) {
 			Some(found) => err(ErrorKind::Type).with_detail(Detail::ExpectedNumber { found }),
@@ -133,11 +137,7 @@ impl Store {
 	/// Transfer ownership to a fresh handle so every alias of the source sees
 	/// the same moved String. The backing allocation and its charge stay paired.
 	pub(crate) fn string_into_local_bytes(&mut self, source: Value) -> Result<Value> {
-		use super::super::error::MovedAccess;
-		self.argument(source, 0, MovedAccess::Take)?;
-		if self.tag(source)? != Type::String {
-			return Err(err(ErrorKind::InvalidCode));
-		}
+		self.typed_argument(source, Type::String, MovedAccess::Take)?;
 		let dest = self.take_capture(source)?;
 		let Value::Heap(handle) = dest else {
 			unreachable!()
@@ -175,8 +175,7 @@ impl Store {
 		let bytes = self.local_bytes_mut(receiver)?;
 		let length = bytes.len();
 		let dest = bytes.get_mut(index).ok_or_else(|| {
-			err(ErrorKind::IndexOutOfBounds)
-				.with_detail(super::super::error::Detail::OutOfRange { index, length })
+			err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange { index, length })
 		})?;
 		*dest = byte;
 		#[cfg(test)]
@@ -185,7 +184,6 @@ impl Store {
 	}
 
 	pub(crate) fn push_local_byte(&mut self, receiver: Value, argument: Value) -> Result<()> {
-		use super::super::error::{Detail, HostCause, IntTarget, IntValue};
 		let Some(integer) = IntValue::of(argument) else {
 			let found = self
 				.diagnostic_type(argument)
@@ -280,23 +278,12 @@ impl Store {
 		method: crate::function::methods::ByteMethod,
 		args: &[Value],
 	) -> Result<Value> {
-		use super::super::error::{Detail, HostCause, MovedAccess, TypeName};
 		use crate::function::methods::ByteMethod as M;
 		if args.len() != method.arity() as usize || self.tag(args[0])? != Type::Bytes {
 			return Err(err(ErrorKind::InvalidCode));
 		}
 		let receiver = args[0];
 		let access = match method {
-			M::FromVec => {
-				return Err(
-					err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
-						cause: HostCause::ExpectedType,
-						arg: 0,
-						expected: TypeName::Vec,
-						found: TypeName::Bytes,
-					}),
-				)
-			}
 			M::First | M::Last | M::AsVec | M::Capacity => MovedAccess::Read,
 			M::IntoVec => MovedAccess::Take,
 			M::Clear | M::ExtendStr | M::Reserve | M::ReserveExact | M::ShrinkToFit => {
@@ -370,7 +357,6 @@ impl Store {
 		extra: usize,
 		text: Option<Value>,
 	) -> Result<Value> {
-		use super::super::error::Detail;
 		use crate::function::methods::ByteMethod as M;
 		let Value::Heap(handle) = receiver else {
 			return Err(err(ErrorKind::InvalidCode));
@@ -474,6 +460,176 @@ impl Store {
 			for child in payload.admission_children() {
 				discover(child, &mut visited, &mut pending)?;
 			}
+		}
+		Ok(())
+	}
+}
+
+/// Allocators hand out whole blocks of at least this size, so a request that
+/// cannot be rounded up to one fails without an attempt. The store's limit
+/// comes after this, and the allocator's own failure last.
+const BLOCK: usize = 2 * size_of::<usize>();
+
+impl Store {
+	/// The first argument of a native function: its type, then its access.
+	fn typed_argument(&mut self, value: Value, expected: Type, access: MovedAccess) -> Result<()> {
+		if !matches!(value, Value::Heap(_)) || self.tag(value)? != expected {
+			let found = self
+				.diagnostic_type(value)
+				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+			return Err(
+				err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
+					cause: HostCause::ExpectedType,
+					arg: 0,
+					expected: TypeName::from_type(expected),
+					found,
+				}),
+			);
+		}
+		self.argument(value, 0, access)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn bytes_with_capacity(&mut self, capacity: Option<Value>) -> Result<Value> {
+		let capacity = match capacity {
+			Some(value) => self.usize_argument(value, 0)?,
+			None => 0,
+		};
+		if capacity > isize::MAX as usize {
+			return Err(err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow));
+		}
+		let failed =
+			|| err(ErrorKind::Allocation).with_detail(Detail::AllocationFailed { bytes: capacity });
+		if Layout::from_size_align(capacity, BLOCK).is_err() {
+			return Err(failed());
+		}
+		self.admission_room(capacity)?;
+		let bytes = Vec::try_with_capacity(capacity).map_err(|_| failed())?;
+		self.admit_bytes(bytes)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn bytes_from_vec(&mut self, source: Value) -> Result<Value> {
+		self.typed_argument(source, Type::Vec, MovedAccess::Take)?;
+		// Every name of the vector loses it, also when an element is refused.
+		let taken = self.take_capture(source)?;
+		let result = self.bytes_of(taken);
+		match (result, self.release(taken)) {
+			(Ok(value), Ok(())) => Ok(value),
+			(Ok(value), Err(error)) => {
+				let _ = self.release(value);
+				Err(error)
+			}
+			(Err(error), _) => Err(error),
+		}
+	}
+
+	fn bytes_of(&mut self, source: Value) -> Result<Value> {
+		let Value::Heap(handle) = source else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Payload::List { values, .. } = self.payload(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		self.admission_room(values.len())?;
+		let mut bytes = Vec::try_with_capacity(values.len())?;
+		for &value in values {
+			let integer = IntValue::of(value).ok_or_else(|| match self.diagnostic_type(value) {
+				Some(found) => err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
+					cause: HostCause::ExpectedNumber,
+					arg: 0,
+					found,
+				}),
+				None => err(ErrorKind::InvalidCode),
+			})?;
+			bytes.try_push(u8::try_from(integer.wide()).map_err(|_| {
+				err(ErrorKind::IntegerCoercion).with_detail(Detail::NumericArgumentCoerce {
+					cause: HostCause::IntegerCoercion,
+					arg: 0,
+					value: integer,
+					to: IntTarget::U8,
+				})
+			})?)?;
+		}
+		self.admit_bytes(bytes)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn string_as_bytes(&mut self, source: Value) -> Result<Value> {
+		self.typed_argument(source, Type::String, MovedAccess::Read)?;
+		let mut copy = self.byte_copy_buffer(self.text(source)?.len())?;
+		copy.try_extend_from_slice(self.text(source)?.as_bytes())?;
+		self.admit_bytes(copy)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn string_from_utf8(&mut self, source: Value) -> Result<Value> {
+		self.typed_argument(source, Type::Bytes, MovedAccess::Read)?;
+		let text = core::str::from_utf8(self.local_bytes(source)?).ok();
+		let success = text.is_some();
+		let child = match text {
+			Some(text) => {
+				self.admission_room(text.len())?;
+				self.string_owned(String::try_from(text)?)?
+			}
+			None => self.utf8_error()?,
+		};
+		let result = self.variant(Type::Result, success, Some(child));
+		match (result, self.release(child)) {
+			(Ok(result), Ok(())) => Ok(result),
+			(Ok(result), Err(error)) => {
+				let _ = self.release(result);
+				Err(error)
+			}
+			(Err(error), _) => Err(error),
+		}
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn utf8_error(&mut self) -> Result<Value> {
+		let error = HostValue::from_parse_error(ParseError::Utf8 { taken: false });
+		self.host_room(error.bytes, 1)?;
+		let nominal = super::super::nominal::intern(
+			crate::alloc::string::FromUtf8Error::HASH.into_inner(),
+			super::formatting::UTF8_ERROR,
+		)?;
+		self.admit(Payload::Host {
+			tag: Type::Host(nominal),
+			value: Box::try_new(error).map_err(crate::alloc::Error::from)?,
+		})
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn utf8_error_taken(&self, handle: Handle) -> Result<bool> {
+		match self.payload(handle)? {
+			Payload::Host { value, .. } => match value.parse_error() {
+				Some(ParseError::Utf8 { taken }) => Ok(*taken),
+				_ => Err(err(ErrorKind::InvalidCode)),
+			},
+			_ => Err(err(ErrorKind::InvalidCode)),
+		}
+	}
+
+	/// Marks the error as taken for all its names. A second take is an error.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn take_utf8_error(&mut self, handle: Handle) -> Result<()> {
+		let Payload::Host { value, .. } = self.mutable(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Some(ParseError::Utf8 { taken }) = value.parse_error_mut() else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		if core::mem::replace(taken, true) {
+			return Err(err(ErrorKind::AccessConflict).with_detail(Detail::Moved {
+				access: MovedAccess::Take,
+			}));
 		}
 		Ok(())
 	}

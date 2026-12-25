@@ -303,6 +303,8 @@ fn type_value(tag: Type, sink: &mut Sink<'_>) -> Result<()> {
 	sink.formatted(format_args!("{:?}", crate::runtime::Type::new(hash)))
 }
 
+pub(super) const UTF8_ERROR: &str = "::std::string::FromUtf8Error";
+
 #[cold]
 #[inline(never)]
 fn format_parse_error(
@@ -316,6 +318,8 @@ fn format_parse_error(
 		(ParseError::Integer(error), true) => sink.formatted(format_args!("{error:?}")),
 		(ParseError::Float(error), false) => sink.formatted(format_args!("{error}")),
 		(ParseError::Float(error), true) => sink.formatted(format_args!("{error:?}")),
+		// Printed with its address, which only the caller has.
+		(ParseError::Utf8 { .. }, _) => Err(invalid()),
 	}
 }
 
@@ -984,7 +988,17 @@ impl Store {
 					let Some(error) = host.parse_error() else {
 						return Err(self.no_display(value));
 					};
-					format_parse_error(error, debug, sink)?;
+					if !matches!(error, super::parse_number::ParseError::Utf8 { .. }) {
+						format_parse_error(error, debug, sink)?;
+					} else if !debug {
+						return Err(self.no_display(value));
+					} else if sink.debug_line {
+						let identity = handle_identity(handle);
+						sink.formatted(format_args!("<{UTF8_ERROR} object at 0x{identity:x}>"))?;
+					} else {
+						let entry = self.entry(handle)?;
+						sink.formatted(format_args!("<{UTF8_ERROR} object at {entry:p}>"))?;
+					}
 				}
 				Payload::Bytes(bytes) if debug || sink.debug_line => {
 					sink.formatted(format_args!("{:?}", bytes.as_slice()))?;

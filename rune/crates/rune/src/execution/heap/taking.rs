@@ -55,6 +55,15 @@ impl Store {
 			return Err(err(ErrorKind::InvalidCode));
 		}
 		let tag = payload.tag();
+		if payload.is_utf8_error() {
+			// The value has no content, so its new owner gets a new entry.
+			if self.utf8_error_taken(old)? {
+				return self.take_utf8_error(old).map(|()| value);
+			}
+			let destination = self.utf8_error()?;
+			self.take_utf8_error(old)?;
+			return Ok(destination);
+		}
 		let charged = entry.charged_bytes();
 		let iterator_name = if tag == Type::Iterator {
 			self.prepare_opaque_drop(old)?

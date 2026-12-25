@@ -227,6 +227,13 @@ impl Iterator for Children<'_> {
 }
 
 impl Payload {
+	/// Whether this is the error of `String::from_utf8`. Inline up to the
+	/// kind of the payload, since every drop asks.
+	#[inline(always)]
+	fn is_utf8_error(&self) -> bool {
+		matches!(self, Self::Host { value, .. } if value.is_utf8_error())
+	}
+
 	fn record_fields(&self) -> Result<&Vec<(String, Value)>> {
 		match self {
 			Self::Object { fields, .. } | Self::Record { fields, .. } => Ok(fields),
@@ -2111,6 +2118,9 @@ impl Store {
 		}
 		if matches!(payload, Payload::SortGuard(_)) {
 			return Err(err(ErrorKind::InvalidCode));
+		}
+		if payload.is_utf8_error() {
+			return self.take_utf8_error(h);
 		}
 		self.children_room(payload)?;
 		let bytes = self

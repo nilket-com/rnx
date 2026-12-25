@@ -88,8 +88,12 @@ impl Executor {
 		count: u32,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
-		let method = crate::function::methods::ByteMethod::from_id(id).ok_or_else(invalid)?;
-		if count != method.arity() || out >= function.slots {
+		use crate::function::methods::{ByteFunction, ByteMethod};
+		let method = match id {
+			ByteFunction::FROM_UTF8_ID | ByteFunction::AS_BYTES_ID => None,
+			_ => Some(ByteMethod::from_id(id).ok_or_else(invalid)?),
+		};
+		if count != method.map_or(1, ByteMethod::arity) || out >= function.slots {
 			return Err(invalid());
 		}
 		let destination = base
@@ -111,7 +115,14 @@ impl Executor {
 				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
 				.ok_or_else(invalid)?;
 		}
-		let result = store.byte_method(method, &values[..count as usize])?;
+		let result = match method {
+			Some(ByteMethod::Construct) => store.bytes_with_capacity(None)?,
+			Some(ByteMethod::WithCapacity) => store.bytes_with_capacity(Some(values[0]))?,
+			Some(ByteMethod::FromVec) => store.bytes_from_vec(values[0])?,
+			Some(method) => store.byte_method(method, &values[..count as usize])?,
+			None if id == ByteFunction::AS_BYTES_ID => store.string_as_bytes(values[0])?,
+			None => store.string_from_utf8(values[0])?,
+		};
 		self.put(store, destination, result)
 	}
 }

@@ -1,6 +1,7 @@
 //! Cold diagnostic identity for opaque objects; release/access paths never consult it.
 use super::*;
 use crate::execution::error::TypeName;
+use crate::TypeHash;
 
 impl Store {
 	#[cold]
@@ -49,6 +50,12 @@ impl Store {
 // arguments. Diagnostic TypeName Display intentionally omits those prefixes.
 pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
 	Some(match name {
+		TypeName::Struct(n)
+			if super::super::nominal::hash_copy(n)
+				== Some(crate::alloc::string::FromUtf8Error::HASH.into_inner()) =>
+		{
+			super::formatting::UTF8_ERROR
+		}
 		TypeName::Range => "::std::ops::Range",
 		TypeName::RangeInclusive => "::std::ops::RangeInclusive",
 		TypeName::RangeFrom => "::std::ops::RangeFrom",

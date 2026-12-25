@@ -205,12 +205,15 @@ pub(crate) struct Collector {
 pub(crate) fn has_byte_source(exprs: &crate::hir::Exprs<'_>) -> bool {
 	use crate::hir::{Call, ExprKind, Lit};
 
-	let conversion = Hash::ident("into_bytes");
+	use crate::function::methods::ByteFunction;
+	let names = [Hash::ident("into_bytes"), Hash::ident("as_bytes")];
 	exprs.expressions().any(|expr| match expr.kind {
 		ExprKind::Lit(Lit::ByteStr(_)) => true,
-		ExprKind::Call(call) => {
-			matches!(call.call, Call::Associated { hash, .. } if hash == conversion)
-		}
+		ExprKind::Call(call) => match call.call {
+			Call::Associated { hash, .. } => names.contains(&hash),
+			Call::Meta { hash } => ByteFunction::named(hash).is_some(),
+			_ => false,
+		},
 		_ => false,
 	})
 }
@@ -1252,6 +1255,8 @@ pub(super) fn compile_with_entry(
 		.is_none()
 		.then(|| retain_sources(sources, revision, bounds))
 		.transpose()?;
+	let mut transaction = CompileTransaction::default();
+	transaction.files = opaque_session.is_none();
 	let mut collector = Collector {
 		checked_files,
 		checked_main: false,
@@ -1260,7 +1265,7 @@ pub(super) fn compile_with_entry(
 		file_reexport: None,
 		revision,
 		entries: Vec::new(),
-		transaction: CompileTransaction::default(),
+		transaction,
 		sort_helper: None,
 		any_helper: None,
 		native_helpers: crate::hash::Map::default(),

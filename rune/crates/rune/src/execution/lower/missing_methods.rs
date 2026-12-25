@@ -1,5 +1,18 @@
 use super::*;
 impl Lower<'_, '_> {
+	/// Whether `name` can reach a byte function of `String` in this context.
+	/// Out of line, since lowering recurses through the caller's frame.
+	#[cold]
+	#[inline(never)]
+	fn byte_method_of_string(&self, target: hir::ExprId, name: Hash, hash: Hash) -> bool {
+		let key = Hash::associated_function(crate::hash_in!(crate, ::std::string::String), name);
+		hash == name
+			&& self.file_locals
+			&& crate::function::methods::ByteFunction::associated(key).is_some()
+			&& self.context.lookup_function(key).is_some()
+			&& self.nominal_origin(target, 0).is_none()
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(super) fn call_missing_method(
@@ -16,6 +29,9 @@ impl Lower<'_, '_> {
 			if let Some(parse) = Target::from_hash(hash) {
 				return self.call_numeric_parse(call, target, parse, out, span);
 			}
+		}
+		if self.byte_method_of_string(target, name, hash) {
+			return self.call_dynamic_method(call, target, name, out, span);
 		}
 		let location = self.location(span);
 		let dispatch = if let Some(receiver) = self.nominal_origin(target, 0) {

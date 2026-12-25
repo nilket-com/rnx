@@ -900,7 +900,7 @@ pub(crate) const ITER_METHOD: u32 = FIRST_INTRINSIC_ID + 0x56;
 pub(crate) const NEXT_METHOD: u32 = FIRST_INTRINSIC_ID + 0x57;
 pub(crate) const ANY_READY: u32 = FIRST_INTRINSIC_ID + 0x58;
 pub(super) const GENERATOR_COMPLETE: u32 = FIRST_INTRINSIC_ID + 0xf4;
-pub(super) const STRING_INTO_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf6;
+pub(crate) const STRING_INTO_LOCAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf6;
 pub(super) const MATCH_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xf9;
 pub(super) const BIND_LITERAL_BYTES: u32 = FIRST_INTRINSIC_ID + 0xfb;
 pub(crate) const OWN_CALLBACK: u32 = FIRST_INTRINSIC_ID + 0xfd;
@@ -1386,6 +1386,8 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 			None => match id {
 				VEC_INSERT => 3,
 				VEC_REMOVE => 2,
+				crate::function::methods::ByteFunction::FROM_UTF8_ID
+				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
 				_ => crate::function::methods::ByteMethod::from_id(id)?.arity(),
 			},
 		},
@@ -1480,7 +1482,9 @@ impl Builder {
 							..=ITER_LAST
 								| BIND_LITERAL_BYTES
 								| STRING_INTO_LOCAL_BYTES
-								| MATCH_LITERAL_BYTES,
+								| MATCH_LITERAL_BYTES
+								| crate::function::methods::ByteFunction::FROM_UTF8_ID
+								| crate::function::methods::ByteFunction::AS_BYTES_ID,
 						..
 					}
 				) {
@@ -1644,6 +1648,8 @@ impl Builder {
 /// separately supplied Staging. The public Builder seal remains strict.
 #[derive(Default)]
 pub(crate) struct CompileTransaction {
+	/// Files may build byte strings. A session has no place for one.
+	pub(super) files: bool,
 	produces_bytes: bool,
 	select: Option<crate::alloc::Box<ready_select::Readiness>>,
 	pub(super) generators: Vec<(u32, crate::Hash, Location)>,

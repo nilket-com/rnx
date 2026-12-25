@@ -618,14 +618,16 @@ fn converted_locals_release_on_return_failure_exhaustion_and_cancellation() {
 }
 
 #[test]
-fn conversion_requires_a_known_string_but_the_result_can_escape() {
+fn conversion_takes_any_string_and_the_result_can_escape() {
+	let c = Context::with_default_modules().unwrap();
 	for source in [
-		r#"pub fn main(s){let b=s.into_bytes();b.len()}"#,
-		r#"pub fn main(){let s="abc";s=7;let b=s.into_bytes();b.len()}"#,
+		r#"fn f(s){let b=s.into_bytes();b.len()} pub fn main(){f("abc")}"#,
+		r#"pub fn main(){let s=7;s="abc";let b=s.into_bytes();b.len()}"#,
 	] {
-		let err = compile(source).err().expect(source);
-		assert_eq!(err.refusal, Some(Refusal::Method));
-		assert!(err.location.is_some());
+		let (mut store, value) = run_file(&c, source);
+		assert_eq!(value.unwrap(), Value::U64(3), "{source}");
+		assert_eq!(store.live_entries(), 0);
+		let _ = &mut store;
 	}
 	for tail in [
 		"b",
@@ -2251,5 +2253,355 @@ fn ordinary_byte_operations_release_temporaries_at_both_halt_boundaries() {
 			}
 			assert_eq!(seen, [true; 3], "{expr}");
 		}
+	}
+}
+
+fn compile_file(context: &Context, text: &str) -> Result<frontend::Program> {
+	let mut sources = Sources::new();
+	sources.insert(Source::memory(text)?).unwrap();
+	frontend::compile_file(&mut sources, context, &mut Diagnostics::new(), 1)
+		.map(|(program, _)| program)
+}
+
+/// Runs `main` with an empty store. The caller owns the value.
+fn run_file(context: &Context, text: &str) -> (Store, Result<Value>) {
+	let program = compile_file(context, text).expect(text);
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let result = executor
+		.invoke(&program, &mut store, main, &[], 1000)
+		.map_err(|failure| {
+			assert!(failure.cleanup_error.is_none(), "{text}");
+			failure.error
+		})
+		.map(|root| store.import(&root).unwrap());
+	(store, result)
+}
+
+/// The accounts of a store that a failed operation must leave as they were.
+fn accounts(store: &Store) -> (usize, usize) {
+	(store.live_entries(), store.payload_bytes())
+}
+
+#[test]
+fn byte_conversions_have_the_same_capacity_in_every_form() {
+	let c = Context::with_default_modules().unwrap();
+	let text = r#"let s=String::with_capacity(42);s.push('a');"#;
+	for (make, expression, method, path, capacity) in [
+		("", "Bytes::new()", None, "Bytes::new", 0),
+		(
+			"",
+			"Bytes::with_capacity(9)",
+			None,
+			"Bytes::with_capacity",
+			9,
+		),
+		(
+			"let s=[1,2,3];",
+			"Bytes::from_vec(s)",
+			None,
+			"Bytes::from_vec",
+			3,
+		),
+		(
+			text,
+			"String::as_bytes(s)",
+			Some("as_bytes"),
+			"String::as_bytes",
+			1,
+		),
+		(
+			text,
+			"String::into_bytes(s)",
+			Some("into_bytes"),
+			"String::into_bytes",
+			42,
+		),
+	] {
+		let argument = expression
+			.split_once('(')
+			.map(|(_, rest)| rest.trim_end_matches(')'))
+			.unwrap();
+		let mut sources = std::vec![
+			std::format!("pub fn main(){{{make}{expression}}}"),
+			std::format!("pub fn main(){{{make}let f={path};f({argument})}}"),
+		];
+		if let Some(method) = method {
+			sources.push(std::format!("pub fn main(){{{make}s.{method}()}}"));
+			sources.push(std::format!(
+				"fn go(x){{x.{method}()}} pub fn main(){{{make}go(s)}}"
+			));
+		}
+		for source in sources {
+			let (mut store, value) = run_file(&c, &source);
+			let value = value.unwrap();
+			assert_eq!(
+				store.local_bytes(value).unwrap().capacity(),
+				capacity,
+				"{source}"
+			);
+			assert_eq!(accounts(&store), (1, capacity), "{source}");
+			store.release(value).unwrap();
+			assert_eq!(accounts(&store), (0, 0));
+		}
+	}
+}
+
+#[test]
+fn byte_capacity_errors_keep_their_order() {
+	use crate::execution::error::Detail;
+	const LARGEST: usize = isize::MAX as usize;
+	let last_block = LARGEST + 1 - 2 * size_of::<usize>();
+	// The default limit is the largest `isize`, so nothing is over it here.
+	let default = Limits::default();
+	let partly = Limits {
+		entries: 4,
+		bytes: 200,
+	};
+	for (limits, held) in [
+		(default, 0),
+		(default, 100),
+		(one_slot(8), 0),
+		(partly, 100),
+	] {
+		let mut store = Store::new(limits).unwrap();
+		let other = (held != 0).then(|| {
+			let text = String::try_with_capacity(held).unwrap();
+			store.string_owned(text).unwrap()
+		});
+		let before = accounts(&store);
+		let mut ask = |value| {
+			let error = store.bytes_with_capacity(Some(value)).unwrap_err();
+			assert_eq!(accounts(&store), before);
+			(error.kind, error.detail)
+		};
+		assert_eq!(ask(Value::I64(-1)).0, ErrorKind::IntegerCoercion);
+		assert_eq!(ask(Value::F64(1.0)).0, ErrorKind::Type);
+		assert_eq!(
+			ask(Value::U64(LARGEST as u64 + 1)),
+			(ErrorKind::Allocation, Detail::CapacityOverflow)
+		);
+		for bytes in [LARGEST, last_block + 1] {
+			assert_eq!(
+				ask(Value::U64(bytes as u64)),
+				(ErrorKind::Allocation, Detail::AllocationFailed { bytes })
+			);
+		}
+		if limits.bytes < LARGEST {
+			for bytes in [last_block, limits.bytes - held + 1] {
+				assert_eq!(ask(Value::U64(bytes as u64)).0, ErrorKind::StoreCapacity);
+			}
+		}
+		// Room in the store, and an allocator that refuses.
+		assert_eq!(
+			rune_alloc::limit::with(7, || ask(Value::U64(8))).call(),
+			(ErrorKind::Allocation, Detail::AllocationFailed { bytes: 8 })
+		);
+		if let Some(other) = other {
+			store.release(other).unwrap();
+		}
+		assert_eq!(accounts(&store), (0, 0));
+	}
+}
+
+#[test]
+fn failed_byte_conversions_leave_the_store_as_it_was() {
+	#[derive(Clone, Copy, Debug, PartialEq)]
+	enum Case {
+		FromVec,
+		AsBytes,
+		IntoBytes,
+		Valid,
+		Invalid,
+	}
+	let source = |store: &mut Store, case| match case {
+		Case::FromVec => store.list(Type::Vec, &[Value::I64(65); 6]).unwrap(),
+		Case::AsBytes | Case::IntoBytes => store.string("abcdef").unwrap(),
+		Case::Valid | Case::Invalid => {
+			let last = if case == Case::Valid { b'f' } else { 0xff };
+			let words = [
+				u32::from_le_bytes(*b"abcd"),
+				u32::from_le_bytes([b'e', last, 0, 0]),
+			];
+			store.materialize_literal_bytes(&words, 6).unwrap()
+		}
+	};
+	let convert = |store: &mut Store, case, value| match case {
+		Case::FromVec => store.bytes_from_vec(value),
+		Case::AsBytes => store.string_as_bytes(value),
+		Case::IntoBytes => store.string_into_local_bytes(value),
+		Case::Valid | Case::Invalid => store.string_from_utf8(value),
+	};
+	for case in [
+		Case::FromVec,
+		Case::AsBytes,
+		Case::IntoBytes,
+		Case::Valid,
+		Case::Invalid,
+	] {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let value = source(&mut store, case);
+		let held = accounts(&store);
+		let result = convert(&mut store, case, value).unwrap();
+		let after = accounts(&store);
+		store.release(result).unwrap();
+		store.release(value).unwrap();
+		assert_eq!(accounts(&store), (0, 0), "{case:?}");
+		// One byte or one entry less than the result needs.
+		let takes = matches!(case, Case::FromVec | Case::IntoBytes);
+		let mut refused = 0;
+		for limits in [
+			Limits {
+				entries: after.0 - 1,
+				bytes: Limits::default().bytes,
+			},
+			Limits {
+				entries: 8,
+				bytes: after.1.max(held.1) - 1,
+			},
+		] {
+			if limits.entries < held.0 || limits.bytes < held.1 {
+				continue;
+			}
+			let mut store = Store::new(limits).unwrap();
+			let value = source(&mut store, case);
+			if let Err(error) = convert(&mut store, case, value) {
+				refused += 1;
+				assert_eq!(error.kind, ErrorKind::StoreCapacity, "{case:?}");
+				if !takes {
+					assert_eq!(accounts(&store), held, "{case:?}");
+				}
+				store.release(value).unwrap();
+				assert_eq!(accounts(&store), (0, 0), "{case:?}");
+			}
+		}
+		assert!(refused > 0 || case == Case::IntoBytes, "{case:?}");
+		let mut failed = 0;
+		for budget in 0..4096 {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let value = source(&mut store, case);
+			let result =
+				rune_alloc::limit::with(budget, || convert(&mut store, case, value)).call();
+			let done = result.is_ok();
+			match result {
+				Ok(result) => store.release(result).unwrap(),
+				Err(error) => {
+					failed += 1;
+					assert_eq!(error.kind, ErrorKind::Allocation, "{case:?} {budget}");
+					if !takes {
+						assert_eq!(accounts(&store), held, "{case:?} {budget}");
+					}
+				}
+			}
+			store.release(value).unwrap();
+			assert_eq!(accounts(&store), (0, 0), "{case:?} {budget}");
+			if done {
+				break;
+			}
+			assert!(budget < 4095, "{case:?}");
+		}
+		assert!(failed > 0 || case == Case::IntoBytes, "{case:?}");
+	}
+}
+
+#[test]
+fn the_utf8_error_is_shared_and_keeps_its_type_once_taken() {
+	let mut store = Store::new(Limits::default()).unwrap();
+	let error = store.utf8_error().unwrap();
+	let Value::Heap(handle) = error else {
+		panic!("an entry of the store")
+	};
+	let one = accounts(&store);
+	assert_eq!(one.0, 1);
+	store.retain(error).unwrap();
+	let name = store.diagnostic_type(error);
+	assert!(store.is_readable(error).unwrap());
+	assert!(!store.utf8_error_taken(handle).unwrap());
+
+	// A closure gets an entry of its own, and the old names lose theirs.
+	let captured = store.take_capture(error).unwrap();
+	assert_ne!(captured, error);
+	assert_eq!(accounts(&store), (2, 2 * one.1));
+	assert!(store.is_readable(captured).unwrap());
+	// `taken` is the state for writing as well: neither is left.
+	assert!(!store.is_readable(error).unwrap());
+	assert!(store.utf8_error_taken(handle).unwrap());
+	assert_eq!(store.diagnostic_type(error), name);
+	for again in [
+		store.invalidate(error).unwrap_err(),
+		store.take_capture(error).unwrap_err(),
+	] {
+		assert_eq!(again.kind, ErrorKind::AccessConflict);
+	}
+
+	store.invalidate(captured).unwrap();
+	assert!(!store.is_readable(captured).unwrap());
+	assert_eq!(store.diagnostic_type(captured), name);
+	assert_eq!(accounts(&store), (2, 2 * one.1));
+
+	// A cycle through a vector ends with the store's own cleanup.
+	let list = store.list(Type::Vec, &[captured]).unwrap();
+	for value in [captured, error, error, list] {
+		store.release(value).unwrap();
+	}
+	assert_eq!(accounts(&store), (0, 0));
+
+	let c = Context::with_default_modules().unwrap();
+	for (body, expected) in [
+		("let f=e;drop(f);is_readable(e)", Value::Bool(false)),
+		("let f=move||is_readable(e);f()", Value::Bool(true)),
+		(
+			"let v=[e];v.push(v);drop(e);is_readable(v[0])",
+			Value::Bool(false),
+		),
+	] {
+		let source = std::format!(
+			r#"pub fn main(){{let e=match String::from_utf8(b"\xff"){{Err(e)=>e,_=>0}};{body}}}"#
+		);
+		assert_eq!(run_file(&c, &source).1.unwrap(), expected, "{source}");
+	}
+	let (_, copied) = run_file(
+		&c,
+		r#"pub fn main(){let e=match String::from_utf8(b"\xff"){Err(e)=>e,_=>0};e.clone()}"#,
+	);
+	assert!(copied.is_err());
+}
+
+#[test]
+fn a_session_refuses_every_byte_function() {
+	use crate::execution::domain::ProgramDomain;
+	let c = Context::with_default_modules().unwrap();
+	for (body, refusal) in [
+		("Bytes::new()", Refusal::Native),
+		("Bytes::with_capacity(4)", Refusal::Native),
+		("Bytes::from_vec([1])", Refusal::Native),
+		("String::from_utf8(1)", Refusal::Native),
+		("String::as_bytes(\"a\")", Refusal::Native),
+		("String::into_bytes(\"a\")", Refusal::Native),
+		("let f=Bytes::new;1", Refusal::Native),
+		("let f=String::from_utf8;1", Refusal::Native),
+		("\"a\".as_bytes()", Refusal::Method),
+		("\"a\".into_bytes()", Refusal::Method),
+		("s.as_bytes()", Refusal::Method),
+		("s.into_bytes()", Refusal::Method),
+	] {
+		let text = std::format!("fn f(s){{{body}}} pub fn main(s){{let n=f(1);(#{{}},n)}}");
+		let mut domain = ProgramDomain::new(
+			Default::default(),
+			Default::default(),
+			c.execution_runtime().unwrap(),
+		)
+		.unwrap();
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(&text).unwrap()).unwrap();
+		let err = domain
+			.compile_session(&c, &mut sources, &mut Diagnostics::new(), 0, &[], &[])
+			.expect_err(&text);
+		assert_eq!(err.refusal, Some(refusal), "{text}");
+		assert!(err.location.is_some());
 	}
 }

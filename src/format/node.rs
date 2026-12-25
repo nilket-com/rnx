@@ -73,7 +73,9 @@ fn diagnostic_name(node: &ValueView<'_, '_>) -> Result<Shape<'static>, String> {
 		TypeName::Struct(_)
 			if node.host_type_hash().is_ok_and(|hash| {
 				use rune::TypeHash;
-				hash == core::num::ParseIntError::HASH || hash == core::num::ParseFloatError::HASH
+				hash == core::num::ParseIntError::HASH
+					|| hash == core::num::ParseFloatError::HASH
+					|| hash == rune::alloc::string::FromUtf8Error::HASH
 			}) =>
 		{
 			format!("::{name}")

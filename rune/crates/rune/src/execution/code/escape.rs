@@ -161,6 +161,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		| PIPELINE_SKIP_REMAINING
 		| PIPELINE_TAKE_NEXT
 		| PIPELINE_APPEND => Some(false),
+		crate::function::methods::ByteFunction::FROM_UTF8_ID
+		| crate::function::methods::ByteFunction::AS_BYTES_ID => Some(false),
 		_ if crate::function::methods::ByteMethod::from_id(id).is_some() => Some(false),
 		_ => None,
 	}

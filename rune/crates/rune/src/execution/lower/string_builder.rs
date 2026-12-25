@@ -237,7 +237,8 @@ impl Lower<'_, '_> {
 		if !self.file_locals || !has_byte_source {
 			return Ok(None);
 		}
-		let conversion = Hash::ident("into_bytes");
+		use crate::function::methods::ByteFunction;
+		let conversion = [Hash::ident("into_bytes"), Hash::ident("as_bytes")];
 		let mut pending = Vec::new();
 		let mut strings = Graph::default();
 		let mut bytes = Graph::default();
@@ -283,6 +284,12 @@ impl Lower<'_, '_> {
 					strings.edge(key, Node::Expr(b.rhs), true)?;
 				}
 				E::Call(call) => match call.call {
+					hir::Call::Meta { hash }
+						if ByteFunction::named(hash)
+							.is_some_and(|function| function != ByteFunction::FromUtf8) =>
+					{
+						bytes.node(key)?.initialized = true
+					}
 					hir::Call::Meta { .. } if self.proven_string(id, &mut 1) => {
 						strings.node(key)?.initialized = true
 					}
@@ -291,7 +298,12 @@ impl Lower<'_, '_> {
 						hash,
 						name_hash,
 					} if call.args.is_empty() && hash == name_hash => {
-						if hash == conversion {
+						if conversion.contains(&hash) {
+							// Without a script method of this name only a string has
+							// one, so the call gives a byte string or fails.
+							if !self.constants.method_script.closed(hash) {
+								bytes.node(key)?.initialized = true;
+							}
 							conversions.try_push((key, Node::Expr(target)))?;
 						}
 						if hash == Hash::ident("clone") {

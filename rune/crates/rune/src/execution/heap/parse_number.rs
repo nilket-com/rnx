@@ -7,6 +7,12 @@ use core::num::{ParseFloatError, ParseIntError};
 pub(super) enum ParseError {
 	Integer(ParseIntError),
 	Float(ParseFloatError),
+	/// `FromUtf8Error`. No script can reach the bytes or the position. Every
+	/// operation but a second take still works on it after it was taken, so the
+	/// entry stays and records that instead of becoming a moved value.
+	Utf8 {
+		taken: bool,
+	},
 }
 
 impl Store {
@@ -30,6 +36,7 @@ impl Store {
 		let (target, name) = match &error {
 			ParseError::Integer(_) => (Target::I64, "std::num::ParseIntError"),
 			ParseError::Float(_) => (Target::F64, "std::num::ParseFloatError"),
+			ParseError::Utf8 { .. } => return Err(err(ErrorKind::InvalidCode)),
 		};
 		let host = host_value::HostValue::from_parse_error(error);
 		self.host_room(host.bytes, 1)?;

@@ -191,7 +191,7 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 		"::std::char" => name == "to_i64",
 		"::std::string::String" => in_names(
 			name,
-			"capacity chars clear clone cmp contains ends_with get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split starts_with trim",
+			"as_bytes capacity chars clear clone cmp contains ends_with from_utf8 get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split starts_with trim",
 		),
 		"::std::vec::Vec" => in_names(name, "clone cmp get is_empty iter len push resize sort sort_by"),
 		"::std::tuple::Tuple" => in_names(name, "clone cmp get is_empty iter len"),

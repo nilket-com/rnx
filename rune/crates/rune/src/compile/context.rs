@@ -2151,6 +2151,10 @@ impl Context {
 		let base = assoc.name.kind.hash(assoc.container);
 		let hash = base.with_function_parameters(assoc.name.function_parameters);
 		#[cfg(feature = "execution")]
+		if assoc.container == crate::alloc::string::FromUtf8Error::HASH {
+			self.byte_providers.error_type = true;
+		}
+		#[cfg(feature = "execution")]
 		if assoc.container == crate::runtime::Bytes::HASH {
 			// Parameterized registrations also invalidate the plain proof.
 			if hash != base
@@ -3169,6 +3173,210 @@ mod byte_evidence_tests {
 		}
 		assert_eq!(counts, [36, 47]);
 	}
+	fn file(context: &Context, source: &str) -> crate::execution::error::Result<frontend::Program> {
+		let mut inputs = crate::Sources::new();
+		inputs.insert(crate::Source::memory(source)?)?;
+		frontend::compile_file(&mut inputs, context, &mut crate::Diagnostics::new(), 1)
+			.map(|(program, _)| program)
+	}
+
+	#[test]
+	fn byte_functions_check_both_keys_before_effects() {
+		use crate::function::methods::ByteFunction as F;
+		const PLAIN: &str = r#"pub fn main(){println!("started");b"xy"}"#;
+		let forms = [
+			(F::Construct, "Bytes", "new", "", None),
+			(F::WithCapacity, "Bytes", "with_capacity", "4", None),
+			(F::FromVec, "Bytes", "from_vec", "[1, 2]", Some("b\"ab\"")),
+			(
+				F::FromUtf8,
+				"String",
+				"from_utf8",
+				"b\"ab\"",
+				Some("\"ab\""),
+			),
+			(F::AsBytes, "String", "as_bytes", "\"ab\"", Some("\"ab\"")),
+			(
+				F::IntoBytes,
+				"String",
+				"into_bytes",
+				"\"ab\"",
+				Some("\"ab\""),
+			),
+		];
+		let other = Context::with_default_modules().unwrap();
+		let foreign = other
+			.lookup_function(crate::hash_in!(crate, ::std::string::String.len))
+			.unwrap();
+		for (function, owner, name, argument, receiver) in forms {
+			let path = if owner == "Bytes" {
+				std::format!("std::bytes::Bytes::{name}")
+			} else {
+				std::format!("std::string::String::{name}")
+			};
+			let mut sources = std::vec![
+				std::format!(r#"pub fn main(){{println!("started");{path}({argument})}}"#),
+				std::format!(r#"pub fn main(){{println!("started");let f={path};f({argument})}}"#),
+			];
+			if let Some(receiver) = receiver {
+				sources.push(std::format!(
+					r#"fn go(x){{x.{name}()}} pub fn main(){{println!("started");go({receiver})}}"#
+				));
+			}
+			for key in function.keys() {
+				for change in ["removed", "replaced", "repeated"] {
+					let mut context = Context::with_default_modules().unwrap();
+					let original = context.lookup_function(key).expect(name).clone();
+					assert!(function.matches_runtime(&context.runtime().unwrap(), &original));
+					let programs: std::vec::Vec<_> = sources
+						.iter()
+						.map(|source| file(&context, source).expect(source))
+						.collect();
+					let plain = file(&context, PLAIN).unwrap();
+					if change != "repeated" {
+						context.functions.remove(&key).unwrap();
+						context.byte_providers.snapshot.take();
+					}
+					if change != "removed" {
+						let handler = if change == "repeated" {
+							&original
+						} else {
+							foreign
+						};
+						let _ = context.insert_native_fn_by_hash_for_test(key, handler.clone());
+					}
+					for source in &sources {
+						let refusal = file(&context, source)
+							.err()
+							.unwrap_or_else(|| panic!("{change} {key}: {source}"))
+							.refusal;
+						assert!(
+							matches!(
+								refusal,
+								Some(
+									Refusal::Native
+										| Refusal::Method
+										| Refusal::UnresolvedFunction
+										| Refusal::ByteStr
+								)
+							),
+							"{change} {key}: {source}: {refusal:?}"
+						);
+					}
+					// Asked directly, since an added function closes a runtime anyway.
+					let runtime = context.runtime().unwrap();
+					assert!(
+						!function.matches_runtime(&runtime, &original),
+						"{change} {key}"
+					);
+					for (program, source) in programs.iter().zip(&sources) {
+						assert!(
+							program.code.validate_absence(Some(&runtime)).is_err(),
+							"{change} {key}: {source}"
+						);
+					}
+					let mut executor = Executor::new().unwrap();
+					executor.test_output = Some(std::vec::Vec::new());
+					executor
+						.set_host_runtime(Some(context.execution_runtime().unwrap()))
+						.unwrap();
+					let mut store = Store::new(Default::default()).unwrap();
+					for (program, source) in programs.iter().zip(&sources) {
+						let main = program.function(Hash::type_hash(["main"])).unwrap();
+						let at = std::format!("{change} {key}: {source}");
+						assert!(
+							executor.prepare(program, &mut store, main, &[]).is_err(),
+							"{at}"
+						);
+						let failure = executor
+							.invoke(program, &mut store, main, &[], 100)
+							.unwrap_err();
+						assert!(failure.remaining_work.is_none(), "{at}");
+						assert_eq!(store.live_entries(), 0, "{at}");
+						assert!(executor.test_output.as_ref().unwrap().is_empty(), "{at}");
+					}
+					// The byte record of the other programs has the method's key of
+					// four of the six, and none of the qualified names.
+					if !BYTE_KEYS.iter().any(|(k, _)| *k == key) {
+						file(&context, PLAIN).unwrap();
+						let main = plain.function(Hash::type_hash(["main"])).unwrap();
+						plain.code.validate_absence(Some(&runtime)).unwrap();
+						// Any attempt to add a function closes the whole runtime to
+						// programs compiled before it, whatever its name is.
+						if change != "removed" {
+							continue;
+						}
+						let result = executor.invoke(&plain, &mut store, main, &[], 100).unwrap();
+						store.root_release(result).unwrap();
+					}
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn a_script_method_does_not_hide_a_removed_string_function() {
+		use crate::function::methods::ByteFunction as F;
+		for (function, name) in [
+			(F::FromUtf8, "from_utf8"),
+			(F::AsBytes, "as_bytes"),
+			(F::IntoBytes, "into_bytes"),
+		] {
+			let source = std::format!(
+				r#"struct S; impl S {{ fn {name}(self) {{ 1 }} }}
+				fn go(x) {{ x.{name}() }} pub fn main() {{ go(S); go("a") }}"#
+			);
+			let mut context = Context::with_default_modules().unwrap();
+			file(&context, &source).unwrap();
+			context.functions.remove(&function.keys()[0]).unwrap();
+			context.byte_providers.snapshot.take();
+			let refusal = file(&context, &source).err().expect(name).refusal;
+			assert_eq!(refusal, Some(Refusal::Method), "{name}");
+		}
+	}
+
+	#[test]
+	fn a_function_of_the_utf8_error_refuses_only_from_utf8() {
+		use crate::alloc::string::FromUtf8Error;
+		use crate::function::methods::ByteFunction as F;
+		const MAKES: &str = r#"pub fn main(){println!("started");String::from_utf8(b"a")}"#;
+		const READS: &str = r#"pub fn main(){println!("started");"a".as_bytes()}"#;
+		let mut context = Context::with_default_modules().unwrap();
+		let handler = |context: &Context, function: F| {
+			context.lookup_function(function.keys()[0]).unwrap().clone()
+		};
+		let [makes, reads] = [F::FromUtf8, F::AsBytes].map(|f| handler(&context, f));
+		let before = context.runtime().unwrap();
+		assert!(F::FromUtf8.matches_runtime(&before, &makes));
+		let program = file(&context, MAKES).unwrap();
+		let mut module = crate::Module::new();
+		module.ty::<FromUtf8Error>().unwrap();
+		module
+			.associated_function("extra", |_: &FromUtf8Error| 1)
+			.unwrap();
+		context.install(module).unwrap();
+		assert_eq!(
+			file(&context, MAKES).err().unwrap().refusal,
+			Some(Refusal::Native)
+		);
+		file(&context, READS).unwrap();
+		let after = context.runtime().unwrap();
+		assert!(!F::FromUtf8.matches_runtime(&after, &makes));
+		assert!(F::AsBytes.matches_runtime(&after, &reads));
+		assert!(program.code.validate_absence(Some(&after)).is_err());
+		let mut executor = Executor::new().unwrap();
+		executor.test_output = Some(std::vec::Vec::new());
+		executor
+			.set_host_runtime(Some(context.execution_runtime().unwrap()))
+			.unwrap();
+		let mut store = Store::new(Default::default()).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		assert!(executor
+			.invoke(&program, &mut store, main, &[], 100)
+			.is_err());
+		assert!(executor.test_output.as_ref().unwrap().is_empty());
+	}
+
 	#[test]
 	fn host_sources_require_byte_evidence_even_before_the_first_effect() {
 		use crate::host::{HostType, OutputCertificate, OutputShape as S};
