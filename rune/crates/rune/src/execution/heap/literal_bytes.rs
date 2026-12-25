@@ -79,7 +79,7 @@ impl Store {
 	#[inline(never)]
 	pub(crate) fn push_byte_or_type_error(&mut self, receiver: Value, input: Value) -> Result<()> {
 		if !matches!(receiver, Value::Heap(_)) || self.tag(receiver)? != Type::Bytes {
-			return Err(Error::new(ErrorKind::Type, "execute"));
+			return self.push_held(receiver, input);
 		}
 		// Ordinary calls borrow the receiver even if the argument cannot convert.
 		self.local_bytes_mut(receiver)?;
@@ -309,6 +309,7 @@ impl Store {
 			M::First | M::Last | M::AsVec | M::Capacity => MovedAccess::Read,
 			M::IntoVec => MovedAccess::Take,
 			M::Clear
+			| M::Extend
 			| M::ExtendStr
 			| M::Reserve
 			| M::ReserveExact
@@ -365,6 +366,10 @@ impl Store {
 				}
 				Ok(value)
 			}
+			M::Extend => {
+				self.bytes_argument(receiver, args[1])?;
+				self.resize_bytes(receiver, method, 0, Some(args[1]))
+			}
 			M::ExtendStr => {
 				self.string_argument(args[1], MovedAccess::Read)?;
 				self.resize_bytes(receiver, method, 0, Some(args[1]))
@@ -419,19 +424,46 @@ impl Store {
 		Ok(Value::Unit)
 	}
 
+	/// The byte string that `extend` appends, type-checked before its access.
+	fn bytes_argument(&mut self, receiver: Value, argument: Value) -> Result<()> {
+		if self.tag(argument).ok() != Some(Type::Bytes) {
+			let found = self
+				.diagnostic_type(argument)
+				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+			return Err(
+				err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
+					cause: HostCause::ExpectedType,
+					arg: 1,
+					expected: TypeName::Bytes,
+					found,
+				}),
+			);
+		}
+		if argument == receiver {
+			return Err(
+				err(ErrorKind::AccessConflict).with_detail(Detail::ExclusiveArgument {
+					access: MovedAccess::Read,
+					arg: 1,
+				}),
+			);
+		}
+		self.argument(argument, 1, MovedAccess::Read)
+	}
+
 	fn resize_bytes(
 		&mut self,
 		receiver: Value,
 		method: crate::function::methods::ByteMethod,
 		extra: usize,
-		text: Option<Value>,
+		added: Option<Value>,
 	) -> Result<Value> {
 		use crate::function::methods::ByteMethod as M;
 		let Value::Heap(handle) = receiver else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		let bytes = self.local_bytes(receiver)?;
-		let suffix = match text {
+		let suffix = match added {
+			Some(value) if method == M::Extend => self.local_bytes(value)?.as_slice(),
 			Some(value) => self.text(value)?.as_bytes(),
 			None => &[],
 		};
@@ -453,9 +485,9 @@ impl Store {
 		}
 		if capacity == bytes.capacity() {
 			if !suffix.is_empty() {
-				// Both handles and access modes are checked above. Bytes and String
+				// Both handles and access modes are checked above. The two values
 				// occupy distinct slots, and the suffix fits without growing the buffer.
-				let Some(Value::Heap(source)) = text else {
+				let Some(Value::Heap(source)) = added else {
 					return Err(err(ErrorKind::InvalidCode));
 				};
 				let [dst, src] = self
@@ -467,12 +499,12 @@ impl Store {
 				else {
 					return Err(err(ErrorKind::InvalidCode));
 				};
-				let Some(Payload::String(text)) =
-					src.entry.as_ref().and_then(|e| e.payload.as_ref())
-				else {
-					return Err(err(ErrorKind::InvalidCode));
+				let suffix = match src.entry.as_ref().and_then(|e| e.payload.as_ref()) {
+					Some(Payload::String(text)) => text.as_bytes(),
+					Some(Payload::Bytes(bytes)) => bytes.as_slice(),
+					_ => return Err(err(ErrorKind::InvalidCode)),
 				};
-				bytes.try_extend_from_slice(text.as_bytes())?;
+				bytes.try_extend_from_slice(suffix)?;
 			}
 			return Ok(Value::Unit);
 		}

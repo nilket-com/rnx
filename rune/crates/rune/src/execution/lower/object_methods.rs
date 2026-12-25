@@ -1,5 +1,6 @@
 //! C17b Object methods and `is_empty`: one certified cold call per site.
 use super::*;
+use crate::execution::code::NativeBody;
 use crate::function::object::Method;
 
 impl Lower<'_, '_> {
@@ -59,15 +60,13 @@ impl Lower<'_, '_> {
 		&mut self,
 		owner: Hash,
 		name: Hash,
-		id: u32,
-		arity: u32,
+		body: NativeBody,
 		span: Span,
 	) -> Result<()> {
 		if !crate::function::object::shared(name) {
 			return Ok(());
 		}
 		let hash = Hash::associated_function(owner, name);
-		let body = crate::execution::code::NativeBody::Intrinsic(id, arity);
 		let at = self.location(span);
 		let target = (self.resolve)(Resolve::NativeMethod { hash, body }, at)?;
 		self.transaction
@@ -127,7 +126,8 @@ impl Lower<'_, '_> {
 			.map_err(|e| e.at(at))?;
 		if proven {
 			let owner = <crate::runtime::Object as crate::TypeHash>::HASH;
-			self.bind_shared_method(owner, method.hash(), method.id(), method.arity(), span)?;
+			let body = NativeBody::Intrinsic(method.id(), method.arity());
+			self.bind_shared_method(owner, method.hash(), body, span)?;
 		}
 		Ok(())
 	}

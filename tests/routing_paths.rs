@@ -3755,14 +3755,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"extend",
 			"pub fn main(_){let v=[1];let r=Vec::extend(v,[2]);(r,v)}",
-			Some("Native"),
+			None,
 			"((), [1, 2])\n",
 			None,
 		),
 		(
 			"extend-token",
 			"pub fn main(_){let f=Vec::extend;std::is_readable(f)}",
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		),
@@ -13927,10 +13927,10 @@ fn byte_mutations_match_the_file_oracle() {
 		0,
 	);
 	check(
-		"deny-extend",
+		"extend",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.extend(b"x");x}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -15818,10 +15818,10 @@ fn shared_byte_locals_match_the_file_oracle() {
 		0,
 	);
 	check(
-		"deny-extend",
+		"extend-self",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;x.extend(y);x.len()}"##,
 		None,
-		Some("Method"),
+		None,
 		1,
 	);
 	check(
@@ -17109,7 +17109,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"c16g-mutation-self-extend",
 		r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";a.extend(a);a}pub fn c16g_reuse(){7}"##,
 		None,
-		Some("Method"),
+		None,
 		1,
 	);
 	check(
@@ -19262,7 +19262,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"extend-share",
 			r##"fn f(a){let y=a;a.extend(y)}pub fn main(_){println!("once");let x=b"abc";f(x)}"##,
-			Some("Method"),
+			None,
 			1,
 		),
 		(
@@ -20286,9 +20286,9 @@ fn byte_arguments_match_the_file_oracle() {
 			1,
 		),
 		(
-			"deny-extension",
+			"extend-self",
 			r##"fn f(a){a.extend(a)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			1,
 		),
 		(
@@ -21018,9 +21018,9 @@ fn nested_byte_results_match_the_file_oracle() {
 			0,
 		),
 		(
-			"neg-extend",
+			"extend-self",
 			r##"pub fn main(_){println!("once");let x=b"a";x.extend(x);(x,)}"##,
-			Some("Method"),
+			None,
 			1,
 		),
 		(
@@ -22564,6 +22564,108 @@ fn shared_methods_match_the_file_oracle() {
 		(
 			"shared-missing",
 			r#"fn f(x) { x.pop() } pub fn main(_) { println!("{:?}", f([1])); f(5) }"#,
+			false,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
+	}
+}
+
+#[test]
+fn extend_matches_the_file_oracle() {
+	for (name, source, success) in [
+		(
+			"extend-values",
+			r#"struct T { n } impl T { fn extend(self, x) { (self.n, x) } }
+			fn add(x, y) { x.extend(y); x }
+			pub fn main(_) {
+				let v=[1]; let w=v; let i=[7, 8, 9].iter(); i.next();
+				for x in [[2, "a"], 0..2, 'a'..='c', (3, [4]), #{k: 5}, Some(6), None, i, "xy".chars(), []] { v.extend(x); }
+				println!("{:?} {:?} {}", w, i.next(), v.len());
+				println!("{:?} {:?}", add([], w).len(), add(T { n: 1 }, 2));
+				println!("{:?} {:?}", add(b"ab", b"cd"), add(b"", b""));
+				let b=b"x"; for n in 0..12 { b.extend(b.clone()); } println!("{} {}", b.len(), b[4095]);
+				v.extend(v.clone()); let o=#{a: v}; o.a.extend([0]); println!("{} {}", v.len(), v[v.len()-1]);
+			}"#,
+			true,
+		),
+		(
+			"extend-chains",
+			r#"pub fn main(_) {
+				let v=[]; let w=[1, 2, 3, 4]; let s="abc".chars(); s.next();
+				v.extend(w.iter().map(|x| x*2).filter(|x| x>2)); v.extend(w.iter().rev().take(2).enumerate());
+				v.extend(w.iter().chain([5]).skip(3)); v.extend(s.skip(1)); println!("{:?}", v);
+				v.clear(); v.extend((0..3).iter().flat_map(|n| { let r=[]; r.extend((0..n).iter().map(|x| x+n)); r }));
+				Vec::extend(v, w.iter().filter_map(|x| if x%2==0 { Some([x]) } else { None }));
+				let f=Vec::extend; f(v, w); println!("{:?} {:?}", v, f(v, ()));
+				v.extend([0].iter().map(|x| { v=[9]; x })); println!("{:?}", v);
+			}"#,
+			true,
+		),
+		(
+			"extend-in-a-sort",
+			r#"pub fn main(_) {
+				let v=[3, 1, 2]; let w=[];
+				v.sort_by(|a, b| { w.extend([a, b].iter().map(|x| x)); a.cmp(b) });
+				println!("{:?} {}", v, w.len()>4);
+			}"#,
+			true,
+		),
+		(
+			"extend-by-its-sorted-receiver",
+			r#"pub fn main(_) { let v=[3, 1, 2]; let w=[]; println!("once"); v.sort_by(|a, b| { w.extend(v); a.cmp(b) }) }"#,
+			false,
+		),
+		(
+			"extend-by-itself",
+			r#"fn f(x) { x.extend(x) } pub fn main(_) { println!("once"); f([1]) }"#,
+			false,
+		),
+		(
+			"extend-by-its-own-chain",
+			r#"pub fn main(_) { println!("once"); let v=[]; v.extend(v.iter().map(|x| x)) }"#,
+			false,
+		),
+		(
+			"extend-read-in-its-chain",
+			r#"pub fn main(_) { println!("once"); let v=[1]; v.extend([1, 2].iter().map(|x| { println!("{}", x); v.len() })) }"#,
+			false,
+		),
+		(
+			"extend-by-no-iterator",
+			r#"pub fn main(_) { println!("once"); let v=[1]; v.extend("ab") }"#,
+			false,
+		),
+		(
+			"extend-bytes-by-a-vector",
+			r#"fn f(x, y) { x.extend(y) } pub fn main(_) { f([1], [2]); f(b"a", b"b"); println!("once"); f(b"ab", [1]) }"#,
+			false,
+		),
+		(
+			"extend-bytes-by-a-chain",
+			r#"pub fn main(_) { println!("once"); b"ab".clone().extend([1].iter().map(|x| { println!("drawn"); x })) }"#,
+			false,
+		),
+		(
+			"extend-missing",
+			r#"pub fn main(_) { println!("once"); 5.extend([1].iter().map(|x| { println!("drawn"); x })) }"#,
+			false,
+		),
+		(
+			"extend-count",
+			r#"pub fn main(_) { println!("once"); [1].extend([1].iter().map(|x| { println!("drawn"); x }), 2) }"#,
+			false,
+		),
+		(
+			"extend-bad-chain",
+			r#"pub fn main(_) { println!("once"); 5.extend([1].iter().skip(-1)) }"#,
+			false,
+		),
+		(
+			"for-moved-string",
+			r#"pub fn main(_) { println!("once"); let s=String::from("a"); drop(s); for x in s { println!("{}", x); } }"#,
 			false,
 		),
 	] {

@@ -30,7 +30,8 @@ impl Lower<'_, '_> {
 				return self.call_numeric_parse(call, target, parse, out, span);
 			}
 		}
-		if self.byte_method_of_string(target, name, hash) {
+		let chain = hash == name && self.extends_by_chain(call, name);
+		if chain || self.byte_method_of_string(target, name, hash) {
 			return self.call_dynamic_method(call, target, name, out, span);
 		}
 		let location = self.location(span);
@@ -73,7 +74,7 @@ impl Lower<'_, '_> {
 	}
 
 	#[inline(never)]
-	fn emit_missing(
+	pub(super) fn emit_missing(
 		&mut self,
 		values: &[u32],
 		hash: Hash,

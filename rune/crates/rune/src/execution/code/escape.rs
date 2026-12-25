@@ -138,11 +138,10 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		// sort scratch or collection arguments; none manufactures a code ID.
 		OWN_CALLBACK | QUALIFIED_CMP | PRINT_RAW | DEBUG_LINES | VARIANT_SUCCESS
 		| MATCH_VARIANT | SORT_BEGIN | SORT_LEN | SORT_LOAD | SORT_VALUE | SORT_STORE
-		| SORT_COMMIT | SORT_ORDERING | ANY_READY | CAPTURE_TAKE | RANGE_FROM | RANGE_FULL
-		| RANGE_INCLUSIVE | RANGE_TO_INCLUSIVE | RANGE_TO | OBJECT_HAS_FIELD | ITER_METHOD
-		| NEXT_METHOD | VEC_NEW | VEC_WITH_CAPACITY | VEC_RESIZE | ANY_TYPE_OF | ANY_TYPE_NAME => {
-			Some(false)
-		}
+		| SORT_COMMIT | SORT_ORDERING | HOLD_VECTOR | ANY_READY | CAPTURE_TAKE | RANGE_FROM
+		| RANGE_FULL | RANGE_INCLUSIVE | RANGE_TO_INCLUSIVE | RANGE_TO | OBJECT_HAS_FIELD
+		| ITER_METHOD | NEXT_METHOD | VEC_NEW | VEC_WITH_CAPACITY | VEC_RESIZE | ANY_TYPE_OF
+		| ANY_TYPE_NAME => Some(false),
 		// Certified text functions: string/char/scalar results and text iterators.
 		TEXT_SPLIT
 		| TEXT_REPLACE
@@ -295,7 +294,8 @@ mod tests {
 		for method in crate::function::object::Mutation::ALL {
 			assert_eq!(intrinsic_may_escape(method.id()), Some(false));
 		}
-		assert_eq!(intrinsic_may_escape(FIRST_INTRINSIC_ID + 0x9e), None);
+		assert_eq!(intrinsic_may_escape(HOLD_VECTOR), Some(false));
+		assert_eq!(intrinsic_may_escape(FIRST_INTRINSIC_ID + 0x9f), None);
 		for entry in CERTIFIED_INTRINSICS {
 			assert!(
 				intrinsic_may_escape(entry.id).is_some(),

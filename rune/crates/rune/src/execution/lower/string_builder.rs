@@ -108,7 +108,8 @@ impl Lower<'_, '_> {
 		if let Some(id) = target {
 			if let Some(name) = op.shared_name() {
 				let owner = <crate::alloc::String as crate::TypeHash>::HASH;
-				self.bind_shared_method(owner, name, op.id(), op.arity(), span)?;
+				let body = super::super::code::NativeBody::Intrinsic(op.id(), op.arity());
+				self.bind_shared_method(owner, name, body, span)?;
 			}
 			ids.try_push(id)?;
 		}

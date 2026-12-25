@@ -51,6 +51,7 @@ fn run_command(binary: &std::path::Path, args: &[&str], stdin: Option<&str>) -> 
 	let start = Instant::now();
 	let mut child = Command::new(binary)
 		.args(args)
+		.env("RNX_HISTORY", "/dev/null")
 		.stdin(if stdin.is_some() {
 			Stdio::piped()
 		} else {
@@ -148,6 +149,9 @@ fn interrupt_file(
 	let _ = std::fs::remove_file(&ready);
 	let mut child = Command::new(binary)
 		.args(args)
+		// A session saves its history between two inputs. On a busy disk that
+		// write can wait for seconds, which `since_signal` would count.
+		.env("RNX_HISTORY", "/dev/null")
 		.env("RNX_TEST_PENDING_READY", &ready)
 		.env("NO_PROXY", "127.0.0.1")
 		.env("no_proxy", "127.0.0.1")

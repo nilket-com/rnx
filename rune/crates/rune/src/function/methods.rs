@@ -167,6 +167,7 @@ impl ByteMethod {
 			Self::Insert,
 			Self::Remove,
 			Self::Pop,
+			Self::Extend,
 		]
 		.into_iter()
 		.find(|method| method.known_id() == id)
@@ -186,14 +187,17 @@ impl ByteMethod {
 		if self == Self::IsEmpty {
 			return Some(super::object::Method::IsEmpty.id());
 		}
-		let shared = matches!(self, Self::Clear | Self::Insert | Self::Remove | Self::Pop);
+		let shared = matches!(
+			self,
+			Self::Clear | Self::Insert | Self::Remove | Self::Pop | Self::Extend
+		);
 		(shared || (self as usize) < Self::CALLS.len()).then_some(self.known_id())
 	}
 
 	pub(crate) fn arity(self) -> u32 {
 		match self {
 			Self::Insert => 3,
-			Self::ExtendStr | Self::Reserve | Self::ReserveExact | Self::Remove => 2,
+			Self::Extend | Self::ExtendStr | Self::Reserve | Self::ReserveExact | Self::Remove => 2,
 			Self::Construct => 0,
 			_ => 1,
 		}

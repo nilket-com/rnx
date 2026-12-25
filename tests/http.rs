@@ -213,6 +213,7 @@ fn command() -> Command {
 	// Rustyline only writes pipe-mode prompts for unsupported terminals.
 	// This helper deliberately tests that mode, independent of parent TERM.
 	cmd.env("TERM", "dumb");
+	cmd.env("RNX_HISTORY", "/dev/null");
 	for name in [
 		"HTTP_PROXY",
 		"HTTPS_PROXY",

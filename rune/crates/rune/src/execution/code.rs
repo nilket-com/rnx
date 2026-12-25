@@ -889,6 +889,10 @@ pub(crate) const SORT_VALUE: u32 = FIRST_INTRINSIC_ID + 0x43;
 pub(crate) const SORT_STORE: u32 = FIRST_INTRINSIC_ID + 0x44;
 pub(crate) const SORT_COMMIT: u32 = FIRST_INTRINSIC_ID + 0x45;
 pub(crate) const SORT_ORDERING: u32 = FIRST_INTRINSIC_ID + 0x46;
+/// Holds a vector for writing until the result is released. `Op::Push` on the
+/// result appends to the vector. The second operand
+/// is the number of the adapter type that a byte string finds in its place.
+pub(crate) const HOLD_VECTOR: u32 = FIRST_INTRINSIC_ID + 0x9e;
 pub(crate) const METHOD_CMP: u32 = crate::function::numeric::Call::MethodCmp.id();
 pub(crate) const RANGE_FROM: u32 = FIRST_INTRINSIC_ID + 0x50;
 pub(crate) const RANGE_FULL: u32 = FIRST_INTRINSIC_ID + 0x51;
@@ -1384,6 +1388,7 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 			None => match id {
 				crate::function::methods::ByteFunction::FROM_UTF8_ID
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
+				HOLD_VECTOR => 2,
 				_ => match crate::function::object::Mutation::from_id(id) {
 					Some(method) => method.arity(),
 					None => crate::function::methods::ByteMethod::from_id(id)?.arity(),
@@ -3774,9 +3779,12 @@ mod intrinsic_partition_tests {
 				.into_iter()
 				.all(|target| target.id() != id));
 		}
-		for offset in 0x9e..=0x9f {
-			assert!(call_certificate(FIRST_INTRINSIC_ID + offset).is_none());
-		}
+		assert_eq!(HOLD_VECTOR, FIRST_INTRINSIC_ID + 0x9e);
+		assert!(!CERTIFIED_INTRINSICS.iter().any(|e| e.id == HOLD_VECTOR));
+		assert_eq!(call_certificate(HOLD_VECTOR).unwrap().arity, 2);
+		assert!(crate::function::object::Mutation::from_id(HOLD_VECTOR).is_none());
+		assert!(crate::function::number::Method::from_dynamic_id(HOLD_VECTOR).is_none());
+		assert!(call_certificate(FIRST_INTRINSIC_ID + 0x9f).is_none());
 		assert_eq!(
 			certified_intrinsic(CERTIFIED_INTRINSICS, VEC_RESIZE)
 				.unwrap()

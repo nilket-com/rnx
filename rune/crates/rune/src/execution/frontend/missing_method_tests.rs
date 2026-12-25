@@ -82,7 +82,7 @@ fn missing_arguments_and_runtime_context_preflight() {
 fn registered_and_script_names_refuse_before_execution() {
 	let context = Context::with_default_modules().unwrap();
 	for source in [
-		"pub fn main(){42.extend()}",
+		"pub fn main(){42.keys()}",
 		"pub fn main(){42.next_back()}",
 		"pub fn main(){\"x\".parse::<char>()}",
 	] {
@@ -262,7 +262,14 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::Skip
 			| T::Take
 			| T::ObjectIter => (),
-			T::Struct(_) => unreachable!(),
+			T::Map
+			| T::Filter
+			| T::FilterMap
+			| T::FlatMap
+			| T::Enumerate
+			| T::Chain
+			| T::Rev
+			| T::Struct(_) => unreachable!(),
 		}
 		let hash = name.builtin_hash().unwrap();
 		assert!(
@@ -315,7 +322,8 @@ fn byte_receiver_contexts_and_exact_missing_slots() {
 		(r#"x.clear()"#, [Some(4), Some(4), Some(4), Some(4)]),
 		(r#"x.capacity()"#, [Some(0), Some(0), Some(0), Some(3)]),
 		(r#"x.pop()"#, [Some(4), Some(4), Some(4), Some(4)]),
-		(r#"x.extend([1])"#, [Some(0), Some(0), Some(0), Some(5)]),
+		(r#"x.extend([1])"#, [Some(6), Some(6), Some(6), Some(6)]),
+		(r#"x.keys()"#, [Some(0), Some(3), Some(3), Some(3)]),
 		(r#"x.insert(0,1)"#, [Some(6), Some(6), Some(6), Some(6)]),
 		(r#"x.remove(1)"#, [Some(5), Some(5), Some(5), Some(5)]),
 		(r#"x.new()"#, [Some(0), Some(0), Some(0), Some(3)]),

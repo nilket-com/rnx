@@ -83,6 +83,24 @@ fn shared_methods_change_the_values_a_session_keeps() {
 	assert_eq!(actual.stderr, vm_run.stderr);
 }
 #[test]
+fn extend_changes_the_values_a_session_keeps() {
+	let input = "let v=[1];let w=v;let i=[4,5].iter();0\nv.extend([2,3])\nw\nv.extend(i);(w,i.next())\nv.extend(w.iter().map(|x| x))\nw.extend([8,9].iter().rev());v\nlet f=Vec::extend;f(v,0..2);Vec::extend(w,#{a:1})\nfn add(x,y) { x.extend(y);x }\nadd(v,Some(7))\nv.extend([1,0].iter().map(|x| 6/x))\nv\nv.extend(v)\nw.len()\n:quit\n";
+	let vm_run = repl(Some("legacy"), input);
+	let actual = repl(Some("execution"), input);
+	assert_eq!(actual.status.code(), vm_run.status.code());
+	assert_eq!(actual.stdout, vm_run.stdout);
+	// The session engine lists the calls in addition.
+	let [errors, expected] = [&actual, &vm_run].map(|run| {
+		let text = String::from_utf8_lossy(&run.stderr);
+		let first = text
+			.lines()
+			.filter(|line| line.starts_with("runtime error"));
+		first.map(str::to_owned).collect::<Vec<_>>()
+	});
+	assert_eq!(expected.len(), 3);
+	assert_eq!(errors, expected);
+}
+#[test]
 fn execution_spelling_is_repl_only() {
 	for (entry, expected) in [
 		("eval", "--engine=execution is available only with rnx repl"),

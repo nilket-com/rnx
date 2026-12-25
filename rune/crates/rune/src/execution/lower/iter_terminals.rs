@@ -4,6 +4,7 @@
 //! only a cursor may be held locally. Storing, passing or returning an
 //! adapted chain keeps its earlier refusal.
 use super::*;
+use crate::execution::error::TypeName;
 use crate::function::iter::Name;
 use crate::function::iter_terminal::{Closure, Collection, Intrinsic, Number, Terminal, RANGE};
 
@@ -38,6 +39,21 @@ enum Step {
 }
 
 impl Step {
+	/// The type of the iterator that this adapter returns.
+	fn type_name(self) -> TypeName {
+		match self {
+			Self::Skip(_) => TypeName::Skip,
+			Self::Take(_) => TypeName::Take,
+			Self::Map(_) => TypeName::Map,
+			Self::Filter(_) => TypeName::Filter,
+			Self::FilterMap(_) => TypeName::FilterMap,
+			Self::FlatMap(_) => TypeName::FlatMap,
+			Self::Enumerate => TypeName::Enumerate,
+			Self::Chain(_) => TypeName::Chain,
+			Self::Rev => TypeName::Rev,
+		}
+	}
+
 	/// Whether this is a C17e adapter rather than a C17d `skip`/`take`.
 	fn closure(self) -> bool {
 		!matches!(self, Self::Skip(_) | Self::Take(_))
@@ -1907,6 +1923,185 @@ impl<'hir> Lower<'_, 'hir> {
 		self.emit(Op::Literal { out, value }, span)?;
 		let after = self.pc();
 		self.function.patch(jump, Op::Jump { target: after })
+	}
+
+	/// The chain at `id` if it is written in place and has an adapter.
+	fn placed_chain(&self, id: hir::ExprId) -> Option<Chain> {
+		self.chain(id)
+			.filter(|chain| !chain.adapters.is_empty())
+			.or_else(|| self.placed_text_chain(id))
+	}
+
+	/// `skip` and `take` in place over a text iterator in a local.
+	fn placed_text_chain(&self, mut id: hir::ExprId) -> Option<Chain> {
+		use hir::ExprKind as E;
+		let mut adapters = Vec::new();
+		while self.pipeline_shape(id, 0)?.len() > 1 {
+			let expr = self.exprs.get(id);
+			let c = match expr.kind {
+				E::Group(inner) => {
+					id = inner;
+					continue;
+				}
+				E::Call(c) => c,
+				_ => return None,
+			};
+			let hir::Call::Associated { target, hash, .. } = c.call else {
+				return None;
+			};
+			let step = match (Terminal::from_hash(hash)?, c.args) {
+				(Terminal::Skip, &[n]) => Step::Skip(n),
+				(Terminal::Take, &[n]) => Step::Take(n),
+				_ => return None,
+			};
+			let span = expr.span;
+			adapters.try_push(Adapter { step, span }).ok()?;
+			id = target;
+		}
+		adapters.reverse();
+		let source = Source::Text(id);
+		(!adapters.is_empty()).then_some(Chain { source, adapters })
+	}
+
+	/// Whether `call` passes a chain written in place to `extend`.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn extends_by_chain(&self, call: &hir::ExprCall<'_>, name: Hash) -> bool {
+		name == Hash::ident("extend") && call.args.iter().any(|&id| self.placed_chain(id).is_some())
+	}
+
+	/// `extend` with a chain written in place, as a method of `target` or as the
+	/// function `path`. The chain is built with the other arguments, before the
+	/// method is looked up, and drawn after the vector is held. Nothing here
+	/// passes the chain on as a value: a script's own `extend` refuses the site,
+	/// and a call with another count of arguments fails.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn extend_by_chain(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: Option<hir::ExprId>,
+		path: Option<Hash>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let name = Hash::ident("extend");
+		if self.constants.method_script.closed(name) {
+			return Err(self.refused(span, Refusal::Method));
+		}
+		let mark = self.next;
+		let mut values = Vec::try_with_capacity(call.args.len() + 1)?;
+		let mut last = None;
+		for id in target.into_iter().chain(call.args.iter().copied()) {
+			let Some(chain) = self.placed_chain(id).filter(|_| !values.is_empty()) else {
+				values.try_push(self.expr(id)?)?;
+				last = None;
+				continue;
+			};
+			self.chain_proof(&chain, End::Next, span)?;
+			let setup = self.chain_setup(&chain, span)?;
+			values.try_push(setup.node)?;
+			last = chain.adapters.last().map(|a| (setup, a.step.type_name()));
+		}
+		let [receiver, _] = values[..] else {
+			self.extend_count_error(&values, path, name, out, span)?;
+			return self.pop_to(mark, span);
+		};
+		let (setup, found) = last.ok_or_else(|| self.refused(span, Refusal::Method))?;
+		let found = match path {
+			Some(path) => {
+				self.host_callable(path, span)?
+					.ok_or_else(|| self.refused(span, Refusal::Method))?;
+				Value::Unit
+			}
+			None => {
+				self.shared_method_everywhere(name, span)?;
+				let token = self.slot()?;
+				self.emit_missing(&values, name, false, token, span)?;
+				let index = TypeName::ADAPTERS.iter().position(|&t| t == found);
+				Value::U64(index.unwrap_or_default() as u64)
+			}
+		};
+		let found = self.literal(found, span)?;
+		let hold = self.slot()?;
+		let (args_start, args_len) = self.function.arguments(&[receiver, found])?;
+		self.emit(
+			Op::Call {
+				out: hold,
+				function: super::super::code::HOLD_VECTOR,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		let element = self.slot()?;
+		self.chain_loop(&setup, element, span, &mut |cx| {
+			let push = Op::Push {
+				value: hold,
+				new: element,
+			};
+			cx.emit(push, span)?;
+			Ok(())
+		})?;
+		self.pop_to(mark, span)?;
+		self.unit_into(out, span)
+	}
+
+	/// `extend_by_chain` for a path. Out of line, since lowering recurses
+	/// through the frame of its caller.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn extend_path_by_chain(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		path: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		self.extend_by_chain(call, None, Some(path), out, span)?;
+		Ok(true)
+	}
+
+	/// A call of `extend` with a chain and too many arguments. No function that
+	/// it can reach takes them, so it always fails.
+	fn extend_count_error(
+		&mut self,
+		values: &[u32],
+		path: Option<Hash>,
+		name: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let Some(path) = path else {
+			self.shared_method_everywhere(name, span)?;
+			return self.emit_missing(values, name, true, out, span);
+		};
+		let callee = self.slot()?;
+		if !self.host_value(path, callee, span)? {
+			return Err(self.refused(span, Refusal::Method));
+		}
+		self.call_value(out, callee, values, span)
+	}
+
+	/// Admits a call of the method `name` with any receiver.
+	fn shared_method_everywhere(&mut self, name: Hash, span: Span) -> Result<()> {
+		let at = self.location(span);
+		let resolve = &mut *self.resolve;
+		self.transaction
+			.dynamic_method(
+				self.context,
+				self.constants,
+				self.pool,
+				name,
+				&mut |item, native| {
+					let target = match native {
+						Some(body) => Resolve::NativeMethod { hash: item, body },
+						None => Resolve::Script(item),
+					};
+					resolve(target, at)
+				},
+			)
+			.map_err(|e| e.at(at))
 	}
 
 	/// `for` over a direct chain with at least one adapter.

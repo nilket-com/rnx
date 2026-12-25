@@ -288,9 +288,12 @@ pub(crate) struct Pair {
 	module: u8,
 }
 
+/// The key of `Vec.extend`, which runs as ordinary code.
+pub(crate) const VEC_EXTEND: Hash = crate::hash_in!(crate, ::std::vec::Vec.extend);
+
 /// The mutations in their order, then the two methods of `String`, which
-/// `string_builder` runs.
-pub(crate) const PAIRS: [Pair; 7] = [
+/// `string_builder` runs, and `Vec.extend`.
+pub(crate) const PAIRS: [Pair; 8] = [
 	Pair {
 		method: crate::hash_in!(crate, ::std::vec::Vec.insert),
 		item: crate::hash_in!(crate, ::std::vec::Vec::insert),
@@ -326,12 +329,17 @@ pub(crate) const PAIRS: [Pair; 7] = [
 		item: crate::hash_in!(crate, ::std::string::String::reserve),
 		module: marker::STRING,
 	},
+	Pair {
+		method: VEC_EXTEND,
+		item: crate::hash_in!(crate, ::std::vec::Vec::extend),
+		module: marker::VEC,
+	},
 ];
 
 /// Whether `name` is one of the names that several types share. A call of one
 /// with an unproven receiver finds its target when it runs.
 pub(crate) fn shared(name: Hash) -> bool {
-	["pop", "clear", "insert", "remove", "reserve"]
+	["pop", "clear", "insert", "remove", "reserve", "extend"]
 		.into_iter()
 		.any(|shared| Hash::ident(shared) == name)
 }

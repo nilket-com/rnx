@@ -9,6 +9,7 @@ pub(crate) enum Body {
 	Operation(Op, u32),
 	Sort(u32),
 	SortBy,
+	Extend,
 	TypedCmp(Type),
 	TypeOf(Type),
 	Debug,
@@ -22,6 +23,7 @@ impl Body {
 			Self::Intrinsic(id, arity) => native_method_function(id, arity),
 			Self::Sort(cmp) => sorting::merge_function(Some(cmp)),
 			Self::SortBy => sorting::merge_function(None),
+			Self::Extend => sorting::extend_function(),
 			Self::Operation(op, arity) => {
 				let mut f = Function::new(arity + 1, arity)?;
 				f.push(op, at)?;
@@ -81,6 +83,11 @@ impl Lower<'_, '_> {
 		let hir::Call::Meta { hash } = call.call else {
 			return Ok(false);
 		};
+		if hash == crate::function::object::VEC_EXTEND
+			&& self.extends_by_chain(call, Hash::ident("extend"))
+		{
+			return self.extend_path_by_chain(call, hash, out, span);
+		}
 		if let Some(function) = crate::function::methods::ByteFunction::named(hash) {
 			let (id, arity) = function.intrinsic();
 			if arity as usize == call.args.len() {
@@ -156,7 +163,7 @@ impl Lower<'_, '_> {
 	}
 
 	#[cold]
-	fn host_callable(&mut self, hash: Hash, span: Span) -> Result<Option<u32>> {
+	pub(super) fn host_callable(&mut self, hash: Hash, span: Span) -> Result<Option<u32>> {
 		self.check_byte_host(hash, span)?;
 		Ok(Some(
 			if let Some(&id) = self.transaction.callable_ids.get(&hash) {
@@ -569,6 +576,7 @@ impl Lower<'_, '_> {
 				Body::Intrinsic(code::METHOD_CMP, 2)
 			}
 			(TypeName::Vec, "sort_by") if self.context.sort_by() => Body::SortBy,
+			(TypeName::Vec, "extend") if self.context.vec_extend() => Body::Extend,
 			(TypeName::Vec | TypeName::Object | TypeName::String | TypeName::Tuple, "len")
 				if self.context.has_default_modules() =>
 			{
@@ -673,8 +681,13 @@ impl Lower<'_, '_> {
 				}
 			}
 		};
-		if let Body::Intrinsic(id, arity) = body {
-			self.bind_shared_method(owner, key, id, arity, span)?;
+		let native = match body {
+			Body::Intrinsic(id, arity) => Some(code::NativeBody::Intrinsic(id, arity)),
+			Body::Extend => Some(code::NativeBody::Extend),
+			_ => None,
+		};
+		if let Some(native) = native {
+			self.bind_shared_method(owner, key, native, span)?;
 		}
 		Ok(Some((body, Some(ty))))
 	}

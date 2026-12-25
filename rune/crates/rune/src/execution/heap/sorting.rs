@@ -111,6 +111,12 @@ impl Store {
 				bank.try_push(index)?;
 			}
 		}
+		self.hold(parent, banks)
+	}
+
+	/// Moves the buffer of `parent` into a guard. Every other access to the
+	/// vector fails until the guard is released, which gives the buffer back.
+	fn hold(&mut self, parent: Handle, banks: [Vec<usize>; 2]) -> Result<Value> {
 		let state = SortState {
 			parent,
 			active: true,
@@ -145,6 +151,106 @@ impl Store {
 		state.values = values;
 		Ok(guard)
 	}
+
+	/// Whether `value` is a vector that is held for writing.
+	#[cold]
+	pub(crate) fn held(&self, value: Value) -> bool {
+		matches!(value, Value::Heap(h) if self.entry(h).is_ok_and(|e| e.readers == EXCLUSIVE))
+	}
+
+	/// Holds a vector of any length for writing, to append to it. `found` is the
+	/// number of the adapter that a method call passes. A byte string has the
+	/// method too, and the adapter is of the wrong type for it.
+	pub(crate) fn hold_vector(&mut self, receiver: Value, found: Value) -> Result<Value> {
+		use super::super::error::{HostCause, MovedAccess, TypeName};
+		let target = self
+			.diagnostic_type(receiver)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		let wrong = |arg, expected, found| {
+			err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
+				cause: HostCause::ExpectedType,
+				arg,
+				expected,
+				found,
+			})
+		};
+		if target != TypeName::Vec {
+			let Value::U64(adapter) = found else {
+				return Err(wrong(0, TypeName::Vec, target));
+			};
+			let adapter = usize::try_from(adapter)
+				.ok()
+				.and_then(|n| TypeName::ADAPTERS.get(n))
+				.filter(|_| target == TypeName::Bytes)
+				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+			self.argument(receiver, 0, MovedAccess::Write)?;
+			return Err(wrong(1, target, *adapter));
+		}
+		self.argument(receiver, 0, MovedAccess::Write)?;
+		let Value::Heap(parent) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		self.hold(parent, [Vec::new(), Vec::new()])
+	}
+
+	/// Appends to the vector of a hold, as `push` does. Nothing else that comes
+	/// here has the operation.
+	pub(super) fn push_held(&mut self, receiver: Value, value: Value) -> Result<()> {
+		let Some(state) = self.held_state(receiver) else {
+			return Err(Error::new(ErrorKind::Type, "execute"));
+		};
+		if state.values.len() == state.values.capacity() {
+			return self.grow_held(receiver, value);
+		}
+		let edge = Self::heap_edge(value);
+		if edge == 0 {
+			state.values.try_push(value)?;
+			return Ok(());
+		}
+		let edges = self
+			.edges
+			.checked_add(edge)
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		self.reserve_work(edge, 0)?;
+		self.retain(value)?;
+		// The buffer has room, so nothing fails after the element has its owner.
+		if let Some(state) = self.held_state(receiver) {
+			state.values.try_push(value)?;
+		}
+		self.edges = edges;
+		self.assert_work();
+		Ok(())
+	}
+
+	fn held_state(&mut self, guard: Value) -> Option<&mut SortState> {
+		let Value::Heap(h) = guard else {
+			return None;
+		};
+		match self.mutable(h).ok()? {
+			Payload::SortGuard(state) if state.active => Some(state),
+			_ => None,
+		}
+	}
+
+	/// The hold lends the buffer back for an ordinary push, which grows it and
+	/// changes the charges. No other code runs meanwhile, and the hold takes
+	/// the buffer again after a failure too.
+	#[cold]
+	fn grow_held(&mut self, guard: Value, value: Value) -> Result<()> {
+		let parent = self.sort_state(guard)?.parent;
+		let state = self
+			.held_state(guard)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		let values = core::mem::take(&mut state.values);
+		self.resize_restore(parent, values);
+		let pushed = self.push(Value::Heap(parent), value);
+		let values = self.resize_hold(parent);
+		if let Some(state) = self.held_state(guard) {
+			state.values = values;
+		}
+		pushed
+	}
+
 	pub(crate) fn sort_receiver(&mut self, value: Value) -> Result<()> {
 		if !matches!(value, Value::Heap(_)) || self.tag(value)? != Type::Vec {
 			let target = self

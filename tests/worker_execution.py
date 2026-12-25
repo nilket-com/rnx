@@ -86,6 +86,8 @@ SHARED=[
     ('error','Failure','println!("once");q.push(5);q.remove(7)'),
     ('after-error','Equal','q'),
     ('missing','Wording','5.pop()'),
+    ('extend','Equal','q.extend([1,2]);Vec::extend(q,o);q.extend(o.iter());q.extend([3].iter().map(|x| x+1));q'),
+    ('extend-self','Failure','println!("once");q.extend(q)'),
 ]
 
 

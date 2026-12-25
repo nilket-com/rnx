@@ -36,6 +36,7 @@ pub(super) struct MethodEntry {
 pub(crate) enum NativeBody {
 	Intrinsic(u32, u32),
 	Sort,
+	Extend,
 }
 
 pub(crate) const VEC_SORT: Hash = crate::hash_in!(crate, ::std::vec::Vec.sort);
@@ -59,6 +60,11 @@ fn native_method(
 		&& context.default_sort(nominals)
 	{
 		return Some(NativeBody::Sort);
+	}
+	if Hash::associated_function(receiver, name) == crate::function::object::VEC_EXTEND
+		&& context.vec_extend()
+	{
+		return Some(NativeBody::Extend);
 	}
 	if name == crate::function::clone::RESIZE_NAME
 		&& receiver == crate::function::clone::Provider::Vec.receiver()

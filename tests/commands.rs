@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 fn rnx(args: &[&str], input: Option<&str>) -> (String, String, Option<i32>) {
 	let mut child = Command::new(env!("CARGO_BIN_EXE_rnx"))
 		.args(args)
+		.env("RNX_HISTORY", "/dev/null")
 		.stdin(if input.is_some() {
 			Stdio::piped()
 		} else {

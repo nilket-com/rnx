@@ -54,6 +54,39 @@ impl Executor {
 		self.put(store, destination, value)
 	}
 
+	/// Holds the vector in the first operand, see `HOLD_VECTOR`.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn hold_call(
+		&mut self,
+		store: &mut Store,
+		function: &code::Function,
+		base: usize,
+		out: u32,
+		start: u32,
+		count: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let end = start.checked_add(count).ok_or_else(invalid)?;
+		let &[receiver, found] = function
+			.args
+			.get(start as usize..end as usize)
+			.ok_or_else(invalid)?
+		else {
+			return Err(invalid());
+		};
+		let get = |slot: u32| -> Result<Value> {
+			let slot = Some(slot).filter(|&s| s < function.slots);
+			slot.and_then(|s| base.checked_add(s as usize))
+				.and_then(|at| self.slots.get(at))
+				.copied()
+				.ok_or_else(invalid)
+		};
+		get(out)?;
+		let hold = store.hold_vector(get(receiver)?, get(found)?)?;
+		self.put(store, base + out as usize, hold)
+	}
+
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]

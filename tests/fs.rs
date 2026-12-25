@@ -370,6 +370,7 @@ fn module_names_migrate_and_run_and_session_work() {
 	let mut c = Command::new(env!("CARGO_BIN_EXE_rnx"))
 		.current_dir(&t.0)
 		.env("TERM", "dumb")
+		.env("RNX_HISTORY", "/dev/null")
 		.stdin(Stdio::piped())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::piped())

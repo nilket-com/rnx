@@ -52,7 +52,9 @@ impl Executor {
 				| Type::Option
 				| Type::Range
 				| Type::RangeInclusive
-				| Type::RangeFrom => store.iterator(values[0])?,
+				| Type::RangeFrom => store
+					.iterator(values[0])
+					.map_err(|e| store.held_receiver(e))?,
 				Type::Unit => store.unit_iterator()?,
 				_ => return Err(missing_iterator_method(store, values[0], "iter")?),
 			},

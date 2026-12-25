@@ -44,6 +44,13 @@ pub enum TypeName {
 	Take,
 	ObjectIter,
 	Bytes,
+	Map,
+	Filter,
+	FilterMap,
+	FlatMap,
+	Enumerate,
+	Chain,
+	Rev,
 }
 
 #[allow(missing_docs)]
@@ -513,6 +520,13 @@ impl TypeName {
 			Self::Chars => crate::modules::string::Chars::HASH,
 			Self::Skip => crate::modules::iter::Skip::HASH,
 			Self::Take => crate::modules::iter::Take::HASH,
+			Self::Map => crate::modules::iter::Map::HASH,
+			Self::Filter => crate::modules::iter::Filter::HASH,
+			Self::FilterMap => crate::modules::iter::FilterMap::HASH,
+			Self::FlatMap => crate::modules::iter::FlatMap::HASH,
+			Self::Enumerate => crate::modules::iter::Enumerate::HASH,
+			Self::Chain => crate::modules::iter::Chain::HASH,
+			Self::Rev => crate::modules::iter::Rev::HASH,
 			Self::RangeIter => rt::range::RangeIter::<i64>::HASH,
 			Self::UnsignedRangeIter => rt::range::RangeIter::<u64>::HASH,
 			Self::CharRangeIter => rt::range::RangeIter::<char>::HASH,
@@ -521,6 +535,19 @@ impl TypeName {
 			Self::Struct(_) => return None,
 		})
 	}
+	/// The types of the adapters, by the numbers that compiled code uses.
+	pub(crate) const ADAPTERS: [Self; 9] = [
+		Self::Skip,
+		Self::Take,
+		Self::Map,
+		Self::Filter,
+		Self::FilterMap,
+		Self::FlatMap,
+		Self::Enumerate,
+		Self::Chain,
+		Self::Rev,
+	];
+
 	pub(crate) fn primitive(value: Value) -> Option<Self> {
 		Some(match value {
 			Value::Function { .. } => Self::Function,
@@ -628,6 +655,13 @@ impl fmt::Display for TypeName {
 			Self::Chars => "std::string::Chars",
 			Self::Skip => "std::iter::Skip",
 			Self::Take => "std::iter::Take",
+			Self::Map => "std::iter::Map",
+			Self::Filter => "std::iter::Filter",
+			Self::FilterMap => "std::iter::FilterMap",
+			Self::FlatMap => "std::iter::FlatMap",
+			Self::Enumerate => "std::iter::Enumerate",
+			Self::Chain => "std::iter::Chain",
+			Self::Rev => "std::iter::Rev",
 			Self::RangeIter => "std::ops::RangeIter<std::i64>",
 			Self::UnsignedRangeIter => "std::ops::RangeIter<std::u64>",
 			Self::CharRangeIter => "std::ops::RangeIter<std::char>",

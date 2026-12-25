@@ -34,8 +34,11 @@ impl Probe {
 				"count" | "collect" | "reduce" | "fold" | "last" | "for_each" | "min" | "max"
 			);
 		let reduction = self.path.contains("::sum::<") || self.path.contains("::product::<");
+		let extends_by_open_range =
+			self.path.ends_with("::extend") && args.get(1).is_some_and(|s| s.contains("..)"));
 		if (consumes_open_range || reduction)
 			&& args.first().is_some_and(|s| s.contains("..).iter()"))
+			|| extends_by_open_range
 		{
 			2048
 		} else {

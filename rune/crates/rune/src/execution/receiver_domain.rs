@@ -110,6 +110,10 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 			| T::ObjectIter => name
 				.builtin_hash()
 				.is_some_and(|hash| crate::function::methods::RECEIVERS.contains(&hash)),
+			// Only an error names these. No value has one of them as its type.
+			T::Map | T::Filter | T::FilterMap | T::FlatMap | T::Enumerate | T::Chain | T::Rev => {
+				false
+			}
 		}
 	}
 	for name in [

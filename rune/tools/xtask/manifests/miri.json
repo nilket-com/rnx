@@ -159,7 +159,7 @@
     },
     {
       "first_bound": 600,
-      "fixture_sha256": "6b708acb036b43e9cdd2eaf3f0c0991b4c9da5729913f7c2a3bd10dcde1adcb8",
+      "fixture_sha256": "5635a1179345753d9e32a57319b9c969b7bf5ed5d26954358c2b094ead1d5f6c",
       "ignored": false,
       "name": "foreign-partial-install-uncertified",
       "selected_labels": [],
@@ -348,7 +348,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
+      "fixture_sha256": "d5103287a132c24f4d16d4c76a30edc4585c0c46264db817f7c48a787b407cad",
       "ignored": false,
       "name": "registered-refusal-script-miss",
       "selected_labels": [],
@@ -357,7 +357,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
+      "fixture_sha256": "d5103287a132c24f4d16d4c76a30edc4585c0c46264db817f7c48a787b407cad",
       "ignored": false,
       "name": "runtime-dispatch-proof",
       "selected_labels": [],
@@ -366,7 +366,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
+      "fixture_sha256": "d5103287a132c24f4d16d4c76a30edc4585c0c46264db817f7c48a787b407cad",
       "ignored": false,
       "name": "missing-method-preflight",
       "selected_labels": [],
@@ -566,7 +566,7 @@
       "name": "excluded_receivers_are_disjoint_from_represented_builtins",
       "selector": "execution::receiver_domain::tests::excluded_receivers_are_disjoint_from_represented_builtins",
       "fixture_source": "crates/rune/src/execution/receiver_domain.rs",
-      "fixture_sha256": "7c05b870e09e2cf4163041c79d2f4c0a2f6277ff782a482e35093f72560792c8",
+      "fixture_sha256": "e6dedc75e43cff73d23df554dfd7926b2f272d40e10030738d32f37793b7c941",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []
@@ -620,7 +620,7 @@
       "name": "resize-self-fill-lease",
       "selector": "execution::heap::vec_resize::tests::resize_self_fill_restores_the_exclusive_receiver",
       "fixture_source": "crates/rune/src/execution/heap/vec_resize.rs",
-      "fixture_sha256": "cd5a0a7c7708b9f115a2be0d068c9553221deea59bbaf45cc20fb3ae51586c41",
+      "fixture_sha256": "951e3f6e31b94869fc1188cc4249f54fd50b463c3b9f258e1893f04584f7b504",
       "ignored": false,
       "selected_labels": [],
       "first_bound": 600
@@ -629,7 +629,7 @@
       "name": "resize-clone-shrink-release",
       "selector": "execution::heap::vec_resize::tests::resize_clones_outer_vectors_and_releases_shrunk_slots",
       "fixture_source": "crates/rune/src/execution/heap/vec_resize.rs",
-      "fixture_sha256": "cd5a0a7c7708b9f115a2be0d068c9553221deea59bbaf45cc20fb3ae51586c41",
+      "fixture_sha256": "951e3f6e31b94869fc1188cc4249f54fd50b463c3b9f258e1893f04584f7b504",
       "ignored": false,
       "selected_labels": [],
       "first_bound": 600
@@ -638,7 +638,7 @@
       "name": "resize-reservation-rollback",
       "selector": "execution::heap::vec_resize::tests::resize_inline_reservation_failure_keeps_original_contents",
       "fixture_source": "crates/rune/src/execution/heap/vec_resize.rs",
-      "fixture_sha256": "cd5a0a7c7708b9f115a2be0d068c9553221deea59bbaf45cc20fb3ae51586c41",
+      "fixture_sha256": "951e3f6e31b94869fc1188cc4249f54fd50b463c3b9f258e1893f04584f7b504",
       "ignored": false,
       "selected_labels": [],
       "first_bound": 600
@@ -647,7 +647,7 @@
       "name": "resize-keeps-clone-prefix",
       "selector": "execution::heap::vec_resize::tests::resize_entry_limit_preserves_the_successful_clone_prefix",
       "fixture_source": "crates/rune/src/execution/heap/vec_resize.rs",
-      "fixture_sha256": "cd5a0a7c7708b9f115a2be0d068c9553221deea59bbaf45cc20fb3ae51586c41",
+      "fixture_sha256": "951e3f6e31b94869fc1188cc4249f54fd50b463c3b9f258e1893f04584f7b504",
       "ignored": false,
       "selected_labels": [],
       "first_bound": 600
@@ -656,7 +656,7 @@
       "name": "shrink-invalid-child",
       "selector": "execution::heap::vec_resize::tests::resize_shrink_drains_the_tail_after_an_invalid_child",
       "fixture_source": "crates/rune/src/execution/heap/vec_resize.rs",
-      "fixture_sha256": "cd5a0a7c7708b9f115a2be0d068c9553221deea59bbaf45cc20fb3ae51586c41",
+      "fixture_sha256": "951e3f6e31b94869fc1188cc4249f54fd50b463c3b9f258e1893f04584f7b504",
       "ignored": false,
       "selected_labels": [],
       "first_bound": 600

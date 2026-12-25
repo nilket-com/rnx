@@ -770,6 +770,9 @@ impl Collector {
 							super::code::NativeBody::Intrinsic(intrinsic, arity) => {
 								super::lower::native_method_function(intrinsic, arity)?
 							}
+							super::code::NativeBody::Extend => {
+								super::lower::sorting::extend_function()?
+							}
 							super::code::NativeBody::Sort => {
 								if entries.len() >= 65_535 {
 									return Err(Error::refused(Refusal::CodeLimit).at(at));

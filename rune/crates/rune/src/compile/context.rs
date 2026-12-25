@@ -1417,6 +1417,13 @@ impl Context {
 	}
 
 	#[cfg(feature = "execution")]
+	/// Whether `Vec.extend` is the one of the standard module.
+	pub(crate) fn vec_extend(&self) -> bool {
+		let key = crate::function::object::VEC_EXTEND;
+		self.mutations.ready(key) && self.functions.contains_key(&key)
+	}
+
+	#[cfg(feature = "execution")]
 	pub(crate) fn vec_constructor(&self, with_capacity: bool) -> bool {
 		let bit = if with_capacity { 2 } else { 1 };
 		let hash = if with_capacity {

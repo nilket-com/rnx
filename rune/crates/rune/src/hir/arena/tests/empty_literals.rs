@@ -65,9 +65,10 @@ fn legacy_bytes() {
 fn execution_bytes_refused() {
 	execution(r#"pub fn main(){b"".first().is_none()}"#, None);
 	execution(r#"pub fn main(){b"".len()==0}"#, None);
+	execution(r#"pub fn main(){let x=b"";x.extend(b"");true}"#, None);
 	execution(
-		r#"pub fn main(){let x=b"";x.extend(b"");true}"#,
-		Some(crate::execution::error::Refusal::Method),
+		r#"pub fn main(){let x=b"";Bytes::extend(x,b"");true}"#,
+		Some(crate::execution::error::Refusal::Native),
 	);
 }
 const POINTER: &str = r#"pub fn main(){format!("{:p}",0)=="0x0" && format!("{:p}",1)=="0x1" && format!("{:p}",4660)=="0x1234" && format!("{:p}",9223372036854775807)=="0x7fffffffffffffff" && format!("{:p}",-1)=="0xffffffffffffffff"}"#;

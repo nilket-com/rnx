@@ -104,7 +104,7 @@ impl Store {
 		Ok(())
 	}
 
-	fn resize_hold(&mut self, parent: Handle) -> Vec<Value> {
+	pub(super) fn resize_hold(&mut self, parent: Handle) -> Vec<Value> {
 		let entry = self.entry_mut(parent).expect("live resize receiver");
 		let Some(Payload::List {
 			tag: Type::Vec,
@@ -117,7 +117,7 @@ impl Store {
 		values
 	}
 
-	fn resize_restore(&mut self, parent: Handle, values: Vec<Value>) {
+	pub(super) fn resize_restore(&mut self, parent: Handle, values: Vec<Value>) {
 		// Certified clones cannot call user code or consume the receiver's root.
 		let entry = self.entry_mut(parent).expect("live resize receiver");
 		entry.payload = Some(Payload::List {

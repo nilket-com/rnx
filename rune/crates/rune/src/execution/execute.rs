@@ -2824,6 +2824,96 @@ fn moved_set_is_vector(store: &Store, value: Value) -> bool {
 	matches!(store.tag(value), Ok(super::value::Type::Vec))
 }
 
+/// The error of an operation on a vector that is held for writing, or on a value
+/// that was moved. The type is known all the same, so an operation that the type
+/// lacks fails for that. Returns whether the error is complete.
+#[cold]
+#[inline(never)]
+fn guarded_operand(
+	error: &mut Error,
+	store: &Store,
+	op: &Op,
+	slots: &[Value],
+	base: usize,
+) -> bool {
+	use arithmetic::Binary as B;
+	let get = |n: u32| slots.get(base + n as usize).copied();
+	if matches!(error.detail, Detail::Moved { .. }) {
+		if let Op::IterStart { value, .. } = *op {
+			if get(value).is_some_and(|value| store.moved_without_iterator(value)) {
+				error.kind = ErrorKind::Type;
+				error.detail = Detail::None;
+			}
+		}
+		return false;
+	}
+	let held = |n| get(n).is_some_and(|value| store.held(value));
+	let (op, lhs, rhs) = match *op {
+		Op::Binary { op, lhs, rhs, .. } => (op, lhs, rhs),
+		Op::Try { value, .. } | Op::CallValue { value, .. } if held(value) => {
+			error.kind = ErrorKind::Type;
+			error.detail = Detail::None;
+			return false;
+		}
+		_ => return false,
+	};
+	let ordered = matches!(op, B::Lt | B::Le | B::Gt | B::Ge);
+	if !ordered && !matches!(op, B::Eq | B::Ne) {
+		return false;
+	}
+	let mut arg = 0;
+	if held(rhs) && !held(lhs) {
+		use TypeName as T;
+		match get(lhs).and_then(|value| store.diagnostic_type(value)) {
+			Some(T::Vec) => arg = u8::from(ordered),
+			Some(T::Tuple) if !ordered && get(lhs) != Some(Value::Unit) => (),
+			Some(
+				expected @ (T::Option
+				| T::Result
+				| T::Range
+				| T::RangeInclusive
+				| T::RangeFrom
+				| T::RangeTo
+				| T::RangeToInclusive
+				| T::RangeFull),
+			) => {
+				error.kind = ErrorKind::Type;
+				error.detail = Detail::ExpectedType {
+					expected,
+					found: T::Vec,
+				};
+				return true;
+			}
+			Some(expected @ T::Tuple) if get(lhs) != Some(Value::Unit) => {
+				error.kind = ErrorKind::Type;
+				error.detail = Detail::ExpectedType {
+					expected,
+					found: T::Vec,
+				};
+				return true;
+			}
+			Some(expected @ T::Object) if !ordered => {
+				error.kind = ErrorKind::Type;
+				error.detail = Detail::ExpectedType {
+					expected,
+					found: T::Vec,
+				};
+				return true;
+			}
+			_ => {
+				error.kind = ErrorKind::Type;
+				error.detail = Detail::None;
+				return false;
+			}
+		}
+	}
+	error.detail = Detail::ExclusiveArgument {
+		access: super::error::MovedAccess::Read,
+		arg,
+	};
+	true
+}
+
 fn enrich_error(
 	mut error: Error,
 	store: &Store,
@@ -2833,6 +2923,11 @@ fn enrich_error(
 	slots: &[Value],
 	base: usize,
 ) -> Error {
+	if matches!(error.detail, Detail::ReadExclusive | Detail::Moved { .. })
+		&& guarded_operand(&mut error, store, op, slots, base)
+	{
+		return error;
+	}
 	if let (Op::Set { value, .. }, Detail::Moved { access }) = (op, error.detail) {
 		if let Some(&value) = slots.get(base + *value as usize) {
 			if moved_set_is_vector(store, value) {

@@ -5,6 +5,18 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "fn",
+        "receiver": "",
+        "name": "enrich_error"
+      },
+      "baseline": "647d06ed1b9c7f037b2a154b78531a6e389180fc",
+      "old_sha256": "4c3e871921cc9694fe8bd81faa857576492140ab22723912a0e35496a9eaaa17",
+      "new_sha256": "8c5d00a3deeac5f5c8e5fa4ca6e8c062b1f99d5b22ee848b3060fc9cc228e36d",
+      "adr": "plans/adr/0502_vectors_and_byte_strings_are_extended_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
         "name": "any_value_call"

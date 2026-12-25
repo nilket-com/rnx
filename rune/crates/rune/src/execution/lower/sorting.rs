@@ -1,6 +1,8 @@
-//! Stock's stable bottom-up merge order, expressed as ordinary charged code.
+//! Stock's stable bottom-up merge order, expressed as ordinary charged code,
+//! and `Vec.extend`, which holds its receiver in the same way.
 use super::super::code::{
-	SORT_BEGIN, SORT_COMMIT, SORT_LEN, SORT_LOAD, SORT_ORDERING, SORT_STORE, SORT_VALUE,
+	HOLD_VECTOR, SORT_BEGIN, SORT_COMMIT, SORT_LEN, SORT_LOAD, SORT_ORDERING, SORT_STORE,
+	SORT_VALUE,
 };
 use super::*;
 impl Lower<'_, '_> {
@@ -101,6 +103,49 @@ impl Assembler {
 		Ok(())
 	}
 }
+/// `Vec.extend`: the vector in slot 0, any value in slot 1. The elements are
+/// drawn by the operations of a `for` loop while the vector is held.
+#[cold]
+#[inline(never)]
+pub(in crate::execution) fn extend_function() -> Result<Function> {
+	use crate::function::iter_terminal::Intrinsic;
+	const VECTOR: u32 = 0;
+	const HOLD: u32 = 2;
+	const ITERATOR: u32 = 3;
+	const ELEMENT: u32 = 4;
+	const UNIT: u32 = 5;
+	let mut a = Assembler {
+		f: Function::new(6, 2)?,
+		at: super::super::code::TRANSPARENT_SORT_LOCATION,
+		labels: Vec::new(),
+		fixes: Vec::new(),
+	};
+	let unit = Op::Literal {
+		out: UNIT,
+		value: Value::Unit,
+	};
+	a.emit(unit)?;
+	a.call(HOLD, HOLD_VECTOR, &[VECTOR, UNIT])?;
+	a.call(ITERATOR, Intrinsic::IntoIter.id(), &[1])?;
+	let next = |none| Op::IterNext {
+		out: ELEMENT,
+		iterator: ITERATOR,
+		none,
+	};
+	let start = a.f.push(next(0), a.at)?;
+	a.emit(Op::Push {
+		value: HOLD,
+		new: ELEMENT,
+	})?;
+	a.emit(Op::Jump { target: start })?;
+	let end = a.f.len() as u32;
+	a.f.patch(start, next(end))?;
+	a.emit(Op::Release { value: HOLD })?;
+	a.emit(unit)?;
+	a.emit(Op::Return { value: UNIT })?;
+	Ok(a.f)
+}
+
 #[cold]
 #[inline(never)]
 pub(in crate::execution) fn function(_at: Location) -> Result<Function> {

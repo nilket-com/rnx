@@ -1,11 +1,12 @@
-//! `pop`, `clear`, `insert`, `remove` and `reserve`: evidence, limits, growth.
+//! `pop`, `clear`, `insert`, `remove`, `reserve` and `extend`: evidence, limits,
+//! growth.
 use super::super::error::{Detail, ErrorKind, Refusal, Result};
 use super::super::execute::{Executor, ExecutorLimits};
 use super::super::heap::{Limits, Store};
-use super::super::value::Value;
+use super::super::value::{Type, Value};
 use super::Program;
 use crate::function::methods::ByteMethod;
-use crate::function::object::Mutation;
+use crate::function::object::{Mutation, VEC_EXTEND};
 use crate::{Context, Diagnostics, Hash, Module, Source, Sources, TypeHash};
 use std::vec::Vec;
 
@@ -16,7 +17,7 @@ const STRING: Hash = crate::alloc::String::HASH;
 
 /// Every pair of a type and a name with the arguments of a call, and the type
 /// as a path when the engine has that form.
-const PAIRS: [(Hash, &str, &str, Option<&str>); 14] = [
+const PAIRS: [(Hash, &str, &str, Option<&str>); 17] = [
 	(VEC, "pop", "", Some("Vec")),
 	(VEC, "clear", "", Some("Vec")),
 	(VEC, "insert", "0, 1", Some("Vec")),
@@ -31,7 +32,13 @@ const PAIRS: [(Hash, &str, &str, Option<&str>); 14] = [
 	(BYTES, "insert", "0, 1", None),
 	(BYTES, "remove", "0", None),
 	(BYTES, "reserve", "1", None),
+	(VEC, "extend", "[1]", Some("Vec")),
+	(VEC, "extend", CHAIN, Some("Vec")),
+	(BYTES, "extend", "b\"c\"", None),
 ];
+
+/// A chain in place, which is an argument of the method and of the path.
+const CHAIN: &str = "[1].iter().map(|y| y)";
 
 fn compile(source: &str, context: &Context) -> Result<Program> {
 	let mut sources = Sources::new();
@@ -48,9 +55,11 @@ fn forms(name: &str, args: &str, path: Option<&str>) -> Vec<std::string::String>
 		forms.push(std::format!(
 			"pub fn main(x) {{ {ty}::{name}(x{comma}{args}) }}"
 		));
-		forms.push(std::format!(
-			"pub fn main(x) {{ let f = {ty}::{name}; f(x{comma}{args}) }}"
-		));
+		if args != CHAIN {
+			forms.push(std::format!(
+				"pub fn main(x) {{ let f = {ty}::{name}; f(x{comma}{args}) }}"
+			));
+		}
 	}
 	forms
 }
@@ -154,7 +163,7 @@ fn a_refused_runtime_calls_no_host_function() {
 			checked += 1;
 		}
 	}
-	assert_eq!(checked, 14 + 2 * 9);
+	assert_eq!(checked, 17 + 2 * 11 - 1);
 }
 
 /// A program without an absence is not checked against its runtime. So a use
@@ -249,8 +258,8 @@ fn an_installation_that_stops_between_the_keys_is_no_evidence() {
 	let foreign = standard
 		.lookup_function(Hash::associated_function(BYTES, Hash::ident("len")))
 		.unwrap();
-	for method in Mutation::ALL {
-		let key = method.key();
+	for method in Mutation::ALL.into_iter().map(Some).chain([None]) {
+		let key = method.map_or(VEC_EXTEND, Mutation::key);
 		let mut context = Context::new();
 		for module in [
 			m::iter::module(),
@@ -275,11 +284,20 @@ fn an_installation_that_stops_between_the_keys_is_no_evidence() {
 		assert_eq!(
 			(object, vector),
 			match method {
-				Mutation::ObjectClear => (false, true),
+				Some(Mutation::ObjectClear) => (false, true),
 				_ => (true, false),
 			}
 		);
 		assert_eq!(context.mutation(key), None, "{method:?}");
+		let Some(method) = method else {
+			assert!(!context.vec_extend());
+			for args in ["[1]", CHAIN] {
+				for source in forms("extend", args, Some("Vec")) {
+					assert!(compile(&source, &context).is_err(), "{source}");
+				}
+			}
+			continue;
+		};
 		let (name, args) = match method {
 			Mutation::VecInsert => ("insert", "0, 1"),
 			Mutation::VecRemove => ("remove", "0"),
@@ -397,16 +415,19 @@ fn a_replaced_provider_refuses_every_use() {
 			checked += 1;
 		}
 	}
-	assert_eq!(checked, 14 + 2 * 9);
+	assert_eq!(checked, 17 + 2 * 11 - 1);
 }
 
-/// None of the five gives a byte string, so only the method itself counts.
+/// None of these names gives a byte string, so only the method itself counts.
 #[test]
 fn another_method_of_a_byte_string_does_not_matter() {
 	let mut context = Context::with_default_modules().unwrap();
 	assert!(context.install(duplicate(BYTES, "first")).is_err());
-	for (_, name, args, _) in PAIRS {
-		compile(&forms(name, args, None)[0], &context).unwrap();
+	for (ty, name, args, _) in PAIRS {
+		// The argument of `Bytes.extend` is itself a byte string.
+		let admitted = ty != BYTES || name != "extend";
+		let source = &forms(name, args, None)[0];
+		assert_eq!(compile(source, &context).is_ok(), admitted, "{source}");
 	}
 	assert!(compile("pub fn main(x) { x.first() }", &context).is_err());
 }
@@ -420,6 +441,11 @@ fn a_missing_provider_refuses_the_path_alone() {
 		let [method, paths @ ..] = &forms(name, args, path)[..] else {
 			unreachable!()
 		};
+		if args == CHAIN || (name == "extend" && ty == BYTES) {
+			// This context lacks the provider of the argument too.
+			assert!(compile(method, &context).is_err());
+			continue;
+		}
 		let others = PAIRS.iter().any(|pair| pair.1 == name && pair.0 != ty);
 		assert!(others);
 		let program = compile(method, &context).unwrap();
@@ -619,4 +645,174 @@ fn a_program_with_every_pair_leaves_nothing_behind() {
 		.unwrap();
 	assert_eq!(result, Value::Bool(true));
 	assert_eq!(store.live_entries(), 0);
+}
+
+/// The programs of the two tests below: `extend` with values, with chains in
+/// place, as a method, as a path and as a value, and of a byte string.
+const EXTENDS: &str = r#"
+	fn step(v, w) {
+		v.extend(w);
+		v.extend(w.iter().map(|x| [x]));
+		Vec::extend(v, (8, 9));
+		Vec::extend(v, w.iter().skip(1).enumerate());
+		let f = Vec::extend;
+		f(v, #{a: 1});
+	}
+	pub fn main(v) {
+		step(v, [1, "s", [2]]);
+		let b = b"ab".clone();
+		b.extend(b"cdefghijkl");
+		(v.len(), b.len()) == (11, 12)
+	}
+"#;
+
+/// Whatever stops the program, the vector is no longer held, it has the first
+/// elements of the whole result, and nothing else is left.
+#[test]
+fn an_interrupted_extend_gives_the_vector_back() {
+	#[derive(Clone, Copy, Debug, PartialEq)]
+	enum Limit {
+		Work,
+		Slots,
+		Frames,
+		Entries,
+		Bytes,
+		Allocations,
+	}
+	let context = Context::with_default_modules().unwrap();
+	let program = compile(EXTENDS, &context).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let empty = {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let arg = store.root_list(Type::Vec, &[]).unwrap();
+		let bytes = store.payload_bytes();
+		store.root_release(arg).unwrap();
+		bytes
+	};
+	let run = |limit: Limit, allowed: usize, native: bool| {
+		let at = |which, normal| if limit == which { allowed } else { normal };
+		// The argument takes one entry and its bytes from the limits.
+		let mut store = Store::new(Limits {
+			entries: at(Limit::Entries, 1000) + 1,
+			bytes: at(Limit::Bytes, 1 << 20) + empty,
+		})
+		.unwrap();
+		let arg = store.root_list(Type::Vec, &[]).unwrap();
+		let limits = ExecutorLimits {
+			frames: at(Limit::Frames, 32),
+			slots: at(Limit::Slots, 256),
+		};
+		let Ok(mut executor) = Executor::with_limits(limits) else {
+			store.root_release(arg).unwrap();
+			return None;
+		};
+		executor.set_native_enabled(native);
+		executor
+			.set_host_runtime(Some(context.execution_runtime().unwrap()))
+			.unwrap();
+		let work = at(Limit::Work, 10_000);
+		let mut call = || {
+			let result = executor.invoke(&program, &mut store, main, &[&arg], work);
+			result.map_err(|failure| (failure.error.kind, failure.cleanup_error.is_none()))
+		};
+		let result = if limit == Limit::Allocations {
+			crate::alloc::limit::with(allowed, call).call()
+		} else {
+			call()
+		};
+		let kind = match result {
+			Ok(root) => {
+				assert_eq!(store.root_format(&root, true).unwrap(), "true");
+				store.root_release(root).unwrap();
+				None
+			}
+			Err((kind, clean)) => {
+				assert!(clean);
+				Some(kind)
+			}
+		};
+		assert!(executor.is_idle());
+		let text = store.root_format(&arg, true).unwrap();
+		let len = store.root_len(&arg).unwrap();
+		store.root_release(arg).unwrap();
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		Some((kind, len, std::string::String::from(text.as_str())))
+	};
+	let whole = run(Limit::Work, 10_000, false).unwrap();
+	assert_eq!((whole.0, whole.1), (None, 11));
+	for (limit, expected, step) in [
+		(Limit::Work, ErrorKind::FuelExhausted, 1),
+		(Limit::Slots, ErrorKind::FrameCapacity, 1),
+		(Limit::Frames, ErrorKind::FrameCapacity, 1),
+		(Limit::Entries, ErrorKind::StoreCapacity, 1),
+		(Limit::Bytes, ErrorKind::StoreCapacity, 8),
+		(Limit::Allocations, ErrorKind::Allocation, 1),
+	] {
+		for native in [false, true] {
+			let mut lengths = std::collections::BTreeSet::new();
+			for allowed in (0..).step_by(step) {
+				assert!(allowed < 10_000, "{limit:?} never succeeds");
+				let Some((kind, len, text)) = run(limit, allowed, native) else {
+					continue;
+				};
+				let Some(kind) = kind else {
+					assert_eq!((len, &text), (whole.1, &whole.2));
+					break;
+				};
+				assert_eq!(kind, expected, "{limit:?} {allowed}");
+				let shown = text.strip_suffix(']').unwrap();
+				assert!(whole.2.starts_with(shown), "{limit:?} {allowed} {text}");
+				lengths.insert(len);
+			}
+			// Work ends at every length, and the others at least at the first.
+			assert!(lengths.contains(&0), "{limit:?}");
+			assert!(limit != Limit::Work || lengths.len() == 12, "{lengths:?}");
+		}
+	}
+}
+
+/// The closure of a chain fails, or touches the vector that it fills.
+#[test]
+fn a_failure_in_a_chain_keeps_the_elements_before_it() {
+	let context = Context::with_default_modules().unwrap();
+	for (call, shown) in [
+		("v.extend([1, 2, 0].iter().map(|x| 6 / x))", "[6, 3]"),
+		("Vec::extend(v, [1, 2, 0].iter().map(|x| 6 / x))", "[6, 3]"),
+		("v.extend([4].iter().map(|x| v.len()))", "[]"),
+		(
+			"v.extend([4, 5].iter().map(|x| if x == 4 { x } else { v.push(1) }))",
+			"[4]",
+		),
+	] {
+		let source = std::format!("pub fn main(v) {{ {call} }}");
+		let program = compile(&source, &context).unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		for native in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let arg = store.root_list(Type::Vec, &[]).unwrap();
+			let mut executor = Executor::with_limits(ExecutorLimits::default()).unwrap();
+			executor.set_native_enabled(native);
+			let result = executor.invoke(&program, &mut store, main, &[&arg], 10_000);
+			assert!(result.unwrap_err().cleanup_error.is_none(), "{call}");
+			assert_eq!(store.root_format(&arg, true).unwrap(), shown, "{call}");
+			store.root_release(arg).unwrap();
+			assert_eq!(store.live_entries(), 0);
+		}
+	}
+}
+
+/// The method of a script could keep the chain, which has no value of its own.
+#[test]
+fn a_script_method_of_the_name_refuses_a_chain_alone() {
+	let context = Context::with_default_modules().unwrap();
+	let own = "struct T { n } impl T { fn extend(self, a) { (self.n, a) } }";
+	for (call, admitted) in [
+		("x.extend([1])", true),
+		("x.extend([1].iter())", true),
+		("x.extend([1].iter().map(|y| y))", false),
+		("Vec::extend(x, [1].iter().map(|y| y))", false),
+	] {
+		let source = std::format!("{own} pub fn main(x) {{ {call} }}");
+		assert_eq!(compile(&source, &context).is_ok(), admitted, "{call}");
+	}
 }

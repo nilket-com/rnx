@@ -18,6 +18,9 @@ impl Lower<'_, '_> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if self.extends_by_chain(call, name) {
+			return self.extend_by_chain(call, Some(target), None, out, span);
+		}
 		self.call_dynamic_with_guard(call, target, name, out, span, None)
 	}
 

@@ -2,7 +2,7 @@
 //! the per-element steps the expanded chains call (C17d terminals, C17e
 //! adapters). Traversal itself is
 //! emitted as charged instructions.
-use super::super::error::{Detail, HostCause, IntTarget, IntValue, TypeName};
+use super::super::error::{Detail, HostCause, IntTarget, IntValue, MovedAccess, TypeName};
 use super::*;
 use crate::function::iter_terminal::Number;
 use crate::TypeHash;
@@ -399,14 +399,57 @@ impl Store {
 	/// missing-protocol error.
 	pub(crate) fn protocol_iterator(&mut self, value: Value) -> Result<Value> {
 		self.iterator(value).map_err(|error| {
-			if error.kind != ErrorKind::Type || error.detail != Detail::None {
+			if matches!(error.detail, Detail::ReadExclusive) {
+				return self.held_receiver(error);
+			}
+			let missing = error.kind == ErrorKind::Type && matches!(error.detail, Detail::None);
+			if !missing && !self.moved_without_iterator(value) {
 				return error;
 			}
+			let error = err(ErrorKind::Type);
 			match self.terminal_type(value) {
 				Ok(found) => error.with_detail(Detail::MissingIntoIter { found }),
 				Err(error) => error,
 			}
 		})
+	}
+
+	/// A read of a receiver that is held for writing.
+	#[cold]
+	pub(crate) fn held_receiver(&self, error: Error) -> Error {
+		if !matches!(error.detail, Detail::ReadExclusive) {
+			return error;
+		}
+		error.with_detail(Detail::ExclusiveArgument {
+			access: MovedAccess::Read,
+			arg: 0,
+		})
+	}
+
+	/// Whether `value` was moved and is of a type that nothing iterates over.
+	/// Its missing iterator is the error then, not the move.
+	#[cold]
+	pub(crate) fn moved_without_iterator(&self, value: Value) -> bool {
+		let Value::Heap(h) = value else {
+			return false;
+		};
+		let Ok(entry) = self.entry(h) else {
+			return false;
+		};
+		match entry.payload.as_ref() {
+			Some(Payload::Moved(tag)) if entry.readers != sorting::EXCLUSIVE => !matches!(
+				tag,
+				Type::Vec
+					| Type::Tuple
+					| Type::Object
+					| Type::Option
+					| Type::Range
+					| Type::RangeFrom
+					| Type::RangeInclusive
+					| Type::Iterator
+			),
+			_ => false,
+		}
 	}
 
 	/// The source a direct `rev` reads from the back. A source stock gives no
