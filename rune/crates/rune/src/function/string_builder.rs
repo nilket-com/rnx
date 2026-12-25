@@ -60,10 +60,25 @@ impl Operation {
 	}
 
 	pub(crate) fn single_provider_name(self) -> bool {
-		matches!(
-			self,
-			Self::PushStr | Self::ShrinkToFit | Self::Reserve | Self::ReserveExact
-		)
+		matches!(self, Self::PushStr | Self::ShrinkToFit | Self::ReserveExact)
+	}
+
+	/// The key of a method whose registration `object::Mutations` watches.
+	pub(crate) const fn shared_key(self) -> Option<Hash> {
+		match self {
+			Self::Clear => Some(crate::hash_in!(crate, ::std::string::String.clear)),
+			Self::Reserve => Some(crate::hash_in!(crate, ::std::string::String.reserve)),
+			_ => None,
+		}
+	}
+
+	/// The name of such a method.
+	pub(crate) fn shared_name(self) -> Option<Hash> {
+		match self {
+			Self::Clear => Some(Hash::ident("clear")),
+			Self::Reserve => Some(Hash::ident("reserve")),
+			_ => None,
+		}
 	}
 
 	pub(crate) fn constructor(hash: Hash) -> Option<Self> {

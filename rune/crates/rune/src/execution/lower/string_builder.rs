@@ -75,16 +75,18 @@ impl Lower<'_, '_> {
 		}
 	}
 
+	/// Checks a use of `op`, binds a method whose name other types share, and
+	/// gives the operands. None is a path with a wrong count of arguments.
+	/// Lowering recurses through the frame of the caller.
 	#[cold]
 	#[inline(never)]
-	pub(super) fn call_string_builder(
+	fn string_builder_operands(
 		&mut self,
 		call: &hir::ExprCall<'_>,
 		target: Option<hir::ExprId>,
 		op: Operation,
-		out: u32,
 		span: Span,
-	) -> Result<()> {
+	) -> Result<Option<Vec<hir::ExprId>>> {
 		if !self.context.string_builder(op) {
 			return Err(self.refused(
 				span,
@@ -98,15 +100,35 @@ impl Lower<'_, '_> {
 		let count = usize::from(target.is_some()) + call.args.len();
 		if count != op.arity() as usize {
 			if target.is_none() {
-				return self.host_count_error(call, out, span);
+				return Ok(None);
 			}
 			return Err(self.refused(span, Refusal::Arity));
 		}
 		let mut ids = Vec::try_with_capacity(count)?;
 		if let Some(id) = target {
+			if let Some(name) = op.shared_name() {
+				let owner = <crate::alloc::String as crate::TypeHash>::HASH;
+				self.bind_shared_method(owner, name, op.id(), op.arity(), span)?;
+			}
 			ids.try_push(id)?;
 		}
 		ids.try_extend_from_slice(call.args)?;
+		Ok(Some(ids))
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(super) fn call_string_builder(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: Option<hir::ExprId>,
+		op: Operation,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let Some(ids) = self.string_builder_operands(call, target, op, span)? else {
+			return self.host_count_error(call, out, span);
+		};
 		let operands = self.operands(&ids)?;
 		let (args_start, args_len) = self.function.arguments(&operands)?;
 		self.emit(
@@ -117,8 +139,8 @@ impl Lower<'_, '_> {
 				args_len,
 			},
 			span,
-		)?;
-		Ok(())
+		)
+		.map(|_| ())
 	}
 }
 

@@ -159,7 +159,7 @@
     },
     {
       "first_bound": 600,
-      "fixture_sha256": "3d6d1b0106953fbd4bbae6ea12f6b602874b448a18e6c0854aa5790b4daa3db4",
+      "fixture_sha256": "6b708acb036b43e9cdd2eaf3f0c0991b4c9da5729913f7c2a3bd10dcde1adcb8",
       "ignored": false,
       "name": "foreign-partial-install-uncertified",
       "selected_labels": [],
@@ -348,7 +348,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
+      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
       "ignored": false,
       "name": "registered-refusal-script-miss",
       "selected_labels": [],
@@ -357,7 +357,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
+      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
       "ignored": false,
       "name": "runtime-dispatch-proof",
       "selected_labels": [],
@@ -366,7 +366,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "22a03f59c9de8cae62e1390171a2f6548485bc9e0b9ca787bd56426e143d4337",
+      "fixture_sha256": "3d26a76b7d814067a30d2b17f600fac6786df10bee1520bf861cf8958588cb6e",
       "ignored": false,
       "name": "missing-method-preflight",
       "selected_labels": [],
@@ -566,7 +566,7 @@
       "name": "excluded_receivers_are_disjoint_from_represented_builtins",
       "selector": "execution::receiver_domain::tests::excluded_receivers_are_disjoint_from_represented_builtins",
       "fixture_source": "crates/rune/src/execution/receiver_domain.rs",
-      "fixture_sha256": "c949cd5d5beaa292f0d23e2d96bff5120e9fc14b7f670611addad04b7e38fdd2",
+      "fixture_sha256": "7c05b870e09e2cf4163041c79d2f4c0a2f6277ff782a482e35093f72560792c8",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []
@@ -575,7 +575,7 @@
       "name": "dynamic_native_collections_are_rejected_before_publication",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_native_collections_are_rejected_before_publication",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 3600,
       "selected_labels": []
@@ -746,7 +746,7 @@
       "name": "dynamic_scalars_empty_tuple_and_float_bits",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_scalars_empty_tuple_and_float_bits",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 1800,
       "selected_labels": []
@@ -755,7 +755,7 @@
       "name": "dynamic_dag_identity_and_external_alias_contract",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_dag_identity_and_external_alias_contract",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 1800,
       "selected_labels": []
@@ -764,7 +764,7 @@
       "name": "dynamic_cycle_access_and_unsupported_fail_once",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_cycle_access_and_unsupported_fail_once",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 1800,
       "selected_labels": []
@@ -773,7 +773,7 @@
       "name": "dynamic_depth_and_scratch_are_memory_bound",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_depth_and_scratch_are_memory_bound",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 1800,
       "selected_labels": []
@@ -782,7 +782,7 @@
       "name": "dynamic-noninline-roots-and-dags",
       "selector": "execution::execute::host_bridge::dynamic_tests::dynamic_all_noninline_kinds_are_owned_any_roots_trees_and_dags",
       "fixture_source": "crates/rune/src/execution/execute/host_bridge/dynamic_tests.rs",
-      "fixture_sha256": "9c997a7479e917e9a9e060c9739cb19c641dacacd5d3f8f032e281cb2384a809",
+      "fixture_sha256": "b34ae6ea32e029eb712c5bd74de7e675c8c1329f0e32276fe0a5cc966f179b12",
       "ignored": true,
       "first_bound": 1800,
       "selected_labels": []

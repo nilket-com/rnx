@@ -126,12 +126,6 @@ impl Method {
 		}
 	}
 
-	/// Whether a site needs a static proof that its receiver is an Object. Vec,
-	/// Tuple and String provide these names too, with other semantics.
-	pub(crate) const fn shared_name(self) -> bool {
-		matches!(self, Self::Get | Self::Insert | Self::Remove)
-	}
-
 	/// Whether `family` is a certified provider of this method.
 	pub(crate) const fn provided_by(self, family: Family) -> bool {
 		match self {
@@ -213,6 +207,16 @@ impl State {
 		}
 	}
 
+	/// A second registration at `hash`, which can be the key of `insert` or
+	/// `remove` of an object. Other types share these names.
+	pub(crate) fn collision(&mut self, hash: Hash) {
+		for m in [Method::Insert, Method::Remove] {
+			if Hash::associated_function(rt::Object::HASH, m.hash()) == hash {
+				self.closed |= m.bit();
+			}
+		}
+	}
+
 	pub(crate) fn installed(&mut self, m: Method, bit: u8) {
 		self.certified[m as usize] |= bit;
 	}
@@ -221,6 +225,182 @@ impl State {
 		self.pending == 0
 			&& self.closed & m.bit() == 0
 			&& self.certified[m as usize] == m.required()
+	}
+}
+
+/// The methods of `Vec` and `Object` that write their receiver and share their
+/// names with other types, except the two in [`Method`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Mutation {
+	VecInsert,
+	VecRemove,
+	VecPop,
+	VecClear,
+	ObjectClear,
+}
+
+impl Mutation {
+	pub(crate) const ALL: [Self; 5] = [
+		Self::VecInsert,
+		Self::VecRemove,
+		Self::VecPop,
+		Self::VecClear,
+		Self::ObjectClear,
+	];
+	const FIRST_ID: u32 = 0x8000_0099;
+
+	pub(crate) const fn id(self) -> u32 {
+		Self::FIRST_ID + self as u32
+	}
+
+	pub(crate) fn from_id(id: u32) -> Option<Self> {
+		Self::ALL
+			.get(id.checked_sub(Self::FIRST_ID)? as usize)
+			.copied()
+	}
+
+	/// Operand count, receiver included.
+	pub(crate) const fn arity(self) -> u32 {
+		match self {
+			Self::VecInsert => 3,
+			Self::VecRemove => 2,
+			Self::VecPop | Self::VecClear | Self::ObjectClear => 1,
+		}
+	}
+
+	/// The key of the method.
+	pub(crate) const fn key(self) -> Hash {
+		PAIRS[self as usize].method
+	}
+
+	pub(crate) fn associated(key: Hash) -> Option<Self> {
+		Self::ALL.into_iter().find(|m| m.key() == key)
+	}
+}
+
+/// A method whose registration is watched here.
+pub(crate) struct Pair {
+	pub(crate) method: Hash,
+	/// The key of its qualified name.
+	pub(crate) item: Hash,
+	/// The marker of the module that registers it.
+	module: u8,
+}
+
+/// The mutations in their order, then the two methods of `String`, which
+/// `string_builder` runs.
+pub(crate) const PAIRS: [Pair; 7] = [
+	Pair {
+		method: crate::hash_in!(crate, ::std::vec::Vec.insert),
+		item: crate::hash_in!(crate, ::std::vec::Vec::insert),
+		module: marker::VEC,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::vec::Vec.remove),
+		item: crate::hash_in!(crate, ::std::vec::Vec::remove),
+		module: marker::VEC,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::vec::Vec.pop),
+		item: crate::hash_in!(crate, ::std::vec::Vec::pop),
+		module: marker::VEC,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::vec::Vec.clear),
+		item: crate::hash_in!(crate, ::std::vec::Vec::clear),
+		module: marker::VEC,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::object::Object.clear),
+		item: crate::hash_in!(crate, ::std::object::Object::clear),
+		module: marker::OBJECT,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::string::String.clear),
+		item: crate::hash_in!(crate, ::std::string::String::clear),
+		module: marker::STRING,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::string::String.reserve),
+		item: crate::hash_in!(crate, ::std::string::String::reserve),
+		module: marker::STRING,
+	},
+];
+
+/// Whether `name` is one of the names that several types share. A call of one
+/// with an unproven receiver finds its target when it runs.
+pub(crate) fn shared(name: Hash) -> bool {
+	["pop", "clear", "insert", "remove", "reserve"]
+		.into_iter()
+		.any(|shared| Hash::ident(shared) == name)
+}
+
+/// A method is certified after its std module installed it once, under both
+/// keys, and nothing else registered either key.
+#[derive(Default)]
+pub(crate) struct Mutations {
+	seen: u8,
+	closed: u8,
+	installed: u8,
+}
+
+impl Mutations {
+	fn position(method: Hash) -> Option<usize> {
+		PAIRS.iter().position(|pair| pair.method == method)
+	}
+
+	/// Whether the pairs watched here are methods of `container`.
+	pub(crate) fn watches(container: Hash) -> bool {
+		const VEC: Hash = rt::Vec::HASH;
+		const OBJECT: Hash = rt::Object::HASH;
+		const STRING: Hash = crate::alloc::String::HASH;
+		matches!(container, VEC | OBJECT | STRING)
+	}
+
+	/// A registration of `hash` that is no plain method of its type.
+	pub(crate) fn collision(&mut self, hash: Hash) {
+		for (at, pair) in PAIRS.iter().enumerate() {
+			if hash == pair.method || hash == pair.item {
+				self.closed |= 1 << at;
+			}
+		}
+	}
+
+	/// Observes an associated registration before it is installed. `base` has
+	/// no parameters; `plain` is an instance function without any.
+	pub(crate) fn observe(&mut self, base: Hash, hash: Hash, plain: bool) {
+		if hash != base {
+			self.collision(hash);
+		}
+		if let Some(at) = Self::position(base) {
+			if self.seen & (1 << at) != 0 || !plain {
+				self.closed |= 1 << at;
+			}
+			self.seen |= 1 << at;
+		}
+	}
+
+	/// The bit to publish when the whole module is installed.
+	pub(crate) fn install(&mut self, base: Hash, module: u8) -> u8 {
+		let Some(at) = Self::position(base) else {
+			return 0;
+		};
+		if PAIRS[at].module == module {
+			return 1 << at;
+		}
+		self.closed |= 1 << at;
+		0
+	}
+
+	pub(crate) fn publish(&mut self, bits: u8) {
+		self.installed |= bits;
+	}
+
+	/// Whether the method at `key` is certified.
+	pub(crate) fn ready(&self, key: Hash) -> bool {
+		Self::position(key)
+			.is_some_and(|at| self.installed & self.seen & !self.closed & (1 << at) != 0)
 	}
 }
 

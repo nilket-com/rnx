@@ -1,7 +1,7 @@
-//! C17b Object methods and `is_empty`, with stock native argument order.
+//! Collection methods, with stock native argument order.
 use super::super::error::{Detail, HostCause, MovedAccess, TypeName};
 use super::*;
-use crate::function::object::Method;
+use crate::function::object::{Method, Mutation};
 
 /// Attaches the native argument index to a store access failure.
 fn argument_access(error: Error, arg: u8, readers: u32) -> Error {
@@ -159,6 +159,105 @@ impl Store {
 				self.insert_field(receiver, args[1], args[2])
 			}
 		}
+	}
+
+	/// Runs a certified mutation on evaluated operands, receiver first.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn mutation(&mut self, method: Mutation, args: &[Value; 3]) -> Result<Value> {
+		let expected = match method {
+			Mutation::ObjectClear => Type::Object,
+			_ => Type::Vec,
+		};
+		if self.tag(args[0])? != expected {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		match method {
+			Mutation::VecInsert => self.vec_mutation(args[0], args[1], Some(args[2])),
+			Mutation::VecRemove => self.vec_mutation(args[0], args[1], None),
+			Mutation::VecPop => self.vec_pop(args[0]),
+			Mutation::VecClear | Mutation::ObjectClear => self.clear_collection(args[0]),
+		}
+	}
+
+	/// The result is admitted first, so a full store leaves the vector as it was.
+	fn vec_pop(&mut self, receiver: Value) -> Result<Value> {
+		self.argument(receiver, 0, MovedAccess::Write)?;
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Payload::List { values, .. } = self.payload(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let last = values.last().copied();
+		let result = self.variant(Type::Option, last.is_some(), last)?;
+		let Some(element) = last else {
+			return Ok(result);
+		};
+		let edges = match self.replacement_edges(element, Value::Unit) {
+			Ok(edges) => edges,
+			Err(error) => {
+				self.release(result)?;
+				return Err(error);
+			}
+		};
+		let Payload::List { values, .. } = self.mutable(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		values.pop();
+		self.edges = edges;
+		self.assert_work();
+		// The result holds the element now; this drops the vector's reference.
+		self.release(element)?;
+		Ok(result)
+	}
+
+	/// Empties a vector or an object and keeps its buffer. The elements are
+	/// released through the work queue, so nesting costs no native stack.
+	fn clear_collection(&mut self, receiver: Value) -> Result<Value> {
+		self.argument(receiver, 0, MovedAccess::Write)?;
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let payload = self.payload(handle)?;
+		self.children_room(payload)?;
+		let empty = match payload {
+			Payload::List { tag, .. } => Payload::List {
+				tag: *tag,
+				values: Vec::new(),
+			},
+			Payload::Object { .. } => Payload::Object {
+				fields: Vec::new(),
+				index: None,
+			},
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		};
+		let mut taken = core::mem::replace(self.mutable(handle)?, empty);
+		// Everything that can fail is above.
+		self.edges -= Self::payload_edges(&taken);
+		for value in taken.children() {
+			if matches!(value, Value::Heap(_)) {
+				self.work
+					.try_push(value)
+					.expect("the edge bound reserved this room");
+			}
+		}
+		match &mut taken {
+			Payload::List { values, .. } => values.clear(),
+			Payload::Object { fields, index } => {
+				fields.clear();
+				*index = None;
+			}
+			_ => unreachable!(),
+		}
+		let charged = taken.bytes().expect("the buffer was admitted");
+		*self.mutable(handle).expect("live receiver") = taken;
+		let entry = self.entry_mut(handle).expect("live receiver");
+		let before = entry.charged_bytes();
+		entry.set_charged_bytes(charged);
+		self.bytes = self.bytes - before + charged;
+		self.drain_work(None)?;
+		Ok(Value::Unit)
 	}
 
 	/// Shift-removes field `i`, keeping the order of the rest, and returns its

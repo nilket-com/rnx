@@ -520,16 +520,12 @@ impl Lower<'_, '_> {
 		}
 
 		let body = match (ty, name) {
-			(TypeName::Vec, "insert" | "remove") => {
-				if hash != Hash::associated_function(owner, key) || !self.context.vec_mutation(hash)
-				{
+			(TypeName::Vec, "insert" | "remove" | "pop" | "clear")
+			| (TypeName::Object, "clear") => {
+				let Some(method) = self.context.mutation(hash) else {
 					return Ok(None);
-				}
-				if name == "insert" {
-					Body::Intrinsic(code::VEC_INSERT, 3)
-				} else {
-					Body::Intrinsic(code::VEC_REMOVE, 2)
-				}
+				};
+				Body::Intrinsic(method.id(), method.arity())
 			}
 			(TypeName::Vec, "sort")
 				if self.context.default_sort(
@@ -677,6 +673,9 @@ impl Lower<'_, '_> {
 				}
 			}
 		};
+		if let Body::Intrinsic(id, arity) = body {
+			self.bind_shared_method(owner, key, id, arity, span)?;
+		}
 		Ok(Some((body, Some(ty))))
 	}
 }

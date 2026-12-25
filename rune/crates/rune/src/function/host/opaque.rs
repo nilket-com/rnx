@@ -18,6 +18,7 @@ pub(crate) fn reserved(hash: Hash) -> bool {
 			crate::runtime::Bytes::HASH,
 			crate::modules::collections::HashMap::HASH,
 			crate::modules::collections::HashSet::HASH,
+			crate::modules::collections::VecDeque::HASH,
 		]
 		.contains(&hash)
 }

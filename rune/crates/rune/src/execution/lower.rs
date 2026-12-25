@@ -3302,6 +3302,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if hash == name_hash && hash == crate::function::clone::RESIZE_NAME {
 			return self.call_vec_resize(call, target, out, span);
 		}
+		if hash == name_hash && self.finds_shared_method_later(call, target, hash) {
+			return self.call_dynamic_method(call, target, hash, out, span);
+		}
 		if hash == name_hash {
 			if let Some(op) = crate::function::string_builder::Operation::method(hash) {
 				if self.proven_string(target, &mut 128) {

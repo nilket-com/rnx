@@ -2224,6 +2224,8 @@ mod iter_terminal_tests;
 #[cfg(test)]
 mod iter_adapter_tests;
 #[cfg(test)]
+mod mutation_tests;
+#[cfg(test)]
 mod number_method_tests;
 #[cfg(test)]
 mod object_method_tests;

@@ -57,20 +57,18 @@ impl Executor {
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
-	pub(super) fn vec_mutation_call(
+	pub(super) fn mutation_call(
 		&mut self,
 		store: &mut Store,
 		function: &code::Function,
 		base: usize,
 		out: u32,
-		id: u32,
+		method: crate::function::object::Mutation,
 		start: u32,
 		count: u32,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
-		if !matches!((id, count), (code::VEC_INSERT, 3) | (code::VEC_REMOVE, 2))
-			|| out >= function.slots
-		{
+		if count != method.arity() || out >= function.slots {
 			return Err(invalid());
 		}
 		let destination = base.checked_add(out as usize).ok_or_else(invalid)?;
@@ -92,8 +90,7 @@ impl Executor {
 				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
 				.ok_or_else(invalid)?;
 		}
-		let inserted = (id == code::VEC_INSERT).then_some(values[2]);
-		let result = store.vec_mutation(values[0], values[1], inserted)?;
+		let result = store.mutation(method, &values)?;
 		self.put(store, destination, result)
 	}
 }

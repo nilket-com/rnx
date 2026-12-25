@@ -910,8 +910,6 @@ pub(crate) const CLOSURE_CREATE: u32 = FIRST_INTRINSIC_ID + 0x59;
 pub(crate) const VEC_NEW: u32 = FIRST_INTRINSIC_ID + 0x5d;
 pub(crate) const VEC_WITH_CAPACITY: u32 = FIRST_INTRINSIC_ID + 0x5e;
 pub(crate) const VEC_RESIZE: u32 = FIRST_INTRINSIC_ID + 0x5f;
-pub(crate) const VEC_INSERT: u32 = FIRST_INTRINSIC_ID + 0x99;
-pub(crate) const VEC_REMOVE: u32 = FIRST_INTRINSIC_ID + 0x9a;
 pub(crate) const CAPTURE_TAKE: u32 = FIRST_INTRINSIC_ID + 0x5c;
 /// The instance function at `Hash::associated_function(receiver type, method)`:
 /// the script function value from the program's method table, or stock's
@@ -1373,8 +1371,8 @@ fn terminal_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 	})
 }
 
-/// Certify numeric calls first. Only a numeric miss can reach the two
-/// qualified Vec providers, keeping the shared certificate table unchanged.
+/// Certify numeric calls first. Only a numeric miss can reach the
+/// collection mutations, keeping the shared certificate table unchanged.
 #[cold]
 #[inline(never)]
 fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
@@ -1384,11 +1382,12 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 		None => match Method::from_dynamic_id(id) {
 			Some(method) => method.arity(),
 			None => match id {
-				VEC_INSERT => 3,
-				VEC_REMOVE => 2,
 				crate::function::methods::ByteFunction::FROM_UTF8_ID
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
-				_ => crate::function::methods::ByteMethod::from_id(id)?.arity(),
+				_ => match crate::function::object::Mutation::from_id(id) {
+					Some(method) => method.arity(),
+					None => crate::function::methods::ByteMethod::from_id(id)?.arity(),
+				},
 			},
 		},
 	};
@@ -3758,8 +3757,9 @@ mod intrinsic_partition_tests {
 		for arity in [0, 1, 2, u32::MAX] {
 			assert!(debug.accepts(arity));
 		}
-		assert_eq!((VEC_INSERT, VEC_REMOVE), (0x8000_0099, 0x8000_009a));
-		for (id, arity) in [(VEC_INSERT, 3), (VEC_REMOVE, 2)] {
+		for (offset, method) in crate::function::object::Mutation::ALL.iter().enumerate() {
+			let (id, arity) = (method.id(), method.arity());
+			assert_eq!(id, FIRST_INTRINSIC_ID + 0x99 + offset as u32);
 			assert!(!CERTIFIED_INTRINSICS.iter().any(|entry| entry.id == id));
 			assert_eq!(call_certificate(id).unwrap().arity, arity);
 			assert_eq!(certified_intrinsic(&[], id).unwrap().arity, arity);
@@ -3774,7 +3774,7 @@ mod intrinsic_partition_tests {
 				.into_iter()
 				.all(|target| target.id() != id));
 		}
-		for offset in 0x9b..=0x9f {
+		for offset in 0x9e..=0x9f {
 			assert!(call_certificate(FIRST_INTRINSIC_ID + offset).is_none());
 		}
 		assert_eq!(

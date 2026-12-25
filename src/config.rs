@@ -395,7 +395,7 @@ mod tests {
 			),
 			(r##"#{unknown:b"abc"}"##, true),
 			(r##"let _=async {1}; #{splash:true}"##, false),
-			(r##"let x=b"a";x.pop();#{splash:true}"##, false),
+			(r##"let x=b"a";x.pop();#{splash:true}"##, true),
 			(
 				r##"#{color:"always",splash:false,palette:#{error:"red"}}"##,
 				true,

@@ -383,6 +383,15 @@ fn collection_get_vec_deque_protocol_is_not_a_named_provider() {
 		.unwrap();
 	context.install(module).unwrap();
 	assert!(context.lookup_function(named).is_some());
+	// No value of the engine is a VecDeque, so its method cannot be a target.
+	compile_source(source, &context).unwrap();
+	// The same method on a type that a value can have still refuses the site.
+	let mut module = crate::Module::new();
+	module
+		.function("get", |_: i64, _: i64| 7i64)
+		.build_associated::<i64>()
+		.unwrap();
+	context.install(module).unwrap();
 	let error = compile_source(source, &context).err().unwrap();
 	assert_eq!(error.refusal, Some(Refusal::Method));
 	assert!(error.location.is_some());

@@ -9,14 +9,15 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-pub(super) const RESERVED: [Hash; 4] = [
+pub(super) const RESERVED: [Hash; 5] = [
 	crate::runtime::Bytes::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
 	crate::modules::num::array::iterator::ITER_HASH,
+	crate::modules::collections::VecDeque::HASH,
 ];
 
-const UNREPRESENTED: [Hash; 3] = [RESERVED[1], RESERVED[2], RESERVED[3]];
+const UNREPRESENTED: [Hash; 4] = [RESERVED[1], RESERVED[2], RESERVED[3], RESERVED[4]];
 
 pub(super) fn unreachable(receiver: Hash) -> bool {
 	UNREPRESENTED.contains(&receiver)

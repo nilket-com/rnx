@@ -159,25 +159,26 @@ impl ByteMethod {
 	];
 
 	pub(crate) fn from_id(id: u32) -> Option<Self> {
-		if id == Self::Capacity.known_id() {
-			return Some(Self::Capacity);
-		}
-		if id == Self::Clear.known_id() {
-			return Some(Self::Clear);
-		}
-		if id == Self::Construct.known_id() {
-			return Some(Self::Construct);
-		}
-		if id == Self::WithCapacity.known_id() {
-			return Some(Self::WithCapacity);
+		if let Some(method) = [
+			Self::Capacity,
+			Self::Clear,
+			Self::Construct,
+			Self::WithCapacity,
+			Self::Insert,
+			Self::Remove,
+			Self::Pop,
+		]
+		.into_iter()
+		.find(|method| method.known_id() == id)
+		{
+			return Some(method);
 		}
 		Self::CALLS
 			.get(id.checked_sub(Self::FIRST_ID)? as usize)
 			.copied()
 	}
 
-	// Only emitted for a statically known Bytes receiver. Keep adapter()
-	// closed for unknown receivers, including script-method collisions.
+	// adapter() stays closed for the methods that only a known receiver has.
 	pub(crate) fn known_id(self) -> u32 {
 		Self::FIRST_ID + self as u32
 	}
@@ -185,12 +186,14 @@ impl ByteMethod {
 		if self == Self::IsEmpty {
 			return Some(super::object::Method::IsEmpty.id());
 		}
-		((self as usize) < Self::CALLS.len()).then_some(Self::FIRST_ID + self as u32)
+		let shared = matches!(self, Self::Clear | Self::Insert | Self::Remove | Self::Pop);
+		(shared || (self as usize) < Self::CALLS.len()).then_some(self.known_id())
 	}
 
 	pub(crate) fn arity(self) -> u32 {
 		match self {
-			Self::ExtendStr | Self::Reserve | Self::ReserveExact => 2,
+			Self::Insert => 3,
+			Self::ExtendStr | Self::Reserve | Self::ReserveExact | Self::Remove => 2,
 			Self::Construct => 0,
 			_ => 1,
 		}

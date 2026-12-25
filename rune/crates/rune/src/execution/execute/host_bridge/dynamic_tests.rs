@@ -231,7 +231,7 @@ fn dynamic_cycle_access_and_unsupported_fail_once() {
 #[test]
 #[cfg_attr(miri, ignore = "focused C18b3b Miri: exact-name operator only")]
 fn dynamic_native_collections_are_rejected_before_publication() {
-	use crate::modules::collections::{HashMap, HashSet};
+	use crate::modules::collections::{HashMap, HashSet, VecDeque};
 	use crate::runtime::Bytes;
 	use crate::TypeHash;
 
@@ -249,6 +249,10 @@ fn dynamic_native_collections_are_rejected_before_publication() {
 		(
 			stock::Value::new(HashSet::with_capacity(0).unwrap()).unwrap(),
 			HashSet::HASH,
+		),
+		(
+			stock::Value::new(VecDeque::with_capacity(0).unwrap()).unwrap(),
+			VecDeque::HASH,
 		),
 	] {
 		for target in ["dynamic", "result"] {

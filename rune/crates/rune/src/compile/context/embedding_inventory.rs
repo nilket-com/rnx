@@ -193,11 +193,11 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 			name,
 			"as_bytes capacity chars clear clone cmp contains ends_with from_utf8 get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split starts_with trim",
 		),
-		"::std::vec::Vec" => in_names(name, "clone cmp get is_empty iter len push resize sort sort_by"),
+		"::std::vec::Vec" => in_names(name, "clear clone cmp get insert is_empty iter len pop push remove resize sort sort_by"),
 		"::std::tuple::Tuple" => in_names(name, "clone cmp get is_empty iter len"),
 		"::std::object::Object" => in_names(
 			name,
-			"clone contains_key get insert is_empty iter len remove",
+			"clear clone contains_key get insert is_empty iter len remove",
 		),
 		"::std::option::Option" => in_names(
 			name,
@@ -462,8 +462,8 @@ fn registry_verdicts_are_live_and_every_metadata_row_is_accounted_for() {
 								Verdict::Admit,
 							));
 						}
-						// Vec and VecDeque also supply these names in the default context.
-						if in_names(name, "capacity clear reserve") {
+						// Vec also supplies this name in the default context.
+						if name == "capacity" {
 							forms.push((
 								format!("pub fn main(x){{x.{name}({})}}", args.join(",")),
 								Verdict::Refuse(Refusal::Method),

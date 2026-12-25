@@ -2,9 +2,9 @@
  "rule": "O1 fresh dispositions: Exact rows equal the O1 stock row (fix-both replacement where key order changed); Inherited-refusal rows are refused before invocation and pinned",
  "summary": {
   "classifications": {
-   "Exact": 28,
+   "Exact": 30,
    "Inherited-kind": 2,
-   "Inherited-refusal": 43,
+   "Inherited-refusal": 41,
    "Inherited-runtime-refusal": 1
   }
  },
@@ -287,18 +287,7 @@
    "label": "insert/fn-param",
    "source_sha256": "f2b1bdc9866cafd978cc81dd6d0ed90d497323a6a1a8d81ef25b3fdd7a785fed",
    "stock_canonical_sha256": "c54a14a4f1bc51f762e9e8bfe05cfd4aa4f29421e570afe859d0504c79052d19",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 81,
-     "source": 0,
-     "start": 68
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 68, end: 81 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 68:81, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 29,
@@ -539,18 +528,7 @@
    "label": "copy/clear-then-insert",
    "source_sha256": "dffd2e9fc90f0953bf32345c21c5143bcd00eff980c1ec5fef6a8c7e7c7507da",
    "stock_canonical_sha256": "75be789645d23174702fd506f01681ea34e4c944a3000b45b921a0813b214134",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 98,
-     "source": 0,
-     "start": 89
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 89, end: 98 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 89:98, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 43,

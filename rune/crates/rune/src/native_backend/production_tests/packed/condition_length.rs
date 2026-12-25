@@ -68,21 +68,47 @@ fn child_length_in_condition() {
 }
 
 fn guards() {
-	// These method calls are refused before region analysis.
+	// A call that can shorten the vector, directly, through an alias or in a
+	// function, leaves the loop without a region that reads the length once.
+	let source = |body: &str| {
+		format!("fn shorten(x) {{ x.pop() }} pub fn main(_) {{let a=[1,2,3];let alias=a;let j=0;let t=0;while j<a.len() {{{body} j+=1;}} t}}")
+	};
+	let regions = |src: &str| {
+		let p = program(src);
+		let m = p.function(Hash::type_hash(["main"])).unwrap();
+		let built = analyze(&p.code, m).unwrap().iter().any(|(_, r)| r.is_ok());
+		(p, m, built)
+	};
+	assert!(
+		regions(&source("t+=a[j];")).2,
+		"the loop itself has a region"
+	);
 	for receiver in ["a", "alias"] {
-		for method in ["pop", "clear"] {
-			let src=format!("pub fn main(_) {{let a=[1,2];let alias=a;let j=0;let t=0;while j<a.len() {{t+=a[j]; {receiver}.{method}(); j+=1;}} t}}");
-			let mut sources = Sources::new();
-			sources.insert(Source::memory(&src).unwrap()).unwrap();
-			let err = frontend::compile_file(
-				&mut sources,
-				&Context::with_default_modules().unwrap(),
-				&mut Diagnostics::new(),
-				1,
-			)
-			.err()
-			.expect("method refusal before region analysis");
-			assert_eq!(err.operation, "Method", "{src}");
+		for call in [
+			format!("{receiver}.pop()"),
+			format!("{receiver}.clear()"),
+			format!("{receiver}.remove(0)"),
+			format!("{receiver}.insert(0, {receiver}.remove(0))"),
+			format!("Vec::pop({receiver})"),
+			format!("shorten({receiver})"),
+		] {
+			for access in ["t+=a[j]; CALL;", "CALL; t+=a[j];"] {
+				let body = access.replace("CALL", &call);
+				let src = source(&body);
+				let (p, m, built) = regions(&src);
+				assert!(!built, "{src}");
+				execution();
+				cache::prepare(&p.code).unwrap();
+				let args = [Arg::I(0)];
+				let done = plain(&p.code, m, &args, BIG_FUEL);
+				for fuel in 0..=BIG_FUEL - done.fuel_left.unwrap() + 1 {
+					assert_eq!(
+						native(&p.code, m, &args, fuel),
+						plain(&p.code, m, &args, fuel),
+						"{src} {fuel}"
+					);
+				}
+			}
 		}
 	}
 

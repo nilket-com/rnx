@@ -96,6 +96,8 @@ fn self_append_and_unproved_receiver_calls_use_the_actual_receiver() {
 		("2", "push_str(\"x\")"),
 		("[]", "shrink_to_fit()"),
 		("[]", "reserve_exact(2)"),
+		("[]", "reserve(3)"),
+		("2", "clear()"),
 	] {
 		let source = std::format!("fn change(x){{x.{method}}} pub fn main(){{change({value});0}}");
 		let mut sources = Sources::new();
@@ -109,13 +111,11 @@ fn self_append_and_unproved_receiver_calls_use_the_actual_receiver() {
 		let expected = stock.call(["main"], ()).unwrap_err().to_string();
 		assert_eq!(run(&source, &context), Err(expected), "{method}");
 	}
-	for method in ["clear()", "capacity()", "reserve(3)"] {
-		let source = std::format!("fn change(s){{s.{method}}}pub fn main(){{change([])}}");
-		assert_eq!(
-			compile_main(&source, &context).err().unwrap().refusal,
-			Some(super::super::error::Refusal::Method)
-		);
-	}
+	let source = "fn change(s){s.capacity()}pub fn main(){change([])}";
+	assert_eq!(
+		compile_main(source, &context).err().unwrap().refusal,
+		Some(super::super::error::Refusal::Method)
+	);
 }
 
 #[test]

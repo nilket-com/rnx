@@ -73,6 +73,16 @@ fn default_stays_legacy_and_execution_session_is_sticky_across_reset() {
 	assert!(!err.contains("use the legacy session engine"), "{err}");
 }
 #[test]
+fn shared_methods_change_the_values_a_session_keeps() {
+	let input = "let v=[1,2,3];let o=#{a:1};let s=String::from(\"ab\");let w=v;0\nv.insert(0,9)\n(v.pop(),w)\no.insert(\"b\",2);o.remove(\"a\")\nfn empty(x) { x.clear();x }\nempty(s);s.reserve(4);(s,o)\nlet f=Vec::remove;f(w,0)\n(empty(v),w,empty(o),o)\nv.pop()\n:quit\n";
+	let vm_run = repl(Some("legacy"), input);
+	let actual = repl(Some("execution"), input);
+	assert!(actual.status.success(), "{actual:?}");
+	assert!(actual.stderr.is_empty(), "{actual:?}");
+	assert_eq!(actual.stdout, vm_run.stdout);
+	assert_eq!(actual.stderr, vm_run.stderr);
+}
+#[test]
 fn execution_spelling_is_repl_only() {
 	for (entry, expected) in [
 		("eval", "--engine=execution is available only with rnx repl"),

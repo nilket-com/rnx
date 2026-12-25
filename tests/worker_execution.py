@@ -76,6 +76,39 @@ def run():
         for w in workers:w.close()
 
 
+SHARED=[
+    ('setup','Equal','let v=[1,2,3];let o=#{a:1,b:2};let s=String::from("abc");let q=v;0'),
+    ('vec','Equal','v.insert(1,9);let last=v.pop();v.remove(0);(v,q,last)'),
+    ('object','Equal','o.insert("c",3);let gone=o.remove("a");(o,gone,o.remove("z"))'),
+    ('dynamic','Equal','fn empty(x) { x.clear() } empty(v);empty(o);empty(s);(q,o,s,q.pop())'),
+    ('path','Equal','let f=Vec::pop;q.push(4);(f(v),v.is_empty())'),
+    ('reserve','Equal','s.reserve(5);s.push_str("d");s'),
+    ('error','Failure','println!("once");q.push(5);q.remove(7)'),
+    ('after-error','Equal','q'),
+    ('missing','Wording','5.pop()'),
+]
+
+
+def shared_methods():
+    for frontend in ('neutral','terminal','notebook'):
+        workers=[Parent(BINARY,engine=e,frontend=frontend) for e in ('legacy','execution')]
+        try:
+            assert workers[1].ready['engine']=='execution'
+            for name,policy,source in SHARED:
+                expected,actual=[snapshot(*w.execute(source)) for w in workers]
+                assert expected['streams']==actual['streams'],(frontend,name,expected,actual)
+                if policy=='Equal':
+                    assert expected['failure'] is None and expected==actual,(frontend,name,expected,actual)
+                else:
+                    left,right=expected['failure'],actual['failure']
+                    assert left and right and left['category']==right['category'] and left['origin']==right['origin'],(frontend,name,expected,actual)
+                    if policy=='Failure':
+                        assert left['diagnostic'].splitlines()[0]==right['diagnostic'].splitlines()[0],(frontend,name,left,right)
+            print('shared methods',frontend,'PASS')
+        finally:
+            for w in workers:w.close()
+
+
 def lost_armed():
     for engine in ('legacy','execution'):
         r,w=os.pipe();rr,ww=os.pipe()
@@ -151,7 +184,7 @@ def frontend_remedies():
 
 
 if __name__=='__main__':
-    run();lost_armed();frontend_remedies()
+    run();shared_methods();lost_armed();frontend_remedies()
     if "--test-support" in sys.argv:before_armed()
     outcomes=[]
     for engine in ('legacy','execution'):

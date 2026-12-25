@@ -105,7 +105,7 @@ impl Executor {
 			.args
 			.get(start as usize..end as usize)
 			.ok_or_else(invalid)?;
-		let mut values = [Value::Unit; 2];
+		let mut values = [Value::Unit; 3];
 		for (value, &slot) in values.iter_mut().zip(args) {
 			if slot >= function.slots {
 				return Err(invalid());

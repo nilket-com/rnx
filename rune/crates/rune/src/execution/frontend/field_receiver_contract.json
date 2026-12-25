@@ -767,7 +767,7 @@
       }
     },
     {
-      "after_admitted": false,
+      "after_admitted": true,
       "before": {
         "admitted": false,
         "location": [

@@ -871,6 +871,11 @@ fn builtin_and_unrepresented_hashes_cannot_gain_an_opaque_representation() {
 	assert!(crate::function::host::opaque::reserved(
 		crate::modules::collections::HashSet::HASH
 	));
+	let mut module = Module::with_crate("deque_shadow").unwrap();
+	let failure = module
+		.opaque_type::<crate::modules::collections::VecDeque>(|_| 8, |_, _| Ok(()))
+		.unwrap_err();
+	assert!(matches!(failure, crate::ContextError::OpaqueBuiltin { .. }));
 }
 
 #[test]

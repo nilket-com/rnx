@@ -27,6 +27,54 @@ impl Lower<'_, '_> {
 		}
 	}
 
+	/// Whether a call of a shared name finds its target when it runs. It is
+	/// known here for a string or an object with the right count of arguments.
+	/// Out of line, since lowering recurses through the caller's frame.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn finds_shared_method_later(
+		&self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		name: Hash,
+	) -> bool {
+		use crate::function::{object, string_builder::Operation};
+		if !object::shared(name) {
+			return false;
+		}
+		let count = call.args.len() + 1;
+		let string = Operation::method(name)
+			.is_some_and(|op| count == op.arity() as usize && self.proven_string(target, &mut 128));
+		let object = Method::from_hash(name).is_some_and(|method| {
+			count == method.arity() as usize && self.object_origin(target, 0)
+		});
+		!string && !object
+	}
+
+	/// Binds a use of the shared method `name` of `owner`, whose target is
+	/// known here, to its registration. Another name needs no evidence.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn bind_shared_method(
+		&mut self,
+		owner: Hash,
+		name: Hash,
+		id: u32,
+		arity: u32,
+		span: Span,
+	) -> Result<()> {
+		if !crate::function::object::shared(name) {
+			return Ok(());
+		}
+		let hash = Hash::associated_function(owner, name);
+		let body = crate::execution::code::NativeBody::Intrinsic(id, arity);
+		let at = self.location(span);
+		let target = (self.resolve)(Resolve::NativeMethod { hash, body }, at)?;
+		self.transaction
+			.shared_method(self.context, hash, name, target)
+			.map_err(|error| error.at(at))
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(super) fn call_object_method(
@@ -76,7 +124,12 @@ impl Lower<'_, '_> {
 				proven,
 				&mut |hash, body| resolve(Resolve::NativeMethod { hash, body }, at),
 			)
-			.map_err(|e| e.at(at))
+			.map_err(|e| e.at(at))?;
+		if proven {
+			let owner = <crate::runtime::Object as crate::TypeHash>::HASH;
+			self.bind_shared_method(owner, method.hash(), method.id(), method.arity(), span)?;
+		}
+		Ok(())
 	}
 	/// Unknown get receivers require total native coverage before any operands
 	/// are lowered. A user implementation or foreign host provider refuses the

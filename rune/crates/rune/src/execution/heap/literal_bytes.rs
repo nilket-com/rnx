@@ -6,6 +6,18 @@ use crate::execution::error::{Detail, HostCause, IntTarget, IntValue, MovedAcces
 use crate::TypeHash;
 use core::alloc::Layout;
 
+/// The failure of an allocation of `bytes`, which stock reports by its size.
+pub(super) fn buffer_failed(bytes: usize) -> Error {
+	err(ErrorKind::Allocation).with_detail(Detail::AllocationFailed { bytes })
+}
+
+/// Refuses a buffer that no allocator can give, before the store's limits.
+pub(super) fn buffer_size(bytes: usize) -> Result<()> {
+	Layout::from_size_align(bytes, BLOCK)
+		.map(|_| ())
+		.map_err(|_| buffer_failed(bytes))
+}
+
 impl Store {
 	pub(crate) fn import_host_bytes(&mut self, bytes: &[u8]) -> Result<Value> {
 		let mut copy = self.byte_copy_buffer(bytes.len())?;
@@ -153,7 +165,7 @@ impl Store {
 		Ok(dest)
 	}
 
-	fn local_bytes_mut(&mut self, receiver: Value) -> Result<&mut Vec<u8>> {
+	pub(super) fn local_bytes_mut(&mut self, receiver: Value) -> Result<&mut Vec<u8>> {
 		let Value::Heap(handle) = receiver else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -183,29 +195,39 @@ impl Store {
 		Ok(())
 	}
 
-	pub(crate) fn push_local_byte(&mut self, receiver: Value, argument: Value) -> Result<()> {
-		let Some(integer) = IntValue::of(argument) else {
-			let found = self
-				.diagnostic_type(argument)
-				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
-			#[cfg(test)]
-			tests::observe_rejection(self, receiver, argument);
-			return Err(
-				err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
-					cause: HostCause::ExpectedNumber,
-					arg: 1,
-					found,
-				}),
-			);
-		};
-		let byte = u8::try_from(integer.wide()).map_err(|_| {
-			err(ErrorKind::IntegerCoercion).with_detail(Detail::NumericArgumentCoerce {
+	fn byte_of(argument: Value) -> Option<u8> {
+		u8::try_from(IntValue::of(argument)?.wide()).ok()
+	}
+
+	/// Why the native argument `arg` is no byte.
+	#[cold]
+	fn byte_argument_error(&self, argument: Value, arg: u8) -> Error {
+		if let Some(value) = IntValue::of(argument) {
+			return err(ErrorKind::IntegerCoercion).with_detail(Detail::NumericArgumentCoerce {
 				cause: HostCause::IntegerCoercion,
-				arg: 1,
-				value: integer,
+				arg,
+				value,
 				to: IntTarget::U8,
-			})
-		})?;
+			});
+		}
+		let Some(found) = self.diagnostic_type(argument) else {
+			return err(ErrorKind::InvalidCode);
+		};
+		err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
+			cause: HostCause::ExpectedNumber,
+			arg,
+			found,
+		})
+	}
+
+	pub(crate) fn push_local_byte(&mut self, receiver: Value, argument: Value) -> Result<()> {
+		let Some(byte) = Self::byte_of(argument) else {
+			#[cfg(test)]
+			if IntValue::of(argument).is_none() {
+				tests::observe_rejection(self, receiver, argument);
+			}
+			return Err(self.byte_argument_error(argument, 1));
+		};
 		let Value::Heap(handle) = receiver else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -286,9 +308,14 @@ impl Store {
 		let access = match method {
 			M::First | M::Last | M::AsVec | M::Capacity => MovedAccess::Read,
 			M::IntoVec => MovedAccess::Take,
-			M::Clear | M::ExtendStr | M::Reserve | M::ReserveExact | M::ShrinkToFit => {
-				MovedAccess::Write
-			}
+			M::Clear
+			| M::ExtendStr
+			| M::Reserve
+			| M::ReserveExact
+			| M::ShrinkToFit
+			| M::Pop
+			| M::Insert
+			| M::Remove => MovedAccess::Write,
 			_ => return Err(err(ErrorKind::InvalidCode)),
 		};
 		self.argument(receiver, 0, access)?;
@@ -346,8 +373,50 @@ impl Store {
 				self.resize_bytes(receiver, method, self.usize_argument(args[1], 1)?, None)
 			}
 			M::ShrinkToFit => self.resize_bytes(receiver, method, 0, None),
+			M::Pop | M::Insert | M::Remove => self.byte_shift(method, args),
 			_ => Err(err(ErrorKind::InvalidCode)),
 		}
+	}
+
+	/// `pop`, `insert` and `remove` of a byte string whose access is checked.
+	pub(super) fn byte_shift(
+		&mut self,
+		method: crate::function::methods::ByteMethod,
+		args: &[Value],
+	) -> Result<Value> {
+		use crate::function::methods::ByteMethod as M;
+		let receiver = args[0];
+		if method == M::Pop {
+			let last = self.local_bytes(receiver)?.last().copied();
+			let result = self.variant(
+				Type::Option,
+				last.is_some(),
+				last.map(|byte| Value::U64(u64::from(byte))),
+			)?;
+			self.local_bytes_mut(receiver)?.pop();
+			return Ok(result);
+		}
+		let index = self.usize_argument(args[1], 1)?;
+		let inserted = match method {
+			M::Insert => {
+				Some(Self::byte_of(args[2]).ok_or_else(|| self.byte_argument_error(args[2], 2))?)
+			}
+			_ => None,
+		};
+		let length = self.local_bytes(receiver)?.len();
+		if index > length || (inserted.is_none() && index == length) {
+			return Err(
+				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange { index, length })
+			);
+		}
+		let Some(byte) = inserted else {
+			let byte = self.local_bytes_mut(receiver)?.remove(index);
+			return Ok(Value::U64(u64::from(byte)));
+		};
+		// `push_local_byte` is inlined as long as this is its only caller.
+		self.push_byte_or_type_error(receiver, Value::U64(u64::from(byte)))?;
+		self.local_bytes_mut(receiver)?[index..].rotate_right(1);
+		Ok(Value::Unit)
 	}
 
 	fn resize_bytes(
@@ -408,8 +477,10 @@ impl Store {
 			return Ok(Value::Unit);
 		}
 		// Stage the new backing before changing any shared handle or its charge.
+		buffer_size(capacity)?;
 		let total = self.replacement_bytes(handle, capacity)?;
-		let mut replacement = Vec::try_with_capacity(capacity)?;
+		let mut replacement =
+			Vec::try_with_capacity(capacity).map_err(|_| buffer_failed(capacity))?;
 		replacement.try_extend_from_slice(bytes)?;
 		replacement.try_extend_from_slice(suffix)?;
 		*self.local_bytes_mut(receiver)? = replacement;
@@ -499,13 +570,9 @@ impl Store {
 		if capacity > isize::MAX as usize {
 			return Err(err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow));
 		}
-		let failed =
-			|| err(ErrorKind::Allocation).with_detail(Detail::AllocationFailed { bytes: capacity });
-		if Layout::from_size_align(capacity, BLOCK).is_err() {
-			return Err(failed());
-		}
+		buffer_size(capacity)?;
 		self.admission_room(capacity)?;
-		let bytes = Vec::try_with_capacity(capacity).map_err(|_| failed())?;
+		let bytes = Vec::try_with_capacity(capacity).map_err(|_| buffer_failed(capacity))?;
 		self.admit_bytes(bytes)
 	}
 

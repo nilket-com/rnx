@@ -4,7 +4,7 @@ use crate::function::number::{Method, Pair, Receiver};
 
 impl Executor {
 	/// Resolve the numeric provider by ID or receiver. On a numeric miss,
-	/// route qualified Vec mutations before reading the two numeric slots.
+	/// route collection mutations before reading the two numeric slots.
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
@@ -25,9 +25,9 @@ impl Executor {
 			None => match Method::from_dynamic_id(id) {
 				Some(method) => (None, method),
 				None => {
-					if matches!(id, code::VEC_INSERT | code::VEC_REMOVE) {
+					if let Some(method) = crate::function::object::Mutation::from_id(id) {
 						return self
-							.vec_mutation_call(store, function, base, out, id, start, count);
+							.mutation_call(store, function, base, out, method, start, count);
 					}
 					return self.byte_method_call(store, function, base, out, id, start, count);
 				}

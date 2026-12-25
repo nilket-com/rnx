@@ -1,4 +1,5 @@
 //! In-place string operations keep one charged allocation under all aliases.
+use super::literal_bytes::{buffer_failed, buffer_size};
 use super::*;
 use crate::execution::error::{Detail, MovedAccess};
 use crate::function::string_builder::Operation;
@@ -85,8 +86,10 @@ impl Store {
 			if capacity > isize::MAX as usize {
 				return Err(err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow));
 			}
+			buffer_size(capacity)?;
 			self.admission_room(capacity)?;
-			return self.string_owned(String::try_with_capacity(capacity)?);
+			let text = String::try_with_capacity(capacity).map_err(|_| buffer_failed(capacity))?;
+			return self.string_owned(text);
 		}
 		if self.tag(target)? != Type::String {
 			return Err(err(ErrorKind::InvalidCode));
@@ -131,9 +134,11 @@ impl Store {
 						})?
 				};
 				if capacity > text.capacity() {
+					buffer_size(capacity)?;
 					let total = self.replacement_bytes(handle, capacity)?;
 					let (_, text) = self.writable_text(target)?;
-					text.try_reserve_exact(capacity - text.len())?;
+					text.try_reserve_exact(capacity - text.len())
+						.map_err(|_| buffer_failed(capacity))?;
 					self.finish_string_growth(handle, capacity, total)?;
 				}
 			}

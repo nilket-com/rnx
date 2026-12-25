@@ -3146,54 +3146,60 @@ fn held_adapter_work_preserves_ordered_effect_prefixes() {
 
 #[test]
 fn qualified_vec_mutations_match_the_file_oracle() {
-	let check = |name: &str,
-	             source: &str,
-	             refusal: Option<&str>,
-	             stdout: &str,
-	             column: Option<usize>| {
-		let root = scratch(name);
-		fs::write(root.join("main.rn"), source).unwrap();
-		let budget = "2000000";
-		for native in [false, true] {
-			let mode = if native { "on" } else { "off" };
-			let flags = ["--budget", budget];
-			let reference = run(
-				&root,
-				&[],
-				true,
-				native,
-				&flags,
-				&format!("{mode}-reference"),
-			);
-			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
-			assert_eq!(
-				reference.status.code(),
-				Some(i32::from(column.is_some())),
-				"{name}: {reference:?}"
-			);
-			assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
-			if let Some(position) = column {
-				assert!(
-					String::from_utf8_lossy(&reference.stderr)
-						.contains(&format!("line 1, column {position}:")),
+	let check =
+		|name: &str, source: &str, refusal: Option<&str>, stdout: &str, column: Option<usize>| {
+			let root = scratch(name);
+			fs::write(root.join("main.rn"), source).unwrap();
+			let budget = "2000000";
+			for native in [false, true] {
+				let mode = if native { "on" } else { "off" };
+				let flags = ["--budget", budget];
+				let reference = run(
+					&root,
+					&[],
+					true,
+					native,
+					&flags,
+					&format!("{mode}-reference"),
+				);
+				let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+				assert_eq!(
+					reference.status.code(),
+					Some(i32::from(column.is_some())),
 					"{name}: {reference:?}"
 				);
-			} else {
-				assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+				assert_eq!(reference.stdout, stdout.as_bytes(), "{name}");
+				if let Some(position) = column {
+					assert!(
+						String::from_utf8_lossy(&reference.stderr)
+							.contains(&format!("line 1, column {position}:")),
+						"{name}: {reference:?}"
+					);
+				} else {
+					assert!(reference.stderr.is_empty(), "{name}: {reference:?}");
+				}
+				assert_eq!(actual, reference, "{name}: {source}");
+				// Only the execution debug stream reports a successful unit result.
+				let mut diagnostic = actual;
+				if matches!(
+					name,
+					"insert-path-unsigned"
+						| "insert-value-unsigned"
+						| "insert-token"
+						| "remove-token"
+						| "insert-ordinary-literal"
+						| "insert-ordinary-local"
+						| "insert-ordinary-parameter"
+						| "insert-shadow-literal"
+						| "insert-shadow-local"
+						| "insert-shadow-parameter"
+				) {
+					diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
+				}
+				conditional_number_route(&root, native, budget, refusal, &diagnostic);
 			}
-			assert_eq!(actual, reference, "{name}: {source}");
-			// Only the execution debug stream reports a successful unit result.
-			let mut diagnostic = actual;
-			if matches!(
-				name,
-				"insert-path-unsigned" | "insert-value-unsigned" | "insert-token" | "remove-token"
-			) {
-				diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
-			}
-			conditional_number_route(&root, native, budget, refusal, &diagnostic);
-		}
-		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
-	};
+			fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+		};
 
 	// Exercise the identical operands through a qualified path and a held value.
 	for (case, body, stdout, column) in [
@@ -3510,49 +3516,49 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"insert-ordinary-literal",
 			"pub fn main(_){[10,20].insert(0,9)}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-ordinary-local",
 			"pub fn main(_){let v=[10,20];v.insert(0,9)}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-ordinary-parameter",
 			"fn go(x){x.insert(0,9)} pub fn main(_){go([10,20])}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-shadow-literal",
 			"struct S;impl S{fn insert(self,j,x){7}} pub fn main(_){[10,20].insert(0,9)}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-shadow-local",
 			"struct S;impl S{fn insert(self,j,x){7}} pub fn main(_){let v=[10,20];v.insert(0,9)}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-shadow-parameter",
 			"struct S;impl S{fn insert(self,j,x){7}} fn go(x){x.insert(0,9)} pub fn main(_){go([10,20])}",
-			Some("Method"),
+			None,
 			"",
 			None,
 		),
 		(
 			"insert-mixed",
 			"struct S;impl S{fn insert(self,j,x){7}} fn go(x){x.insert(0,9)} pub fn main(_){(go(S),go([10,20]))}",
-			Some("Method"),
+			None,
 			"(7, ())\n",
 			None,
 		),
@@ -3622,49 +3628,49 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"remove-ordinary-literal",
 			"pub fn main(_){[10,20].remove(1)}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-ordinary-local",
 			"pub fn main(_){let v=[10,20];v.remove(1)}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-ordinary-parameter",
 			"fn go(x){x.remove(1)} pub fn main(_){go([10,20])}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-shadow-literal",
 			"struct S;impl S{fn remove(self,j){7}} pub fn main(_){[10,20].remove(1)}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-shadow-local",
 			"struct S;impl S{fn remove(self,j){7}} pub fn main(_){let v=[10,20];v.remove(1)}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-shadow-parameter",
 			"struct S;impl S{fn remove(self,j){7}} fn go(x){x.remove(1)} pub fn main(_){go([10,20])}",
-			Some("Method"),
+			None,
 			"20\n",
 			None,
 		),
 		(
 			"remove-mixed",
 			"struct S;impl S{fn remove(self,j){7}} fn go(x){x.remove(1)} pub fn main(_){(go(S),go([10,20]))}",
-			Some("Method"),
+			None,
 			"(7, 20)\n",
 			None,
 		),
@@ -3735,14 +3741,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"clear",
 			"pub fn main(_){let v=[1];let r=Vec::clear(v);(r,v)}",
-			Some("Native"),
+			None,
 			"((), [])\n",
 			None,
 		),
 		(
 			"clear-token",
 			"pub fn main(_){let f=Vec::clear;std::is_readable(f)}",
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		),
@@ -3763,14 +3769,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"pop",
 			"pub fn main(_){let v=[1];let r=Vec::pop(v);(r,v)}",
-			Some("Native"),
+			None,
 			"(Some(1), [])\n",
 			None,
 		),
 		(
 			"pop-token",
 			"pub fn main(_){let f=Vec::pop;std::is_readable(f)}",
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		),
@@ -9909,7 +9915,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-other",
 		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -10924,7 +10930,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-other",
 		r#"pub fn main(_){println!("once");let x=b"a";x.pop()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -12769,7 +12775,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-other",
 		r#"pub fn main(_){println!("once");let x=b"abc";x.pop()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\nSome(99)\n",
 		"",
 	);
@@ -13230,57 +13236,60 @@ fn byte_index_work_preserves_ordered_effect_prefixes() {
 #[test]
 fn byte_mutations_match_the_file_oracle() {
 	let budget = "2000000";
-	let check =
-		|name: &str, source: &str, module: Option<&str>, refusal: Option<&str>, exit: i32| {
-			let root = scratch(&format!("mutation-{name}"));
-			fs::write(root.join("main.rn"), source).unwrap();
-			if let Some(helper) = module {
-				fs::write(root.join("helper.rn"), helper).unwrap();
-			}
-			for native in [false, true] {
-				let mode = if native { "on" } else { "off" };
-				let flags = ["--budget", budget];
-				let reference = run(
-					&root,
-					&[],
-					true,
-					native,
-					&flags,
-					&format!("{mode}-reference"),
+	let check = |name: &str,
+	             source: &str,
+	             module: Option<&str>,
+	             refusal: Option<&str>,
+	             exit: i32| {
+		let root = scratch(&format!("mutation-{name}"));
+		fs::write(root.join("main.rn"), source).unwrap();
+		if let Some(helper) = module {
+			fs::write(root.join("helper.rn"), helper).unwrap();
+		}
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let reference = run(
+				&root,
+				&[],
+				true,
+				native,
+				&flags,
+				&format!("{mode}-reference"),
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
+			if name.starts_with("group-") {
+				assert!(reference.stdout.is_empty());
+				let expected = if name == "group-write" {
+					"Cannot assign to expression"
+				} else {
+					"Unsupported binary expression"
+				};
+				assert!(
+					String::from_utf8_lossy(&reference.stderr)
+						.lines()
+						.next()
+						.unwrap()
+						.ends_with(&format!(", line 1, column 46: {expected}"))
 				);
-				let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
-				assert_eq!(reference.status.code(), Some(exit), "{name}: {reference:?}");
-				if name.starts_with("group-") {
-					assert!(reference.stdout.is_empty());
-					let expected = if name == "group-write" {
-						"Cannot assign to expression"
-					} else {
-						"Unsupported binary expression"
-					};
-					assert!(
-						String::from_utf8_lossy(&reference.stderr)
-							.lines()
-							.next()
-							.unwrap()
-							.ends_with(&format!(", line 1, column 46: {expected}"))
-					);
-				}
-				assert_eq!(actual, reference, "{name}: {source}");
-				let mut diagnostic = actual;
-				if name.ends_with("-unit")
-					|| matches!(
-						name,
-						"literal" | "literalset" | "computed" | "computedset" | "call-write"
-					) {
-					assert_eq!(refusal, None);
-					assert_eq!(diagnostic.status.code(), Some(0));
-					assert!(diagnostic.stderr.is_empty());
-					diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
-				}
-				conditional_number_route(&root, native, budget, refusal, &diagnostic);
 			}
-			fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
-		};
+			assert_eq!(actual, reference, "{name}: {source}");
+			let mut diagnostic = actual;
+			if name.ends_with("-unit")
+				|| matches!(
+					name,
+					"literal" | "literalset" | "computed" | "computedset" | "call" | "call-write"
+				) {
+				assert_eq!(refusal, None);
+				assert_eq!(diagnostic.status.code(), Some(0));
+				assert!(diagnostic.stderr.is_empty());
+				diagnostic.stderr = b"rnx: result=Unit\n".to_vec();
+			}
+			conditional_number_route(&root, native, budget, refusal, &diagnostic);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
 	// Check both empty and populated versions of each ownership path.
 	for (kind, decl) in [
 		("bound", r##"let x=b"abc";"##),
@@ -13865,7 +13874,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"call",
 		r##"fn f(){b"abc"}pub fn main(_){println!("once");f().clear()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -13911,10 +13920,10 @@ fn byte_mutations_match_the_file_oracle() {
 		0,
 	);
 	check(
-		"deny-pop",
+		"pop",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.pop()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -13932,10 +13941,10 @@ fn byte_mutations_match_the_file_oracle() {
 		1,
 	);
 	check(
-		"deny-cleararg",
+		"clear-argument",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.clear(1)}"##,
 		None,
-		Some("Method"),
+		None,
 		1,
 	);
 	check(
@@ -14016,10 +14025,10 @@ fn byte_mutations_match_the_file_oracle() {
 		0,
 	);
 	check(
-		"deny-alias-capture",
+		"alias-capture-clear",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.clear();f();x}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -14831,7 +14840,7 @@ fn byte_mutations_match_the_file_oracle() {
 		"veto-bare",
 		r##"pub fn main(_){println!("once");let x=b"";x.pop();true}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -15816,10 +15825,10 @@ fn shared_byte_locals_match_the_file_oracle() {
 		1,
 	);
 	check(
-		"deny-pop",
+		"pop",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y.pop()}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -16981,7 +16990,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"route-14009",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;let f=||y.clear();f();x}"##,
 		None,
-		Some("Method"),
+		None,
 		0,
 	);
 	check(
@@ -19223,7 +19232,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"caller-clear",
 			r##"fn f(a){a.clear()}pub fn main(_){println!("once");let x=b"abc";f(x);x.len()}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -20097,9 +20106,9 @@ fn byte_arguments_match_the_file_oracle() {
 			0,
 		),
 		(
-			"deny-pop",
+			"pop",
 			r##"fn f(a){a.pop()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -20133,9 +20142,9 @@ fn byte_arguments_match_the_file_oracle() {
 			0,
 		),
 		(
-			"deny-dead-bad",
+			"dead-clear",
 			r##"fn f(a){if false {a.clear();}a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -20744,7 +20753,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"object-v",
 			r##"pub fn main(_){let x=[1];#{z:{println!("z");x.push(99);0},a:{println!("a");x.clear();1},b:x}}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -21015,9 +21024,9 @@ fn nested_byte_results_match_the_file_oracle() {
 			1,
 		),
 		(
-			"neg-pop",
+			"pop-and-receiver",
 			r##"pub fn main(_){println!("once");let x=b"a";(x.pop(),x)}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -21150,19 +21159,19 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"sample-methods-pop",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";(a.pop(),a.pop(),a)}pub fn c16g_reuse(){7}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
 			"sample-methods-remove",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"abc";let r=a.remove(1);(r,a)}pub fn c16g_reuse(){7}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
 			"sample-methods-reserve",
 			r##"use std::bytes::Bytes;pub fn main(_){let a=b"a";a.reserve(8);a.reserve_exact(2);a.shrink_to_fit();(a,a.capacity()>=a.len())}pub fn c16g_reuse(){7}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -22455,6 +22464,112 @@ fn iterator_type_values_match_the_file_oracle() {
 		let root = scratch(name);
 		fs::write(root.join("main.rn"), source).unwrap();
 		verify(&root, &[], "rnx: engine=execution ");
+	}
+}
+
+#[test]
+fn shared_methods_match_the_file_oracle() {
+	for (name, source, success) in [
+		(
+			"shared-every-receiver",
+			r#"fn empty(x) { x.clear(); x }
+			fn first(x) { x.remove(0) }
+			fn last(x) { x.pop() }
+			pub fn main(_) {
+				let v=[1, "a", [2]]; let b=b"abc"; let o=#{a: 1, b: v}; let s=String::from("h\u{e9}");
+				v.insert(1, 9); b.insert(3, 255); println!("{:?} {:?} {:?}", v, b, o.insert("c", b));
+				println!("{:?} {:?} {:?} {:?}", first(v), first(b), last(v), last(b));
+				println!("{:?} {:?} {:?}", o.remove("a"), o.remove("z"), o.len());
+				b.reserve(9); s.reserve(9); println!("{} {}", b.capacity()>=b.len()+9, s);
+				println!("{:?} {:?} {:?} {:?}", empty(v), empty(b), empty(o), empty(s));
+				println!("{:?} {:?}", last(v), last(b));
+			}"#,
+			true,
+		),
+		(
+			"shared-paths-and-values",
+			r#"pub fn main(_) {
+				let v=[3, 4]; let o=#{k: 1}; let s=String::from("ab");
+				Vec::insert(v, 0, 2); Object::insert(o, "l", 2);
+				let pop=Vec::pop; println!("{:?} {:?}", pop(v), v);
+				let clear=Object::clear; clear(o); let reserve=String::reserve; reserve(s, 3); String::clear(s);
+				println!("{:?} {:?} {:?} {:?}", Vec::remove(v, 0), Object::remove(o, "l"), o, s);
+			}"#,
+			true,
+		),
+		(
+			"shared-alias-and-loop",
+			r#"struct S; impl S { fn pop(self) { 7 } }
+			pub fn main(_) {
+				let v=[]; let w=v; for i in 0..40 { v.insert(0, i); }
+				let n=0; while let Some(x)=w.pop() { n=n*3%1009+x; }
+				let f=|x| x.pop(); println!("{} {} {:?} {:?}", n, v.len(), f(S), f(w));
+			}"#,
+			true,
+		),
+		(
+			"shared-in-a-sort-of-another",
+			r#"pub fn main(_) {
+				let v=[3, 1, 2]; let w=[5, 6]; let o=#{a: 1};
+				v.sort_by(|a, b| { w.clear(); w.insert(0, a); o.insert("b", w.pop()); a.cmp(b) });
+				println!("{:?} {:?} {}", v, w, o.len());
+			}"#,
+			true,
+		),
+		(
+			"shared-pop-in-its-own-sort",
+			r#"pub fn main(_) { let v=[3, 1, 2]; println!("once"); v.sort_by(|a, b| { v.pop(); a.cmp(b) }) }"#,
+			false,
+		),
+		(
+			"shared-clear-in-its-own-sort",
+			r#"fn f(x) { x.clear() } pub fn main(_) { let v=[3, 1, 2]; println!("once"); v.sort_by(|a, b| { f(v); a.cmp(b) }) }"#,
+			false,
+		),
+		(
+			"shared-insert-out-of-range",
+			r#"pub fn main(_) { println!("once"); let v=[1]; v.insert(3, 0) }"#,
+			false,
+		),
+		(
+			"shared-remove-out-of-range",
+			r#"fn f(x) { x.remove(5) } pub fn main(_) { println!("once"); f(b"ab") }"#,
+			false,
+		),
+		(
+			"shared-insert-no-byte",
+			r#"pub fn main(_) { println!("once"); let b=b"ab"; b.insert(0, 256) }"#,
+			false,
+		),
+		(
+			"shared-reserve-too-much",
+			r#"pub fn main(_) { println!("once"); "ab".reserve(9223372036854775807) }"#,
+			false,
+		),
+		(
+			"shared-reserve-unallocatable",
+			r#"pub fn main(_) { println!("once"); "ab".reserve(9223372036854775800) }"#,
+			false,
+		),
+		(
+			"shared-reserve-exact-unallocatable",
+			r#"pub fn main(_) { println!("once"); "ab".reserve_exact(9223372036854775800) }"#,
+			false,
+		),
+		(
+			"shared-with-capacity-unallocatable",
+			r#"pub fn main(_) { println!("once"); String::with_capacity(9223372036854775807) }"#,
+			false,
+		),
+		(
+			"shared-missing",
+			r#"fn f(x) { x.pop() } pub fn main(_) { println!("{:?}", f([1])); f(5) }"#,
+			false,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
 	}
 }
 

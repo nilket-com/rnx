@@ -66,7 +66,7 @@ fn execution_bytes_refused() {
 	execution(r#"pub fn main(){b"".first().is_none()}"#, None);
 	execution(r#"pub fn main(){b"".len()==0}"#, None);
 	execution(
-		r#"pub fn main(){let x=b"";x.pop();true}"#,
+		r#"pub fn main(){let x=b"";x.extend(b"");true}"#,
 		Some(crate::execution::error::Refusal::Method),
 	);
 }

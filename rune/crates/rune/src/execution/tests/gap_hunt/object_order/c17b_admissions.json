@@ -454,18 +454,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 82:97, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 161,
-            "source": 0,
-            "start": 146
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 146, end: 161 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 146:161, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -489,18 +478,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 82:97, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 191,
-            "source": 0,
-            "start": 176
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 176, end: 191 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 176:191, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {

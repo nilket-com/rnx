@@ -77,9 +77,15 @@ fn native_method(
 		}
 	}
 
-	if receiver == crate::alloc::String::HASH && !script_provider {
+	if let Some(method) = context.mutation(Hash::associated_function(receiver, name)) {
+		return Some(NativeBody::Intrinsic(method.id(), method.arity()));
+	}
+
+	if receiver == crate::alloc::String::HASH {
 		if let Some(op) = crate::function::string_builder::Operation::method(name) {
-			if op.single_provider_name() && context.string_builder(op) {
+			let open = crate::function::object::shared(name)
+				|| (op.single_provider_name() && !script_provider);
+			if open && context.string_builder(op) {
 				return Some(NativeBody::Intrinsic(op.id(), op.arity()));
 			}
 		}
@@ -474,7 +480,7 @@ impl CompileTransaction {
 		proven_object: bool,
 		resolve: &mut dyn FnMut(Hash, NativeBody) -> Result<u32>,
 	) -> Result<()> {
-		if !c.object_method(m) || (!proven_object && m.shared_name()) {
+		if !c.object_method(m) {
 			return Err(Error::refused(Refusal::Method));
 		}
 		if proven_object || self.checked_object & m.bit() != 0 {
@@ -754,6 +760,28 @@ impl CompileTransaction {
 	) -> Result<()> {
 		let handler = context.lookup_function(key).ok_or_else(invalid)?.clone();
 		self.byte_producer(context, false)?;
+		self.builder.record_method(key, target, Some(handler))
+	}
+
+	/// Admits the use of the shared method `name` of a type by its path, bound
+	/// to its registration under `key`. `target` is an ordinary function that
+	/// runs it.
+	pub(crate) fn shared_method(
+		&mut self,
+		context: &Context,
+		key: Hash,
+		name: Hash,
+		target: u32,
+	) -> Result<()> {
+		let handler = context.lookup_function(key).ok_or_else(invalid)?.clone();
+		// Only a program with an absence proof has its runtime checked.
+		let missing = crate::function::methods::RECEIVERS
+			.iter()
+			.copied()
+			.find(|&receiver| absent(context, receiver, Hash::associated_function(receiver, name)))
+			.ok_or_else(|| Error::refused(Refusal::Native))?;
+		self.builder
+			.record_absent(Hash::associated_function(missing, name))?;
 		self.builder.record_method(key, target, Some(handler))
 	}
 
