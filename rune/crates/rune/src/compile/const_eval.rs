@@ -128,9 +128,11 @@ pub(crate) fn eval_stream(
 ) -> compile::Result<Value> {
 	#[cfg(feature = "execution")]
 	if cx.idx.q.inner.collecting {
-		return Err(compile::Error::msg(
+		return Err(compile::Error::new(
 			span,
-			"execution core: macro constant evaluation is not admitted",
+			compile::ErrorKind::ExecutionRefusal {
+				construct: "constants computed by a macro",
+			},
 		));
 	}
 	let location = cx.item_meta.location;
@@ -150,7 +152,10 @@ pub(crate) fn format_template(
 		hir::const_check::validate(q.inner, exprs, hir::const_check::Root::Expr(expr))?;
 		let value = crate::execution::constants::eval(source, q.inner, exprs, expr)?;
 		let crate::runtime::ConstNodeKind::String(text) = value.kind() else {
-			return Err(compile::Error::msg(span, "expected a string template"));
+			return Err(compile::Error::new(
+				span,
+				crate::runtime::RuntimeError::expected::<crate::alloc::String>(value.type_info()),
+			));
 		};
 		Ok(crate::alloc::String::try_from(text.as_ref())?)
 	})

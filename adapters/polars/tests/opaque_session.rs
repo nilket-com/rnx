@@ -245,7 +245,10 @@ fn csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors() {
 	let bounded = capture_with_allowance(&root, "bounds", &execution, &input, Some("1048576"));
 	let stderr = String::from_utf8(bounded.stderr).unwrap();
 	assert_eq!(stderr.matches("StoreCapacity").count(), 3, "{stderr}");
-	assert!(stderr.contains("arity"), "{stderr}");
+	assert!(
+		stderr.contains("refused: this call is not available in an execution session"),
+		"{stderr}"
+	);
 	let stdout = transcript(&bounded.stdout);
 	for name in ["bytes", "rows", "compressed", "prefix-effect"] {
 		assert!(!stdout.contains(name), "{stdout}");

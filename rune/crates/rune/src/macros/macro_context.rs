@@ -278,9 +278,11 @@ impl<'a, 'b, 'arena> MacroContext<'a, 'b, 'arena> {
 		let span = self.stream_span(stream);
 		#[cfg(feature = "execution")]
 		if self.idx.q.inner.collecting {
-			return Err(compile::Error::msg(
+			return Err(compile::Error::new(
 				span,
-				"execution core: macro constant evaluation is not admitted",
+				compile::ErrorKind::ExecutionRefusal {
+					construct: "constants computed by a macro",
+				},
 			));
 		}
 		crate::compile::const_eval::eval_stream(self, stream, span)

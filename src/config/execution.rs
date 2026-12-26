@@ -5,40 +5,141 @@ use rune::execution::{
 	heap::{FormatLimits, Limits, Store, ViewLimits},
 };
 
-pub(super) fn evaluate(
-	context: &Context,
-	wrapped: &str,
-	options: crate::engine::Options,
-) -> Option<Result<(Settings, Vec<String>), String>> {
-	let mut sources = Sources::new();
-	if let Err(error) =
-		Source::memory(wrapped).and_then(|source| sources.insert(source).map(|_| ()))
-	{
-		return Some(Err(error.to_string()));
+/// A fixed synchronous wrapper: helper items may be written inside it.
+const OPENING: &str = "pub fn main() {\n";
+/// The most characters of the source that a warning quotes.
+const QUOTED: usize = 60;
+
+/// The line of an offset in the wrapped source.
+fn line(source: &str, offset: usize) -> usize {
+	let offset = offset.saturating_sub(OPENING.len()).min(source.len());
+	source.as_bytes()[..offset]
+		.iter()
+		.filter(|&&b| b == b'\n')
+		.count()
+		+ 1
+}
+
+/// One line of at most `QUOTED` characters. A method call keeps its end, where
+/// the method is.
+fn quoted(text: &str, method: bool) -> String {
+	let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+	let count = text.chars().count();
+	if count <= QUOTED {
+		text
+	} else if method {
+		format!("…{}", text.chars().skip(count - QUOTED).collect::<String>())
+	} else {
+		format!("{}…", text.chars().take(QUOTED).collect::<String>())
 	}
-	let program = match frontend::compile(&mut sources, context, &mut rune::Diagnostics::new(), 1)
-		.and_then(|program| {
-			if let Some(refusal) = crate::engine::legacy_alias_entry_refusal(&program, wrapped) {
-				return Err(rune::execution::error::Error::refused(refusal));
-			}
-			Ok(program)
-		}) {
-		Ok(program) => program,
-		Err(error) if error.refusal.is_some() => {
-			options.selected("legacy", error.refusal.map(|r| r.name()));
-			return None;
-		}
-		Err(error) => {
-			return Some(Err(format!(
-				"cannot compile config: {}: {:?}",
-				error.operation, error.kind
-			)));
-		}
+}
+
+/// The warning for a form that the engine does not have yet.
+fn unsupported(
+	source: &str,
+	construct: &str,
+	refusal: rune::execution::error::Refusal,
+	location: Option<rune::execution::error::Location>,
+) -> String {
+	let place = location.and_then(|at| {
+		let start = (at.start as usize).checked_sub(OPENING.len())?;
+		let end = (at.end as usize).checked_sub(OPENING.len())?;
+		Some((
+			source.get(start..end).filter(|s| !s.is_empty())?,
+			at.start as usize,
+		))
+	});
+	let (place, quote) = match place {
+		Some((text, at)) => (
+			format!(" at line {}", line(source, at)),
+			match quoted(text, refusal == rune::execution::error::Refusal::Method) {
+				// A template has its own.
+				quote if quote.contains('`') => format!(": {quote}"),
+				quote => format!(": `{quote}`"),
+			},
+		),
+		None => Default::default(),
 	};
-	let mut store = match Store::new(Limits::default()) {
-		Ok(store) => store,
-		Err(error) => return Some(Err(format!("{}: {:?}", error.operation, error.kind))),
-	};
+	format!(
+		"cannot run config{place}: {construct} cannot be used in a config yet{quote}; using the default settings"
+	)
+}
+
+/// The message for a source that the engine does not compile.
+fn refused(
+	source: &str,
+	error: &rune::execution::error::Error,
+	diagnostics: &rune::Diagnostics,
+) -> String {
+	use rune::ast::Spanned;
+	use rune::execution::error::Refusal;
+	let first = diagnostics.diagnostics().iter().find_map(|d| match d {
+		rune::diagnostics::Diagnostic::Fatal(f) => f.as_compile_error(),
+		_ => None,
+	});
+	match (error.refusal, first) {
+		(Some(Refusal::FrontendDiagnostic), Some(first)) => match first.execution_refusal() {
+			// The evaluator of constants gives a reason, not a name.
+			Some(construct) => unsupported(
+				source,
+				if construct.starts_with("constant ") {
+					"this constant expression"
+				} else {
+					construct
+				},
+				Refusal::FrontendDiagnostic,
+				error.location,
+			),
+			None => format!(
+				"cannot compile config at line {}: {first}",
+				line(source, first.span().range().start)
+			),
+		},
+		(Some(Refusal::Assignment), _) => {
+			let at = error.location.map_or(0, |at| at.start as usize);
+			format!(
+				"cannot compile config at line {}: Cannot assign to expression",
+				line(source, at)
+			)
+		}
+		(Some(refusal), first) => {
+			let host = first
+				.filter(|_| refusal == Refusal::Native)
+				.and_then(|e| e.unenrolled_host())
+				.map(|item| item.to_string());
+			let construct = match &host {
+				Some(name) => format!("the function {}", name.trim_start_matches("::")),
+				None => crate::session::domain_session::refused_construct(refusal).to_owned(),
+			};
+			unsupported(source, &construct, refusal, error.location)
+		}
+		(None, _) => format!(
+			"cannot compile config: {}: {:?}",
+			error.operation, error.kind
+		),
+	}
+}
+
+pub(super) fn evaluate(source: &str, native: bool) -> Result<(Settings, Vec<String>), String> {
+	let context = Context::with_config(false).map_err(|e| e.to_string())?;
+	let wrapped = format!("{OPENING}{source}\n}}");
+	let mut sources = Sources::new();
+	sources
+		.insert(Source::memory(&wrapped).map_err(|e| e.to_string())?)
+		.map_err(|e| e.to_string())?;
+	let mut diagnostics = rune::Diagnostics::new();
+	let program = frontend::compile(&mut sources, &context, &mut diagnostics, 1)
+		.map_err(|error| refused(source, &error, &diagnostics))?;
+	if let Some(refusal) = crate::engine::legacy_alias_entry_refusal(&program, &wrapped) {
+		return Err(unsupported(
+			source,
+			crate::session::domain_session::refused_construct(refusal),
+			refusal,
+			None,
+		));
+	}
+	let mut store = Store::new(Limits::default())
+		.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
 	let result = (|| {
 		let mut executor =
 			Executor::new().map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
@@ -48,15 +149,19 @@ pub(super) fn evaluate(
 			))
 			.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
 		executor.set_format_limits(FormatLimits::permissive());
-		executor.set_native_enabled(options.native);
+		executor.set_native_enabled(native);
 		let entry = program
 			.function(rune::Hash::type_hash(["main"]))
 			.ok_or("config entry missing")?;
 		let prepared = match executor.prepare(&program, &mut store, entry, &[]) {
 			Ok(prepared) => prepared,
 			Err(PrepareError::Refused(refusal)) => {
-				options.selected("legacy", Some(refusal.name()));
-				return Ok(None);
+				return Err(unsupported(
+					source,
+					crate::session::domain_session::refused_construct(refusal),
+					refusal,
+					None,
+				));
 			}
 			Err(PrepareError::Invalid(error)) => {
 				return Err(format!(
@@ -65,11 +170,8 @@ pub(super) fn evaluate(
 				));
 			}
 		};
-		options.selected("execution", None);
 		let root = prepared.invoke(BUDGET).map_err(|error| {
 			let message = if error.error.kind == rune::execution::error::ErrorKind::FuelExhausted {
-				// rnx owns this template; the live dual-engine config test
-				// catches linked legacy presentation drift.
 				"Exhausted the budget it was given".to_owned()
 			} else {
 				error.message(&program).to_string()
@@ -86,22 +188,17 @@ pub(super) fn evaluate(
 					},
 				)
 				.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
-			settings_node(ConfigNode::Execution(
-				view.root()
-					.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?,
-			))
+			settings(ConfigNode(view.root().map_err(|error| {
+				format!("{}: {:?}", error.operation, error.kind)
+			})?))
 		})();
 		store
 			.root_release(root)
 			.map_err(|error| format!("{error:?}"))?;
-		settings.map(Some)
+		settings
 	})();
-	if let Err(error) = store.close() {
-		return Some(Err(format!("{}: {:?}", error.operation, error.kind)));
-	}
-	match result {
-		Ok(None) => None,
-		Ok(Some(settings)) => Some(Ok(settings)),
-		Err(error) => Some(Err(error)),
-	}
+	store
+		.close()
+		.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
+	result
 }

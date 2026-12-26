@@ -739,11 +739,11 @@ fn entries() -> Vec<Entry> {
 		},
 		Entry {
 			name: "config",
-			route: Fallback,
+			route: Direct,
 			file: "src/config.rs",
-			owner: "evaluate_selected",
+			owner: "evaluate",
 			call: "CALL execution::evaluate",
-			needs: "with_config(false), settings schema and budget/source-offset adapters",
+			needs: "with_config(false), settings schema; a refused form is a warning and the default settings",
 		},
 		Entry {
 			name: "persistent-session",
@@ -928,7 +928,6 @@ fn policy_rows(root: &Path) -> Result<Json> {
 	let constructors = syntax::vm_constructors(root)?;
 	let allowed: BTreeSet<_> = [
 		("src/column/scalar.rs", "new"),
-		("src/config.rs", "evaluate_selected"),
 		("src/lib.rs", "call"),
 		("src/runner.rs", "legacy_file"),
 		("src/server.rs", "execute"),

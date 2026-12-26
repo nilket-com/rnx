@@ -2,13 +2,14 @@
 
 use super::{
 	arithmetic,
-	error::{Error, ErrorKind, Result},
+	error::{Detail, Error, ErrorKind, Result},
 	lower::binary_op,
 	value::Value,
 };
 use crate as rune;
 use crate::alloc::prelude::*;
 use crate::alloc::Box;
+use crate::runtime::messages::Operand;
 use crate::runtime::TypeHash;
 use crate::runtime::{ConstNodeKind, ConstValue, ConstValueBuf, Inline};
 use crate::{
@@ -273,7 +274,7 @@ fn evaluate_reference(
 		E::Const(hash) => {
 			let value = inner
 				.get_const_value(hash)
-				.ok_or_else(|| diagnostic(span, "unresolved constant"))?;
+				.ok_or_else(|| refusal(span, "constants of host modules"))?;
 			copy(value, depth, budget, span).map(Flow::Value)
 		}
 
@@ -871,29 +872,28 @@ fn binary_finish(
 ) -> crate::compile::Result<ConstValueBuf> {
 	let value = {
 		if a.type_info() != b.type_info() {
-			let expected = rust_alloc::format!("{}", a.type_info());
-			let found = rust_alloc::format!("{}", b.type_info());
-			return Err(diagnostic(
-				span,
-				format_args!(
-					"Expected type `{}` but found `{}`",
-					expected.trim_start_matches("::"),
-					found.trim_start_matches("::")
-				),
-			));
+			return Err(operands(span, op, &a, &b));
 		}
-		match (
-			checked!(span, read(&a).map_err(|e| e.operation)),
-			checked!(span, read(&b).map_err(|e| e.operation)),
-		) {
-			(Scalar::Text(mut a), Scalar::Text(b))
+		let scalar = |value: &ConstValue| {
+			read(value).map_err(|e| match e.kind {
+				ErrorKind::Unsupported => operands(span, op, &a, &b),
+				_ => diagnostic(span, e.operation),
+			})
+		};
+		match (scalar(&a)?, scalar(&b)?) {
+			(Scalar::Text(mut left), Scalar::Text(right))
 				if matches!(op, BinOp::Add(..) | BinOp::AddAssign(..)) =>
 			{
-				if budget.bytes.saturating_add(a.len()).saturating_add(b.len()) > MAX_BYTES {
+				if budget
+					.bytes
+					.saturating_add(left.len())
+					.saturating_add(right.len())
+					> MAX_BYTES
+				{
 					refuse!(span, "constant byte bound (16 MiB) exceeded");
 				}
-				checked!(span, a.try_push_str(&b));
-				checked!(span, ConstValueBuf::string(a))
+				checked!(span, left.try_push_str(&right));
+				checked!(span, ConstValueBuf::string(left))
 			}
 			(Scalar::Primitive(Value::Bool(a)), Scalar::Primitive(Value::Bool(b)))
 				if matches!(op, BinOp::And(..) | BinOp::Or(..)) =>
@@ -904,18 +904,19 @@ fn binary_finish(
 					a || b
 				}))
 			}
-			(Scalar::Primitive(a), Scalar::Primitive(b)) => {
-				let op =
-					binary_op(op).ok_or_else(|| diagnostic(span, "constant binary operator"))?;
+			(Scalar::Primitive(left), Scalar::Primitive(right)) => {
+				let Some(binary) = binary_op(op) else {
+					return Err(operands(span, op, &a, &b));
+				};
 				primitive(
-					checked!(span, arithmetic::binary(op, a, b).map_err(|e| e.operation)),
+					arithmetic::binary(binary, left, right).map_err(|e| match e.kind {
+						ErrorKind::Type => operands(span, op, &a, &b),
+						_ => failed(span, e),
+					})?,
 					span,
 				)?
 			}
-			_ => refuse!(
-				span,
-				"constant binary operator is not available for these operands"
-			),
+			_ => return Err(operands(span, op, &a, &b)),
 		}
 	};
 	finish_value(value, depth, budget, span)
@@ -1173,16 +1174,26 @@ fn unary_finish(
 	span: crate::ast::Span,
 ) -> crate::compile::Result<ConstValueBuf> {
 	let value = {
-		let Scalar::Primitive(value) = checked!(span, read(&value).map_err(|e| e.operation)) else {
-			refuse!(span, "constant unary operand requires a primitive value");
+		let unsupported = || {
+			let operand = value.type_info();
+			diagnostic(
+				span,
+				format_args!("Cannot apply `{op}` to `{}`", Operand(&operand)),
+			)
 		};
-		let op = match op {
+		let Ok(Scalar::Primitive(scalar)) = read(&value) else {
+			return Err(unsupported());
+		};
+		let unary = match op {
 			UnOp::Neg(..) => arithmetic::Unary::Neg,
 			UnOp::Not(..) => arithmetic::Unary::Not,
 			_ => refuse!(span, "constant unary operator"),
 		};
 		primitive(
-			checked!(span, arithmetic::unary(op, value).map_err(|e| e.operation)),
+			arithmetic::unary(unary, scalar).map_err(|e| match e.kind {
+				ErrorKind::Type => unsupported(),
+				_ => failed(span, e),
+			})?,
 			span,
 		)?
 	};
@@ -1300,6 +1311,84 @@ fn primitive(value: Value, span: crate::ast::Span) -> crate::compile::Result<Con
 		Value::Ordering(v) => Inline::Ordering(v),
 		_ => return Err(diagnostic(span, "unsupported constant primitive")),
 	}))
+}
+
+/// Operands that the evaluator has no operation for. A form that is valid
+/// elsewhere is refused and never reported as an error.
+#[cold]
+#[inline(never)]
+fn operands(
+	span: crate::ast::Span,
+	op: BinOp,
+	a: &ConstValue,
+	b: &ConstValue,
+) -> crate::compile::Error {
+	let integer = |v: &ConstValue| {
+		matches!(
+			v.kind(),
+			ConstNodeKind::Inline(Inline::Signed(_) | Inline::Unsigned(_))
+		)
+	};
+	let expected = |name: &str, found: &ConstValue| {
+		let found = rust_alloc::format!("{}", found.type_info());
+		diagnostic(
+			span,
+			format_args!(
+				"Expected type `{name}` but found `{}`",
+				found.trim_start_matches("::")
+			),
+		)
+	};
+	match op {
+		BinOp::And(..) | BinOp::Or(..) => {
+			let left = matches!(a.kind(), ConstNodeKind::Inline(Inline::Bool(_)));
+			expected("std::bool", if left { b } else { a })
+		}
+		BinOp::Eq(..)
+		| BinOp::Neq(..)
+		| BinOp::Lt(..)
+		| BinOp::Lte(..)
+		| BinOp::Gt(..)
+		| BinOp::Gte(..) => refusal(
+			span,
+			"constant operator is not available for these operands",
+		),
+		_ if integer(a) && integer(b) => refusal(
+			span,
+			"constant operator is not available for these operands",
+		),
+		BinOp::Add(..) | BinOp::AddAssign(..) if matches!(a.kind(), ConstNodeKind::String(_)) => {
+			expected("std::string::String", b)
+		}
+		_ => {
+			let (a, b) = (a.type_info(), b.type_info());
+			diagnostic(
+				span,
+				format_args!(
+					"Cannot apply `{op}` to `{}` and `{}`",
+					Operand(&a),
+					Operand(&b)
+				),
+			)
+		}
+	}
+}
+
+fn failed(span: crate::ast::Span, error: Error) -> crate::compile::Error {
+	diagnostic(
+		span,
+		match error.kind {
+			ErrorKind::Overflow if error.detail == Detail::Underflow => "Numerical underflow",
+			ErrorKind::Overflow => "Numerical overflow",
+			ErrorKind::DivisionByZero => "Division by zero",
+			_ => {
+				return refusal(
+					span,
+					"constant operator is not available for these operands",
+				)
+			}
+		},
+	)
 }
 
 fn refusal(span: crate::ast::Span, construct: &'static str) -> crate::compile::Error {
@@ -2016,7 +2105,7 @@ mod function_tests {
 			("for x in ..3{}", "constant range without a start"),
 			("for x in \"ab\"{}", "Cannot iterate over"),
 			("for (a,b) in [(1,)]{}", "pattern did not match"),
-			("{let n=0;while n<3{n+=1;1/0;}}", "primitive operation"),
+			("{let n=0;while n<3{n+=1;1/0;}}", "Division by zero"),
 		] {
 			let src = rust_alloc::format!("const A={body};pub fn main(){{A}}");
 			let (ok, d) = compile(&src);
@@ -2184,7 +2273,7 @@ let cases=[
 ("call_limit","const fn f(){f()} const A=f();pub fn main(){A}".to_owned(),Some("live-call")),
 ("object_limit",rust_alloc::format!("const fn f(n){{if n==0{{0}}else{{{}f(n-1){}}}}} const A=f(60);pub fn main(){{A}}","#{a:".repeat(16),"}".repeat(16)),Some("combined nesting")),
 ("vector_limit",rust_alloc::format!("const fn f(n){{if n==0{{0}}else{{{}f(n-1){}}}}} const A=f(60);pub fn main(){{A}}","[".repeat(16),"]".repeat(16)),Some("combined nesting")),
-("failure_unwind","const fn f(n){if n==0{1/0}else{1+f(n-1)}} const A=f(170);pub fn main(){A}".to_owned(),Some("primitive operation")),
+("failure_unwind","const fn f(n){if n==0{1/0}else{1+f(n-1)}} const A=f(170);pub fn main(){A}".to_owned(),Some("Division by zero")),
 ("pattern_nested",rust_alloc::format!("const A=match {}7{}{{{}x{}=>x,_=>0}};pub fn main(){{A}}","[".repeat(50),"]".repeat(50),"[".repeat(50),"]".repeat(50)),None),
 ("pattern_calls","const fn f(n){if n==0{match Some((7,2)){Some((x,_))=>x,_=>0}}else{1+f(n-1)}}const A=f(170);pub fn main(){A}".to_owned(),None),
 ("pattern_failure_calls","const fn f(n){if n==0{let (a,b)=(1,);a}else{1+f(n-1)}}const A=f(170);pub fn main(){A}".to_owned(),Some("pattern did not match")),
@@ -2310,7 +2399,7 @@ let (ok,d)=compile("const A=7;pub fn main(){A}");assert!(ok,"recovery: {d}");
 	fn constant_function_origin_and_argument_order() {
 		let (ok, d) = compile("const fn f(x,y){x} const A=f(1/0,Some(1)+1);pub fn main(){A}");
 		assert!(
-			!ok && d.contains("span: 29:32") && d.contains("primitive operation"),
+			!ok && d.contains("span: 29:32") && d.contains("Division by zero"),
 			"{d}"
 		);
 		let context = crate::Context::with_default_modules().unwrap();
@@ -2330,7 +2419,7 @@ let (ok,d)=compile("const A=7;pub fn main(){A}");assert!(ok,"recovery: {d}");
 			d.contains("source_id: 1")
 				&& d.contains("in constant function")
 				&& d.contains("f")
-				&& d.contains("primitive operation"),
+				&& d.contains("Division by zero"),
 			"{d}"
 		);
 	}

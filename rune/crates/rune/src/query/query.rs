@@ -1222,9 +1222,11 @@ impl<'a, 'arena> Query<'a, 'arena> {
 	) -> compile::Result<ConstValueBuf> {
 		#[cfg(feature = "execution")]
 		if self.inner.collecting {
-			return Err(compile::Error::msg(
+			return Err(compile::Error::new(
 				span,
-				"execution core: constant function calls refused",
+				compile::ErrorKind::ExecutionRefusal {
+					construct: "calls of constant functions",
+				},
 			));
 		}
 		let const_fn = self.const_fn_for(id).with_span(span)?;

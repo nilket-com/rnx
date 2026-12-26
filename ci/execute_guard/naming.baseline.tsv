@@ -6389,12 +6389,6 @@ file::Engine	rust.Variant	Stock	stock	1
 @	src/column/tests.rs
 file	rust.fn	refused_branch_uses_stock_without_attempts	stock	1
 file	rust.fn	stock_unsigned_result_is_not_coerced_to_declared_i64	stock	1
-@	src/config.rs
-file::ConfigNode	rust.Variant	Legacy	legacy	1
-file::tests	rust.fn	execution_and_legacy_share_schema_warnings_and_terminal_errors	legacy	1
-file::tests::execution_and_legacy_share_schema_warnings_and_terminal_errors	rust.binding	new	new	3
-file::tests::execution_and_legacy_share_schema_warnings_and_terminal_errors	rust.binding	new_warnings	new	1
-file::tests::execution_and_legacy_share_schema_warnings_and_terminal_errors	rust.binding	old	old	3
 @	src/dep_transition.rs
 file::reopen_notice	rust.env	RNX_INTERNAL_DEP_REOPEN_V1	v1	1
 file::unix::finish	rust.env	RNX_INTERNAL_DEP_REOPEN_V1	v1	2

@@ -1121,6 +1121,15 @@
       "max_bytes": 163840,
       "reason": "ADR 0246 deterministic session parity pin reproduced by the ordinary classifier test; negative controls also consume the exact pin."
     },
+    "tests/fixtures/settings_files.json": {
+      "class": "live-fixture",
+      "consumer": {
+        "expression": "include_str!(\"../tests/fixtures/settings_files.json\")",
+        "path": "src/config.rs"
+      },
+      "max_bytes": 262144,
+      "reason": "ADR 0504 recorded results of settings files, read by the ordinary configuration tests."
+    },
     "tools/0231_metadata_redactions.json": {
       "class": "reviewed-retention",
       "max_bytes": 28796,

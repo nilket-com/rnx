@@ -2203,7 +2203,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			let (id, spec, span) = match expr.kind {
 				hir::ExprKind::Format(format) => {
 					let spec = template_spec(format.spec)
-						.map_err(|_| self.refused(expr.span, Refusal::FormatSpec))?;
+						.map_err(|_| self.refused(span, Refusal::FormatSpec))?;
 					(format.value, Some(spec), format.span)
 				}
 				hir::ExprKind::Lit(hir::Lit::Str(_)) => (*id, None, expr.span),

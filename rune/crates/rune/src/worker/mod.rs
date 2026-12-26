@@ -514,10 +514,15 @@ impl<'a, 'arena> Worker<'a, 'arena> {
 		let hash = self.q.pool.item_type_hash(named.item);
 
 		#[cfg(feature = "execution")]
-		if self.q.inner.collecting && !self.q.context.builtin_macro(hash) {
-			return Err(compile::Error::msg(
+		if self.q.inner.collecting
+			&& !self.q.context.builtin_macro(hash)
+			&& self.q.context.lookup_macro(hash).is_some()
+		{
+			return Err(compile::Error::new(
 				this.location.span,
-				"execution core: macro handler not admitted",
+				compile::ErrorKind::ExecutionRefusal {
+					construct: "this macro",
+				},
 			));
 		}
 
@@ -683,10 +688,12 @@ impl<'a, 'arena> Worker<'a, 'arena> {
 		let hash = self.q.pool.item_type_hash(named.item);
 
 		#[cfg(feature = "execution")]
-		if self.q.inner.collecting {
-			return Err(compile::Error::msg(
+		if self.q.inner.collecting && self.q.context.lookup_attribute_macro(hash).is_some() {
+			return Err(compile::Error::new(
 				this.location.span,
-				"execution core: macro handler not admitted",
+				compile::ErrorKind::ExecutionRefusal {
+					construct: "this attribute",
+				},
 			));
 		}
 

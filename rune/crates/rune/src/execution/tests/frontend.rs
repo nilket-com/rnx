@@ -555,11 +555,15 @@ fn trusted_format_expansion_checks_constant_strings_and_precision() {
 	for (text, message) in [
 		(
 			"const F=42; pub fn main() { format!(F,42) }",
-			"format string must be a literal",
+			"Expected type `std::string::String` but found `std::i64`",
+		),
+		(
+			"fn f() { \"{}\" } pub fn main() { format!(f(),42) }",
+			"format strings that are not constant text",
 		),
 		(
 			"pub fn main() { format!(\"{:.*}\",2,1.25) }",
-			"dynamic precision is not admitted",
+			"a precision taken from an argument",
 		),
 	] {
 		let mut sources = Sources::new();

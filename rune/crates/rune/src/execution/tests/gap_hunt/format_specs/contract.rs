@@ -178,7 +178,7 @@ fn contract() {
 					assert_eq!(outcome["status"], "compile-error");
 					assert_eq!(outcome["refusal"], "Some(FrontendDiagnostic)");
 					assert_eq!(outcome["location"], json!({"source":0,"start":22,"end":29}));
-					assert_eq!(outcome["diagnostics"],"[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 22:29, kind: Custom { error: \"execution core: dynamic precision is not admitted\" } }) })]");
+					assert_eq!(outcome["diagnostics"],"[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 22:29, kind: ExecutionRefusal { construct: \"a precision taken from an argument\" } }) })]");
 				}
 				"Retained-resource" => {
 					assert_eq!(outcome["status"], "error");

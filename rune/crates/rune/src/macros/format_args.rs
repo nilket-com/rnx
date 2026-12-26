@@ -111,10 +111,15 @@ impl FormatArgs {
 				Ok(literal) => String::try_from(cx.resolve(literal)?.as_ref())?,
 				Err(_) => {
 					crate::compile::const_eval::format_template(cx, &self.format, self.format_span)
-						.map_err(|_| {
-							compile::Error::msg(
+						.map_err(|error| {
+							if error.execution_refusal().is_none() {
+								return error;
+							}
+							compile::Error::new(
 								self.format_span,
-								"execution core: format string must be a literal",
+								compile::ErrorKind::ExecutionRefusal {
+									construct: "format strings that are not constant text",
+								},
 							)
 						})?
 				}
@@ -180,6 +185,8 @@ impl FormatArgs {
 
 		let expanded = match result {
 			Ok(expanded) => expanded,
+			#[cfg(feature = "execution")]
+			Err(error) if error.execution_refusal().is_some() => return Err(error),
 			Err(message) => return Err(compile::Error::msg(self.format_span, message)),
 		};
 
@@ -853,9 +860,11 @@ fn expand_format_spec<'a>(
 
 			#[cfg(feature = "execution")]
 			if cx.idx.q.inner.collecting {
-				return Err(compile::Error::msg(
+				return Err(compile::Error::new(
 					span,
-					"execution core: dynamic precision is not admitted",
+					compile::ErrorKind::ExecutionRefusal {
+						construct: "a precision taken from an argument",
+					},
 				));
 			}
 			let value = cx.eval_stream(&arg.value)?;

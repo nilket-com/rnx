@@ -244,11 +244,11 @@ fn constant_folding_type_and_overflow_diagnostics_remain_exact() {
 	for (text, message) in [
 		(
 			"const A = 1 + true; pub fn main() { A }",
-			"Expected type `std::i64` but found `std::bool`",
+			"Cannot apply `+` to `i64` and `bool`",
 		),
 		(
 			"const A = 9223372036854775807 + 1; pub fn main() { A }",
-			"primitive operation",
+			"Numerical overflow",
 		),
 	] {
 		let mut sources = Sources::new();

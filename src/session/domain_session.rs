@@ -753,7 +753,8 @@ impl DomainSession {
 		}
 	}
 }
-fn refused_construct(refusal: rune::execution::error::Refusal) -> &'static str {
+/// The name of a refused form, for a session and for a settings file.
+pub(crate) fn refused_construct(refusal: rune::execution::error::Refusal) -> &'static str {
 	use rune::execution::error::Refusal::*;
 	match refusal {
 		OpaqueEntry => "host values outside a checked session entry",
@@ -776,7 +777,8 @@ fn refused_construct(refusal: rune::execution::error::Refusal) -> &'static str {
 		}
 		FutureValue => "a future as a value",
 		Select => "select",
-		Arity | CallClosure => "a call with unsupported or unknown closure arity",
+		Arity => "this call",
+		CallClosure => "this use of a closure",
 		Assignment => "this assignment target",
 		ByteStr => "byte-string literals",
 		Call => "this indirect function call",
@@ -797,7 +799,7 @@ fn refused_construct(refusal: rune::execution::error::Refusal) -> &'static str {
 		Match => "this match expression",
 		Method => "this method call",
 		Module => "module declarations",
-		Native => "native host values or uncertified host calls",
+		Native => "this function or value",
 		ObjectConstructor => "this object constructor",
 		Operator => "this operator",
 		Pattern => "this pattern",
