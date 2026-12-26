@@ -9,7 +9,7 @@ const INTERNAL_ENTRY: &str =
 	"struct S;impl S{fn capacity(self){7}fn run(self){self.capacity()}}pub fn main(){S.run()}";
 
 fn internal_entry() -> (Program, u32) {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	let mut sources = Sources::new();
 	sources
 		.insert(Source::memory(INTERNAL_ENTRY).unwrap())

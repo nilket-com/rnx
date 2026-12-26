@@ -1,12 +1,11 @@
-//! `pop`, `clear`, `insert`, `remove`, `reserve` and `extend`: evidence, limits,
-//! growth.
+//! The methods that several types share: evidence, limits, growth.
 use super::super::error::{Detail, ErrorKind, Refusal, Result};
 use super::super::execute::{Executor, ExecutorLimits};
 use super::super::heap::{Limits, Store};
 use super::super::value::{Type, Value};
 use super::Program;
 use crate::function::methods::ByteMethod;
-use crate::function::object::{Mutation, VEC_EXTEND};
+use crate::function::object::{Mutation, VEC_CAPACITY, VEC_EXTEND};
 use crate::{Context, Diagnostics, Hash, Module, Source, Sources, TypeHash};
 use std::vec::Vec;
 
@@ -17,7 +16,7 @@ const STRING: Hash = crate::alloc::String::HASH;
 
 /// Every pair of a type and a name with the arguments of a call, and the type
 /// as a path when the engine has that form.
-const PAIRS: [(Hash, &str, &str, Option<&str>); 17] = [
+const PAIRS: [(Hash, &str, &str, Option<&str>); 20] = [
 	(VEC, "pop", "", Some("Vec")),
 	(VEC, "clear", "", Some("Vec")),
 	(VEC, "insert", "0, 1", Some("Vec")),
@@ -35,6 +34,9 @@ const PAIRS: [(Hash, &str, &str, Option<&str>); 17] = [
 	(VEC, "extend", "[1]", Some("Vec")),
 	(VEC, "extend", CHAIN, Some("Vec")),
 	(BYTES, "extend", "b\"c\"", None),
+	(VEC, "capacity", "", Some("Vec")),
+	(STRING, "capacity", "", Some("String")),
+	(BYTES, "capacity", "", None),
 ];
 
 /// A chain in place, which is an argument of the method and of the path.
@@ -163,7 +165,7 @@ fn a_refused_runtime_calls_no_host_function() {
 			checked += 1;
 		}
 	}
-	assert_eq!(checked, 17 + 2 * 11 - 1);
+	assert_eq!(checked, 20 + 2 * 13 - 1);
 }
 
 /// A program without an absence is not checked against its runtime. So a use
@@ -228,7 +230,7 @@ fn a_second_registration_refuses_every_use() {
 
 /// The method, the path and the value all resolve to the key of the method. A
 /// function at the key of the qualified name fails to install and leaves that
-/// registration alone. The seven that `mutation` watches close all the same.
+/// registration alone. Those that `Mutations` watches close all the same.
 #[test]
 fn a_function_at_the_qualified_name_replaces_no_target() {
 	for (ty, name, args, path) in PAIRS {
@@ -258,8 +260,9 @@ fn an_installation_that_stops_between_the_keys_is_no_evidence() {
 	let foreign = standard
 		.lookup_function(Hash::associated_function(BYTES, Hash::ident("len")))
 		.unwrap();
-	for method in Mutation::ALL.into_iter().map(Some).chain([None]) {
-		let key = method.map_or(VEC_EXTEND, Mutation::key);
+	let keys = Mutation::ALL.into_iter().map(Mutation::key);
+	for key in keys.chain([VEC_EXTEND, VEC_CAPACITY]) {
+		let method = Mutation::associated(key);
 		let mut context = Context::new();
 		for module in [
 			m::iter::module(),
@@ -290,10 +293,12 @@ fn an_installation_that_stops_between_the_keys_is_no_evidence() {
 		);
 		assert_eq!(context.mutation(key), None, "{method:?}");
 		let Some(method) = method else {
-			assert!(!context.vec_extend());
-			for args in ["[1]", CHAIN] {
-				for source in forms("extend", args, Some("Vec")) {
-					assert!(compile(&source, &context).is_err(), "{source}");
+			assert!(!context.vec_extend() || !context.vec_capacity());
+			for (ty, name, args, path) in PAIRS {
+				if ty == VEC && Hash::associated_function(ty, Hash::ident(name)) == key {
+					for source in forms(name, args, path) {
+						assert!(compile(&source, &context).is_err(), "{source}");
+					}
 				}
 			}
 			continue;
@@ -415,7 +420,7 @@ fn a_replaced_provider_refuses_every_use() {
 			checked += 1;
 		}
 	}
-	assert_eq!(checked, 17 + 2 * 11 - 1);
+	assert_eq!(checked, 20 + 2 * 13 - 1);
 }
 
 /// None of these names gives a byte string, so only the method itself counts.

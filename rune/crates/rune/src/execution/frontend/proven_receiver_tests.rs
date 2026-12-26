@@ -18,7 +18,7 @@ fn digest(bytes: &[u8]) -> std::string::String {
 }
 
 fn context(row: &Json) -> Context {
-	let mut context = Context::with_default_modules().unwrap();
+	let mut context = Context::with_host_capacity_for_test();
 	let mut module = crate::Module::new();
 	module
 		.host_function("mark", || {
@@ -812,7 +812,7 @@ fn deferred_refusal_paths_always_emit_the_compile_diagnostic() {
 		"struct R;impl R{fn capacity(self){7}}fn make(x){x}pub fn main(){make(1).capacity()}",
 		"struct R;impl R{fn capacity(self){7}}fn probe(x){x.capacity()}pub fn main(){probe(R)}fn later(){probe(1)}",
 	] {
-		let context = Context::with_default_modules().unwrap();
+		let context = Context::with_host_capacity_for_test();
 		let mut sources = Sources::new();
 		sources.insert(crate::Source::memory(source).unwrap()).unwrap();
 		let mut diagnostics = Diagnostics::new();

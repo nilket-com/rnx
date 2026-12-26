@@ -23,7 +23,8 @@ fn verify_record(actual: &Json, case: &Json, stock: &Json, disposition: &Json) {
 	}
 	if case["origin"] == "C11b/020" {
 		assert_eq!(a["row_live_entries"], 2);
-		assert_eq!(a["row_payload_bytes"], 32);
+		// Room for four values in the vector, and one capture in the closure.
+		assert_eq!(a["row_payload_bytes"], 80);
 		assert_eq!(a["reuse_same_store"], false);
 	} else {
 		assert_eq!(a["row_live_entries"], 0);

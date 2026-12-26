@@ -893,6 +893,8 @@ pub(crate) const SORT_ORDERING: u32 = FIRST_INTRINSIC_ID + 0x46;
 /// result appends to the vector. The second operand
 /// is the number of the adapter type that a byte string finds in its place.
 pub(crate) const HOLD_VECTOR: u32 = FIRST_INTRINSIC_ID + 0x9e;
+/// The number of elements that a vector has room for.
+pub(crate) const VEC_CAPACITY: u32 = FIRST_INTRINSIC_ID + 0x9f;
 pub(crate) const METHOD_CMP: u32 = crate::function::numeric::Call::MethodCmp.id();
 pub(crate) const RANGE_FROM: u32 = FIRST_INTRINSIC_ID + 0x50;
 pub(crate) const RANGE_FULL: u32 = FIRST_INTRINSIC_ID + 0x51;
@@ -1389,6 +1391,7 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 				crate::function::methods::ByteFunction::FROM_UTF8_ID
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
 				HOLD_VECTOR => 2,
+				VEC_CAPACITY => 1,
 				_ => match crate::function::object::Mutation::from_id(id) {
 					Some(method) => method.arity(),
 					None => crate::function::methods::ByteMethod::from_id(id)?.arity(),
@@ -3730,6 +3733,24 @@ impl Function {
 mod intrinsic_partition_tests {
 	use super::*;
 	#[test]
+	fn iterator_steps_share_no_id_with_other_intrinsics() {
+		use crate::function::{iter_terminal, number, numeric, object, string_builder, variant};
+		for step in iter_terminal::Intrinsic::ALL {
+			let id = step.id();
+			assert_eq!(iter_terminal::Intrinsic::from_id(id), Some(step));
+			assert_eq!(call_certificate(id).unwrap().arity, step.arity());
+			assert!(!CERTIFIED_INTRINSICS.iter().any(|entry| entry.id == id));
+			assert!(number::Pair::from_id(id).is_none());
+			assert!(number::Method::from_dynamic_id(id).is_none());
+			assert!(numeric::Call::from_id(id).is_none());
+			assert!(object::Method::from_id(id).is_none());
+			assert!(object::Mutation::from_id(id).is_none());
+			assert!(string_builder::Operation::from_id(id).is_none());
+			assert!(variant::Method::from_id(id).is_none());
+			assert!(id < GENERATOR_COMPLETE);
+		}
+	}
+	#[test]
 	fn ordinary_id_partition_is_exact_without_large_allocation() {
 		assert_eq!(
 			ordinary_function_id(FIRST_INTRINSIC_ID as usize - 1).unwrap(),
@@ -3784,7 +3805,10 @@ mod intrinsic_partition_tests {
 		assert_eq!(call_certificate(HOLD_VECTOR).unwrap().arity, 2);
 		assert!(crate::function::object::Mutation::from_id(HOLD_VECTOR).is_none());
 		assert!(crate::function::number::Method::from_dynamic_id(HOLD_VECTOR).is_none());
-		assert!(call_certificate(FIRST_INTRINSIC_ID + 0x9f).is_none());
+		assert_eq!(VEC_CAPACITY, FIRST_INTRINSIC_ID + 0x9f);
+		assert!(!CERTIFIED_INTRINSICS.iter().any(|e| e.id == VEC_CAPACITY));
+		assert_eq!(call_certificate(VEC_CAPACITY).unwrap().arity, 1);
+		assert!(crate::function::object::Method::from_id(VEC_CAPACITY).is_none());
 		assert_eq!(
 			certified_intrinsic(CERTIFIED_INTRINSICS, VEC_RESIZE)
 				.unwrap()

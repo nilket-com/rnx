@@ -88,6 +88,8 @@ SHARED=[
     ('missing','Wording','5.pop()'),
     ('extend','Equal','q.extend([1,2]);Vec::extend(q,o);q.extend(o.iter());q.extend([3].iter().map(|x| x+1));q'),
     ('extend-self','Failure','println!("once");q.extend(q)'),
+    ('capacity','Equal','let r=(0..2000).iter().collect::<Vec>();q.push(1);(q.capacity(),Vec::capacity(r),"ab".capacity(),q.clone().capacity())'),
+    ('capacity-missing','Failure','println!("once");Vec::capacity(5)'),
 ]
 
 

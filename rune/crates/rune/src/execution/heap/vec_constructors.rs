@@ -1,5 +1,5 @@
 //! Vec constructor allocation is checked before any store publication.
-use super::super::error::{Detail, HostCause, IntTarget, IntValue};
+use super::super::error::{Detail, HostCause, IntTarget, IntValue, MovedAccess};
 use super::*;
 
 impl Store {
@@ -28,17 +28,32 @@ impl Store {
 		})
 	}
 
+	/// The number of elements that the vector has room for.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn vec_capacity(&mut self, receiver: Value) -> Result<Value> {
+		if self.tag(receiver)? != Type::Vec {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		self.argument(receiver, 0, MovedAccess::Read)?;
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let Payload::List { values, .. } = self.payload(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		Ok(Value::U64(values.capacity() as u64))
+	}
+
 	pub(crate) fn vec_with_capacity(&mut self, capacity: usize) -> Result<Value> {
 		// Stock checks the layout of its own Value, independently of store budgets.
 		if capacity > isize::MAX as usize / size_of::<crate::runtime::Value>() {
 			return Err(err(ErrorKind::Allocation).with_detail(Detail::CapacityOverflow));
 		}
-		// Capacity is not observable in the new subset. Treat the reservation as
-		// a bounded hint, so unused space cannot exhaust the payload budget.
-		// The usual closed-store and entry-slot limits still apply to the vector.
-		self.admission_room(0)?;
-		let room = self.limits.bytes.saturating_sub(self.bytes) / size_of::<Value>();
-		let values = Vec::try_with_capacity(capacity.min(room).min(8))?;
+		let bytes = growth::Growth::bytes(capacity)?;
+		self.admission_room(bytes)?;
+		let values =
+			Vec::try_with_capacity(capacity).map_err(|_| literal_bytes::buffer_failed(bytes))?;
 		self.admit(Payload::List {
 			tag: Type::Vec,
 			values,
@@ -50,15 +65,7 @@ impl Store {
 mod tests {
 	use super::*;
 
-	#[test]
-	fn vec_reservations_are_charged_and_transactional() {
-		let mut store = Store::new(Limits {
-			entries: 8,
-			bytes: 1024,
-		})
-		.unwrap();
-		let value = store.vec_with_capacity(5).unwrap();
-		assert_eq!(store.len(value).unwrap(), 0);
+	fn room(store: &Store, value: Value) -> usize {
 		let Value::Heap(handle) = value else { panic!() };
 		let Payload::List {
 			tag: Type::Vec,
@@ -67,44 +74,51 @@ mod tests {
 		else {
 			panic!()
 		};
-		assert_eq!(values.capacity(), 5);
-		assert_eq!(store.payload_bytes(), 5 * size_of::<Value>());
-		let large = store.vec_with_capacity(2_000_000).unwrap();
-		let Value::Heap(large_handle) = large else {
-			panic!()
-		};
-		let Payload::List { values, .. } = store.payload(large_handle).unwrap() else {
-			panic!()
-		};
-		assert_eq!(values.capacity(), 8);
-		assert_eq!(store.payload_bytes(), 13 * size_of::<Value>());
+		values.capacity()
+	}
+
+	#[test]
+	fn vec_reservations_are_charged_and_transactional() {
+		let value_bytes = size_of::<Value>();
+		let mut store = Store::new(Limits {
+			entries: 8,
+			bytes: 64 * value_bytes,
+		})
+		.unwrap();
+		let value = store.vec_with_capacity(5).unwrap();
+		assert_eq!((store.len(value).unwrap(), room(&store, value)), (0, 5));
+		assert_eq!(store.payload_bytes(), 5 * value_bytes);
+		let large = store.vec_with_capacity(50).unwrap();
+		assert_eq!(room(&store, large), 50);
+		assert_eq!(store.payload_bytes(), 55 * value_bytes);
+
+		// A reservation is never made smaller. Above the limit of the store, or
+		// of the allocator, or of any layout, it fails and changes nothing.
 		let before = (store.live_entries(), store.payload_bytes());
+		assert_eq!(
+			store.vec_with_capacity(10).unwrap_err().kind,
+			ErrorKind::StoreCapacity
+		);
+		assert_eq!(
+			rune_alloc::limit::with(9 * value_bytes - 1, || store
+				.vec_with_capacity(9)
+				.unwrap_err()
+				.detail)
+			.call(),
+			Detail::AllocationFailed {
+				bytes: 9 * value_bytes
+			}
+		);
 		assert_eq!(
 			store.vec_with_capacity(usize::MAX).unwrap_err().detail,
 			Detail::CapacityOverflow
 		);
 		assert_eq!((store.live_entries(), store.payload_bytes()), before);
-		store.release(large).unwrap();
-		store.release(value).unwrap();
-		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
-
-		// A full payload budget reduces the hint to zero without rejecting an
-		// empty vector; existing contents remain charged until release.
-		let mut store = Store::new(Limits {
-			entries: 8,
-			bytes: 5 * size_of::<Value>(),
-		})
-		.unwrap();
-		let full = store.vec_with_capacity(5).unwrap();
-		let empty = store.vec_with_capacity(2_000_000).unwrap();
-		let Value::Heap(handle) = empty else { panic!() };
-		let Payload::List { values, .. } = store.payload(handle).unwrap() else {
-			panic!()
-		};
-		assert_eq!(values.capacity(), 0);
-		assert_eq!(store.payload_bytes(), 5 * size_of::<Value>());
-		store.release(empty).unwrap();
-		store.release(full).unwrap();
+		let last = store.vec_with_capacity(9).unwrap();
+		assert_eq!(store.payload_bytes(), 64 * value_bytes);
+		for value in [last, large, value] {
+			store.release(value).unwrap();
+		}
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 	}
 

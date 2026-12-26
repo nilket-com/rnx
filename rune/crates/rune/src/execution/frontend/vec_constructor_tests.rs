@@ -116,16 +116,7 @@ fn vec_constructor_custom_providers_are_not_certified() {
 }
 
 #[test]
-fn vec_capacity_is_refused() {
-	let context = Context::with_default_modules().unwrap();
-	let error = compile_source("pub fn main(){Vec::new().capacity()}", &context)
-		.err()
-		.unwrap();
-	assert!(error.refusal.is_some() && error.location.is_some());
-}
-
-#[test]
-fn vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence() {
+fn vec_constructors_keep_their_contract() {
 	let contract: serde_json::Value =
 		serde_json::from_str(include_str!("vec_constructor_contract.json")).unwrap();
 	let limit = isize::MAX as usize / core::mem::size_of::<crate::runtime::Value>();
@@ -141,19 +132,12 @@ fn vec_constructor_capacity_contract_matches_stock_or_declares_allocator_diverge
 		sources
 			.insert(crate::Source::memory(&source).unwrap())
 			.unwrap();
-		let mut stock = crate::prepare(&mut sources)
+		let mut vm = crate::prepare(&mut sources)
 			.with_context(&context)
 			.build_vm()
 			.unwrap();
-		let legacy_result = stock.call(["main"], ());
-		if row["classification"] == "Intentional" {
-			assert!(matches!(
-				legacy_result.as_ref().unwrap_err().error().kind(),
-				crate::runtime::VmErrorKind::AllocError { .. }
-			));
-			assert!(!row["rationale"].as_str().unwrap().is_empty());
-		}
-		let expected = legacy_result
+		let expected = vm
+			.call(["main"], ())
 			.map(|v| crate::from_value::<i64>(v).unwrap())
 			.map_err(|e| e.to_string());
 		let program = compile_source(&source, &context).unwrap();
@@ -179,7 +163,6 @@ fn vec_constructor_capacity_contract_matches_stock_or_declares_allocator_diverge
 			}
 		};
 		match row["classification"].as_str().unwrap() {
-			"Intentional" => assert_eq!(actual, Ok(row["fresh"].as_i64().unwrap())),
 			"Exact" => {
 				assert_eq!(expected, Ok(row["fresh"].as_i64().unwrap()));
 				assert_eq!(actual, expected);
@@ -191,7 +174,7 @@ fn vec_constructor_capacity_contract_matches_stock_or_declares_allocator_diverge
 			other => panic!("unknown constructor contract classification: {other}"),
 		}
 		std::eprintln!(
-			"C18B3C_VEC_ORACLE {} {} stock={expected:?} execution={actual:?}",
+			"C18B3C_VEC_ORACLE {} {} vm={expected:?} execution={actual:?}",
 			row["id"],
 			row["classification"]
 		);
@@ -247,16 +230,18 @@ fn check_vec_mutation_providers() {
 fn check_vec_mutation_ownership() {
 	let mut store = Store::new(Limits {
 		entries: 8,
-		bytes: 2 * core::mem::size_of::<Value>(),
+		bytes: 4 * core::mem::size_of::<Value>(),
 	})
 	.unwrap();
-	let vector = store.vec_with_capacity(2).unwrap();
+	let vector = store.vec_with_capacity(4).unwrap();
 	let child = store.vec_with_capacity(0).unwrap();
 	let bytes = store.payload_bytes();
 	let index = Value::I64(0);
-	store
-		.vec_mutation(vector, index, Some(Value::I64(9)))
-		.unwrap();
+	for _ in 0..3 {
+		store
+			.vec_mutation(vector, index, Some(Value::I64(9)))
+			.unwrap();
+	}
 	store.vec_mutation(vector, index, Some(child)).unwrap();
 	assert_eq!(store.payload_bytes(), bytes);
 	assert_eq!(store.test_strong(child), 2);
@@ -270,10 +255,12 @@ fn check_vec_mutation_ownership() {
 	assert_eq!(store.test_strong(removed), 1);
 	assert_eq!(store.len(removed).unwrap(), 0);
 	assert_eq!(store.payload_bytes(), bytes);
-	assert!(matches!(
-		store.vec_mutation(vector, index, None).unwrap(),
-		Value::I64(9)
-	));
+	for _ in 0..3 {
+		assert!(matches!(
+			store.vec_mutation(vector, index, None).unwrap(),
+			Value::I64(9)
+		));
+	}
 	store.release(vector).unwrap();
 	store.vec_mutation(removed, index, Some(removed)).unwrap();
 	assert_eq!(store.test_strong(removed), 2);

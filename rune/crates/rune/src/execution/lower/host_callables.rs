@@ -577,6 +577,9 @@ impl Lower<'_, '_> {
 			}
 			(TypeName::Vec, "sort_by") if self.context.sort_by() => Body::SortBy,
 			(TypeName::Vec, "extend") if self.context.vec_extend() => Body::Extend,
+			(TypeName::Vec, "capacity") if self.context.vec_capacity() => {
+				Body::Intrinsic(code::VEC_CAPACITY, 1)
+			}
 			(TypeName::Vec | TypeName::Object | TypeName::String | TypeName::Tuple, "len")
 				if self.context.has_default_modules() =>
 			{

@@ -1792,6 +1792,55 @@ impl<'hir> Lower<'_, 'hir> {
 		}
 	}
 
+	/// The slot of what the chain promises before the first pull: an iterator
+	/// or a number, see `Store::promise`. `None` if it is nothing for every
+	/// source.
+	fn promise(&mut self, setup: &Setup, span: Span) -> Result<Option<u32>> {
+		// A filter promises nothing, so only what follows the last one counts.
+		let filter = setup.layers.iter().rposition(|layer| {
+			matches!(
+				layer,
+				Layer::Filter { .. } | Layer::FilterMap { .. } | Layer::FlatMap { .. }
+			)
+		});
+		let mut promise = match (filter, setup.window) {
+			(Some(_), _) => None,
+			(None, None) => Some(setup.node),
+			(None, Some(window)) => {
+				let room = self.literal(Value::U64(0), span)?;
+				let pc = self.branch(window.empty, span)?;
+				let no = self.pc();
+				let ends = [window.lo, window.last];
+				self.intrinsic(Intrinsic::PromiseWindow, &ends, room, span)?;
+				let branch = Op::Branch {
+					condition: window.empty,
+					yes: self.pc(),
+					no,
+				};
+				self.function.patch(pc, branch)?;
+				Some(room)
+			}
+		};
+		for layer in &setup.layers[filter.map_or(0, |at| at + 1)..] {
+			let (step, by) = match (*layer, promise) {
+				(Layer::Take { count }, Some(_)) => (Intrinsic::PromiseTake, count),
+				(Layer::Skip { count }, Some(_)) => (Intrinsic::PromiseSkip, count),
+				(Layer::Chain { second, .. }, Some(_)) => (Intrinsic::PromiseChain, second),
+				(Layer::Chain { second, .. }, None) => {
+					promise = Some(second);
+					continue;
+				}
+				_ => continue,
+			};
+			if let Some(before) = promise {
+				let room = self.slot()?;
+				self.intrinsic(step, &[before, by], room, span)?;
+				promise = Some(room);
+			}
+		}
+		Ok(promise)
+	}
+
 	fn collect(
 		&mut self,
 		setup: &Setup,
@@ -1812,15 +1861,24 @@ impl<'hir> Lower<'_, 'hir> {
 				} else {
 					self.slot()?
 				};
-				self.emit(
-					Op::List {
-						out: vec,
-						tag: Type::Vec,
-						args_start,
-						args_len,
-					},
-					span,
-				)?;
+				let room = if collection == Collection::Vec {
+					self.promise(setup, span)?
+				} else {
+					None
+				};
+				if let Some(room) = room {
+					self.intrinsic(Intrinsic::Reserved, &[room], vec, span)?;
+				} else {
+					self.emit(
+						Op::List {
+							out: vec,
+							tag: Type::Vec,
+							args_start,
+							args_len,
+						},
+						span,
+					)?;
+				}
 				self.chain_loop(setup, element, span, &mut |cx| {
 					cx.emit(
 						Op::Push {

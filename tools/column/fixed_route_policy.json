@@ -5,6 +5,18 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "2baa2ebdf83ace9ab94fd142b1d2062d42b5f849",
+      "old_sha256": "d318dbd492e6e4677942e595777915b2bf16a55916359231a96f98269e1fff65",
+      "new_sha256": "fd845322877fad342521727fcdd1f2a64568481f77e2348719c57ea8c877dcff",
+      "adr": "plans/adr/0503_capacity_runs_on_the_execution_engine_for_every_receiver.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "fn",
         "receiver": "",
         "name": "enrich_error"

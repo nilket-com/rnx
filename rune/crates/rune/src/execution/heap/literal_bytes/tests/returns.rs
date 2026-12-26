@@ -392,6 +392,8 @@ fn domains_check_retained_byte_producers_and_consumers() {
 
 #[test]
 fn byte_receiver_facts_follow_initializers_and_all_writes() {
+	let context = Context::with_host_capacity_for_test();
+	let compile = |source: &str| compile_file(&context, source);
 	let mut aliases = std::string::String::from(r#"pub fn main(){let x0=b"a";"#);
 	for n in 1..=300 {
 		aliases.push_str(&std::format!("let x{n}=x{};", n - 1));

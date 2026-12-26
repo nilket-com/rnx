@@ -278,12 +278,22 @@ pub(crate) enum Intrinsic {
 	/// Checked conversion at the integer clone handler's argument boundary.
 	CloneI64,
 	CloneU64,
+	/// The promise of an iterator, or a number that stands for one, after
+	/// `take` and `skip` with a count.
+	PromiseTake,
+	PromiseSkip,
+	/// The promises of the two parts of a `chain`.
+	PromiseChain,
+	/// The number of offsets in a `rev` window that is not empty.
+	PromiseWindow,
+	/// An empty Vec with the room that a promise gives.
+	Reserved,
 }
 
 impl Intrinsic {
 	const FIRST_ID: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0xd0;
 
-	pub(crate) const ALL: [Self; 19] = [
+	pub(crate) const ALL: [Self; 24] = [
 		Self::AdapterCount,
 		Self::Range,
 		Self::Seed(Number::I64),
@@ -303,6 +313,11 @@ impl Intrinsic {
 		Self::RequireNext,
 		Self::CloneI64,
 		Self::CloneU64,
+		Self::PromiseTake,
+		Self::PromiseSkip,
+		Self::PromiseChain,
+		Self::PromiseWindow,
+		Self::Reserved,
 	];
 
 	const fn index(self) -> u32 {
@@ -324,6 +339,11 @@ impl Intrinsic {
 			Self::RequireNext => 16,
 			Self::CloneI64 => 17,
 			Self::CloneU64 => 18,
+			Self::PromiseTake => 19,
+			Self::PromiseSkip => 20,
+			Self::PromiseChain => 21,
+			Self::PromiseWindow => 22,
+			Self::Reserved => 23,
 		}
 	}
 
@@ -350,7 +370,8 @@ impl Intrinsic {
 			| Self::ReadCursor
 			| Self::RequireNext
 			| Self::CloneI64
-			| Self::CloneU64 => 1,
+			| Self::CloneU64
+			| Self::Reserved => 1,
 			_ => 2,
 		}
 	}

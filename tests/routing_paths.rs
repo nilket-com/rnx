@@ -472,14 +472,20 @@ fn default_native_request_matches_on_and_off_stays_explicit_even_under_perf_envi
 fn match_receiver_runs_each_effect_once_on_its_selected_route() {
 	for (route, method, caller) in [
 		("execution", "m", "x.m()"),
-		("legacy refusal=Method", "capacity", "through(x)"),
-		("legacy refusal=Method", "capacity", "make().capacity()"),
+		("execution", "capacity", "through(x)"),
+		("execution", "capacity", "make().capacity()"),
+		("legacy refusal=Method", "to_uppercase", "through(x)"),
 	] {
 		let root = scratch("match-receiver");
 		for (v, hit) in [(1, true), (2, false)] {
 			let pick = format!("match {v} {{1=>S{{}}}}");
 			let (helper, init) = match caller {
-				"through(x)" => ("fn through(x){x.capacity()}".to_owned(), pick),
+				// A string can reach the call too, and the engine has no
+				// `to_uppercase` for one.
+				"through(x)" => (
+					format!("fn through(x){{x.{method}()}} fn other(){{through(\"a\")}}"),
+					pick,
+				),
 				"make().capacity()" => (format!("fn make(){{{pick}}}"), "0".to_owned()),
 				_ => (String::new(), pick),
 			};
@@ -509,8 +515,9 @@ fn match_receiver_runs_each_effect_once_on_its_selected_route() {
 					}
 				);
 				if !hit {
+					let through = format!("x.{method}()");
 					let called = if caller == "through(x)" {
-						"x.capacity()"
+						&through
 					} else {
 						caller
 					};
@@ -3727,14 +3734,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"capacity",
 			"pub fn main(_){let v=[1];let r=Vec::capacity(v);(r,v)}",
-			Some("Native"),
+			None,
 			"(4, [1])\n",
 			None,
 		),
 		(
 			"capacity-token",
 			"pub fn main(_){let f=Vec::capacity;std::is_readable(f)}",
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		),
@@ -5168,7 +5175,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-capacity",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().capacity()}"#,
-		Some("Method"),
+		None,
 		"once\n2\n",
 		None,
 	);
@@ -7084,7 +7091,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-capacity",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf().capacity()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n",
 		Some(82),
 	);
@@ -7913,7 +7920,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-capacity",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf().capacity()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -8997,7 +9004,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-capacity",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().capacity()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -10003,7 +10010,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-cap-arity",
 		r#"pub fn main(_){println!("once");b"a".capacity(1)}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".capacity(1)}\n                                  ^\n",
 	);
@@ -10083,7 +10090,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-call-capacity",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf().capacity()}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n3\n",
 		"",
 	);
@@ -20270,7 +20277,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"deny-capacity",
 			r##"fn f(a){a.capacity()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -22666,6 +22673,82 @@ fn extend_matches_the_file_oracle() {
 		(
 			"for-moved-string",
 			r#"pub fn main(_) { println!("once"); let s=String::from("a"); drop(s); for x in s { println!("{}", x); } }"#,
+			false,
+		),
+	] {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(&root, &[], "rnx: engine=execution ", success);
+	}
+}
+
+#[test]
+fn capacity_matches_the_file_oracle() {
+	for (name, source, success) in [
+		(
+			"capacity-values",
+			r#"struct T { n } impl T { fn capacity(self) { self.n } }
+			fn c(x) { x.capacity() }
+			pub fn main(_) {
+				for n in [0, 1, 3, 5, 9, 1500] {
+					let v=[]; for i in 0..n { v.push(i); }
+					let w=v.clone(); w.push(0); let x=Vec::with_capacity(3); x.extend(v);
+					let y=[7]; y.resize(n, 0); let z=[7]; z.resize(n, "a"); let i=[1, 2]; i.insert(1, 0);
+					println!("{} {} {} {} {} {} {}", c(v), v.clone().capacity(), c(w), c(x), c(y), c(z), c(i));
+					v.pop(); println!("{} {}", v.capacity(), c(v[0..v.len()/2])); v.clear(); println!("{}", c(v));
+				}
+				println!("{} {} {} {}", c([]), c([1]), c([1, 2, 3, 4, 5]), c([[1], [2, 3]][1]));
+				let s=String::with_capacity(3); s.push_str("abcd"); let b=b"x"; for n in 0..9 { b.push(n); } let r="ab".clone(); r.reserve(1);
+				println!("{} {} {} {} {}", c("abc"), c(s), c(b), c(r), c(s.into_bytes()));
+				let o=#{v: [1, 2]}; o.v.push(3); println!("{} {} {}", o.v.capacity(), c(Some([1]).unwrap()), c(T { n: "own" }));
+			}"#,
+			true,
+		),
+		(
+			"capacity-chains",
+			r#"pub fn main(_) {
+				for n in [0, 1, 3, 1000, 1024, 1025, 5000] {
+					let r=[]; for i in 0..n { r.push(i); }
+					let a=(0..n).iter().collect::<Vec>(); let b=r.iter().map(|x| [x]).collect::<Vec>(); let c=r.iter().rev().enumerate().collect::<Vec>();
+					let d=r.iter().filter(|x| x%2==0).collect::<Vec>(); let e=(0..n).iter().take(600).collect::<Vec>(); let f=r.iter().skip(2).collect::<Vec>();
+					let g=r.iter().chain(0..600).collect::<Vec>(); let h=r.iter().filter(|x| x<2).chain(0..5).collect::<Vec>();
+					println!("{} {} {} {} {} {} {} {}", a.capacity(), b.capacity(), c.capacity(), d.capacity(), e.capacity(), f.capacity(), g.capacity(), h.capacity());
+				}
+				let a="abcdef".chars().collect::<Vec>(); let b="a,b".split(",").collect::<Vec>(); let c=(0..).iter().take(7).collect::<Vec>();
+				let d=(0..9).iter().map(|x| "a").collect::<String>(); let e=[1, 2, 3].iter().flat_map(|x| [x, x]).collect::<Vec>();
+				println!("{} {} {} {} {}", a.capacity(), b.capacity(), c.capacity(), d.capacity(), e.capacity());
+			}"#,
+			true,
+		),
+		(
+			"capacity-path",
+			r#"fn call(f, x) { f(x) }
+			pub fn main(_) { let v=[1, 2]; let f=Vec::capacity; println!("{} {} {}", Vec::capacity(v), f([1, 2, 3, 4, 5]), call(Vec::capacity, v)); f("abc") }"#,
+			false,
+		),
+		(
+			"capacity-in-a-sort",
+			r#"pub fn main(_) { println!("once"); let v=[3, 1, 2]; let i=v.iter(); i.next(); println!("{}", v.capacity()); let w=[3, 1, 2]; w.sort_by(|a, b| { w.capacity(); a.cmp(b) }) }"#,
+			false,
+		),
+		(
+			"capacity-moved",
+			r#"pub fn main(_) { println!("once"); let v=[1]; drop(v); v.capacity() }"#,
+			false,
+		),
+		(
+			"capacity-missing",
+			r#"fn c(x) { x.capacity() } pub fn main(_) { println!("once"); c(5) }"#,
+			false,
+		),
+		(
+			"capacity-count",
+			r#"pub fn main(_) { println!("once"); [1].capacity({ println!("drawn"); 2 }) }"#,
+			false,
+		),
+		(
+			"capacity-overflow",
+			r#"pub fn main(_) { println!("once"); println!("{}", Vec::with_capacity(100000).capacity()); Vec::with_capacity(9223372036854775807) }"#,
 			false,
 		),
 	] {

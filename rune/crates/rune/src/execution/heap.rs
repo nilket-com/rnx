@@ -984,6 +984,22 @@ impl Store {
 	}
 
 	pub(crate) fn list(&mut self, tag: Type, values: &[Value]) -> Result<Value> {
+		self.list_with_room(tag, values, values.len())
+	}
+
+	/// The value of a list expression. A vector has the room that pushing its
+	/// elements one by one gives, and the other types have their length.
+	pub(crate) fn literal_list(&mut self, tag: Type, values: &[Value]) -> Result<Value> {
+		let room = if tag == Type::Vec {
+			growth::Growth::pushed(values.len())?.capacity
+		} else {
+			values.len()
+		};
+		self.list_with_room(tag, values, room)
+	}
+
+	#[inline(always)]
+	fn list_with_room(&mut self, tag: Type, values: &[Value], room: usize) -> Result<Value> {
 		if self.closed {
 			return Err(err(ErrorKind::ClosedStore));
 		}
@@ -1003,15 +1019,12 @@ impl Store {
 			self.record_struct_nominal(n)?;
 		}
 
-		let bytes = values
-			.len()
-			.checked_mul(size_of::<Value>())
-			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		let bytes = growth::Growth::bytes(room)?;
 		if bytes > self.limits.bytes.saturating_sub(self.bytes) {
 			return Err(err(ErrorKind::StoreCapacity));
 		}
 
-		let mut copy = Vec::try_with_capacity(values.len())?;
+		let mut copy = Vec::try_with_capacity(room)?;
 		for &v in values {
 			copy.try_push(v)?;
 		}

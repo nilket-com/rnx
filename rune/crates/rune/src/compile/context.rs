@@ -781,7 +781,7 @@ impl Context {
 		#[cfg(feature = "execution")]
 		let object_pending = self.object.begin_module(module.object);
 		#[cfg(feature = "execution")]
-		let mut mutations = 0u8;
+		let mut mutations = 0u16;
 		#[cfg(feature = "execution")]
 		let number_pending = self.number.begin_module(module.number);
 		if let Some(ComponentRef::Crate(name)) = module.item.first() {
@@ -1424,6 +1424,13 @@ impl Context {
 	}
 
 	#[cfg(feature = "execution")]
+	/// Whether `Vec.capacity` is the one of the standard module.
+	pub(crate) fn vec_capacity(&self) -> bool {
+		let key = crate::function::object::VEC_CAPACITY;
+		self.mutations.ready(key) && self.functions.contains_key(&key)
+	}
+
+	#[cfg(feature = "execution")]
 	pub(crate) fn vec_constructor(&self, with_capacity: bool) -> bool {
 		let bit = if with_capacity { 2 } else { 1 };
 		let hash = if with_capacity {
@@ -1432,6 +1439,20 @@ impl Context {
 			crate::hash_in!(crate, ::std::vec::Vec::new)
 		};
 		self.vec_constructors & bit != 0 && self.functions.contains_key(&hash)
+	}
+
+	/// The default context and a `capacity` of `i64` by a host. The engine has
+	/// no body for that one, so it refuses the name unless it can prove the
+	/// type of the receiver.
+	#[cfg(all(test, feature = "execution"))]
+	pub(crate) fn with_host_capacity_for_test() -> Self {
+		let mut context = Self::with_default_modules().unwrap();
+		let mut module = Module::new();
+		module
+			.associated_function("capacity", |_: i64| 1i64)
+			.unwrap();
+		context.install(module).unwrap();
+		context
 	}
 
 	#[cfg(all(test, feature = "execution"))]

@@ -68,6 +68,7 @@ impl Operation {
 		match self {
 			Self::Clear => Some(crate::hash_in!(crate, ::std::string::String.clear)),
 			Self::Reserve => Some(crate::hash_in!(crate, ::std::string::String.reserve)),
+			Self::Capacity => Some(crate::hash_in!(crate, ::std::string::String.capacity)),
 			_ => None,
 		}
 	}
@@ -77,6 +78,7 @@ impl Operation {
 		match self {
 			Self::Clear => Some(Hash::ident("clear")),
 			Self::Reserve => Some(Hash::ident("reserve")),
+			Self::Capacity => Some(Hash::ident("capacity")),
 			_ => None,
 		}
 	}

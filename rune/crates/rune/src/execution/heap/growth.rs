@@ -1,4 +1,5 @@
-//! The checked payload growth policy shared by interpreted and native scalar Push.
+//! The room of a vector: one policy for `push`, interpreted and native, for every
+//! other growth, and for literals. `Vec::capacity` shows it to scripts.
 use super::{err, ErrorKind, Result, Value};
 use core::mem::size_of;
 
@@ -9,12 +10,36 @@ pub(super) struct Growth {
 }
 
 impl Growth {
+	/// The room that the first growth of an empty vector gives.
+	const FIRST: usize = 4;
+
+	/// The growth for one more element.
 	#[inline(always)]
 	pub(super) fn next(capacity: usize) -> Result<Self> {
 		let capacity = capacity
 			.checked_mul(2)
 			.ok_or_else(|| err(ErrorKind::Overflow))?
-			.max(1);
+			.max(Self::FIRST);
+		let bytes = Self::bytes(capacity)?;
+		Ok(Self { capacity, bytes })
+	}
+
+	/// The growth to at least `needed` elements in one step.
+	pub(super) fn to(capacity: usize, needed: usize) -> Result<Self> {
+		let capacity = capacity.saturating_mul(2).max(Self::FIRST).max(needed);
+		let bytes = Self::bytes(capacity)?;
+		Ok(Self { capacity, bytes })
+	}
+
+	/// The room that pushing `len` elements one by one gives an empty vector.
+	pub(super) fn pushed(len: usize) -> Result<Self> {
+		let capacity = if len == 0 {
+			0
+		} else {
+			len.checked_next_power_of_two()
+				.ok_or_else(|| err(ErrorKind::Overflow))?
+				.max(Self::FIRST)
+		};
 		let bytes = Self::bytes(capacity)?;
 		Ok(Self { capacity, bytes })
 	}

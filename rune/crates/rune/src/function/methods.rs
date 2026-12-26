@@ -189,7 +189,7 @@ impl ByteMethod {
 		}
 		let shared = matches!(
 			self,
-			Self::Clear | Self::Insert | Self::Remove | Self::Pop | Self::Extend
+			Self::Clear | Self::Insert | Self::Remove | Self::Pop | Self::Extend | Self::Capacity
 		);
 		(shared || (self as usize) < Self::CALLS.len()).then_some(self.known_id())
 	}

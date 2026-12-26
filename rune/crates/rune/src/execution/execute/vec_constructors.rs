@@ -54,6 +54,36 @@ impl Executor {
 		self.put(store, destination, value)
 	}
 
+	/// `Vec.capacity` of the operand.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn vec_capacity_call(
+		&mut self,
+		store: &mut Store,
+		function: &code::Function,
+		base: usize,
+		out: u32,
+		start: u32,
+		count: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let end = start.checked_add(count).ok_or_else(invalid)?;
+		let &[receiver] = function
+			.args
+			.get(start as usize..end as usize)
+			.ok_or_else(invalid)?
+		else {
+			return Err(invalid());
+		};
+		if receiver >= function.slots || out >= function.slots {
+			return Err(invalid());
+		}
+		let at = |slot: u32| base.checked_add(slot as usize).ok_or_else(invalid);
+		let receiver = *self.slots.get(at(receiver)?).ok_or_else(invalid)?;
+		let room = store.vec_capacity(receiver)?;
+		self.put(store, at(out)?, room)
+	}
+
 	/// Holds the vector in the first operand, see `HOLD_VECTOR`.
 	#[cold]
 	#[inline(never)]

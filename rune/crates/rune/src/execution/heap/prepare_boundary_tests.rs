@@ -36,7 +36,7 @@ fn snapshot(store: &Store, args: &[&Root]) -> String {
 
 #[test]
 fn refused_and_invalid_prepare_preserve_every_store_and_argument_field() {
-	let mut context = Context::with_default_modules().unwrap();
+	let mut context = Context::with_host_capacity_for_test();
 	let effects = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
 	let count = effects.clone();
 	let mut module = crate::Module::with_crate("probe").unwrap();

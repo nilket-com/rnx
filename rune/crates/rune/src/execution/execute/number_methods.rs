@@ -28,6 +28,9 @@ impl Executor {
 					if id == super::super::code::HOLD_VECTOR {
 						return self.hold_call(store, function, base, out, start, count);
 					}
+					if id == super::super::code::VEC_CAPACITY {
+						return self.vec_capacity_call(store, function, base, out, start, count);
+					}
 					if let Some(method) = crate::function::object::Mutation::from_id(id) {
 						return self
 							.mutation_call(store, function, base, out, method, start, count);

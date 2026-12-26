@@ -39,7 +39,7 @@ fn compile_source(source: &str, context: &Context) -> Result<Program> {
 
 #[test]
 fn self_receiver_stock_oracles() {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	for c in CASES {
 		let mut sources = Sources::new();
 		sources
@@ -56,7 +56,7 @@ fn self_receiver_stock_oracles() {
 
 #[test]
 fn self_receiver_frozen_frontier() {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	for c in CASES {
 		let result = compile_source(c.source, &context);
 		// C18b3e's approved additive overlay leaves the frozen CASES intact.
@@ -147,7 +147,7 @@ fn self_receiver_host_entry_is_refused_without_effects_or_cancellation_consumpti
 		Arc,
 	};
 	let effects = Arc::new(AtomicUsize::new(0));
-	let mut context = Context::with_default_modules().unwrap();
+	let mut context = Context::with_host_capacity_for_test();
 	let mut module = crate::Module::with_item(["host"]).unwrap();
 	let count = effects.clone();
 	module
@@ -207,7 +207,7 @@ fn self_receiver_host_entry_is_refused_without_effects_or_cancellation_consumpti
 
 #[test]
 fn self_receiver_exact_context_override_is_not_bypassed() {
-	let mut context = Context::with_default_modules().unwrap();
+	let mut context = Context::with_host_capacity_for_test();
 	let mut module = crate::Module::with_item(["host"]).unwrap();
 	module
 		.function("override", |_: crate::runtime::Value| 99i64)
@@ -244,7 +244,7 @@ fn self_receiver_exact_context_override_is_not_bypassed() {
 
 #[test]
 fn self_receiver_generated_method_values_cannot_escape() {
-	let mut context = Context::with_default_modules().unwrap();
+	let mut context = Context::with_host_capacity_for_test();
 	let mut module = crate::Module::with_item(["host"]).unwrap();
 	module.host_function("observe", |n: i64| n + 1).unwrap();
 	context.install(module).unwrap();
@@ -302,7 +302,7 @@ fn self_receiver_generated_method_values_cannot_escape() {
 
 #[test]
 fn self_receiver_closure_capture_proof_fulfills_the_entry_policy_pin() {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	let program = compile_source(
 		CASES.iter().find(|c| c.name == "closure").unwrap().source,
 		&context,
@@ -332,7 +332,7 @@ fn self_receiver_closure_capture_proof_fulfills_the_entry_policy_pin() {
 
 #[test]
 fn self_receiver_late_and_unreachable_ingresses_disable_the_proof() {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	for suffix in [
 		"pub fn later(){S::run(1)}",
 		"pub fn later(){let f=S::run;f(1)}",

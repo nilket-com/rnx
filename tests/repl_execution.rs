@@ -101,6 +101,24 @@ fn extend_changes_the_values_a_session_keeps() {
 	assert_eq!(errors, expected);
 }
 #[test]
+fn capacity_answers_for_the_values_a_session_keeps() {
+	let input = "let v=[1,2,3];v.capacity()\nv.push(4);v.push(5);v.capacity()\nlet w=v.clone();w.capacity()\nlet f=Vec::capacity;(f(w),Vec::capacity(v))\nfn room(x) { x.capacity() }\n(room(\"abc\"),room([]))\nlet i=v.iter();room(v)\nv=(0..2000).iter().collect::<Vec>();room(v)\nv.clear();(v.capacity(),v)\nf(\"a\")\nv.capacity(1)\ndrop(w);room(w)\nroom(v)\n:quit\n";
+	let vm_run = repl(Some("legacy"), input);
+	let actual = repl(Some("execution"), input);
+	assert_eq!(actual.status.code(), vm_run.status.code());
+	assert_eq!(actual.stdout, vm_run.stdout);
+	// The session engine lists the calls in addition.
+	let [errors, expected] = [&actual, &vm_run].map(|run| {
+		let text = String::from_utf8_lossy(&run.stderr);
+		let first = text
+			.lines()
+			.filter(|line| line.starts_with("runtime error"));
+		first.map(str::to_owned).collect::<Vec<_>>()
+	});
+	assert_eq!(expected.len(), 3);
+	assert_eq!(errors, expected);
+}
+#[test]
 fn execution_spelling_is_repl_only() {
 	for (entry, expected) in [
 		("eval", "--engine=execution is available only with rnx repl"),

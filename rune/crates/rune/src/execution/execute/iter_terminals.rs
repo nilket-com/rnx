@@ -36,6 +36,10 @@ impl Executor {
 				.ok_or_else(invalid)?;
 		}
 		let [a, b] = values;
+		let number = |value| match value {
+			Value::U64(n) => Ok(n),
+			_ => Err(invalid()),
+		};
 		let result = match intrinsic {
 			Intrinsic::AdapterCount => {
 				let n = store.adapter_count(a)?;
@@ -73,6 +77,15 @@ impl Executor {
 			Intrinsic::RevLast => Value::U64(store.rev_last(a)?),
 			Intrinsic::RevAt => store.rev_at(a, b)?,
 			Intrinsic::IntoIter => store.protocol_iterator(a)?,
+			Intrinsic::PromiseTake => Value::U64(store.promise(a)?.min(number(b)?)),
+			Intrinsic::PromiseSkip => Value::U64(store.promise(a)?.saturating_sub(number(b)?)),
+			Intrinsic::PromiseChain => {
+				Value::U64(store.promise(a)?.saturating_add(store.promise(b)?))
+			}
+			Intrinsic::PromiseWindow => {
+				Value::U64(number(b)?.saturating_sub(number(a)?).saturating_add(1))
+			}
+			Intrinsic::Reserved => store.vec_with_promise(a)?,
 		};
 		self.put(
 			store,

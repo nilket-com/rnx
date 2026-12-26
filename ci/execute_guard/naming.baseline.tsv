@@ -898,11 +898,8 @@ file	rust.fn	store_budget_sources_and_stock_are_frozen	stock	1
 file::self_append_and_unproved_receiver_calls_use_the_actual_receiver	rust.binding	stock	stock	1
 file::unproved_reserve_can_dispatch_when_no_other_receiver_provides_it	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/frontend/vec_constructor_tests.rs
-file	rust.fn	vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence	stock	1
 file	rust.fn	vec_constructor_errors_match_stock_messages	stock	1
 file	rust.fn	vec_constructors_match_stock_and_release_every_reservation	stock	1
-file::vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence	rust.binding	legacy_result	legacy	1
-file::vec_constructor_capacity_contract_matches_stock_or_declares_allocator_divergence	rust.binding	stock	stock	1
 file::vec_constructor_errors_match_stock_messages	rust.binding	stock	stock	1
 file::vec_constructors_match_stock_and_release_every_reservation	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/frontend/vec_resize_tests.rs
@@ -1019,8 +1016,6 @@ file::tests::self_edge_stays_an_alias_of_the_moved_original	rust.binding	new	new
 file::tests::self_edge_stays_an_alias_of_the_moved_original	rust.binding	old	old	1
 file::tests::take_invalidates_aliases_and_transfers_children_without_retain	rust.binding	new	new	1
 file::tests::take_invalidates_aliases_and_transfers_children_without_retain	rust.binding	old	old	1
-@	rune/crates/rune/src/execution/heap/text_pipeline.rs
-file::impl Store::pipeline_append	rust.binding	new_len	new	1
 @	rune/crates/rune/src/execution/heap/variant_method_tests.rs
 file	rust.fn	panic_texts_match_stock	stock	1
 @	rune/crates/rune/src/execution/heap/vec_resize.rs

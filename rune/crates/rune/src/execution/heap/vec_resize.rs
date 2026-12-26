@@ -73,11 +73,10 @@ impl Store {
 			}
 			return Ok(());
 		}
-		let planned = new_len
-			.checked_mul(size_of::<Value>())
-			.ok_or_else(|| err(ErrorKind::StoreCapacity))?;
-		self.replacement_bytes(parent, planned)?;
-		let mut replacement = Vec::try_with_capacity(new_len)?;
+		let growth = growth::Growth::to(values.capacity(), new_len)
+			.map_err(|_| err(ErrorKind::StoreCapacity))?;
+		self.replacement_bytes(parent, growth.bytes)?;
+		let mut replacement = Vec::try_with_capacity(growth.capacity)?;
 		let charge = replacement
 			.capacity()
 			.checked_mul(size_of::<Value>())

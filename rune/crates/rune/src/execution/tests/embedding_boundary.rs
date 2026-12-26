@@ -371,6 +371,10 @@ fn prepare_distinguishes_refused_entries_from_invalid_arguments_and_bindings() {
 	executor
 		.set_host_runtime(Some(context.execution_runtime().unwrap()))
 		.unwrap();
+	let context = Context::with_host_capacity_for_test();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
 	let internal = compile(
 		&context,
 		"struct S;impl S{fn capacity(self){7}fn run(self){self.capacity()}}pub fn main(){S.run()}",

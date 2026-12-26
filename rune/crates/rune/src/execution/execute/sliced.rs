@@ -681,7 +681,7 @@ impl Executor {
 										values.try_push(get(i)?)?;
 									}
 
-									let value = store.list(tag, &values)?;
+									let value = store.literal_list(tag, &values)?;
 									self.put(store, frame.base + out as usize, value)?;
 								}
 

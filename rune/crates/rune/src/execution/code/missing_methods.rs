@@ -66,6 +66,11 @@ fn native_method(
 	{
 		return Some(NativeBody::Extend);
 	}
+	if Hash::associated_function(receiver, name) == crate::function::object::VEC_CAPACITY
+		&& context.vec_capacity()
+	{
+		return Some(NativeBody::Intrinsic(super::VEC_CAPACITY, 1));
+	}
 	if name == crate::function::clone::RESIZE_NAME
 		&& receiver == crate::function::clone::Provider::Vec.receiver()
 		&& context.vec_resize()

@@ -305,6 +305,71 @@ impl Store {
 		self.payload(h).map(|_| ())
 	}
 
+	/// The least number of elements that `iterator` still has, as far as it
+	/// can tell without drawing one. A number is a promise worked out before.
+	/// A moved iterator promises nothing, and the draw reports it.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn promise(&self, iterator: Value) -> Result<u64> {
+		let h = match iterator {
+			Value::Heap(h) => h,
+			Value::U64(least) => return Ok(least),
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		};
+		let Ok(payload) = self.payload(h) else {
+			return Ok(0);
+		};
+		if let Payload::VectorIterator(iter) = payload {
+			let len = match self.payload(iter.handle) {
+				Ok(Payload::List { values, .. }) => values.len(),
+				Ok(Payload::Object { fields, .. }) => fields.len(),
+				_ => 0,
+			};
+			return Ok(len.saturating_sub(iter.index) as u64);
+		}
+		if let Payload::OtherRangeIterator(state) = payload {
+			use boxed_iterator::Kind;
+			let source = || match state.source {
+				Some(source) => self.promise(Value::Heap(source)),
+				None => Ok(0),
+			};
+			match &state.kind {
+				Kind::Range(cursor) if cursor.end.is_none() => return Ok(u64::MAX),
+				Kind::Range(_) => (),
+				Kind::Split(_) | Kind::Chars(_) => return Ok(0),
+				Kind::Skip(skip) => return Ok(source()?.saturating_sub(skip.remaining as u64)),
+				Kind::Take(take) => return Ok(source()?.min(take.remaining as u64)),
+			}
+		}
+		if !matches!(
+			payload,
+			Payload::OptionIterator { .. }
+				| Payload::RangeIterator { .. }
+				| Payload::ValueRangeIterator { .. }
+				| Payload::OtherRangeIterator(_)
+		) {
+			return Ok(0);
+		}
+		Ok(match self.reversed(iterator)? {
+			Reversed::List { len, .. } => len as u64,
+			Reversed::Option(payload) => u64::from(payload.is_some()),
+			Reversed::Signed { last, .. } | Reversed::Unsigned { last, .. } => {
+				last.map_or(0, |last| last.saturating_add(1))
+			}
+			Reversed::Char { count, .. } => count,
+		})
+	}
+
+	/// An empty Vec for the elements of `iterator`, see `promise`. A promise is
+	/// no measurement, so it never reserves more than `MOST`.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn vec_with_promise(&mut self, iterator: Value) -> Result<Value> {
+		const MOST: u64 = 1024;
+		let least = self.promise(iterator)?.min(MOST);
+		self.vec_with_capacity(least as usize)
+	}
+
 	/// The collected Vec's elements as a new Tuple, in order.
 	#[cold]
 	#[inline(never)]

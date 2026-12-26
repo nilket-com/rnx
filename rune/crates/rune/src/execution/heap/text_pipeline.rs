@@ -203,45 +203,8 @@ impl Store {
 	#[inline(never)]
 	pub(crate) fn pipeline_append(&mut self, target: Value, element: Value) -> Result<Value> {
 		match element {
-			Value::Char(c) => {
-				let mut buf = [0u8; 4];
-				let text = c.encode_utf8(&mut buf);
-				let Value::Heap(h) = target else {
-					return Err(err(ErrorKind::InvalidCode));
-				};
-				let (len, cap) = match self.mutable(h)? {
-					Payload::String(s) => (s.len(), s.capacity()),
-					_ => return Err(err(ErrorKind::InvalidCode)),
-				};
-				let new_len = len
-					.checked_add(text.len())
-					.ok_or_else(|| err(ErrorKind::Overflow))?;
-				if new_len > cap {
-					let available =
-						cap.saturating_add(self.limits.bytes.saturating_sub(self.bytes));
-					let capacity = new_len.max(cap.saturating_mul(2).min(available));
-					if capacity > available {
-						return Err(err(ErrorKind::StoreCapacity));
-					}
-					let mut replacement = String::try_with_capacity(capacity)?;
-					replacement.try_push_str(self.text(target)?)?;
-					replacement.try_push_str(text)?;
-					let charge = replacement.capacity();
-					let bytes = self.replacement_bytes(h, charge)?;
-					let e = self.entry_mut(h)?;
-					e.payload = Some(Payload::String(replacement));
-					e.set_charged_bytes(charge);
-					self.bytes = bytes;
-				} else {
-					let Payload::String(s) = self.mutable(h)? else {
-						return Err(err(ErrorKind::InvalidCode));
-					};
-					s.try_push_str(text)?;
-				}
-			}
-			_ => {
-				self.append_string(target, element)?;
-			}
+			Value::Char(_) => self.push(target, element)?,
+			_ => self.append_string(target, element)?,
 		}
 		Ok(Value::Unit)
 	}

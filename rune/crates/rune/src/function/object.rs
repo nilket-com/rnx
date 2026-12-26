@@ -291,9 +291,12 @@ pub(crate) struct Pair {
 /// The key of `Vec.extend`, which runs as ordinary code.
 pub(crate) const VEC_EXTEND: Hash = crate::hash_in!(crate, ::std::vec::Vec.extend);
 
-/// The mutations in their order, then the two methods of `String`, which
-/// `string_builder` runs, and `Vec.extend`.
-pub(crate) const PAIRS: [Pair; 8] = [
+/// The key of `Vec.capacity`.
+pub(crate) const VEC_CAPACITY: Hash = crate::hash_in!(crate, ::std::vec::Vec.capacity);
+
+/// The mutations in their order, then the other methods whose names several
+/// types share. `string_builder` runs those of `String`.
+pub(crate) const PAIRS: [Pair; 10] = [
 	Pair {
 		method: crate::hash_in!(crate, ::std::vec::Vec.insert),
 		item: crate::hash_in!(crate, ::std::vec::Vec::insert),
@@ -334,23 +337,35 @@ pub(crate) const PAIRS: [Pair; 8] = [
 		item: crate::hash_in!(crate, ::std::vec::Vec::extend),
 		module: marker::VEC,
 	},
+	Pair {
+		method: VEC_CAPACITY,
+		item: crate::hash_in!(crate, ::std::vec::Vec::capacity),
+		module: marker::VEC,
+	},
+	Pair {
+		method: crate::hash_in!(crate, ::std::string::String.capacity),
+		item: crate::hash_in!(crate, ::std::string::String::capacity),
+		module: marker::STRING,
+	},
 ];
 
 /// Whether `name` is one of the names that several types share. A call of one
 /// with an unproven receiver finds its target when it runs.
 pub(crate) fn shared(name: Hash) -> bool {
-	["pop", "clear", "insert", "remove", "reserve", "extend"]
-		.into_iter()
-		.any(|shared| Hash::ident(shared) == name)
+	[
+		"pop", "clear", "insert", "remove", "reserve", "extend", "capacity",
+	]
+	.into_iter()
+	.any(|shared| Hash::ident(shared) == name)
 }
 
 /// A method is certified after its std module installed it once, under both
 /// keys, and nothing else registered either key.
 #[derive(Default)]
 pub(crate) struct Mutations {
-	seen: u8,
-	closed: u8,
-	installed: u8,
+	seen: u16,
+	closed: u16,
+	installed: u16,
 }
 
 impl Mutations {
@@ -390,7 +405,7 @@ impl Mutations {
 	}
 
 	/// The bit to publish when the whole module is installed.
-	pub(crate) fn install(&mut self, base: Hash, module: u8) -> u8 {
+	pub(crate) fn install(&mut self, base: Hash, module: u8) -> u16 {
 		let Some(at) = Self::position(base) else {
 			return 0;
 		};
@@ -401,7 +416,7 @@ impl Mutations {
 		0
 	}
 
-	pub(crate) fn publish(&mut self, bits: u8) {
+	pub(crate) fn publish(&mut self, bits: u16) {
 		self.installed |= bits;
 	}
 

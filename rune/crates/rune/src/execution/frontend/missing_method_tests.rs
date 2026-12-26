@@ -320,7 +320,7 @@ fn byte_receiver_contexts_and_exact_missing_slots() {
 		(r#"x.from_vec()"#, [Some(3), Some(3), Some(3), Some(3)]),
 		(r#"x.reserve(1)"#, [Some(5), Some(5), Some(5), Some(5)]),
 		(r#"x.clear()"#, [Some(4), Some(4), Some(4), Some(4)]),
-		(r#"x.capacity()"#, [Some(0), Some(0), Some(0), Some(3)]),
+		(r#"x.capacity()"#, [Some(4), Some(4), Some(4), Some(4)]),
 		(r#"x.pop()"#, [Some(4), Some(4), Some(4), Some(4)]),
 		(r#"x.extend([1])"#, [Some(6), Some(6), Some(6), Some(6)]),
 		(r#"x.keys()"#, [Some(0), Some(3), Some(3), Some(3)]),

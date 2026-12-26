@@ -47,7 +47,7 @@ fn local_match_dispatches_only_when_it_can_miss() {
 	ignore = "full default-module frontend compilation; opt in explicitly"
 )]
 fn receiver_join_distinguishes_fallthrough_from_return() {
-	let context = Context::with_default_modules().unwrap();
+	let context = Context::with_host_capacity_for_test();
 	for (body, covered) in [
 		("match v {1=>S{}}", false),
 		("match v {_ if false=>S{}}", false),
