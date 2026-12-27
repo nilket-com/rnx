@@ -413,8 +413,8 @@ fn settled(context: &crate::Context) -> bool {
 	context.iter_method(super::iter::Name::Next)
 }
 
-const ITERATOR: Hash = crate::hash_in!(crate, ::std::iter::Iterator);
-const DOUBLE_ENDED: Hash = crate::hash_in!(crate, ::std::iter::DoubleEndedIterator);
+pub(super) const ITERATOR: Hash = crate::hash_in!(crate, ::std::iter::Iterator);
+pub(super) const DOUBLE_ENDED: Hash = crate::hash_in!(crate, ::std::iter::DoubleEndedIterator);
 
 /// A C17e Iterator trait function a direct chain may call besides the C17d
 /// terminals: the adapters and consumers that take a function value, and
@@ -571,7 +571,7 @@ pub(crate) const IRREVERSIBLE: [Hash; 4] = [
 ];
 
 /// Whether the only function at `hash` is one the std `trait_hash` handler installed.
-fn trait_provided(context: &crate::Context, hash: Hash, trait_hash: Hash) -> bool {
+pub(super) fn trait_provided(context: &crate::Context, hash: Hash, trait_hash: Hash) -> bool {
 	let mut meta = context.lookup_meta_by_hash(hash);
 	context.lookup_function(hash).is_some()
 		&& meta.len() == 1

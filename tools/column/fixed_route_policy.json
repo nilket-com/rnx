@@ -5,6 +5,78 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "struct",
+        "receiver": "",
+        "name": "Executor"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "8930a1a88e73acbfe06af027d852ed7e28fc9e65a60b714cc779208ddd8c816a",
+      "new_sha256": "f99efde73177fa1dd4a4f05979dc69be3514dcc3a875d220395f55b4a1094bf3",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_ready"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "5292850eddf983cf65a2c1b6da7f911267ae84b42c0f3a55c90fba49341d9915",
+      "new_sha256": "7ecdc409457557cfcb05f12fb965f30378ff0bbaaf48e040d0e74b244b1daada",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "return_failure"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "c35805c0e1978b6d7e5a899c97912ac8bbd1ee64b57452c4c4b23a4922ad3356",
+      "new_sha256": "c9035d80d37993161f13b1711af547ccee01adac9b0373330f20c81234ca63f2",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "intrinsic"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "0930f1c8f284d615272391f6baf14530cc7b4d92fc2bb54f9ff4a0e04f865925",
+      "new_sha256": "bf8c27d8369738373548218640c1d6362ae96d9e9d5813e4c7e1e56d3c15656f",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "enter"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "e3049166fa259a223c2555c84abc4f9caae68e4c05debba750753953297f7bbd",
+      "new_sha256": "b7a0304f12a563cc83e50d08f66428c4167d2bd0b6e256a888bd44b6a2576cf6",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "fn",
+        "receiver": "",
+        "name": "enrich_error"
+      },
+      "baseline": "bf0a577ad1a81ebead23e6bd752cf05b92abb77d",
+      "old_sha256": "8c5d00a3deeac5f5c8e5fa4ca6e8c062b1f99d5b22ee848b3060fc9cc228e36d",
+      "new_sha256": "05c44ec4b9bb2ce9cde263061668496a2d5fc5f949298840dbc4a663ec98c164",
+      "adr": "plans/adr/0506_stored_iterators_that_call_script_functions_run_on_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
         "name": "invoke_args"

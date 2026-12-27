@@ -123,29 +123,6 @@ fn each_forward_consumer_accepts_proved_iterators() {
 }
 
 #[test]
-fn unproved_cursor_locations_and_mutable_bindings_keep_the_base_refusal() {
-	let context = Context::with_default_modules().unwrap();
-	for source in [
-		"pub fn main(it){it.collect::<Vec>()}",
-		"fn consume(it){it.collect::<Vec>()} pub fn main(){consume([1,2].iter())}",
-		"pub fn main(){let it=[1].iter();let f=||it.collect::<Vec>();f()}",
-		"pub fn main(){let it=[1].iter();let a=#{x:it};a.x.collect::<Vec>()}",
-		"pub fn main(){let it=[1].iter();let a=[it];a[0].collect::<Vec>()}",
-		"fn take(it){it.collect::<Vec>()} pub fn main(){take([1].iter());take(1)}",
-		"pub fn main(){let x=[1].iter();x=1;x.collect::<Vec>()}",
-		"pub fn main(){let holder=[[1].iter()];let alias=holder;alias[0]=0;holder[0].collect::<Vec>()}",
-		"pub fn main(){let holder=#{v:[1].iter()};let f=||holder.v=0;f();holder.v.collect::<Vec>()}",
-		"struct S; impl S {fn iter(self){1}} pub fn main(){let it=S.iter();it.collect::<Vec>()}",
-	] {
-		let mut sources = Sources::new();
-		sources.insert(crate::Source::memory(source).unwrap()).unwrap();
-		let error = super::compile(&mut sources, &context, &mut Diagnostics::new(), 30).err().expect(source);
-		assert_eq!(error.refusal, Some(super::super::error::Refusal::Method), "{source}");
-	}
-	check("struct S; impl S {fn count(self){9}} pub fn main(){S.count()}");
-}
-
-#[test]
 fn held_char_and_string_fragments_retain_the_stock_capacity() {
 	let context = Context::with_default_modules().unwrap();
 	let mut sources = Sources::new();

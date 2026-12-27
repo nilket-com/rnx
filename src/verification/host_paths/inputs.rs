@@ -53,6 +53,7 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 			"Enumerate" => "[1,2].iter().enumerate()",
 			"Chain" => "[1,2].iter().chain([3])",
 			"Rev" => "[1,2].iter().rev()",
+			"Peekable" => "[1,2].iter().peekable()",
 			"ObjectIter" => "#{a:1}.iter()",
 			"RangeIter" => "(1..3).iter()",
 			"UnsignedRangeIter" => "(1u64..3u64).iter()",

@@ -941,7 +941,7 @@ pub(crate) fn scan_headers<'b>(f: &Function, budget: &'b Budget) -> Result<BVec<
 	let mut count = 0usize;
 	for pc in 0..len {
 		for target in successors(f, pc)?.into_iter().flatten() {
-			if target <= pc && !seen[target] {
+			if target <= pc && !seen[target] && !returns_from_step(f, pc as u32) {
 				seen[target] = true;
 				count += 1;
 			}
@@ -983,6 +983,30 @@ pub(crate) fn analyze(
 		out.try_push((header, region)).map_err(|_| alloc_err())?;
 	}
 	Ok(out)
+}
+
+const STEP_ENTER: u32 = crate::function::held::Operation::Enter.id();
+
+/// Whether the instruction is the jump back to a draw after the step of a held
+/// adapter. It makes no loop: the draw that it repeats already did. Out of line,
+/// since the scans that ask are part of the start of every native program.
+#[cold]
+#[inline(never)]
+fn returns_from_step(f: &Function, pc: u32) -> bool {
+	let before = |n: usize| {
+		(pc as usize)
+			.checked_sub(n)
+			.and_then(|pc| f.operation(pc).ok())
+	};
+	matches!(before(0), Some(Op::Jump { .. }))
+		&& matches!(before(1), Some(Op::CallValue { .. }))
+		&& matches!(
+			before(2),
+			Some(Op::Call {
+				function: STEP_ENTER,
+				..
+			})
+		)
 }
 
 fn index_of(body: &[u32], pc: usize) -> Option<usize> {
@@ -1497,7 +1521,9 @@ impl<'f, 'b> FunctionContext<'f, 'b> {
 		in_body[h] = true;
 		let mut size = 1usize;
 		for &(_, source) in self.preds(header) {
-			if source >= header && forward[source as usize] {
+			// The step of a held adapter runs after the region has left at the
+			// none edge, and enters the loop from outside.
+			if source >= header && forward[source as usize] && !returns_from_step(f, source) {
 				stack.push(source)?;
 			}
 		}

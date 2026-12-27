@@ -112,18 +112,49 @@ impl SlicedInvocation<'_> {
 		if !self.active {
 			return SliceOutcome::Failed(sliced_lifecycle_failure(self.remaining));
 		}
-		let result = self.executor.resume_sliced(
+		self.executor.crossing = self.cross.is_some();
+		let before = self.remaining;
+		let mut result = self.executor.resume_sliced(
 			&self.program.code,
 			self.store,
 			&mut self.remaining,
 			slice.get(),
 			&mut self.cross,
 		);
+		while self.executor.parked.is_some() {
+			result = self.run_step(before, slice.get());
+		}
+		self.executor.crossing = false;
 		if !matches!(result, SliceOutcome::Limited) {
 			self.active = false;
 			self.executor.active_host_runtime = None;
 		}
 		result
+	}
+
+	/// Goes on after a comparison that waits for the step of an adapter, with
+	/// what is left of the slice. See `Executor::run_steps`.
+	#[cold]
+	#[inline(never)]
+	fn run_step(&mut self, before: usize, slice: usize) -> SliceOutcome {
+		let entered = self
+			.executor
+			.unpark_sliced(&self.program.code, self.store, &mut self.cross);
+		if let Err(error) = entered {
+			self.store.forget_waiting();
+			return SliceOutcome::Failed(self.abandon(error));
+		}
+		let left = slice.saturating_sub(before - self.remaining);
+		if left == 0 {
+			return SliceOutcome::Limited;
+		}
+		self.executor.resume_sliced(
+			&self.program.code,
+			self.store,
+			&mut self.remaining,
+			left,
+			&mut self.cross,
+		)
 	}
 
 	/// Abandon the continuation without replay or rollback of committed effects.
@@ -133,20 +164,22 @@ impl SlicedInvocation<'_> {
 			return sliced_lifecycle_failure(self.remaining);
 		}
 		self.active = false;
+		let failure = self.abandon(error(ErrorKind::Cancelled));
+		self.executor.active_host_runtime = None;
+		failure
+	}
+
+	fn abandon(&mut self, error: Error) -> Failure {
 		let code=if let Some(state)=&mut self.cross {
 			state.capture(&self.executor.frames);
 			if let Some(owner)=state.owners.last(){state.last_owner = *owner;}
 			state.current().map(|p|&p.code).unwrap_or(&self.program.code)
 		}else{&self.program.code};
-		let failure = self.executor.sliced_failure(
-			code,
-			self.store,
-			error(ErrorKind::Cancelled),
-			None,
-			true,
-			self.remaining,
-		);
-		self.executor.active_host_runtime = None;
+		self.executor.crossing = self.cross.is_some();
+		let failure =
+			self.executor
+				.sliced_failure(code, self.store, error, None, true, self.remaining);
+		self.executor.crossing = false;
 		failure
 	}
 }
@@ -173,6 +206,29 @@ fn sliced_lifecycle_failure(fuel: usize) -> Failure {
 }
 
 impl Executor {
+	/// Takes the parked frames back and finishes their comparison. The function
+	/// that does it can be of another program.
+	fn unpark_sliced(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		cross: &mut Option<CrossState<'_>>,
+	) -> Result<()> {
+		let parked = self.parked.take();
+		parked
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?
+			.publish(self);
+		let owner = store.waiting_owner()?;
+		Self::cross_prepare_owner(cross, owner)?;
+		let (code, callee) = match cross {
+			Some(state) => (&state.current()?.code, &state.program(owner)?.code),
+			None => (code, code),
+		};
+		self.resume_comparison(code, callee, store)?;
+		Self::cross_publish_owner(cross, owner);
+		Ok(())
+	}
+
 	#[allow(clippy::too_many_arguments)]
 	pub(super) fn sliced_failure(
 		&mut self,

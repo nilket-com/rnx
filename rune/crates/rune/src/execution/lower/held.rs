@@ -1,0 +1,861 @@
+//! Iterators that are values. An adapter that a program keeps is a cell whose
+//! elements are made by a step function that is written here. No draw knows
+//! about it while a body is lowered: [`answer_steps`] completes every draw of a
+//! program that can hold such a cell, once all its functions are written.
+use super::super::code::NativeBody;
+use super::sorting::Assembler;
+use super::*;
+use crate::function::held::{provided, Method, Operation};
+use crate::function::iter_terminal::{Closure, Intrinsic, Terminal};
+
+/// Separates the hashes of written iterator functions from those of items.
+const WRITTEN: u64 = 0x6865_6c64_5f73_7465;
+
+/// The sides of `Store::step_side`.
+const SOURCE: u64 = 0;
+const NEAR: u64 = 1;
+const FAR: u64 = 2;
+
+/// A written function with draws from iterators.
+struct Written {
+	a: Assembler,
+	draws: Vec<(u32, u32, u32, usize)>,
+}
+
+impl Written {
+	fn new(slots: u32, parameters: u32, labels: usize) -> Result<Self> {
+		Ok(Self {
+			a: Assembler::new(slots, parameters, labels)?,
+			draws: Vec::new(),
+		})
+	}
+
+	fn draw(&mut self, out: u32, iterator: u32, none: usize) -> Result<()> {
+		let pc = self.a.f.len() as u32;
+		self.a.emit(Op::IterNext {
+			out,
+			iterator,
+			none: pc,
+		})?;
+		self.draws.try_push((pc, out, iterator, none))?;
+		Ok(())
+	}
+
+	fn held(&mut self, out: u32, operation: Operation, args: &[u32]) -> Result<()> {
+		self.a.call(out, operation.id(), args)
+	}
+
+	fn number(&mut self, out: u32, n: u64) -> Result<()> {
+		self.a.emit(Op::Literal {
+			out,
+			value: Value::U64(n),
+		})
+	}
+
+	fn invoke(&mut self, out: u32, function: u32, argument: u32) -> Result<()> {
+		let (args_start, args_len) = self.a.f.arguments(&[argument])?;
+		self.a.emit(Op::CallValue {
+			out,
+			value: function,
+			args_start,
+			args_len,
+		})
+	}
+
+	fn is_unit(&mut self, out: u32, value: u32) -> Result<()> {
+		self.a.emit(Op::Is {
+			out,
+			value,
+			tag: Type::Unit,
+			negate: false,
+		})
+	}
+
+	fn option(&mut self, out: u32, payload: Option<u32>) -> Result<()> {
+		self.a.emit(Op::Variant {
+			out,
+			tag: Type::Option,
+			success: payload.is_some(),
+			payload,
+		})
+	}
+
+	fn finish(self) -> Result<Function> {
+		let mut places = Vec::new();
+		for &(pc, out, iterator, none) in &self.draws {
+			let none = self.a.place(none)?;
+			places.try_push((
+				pc,
+				Op::IterNext {
+					out,
+					iterator,
+					none,
+				},
+			))?;
+		}
+		let mut f = self.a.finish()?;
+		for (pc, op) in places {
+			f.patch(pc, op)?;
+		}
+		Ok(f)
+	}
+}
+
+/// The step function of an adapter: one element in the direction of the draw,
+/// by the rules of the adapter. Slot 0 is the drawn iterator.
+fn step(method: Method) -> Result<Function> {
+	const CELL: u32 = 0;
+	const GUARD: u32 = 1;
+	const DONE: u32 = 2;
+	const SIDE: u32 = 3;
+	const PART: u32 = 4;
+	const X: u32 = 5;
+	const Y: u32 = 6;
+	const T: u32 = 7;
+	const END: usize = 0;
+	const AGAIN: usize = 1;
+	const OVER: usize = 2;
+	const FOUND: usize = 3;
+	const NEXT: usize = 4;
+	const LAST: usize = 5;
+	const SPENT: usize = 6;
+	let mut w = Written::new(8, 1, 7)?;
+	w.held(GUARD, Operation::Begin, &[CELL])?;
+	let side = |w: &mut Written, side: u64| {
+		w.number(SIDE, side)?;
+		w.held(PART, Operation::Side, &[GUARD, SIDE])
+	};
+	// The guard ends before the caller draws again.
+	let ready = |w: &mut Written, element: u32| {
+		w.held(DONE, Operation::Ready, &[GUARD, element])?;
+		w.a.emit(Op::Return { value: DONE })
+	};
+	// An iterator that ended is released, and what it borrows with it.
+	let fuse = |w: &mut Written| {
+		w.a.emit(Op::Release { value: PART })?;
+		w.held(DONE, Operation::Put, &[GUARD, SIDE, DONE])
+	};
+	let unit = |w: &mut Written| {
+		w.a.emit(Op::Literal {
+			out: DONE,
+			value: Value::Unit,
+		})
+	};
+	match method {
+		Method::Map => {
+			side(&mut w, SOURCE)?;
+			w.draw(X, PART, OVER)?;
+			w.held(Y, Operation::Function, &[GUARD])?;
+			w.invoke(T, Y, X)?;
+			ready(&mut w, T)?;
+			w.a.label(OVER);
+			unit(&mut w)?;
+			fuse(&mut w)?;
+		}
+		Method::Filter => {
+			side(&mut w, SOURCE)?;
+			w.held(Y, Operation::Function, &[GUARD])?;
+			w.a.label(AGAIN);
+			w.draw(X, PART, END)?;
+			w.invoke(T, Y, X)?;
+			w.a.branch(T, FOUND)?;
+			w.a.emit(Op::Release { value: X })?;
+			w.a.jump(AGAIN)?;
+			w.a.label(FOUND);
+			ready(&mut w, X)?;
+		}
+		Method::FilterMap => {
+			side(&mut w, SOURCE)?;
+			w.held(Y, Operation::Function, &[GUARD])?;
+			w.a.label(AGAIN);
+			w.draw(X, PART, OVER)?;
+			w.invoke(T, Y, X)?;
+			w.a.emit(Op::Release { value: X })?;
+			w.a.call(DONE, Intrinsic::OptionSome.id(), &[T])?;
+			w.a.branch(DONE, FOUND)?;
+			w.a.emit(Op::Release { value: T })?;
+			w.a.jump(AGAIN)?;
+			w.a.label(FOUND);
+			w.held(DONE, Operation::Give, &[GUARD, T])?;
+			w.a.emit(Op::Return { value: DONE })?;
+			w.a.label(OVER);
+			unit(&mut w)?;
+			fuse(&mut w)?;
+		}
+		Method::FlatMap => {
+			w.a.label(AGAIN);
+			side(&mut w, NEAR)?;
+			w.is_unit(T, PART)?;
+			w.a.branch(T, NEXT)?;
+			w.draw(X, PART, SPENT)?;
+			ready(&mut w, X)?;
+			w.a.label(SPENT);
+			unit(&mut w)?;
+			fuse(&mut w)?;
+			w.a.label(NEXT);
+			side(&mut w, SOURCE)?;
+			w.is_unit(T, PART)?;
+			w.a.branch(T, LAST)?;
+			w.draw(X, PART, OVER)?;
+			w.held(Y, Operation::Function, &[GUARD])?;
+			w.invoke(T, Y, X)?;
+			w.a.emit(Op::Release { value: X })?;
+			w.a.call(X, Intrinsic::IntoIter.id(), &[T])?;
+			w.a.emit(Op::Release { value: T })?;
+			w.number(SIDE, NEAR)?;
+			w.held(DONE, Operation::Put, &[GUARD, SIDE, X])?;
+			w.a.emit(Op::Release { value: X })?;
+			w.a.jump(AGAIN)?;
+			w.a.label(OVER);
+			unit(&mut w)?;
+			fuse(&mut w)?;
+			w.a.label(LAST);
+			side(&mut w, FAR)?;
+			w.is_unit(T, PART)?;
+			w.a.branch(T, END)?;
+			w.draw(X, PART, END)?;
+			ready(&mut w, X)?;
+		}
+		Method::Chain => {
+			side(&mut w, NEAR)?;
+			w.is_unit(T, PART)?;
+			w.a.branch(T, NEXT)?;
+			w.draw(X, PART, SPENT)?;
+			ready(&mut w, X)?;
+			w.a.label(SPENT);
+			unit(&mut w)?;
+			fuse(&mut w)?;
+			w.a.label(NEXT);
+			side(&mut w, FAR)?;
+			w.is_unit(T, PART)?;
+			w.a.branch(T, END)?;
+			w.draw(X, PART, END)?;
+			ready(&mut w, X)?;
+		}
+		Method::Enumerate => {
+			side(&mut w, SOURCE)?;
+			w.draw(X, PART, END)?;
+			w.held(Y, Operation::Index, &[GUARD])?;
+			let (args_start, args_len) = w.a.f.arguments(&[Y, X])?;
+			w.a.emit(Op::List {
+				out: T,
+				tag: Type::Tuple,
+				args_start,
+				args_len,
+			})?;
+			ready(&mut w, T)?;
+		}
+		Method::Skip | Method::Take => {
+			w.held(Y, Operation::Drops, &[GUARD])?;
+			w.is_unit(T, Y)?;
+			w.a.branch(T, END)?;
+			side(&mut w, SOURCE)?;
+			w.number(DONE, 0)?;
+			w.number(SIDE, 1)?;
+			w.a.label(AGAIN);
+			w.a.bin(T, Binary::Eq, Y, DONE)?;
+			w.a.branch(T, NEXT)?;
+			w.draw(X, PART, END)?;
+			w.a.emit(Op::Release { value: X })?;
+			w.a.bin(Y, Binary::Sub, Y, SIDE)?;
+			w.a.jump(AGAIN)?;
+			w.a.label(NEXT);
+			w.draw(X, PART, END)?;
+			ready(&mut w, X)?;
+		}
+		Method::Peekable => {
+			w.held(Y, Operation::Peeked, &[GUARD])?;
+			w.is_unit(T, Y)?;
+			w.a.branch(T, NEXT)?;
+			w.a.label(FOUND);
+			w.held(DONE, Operation::Give, &[GUARD, Y])?;
+			w.a.emit(Op::Return { value: DONE })?;
+			w.a.label(NEXT);
+			side(&mut w, SOURCE)?;
+			w.draw(X, PART, OVER)?;
+			ready(&mut w, X)?;
+			w.a.label(OVER);
+			w.held(Y, Operation::Last, &[GUARD])?;
+			w.a.jump(FOUND)?;
+		}
+		_ => return Err(Error::new(ErrorKind::InvalidCode, "adapter step")),
+	}
+	w.a.label(END);
+	w.held(DONE, Operation::End, &[GUARD])?;
+	w.a.emit(Op::Return { value: DONE })?;
+	w.finish()
+}
+
+/// `peek`, which keeps the element that it draws. Each call gives an option of
+/// its own, so a script can empty one without taking the element.
+fn peek() -> Result<Function> {
+	const GUARD: u32 = 1;
+	const KEPT: u32 = 2;
+	const SIDE: u32 = 3;
+	const PART: u32 = 4;
+	const X: u32 = 5;
+	const T: u32 = 6;
+	const GIVEN: u32 = 7;
+	const DRAW: usize = 0;
+	const NONE: usize = 1;
+	const KEEP: usize = 2;
+	let mut w = Written::new(8, 1, 3)?;
+	w.held(GUARD, Operation::Begin, &[0])?;
+	w.held(GIVEN, Operation::Peek, &[GUARD])?;
+	w.is_unit(T, GIVEN)?;
+	w.a.branch(T, DRAW)?;
+	w.a.emit(Op::Return { value: GIVEN })?;
+	w.a.label(DRAW);
+	w.number(SIDE, SOURCE)?;
+	w.held(PART, Operation::Side, &[GUARD, SIDE])?;
+	w.draw(X, PART, NONE)?;
+	w.option(KEPT, Some(X))?;
+	w.a.jump(KEEP)?;
+	w.a.label(NONE);
+	w.option(KEPT, None)?;
+	w.a.label(KEEP);
+	w.held(T, Operation::Keep, &[GUARD, KEPT])?;
+	w.held(GIVEN, Operation::Peek, &[GUARD])?;
+	w.a.emit(Op::Return { value: GIVEN })?;
+	w.finish()
+}
+
+/// `next_back`, `nth` and `nth_back`: the draw after `n` dropped ones.
+fn nth(counted: bool, back: bool) -> Result<Function> {
+	const N: u32 = 1;
+	const ITERATOR: u32 = 2;
+	const X: u32 = 3;
+	const T: u32 = 4;
+	const ZERO: u32 = 5;
+	const ONE: u32 = 6;
+	const AGAIN: usize = 0;
+	const FOUND: usize = 1;
+	const NONE: usize = 2;
+	let mut w = Written::new(7, 1 + u32::from(counted), 3)?;
+	if counted {
+		w.a.call(T, Intrinsic::AdapterCount.id(), &[N])?;
+		w.a.emit(Op::Copy { out: N, value: T })?;
+		if !back {
+			w.held(T, Operation::Stays, &[0, N])?;
+			w.a.branch(T, NONE)?;
+		}
+		w.number(ZERO, 0)?;
+		w.number(ONE, 1)?;
+	}
+	if back {
+		w.held(ITERATOR, Operation::Rev, &[0])?;
+	} else {
+		w.a.emit(Op::Copy {
+			out: ITERATOR,
+			value: 0,
+		})?;
+	}
+	w.a.label(AGAIN);
+	w.draw(X, ITERATOR, NONE)?;
+	if counted {
+		w.a.bin(T, Binary::Eq, N, ZERO)?;
+		w.a.branch(T, FOUND)?;
+		w.a.emit(Op::Release { value: X })?;
+		w.a.bin(N, Binary::Sub, N, ONE)?;
+		w.a.jump(AGAIN)?;
+	}
+	w.a.label(FOUND);
+	w.option(T, Some(X))?;
+	w.a.emit(Op::Return { value: T })?;
+	w.a.label(NONE);
+	w.option(T, None)?;
+	w.a.emit(Op::Return { value: T })?;
+	w.finish()
+}
+
+/// `Option.map` with its receiver in slot 0 and the function in slot 1.
+fn option_map() -> Result<Function> {
+	const SOME: usize = 0;
+	let mut w = Written::new(7, 2, 1)?;
+	w.a.call(2, Intrinsic::OptionSome.id(), &[0])?;
+	w.a.lit(3, 1)?;
+	w.a.call(4, super::super::code::OWN_CALLBACK, &[1, 3])?;
+	w.a.branch(2, SOME)?;
+	w.option(5, None)?;
+	w.a.emit(Op::Return { value: 5 })?;
+	w.a.label(SOME);
+	w.number(3, 0)?;
+	w.a.emit(Op::TupleField {
+		out: 5,
+		value: 0,
+		index: 3,
+	})?;
+	w.invoke(6, 4, 5)?;
+	w.option(5, Some(6))?;
+	w.a.emit(Op::Return { value: 5 })?;
+	w.finish()
+}
+
+/// The rest of a comparison that waits for an adapter.
+fn finish_comparison() -> Result<Function> {
+	const ITERATOR: u32 = 1;
+	const STEP: u32 = 2;
+	const RESULT: u32 = 3;
+	const DONE: u32 = 4;
+	const AGAIN: usize = 0;
+	const END: usize = 1;
+	let mut w = Written::new(5, 1, 2)?;
+	w.a.label(AGAIN);
+	w.held(ITERATOR, Operation::Compared, &[0])?;
+	w.held(STEP, Operation::Enter, &[ITERATOR])?;
+	w.invoke(RESULT, STEP, ITERATOR)?;
+	w.a.emit(Op::Release { value: ITERATOR })?;
+	w.held(RESULT, Operation::Compare, &[0])?;
+	w.a.emit(Op::Is {
+		out: DONE,
+		value: RESULT,
+		tag: Type::Bool,
+		negate: false,
+	})?;
+	w.a.branch(DONE, END)?;
+	w.a.emit(Op::Copy {
+		out: 0,
+		value: RESULT,
+	})?;
+	w.a.emit(Op::Release { value: RESULT })?;
+	w.a.jump(AGAIN)?;
+	w.a.label(END);
+	w.a.emit(Op::Return { value: RESULT })?;
+	w.finish()
+}
+
+/// A function that makes an adapter of the iterator in slot 0.
+fn adapter(method: Method, step: u32, finish: u32) -> Result<Function> {
+	const ARGUMENT: u32 = 1;
+	const STATE: u32 = 2;
+	const STEP: u32 = 3;
+	const UNIT: u32 = 4;
+	const LIST: u32 = 5;
+	const KIND: u32 = 6;
+	const OUT: u32 = 7;
+	const FINISH: u32 = 8;
+	let kind = method
+		.kind()
+		.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "adapter kind"))?;
+	let parameters = match method {
+		Method::Enumerate | Method::Peekable => 1,
+		_ => 2,
+	};
+	let mut w = Written::new(9, parameters, 0)?;
+	w.a.emit(Op::Literal {
+		out: UNIT,
+		value: Value::Unit,
+	})?;
+	match method {
+		Method::Map | Method::Filter | Method::FilterMap | Method::FlatMap => {
+			w.a.lit(KIND, 1)?;
+			w.a.call(STATE, super::super::code::OWN_CALLBACK, &[ARGUMENT, KIND])?;
+		}
+		Method::Skip | Method::Take => {
+			w.a.call(STATE, Intrinsic::AdapterCount.id(), &[ARGUMENT])?
+		}
+		Method::Chain => w.a.call(STATE, Intrinsic::IntoIter.id(), &[ARGUMENT])?,
+		Method::Enumerate => w.number(STATE, 0)?,
+		_ => w.a.emit(Op::Copy {
+			out: STATE,
+			value: UNIT,
+		})?,
+	}
+	w.a.emit(Op::Literal {
+		out: STEP,
+		value: Value::Function { code: 0, id: step },
+	})?;
+	w.a.emit(Op::Literal {
+		out: FINISH,
+		value: Value::Function {
+			code: 0,
+			id: finish,
+		},
+	})?;
+	let parts = [0, STEP, UNIT, STATE, FINISH, UNIT, UNIT];
+	let parts = if method == Method::FlatMap {
+		&parts[..]
+	} else {
+		&parts[..5]
+	};
+	let (args_start, args_len) = w.a.f.arguments(parts)?;
+	w.a.emit(Op::List {
+		out: LIST,
+		tag: Type::Tuple,
+		args_start,
+		args_len,
+	})?;
+	w.number(KIND, kind)?;
+	w.held(OUT, Operation::Adapter, &[LIST, KIND])?;
+	w.a.emit(Op::Return { value: OUT })?;
+	w.finish()
+}
+
+/// Completes every draw of `functions`, if one of them makes a held adapter or
+/// `always` says that one can come from elsewhere. A draw that gives nothing
+/// then asks whether its iterator waits for a step, runs it and draws again.
+/// The code of any other program stays as it was lowered.
+pub(in crate::execution) fn answer_steps(
+	functions: &mut [&mut Function],
+	always: bool,
+) -> Result<()> {
+	let mut held = always;
+	for f in functions.iter() {
+		if held {
+			break;
+		}
+		for pc in 0..f.len() {
+			if let Op::Call { function, .. } = f.operation(pc)? {
+				if Operation::from_id(function).is_some() {
+					held = true;
+					break;
+				}
+			}
+		}
+	}
+	if !held {
+		return Ok(());
+	}
+	for f in functions.iter_mut() {
+		answer(f)?;
+	}
+	Ok(())
+}
+
+fn answer(f: &mut Function) -> Result<()> {
+	let (test, given) = (f.slots, f.slots + 1);
+	let mut records = None;
+	for pc in 0..f.len() {
+		let at = f.locations[pc];
+		let pc = pc as u32;
+		let wait = |f: &mut Function, iterator: u32, again: u32| {
+			let call = |f: &mut Function, function: Operation| {
+				let (args_start, args_len) = f.arguments(&[iterator])?;
+				f.push(
+					Op::Call {
+						out: test,
+						function: function.id(),
+						args_start,
+						args_len,
+					},
+					at,
+				)
+			};
+			call(f, Operation::Wanted)?;
+			let branch = f.push(
+				Op::Branch {
+					condition: test,
+					yes: 0,
+					no: 0,
+				},
+				at,
+			)?;
+			call(f, Operation::Enter)?;
+			let (args_start, args_len) = f.arguments(&[iterator])?;
+			f.push(
+				Op::CallValue {
+					out: test,
+					value: test,
+					args_start,
+					args_len,
+				},
+				at,
+			)?;
+			let jump = f.push(Op::Jump { target: again }, at)?;
+			f.patch(
+				branch,
+				Op::Branch {
+					condition: test,
+					yes: branch + 1,
+					no: jump + 1,
+				},
+			)
+		};
+		match f.operation(pc as usize)? {
+			Op::IterNext {
+				out,
+				iterator,
+				none,
+			} => {
+				if records.is_none() {
+					records = Some(f.take_format_records()?);
+				}
+				let start = f.len() as u32;
+				wait(f, iterator, pc)?;
+				f.push(Op::Jump { target: none }, at)?;
+				f.patch(
+					pc,
+					Op::IterNext {
+						out,
+						iterator,
+						none: start,
+					},
+				)?;
+			}
+			Op::Call {
+				out,
+				function: super::super::code::NEXT_METHOD,
+				args_start,
+				args_len,
+			} => {
+				if records.is_none() {
+					records = Some(f.take_format_records()?);
+				}
+				let iterator = *f
+					.args
+					.get(args_start as usize)
+					.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "next operand"))?;
+				let start = f.push(
+					Op::Call {
+						out: given,
+						function: super::super::code::NEXT_METHOD,
+						args_start,
+						args_len,
+					},
+					at,
+				)?;
+				wait(f, iterator, start)?;
+				f.push(Op::Copy { out, value: given }, at)?;
+				f.push(Op::Release { value: given }, at)?;
+				f.push(Op::Jump { target: pc + 1 }, at)?;
+				f.patch(pc, Op::Jump { target: start })?;
+			}
+			_ => (),
+		}
+	}
+	if let Some(records) = records {
+		f.put_format_records(records)?;
+		f.slots += 2;
+	}
+	Ok(())
+}
+
+/// The functions that a site by run-time dispatch needs before its lookup.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Prepared {
+	pub(super) iterator: Option<u32>,
+	pub(super) option: Option<u32>,
+	pub(super) result: Option<u32>,
+}
+
+impl Lower<'_, '_> {
+	fn written(&mut self, key: u64, f: Function, span: Span) -> Result<u32> {
+		let at = self.location(span);
+		let body = crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?;
+		(self.resolve)(
+			Resolve::NativeMethod {
+				hash: Hash::new(WRITTEN ^ key),
+				body: NativeBody::Generated(body),
+			},
+			at,
+		)
+	}
+
+	/// The function that is `method` of any iterator.
+	#[cold]
+	#[inline(never)]
+	fn iterator_function(&mut self, method: Method, hash: Hash, span: Span) -> Result<u32> {
+		let key = hash.into_inner();
+		let body = match method {
+			Method::Rev => native_method_function(Operation::Rev.id(), 1)?,
+			Method::SizeHint => native_method_function(Operation::SizeHint.id(), 1)?,
+			Method::IntoIter => native_method_function(Intrinsic::IntoIter.id(), 1)?,
+			Method::Peek => peek()?,
+			Method::Nth => nth(true, false)?,
+			Method::NthBack => nth(true, true)?,
+			Method::NextBack => nth(false, true)?,
+			Method::Consumer(hash) => {
+				let end = iter_terminals::End::from_hash(hash)
+					.ok_or_else(|| self.refused(span, Refusal::Method))?;
+				let next = matches!(
+					end,
+					iter_terminals::End::Terminal(Terminal::Sum(_) | Terminal::Product(_))
+				);
+				self.make_terminal_body(end, next, span)?
+			}
+			_ => {
+				let step = self.written(!key, step(method)?, span)?;
+				let finish = self.written(0, finish_comparison()?, span)?;
+				adapter(method, step, finish)?
+			}
+		};
+		self.written(key, body, span)
+	}
+
+	/// The functions for the receivers that have `name`, each once.
+	pub(super) fn prepare(&mut self, name: Hash, span: Span) -> Result<Prepared> {
+		let mut prepared = Prepared::default();
+		if let Some(method) = Method::from_hash(name) {
+			prepared.iterator = Some(self.iterator_function(method, name, span)?);
+		}
+		if name == Terminal::Take.hash() {
+			let take = native_method_function(Operation::OptionTake.id(), 1)?;
+			prepared.option = Some(self.written(3, take, span)?);
+		}
+		if name == Closure::Map.hash() {
+			prepared.option = Some(self.written(1, option_map()?, span)?);
+			let callback = crate::function::variant::Callback::Map;
+			if self.context.result_callback(callback) {
+				let mut cx = self.callable_frame(2)?;
+				let out = cx.slot()?;
+				cx.result_callback(&[0, 1], callback, out, span)?;
+				cx.emit(Op::Return { value: out }, span)?;
+				cx.function.slots = cx.high;
+				cx.function
+					.locations
+					.fill(super::super::code::TRANSPARENT_SORT_LOCATION);
+				let body = cx.function;
+				prepared.result = Some(self.written(2, body, span)?);
+			}
+		}
+		Ok(prepared)
+	}
+
+	/// Whether the value is an iterator by the calls that make it.
+	fn iterates(&self, id: hir::ExprId, fuel: &mut usize) -> bool {
+		use hir::ExprKind as E;
+		let Some(next) = fuel.checked_sub(1) else {
+			return false;
+		};
+		*fuel = next;
+		let Some(expr) = self.exprs.get_checked(id) else {
+			return false;
+		};
+		match expr.kind {
+			E::Group(inner) => self.iterates(inner, fuel),
+			E::Variable(v) => {
+				let left = core::cell::Cell::new(*fuel);
+				let proven = |id| {
+					let mut fuel = left.get();
+					let proven = self.iterates(id, &mut fuel);
+					left.set(fuel);
+					proven
+				};
+				let all = self.text_init(v).is_some_and(proven) && self.text_writes(v, proven);
+				*fuel = left.get();
+				all
+			}
+			E::Call(call) => {
+				if self.is_chain(id) {
+					return true;
+				}
+				let hir::Call::Associated {
+					target,
+					hash,
+					name_hash,
+				} = call.call
+				else {
+					return false;
+				};
+				self.static_method(target, hash, name_hash).is_none()
+					&& Method::from_hash(hash)
+						.is_some_and(|m| m == Method::Rev || m.kind().is_some())
+					&& self.iterates(target, fuel)
+			}
+			_ => false,
+		}
+	}
+
+	/// Another way for a call that was refused. True when the call is lowered,
+	/// false when `error` is final, none when a proof of its receiver may still
+	/// help. Out of line: the caller stays on the stack while operands lower.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn retry_method(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		(hash, name_hash): (Hash, Hash),
+		out: u32,
+		span: Span,
+		before: &(usize, usize, u32, usize),
+		error: &mut Error,
+	) -> Option<bool> {
+		// Only the original site's own Method refusal may be tried again. An
+		// operand's error, an admitted native path, and generic calls stay intact.
+		if error.refusal != Some(Refusal::Method)
+			|| error.location != Some(self.location(span))
+			|| *before
+				!= (
+					self.function.code.len(),
+					self.function.args.len(),
+					self.next,
+					self.dirty.len(),
+				) {
+			return Some(false);
+		}
+		match self.call_held_method(call, target, hash, out, span) {
+			Ok(true) => Some(true),
+			Ok(false) => (hash != name_hash).then_some(false),
+			Err(failure) => {
+				*error = failure;
+				Some(false)
+			}
+		}
+	}
+
+	/// A method of an iterator where no direct chain and no method of another
+	/// type takes the call. False leaves the call as it was, refused.
+	fn call_held_method(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		hash: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let Some(method) = Method::from_hash(hash) else {
+			return Ok(false);
+		};
+		let known = method.everywhere() && self.iterates(target, &mut 64);
+		if known
+			&& crate::function::held::ITERATORS
+				.into_iter()
+				.all(|receiver| provided(self.context, receiver, hash))
+		{
+			let function = self.iterator_function(method, hash, span)?;
+			let mut ids = Vec::try_with_capacity(call.args.len() + 1)?;
+			ids.try_push(target)?;
+			ids.try_extend_from_slice(call.args)?;
+			if ids.len() != Self::held_arity(method) {
+				return Err(self.refused(span, Refusal::Arity));
+			}
+			let args = self.operands(&ids)?;
+			let (args_start, args_len) = self.function.arguments(&args)?;
+			self.emit(
+				Op::Call {
+					out,
+					function,
+					args_start,
+					args_len,
+				},
+				span,
+			)?;
+			return Ok(true);
+		}
+		if !self
+			.transaction
+			.supports_dynamic_method(self.context, self.constants, self.pool, hash)
+		{
+			return Ok(false);
+		}
+		self.call_dynamic_method(call, target, hash, out, span)?;
+		Ok(true)
+	}
+
+	fn held_arity(method: Method) -> usize {
+		match method {
+			Method::Consumer(hash) => {
+				iter_terminals::End::from_hash(hash).map_or(1, Self::terminal_arity)
+			}
+			Method::Enumerate
+			| Method::Peekable
+			| Method::Rev
+			| Method::Peek
+			| Method::NextBack
+			| Method::SizeHint
+			| Method::IntoIter => 1,
+			_ => 2,
+		}
+	}
+}

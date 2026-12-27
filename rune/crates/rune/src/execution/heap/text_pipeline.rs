@@ -4,6 +4,8 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct Chars {
 	pub(super) offset: usize,
+	/// The end of what was not read from the back.
+	pub(super) end: usize,
 }
 #[derive(Debug)]
 pub(super) struct Adapter {
@@ -12,7 +14,7 @@ pub(super) struct Adapter {
 impl Store {
 	#[cold]
 	#[inline(never)]
-	fn pipeline_admit(
+	pub(super) fn pipeline_admit(
 		&mut self,
 		source: Value,
 		kind: Kind,
@@ -65,10 +67,10 @@ impl Store {
 		if self.tag(source)? != Type::String {
 			return Err(self.text_missing(source, crate::function::pipeline::Method::Chars.hash())?);
 		}
-		self.text(source)?;
+		let end = self.text(source)?.len();
 		self.pipeline_admit(
 			source,
-			Kind::Chars(Box::try_new(Chars { offset: 0 }).map_err(crate::alloc::Error::from)?),
+			Kind::Chars(Box::try_new(Chars { offset: 0, end }).map_err(crate::alloc::Error::from)?),
 			size_of::<Chars>(),
 			true,
 		)
@@ -164,7 +166,7 @@ impl Store {
 		let source = state.source.ok_or_else(|| err(ErrorKind::InvalidCode))?;
 		let c = self
 			.text(Value::Heap(source))?
-			.get(chars.offset..)
+			.get(chars.offset..chars.end)
 			.ok_or_else(|| err(ErrorKind::InvalidCode))?
 			.chars()
 			.next();

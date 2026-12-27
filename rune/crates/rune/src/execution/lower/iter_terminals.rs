@@ -109,7 +109,7 @@ pub(super) enum End {
 }
 
 impl End {
-	fn from_hash(hash: Hash) -> Option<Self> {
+	pub(super) fn from_hash(hash: Hash) -> Option<Self> {
 		match (Terminal::from_hash(hash), Closure::from_hash(hash)) {
 			(Some(Terminal::Skip | Terminal::Take), _) => None,
 			(Some(t), _) => Some(Self::Terminal(t)),
@@ -194,7 +194,45 @@ impl<'hir> Lower<'_, 'hir> {
 	fn chain(&self, id: hir::ExprId) -> Option<Chain> {
 		let mut adapters = Vec::new();
 		let source = self.chain_into(id, 0, &mut adapters)?;
-		Some(Chain { source, adapters })
+		let chain = Chain { source, adapters };
+		self.direct(&chain).then_some(chain)
+	}
+
+	pub(super) fn is_chain(&self, id: hir::ExprId) -> bool {
+		self.chain(id).is_some()
+	}
+
+	/// Whether a loop can be the whole chain. Its adapters are held otherwise.
+	fn direct(&self, chain: &Chain) -> bool {
+		let mut reversed = false;
+		for (n, adapter) in chain.adapters.iter().enumerate() {
+			match adapter.step {
+				Step::Chain(b)
+					if self.chain(b).is_some() || self.pipeline_shape(b, 0).is_some() =>
+				{
+					return false;
+				}
+				Step::Rev => {
+					let below = &chain.adapters[..n];
+					let counted = below
+						.iter()
+						.take_while(|a| matches!(a.step, Step::Skip(_) | Step::Take(_)))
+						.count();
+					if reversed
+						|| matches!(chain.source, Source::Text(_))
+						|| !below[counted..].iter().all(|a| {
+							matches!(a.step, Step::Map(_) | Step::Filter(_) | Step::FilterMap(_))
+						})
+						|| (n > 0 && !self.reversible_source(chain.source, counted > 0))
+					{
+						return false;
+					}
+					reversed = true;
+				}
+				_ => (),
+			}
+		}
+		true
 	}
 
 	fn chain_into(
@@ -433,10 +471,9 @@ impl<'hir> Lower<'_, 'hir> {
 						return None;
 					}
 					adapters.reverse();
-					return Some(Chain {
-						source: Source::Held(id),
-						adapters,
-					});
+					let source = Source::Held(id);
+					let chain = Chain { source, adapters };
+					return self.direct(&chain).then_some(chain);
 				}
 				E::Call(c) if adapters.len() < limit => {
 					let hir::Call::Associated {
@@ -1383,7 +1420,7 @@ impl<'hir> Lower<'_, 'hir> {
 		self.patch_exhausted(&exhausted, end)
 	}
 
-	fn terminal_arity(end: End) -> usize {
+	pub(super) fn terminal_arity(end: End) -> usize {
 		match end {
 			End::Terminal(terminal) => terminal.arity(),
 			End::Next => 1,

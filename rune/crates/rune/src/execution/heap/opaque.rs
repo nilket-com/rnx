@@ -79,6 +79,14 @@ pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
 		TypeName::Chars => "::std::string::Chars",
 		TypeName::Skip => "::std::iter::Skip",
 		TypeName::Take => "::std::iter::Take",
+		TypeName::Map => "std::iter::Map",
+		TypeName::Filter => "std::iter::Filter",
+		TypeName::FilterMap => "std::iter::FilterMap",
+		TypeName::FlatMap => "std::iter::FlatMap",
+		TypeName::Enumerate => "std::iter::Enumerate",
+		TypeName::Chain => "std::iter::Chain",
+		TypeName::Rev => "std::iter::Rev",
+		TypeName::Peekable => "std::iter::Peekable",
 		_ => return None,
 	})
 }

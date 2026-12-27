@@ -9,18 +9,31 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-pub(super) const RESERVED: [Hash; 5] = [
+/// `Bytes`, then the types that no value of the engine has.
+pub(super) const RESERVED: [Hash; 19] = [
 	crate::runtime::Bytes::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
 	crate::modules::num::array::iterator::ITER_HASH,
 	crate::modules::collections::VecDeque::HASH,
+	crate::modules::collections::hash_map::Iter::HASH,
+	crate::modules::collections::hash_map::Keys::HASH,
+	crate::modules::collections::hash_map::Values::HASH,
+	crate::modules::collections::hash_set::Iter::HASH,
+	crate::modules::collections::hash_set::Difference::HASH,
+	crate::modules::collections::hash_set::Intersection::HASH,
+	crate::modules::collections::hash_set::Union::HASH,
+	crate::modules::collections::vec_deque::Iter::HASH,
+	crate::modules::iter::Empty::HASH,
+	crate::modules::iter::Once::HASH,
+	crate::modules::string::Split::<crate::runtime::Function>::HASH,
+	crate::runtime::generator::Iter::HASH,
+	crate::runtime::object::RuneIterKeys::HASH,
+	crate::runtime::object::RuneValues::HASH,
 ];
 
-const UNREPRESENTED: [Hash; 4] = [RESERVED[1], RESERVED[2], RESERVED[3], RESERVED[4]];
-
 pub(super) fn unreachable(receiver: Hash) -> bool {
-	UNREPRESENTED.contains(&receiver)
+	RESERVED[1..].contains(&receiver)
 }
 
 /// Reject before looking up or publishing a nominal, even if an earlier
@@ -38,9 +51,9 @@ mod tests {
 
 	#[test]
 	fn excluded_receivers_are_disjoint_from_represented_builtins() {
-		for receiver in UNREPRESENTED {
-			assert!(!crate::function::methods::RECEIVERS.contains(&receiver));
-			assert!(unreachable(receiver));
+		for receiver in &RESERVED[1..] {
+			assert!(!crate::function::methods::RECEIVERS.contains(receiver));
+			assert!(unreachable(*receiver));
 		}
 		assert!(!unreachable(crate::runtime::Bytes::HASH));
 		for receiver in RESERVED {
@@ -107,13 +120,17 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 			| T::Chars
 			| T::Skip
 			| T::Take
-			| T::ObjectIter => name
+			| T::ObjectIter
+			| T::Map
+			| T::Filter
+			| T::FilterMap
+			| T::FlatMap
+			| T::Enumerate
+			| T::Chain
+			| T::Rev
+			| T::Peekable => name
 				.builtin_hash()
 				.is_some_and(|hash| crate::function::methods::RECEIVERS.contains(&hash)),
-			// Only an error names these. No value has one of them as its type.
-			T::Map | T::Filter | T::FilterMap | T::FlatMap | T::Enumerate | T::Chain | T::Rev => {
-				false
-			}
 		}
 	}
 	for name in [

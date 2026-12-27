@@ -8,13 +8,13 @@
 //! nothing for the others. Bare locals are read in place where the reference's
 //! `writes_nothing` rule allows; capturing move closures transfer payload ownership and track moved bindings.
 
-mod adapter_escape;
 mod array_iter;
 mod async_blocks;
 mod dynamic_methods;
 mod packed_array;
 pub(super) use dynamic_methods::native_function as native_method_function;
 mod generators;
+pub(super) mod held;
 mod held_await;
 pub(super) mod host_callables;
 mod iter_terminals;
@@ -160,7 +160,6 @@ pub(super) fn function(
 		invalid_break,
 		text_bindings: Vec::new(),
 		receiver_facts: None,
-		adapter_sites: Vec::new(),
 		loops: Vec::new(),
 		dirty: Vec::new(),
 		format_specs: Vec::new(),
@@ -217,9 +216,6 @@ pub(super) fn function(
 		}
 	}
 	cx.block(&item.body, Mode::Return)?;
-	if !cx.adapter_sites.is_empty() {
-		cx.check_adapter_uses(item)?;
-	}
 	if producer {
 		cx.seal_local_closures(&item.body)?;
 		cx.finish_generator(item.span)?;
@@ -286,7 +282,6 @@ struct Lower<'a, 'hir> {
 	text_bindings: Vec<(hir::Variable, hir::ExprId)>,
 	receiver_facts: Option<crate::alloc::Box<string_builder::ReceiverFacts>>,
 	/// Emitted text adapter operations by receiver edge. A for-loop has no method hash.
-	adapter_sites: Vec<(hir::ExprId, Option<Hash>)>,
 	loops: Vec<Loop>,
 	/// Per slot: may currently hold a heap handle that needs a Release.
 	dirty: Vec<bool>,
@@ -3131,25 +3126,23 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			self.dirty.len(),
 		);
 		let original = self.call_associated_original(call, target, hash, name_hash, out, span);
-		let Err(error) = original else {
+		let Err(mut error) = original else {
 			return original;
 		};
 		let at = self.location(span);
-		// Only the original site's own Method refusal may use a new proof. An
-		// operand's error, an admitted native path, and generic calls stay intact.
-		if error.refusal != Some(Refusal::Method)
-			|| error.location != Some(at)
-			|| hash != name_hash
-			|| before
-				!= (
-					self.function.code.len(),
-					self.function.args.len(),
-					self.next,
-					self.dirty.len(),
-				) {
-			return Err(error);
+		match self.retry_method(
+			call,
+			target,
+			(hash, name_hash),
+			out,
+			span,
+			&before,
+			&mut error,
+		) {
+			Some(true) => return Ok(()),
+			Some(false) => return Err(error),
+			None => (),
 		}
-		let mut error = error;
 		if let Some(method) = callback {
 			error.operation = method.name();
 		}

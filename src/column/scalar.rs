@@ -114,7 +114,7 @@ enum Engine<'a> {
 		program: &'a Program,
 		function: u32,
 		charge: usize,
-		executor: Executor,
+		executor: Box<Executor>,
 		store: Store,
 	},
 	Stock {
@@ -142,7 +142,7 @@ impl<'a> Engine<'a> {
 					program,
 					function: *function,
 					charge: *charge,
-					executor,
+					executor: Box::new(executor),
 					store: Store::new(limits).map_err(Cause::CoreSetup)?,
 				}
 			}

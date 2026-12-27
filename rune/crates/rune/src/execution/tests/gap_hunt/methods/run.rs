@@ -56,6 +56,9 @@ fn scalar_graph(store: &Store, root: &crate::execution::value::Root) -> Json {
 		let (_, success, payload) = store.variant_parts(value).unwrap();
 		let payload = scalar(payload.unwrap());
 		Value::new(if success { Ok(payload) } else { Err(payload) }).unwrap()
+	} else if store.tag(value).unwrap() == Type::Option {
+		let (_, _, payload) = store.variant_parts(value).unwrap();
+		Value::new(payload.map(scalar)).unwrap()
 	} else {
 		scalar(value)
 	};

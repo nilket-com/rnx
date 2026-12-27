@@ -29,20 +29,20 @@ impl<'hir> Lower<'_, 'hir> {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn pipeline_method(&self, target: hir::ExprId, hash: Hash) -> Option<Method> {
-		if let Some(m) = [
-			Method::Chars,
-			Method::Unwrap,
-			Method::Skip,
-			Method::Take,
-			Method::Count,
-		]
-		.into_iter()
-		.find(|m| m.hash() == hash)
+		if let Some(m) = [Method::Chars, Method::Unwrap]
+			.into_iter()
+			.find(|m| m.hash() == hash)
 		{
 			return Some(m);
 		}
 		if !self.pipeline_is_origin(target) {
 			return None;
+		}
+		if let Some(m) = [Method::Skip, Method::Take, Method::Count]
+			.into_iter()
+			.find(|m| m.hash() == hash)
+		{
+			return Some(m);
 		}
 		use crate::TypeHash;
 		if hash == Method::Next.hash() {
@@ -299,12 +299,6 @@ impl<'hir> Lower<'_, 'hir> {
 			)
 		};
 		self.pipeline_proof(m, span)?;
-		if matches!(m, Method::Skip | Method::Take) || shape.as_ref().is_some_and(|s| s.len() > 1) {
-			let hir::Call::Associated { hash, .. } = c.call else {
-				return Err(self.refused(span, Refusal::Method));
-			};
-			self.adapter_sites.try_push((target, Some(hash)))?;
-		}
 		if matches!(
 			m,
 			Method::Chars | Method::Unwrap | Method::Skip | Method::Take
@@ -440,9 +434,6 @@ impl<'hir> Lower<'_, 'hir> {
 		let shape = self
 			.pipeline_shape(for_.iter, 0)
 			.ok_or_else(|| self.refused(span, Refusal::Method))?;
-		if shape.len() > 1 {
-			self.adapter_sites.try_push((for_.iter, None))?;
-		}
 		self.pipeline_proof(Method::Next, span)?;
 		if let Some(out) = out {
 			self.unit_into(out, span)?;

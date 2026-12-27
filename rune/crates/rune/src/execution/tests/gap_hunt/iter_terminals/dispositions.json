@@ -2,9 +2,9 @@
   "summary": {
     "rows": 580,
     "classifications": {
-      "Exact": 488,
-      "Inherited-refusal": 77,
-      "Intentional-D1": 13,
+      "Exact": 512,
+      "Inherited-refusal": 42,
+      "Intentional-D1": 24,
       "Retained-fuel": 2
     },
     "status": "FROZEN",
@@ -1352,36 +1352,14 @@
       "label": "matrix/chars/sum-i64",
       "source_sha256": "8c15712350cd5761f2ad3f7b4239207cf4a96d80ffba5cee645179cba184e275",
       "stock_row_sha256": "57048623251a45507b3f642021e06e1236fa4a048891357f4ace528d8b5a14c0",
-      "fresh": {
-        "location": {
-          "end": 90,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 90 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:90, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 190,
       "label": "matrix/chars/product-i64",
       "source_sha256": "ff64044cd7331dbd0f32d4beb0be9245d7e2870fd559d76668400c3ca28f230e",
       "stock_row_sha256": "2f6cfa8e68444626326f863a58035ea338b112934356e6f1223cfdd11f7fcbfc",
-      "fresh": {
-        "location": {
-          "end": 94,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 94 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:94, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 191,
@@ -1409,18 +1387,7 @@
       "label": "matrix/chars/take-skip-sum",
       "source_sha256": "2e868ad2007b3efe4d589c413c1f915f5aa9444cddb3882991685606493a8c63",
       "stock_row_sha256": "5aeb128c5e52dcba46c4da2684d358d8be5cad0bef59c478bbd8268b71c8b629",
-      "fresh": {
-        "location": {
-          "end": 106,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 106 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:106, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 195,
@@ -1434,18 +1401,7 @@
       "label": "matrix/chars/collect-object",
       "source_sha256": "73218fee6a61a4dbd8795ca7e8bd165b961d5a6455434fe6c27aa4d5fa6253e4",
       "stock_row_sha256": "d2d4cb6d75f7d4db5fab3092616db572c314e13ceaac97d76aa1bfdeb0693f28",
-      "fresh": {
-        "location": {
-          "end": 97,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 97 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:97, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 197,
@@ -1473,36 +1429,14 @@
       "label": "matrix/split/sum-i64",
       "source_sha256": "35ea9a0a3179437cf459e81215e00b7ac6fc5aecb1578d2c88650321d9cccee2",
       "stock_row_sha256": "662c7038760511c2eee2d9aa8da01e7ff64fc4f08b7fefb41f72d7bb871afb76",
-      "fresh": {
-        "location": {
-          "end": 95,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 95 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:95, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 201,
       "label": "matrix/split/product-i64",
       "source_sha256": "96ea4a43a72497ec9f954a96e1d0d0d9013d4e59b552525f07e771c6316f90b8",
       "stock_row_sha256": "d33f41073bb1acb346bfd1cf50948728cfcab8bd165d097333988fc7595e52b7",
-      "fresh": {
-        "location": {
-          "end": 99,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 99 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:99, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 202,
@@ -1530,18 +1464,7 @@
       "label": "matrix/split/take-skip-sum",
       "source_sha256": "b6f95e3c6855795ef94a7148ac092e477fc40b798762470597e52f58d6c9330e",
       "stock_row_sha256": "6c15dd174e89cd147fc25c266bb7dcc1e7140ba81f97835f6c195a5ec3b93d9a",
-      "fresh": {
-        "location": {
-          "end": 111,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 111 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:111, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 206,
@@ -1555,18 +1478,7 @@
       "label": "matrix/split/collect-object",
       "source_sha256": "20053895c3c6e2a8d8a9f6a7eb9b2fe3a399d4012b2e0757187235ad0e864945",
       "stock_row_sha256": "a5518b7b15f6f9cb0e1caa30faa0415d67233e8c311e7185258d97d5d0a051a1",
-      "fresh": {
-        "location": {
-          "end": 102,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 102 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:102, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 208,
@@ -4145,36 +4057,14 @@
       "label": "stored/skip-collect",
       "source_sha256": "60c8a8f2e70f9dfc9529380828a3d277720125de25e444b8575fa3977c86c6ce",
       "stock_row_sha256": "ae3be1ebd3a85d64094f0ba2d242c42e16fe7d1aa22a6524238c03aba0c3756d",
-      "fresh": {
-        "location": {
-          "end": 93,
-          "source": 0,
-          "start": 71
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 93 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:93, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 469,
       "label": "stored/skip-for",
       "source_sha256": "ac206931d1151eee22fa0adface6347e952ca54c363b332c10e5af5ee7de9aaf",
       "stock_row_sha256": "ae3be1ebd3a85d64094f0ba2d242c42e16fe7d1aa22a6524238c03aba0c3756d",
-      "fresh": {
-        "location": {
-          "end": 93,
-          "source": 0,
-          "start": 71
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 93 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:93, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 470,
@@ -4270,72 +4160,28 @@
       "label": "stored/tuple-held",
       "source_sha256": "1bd819dfd40bbfd380d233a9426b8de7636ac756721608a3ed99c95991f0c583",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 98,
-          "source": 0,
-          "start": 87
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 87, end: 98 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 87:98, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 479,
       "label": "stored/closure-captured",
       "source_sha256": "f38709e1fb2cc4d06920f673b53d7b3720cd1c45a383513128458c3516ccd792",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 102,
-          "source": 0,
-          "start": 92
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 92, end: 102 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 92:102, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 480,
       "label": "passed/count",
       "source_sha256": "ffd01a891e5815216151a890e49b4a82be9960471a482cf5da54c73542668e3d",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 69,
-          "source": 0,
-          "start": 59
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 59, end: 69 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 59:69, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 481,
       "label": "passed/skip",
       "source_sha256": "33b6f6e34c063e3b97b10aba65a0ed9fd0b9dc7a25fe50fb812ff8db981884e7",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 109,
-          "source": 0,
-          "start": 84
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 84, end: 109 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 84:109, kind: Custom { error: \"Method\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 59:69, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 482,
@@ -4349,54 +4195,21 @@
       "label": "returned/iter-count",
       "source_sha256": "cdeba1af2b381fa141713d298143a3df7f7c5ca7ee1b0cb34e0b1768df8f8d13",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 97,
-          "source": 0,
-          "start": 85
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 85, end: 97 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 85:97, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 484,
       "label": "returned/skip-collect",
       "source_sha256": "394a28c76d0c8c6d828d88b3ded86e623c4b129ff52a5b73250d82ad5ccee740",
       "stock_row_sha256": "ae3be1ebd3a85d64094f0ba2d242c42e16fe7d1aa22a6524238c03aba0c3756d",
-      "fresh": {
-        "location": {
-          "end": 116,
-          "source": 0,
-          "start": 95
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 95, end: 116 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:116, kind: Custom { error: \"Method\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 58:80, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 485,
       "label": "returned/range-sum",
       "source_sha256": "c4bffa190b0b724e5090b8cf088fec2c9d2cd80c609c409f0f5704c63304747c",
       "stock_row_sha256": "527e832d8654084b134960bfd22b7a85526fdd4a255dbeed710784a8a6c4a788",
-      "fresh": {
-        "location": {
-          "end": 111,
-          "source": 0,
-          "start": 94
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 94, end: 111 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 94:111, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 486,
@@ -4417,270 +4230,595 @@
       "label": "receiver/vec-count",
       "source_sha256": "53bef2b229f6f79b152395d1fed4fea19bb3eca2070a125087bd280b8d4a1977",
       "stock_row_sha256": "0d19b74206c2b9f981aef15db2e6a9e288e2a442956e8b0b54ae0658d8592448",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 77,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::vec::Vec` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0x79353ac55d9fba82, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+            "sites": [
+              {
+                "end": 77,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 77 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 77,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::vec::Vec` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:77, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::vec::Vec` has no method named `count`",
+      "stock_display": "Type `std::vec::Vec` has no matching method"
     },
     {
       "index": 489,
       "label": "receiver/vec-sum",
       "source_sha256": "3402629eb0544f023e8609e9f30734e4b7ab4b29666bfee3a97d1bba9a95690c",
       "stock_row_sha256": "4bdb792b0e5ff4966589d4a0746e7811f8359e5b4b9c30a026a41f64acef5608",
-      "fresh": {
-        "location": {
-          "end": 82,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 82 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:82, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 490,
       "label": "receiver/vec-skip",
       "source_sha256": "119d9fdedec9e158b62c09a3419c6152f543c79b0b9f3f72db2aa41dd98192c8",
       "stock_row_sha256": "89bb34cf36f5213771b5dd08789d8c873d7bf49748322bb32d6aef008083bc4d",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 77,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::vec::Vec` has no method named `skip`",
+            "kind": "MissingInstanceFunction { hash: 0xd20535d5054639e3, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+            "sites": [
+              {
+                "end": 77,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 77 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 77,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::vec::Vec` has no method named `skip`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:77, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::vec::Vec` has no method named `skip`",
+      "stock_display": "Type `std::vec::Vec` has no matching method"
     },
     {
       "index": 491,
       "label": "receiver/vec-collect",
       "source_sha256": "95022fd6db1cadcf46cc9a86d8d328cf6e7cd6a7bd6bd177114123dac03ae2e1",
       "stock_row_sha256": "4e0b069f1a5354ce9547e52f9ac275a6d857f40e4b42e175ce897382d7ee1ac6",
-      "fresh": {
-        "location": {
-          "end": 84,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 84 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:84, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 492,
       "label": "receiver/range-count",
       "source_sha256": "bc3a516ad4673416fefb176a7e93995e9deb90aea8d1f59db13dca560e7b2da1",
       "stock_row_sha256": "40744f58a0ee494efc7e0927ab80f9de421adf70ee31b000a45f9f7b49af65b7",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 78,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::ops::Range` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0xc824100f111622ca, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x700a34bcd6630cba }) }",
+            "sites": [
+              {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::ops::Range` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::ops::Range` has no method named `count`",
+      "stock_display": "Type `std::ops::Range` has no matching method"
     },
     {
       "index": 493,
       "label": "receiver/range-sum",
       "source_sha256": "ba46a0a9ce33a6fc5e8d97ae3065a757fa23f3c934b3d3e10adbd5b107ef0459",
       "stock_row_sha256": "c610c71e63dcf03363aaae6163f56307434897e571e52a14d1ac58ecb54a5f08",
-      "fresh": {
-        "location": {
-          "end": 83,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 83 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:83, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 494,
       "label": "receiver/range-take",
       "source_sha256": "3a1a41c9a105a35de6befa9bb40cd5703ec3e0571d69bd854358aa539db65913",
       "stock_row_sha256": "0e5bf0cc614d9f0241fb80a87b723a4005bf977392eddf46a55f30c638a59ae5",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 78,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::ops::Range` has no method named `take`",
+            "kind": "MissingInstanceFunction { hash: 0x2348b22ec905fb76, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x700a34bcd6630cba }) }",
+            "sites": [
+              {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::ops::Range` has no method named `take`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::ops::Range` has no method named `take`",
+      "stock_display": "Type `std::ops::Range` has no matching method"
     },
     {
       "index": 495,
       "label": "receiver/int-count",
       "source_sha256": "8baa819cd9d83056c5a929359d14dc3bb9a2dcf19d3fb5054b11c6df6bb8fd23",
       "stock_row_sha256": "a27b42a4ad2ad4791d5a02c58513f24425e78bc1faa23d035b6bb4a937445f8e",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 73,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::i64` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0xa483b5350e11323f, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x1cad9186c9641c4f }) }",
+            "sites": [
+              {
+                "end": 73,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 73 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 73,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::i64` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:73, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::i64` has no method named `count`",
+      "stock_display": "Type `std::i64` has no matching method"
     },
     {
       "index": 496,
       "label": "receiver/int-sum",
       "source_sha256": "f2db7556b4a3db9d7711c8c025a06c387fc6c13baf130c25ae07e0489d2bf87f",
       "stock_row_sha256": "21d6d0dc26d5f8a60377c312d64ff440d597dc567b9303cf0c662bed8094c8bd",
-      "fresh": {
-        "location": {
-          "end": 78,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 497,
       "label": "receiver/string-count",
       "source_sha256": "f140e982144db3681a36051824686b876ade08ec1ea1892dc48e03a51e72d597",
       "stock_row_sha256": "7ed2e5f6733bb7c7a25e90547d3e42ee4b47a8b9a871c69c380fce3541982c77",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 76,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::string::String` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0xbada56bef1a7997c, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x2f4720d36d2b70c }) }",
+            "sites": [
+              {
+                "end": 76,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 76 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 76,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::string::String` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:76, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::string::String` has no method named `count`",
+      "stock_display": "Type `std::string::String` has no matching method"
     },
     {
       "index": 498,
       "label": "receiver/string-skip",
       "source_sha256": "458f303344e7d9fc7ed6477f84e97c75f2159987ef0a85083be752a9da50febe",
       "stock_row_sha256": "8c0dd1fc6375fb91b593cd98e9e7c992f4cdbc35819400fd6dd72d1f4caf2f2d",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 76,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::string::String` has no method named `skip`",
+            "kind": "MissingInstanceFunction { hash: 0x11ea59aea97e1a1d, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x2f4720d36d2b70c }) }",
+            "sites": [
+              {
+                "end": 76,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 76 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 76,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::string::String` has no method named `skip`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:76, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::string::String` has no method named `skip`",
+      "stock_display": "Type `std::string::String` has no matching method"
     },
     {
       "index": 499,
       "label": "receiver/option-count",
       "source_sha256": "278018d10886707d486c843675e7f2834ec77d61ea4b5d2a5f044562d0f49e4c",
       "stock_row_sha256": "756e5c4c99fed58e586860cd357ed709b3eb6da5525b3c2bc1537426adc27947",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 79,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::option::Option` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0x78bbab97a96c1008, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc0958f246e193e78 }) }",
+            "sites": [
+              {
+                "end": 79,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 79 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 79,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::option::Option` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:79, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::option::Option` has no method named `count`",
+      "stock_display": "Type `std::option::Option` has no matching method"
     },
     {
       "index": 500,
       "label": "receiver/object-count",
       "source_sha256": "403e5eb1c8f63d37d63fea84a43c6530c8afa55f258af771a32ee98a323de5cb",
       "stock_row_sha256": "f0760cd9c270ed29fb0c20bf962f7f168f6d9e74d74e9456b94e0688f48d413e",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 78,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::object::Object` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0x977208c45e61ae55, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x2f5c2c7799148025 }) }",
+            "sites": [
+              {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::object::Object` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::object::Object` has no method named `count`",
+      "stock_display": "Type `std::object::Object` has no matching method"
     },
     {
       "index": 501,
       "label": "receiver/tuple-sum",
       "source_sha256": "231008481e2abcff565e6d1969a0760dda5f4d0b3c002f4b44443bd0e02e44b3",
       "stock_row_sha256": "3471f62c129698de869d8edf44d1f8ded4c3e3371d771225c2c9a8d28659c172",
-      "fresh": {
-        "location": {
-          "end": 82,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 82 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:82, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 502,
       "label": "receiver/struct-count",
       "source_sha256": "0bf250204c26b2418427d5848cd6625763783257c2bed94f60db74aa0cb0867f",
       "stock_row_sha256": "cb8e135ad6fa690e0532a99a4226e4faf7d0e0c86269a08169d1054a0e2efb36",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 78,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `P` has no method named `count`",
+            "kind": "MissingInstanceFunction { hash: 0xfe51a40d11ec6717, instance: Runtime(Rtti { kind: Struct, hash: 0x467f80bed6994967, variant_hash: 0x0, item: P, fields: {\"x\": 0} }) }",
+            "sites": [
+              {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 78,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `P` has no method named `count`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `P` has no method named `count`",
+      "stock_display": "Type `P` has no matching method"
     },
     {
       "index": 503,
@@ -4750,36 +4888,63 @@
       "label": "receiver/into-iter-count",
       "source_sha256": "31c8cd5f8565729301e4cb97bcddedbfe0b4bcc19c1c7d66bbea8e32b1390934",
       "stock_row_sha256": "9e1a0a12043884b6b93c09818188cb859d4911745df20780f85b248a3b638b5c",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 89,
-          "source": 0,
-          "start": 64
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::vec::Vec` has no method named `into_iter`",
+            "kind": "MissingInstanceFunction { hash: 0x774dcc1a402822c7, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+            "sites": [
+              {
+                "end": 81,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 81,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::vec::Vec` has no method named `into_iter`\n  at c17d.rn:1:65"
+        },
+        "diagnostics": "[]"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::vec::Vec` has no method named `into_iter`",
+      "stock_display": "Type `std::vec::Vec` has no matching method"
     },
     {
       "index": 506,
       "label": "receiver/iter-into-iter-count",
       "source_sha256": "7b836e36ddcae237bc50edf4b946d073e6d37fab34e0a77eefc0a2adb0687af3",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 96,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 96 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:96, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 507,
@@ -5240,18 +5405,18 @@
       "label": "compile/skip-turbofish",
       "source_sha256": "fade793f1b515fbef2fb790e76eb94b89fb60b4c28dc282019881b5cdd5a659a",
       "stock_row_sha256": "4db05da8c75be2664a258d7f4b0fa0b2f4c3f71bc38438e4ac3f67a9ab8e863a",
+      "classification": "Inherited-refusal",
       "fresh": {
         "location": {
-          "end": 97,
+          "end": 89,
           "source": 0,
           "start": 64
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 97 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
         "refusal": "Method",
         "status": "refused"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:97, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]"
     },
     {
       "index": 543,
@@ -5294,54 +5459,54 @@
       "label": "compile/skip-no-arg",
       "source_sha256": "7b908084c4a4304e0e16c74c9a7af890b56fbfe2ef12e9bc7977f0dfe86c6042",
       "stock_row_sha256": "f71bcba15e538269e25d9abf9a4e236a5873165bd045fbecd7ec51ace7fe804c",
+      "classification": "Inherited-refusal",
       "fresh": {
         "location": {
-          "end": 89,
+          "end": 81,
           "source": 0,
           "start": 64
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
+        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 81 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
+        "refusal": "Arity",
         "status": "refused"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:81, kind: Custom { error: \"Arity\" } }) })]"
     },
     {
       "index": 546,
       "label": "compile/skip-two-args",
       "source_sha256": "aed731bce39bd9b2771b234c66926e1013ebb97a0c2826a6c1574edf056f8473",
       "stock_row_sha256": "fdfaa1cdde609d85e3a30a2f70956c58e461fd4095908e591ddca4571611e7f4",
+      "classification": "Inherited-refusal",
       "fresh": {
         "location": {
-          "end": 92,
+          "end": 84,
           "source": 0,
           "start": 64
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 92 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
+        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 84 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
+        "refusal": "Arity",
         "status": "refused"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:92, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:84, kind: Custom { error: \"Arity\" } }) })]"
     },
     {
       "index": 547,
       "label": "compile/take-no-arg",
       "source_sha256": "3e7fbe09adacc14c88ff018ac970a667887ede5fce365d855864a1aaf3edbd83",
       "stock_row_sha256": "f71bcba15e538269e25d9abf9a4e236a5873165bd045fbecd7ec51ace7fe804c",
+      "classification": "Inherited-refusal",
       "fresh": {
         "location": {
-          "end": 89,
+          "end": 81,
           "source": 0,
           "start": 64
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
+        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 81 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
+        "refusal": "Arity",
         "status": "refused"
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:81, kind: Custom { error: \"Arity\" } }) })]"
     },
     {
       "index": 548,
@@ -5525,18 +5690,7 @@
       "label": "compile/range-into-iter",
       "source_sha256": "b8e31c01af7e95bd56feed9359039c7b63b6d38e87e94df390924d0a9bfd2c9d",
       "stock_row_sha256": "54ab892332c5141899a565c1f8f2026c186237d1e55d7f27ac08da6a65cef249",
-      "fresh": {
-        "location": {
-          "end": 105,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 105 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:105, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 561,

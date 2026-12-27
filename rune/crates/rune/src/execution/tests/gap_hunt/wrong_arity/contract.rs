@@ -168,8 +168,8 @@ fn verify_case(
 
 const EXPECTED_COUNTS: [(&str, u64); 5] = [
 	("Exact", 85),
-	("Inherited-refusal", 217),
+	("Inherited-refusal", 209),
 	("Intentional-D1", 2),
-	("Refused-arity", 77),
+	("Refused-arity", 85),
 	("Refused-limit", 4),
 ];

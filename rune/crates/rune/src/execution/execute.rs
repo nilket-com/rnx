@@ -395,6 +395,12 @@ pub struct Executor {
 	/// so `Executor` stays `Send`.
 	#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 	no_region_code: u32,
+	/// A program that stopped at a comparison which waits for the step of an
+	/// adapter. `run_steps` goes on with it.
+	parked: Option<diagnostic_locations::Parked>,
+	/// The frames are of several programs, so none of them alone can tell the
+	/// position of an error, see `CrossInvocation::failure`.
+	crossing: bool,
 }
 
 /// Preparation stopped before argument transfer or program execution.
@@ -521,6 +527,8 @@ impl Executor {
 			test_fail_key_copy: false,
 			#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 			no_region_code: 0,
+			parked: None,
+			crossing: false,
 		})
 	}
 
@@ -849,16 +857,51 @@ impl Executor {
 				self.active_host_runtime = None;
 				Ok(value)
 			}
-			Err(failure) => self.return_failure(failure),
+			Err(failure) => self.return_failure(code, store, failure),
 		}
 	}
 
 	// Keep the wide failure payload off the successful result-conversion path.
 	#[cold]
 	#[inline(never)]
-	fn return_failure(&mut self, failure: Failure) -> core::result::Result<Root, Failure> {
+	fn return_failure(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		failure: Failure,
+	) -> core::result::Result<Root, Failure> {
+		let result = self.run_steps(code, store, failure);
 		self.active_host_runtime = None;
-		Err(failure)
+		result
+	}
+
+	/// Goes on while the program stopped at a comparison that waits for the step
+	/// of an adapter. `invoke_args` knows nothing of it: any change to that
+	/// function makes the instructions of all programs slower.
+	#[cold]
+	#[inline(never)]
+	fn run_steps(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		failure: Failure,
+	) -> core::result::Result<Root, Failure> {
+		let mut left = failure.remaining_work;
+		let mut result = Err(failure);
+		while self.parked.is_some() {
+			let fuel = left.unwrap_or(0);
+			// No function has this number, see `enter`.
+			#[cfg(not(all(feature = "native-code", target_arch = "x86_64", target_os = "linux")))]
+			let next = self.invoke_args(code, store, u32::MAX, Args::Values(&[]), fuel);
+			#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
+			let next = self.invoke_native(code, store, u32::MAX, Args::Values(&[]), fuel);
+			result = next.map_err(|mut failure| {
+				left = Some(failure.remaining_work.unwrap_or(fuel));
+				failure.remaining_work = left;
+				failure
+			});
+		}
+		result
 	}
 
 	#[cold]
@@ -1124,6 +1167,20 @@ impl Executor {
 		}
 		if id == super::code::ARRAY_SET {
 			return self.array_set_call(store, function, base, out, args_start, args_len);
+		}
+		// Asked at the end of every loop that can draw from a held adapter.
+		if id == crate::function::held::Operation::Wanted.id() {
+			let slot = *function
+				.args
+				.get(args_start as usize)
+				.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+			let value = self
+				.slots
+				.get(base + slot as usize)
+				.copied()
+				.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+			let wanted = Value::Bool(store.step_wanted(value));
+			return self.put(store, base + out as usize, wanted);
 		}
 		if super::code::variant_test_id(id).is_some() {
 			if args_len != 1 {
@@ -2697,6 +2754,64 @@ impl Executor {
 		Ok(())
 	}
 
+	/// Takes the parked frames back and finishes the comparison at which the
+	/// last one stopped. Without them, `enter` was given a wrong function.
+	#[cold]
+	#[inline(never)]
+	fn unpark(&mut self, code: &Code, store: &mut Store) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		self.parked.take().ok_or_else(invalid)?.publish(self);
+		self.resume_comparison(code, code, store)
+	}
+
+	/// Finishes the comparison at which the last frame, of `code`, stopped.
+	fn resume_comparison(&mut self, code: &Code, callee: &Code, store: &mut Store) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let frame = *self.frames.last().ok_or_else(invalid)?;
+		let function = code.function(frame.function).ok_or_else(invalid)?;
+		let source_pc = frame.pc.checked_sub(1).ok_or_else(invalid)?;
+		let instruction = function.cached_ref(source_pc).ok_or_else(invalid)?;
+		self.finish_comparison(callee, store, &instruction.op, frame.base, source_pc)
+			.map_err(|e| e.at(function.locations[source_pc]))
+	}
+
+	/// Calls the function that finishes the comparison of `op`, which waits for
+	/// the step of an adapter. Its result goes where that of `op` does.
+	#[cold]
+	#[inline(never)]
+	fn finish_comparison(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		op: &Op,
+		base: usize,
+		source_pc: usize,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let (cell, function) = store.waiting_comparison()?;
+		let (Op::Binary { out, .. }, Value::Function { code: owner, id }) = (op, function) else {
+			return Err(invalid());
+		};
+		if owner != code.id() {
+			return Err(invalid());
+		}
+		let slots = code.function(id).ok_or_else(invalid)?.slots as usize;
+		let pushed = self.push_call(
+			store,
+			slots,
+			Args::Values(&[cell]),
+			Frame {
+				function: id,
+				pc: 0,
+				base: 0,
+				out: Some(base + *out as usize),
+				callsite_pc: source_pc as u32,
+			},
+		);
+		store.release(cell)?;
+		pushed.map_err(|failure| failure.error)
+	}
+
 	fn rollback_call(
 		&mut self,
 		store: &mut Store,
@@ -2729,9 +2844,9 @@ impl Executor {
 		args: Args<'_>,
 		out: Option<usize>,
 	) -> core::result::Result<(), CallSetupFailure> {
-		let f = code
-			.function(function)
-			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		let Some(f) = code.function(function) else {
+			return Ok(self.unpark(code, store)?);
+		};
 		if args.len() != f.parameters as usize {
 			return Err(error(ErrorKind::InvalidCode).into());
 		}
@@ -2914,6 +3029,13 @@ fn guarded_operand(
 	true
 }
 
+/// Whether the call draws from an iterator that may be a held adapter.
+fn held_operation(op: &Op) -> bool {
+	matches!(op, Op::Call { function, .. } if *function == code::NEXT_METHOD
+		|| *function == crate::function::iter_terminal::Intrinsic::RequireNext.id()
+		|| crate::function::held::Operation::from_id(*function).is_some())
+}
+
 fn enrich_error(
 	mut error: Error,
 	store: &Store,
@@ -2943,15 +3065,19 @@ fn enrich_error(
 		return error;
 	}
 	if matches!(error.detail, Detail::ReadExclusive | Detail::WriteExclusive)
-		&& matches!(
+		&& (matches!(
 			op,
 			Op::Len { .. }
 				| Op::Clone { .. }
 				| Op::Push { .. }
 				| Op::Set { .. }
 				| Op::IterStart { .. }
+				| Op::IterNext { .. }
 				| Op::Template { .. }
-		) {
+		) || held_operation(op)
+			// A comparison only writes to an iterator that it draws from.
+			|| matches!(op, Op::Binary { .. }) && error.detail == Detail::WriteExclusive)
+	{
 		let access = if error.detail == Detail::ReadExclusive {
 			super::error::MovedAccess::Read
 		} else {
@@ -3371,10 +3497,12 @@ impl Executor {
 		#[cfg(not(all(feature = "native-code", target_arch = "x86_64", target_os = "linux")))]
 		return self
 			.invoke_args(code, store, function, args, fuel)
+			.or_else(|failure| self.run_steps(code, store, failure))
 			.map(|root| root.value);
 		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 		return self
 			.invoke_native(code, store, function, args, fuel)
+			.or_else(|failure| self.run_steps(code, store, failure))
 			.map(|root| root.value);
 	}
 
@@ -3401,10 +3529,12 @@ impl Executor {
 		#[cfg(not(all(feature = "native-code", target_arch = "x86_64", target_os = "linux")))]
 		return self
 			.invoke_args(code, store, function, Args::Values(args), fuel)
+			.or_else(|failure| self.run_steps(code, store, failure))
 			.map(|root| root.value);
 		#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 		return self
 			.invoke_native(code, store, function, Args::Values(args), fuel)
+			.or_else(|failure| self.run_steps(code, store, failure))
 			.map(|root| root.value);
 	}
 }

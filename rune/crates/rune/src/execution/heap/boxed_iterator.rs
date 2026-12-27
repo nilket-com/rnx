@@ -15,6 +15,67 @@ pub(super) enum Kind {
 	Take(Box<text_pipeline::Adapter>),
 	/// Gives nothing: keeps a function from being moved while it is called.
 	Hold,
+	/// The elements `index..end` of a list, once its iterator was read from its
+	/// back.
+	Window(Window),
+	/// A view of the source from its back.
+	Back,
+	/// A held adapter. The source is the tuple of its parts, see `heap::held`.
+	Call(Step, Held),
+	/// The lock of a held adapter while its step runs.
+	Guard {
+		back: bool,
+	},
+	/// A comparison that waits for the step of an adapter. The source is the
+	/// tuple of all that it holds.
+	Comparison(crate::alloc::Box<super::comparison::Comparison>),
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Window {
+	pub(super) index: usize,
+	pub(super) end: usize,
+}
+/// The kinds of held adapters, by the number of `function::held::Method::kind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Held {
+	Map,
+	Filter,
+	FilterMap,
+	FlatMap,
+	Enumerate,
+	Chain,
+	Skip,
+	Take,
+	Peekable,
+}
+impl Held {
+	const ALL: [(Self, TypeName); 9] = [
+		(Self::Map, TypeName::Map),
+		(Self::Filter, TypeName::Filter),
+		(Self::FilterMap, TypeName::FilterMap),
+		(Self::FlatMap, TypeName::FlatMap),
+		(Self::Enumerate, TypeName::Enumerate),
+		(Self::Chain, TypeName::Chain),
+		(Self::Skip, TypeName::Skip),
+		(Self::Take, TypeName::Take),
+		(Self::Peekable, TypeName::Peekable),
+	];
+	pub(super) fn new(kind: u64) -> Option<Self> {
+		Self::ALL.get(usize::try_from(kind).ok()?).map(|(h, _)| *h)
+	}
+	fn type_name(self) -> TypeName {
+		Self::ALL[self as usize].1
+	}
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+	Idle,
+	/// Asked for an element that only the step function can make.
+	Wanted {
+		back: bool,
+	},
+	Ready,
+	End,
 }
 impl State {
 	#[cold]
@@ -25,11 +86,17 @@ impl State {
 			Kind::Chars(_) => TypeName::Chars,
 			Kind::Skip(_) => TypeName::Skip,
 			Kind::Take(_) => TypeName::Take,
-			Kind::Hold => TypeName::Function,
+			Kind::Hold | Kind::Guard { .. } | Kind::Comparison(_) => TypeName::Function,
+			Kind::Window(_) => TypeName::VecIter,
+			Kind::Back => TypeName::Rev,
+			Kind::Call(_, held) => held.type_name(),
 		}
 	}
 	pub(super) fn is_split(&self) -> bool {
-		!matches!(self.kind, Kind::Range(_) | Kind::Hold)
+		matches!(
+			self.kind,
+			Kind::Split(_) | Kind::Chars(_) | Kind::Skip(_) | Kind::Take(_)
+		)
 	}
 }
 impl Store {
@@ -49,7 +116,10 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn detach_boxed_lease(&mut self, state: &State) -> Result<()> {
-		if matches!(state.kind, Kind::Chars(_) | Kind::Split(_) | Kind::Hold) {
+		if matches!(
+			state.kind,
+			Kind::Chars(_) | Kind::Split(_) | Kind::Hold | Kind::Window(_)
+		) {
 			if let Some(h) = state.source {
 				let entry = self.entry_mut(h)?;
 				entry.readers = entry
@@ -57,8 +127,13 @@ impl Store {
 					.checked_sub(1)
 					.ok_or_else(|| err(ErrorKind::InvalidHandle))?;
 			}
+			return Ok(());
 		}
-		Ok(())
+		match (&state.kind, state.source) {
+			(Kind::Guard { .. }, Some(cell)) => self.step_unlock(cell),
+			(Kind::Comparison(comparison), _) => self.comparison_leases(comparison, false),
+			_ => Ok(()),
+		}
 	}
 }
 #[cfg(test)]

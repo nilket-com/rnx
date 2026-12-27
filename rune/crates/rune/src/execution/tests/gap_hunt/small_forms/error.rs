@@ -12,6 +12,7 @@ pub(super) fn type_info(
 		TypeName::FilterMap => TypeInfo::named::<crate::modules::iter::FilterMap>(),
 		TypeName::FlatMap => TypeInfo::named::<crate::modules::iter::FlatMap>(),
 		TypeName::Enumerate => TypeInfo::named::<crate::modules::iter::Enumerate>(),
+		TypeName::Peekable => TypeInfo::named::<crate::modules::iter::Peekable>(),
 		TypeName::Chain => TypeInfo::named::<crate::modules::iter::Chain>(),
 		TypeName::Rev => TypeInfo::named::<crate::modules::iter::Rev>(),
 		TypeName::Unit | TypeName::Tuple => TypeInfo::named::<rt::OwnedTuple>(),

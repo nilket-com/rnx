@@ -118,18 +118,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 109:120, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Inherited-refusal",
-    "fresh": {
-     "location": {
-      "end": 156,
-      "source": 0,
-      "start": 133
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 133, end: 156 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-     "refusal": "Method",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 133:156, kind: Custom { error: \"Method\" } }) })]"
+    "classification": "Exact"
    }
   },
   {
@@ -297,18 +286,56 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:115, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Inherited-refusal",
+    "classification": "Intentional-D1",
     "fresh": {
-     "location": {
-      "end": 145,
-      "source": 0,
-      "start": 102
+     "observation": {
+      "events": [],
+      "outcome": {
+       "chain": [],
+       "class": "Type",
+       "display": "Type `std::vec::Vec` has no method named `map`",
+       "kind": "MissingInstanceFunction { hash: 0xdbf16cf0739e15ce, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+       "sites": [
+        {
+         "end": 128,
+         "source": 0,
+         "start": 102
+        }
+       ],
+       "status": "error"
+      },
+      "reuse": {
+       "graph": {
+        "nodes": [
+         [
+          "I64",
+          "0x1cad9186c9641c4f",
+          "7"
+         ]
+        ],
+        "root": 0
+       },
+       "status": "value"
+      }
      },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 102, end: 145 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-     "refusal": "Method",
-     "status": "refused"
+     "logical": {
+      "context": [],
+      "frames": [
+       {
+        "location": {
+         "end": 128,
+         "source": 0,
+         "start": 102
+        },
+        "role": "Origin"
+       }
+      ],
+      "rendered": "Type `std::vec::Vec` has no method named `map`\n  at c17e.rn:1:103"
+     },
+     "diagnostics": "[]"
     },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:145, kind: Custom { error: \"Method\" } }) })]"
+    "fresh_display": "Type `std::vec::Vec` has no method named `map`",
+    "stock_display": "Type `std::vec::Vec` has no matching method"
    }
   }
  ]

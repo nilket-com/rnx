@@ -228,13 +228,13 @@
 			"name": "extra-39",
 			"source": "pub fn main(){format!(\"{}\",[1,2].iter().skip(1))}",
 			"source_sha256": "96919e76e3ef98041e197663fc71405f7e97d7c767e6515878ce20abb7dbccf3",
-			"policy": "Compile-refused Method"
+			"policy": "Stock-exact"
 		},
 		{
 			"name": "extra-40",
 			"source": "pub fn main(){format!(\"{:?}\",[1,2].iter().skip(1))}",
 			"source_sha256": "a0154ef7479e204382920a0a2c0fb6b7738416012c9719f2f86f4eae6aba77e7",
-			"policy": "Compile-refused Method"
+			"policy": "Intentional opaque Debug address"
 		},
 		{
 			"name": "extra-41",
@@ -462,13 +462,13 @@
 			"name": "moved-14",
 			"source": "pub fn main(){let it=[1].iter().skip(1);let alias=it;drop(it);format!(\"{}\",alias)}",
 			"source_sha256": "fcb07d1e36cfae4c88c4ff8b9f6e2edef738b8f85ef1b6379696caa653aaa56d",
-			"policy": "Compile-refused Method"
+			"policy": "Stock-exact"
 		},
 		{
 			"name": "moved-15",
 			"source": "pub fn main(){let it=[1].iter().skip(1);let alias=it;drop(it);format!(\"{:?}\",alias)}",
 			"source_sha256": "216f811c300b7fbc2262060818c9ad31cec90ec9d3b16996f431718c90cf57d4",
-			"policy": "Compile-refused Method"
+			"policy": "Intentional opaque Debug address"
 		}
 	]
 }

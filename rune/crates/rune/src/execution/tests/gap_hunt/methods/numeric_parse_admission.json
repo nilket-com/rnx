@@ -4,6 +4,20 @@
     "record": "0505",
     "policy": "Exact live stock observation for a range receiver"
   },
+  "056": {
+    "source_sha256": "0dd214f616da1d349cfc4c9d1c492feba1b8b8fc50b46b202b633882c8ca2372",
+    "record": "0506",
+    "policy": "Exact live stock observation for the next_back method of an iterator"
+  },
+  "057": {
+    "source_sha256": "d442805b61621ccbecbe4650cfcf77b0b3f281d5556ee6723ab33d25c44a4894",
+    "record": "0506",
+    "policy": "Exact live stock observation for a missing method on an integer",
+    "display": {
+      "before": "Missing instance function `0xd9fd110114ada9a6` for `std::i64`",
+      "after": "Type `std::i64` has no method named `next_back`"
+    }
+  },
   "059": {
     "source_sha256": "495eb68457aee62409a10f2d2b1162a47c6800035eef6c8929fd1767490f7527",
     "record": "0379",

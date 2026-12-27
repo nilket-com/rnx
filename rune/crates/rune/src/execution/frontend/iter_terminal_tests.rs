@@ -45,16 +45,8 @@ fn direct_chains_and_proved_cursors_are_admitted() {
 		assert!(compile(source, &context).is_ok(), "{source}");
 	}
 	for source in [
-		"pub fn main(){let it=[1].iter().skip(1);it.count()}",
-		"pub fn main(){let it=[1].iter().skip(1);for x in it{}}",
-		"fn f(it){it.count()} pub fn main(){f([1].iter())}",
-		"fn f(){[1].iter().skip(1)} pub fn main(){f().count()}",
-		"pub fn main(){[1].iter().skip(1)}",
-		"pub fn main(){[1].count()}",
 		"pub fn main(){[1].iter().sum()}",
 		"use std::collections::HashSet; pub fn main(){[1].iter().collect::<HashSet>()}",
-		"pub fn main(){[1].iter().into_iter().count()}",
-		"pub fn main(){let it=[1].iter();it.next();it.skip(1).next()}",
 	] {
 		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
 	}

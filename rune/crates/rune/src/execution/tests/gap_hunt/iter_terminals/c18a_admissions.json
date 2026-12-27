@@ -70,18 +70,56 @@
     "classification": "Inherited-refusal"
    },
    "admitted": {
+    "classification": "Intentional-D1",
     "fresh": {
-     "location": {
-      "end": 123,
-      "source": 0,
-      "start": 102
+     "observation": {
+      "events": [],
+      "outcome": {
+       "chain": [],
+       "class": "Type",
+       "display": "Type `std::vec::Vec` has no method named `count`",
+       "kind": "MissingInstanceFunction { hash: 0x79353ac55d9fba82, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+       "sites": [
+        {
+         "end": 123,
+         "source": 0,
+         "start": 102
+        }
+       ],
+       "status": "error"
+      },
+      "reuse": {
+       "graph": {
+        "nodes": [
+         [
+          "I64",
+          "0x1cad9186c9641c4f",
+          "7"
+         ]
+        ],
+        "root": 0
+       },
+       "status": "value"
+      }
      },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 102, end: 123 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-     "refusal": "Method",
-     "status": "refused"
+     "logical": {
+      "context": [],
+      "frames": [
+       {
+        "location": {
+         "end": 123,
+         "source": 0,
+         "start": 102
+        },
+        "role": "Origin"
+       }
+      ],
+      "rendered": "Type `std::vec::Vec` has no method named `count`\n  at c17d.rn:1:103"
+     },
+     "diagnostics": "[]"
     },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:123, kind: Custom { error: \"Method\" } }) })]",
-    "classification": "Inherited-refusal"
+    "fresh_display": "Type `std::vec::Vec` has no method named `count`",
+    "stock_display": "Type `std::vec::Vec` has no matching method"
    }
   },
   {

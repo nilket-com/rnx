@@ -17,6 +17,7 @@ mod collection_get;
 mod comparison;
 mod formatting;
 mod growth;
+mod held;
 pub(crate) mod host_value;
 #[cfg(test)]
 mod host_value_tests;
@@ -477,6 +478,8 @@ pub struct Store {
 	_local: core::marker::PhantomData<std::rc::Rc<()>>,
 	// Cold entry-admission proof, allocated only by a Struct constructor.
 	struct_census: Option<Box<admission::StructCensus>>,
+	/// A comparison that waits for script code, until the interpreter takes it.
+	waiting: Option<Value>,
 }
 
 fn err(kind: ErrorKind) -> Error {
@@ -526,6 +529,7 @@ impl Store {
 			format_capacity_extra: 0,
 			_local: core::marker::PhantomData,
 			struct_census: None,
+			waiting: None,
 		})
 	}
 

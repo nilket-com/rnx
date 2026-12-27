@@ -187,6 +187,7 @@ fn type_info(
 		TypeName::Enumerate => TypeInfo::named::<crate::modules::iter::Enumerate>(),
 		TypeName::Chain => TypeInfo::named::<crate::modules::iter::Chain>(),
 		TypeName::Rev => TypeInfo::named::<crate::modules::iter::Rev>(),
+		TypeName::Peekable => TypeInfo::named::<crate::modules::iter::Peekable>(),
 		TypeName::Unit | TypeName::Tuple => TypeInfo::any::<rt::OwnedTuple>(),
 		TypeName::Bool => TypeInfo::named::<bool>(),
 		TypeName::Function => TypeInfo::any::<rt::Function>(),

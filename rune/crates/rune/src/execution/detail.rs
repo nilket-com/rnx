@@ -51,6 +51,7 @@ pub enum TypeName {
 	Enumerate,
 	Chain,
 	Rev,
+	Peekable,
 }
 
 #[allow(missing_docs)]
@@ -291,6 +292,13 @@ pub enum Detail {
 	NoLenProtocol {
 		found: TypeName,
 	},
+	MissingNextBack {
+		found: TypeName,
+		/// Elements were to be skipped.
+		nth: bool,
+	},
+	/// Not an error: a comparison waits for script code. No caller sees it.
+	Suspended,
 	SignedRangeLength {
 		start: i64,
 		end: i64,
@@ -528,6 +536,7 @@ impl TypeName {
 			Self::Enumerate => crate::modules::iter::Enumerate::HASH,
 			Self::Chain => crate::modules::iter::Chain::HASH,
 			Self::Rev => crate::modules::iter::Rev::HASH,
+			Self::Peekable => crate::modules::iter::Peekable::HASH,
 			Self::RangeIter => rt::range::RangeIter::<i64>::HASH,
 			Self::UnsignedRangeIter => rt::range::RangeIter::<u64>::HASH,
 			Self::CharRangeIter => rt::range::RangeIter::<char>::HASH,
@@ -598,7 +607,15 @@ impl TypeName {
 			| Type::CharSplit
 			| Type::Chars
 			| Type::Skip
-			| Type::Take => Self::Type,
+			| Type::Take
+			| Type::Map
+			| Type::Filter
+			| Type::FilterMap
+			| Type::FlatMap
+			| Type::Enumerate
+			| Type::Chain
+			| Type::Rev
+			| Type::Peekable => Self::Type,
 		}
 	}
 }
@@ -663,6 +680,7 @@ impl fmt::Display for TypeName {
 			Self::Enumerate => "std::iter::Enumerate",
 			Self::Chain => "std::iter::Chain",
 			Self::Rev => "std::iter::Rev",
+			Self::Peekable => "std::iter::Peekable",
 			Self::RangeIter => "std::ops::RangeIter<std::i64>",
 			Self::UnsignedRangeIter => "std::ops::RangeIter<std::u64>",
 			Self::CharRangeIter => "std::ops::RangeIter<std::char>",
@@ -1021,6 +1039,11 @@ impl fmt::Display for Message<'_> {
 			}
 			ExpectedChar { found } => write!(f, "Expected type `std::char` but found `{found}`"),
 			NoLenProtocol { found } => write!(f, "Missing protocol function `LEN` for `{found}`"),
+			Suspended => f.write_str("The comparison waits"),
+			MissingNextBack { found, nth } => {
+				let name = if nth { "NTH_BACK" } else { "NEXT_BACK" };
+				write!(f, "Missing protocol function `{name}` for `{found}`")
+			}
 			SignedRangeLength { start, end } => {
 				write!(
 					f,
@@ -1392,6 +1415,14 @@ mod iteration_hash_tests {
 			Chars,
 			Skip,
 			Take,
+			Map,
+			Filter,
+			FilterMap,
+			FlatMap,
+			Enumerate,
+			Chain,
+			Rev,
+			Peekable,
 		] {
 			let tag = Tag::of_iterator(name).unwrap();
 			assert_eq!(tag.iterator_name(), Some(name));

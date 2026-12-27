@@ -23,19 +23,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 32:56, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "kind": "Unsupported",
-          "location": {
-            "end": 56,
-            "source": 0,
-            "start": 32
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 32, end: 56 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 32:56, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     }
   ]

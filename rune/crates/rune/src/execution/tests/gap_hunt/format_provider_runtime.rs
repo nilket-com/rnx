@@ -363,21 +363,6 @@ fn s7a_contract() {
 		let (actual, audit) = observe(row["source"].as_str().unwrap(), "c5-main");
 		assert_eq!(audit["no_cleanup_error"], true, "{}", row["name"]);
 		assert_eq!(audit["reuse"], true);
-		let supplement: Json =
-			serde_json::from_str(include_str!("s7a_compile_controls.json")).unwrap();
-		assert_eq!(supplement["rows"].as_array().unwrap().len(), 2);
-		let overlay = supplement["rows"]
-			.as_array()
-			.unwrap()
-			.iter()
-			.find(|v| v["name"] == row["name"]);
-		if let Some(overlay) = overlay {
-			assert_eq!(overlay["source_sha256"], row["source_sha256"]);
-			assert_eq!(overlay["original_policy"], row["policy"]);
-			assert_eq!(actual["status"], "refused");
-			assert_eq!(actual["refusal"], "Some(Method)");
-			continue;
-		}
 		let policy = row["policy"].as_str().unwrap();
 		if let Some(reason) = policy.strip_prefix("Compile-refused ") {
 			let expected = match reason {

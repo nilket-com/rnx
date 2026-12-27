@@ -805,19 +805,3 @@ fn a_failure_in_a_chain_keeps_the_elements_before_it() {
 		}
 	}
 }
-
-/// The method of a script could keep the chain, which has no value of its own.
-#[test]
-fn a_script_method_of_the_name_refuses_a_chain_alone() {
-	let context = Context::with_default_modules().unwrap();
-	let own = "struct T { n } impl T { fn extend(self, a) { (self.n, a) } }";
-	for (call, admitted) in [
-		("x.extend([1])", true),
-		("x.extend([1].iter())", true),
-		("x.extend([1].iter().map(|y| y))", false),
-		("Vec::extend(x, [1].iter().map(|y| y))", false),
-	] {
-		let source = std::format!("{own} pub fn main(x) {{ {call} }}");
-		assert_eq!(compile(&source, &context).is_ok(), admitted, "{call}");
-	}
-}

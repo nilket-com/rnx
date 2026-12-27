@@ -91,7 +91,7 @@ let hash=if super::witness::plant(2){Hash::type_hash(["absent"])}else{hash};
 	},
 	Patch {
 		path: "src/column/scalar.rs",
-		digest: "7c93021cefcd9dbe12699560331c22ff30028ee4c13b5536e73f1255599fa504",
+		digest: "b3fba29dbc1d13ae3b76463ad1c641b75022b9f861f9ae24028a54018b902743",
 		edits: &[
 			(
 				63,

@@ -1,5 +1,23 @@
 //! Cold diagnostic resolution for transparent synthetic sort and Any frames.
 use super::*;
+
+/// The state of a program that stopped at a comparison which waits.
+pub(super) struct Parked {
+	frames: Vec<Frame>,
+	slots: Vec<Value>,
+	/// Has room for a position of each frame. The failure that stops the
+	/// program would take it along, and each stop would make it again.
+	diagnostics: Vec<Location>,
+}
+
+impl Parked {
+	pub(super) fn publish(self, executor: &mut Executor) {
+		executor.frames = self.frames;
+		executor.slots = self.slots;
+		executor.diagnostics = self.diagnostics;
+	}
+}
+
 impl Executor {
 	// The saved frame is passed explicitly: a failed return may have popped it.
 	#[cold]
@@ -29,8 +47,17 @@ impl Executor {
 	// primary needs resolution, once, before cleanup destroys the frames.
 	#[cold]
 	#[inline(never)]
-	pub(super) fn resolve_failure_location(&self, code: &Code, error: &mut Error) {
-		if error.location != Some(super::super::code::TRANSPARENT_SORT_LOCATION) {
+	pub(super) fn resolve_failure_location(&mut self, code: &Code, error: &mut Error) {
+		if error.detail == Detail::Suspended {
+			// Out of the way of the cleanup, see `run_steps`.
+			self.parked = Some(Parked {
+				frames: core::mem::take(&mut self.frames),
+				slots: core::mem::take(&mut self.slots),
+				diagnostics: core::mem::take(&mut self.diagnostics),
+			});
+			return;
+		}
+		if self.crossing || error.location != Some(super::super::code::TRANSPARENT_SORT_LOCATION) {
 			return;
 		}
 		error.location = (|| {

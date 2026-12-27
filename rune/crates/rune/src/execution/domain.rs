@@ -633,7 +633,22 @@ impl<'a> CrossInvocation<'a> {
 		self.inner.remaining_work()
 	}
 	fn failure(&self, mut failure: super::execute::Failure) -> CrossFailure<'a> {
-		let (program, locations, mut truncated) = self.inner.cross_diagnostics();
+		let (mut program, mut locations, mut truncated) = self.inner.cross_diagnostics();
+		// A function that the compiler wrote has no source. Its caller, which can
+		// be of another program, is where the error is.
+		let written = Some(super::code::TRANSPARENT_SORT_LOCATION);
+		if failure.error.location == written {
+			let caller = |(_, at): &(_, Option<_>)| at.is_some() && *at != written;
+			if let Some(n) = locations.iter().position(caller) {
+				locations = &locations[n..];
+				failure.error.location = locations[0].1;
+				program = self
+					.programs
+					.iter()
+					.find(|m| m.program.code.id() == locations[0].0)
+					.map(|m| &m.program);
+			}
+		}
 		// A single-program chain cannot represent these source namespaces.
 		failure.call_chain.clear();
 		let mut frames = Vec::new();
@@ -653,6 +668,9 @@ impl<'a> CrossInvocation<'a> {
 			}
 		}
 		for (i, (code, location)) in locations.iter().enumerate() {
+			if i > 0 && *location == written {
+				continue;
+			}
 			if let Some(member) = self.programs.iter().find(|m| m.program.code.id() == *code) {
 				if frames
 					.try_push(CrossFrame {

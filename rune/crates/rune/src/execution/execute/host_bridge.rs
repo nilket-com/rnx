@@ -186,6 +186,14 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::Chars
 		| Type::Skip
 		| Type::Take
+		| Type::Map
+		| Type::Filter
+		| Type::FilterMap
+		| Type::FlatMap
+		| Type::Enumerate
+		| Type::Chain
+		| Type::Rev
+		| Type::Peekable
 		| Type::Function
 		| Type::RangeInclusive
 		| Type::RangeFull

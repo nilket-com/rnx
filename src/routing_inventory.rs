@@ -1035,7 +1035,15 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::CharSplit
 			| Type::Chars
 			| Type::Skip
-			| Type::Take => "iterator type value",
+			| Type::Take
+			| Type::Map
+			| Type::Filter
+			| Type::FilterMap
+			| Type::FlatMap
+			| Type::Enumerate
+			| Type::Chain
+			| Type::Rev
+			| Type::Peekable => "iterator type value",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");

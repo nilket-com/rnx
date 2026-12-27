@@ -1,4 +1,9 @@
 {
+  "164": {
+    "source_sha256": "7f5f1ca5cd4b5b338d8bf2191a270a63228207181a5d015db9143ca10611a612",
+    "label": "cert/script-name/split",
+    "policy": "Exact-stock-admission"
+  },
   "167": {
     "source_sha256": "6f750e675138bb48d165b0c3f5c1be0b7015540f1ea741cbd5414f7b256dd9e5",
     "label": "cert/script-name/replace",

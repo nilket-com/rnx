@@ -773,6 +773,17 @@ impl Collector {
 							super::code::NativeBody::Extend => {
 								super::lower::sorting::extend_function()?
 							}
+							super::code::NativeBody::Generated(function) => {
+								crate::alloc::Box::into_inner(function)
+							}
+							super::code::NativeBody::Iterator
+							| super::code::NativeBody::OptionMethod
+							| super::code::NativeBody::ResultMap => {
+								return Err(Error::new(
+									ErrorKind::InvalidCode,
+									"unprepared method",
+								));
+							}
 							super::code::NativeBody::SplitOnce => {
 								super::lower::sorting::split_once_function()?
 							}
@@ -982,6 +993,15 @@ impl Collector {
 			return Err(Error::refused(Refusal::Arity).at(at));
 		}
 		let mut functions = Vec::new();
+		let mut written = Vec::try_with_capacity(self.entries.len())?;
+		for (_, function, _) in &mut self.entries {
+			if let Some(function) = function {
+				written.try_push(function)?;
+			}
+		}
+		// A cell of a session can get an iterator that an earlier one made.
+		super::lower::held::answer_steps(&mut written, self.opaque_session.is_some())?;
+		drop(written);
 
 		for (hash, function, location) in self.entries {
 			let function = function.ok_or_else(|| {
@@ -1437,6 +1457,8 @@ mod vec_resize_tests;
 
 #[cfg(test)]
 mod capacity_tests;
+#[cfg(test)]
+mod held_iterator_tests;
 #[cfg(test)]
 mod text_function_tests;
 

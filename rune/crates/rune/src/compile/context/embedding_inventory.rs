@@ -18,7 +18,6 @@ enum Verdict {
 struct Receiver {
 	name: String,
 	source: String,
-	virtual_chain: bool,
 }
 
 fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
@@ -91,84 +90,41 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 			);
 		}
 	}
-	let virtual_chain = name.starts_with("::std::iter::");
-	Some(Receiver {
-		name,
-		source,
-		virtual_chain,
-	})
+	Some(Receiver { name, source })
 }
 fn in_names(name: &str, names: &str) -> bool {
 	names.split_whitespace().any(|n| n == name)
 }
 fn iterator(r: &Receiver) -> bool {
-	r.virtual_chain
+	r.name.starts_with("::std::iter::")
 		|| r.name.ends_with("Iter")
 		|| in_names(&r.name, "::std::string::Chars ::std::string::Split")
 }
 
 // These are reviewed capability rules, independent of the compiler observation below.
 // Unknown methods default to Method, so adding admission without reviewing this policy fails.
-fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) -> Verdict {
+fn method_policy(r: &Receiver, name: &str, parameters: &[Hash]) -> Verdict {
 	let refuse = Verdict::Refuse(Refusal::Method);
-	if r.virtual_chain && (!inline || r.name.ends_with("Peekable")) {
-		return refuse;
-	}
-	if r.name == "::std::option::Option" && name == "take" {
-		return if inline {
-			refuse
-		} else {
-			Verdict::Refuse(Refusal::Arity)
+	if iterator(r) {
+		let admitted = match (name, parameters) {
+			("collect", [target]) => [
+				crate::runtime::Vec::HASH,
+				crate::runtime::Object::HASH,
+				crate::runtime::Tuple::HASH,
+				crate::alloc::String::HASH,
+			]
+			.contains(target),
+			("sum" | "product", [target]) => {
+				[i64::HASH, u64::HASH, f64::HASH].contains(target)
+			}
+			("clone", []) => r.name == "::std::option::Iter",
+			(_, []) => in_names(
+				name,
+				"all any chain count enumerate filter filter_map find flat_map fold into_iter iter len map next next_back nth nth_back peek peekable reduce rev size_hint skip take",
+			),
+			_ => false,
 		};
-	}
-	if iterator(r) && !inline {
-		let text = in_names(&r.name, "::std::string::Chars ::std::string::Split");
-		let materialized = in_names(name, "next iter len clone any all find fold reduce")
-			|| (!text && in_names(name, "count sum product collect"))
-			|| (text && in_names(name, "count collect"));
-		if !materialized {
-			return refuse;
-		}
-	}
-	let terminal = in_names(
-		name,
-		"all any count next find fold reduce map filter filter_map flat_map enumerate chain skip take",
-	);
-	if iterator(r) && terminal {
-		return Verdict::Admit;
-	}
-	if iterator(r) && in_names(name, "sum product") {
-		return if !in_names(&r.name, "::std::string::Chars ::std::string::Split")
-			&& parameters.len() == 1
-			&& [i64::HASH, u64::HASH, f64::HASH].contains(&parameters[0])
-		{
-			Verdict::Admit
-		} else {
-			refuse
-		};
-	}
-	if iterator(r) && name == "collect" {
-		return if parameters.len() == 1
-			&& ([crate::runtime::Vec::HASH, crate::alloc::String::HASH].contains(&parameters[0])
-				|| (!in_names(&r.name, "::std::string::Chars ::std::string::Split")
-					&& [crate::runtime::Object::HASH, crate::runtime::Tuple::HASH]
-						.contains(&parameters[0])))
-		{
-			Verdict::Admit
-		} else {
-			refuse
-		};
-	}
-	if iterator(r) && name == "rev" {
-		return if !in_names(
-			&r.name,
-			"::std::iter::Rev ::std::iter::Enumerate ::std::iter::FlatMap ::std::iter::Chain ::std::string::Chars ::std::string::Split ::std::object::Iter",
-		) && !r.name.ends_with("RangeFromIter")
-		{
-			Verdict::Admit
-		} else {
-			refuse
-		};
+		return if admitted { Verdict::Admit } else { refuse };
 	}
 	if r.name == "::std::string::String"
 		&& name == "parse"
@@ -201,25 +157,17 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 		),
 		"::std::option::Option" => in_names(
 			name,
-			"clone cmp expect is_none is_some iter unwrap unwrap_or",
+			"clone cmp expect is_none is_some iter map take unwrap unwrap_or",
 		),
 		"::std::result::Result" => in_names(name, "and_then clone cmp expect is_err is_ok map unwrap unwrap_or"),
 		"::std::ops::Function" => name == "clone",
-		"::std::object::Iter" => name == "len",
-		"::std::option::Iter" => name == "clone",
-		_ if r.name.contains("::ops::Range") && !iterator(r) => {
+		_ if r.name.contains("::ops::Range") => {
 			in_names(name, "cmp contains")
 				|| (name == "iter"
 					&& !in_names(
 						&r.name,
 						"::std::ops::RangeFull ::std::ops::RangeTo ::std::ops::RangeToInclusive",
 					))
-		}
-		_ if r.name.ends_with("RangeIter")
-			|| r.name.ends_with("RangeInclusiveIter")
-			|| r.name == "::std::slice::Iter" =>
-		{
-			name == "len"
 		}
 		_ => false,
 	};
@@ -233,29 +181,25 @@ fn protocol_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) 
 	if inline && name == "ADD_ASSIGN" {
 		return Verdict::Refuse(Refusal::Assignment);
 	}
-	if r.virtual_chain && !inline {
-		return Verdict::Refuse(Refusal::Method);
-	}
-	if r.virtual_chain && name != "NEXT" {
-		return Verdict::Refuse(Refusal::Method);
-	}
 	match name {
-		"NEXT" => method_policy(r, "next", parameters, inline),
-		"LEN" => method_policy(r, "len", parameters, inline),
+		"NEXT" => method_policy(r, "next", parameters),
+		"LEN" => method_policy(r, "len", parameters),
+		"NEXT_BACK" => method_policy(r, "next_back", parameters),
+		"NTH" => method_policy(r, "nth", parameters),
+		"NTH_BACK" => method_policy(r, "nth_back", parameters),
+		"SIZE_HINT" => method_policy(r, "size_hint", parameters),
 		"INTO_ITER" => {
-			if iterator(r) && !r.virtual_chain
-				|| matches!(method_policy(r, "iter", parameters, inline), Verdict::Admit)
-			{
+			if iterator(r) || matches!(method_policy(r, "iter", parameters), Verdict::Admit) {
 				Verdict::Admit
 			} else {
 				Verdict::Refuse(Refusal::Method)
 			}
 		}
-		"CLONE" => method_policy(r, "clone", parameters, inline),
-		"CMP" => method_policy(r, "cmp", parameters, inline),
-		"PARTIAL_CMP" => method_policy(r, "partial_cmp", parameters, inline),
-		"MIN" => method_policy(r, "min", parameters, inline),
-		"MAX" => method_policy(r, "max", parameters, inline),
+		"CLONE" => method_policy(r, "clone", parameters),
+		"CMP" => method_policy(r, "cmp", parameters),
+		"PARTIAL_CMP" => method_policy(r, "partial_cmp", parameters),
+		"MIN" => method_policy(r, "min", parameters),
+		"MAX" => method_policy(r, "max", parameters),
 		"DEBUG_FMT" | "DISPLAY_FMT" | "EQ" | "PARTIAL_EQ" | "LT" | "LE" | "GT" | "GE" | "ADD"
 		| "ADD_ASSIGN" | "INDEX_GET" | "INDEX_SET" | "IS_VARIANT" | "TRY" => Verdict::Admit,
 		_ => Verdict::Refuse(Refusal::Method),
@@ -481,7 +425,7 @@ fn registry_verdicts_are_live_and_every_metadata_row_is_accounted_for() {
 						}
 						let expected = match kind {
 							AssociatedKind::Instance(_) => {
-								method_policy(&r, name, parameter_types, inline)
+								method_policy(&r, name, parameter_types)
 							}
 							AssociatedKind::Protocol(p) => {
 								protocol_policy(&r, p.name, parameter_types, inline)
@@ -690,17 +634,12 @@ fn uncertain_calls_and_async_entries_refuse_before_host_effects() {
 		assert_eq!(observe(&context, source), Verdict::Refuse(expected));
 		assert_eq!(effects.load(Ordering::SeqCst), 0);
 	}
-	let sources = BTreeSet::from([
+	for source in [
 		"pub fn main(){[1].iter().map(|x|x).count()}",
 		"pub fn main(){let x=[1].iter().map(|x|x);x.count()}",
-	]);
-	assert_eq!(
-		sources
-			.iter()
-			.filter(|s| observe(&context, s) == Verdict::Admit)
-			.count(),
-		1
-	);
+	] {
+		assert_eq!(observe(&context, source), Verdict::Admit);
+	}
 }
 
 mod held_iterators;

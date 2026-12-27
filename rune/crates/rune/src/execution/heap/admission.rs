@@ -109,7 +109,12 @@ impl Payload {
 					| boxed_iterator::Kind::Chars(_)
 					| boxed_iterator::Kind::Skip(_)
 					| boxed_iterator::Kind::Take(_)
-					| boxed_iterator::Kind::Hold => small(source, None, None),
+					| boxed_iterator::Kind::Hold
+					| boxed_iterator::Kind::Window(_)
+					| boxed_iterator::Kind::Back
+					| boxed_iterator::Kind::Guard { .. }
+					| boxed_iterator::Kind::Comparison(_)
+					| boxed_iterator::Kind::Call(..) => small(source, None, None),
 				}
 			}
 		}

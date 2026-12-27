@@ -83,7 +83,6 @@ fn registered_and_script_names_refuse_before_execution() {
 	let context = Context::with_default_modules().unwrap();
 	for source in [
 		"pub fn main(){42.keys()}",
-		"pub fn main(){42.next_back()}",
 		"pub fn main(){\"x\".parse::<bool>()}",
 	] {
 		assert_eq!(
@@ -267,6 +266,7 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::FilterMap
 			| T::FlatMap
 			| T::Enumerate
+			| T::Peekable
 			| T::Chain
 			| T::Rev
 			| T::Struct(_) => unreachable!(),

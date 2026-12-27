@@ -19,6 +19,14 @@ impl Store {
 			}
 			return Err(err(ErrorKind::Type));
 		}
+		if let Value::Heap(h) = value {
+			use boxed_iterator::Kind as K;
+			if matches!(self.payload(h)?, Payload::OtherRangeIterator(state)
+				if matches!(state.kind, K::Window(_) | K::Back | K::Call(..)))
+			{
+				return self.held_method_len(value);
+			}
+		}
 		loop {
 			let owner = self.terminal_type(value)?;
 			let hash = owner
@@ -336,7 +344,10 @@ impl Store {
 			match &state.kind {
 				Kind::Range(cursor) if cursor.end.is_none() => return Ok(u64::MAX),
 				Kind::Range(_) => (),
-				Kind::Split(_) | Kind::Chars(_) | Kind::Hold => return Ok(0),
+				Kind::Split(_) | Kind::Chars(_) | Kind::Hold | Kind::Comparison(_) => return Ok(0),
+				Kind::Window(_) | Kind::Back | Kind::Guard { .. } | Kind::Call(..) => {
+					return self.held_promise(iterator);
+				}
 				Kind::Skip(skip) => return Ok(source()?.saturating_sub(skip.remaining as u64)),
 				Kind::Take(take) => return Ok(source()?.min(take.remaining as u64)),
 			}

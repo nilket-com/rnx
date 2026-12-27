@@ -120,6 +120,22 @@ pub enum Type {
 	Skip,
 	/// The iterator type `Take`, only ever held by a type value.
 	Take,
+	/// The iterator type `Map`, only ever held by a type value.
+	Map,
+	/// The iterator type `Filter`, only ever held by a type value.
+	Filter,
+	/// The iterator type `FilterMap`, only ever held by a type value.
+	FilterMap,
+	/// The iterator type `FlatMap`, only ever held by a type value.
+	FlatMap,
+	/// The iterator type `Enumerate`, only ever held by a type value.
+	Enumerate,
+	/// The iterator type `Chain`, only ever held by a type value.
+	Chain,
+	/// The iterator type `Rev`, only ever held by a type value.
+	Rev,
+	/// The iterator type `Peekable`, only ever held by a type value.
+	Peekable,
 }
 
 impl Type {
@@ -144,6 +160,14 @@ impl Type {
 			N::Chars => Self::Chars,
 			N::Skip => Self::Skip,
 			N::Take => Self::Take,
+			N::Map => Self::Map,
+			N::Filter => Self::Filter,
+			N::FilterMap => Self::FilterMap,
+			N::FlatMap => Self::FlatMap,
+			N::Enumerate => Self::Enumerate,
+			N::Chain => Self::Chain,
+			N::Rev => Self::Rev,
+			N::Peekable => Self::Peekable,
 			_ => return None,
 		})
 	}
@@ -169,6 +193,14 @@ impl Type {
 			Self::Chars => N::Chars,
 			Self::Skip => N::Skip,
 			Self::Take => N::Take,
+			Self::Map => N::Map,
+			Self::Filter => N::Filter,
+			Self::FilterMap => N::FilterMap,
+			Self::FlatMap => N::FlatMap,
+			Self::Enumerate => N::Enumerate,
+			Self::Chain => N::Chain,
+			Self::Rev => N::Rev,
+			Self::Peekable => N::Peekable,
 			_ => return None,
 		})
 	}

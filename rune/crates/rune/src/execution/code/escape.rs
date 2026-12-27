@@ -173,7 +173,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		// A vector or an object hands back an element that it already held.
 		_ if crate::function::object::Mutation::from_id(id).is_some()
 			|| crate::function::methods::ByteMethod::from_id(id).is_some()
-			|| later_text_intrinsic(id).is_some() =>
+			|| later_text_intrinsic(id).is_some()
+			|| held_intrinsic(id).is_some() =>
 		{
 			Some(false)
 		}

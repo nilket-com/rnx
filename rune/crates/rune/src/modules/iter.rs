@@ -1916,7 +1916,7 @@ fn empty() -> Empty {
 
 #[derive(Any)]
 #[rune(item = ::std::iter)]
-struct Empty;
+pub(crate) struct Empty;
 
 impl Empty {
 	#[rune::function(keep, protocol = NEXT)]

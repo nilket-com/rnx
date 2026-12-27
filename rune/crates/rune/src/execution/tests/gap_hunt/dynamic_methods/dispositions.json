@@ -4569,19 +4569,7 @@
    "label": "kinds/protocol-name-into-iter",
    "source_sha256": "be6421aa7419c78fda397a5f5bcdde70684db541f8ff44a74e7c766e54b1a93b",
    "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-   "classification": "Refused-native",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 94,
-     "source": 0,
-     "start": 73
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 73, end: 94 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 73:94, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 193,
@@ -18549,19 +18537,7 @@
    "label": "shadow/count/param",
    "source_sha256": "9e7ea6337a95fb316e14001db7b395822b71ca9e25b5bb94b1ac8bf0dd89e4c6",
    "stock_row_sha256": "6ae4c2cfbd4a4670964dc5683ccf640201e2d599133dc1e0096a815409cf5181",
-   "classification": "Refused-native",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 69,
-     "source": 0,
-     "start": 60
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 60, end: 69 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 60:69, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 242,
@@ -18757,10 +18733,10 @@
  ],
  "summary": {
   "classifications": {
-   "Exact": 165,
+   "Exact": 167,
    "Inherited-refusal": 11,
    "Intentional-D1": 48,
-   "Refused-native": 30,
+   "Refused-native": 28,
    "Retained-frame-limit": 1,
    "Retained-fuel": 3,
    "Retained-fuel-effects": 1

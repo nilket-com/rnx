@@ -739,11 +739,68 @@ impl Store {
 }
 
 // Each continuation can be resumed after a draw without borrowing the store.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum DrawItem {
 	Value(Value),
 	FieldText(Handle, usize),
 	FieldPair(Handle, usize, Value),
+}
+
+impl DrawTask {
+	/// The values that the task still reads.
+	fn values(&self) -> [Option<Value>; 4] {
+		let item = |item: &DrawItem| match *item {
+			DrawItem::Value(value) => [Some(value), None],
+			DrawItem::FieldText(owner, _) => [Some(Value::Heap(owner)), None],
+			DrawItem::FieldPair(owner, _, value) => [Some(Value::Heap(owner)), Some(value)],
+		};
+		let sequence = |sequence: &DrawSequence, index: u64| match *sequence {
+			DrawSequence::Values(h)
+			| DrawSequence::Fields(h)
+			| DrawSequence::Pairs(h)
+			| DrawSequence::Inside(h) => [Some(Value::Heap(h)), None],
+			DrawSequence::One(value) => [value.filter(|_| index == 0), None],
+			DrawSequence::FieldPair(owner, _, value) => {
+				[Some(Value::Heap(owner)), (index < 2).then_some(value)]
+			}
+			DrawSequence::Range(..)
+			| DrawSequence::UnsignedRange(..)
+			| DrawSequence::CharRange(..) => [None, None],
+		};
+		let ([a, b], [c, d]) = match self {
+			Self::Pair(a, b, _) => (item(a), item(b)),
+			Self::Sequence(a, b, index, _) => (sequence(a, *index), sequence(b, *index)),
+			Self::Object(a, b, ..) => {
+				([Some(Value::Heap(*a)), None], [Some(Value::Heap(*b)), None])
+			}
+			Self::StartDraw { left, cursor, .. } | Self::Draw { left, cursor, .. } => {
+				([Some(Value::Heap(*left)), None], [Some(*cursor), None])
+			}
+			Self::Release(value) => ([Some(*value), None], [None, None]),
+		};
+		[a, b, c, d]
+	}
+
+	/// The containers that the task is inside of.
+	fn owners(&self) -> [Option<Handle>; 2] {
+		let sequence = |sequence: &DrawSequence| match *sequence {
+			DrawSequence::Values(h)
+			| DrawSequence::Fields(h)
+			| DrawSequence::Pairs(h)
+			| DrawSequence::Inside(h)
+			| DrawSequence::FieldPair(h, ..) => Some(h),
+			DrawSequence::One(_)
+			| DrawSequence::Range(..)
+			| DrawSequence::UnsignedRange(..)
+			| DrawSequence::CharRange(..) => None,
+		};
+		match self {
+			Self::Sequence(a, b, ..) => [sequence(a), sequence(b)],
+			Self::Object(a, b, ..) => [Some(*a), Some(*b)],
+			Self::StartDraw { left, .. } | Self::Draw { left, .. } => [Some(*left), None],
+			Self::Pair(..) | Self::Release(_) => [None, None],
+		}
+	}
 }
 
 impl DrawItem {
@@ -767,7 +824,7 @@ impl DrawItem {
 	}
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum DrawSequence {
 	Values(Handle),
 	Fields(Handle),
@@ -777,7 +834,8 @@ enum DrawSequence {
 	CharRange(char, char),
 	One(Option<Value>),
 	FieldPair(Handle, usize, Value),
-	Bounds(Value, Value),
+	/// The value of an option or a result, or the bounds of a range.
+	Inside(Handle),
 }
 
 impl DrawSequence {
@@ -799,7 +857,7 @@ impl DrawSequence {
 				};
 				Self::FieldPair(owner, at, value)
 			}
-			Sequence::Bounds(a, b) => Self::Bounds(a, b),
+			Sequence::Bounds(..) => return Err(error(ErrorKind::InvalidCode)),
 		})
 	}
 
@@ -826,7 +884,17 @@ impl DrawSequence {
 				let pair = Sequence::Pair(store.draw_field_key(owner, at)?, value);
 				return Ok(pair.get(index).map(|item| field(owner, at, item)));
 			}
-			Self::Bounds(a, b) => Sequence::Bounds(a, b),
+			Self::Inside(owner) => match store.payload(owner)? {
+				Payload::Variant { payload, .. } => Sequence::One(*payload),
+				Payload::OtherRange(shape) => match (shape.start, shape.end) {
+					(Some(start), Some(end)) => Sequence::Bounds(start, end),
+					(value, None) | (None, value) => Sequence::One(value),
+				},
+				payload => {
+					let (start, end) = payload.range_values()?;
+					Sequence::Bounds(start, end)
+				}
+			},
 		};
 		match view.get(index) {
 			None => Ok(None),
@@ -836,6 +904,16 @@ impl DrawSequence {
 	}
 }
 
+/// A comparison that waits for the step of a held adapter.
+#[derive(Debug)]
+pub(super) struct Comparison {
+	op: Binary,
+	stack: Vec<DrawTask>,
+	/// The containers that it still reads.
+	leases: Vec<Handle>,
+}
+
+#[derive(Debug)]
 enum DrawTask {
 	Pair(DrawItem, DrawItem, usize),
 	Sequence(DrawSequence, DrawSequence, u64, usize),
@@ -884,6 +962,162 @@ impl Store {
 		)?;
 		let equal = result == Some(Ordering::Equal);
 		Ok(Value::Bool(equal ^ matches!(op, Binary::Ne)))
+	}
+
+	/// Keeps a comparison in a cell until the step of `cursor` has run.
+	fn suspend(&mut self, op: Binary, cursor: Value, stack: &mut Vec<DrawTask>) -> Result<Value> {
+		let mut values = Vec::new();
+		values.try_push(cursor)?;
+		for task in stack.iter() {
+			for value in task.values().into_iter().flatten() {
+				if matches!(value, Value::Heap(_)) {
+					values.try_push(value)?;
+				}
+			}
+		}
+		let mut leases = Vec::new();
+		for task in stack.iter() {
+			for owner in task.owners().into_iter().flatten() {
+				leases.try_push(owner)?;
+			}
+		}
+		let comparison = crate::alloc::Box::try_new(Comparison {
+			op,
+			stack: Vec::new(),
+			leases,
+		})
+		.map_err(crate::alloc::Error::from)?;
+		let held = self.literal_list(Type::Tuple, &values)?;
+		let kind = super::boxed_iterator::Kind::Comparison(comparison);
+		let cell = self.pipeline_admit(held, kind, 0, false);
+		self.release(held)?;
+		let cell = cell?;
+		self.comparison(cell)?.stack = core::mem::take(stack);
+		// The cell owns what the pending releases owned.
+		let comparison = self.comparison(cell)?;
+		let mut owned = Vec::new();
+		core::mem::swap(&mut owned, &mut comparison.leases);
+		self.lease(&owned, true)?;
+		let comparison = self.comparison(cell)?;
+		comparison.leases = owned;
+		let mut owned = Vec::new();
+		for task in &comparison.stack {
+			if let DrawTask::Release(value) = task {
+				owned.try_push(*value)?;
+			}
+		}
+		for value in owned {
+			self.release(value)?;
+		}
+		Ok(cell)
+	}
+
+	fn comparison(&mut self, cell: Value) -> Result<&mut Comparison> {
+		if let Value::Heap(h) = cell {
+			if let Some(Payload::OtherRangeIterator(state)) = self.entry_mut(h)?.payload.as_mut() {
+				if let super::boxed_iterator::Kind::Comparison(comparison) = &mut state.kind {
+					return Ok(comparison);
+				}
+			}
+		}
+		Err(error(ErrorKind::InvalidCode))
+	}
+
+	fn lease(&mut self, handles: &[Handle], hold: bool) -> Result<()> {
+		for &h in handles {
+			let entry = self.entry_mut(h)?;
+			entry.readers = if hold {
+				entry.readers.checked_add(1)
+			} else {
+				entry.readers.checked_sub(1)
+			}
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		}
+		Ok(())
+	}
+
+	pub(super) fn comparison_leases(&mut self, held: &Comparison, hold: bool) -> Result<()> {
+		self.lease(&held.leases, hold)
+	}
+
+	/// The iterator that a comparison waits for.
+	pub(super) fn compared(&mut self, cell: Value) -> Result<Value> {
+		let Value::Heap(h) = cell else {
+			return Err(error(ErrorKind::InvalidCode));
+		};
+		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+			return Err(error(ErrorKind::InvalidCode));
+		};
+		let held = state.source.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		self.tuple_get(Value::Heap(held), 0)
+	}
+
+	/// Goes on with a comparison whose iterator has made its element.
+	pub(super) fn compare_on(&mut self, cell: Value) -> Result<Value> {
+		let comparison = self.comparison(cell)?;
+		let op = comparison.op;
+		let stack = core::mem::take(&mut comparison.stack);
+		let leases = core::mem::take(&mut comparison.leases);
+		self.lease(&leases, false)?;
+		for task in &stack {
+			if let DrawTask::Release(value) = task {
+				self.retain(*value)?;
+			}
+		}
+		let result = self.draw_tasks(
+			op,
+			stack,
+			#[cfg(test)]
+			&mut |_, _| {},
+		);
+		match result {
+			Ok(order) => Ok(Value::Bool(
+				(order == Some(Ordering::Equal)) ^ matches!(op, Binary::Ne),
+			)),
+			Err(error) if error.detail == Detail::Suspended => self.take_waiting(),
+			Err(error) => Err(error),
+		}
+	}
+
+	fn take_waiting(&mut self) -> Result<Value> {
+		self.waiting
+			.take()
+			.ok_or_else(|| error(ErrorKind::InvalidCode))
+	}
+
+	/// The program of the function that finishes the comparison.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn waiting_owner(&mut self) -> Result<u32> {
+		let cell = self.waiting.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		let cursor = self.compared(cell)?;
+		let function = self.step_finish(cursor);
+		self.release(cursor)?;
+		match function? {
+			Value::Function { code, .. } => Ok(code),
+			_ => Err(error(ErrorKind::InvalidCode)),
+		}
+	}
+
+	/// Drops a comparison that nothing will finish, with its leases.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn forget_waiting(&mut self) {
+		if let Some(cell) = self.waiting.take() {
+			// The error that led here is the one to report.
+			let _ = self.release(cell);
+		}
+	}
+
+	/// The comparison that waits, and the function that finishes it.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn waiting_comparison(&mut self) -> Result<(Value, Value)> {
+		let cell = self.take_waiting()?;
+		let cursor = self.compared(cell)?;
+		let function = self.step_finish(cursor);
+		self.release(cursor)?;
+		Ok((cell, function?))
 	}
 
 	fn draw_list_values(&self, owner: Handle) -> Result<&[Value]> {
@@ -1047,11 +1281,7 @@ impl Store {
 					}
 					Ordering::Less
 				}
-				Payload::Variant {
-					tag,
-					success,
-					payload,
-				} => {
+				Payload::Variant { tag, success, .. } => {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
@@ -1059,12 +1289,12 @@ impl Store {
 						Payload::Variant {
 							tag: rhs,
 							success: flag,
-							payload: other,
+							..
 						} if tag == rhs => {
 							if success == flag {
 								return sequence(
-									DrawSequence::One(*payload),
-									DrawSequence::One(*other),
+									DrawSequence::Inside(owner),
+									DrawSequence::Inside(other),
 								);
 							}
 							success.cmp(flag)
@@ -1076,30 +1306,23 @@ impl Store {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
-					let Payload::OtherRange(other) = self.payload(other)? else {
-						return Err(self.expected_pair(lhs, b));
-					};
-					if shape.tag != other.tag {
+					if !matches!(self.payload(other)?, Payload::OtherRange(rhs) if rhs.tag == shape.tag)
+					{
 						return Err(self.expected_pair(lhs, b));
 					}
-					let view = |shape: &super::ranges::RangeShape| match (shape.start, shape.end) {
-						(Some(start), Some(end)) => DrawSequence::Bounds(start, end),
-						(Some(value), None) | (None, Some(value)) => DrawSequence::One(Some(value)),
-						(None, None) => DrawSequence::One(None),
-					};
-					return sequence(view(shape), view(other));
+					return sequence(DrawSequence::Inside(owner), DrawSequence::Inside(other));
 				}
-				payload @ (Payload::Range { .. } | Payload::ValueRange { .. }) => {
+				Payload::Range { .. } | Payload::ValueRange { .. } => {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
-					let other = self.payload(other)?;
-					if !matches!(other, Payload::Range { .. } | Payload::ValueRange { .. }) {
+					if !matches!(
+						self.payload(other)?,
+						Payload::Range { .. } | Payload::ValueRange { .. }
+					) {
 						return Err(self.expected_pair(lhs, b));
 					}
-					let (a0, a1) = payload.range_values()?;
-					let (b0, b1) = other.range_values()?;
-					return sequence(DrawSequence::Bounds(a0, a1), DrawSequence::Bounds(b0, b1));
+					return sequence(DrawSequence::Inside(owner), DrawSequence::Inside(other));
 				}
 				_ => return Err(self.unsupported_pair(op, a, b)),
 			};
@@ -1138,11 +1361,11 @@ impl Store {
 			Some(Payload::OtherRange(shape)) => {
 				matches!(shape.tag, Type::RangeFrom | Type::RangeInclusive)
 			}
-			Some(Payload::OtherRangeIterator(state)) => matches!(
+			Some(Payload::OtherRangeIterator(state)) => !matches!(
 				state.kind,
-				super::boxed_iterator::Kind::Range(_)
-					| super::boxed_iterator::Kind::Chars(_)
-					| super::boxed_iterator::Kind::Split(_)
+				super::boxed_iterator::Kind::Hold
+					| super::boxed_iterator::Kind::Guard { .. }
+					| super::boxed_iterator::Kind::Comparison(_)
 			),
 			Some(
 				Payload::VectorIterator(_)
@@ -1150,26 +1373,7 @@ impl Store {
 				| Payload::RangeIterator { .. }
 				| Payload::ValueRangeIterator { .. },
 			) => true,
-			Some(Payload::Moved(Type::Iterator)) => matches!(
-				self.moved_iterator_name(handle),
-				Some(
-					TypeName::VecIter
-						| TypeName::ObjectIter
-						| TypeName::OptionIter
-						| TypeName::RangeIter
-						| TypeName::UnsignedRangeIter
-						| TypeName::CharRangeIter
-						| TypeName::RangeFromIter
-						| TypeName::UnsignedRangeFromIter
-						| TypeName::CharRangeFromIter
-						| TypeName::RangeInclusiveIter
-						| TypeName::UnsignedRangeInclusiveIter
-						| TypeName::CharRangeInclusiveIter
-						| TypeName::Chars
-						| TypeName::StringSplit
-						| TypeName::CharSplit
-				)
-			),
+			Some(Payload::Moved(Type::Iterator)) => self.moved_iterator_name(handle).is_some(),
 			_ => false,
 		})
 	}
@@ -1184,9 +1388,23 @@ impl Store {
 		#[cfg(test)] observe: &mut dyn FnMut(Value, Option<Value>),
 	) -> Result<Option<Ordering>> {
 		let mut stack = Vec::<DrawTask>::new();
-		let mut first = Some(DrawTask::Pair(DrawItem::Value(a), DrawItem::Value(b), 1));
+		stack.try_push(DrawTask::Pair(DrawItem::Value(a), DrawItem::Value(b), 1))?;
+		self.draw_tasks(
+			op,
+			stack,
+			#[cfg(test)]
+			observe,
+		)
+	}
+
+	fn draw_tasks(
+		&mut self,
+		op: Binary,
+		mut stack: Vec<DrawTask>,
+		#[cfg(test)] observe: &mut dyn FnMut(Value, Option<Value>),
+	) -> Result<Option<Ordering>> {
 		let result = (|| {
-			while let Some(task) = first.take().or_else(|| stack.pop()) {
+			while let Some(task) = stack.pop() {
 				let next = match task {
 					DrawTask::StartDraw {
 						left,
@@ -1216,6 +1434,18 @@ impl Store {
 						// child fails after a draw, its release task stays pending.
 						stack.try_reserve(1)?;
 						let b = self.iterator_next(cursor)?;
+						if b.is_none() && self.step_wanted(cursor) {
+							stack.try_push(DrawTask::Draw {
+								left,
+								cursor,
+								index,
+								depth,
+							})?;
+							self.waiting = Some(self.suspend(op, cursor, &mut stack)?);
+							return Err(
+								error(ErrorKind::InvalidCode).with_detail(Detail::Suspended)
+							);
+						}
 						#[cfg(test)]
 						observe(cursor, b);
 						if let Some(value @ Value::Heap(_)) = b {

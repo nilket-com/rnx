@@ -22,18 +22,60 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 84:101, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-function-copy",
         "fresh": {
-          "location": {
-            "end": 101,
-            "source": 0,
-            "start": 84
+          "observation": {
+            "events": [],
+            "outcome": {
+              "graph": {
+                "nodes": [
+                  [
+                    "Tuple",
+                    "0xfeb65b3f4755aef0",
+                    [
+                      1,
+                      2
+                    ]
+                  ],
+                  [
+                    "Vec",
+                    "0xc11b1e769aea94f2",
+                    [
+                      3
+                    ]
+                  ],
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "2"
+                  ],
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "2"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 84, end: 101 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 84:101, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 103:122, kind: Custom { error: \"Method\" } }) })]"
+          "logical": null,
+          "diagnostics": "[]"
+        }
       }
     },
     {
@@ -57,18 +99,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:116, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 116,
-            "source": 0,
-            "start": 95
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 95, end: 116 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:116, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -92,18 +123,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 65:84, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 84,
-            "source": 0,
-            "start": 65
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 65, end: 84 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 65:84, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -127,18 +147,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 65:84, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 84,
-            "source": 0,
-            "start": 65
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 65, end: 84 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 65:84, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -162,18 +171,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:79, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 79,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::vec::Vec` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0xdbf16cf0739e15ce, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xc11b1e769aea94f2 }) }",
+              "sites": [
+                {
+                  "end": 79,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 79 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 79,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::vec::Vec` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:79, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::vec::Vec` has no method named `map`",
+        "stock_display": "Type `std::vec::Vec` has no matching method"
       }
     },
     {
@@ -197,18 +244,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 80,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::ops::Range` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0x6ae0463a3f178d86, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x700a34bcd6630cba }) }",
+              "sites": [
+                {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 80 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::ops::Range` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::ops::Range` has no method named `map`",
+        "stock_display": "Type `std::ops::Range` has no matching method"
       }
     },
     {
@@ -232,18 +317,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 78,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::string::String` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0x181e008bdfa63630, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x2f4720d36d2b70c }) }",
+              "sites": [
+                {
+                  "end": 78,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 78 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 78,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::string::String` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:78, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::string::String` has no method named `map`",
+        "stock_display": "Type `std::string::String` has no matching method"
       }
     },
     {
@@ -267,18 +390,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:75, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 75,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::i64` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0x647e30020109d73, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x1cad9186c9641c4f }) }",
+              "sites": [
+                {
+                  "end": 75,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 75 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 75,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::i64` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:75, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::i64` has no method named `map`",
+        "stock_display": "Type `std::i64` has no matching method"
       }
     },
     {
@@ -302,18 +463,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 80,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::object::Object` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0x35b65ef170600119, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x2f5c2c7799148025 }) }",
+              "sites": [
+                {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 80 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::object::Object` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::object::Object` has no method named `map`",
+        "stock_display": "Type `std::object::Object` has no matching method"
       }
     },
     {
@@ -337,18 +536,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 80,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `P` has no method named `map`",
+              "kind": "MissingInstanceFunction { hash: 0x5c95f2383fedc85b, instance: Runtime(Rtti { kind: Struct, hash: 0x467f80bed6994967, variant_hash: 0x0, item: P, fields: {\"x\": 0} }) }",
+              "sites": [
+                {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 80 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 80,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `P` has no method named `map`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:80, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `P` has no method named `map`",
+        "stock_display": "Type `P` has no matching method"
       }
     },
     {
@@ -372,18 +609,56 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:86, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
+        "classification": "Intentional-D1",
         "fresh": {
-          "location": {
-            "end": 86,
-            "source": 0,
-            "start": 64
+          "observation": {
+            "events": [],
+            "outcome": {
+              "chain": [],
+              "class": "Type",
+              "display": "Type `std::iter::Map` has no method named `last`",
+              "kind": "MissingInstanceFunction { hash: 0x730d242c4e95d5b8, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0x33665308296af63d }) }",
+              "sites": [
+                {
+                  "end": 93,
+                  "source": 0,
+                  "start": 64
+                }
+              ],
+              "status": "error"
+            },
+            "reuse": {
+              "graph": {
+                "nodes": [
+                  [
+                    "I64",
+                    "0x1cad9186c9641c4f",
+                    "7"
+                  ]
+                ],
+                "root": 0
+              },
+              "status": "value"
+            }
           },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 86 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
+          "logical": {
+            "context": [],
+            "frames": [
+              {
+                "location": {
+                  "end": 93,
+                  "source": 0,
+                  "start": 64
+                },
+                "role": "Origin"
+              }
+            ],
+            "rendered": "Type `std::iter::Map` has no method named `last`\n  at c17e.rn:1:65"
+          },
+          "diagnostics": "[]"
         },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:86, kind: Custom { error: \"map\" } }) })]"
+        "fresh_display": "Type `std::iter::Map` has no method named `last`",
+        "stock_display": "Type `std::iter::Map` has no matching method"
       }
     },
     {
@@ -407,18 +682,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:86, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 86,
-            "source": 0,
-            "start": 64
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 86 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:86, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -442,18 +706,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:85, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 85,
-            "source": 0,
-            "start": 64
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 85 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:85, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -477,18 +730,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:95, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 95,
-            "source": 0,
-            "start": 71
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 95 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:95, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 96:115, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -512,18 +754,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 70:99, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 99,
-            "source": 0,
-            "start": 70
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 70, end: 99 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 70:99, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 109:127, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -547,18 +778,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:91, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 91,
-            "source": 0,
-            "start": 71
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 91 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:91, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:106, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -582,18 +802,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:93, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 93,
-            "source": 0,
-            "start": 71
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 93 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:93, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:112, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -617,18 +826,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:100, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 100,
-            "source": 0,
-            "start": 71
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 100 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:100, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -652,18 +850,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 86:108, kind: Custom { error: \"Method\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 59:69, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 108,
-            "source": 0,
-            "start": 86
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 86, end: 108 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 86:108, kind: Custom { error: \"map\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 59:69, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -687,18 +874,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 97:118, kind: Custom { error: \"Method\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 58:82, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 118,
-            "source": 0,
-            "start": 97
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 97, end: 118 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 97:118, kind: Custom { error: \"Method\" } }) }), Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 58:82, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -722,18 +898,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 89:112, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 112,
-            "source": 0,
-            "start": 89
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 89, end: 112 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 89:112, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     }
   ]

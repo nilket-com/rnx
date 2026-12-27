@@ -62,8 +62,8 @@ fn default_modules_certify_every_adapter_and_consumer() {
 	// the target adds depth without adding a protocol call.
 	for (groups, aliases, expected) in [
 		(126, 127, None),
-		(127, 127, Some(Refusal::Method)),
-		(126, 128, Some(Refusal::Method)),
+		(127, 127, Some(Refusal::DepthLimit)),
+		(126, 128, Some(Refusal::DepthLimit)),
 	] {
 		use std::fmt::Write;
 		let mut source = std::string::String::from("pub fn main(){let n0=[1].iter();");
@@ -106,25 +106,13 @@ fn direct_chains_accept_stored_callbacks_and_check_known_arities() {
 		assert!(compile(source, &context).is_ok(), "{source}");
 	}
 	for source in [
-		// Stored, passed and returned iterators, and iterator arguments.
-		"pub fn main(){let it=[1].iter().map(|x|x);it.count()}",
-		"fn f(it){it.count()} pub fn main(){f([1].iter().map(|x|x))}",
-		"pub fn main(){[1].iter().chain([2].iter()).count()}",
 		"pub fn main(){[1].iter().map(5).count()}",
-		// `rev` outside its admitted shapes.
-		"pub fn main(x){x.iter().map(|y|y).rev().count()}",
-		"pub fn main(){[1].iter().enumerate().rev().count()}",
-		"pub fn main(){\"ab\".chars().rev().count()}",
-		"pub fn main(){(1..=3).iter().skip(1).rev().count()}",
-		"pub fn main(){[1].iter().rev().rev().count()}",
-		// Outside the admitted surface.
-		"pub fn main(){[1].iter().map(|x|x).nth(0)}",
 		"pub fn main(){[1].iter().map::<i64>(|x|x).count()}",
-		"pub fn main(){[1].iter().map().count()}",
 	] {
 		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
 	}
 	for source in [
+		"pub fn main(){[1].iter().map().count()}",
 		"pub fn main(){[1].iter().map(|a,b|a).count()}",
 		"fn g(a,b){a} pub fn main(){[1].iter().filter(g).count()}",
 		"pub fn main(){let f=|a|a;[].iter().fold(0,f)}",
@@ -172,43 +160,6 @@ fn foreign_provider_registrations_fail_or_stay_uncertified() {
 		refusal("pub fn main(){[1].iter().rev().count()}", &context),
 		Some(Refusal::Method)
 	);
-}
-
-#[test]
-fn escaped_adapters_refuse_before_a_generic_advance() {
-	let context = Context::with_default_modules().unwrap();
-	for owner in [
-		r#""abc".chars()"#,
-		r#""a b".split(" ")"#,
-		r#""a b".split(' ')"#,
-		"[1,2].iter()",
-		"(1..4).iter()",
-	] {
-		for adapter in ["skip(1)", "take(2)", "skip(1).take(2)"] {
-			let cursor = std::format!("{owner}.{adapter}");
-			for consume in ["CUR.next()", "{for x in CUR {} 1}"] {
-				for (prefix, value) in [
-					("fn make(){CURSOR}", "make()"),
-					("fn pass(it){it}", "pass(CURSOR)"),
-					("", "[CURSOR][0]"),
-					("", "(CURSOR,).0"),
-					("", "#{it:CURSOR}.it"),
-					("", "{let it=CURSOR;let f=||it;f()}"),
-					("", "if true{CURSOR}else{CURSOR}"),
-					("", "match true {true=>CURSOR,_=>CURSOR}"),
-				] {
-					let body = consume.replace("CUR", value);
-					let source =
-						std::format!("{prefix} pub fn main(){{{body}}}").replace("CURSOR", &cursor);
-					assert_eq!(
-						refusal(&source, &context),
-						Some(Refusal::Method),
-						"{source}"
-					);
-				}
-			}
-		}
-	}
 }
 
 #[test]

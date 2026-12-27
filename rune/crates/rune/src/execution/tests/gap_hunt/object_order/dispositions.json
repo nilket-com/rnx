@@ -2,9 +2,9 @@
  "rule": "O1 fresh dispositions: Exact rows equal the O1 stock row (fix-both replacement where key order changed); Inherited-refusal rows are refused before invocation and pinned",
  "summary": {
   "classifications": {
-   "Exact": 30,
+   "Exact": 31,
    "Inherited-kind": 2,
-   "Inherited-refusal": 41,
+   "Inherited-refusal": 40,
    "Inherited-runtime-refusal": 1
   }
  },
@@ -653,15 +653,15 @@
    "classification": "Inherited-refusal",
    "fresh": {
     "location": {
-     "end": 110,
+     "end": 93,
      "source": 0,
      "start": 72
     },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 72, end: 110 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 72, end: 93 }), operation: \"Method\", refusal: Some(Method), detail: None }",
     "refusal": "Method",
     "status": "refused"
    },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 72:110, kind: Custom { error: \"Method\" } }) })]"
+   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 72:93, kind: Custom { error: \"Method\" } }) })]"
   },
   {
    "index": 51,
@@ -671,15 +671,15 @@
    "classification": "Inherited-refusal",
    "fresh": {
     "location": {
-     "end": 112,
+     "end": 95,
      "source": 0,
      "start": 72
     },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 72, end: 112 }), operation: \"Method\", refusal: Some(Method), detail: None }",
+    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 72, end: 95 }), operation: \"Method\", refusal: Some(Method), detail: None }",
     "refusal": "Method",
     "status": "refused"
    },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 72:112, kind: Custom { error: \"Method\" } }) })]"
+   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 72:95, kind: Custom { error: \"Method\" } }) })]"
   },
   {
    "index": 52,
@@ -743,18 +743,7 @@
    "label": "iter/iter-len",
    "source_sha256": "9b9a707a0db4ad4a141ac35beff579171455d5f79575f3c8deda68038df38c73",
    "stock_canonical_sha256": "415650386757d2bf3f3177199bfc83d7009ee30a1fb1a1ebcdcc05b1e4f8053a",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 143,
-     "source": 0,
-     "start": 129
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 129, end: 143 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 129:143, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 58,

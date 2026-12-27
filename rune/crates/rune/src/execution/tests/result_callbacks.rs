@@ -140,31 +140,6 @@ fn result_callbacks_preserve_capture_order_nesting_and_identity() {
 	miri,
 	ignore = "full default-module frontend compilation; opt in explicitly"
 )]
-fn result_callback_dispatch_requires_the_receiver_fact() {
-	use crate::Hash;
-	let cx = Context::with_default_modules().unwrap();
-	let src = "fn apply(r){r.map(|v|v+1)} pub fn main(){(apply(Ok(1)),apply(Err(9)))}";
-	let program = compile(&cx, src).unwrap();
-	assert!(program.entry_eligible(program.function(Hash::type_hash(["main"])).unwrap()));
-	assert!(!program.entry_eligible(program.function(Hash::type_hash(["apply"])).unwrap()));
-	for (source, call) in [
-		("pub fn main(){let r=match false {true => Ok(1)};r.map(|x|x)}","r.map(|x|x)"),
-		("pub fn main(){Some(1).map(|x|x)}","Some(1).map(|x|x)"),
-		("struct S(i64); impl S{fn map(self,f){f(self.0)}} fn use_it(v){v.map(|x|x)} pub fn main(){(use_it(S(1)), use_it(Ok(4)))}","v.map(|x|x)"),
-		("fn get(){Some(1)} pub fn main(){get().map(|x|x)}","get().map(|x|x)"),
-	] {
-		let error = compile(&cx, source).err().expect("unknown Result receiver");
-		assert_eq!(error.operation,"map");
-		let at=error.location.unwrap();
-		assert_eq!(&source[at.start as usize..at.end as usize],call);
-	}
-}
-
-#[test]
-#[cfg_attr(
-	miri,
-	ignore = "full default-module frontend compilation; opt in explicitly"
-)]
 fn result_callback_is_readable_requires_registered_identity() {
 	use crate::{runtime::Value, Module};
 	let foreign = || {

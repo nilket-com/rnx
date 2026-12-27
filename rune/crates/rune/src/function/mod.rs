@@ -351,6 +351,8 @@ pub(crate) mod variant;
 pub(crate) mod iter;
 
 #[cfg(feature = "execution")]
+pub(crate) mod held;
+#[cfg(feature = "execution")]
 pub(crate) mod iter_terminal;
 
 #[cfg(feature = "execution")]

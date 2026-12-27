@@ -41,27 +41,45 @@ impl Lower<'_, '_> {
 // start6, mid7, end8, i9, j10, k11, temp12, cond13, lhs-index14,
 // rhs-index15, lhs16, rhs17, ordering18, Greater19, one20, two21,
 // zero22, other-bank23, unit24. Only lhs/rhs/ordering own transient values.
-struct Assembler {
-	f: Function,
+pub(super) struct Assembler {
+	pub(super) f: Function,
 	at: Location,
 	labels: Vec<u32>,
 	fixes: Vec<(u32, usize, Option<u32>)>,
 }
 impl Assembler {
-	fn emit(&mut self, op: Op) -> Result<()> {
+	pub(super) fn new(slots: u32, parameters: u32, labels: usize) -> Result<Self> {
+		let mut a = Self {
+			f: Function::new(slots, parameters)?,
+			at: super::super::code::TRANSPARENT_SORT_LOCATION,
+			labels: Vec::new(),
+			fixes: Vec::new(),
+		};
+		a.labels.try_resize(labels, u32::MAX)?;
+		Ok(a)
+	}
+	/// The place of a label that is set.
+	pub(super) fn place(&self, label: usize) -> Result<u32> {
+		self.labels
+			.get(label)
+			.copied()
+			.filter(|&place| place != u32::MAX)
+			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "label"))
+	}
+	pub(super) fn emit(&mut self, op: Op) -> Result<()> {
 		self.f.push(op, self.at)?;
 		Ok(())
 	}
-	fn label(&mut self, id: usize) {
+	pub(super) fn label(&mut self, id: usize) {
 		self.labels[id] = self.f.len() as u32;
 	}
-	fn jump(&mut self, label: usize) -> Result<()> {
+	pub(super) fn jump(&mut self, label: usize) -> Result<()> {
 		let pc = self.f.push(Op::Jump { target: 0 }, self.at)?;
 		self.fixes.try_push((pc, label, None))?;
 		Ok(())
 	}
 	// A branch's false destination is the next instruction (fallthrough).
-	fn branch(&mut self, condition: u32, label: usize) -> Result<()> {
+	pub(super) fn branch(&mut self, condition: u32, label: usize) -> Result<()> {
 		let pc = self.f.push(
 			Op::Branch {
 				condition,
@@ -73,7 +91,7 @@ impl Assembler {
 		self.fixes.try_push((pc, label, Some(condition)))?;
 		Ok(())
 	}
-	fn lit(&mut self, out: u32, value: i64) -> Result<()> {
+	pub(super) fn lit(&mut self, out: u32, value: i64) -> Result<()> {
 		self.emit(Op::Literal {
 			out,
 			value: Value::I64(value),
@@ -82,10 +100,10 @@ impl Assembler {
 	fn copy(&mut self, out: u32, value: u32) -> Result<()> {
 		self.emit(Op::Copy { out, value })
 	}
-	fn bin(&mut self, out: u32, op: Binary, lhs: u32, rhs: u32) -> Result<()> {
+	pub(super) fn bin(&mut self, out: u32, op: Binary, lhs: u32, rhs: u32) -> Result<()> {
 		self.emit(Op::Binary { out, op, lhs, rhs })
 	}
-	fn call(&mut self, out: u32, id: u32, args: &[u32]) -> Result<()> {
+	pub(super) fn call(&mut self, out: u32, id: u32, args: &[u32]) -> Result<()> {
 		let (args_start, args_len) = self.f.arguments(args)?;
 		self.emit(Op::Call {
 			out,
@@ -95,7 +113,7 @@ impl Assembler {
 		})
 	}
 	/// Gives every jump the place of its label.
-	fn finish(mut self) -> Result<Function> {
+	pub(super) fn finish(mut self) -> Result<Function> {
 		for (pc, label, condition) in self.fixes {
 			let target = *self
 				.labels

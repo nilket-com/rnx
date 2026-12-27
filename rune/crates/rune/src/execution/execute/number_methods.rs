@@ -38,6 +38,9 @@ impl Executor {
 						return self
 							.mutation_call(store, function, base, out, method, start, count);
 					}
+					if super::super::code::held_intrinsic(id).is_some() {
+						return self.text_call(store, function, base, out, id, start, count);
+					}
 					return self.byte_method_call(store, function, base, out, id, start, count);
 				}
 			},

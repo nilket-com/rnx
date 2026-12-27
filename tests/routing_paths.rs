@@ -1123,23 +1123,15 @@ fn qualified_clone_and_reduction_follow_the_selected_handler() {
 		DIRECT,
 	);
 
-	// A mapped cursor held in a local still uses fallback. Its output makes
-	// the last item consumed before the error observable from the CLI.
+	// The output of a mapped cursor in a local makes the last item consumed
+	// before the error observable from the CLI.
 	for (name, path, items) in [
 		("bad-item", SUM, "[1,\"bad\",3]"),
 		("overflow", SUM, "[9223372036854775807,1,99]"),
 		("bad-first", PRODUCT, "[-1,2]"),
 	] {
 		let setup = format!("let it={items}.iter().map(|x| {{dbg!(x); x}});");
-		compare(
-			name,
-			path,
-			&setup,
-			ARG,
-			"dbg!(v);",
-			false,
-			"rnx: engine=legacy refusal=Method",
-		);
+		compare(name, path, &setup, ARG, "dbg!(v);", false, DIRECT);
 	}
 }
 
@@ -2418,6 +2410,28 @@ fn held_adapter_methods_match_the_file_oracle() {
 		}
 		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
 	};
+	let deeper = |name: &str, source: &str, stdout: &str| {
+		let root = scratch(name);
+		fs::write(root.join("main.rn"), source).unwrap();
+		let budget = "2000000";
+		for native in [false, true] {
+			let mode = if native { "on" } else { "off" };
+			let flags = ["--budget", budget];
+			let label = format!("{mode}-reference");
+			let reference = run(&root, &[], true, native, &flags, &label);
+			assert_eq!(reference.status.code(), Some(1), "{name}: {reference:?}");
+			assert!(
+				String::from_utf8_lossy(&reference.stderr)
+					.contains("Value is nested too deeply to walk, limit is 64"),
+				"{name}: {reference:?}"
+			);
+			let actual = run(&root, &[], false, native, &flags, &format!("{mode}-auto"));
+			assert_eq!(actual.status.code(), Some(0), "{name}: {actual:?}");
+			assert_eq!(actual.stdout, stdout.as_bytes(), "{name}");
+			conditional_number_route(&root, native, budget, None, &actual);
+		}
+		fs::write(root.join("RESULT.json"), br#"{"status":"PASS"}"#).unwrap();
+	};
 	check(
 		"qualified",
 		"pub fn main(_) {let v=[1,2,3]; let n=v.iter(); n.take(2).collect::<Vec>().len()}",
@@ -2671,61 +2685,61 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"rev-first",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.rev().take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"rev-last",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).rev().count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"next",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).next()}",
-		Some("Method"),
+		None,
 		Ok("Some(1)\n"),
 	);
 	check(
 		"for",
 		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();for x in n.take(1){println!("{}",x);}0}"#,
-		Some("Method"),
+		None,
 		Ok("1\n0\n"),
 	);
 	check(
 		"field",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let o=#{it:n};o.it.take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"capture",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let f=||n.take(1).count();f()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"reassign",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n=1;n.take(1).count()}",
-		Some("Method"),
+		None,
 		Err(49),
 	);
 	check(
 		"later",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();n=1;t}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"compound",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();n+=1;t}",
-		Some("Method"),
+		None,
 		Err(69),
 	);
 	check(
 		"stored",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1);t.count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
@@ -2749,19 +2763,19 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"sum-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).sum::<i64>(1)}",
-		Some("Method"),
+		Some("Arity"),
 		Err(45),
 	);
 	check(
 		"reduce-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).reduce()}",
-		Some("Method"),
+		Some("Arity"),
 		Err(45),
 	);
 	check(
 		"fold-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).fold(0)}",
-		Some("Method"),
+		Some("Arity"),
 		Err(45),
 	);
 	check(
@@ -2773,13 +2787,13 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"chain-iter",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).chain([8].iter()).count()}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"adapter-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take().count()}",
-		Some("Method"),
+		Some("Arity"),
 		Err(45),
 	);
 	check(
@@ -2797,43 +2811,43 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"unsupported",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.peekable().count()}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"group-write",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let t=n.take(1).count();(n)=2;t}",
-		Some("Method"),
+		Some("Assignment"),
 		Err(69),
 	);
 	check(
 		"array",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();let x=[n];x[0].take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"parameter",
 		"fn f(n){n.take(1).count()} pub fn main(_){f([1].iter())}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"returned",
 		"fn f(){[1].iter()} pub fn main(_){f().take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"text",
 		r#"pub fn main(_){let n="abc".chars();n.map(|x|x).count()}"#,
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"split",
 		r#"pub fn main(_){let n="a b".split(" ");n.map(|x|x).count()}"#,
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
@@ -2845,7 +2859,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"script-end",
 		"struct S;impl S{fn iter(self){self}fn take(self,x){self}fn count(self){7}} pub fn main(_){let n=S.iter();n.take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("7\n"),
 	);
 
@@ -3004,7 +3018,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 		}
 	}
 
-	for (count, refusal) in [(126, None), (127, None), (128, Some("Method"))] {
+	for (count, refusal) in [(126, None), (127, None), (128, None)] {
 		use std::fmt::Write;
 		let mut source = String::from("pub fn main(_){let n0=[1].iter();");
 		for i in 1..count {
@@ -3014,7 +3028,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 		check(&format!("fuel-{count}"), &source, refusal, Ok("1\n"));
 	}
 	let start = "pub fn main(_){let v=[1,2,3];let n=v.iter();";
-	for (groups, refusal) in [(125, None), (126, None), (127, Some("Method"))] {
+	for (groups, refusal) in [(125, None), (126, None), (127, Some("DepthLimit"))] {
 		let source = format!(
 			"{start}{}n.take(1){}.count()}}",
 			"(".repeat(groups),
@@ -3023,8 +3037,8 @@ fn held_adapter_methods_match_the_file_oracle() {
 		check(&format!("groups-{groups}"), &source, refusal, Ok("1\n"));
 	}
 
-	// Numeric consumers enter NEXT one level earlier. Pin both sides
-	// of the legacy value-depth limit independently for every terminal.
+	// The file oracle stops at a nest of 64 adapters, the numeric consumers
+	// at 63. The engine draws from any nest that the compiler can read.
 	for (name, items, end, cap, stdout) in [
 		("count", "[1,2,3]", "count()", 64, "1\n"),
 		("collect::<Vec>", "[1,2,3]", "collect::<Vec>()", 64, "[1]\n"),
@@ -3057,24 +3071,20 @@ fn held_adapter_methods_match_the_file_oracle() {
 		let init = format!("pub fn main(_){{let v={items};let n=v.iter();");
 		for &depth in depths {
 			let source = format!("{init}n{}.{end}}}", ".take(1)".repeat(depth));
-			let refusal = (depth > cap).then_some("Method");
-			let expected = if depth > cap {
-				Err(init.len() + 1)
+			let name = format!("layers-{depth}-{name}");
+			if depth <= cap {
+				check(&name, &source, None, Ok(stdout));
+			} else if depth > 126 {
+				check(&name, &source, Some("DepthLimit"), Err(init.len() + 1));
 			} else {
-				Ok(stdout)
-			};
-			check(
-				&format!("layers-{depth}-{name}"),
-				&source,
-				refusal,
-				expected,
-			);
+				deeper(&name, &source, stdout);
+			}
 		}
 	}
 	check(
 		"layers-cut",
 		&format!("{start}n{}.take(0).count()}}", ".take(1)".repeat(64)),
-		Some("Method"),
+		None,
 		Ok("0\n"),
 	);
 }

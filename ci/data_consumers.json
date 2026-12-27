@@ -508,7 +508,7 @@
         "expression": "serde_json::from_str(include_str!(\"gap_hunt/captures/dispositions.json\")).unwrap();",
         "path": "rune/crates/rune/src/execution/tests/closure_admissions.rs"
       },
-      "max_bytes": 460004,
+      "max_bytes": 460220,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
     "rune/crates/rune/src/execution/tests/gap_hunt/iter_adapters/freeze.json": {
@@ -603,7 +603,7 @@
         "expression": "serde_json::from_str(include_str!(\"method_diagnostics/all_consumers.json\")).unwrap();",
         "path": "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics.rs"
       },
-      "max_bytes": 304086,
+      "max_bytes": 304707,
       "reason": "Core regression/admission fixture; used through include_str or gap-hunt tooling/preservation manifests; no deletion of coverage."
     },
     "rune/crates/rune/src/execution/tests/gap_hunt/method_diagnostics/before.json": {
@@ -1176,8 +1176,8 @@
         "expression": "(root/'tools/column/fixed_route_policy.json').read_text()",
         "path": "tools/column/fixed_route_vectors.py"
       },
-      "max_bytes": 33961,
-      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440, 0448, 0490, 0491, 0492, 0493, 0498, 0502 and 0503 source transitions, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
+      "max_bytes": 37187,
+      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440, 0448, 0490, 0491, 0492, 0493, 0498, 0502, 0503 and 0506 source transitions, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
     },
     "tools/final/CONTROLS.txt": {
       "class": "source-configuration",

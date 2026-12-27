@@ -279,7 +279,52 @@ pub struct Function {
 	pub(crate) parameters: u32,
 }
 
+/// The format records of a function, which stay behind its argument lists.
+pub(super) struct FormatRecords {
+	start: usize,
+	words: Vec<u32>,
+}
+
 impl Function {
+	/// Takes the format records off, so that argument lists can be added.
+	pub(super) fn take_format_records(&mut self) -> Result<FormatRecords> {
+		let start = template_args_prefix(self)?;
+		let tail = &self.args[start..];
+		let mut words = Vec::try_with_capacity(tail.len())?;
+		words.try_extend_from_slice(tail)?;
+		self.args.truncate(start);
+		Ok(FormatRecords { start, words })
+	}
+
+	/// Puts them back behind the lists added since. Each template has a list
+	/// of its own, so each reference moves once.
+	pub(super) fn put_format_records(&mut self, records: FormatRecords) -> Result<()> {
+		if records.words.is_empty() {
+			return Ok(());
+		}
+		let moved = self.args.len() - records.start;
+		let moved = u32::try_from(moved).map_err(|_| invalid())?;
+		self.arguments(&records.words)?;
+		for pc in 0..self.code.len() {
+			let Op::Template {
+				args_start,
+				args_len,
+				..
+			} = self.operation(pc)?
+			else {
+				continue;
+			};
+			let end = args_start.checked_add(args_len).ok_or_else(invalid)?;
+			let parts = self.args.get_mut(args_start as usize..end as usize);
+			for pair in parts.ok_or_else(invalid)?.as_chunks_mut::<2>().0 {
+				if pair[1] >= 2 {
+					pair[1] = pair[1].checked_add(moved).ok_or_else(invalid)?;
+				}
+			}
+		}
+		Ok(())
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn is_transparent_sort(&self) -> bool {
@@ -1392,6 +1437,11 @@ pub(super) fn later_text_intrinsic(id: u32) -> Option<u32> {
 	}
 }
 
+/// The arity of an operation of a held adapter.
+pub(super) fn held_intrinsic(id: u32) -> Option<u32> {
+	crate::function::held::Operation::from_id(id).map(|o| o.arity())
+}
+
 /// Certify numeric calls first. Only a numeric miss can reach the
 /// collection mutations, keeping the shared certificate table unchanged.
 #[cold]
@@ -1411,7 +1461,7 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 					Some(method) => method.arity(),
 					None => match crate::function::methods::ByteMethod::from_id(id) {
 						Some(method) => method.arity(),
-						None => later_text_intrinsic(id)?,
+						None => later_text_intrinsic(id).or_else(|| held_intrinsic(id))?,
 					},
 				},
 			},

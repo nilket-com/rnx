@@ -2,6 +2,7 @@
 //! at run time in stock's order: a certified native function at the associated
 //! hash, the script function, then the missing method. Uncertified providers
 //! refuse the site at compile time.
+use super::super::code::NativeBody;
 use super::*;
 
 impl Lower<'_, '_> {
@@ -22,6 +23,40 @@ impl Lower<'_, '_> {
 			return self.extend_by_chain(call, Some(target), None, out, span);
 		}
 		self.call_dynamic_with_guard(call, target, name, out, span, None)
+	}
+
+	/// Makes the entries of `name` for each receiver. Out of line: the caller
+	/// stays on the stack while the arguments lower.
+	#[cold]
+	#[inline(never)]
+	fn enter_dynamic_method(&mut self, name: Hash, span: Span) -> Result<()> {
+		let prepared = self.prepare(name, span)?;
+		let at = self.location(span);
+		let resolve = &mut *self.resolve;
+		self.transaction
+			.dynamic_method(
+				self.context,
+				self.constants,
+				self.pool,
+				name,
+				&mut |item, native| {
+					let target = match native {
+						Some(NativeBody::Iterator) if prepared.iterator.is_some() => {
+							return Ok(prepared.iterator.unwrap_or(0));
+						}
+						Some(NativeBody::OptionMethod) if prepared.option.is_some() => {
+							return Ok(prepared.option.unwrap_or(0));
+						}
+						Some(NativeBody::ResultMap) if prepared.result.is_some() => {
+							return Ok(prepared.result.unwrap_or(0));
+						}
+						Some(body) => Resolve::NativeMethod { hash: item, body },
+						None => Resolve::Script(item),
+					};
+					resolve(target, at)
+				},
+			)
+			.map_err(|e| e.at(at))
 	}
 
 	#[cold]
@@ -52,22 +87,7 @@ impl Lower<'_, '_> {
 			return Err(self.refused(span, Refusal::Method));
 		}
 		let at = self.location(span);
-		let resolve = &mut *self.resolve;
-		self.transaction
-			.dynamic_method(
-				self.context,
-				self.constants,
-				self.pool,
-				name,
-				&mut |item, native| {
-					let target = match native {
-						Some(body) => Resolve::NativeMethod { hash: item, body },
-						None => Resolve::Script(item),
-					};
-					resolve(target, at)
-				},
-			)
-			.map_err(|e| e.at(at))?;
+		self.enter_dynamic_method(name, span)?;
 		let mut ids = Vec::try_with_capacity(call.args.len() + 1)?;
 		ids.try_push(target)?;
 		for id in call.args {

@@ -32,12 +32,17 @@ pub(super) struct MethodEntry {
 	native: Option<crate::runtime::FunctionHandler>,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) enum NativeBody {
 	Intrinsic(u32, u32),
 	Sort,
 	Extend,
 	SplitOnce,
+	/// A function that the compiler wrote for the site, shared by its hash.
+	Generated(crate::alloc::Box<super::Function>),
+	/// The functions that `Lower::prepare` wrote for the site.
+	Iterator,
+	OptionMethod,
+	ResultMap,
 }
 
 pub(crate) const VEC_SORT: Hash = crate::hash_in!(crate, ::std::vec::Vec.sort);
@@ -53,6 +58,18 @@ fn native_method(
 	nominals: impl Iterator<Item = Hash>,
 ) -> Option<NativeBody> {
 	use crate::function::{number, object, text, variant};
+	if crate::function::held::provided(context, receiver, name) {
+		return Some(NativeBody::Iterator);
+	}
+	if crate::function::held::option_method(context, receiver, name) {
+		return Some(NativeBody::OptionMethod);
+	}
+	if receiver == core::result::Result::<crate::runtime::Value, crate::runtime::Value>::HASH
+		&& name == crate::function::iter_terminal::Closure::Map.hash()
+		&& context.result_callback(variant::Callback::Map)
+	{
+		return Some(NativeBody::ResultMap);
+	}
 	if receiver == BYTES {
 		return byte_adapter(context, Hash::associated_function(receiver, name));
 	}

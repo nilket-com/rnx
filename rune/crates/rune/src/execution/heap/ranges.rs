@@ -488,19 +488,30 @@ impl Store {
 	}
 
 	#[cold]
-	pub(super) fn other_range_next(&mut self, handle: Handle) -> Result<Option<Value>> {
+	#[inline(never)]
+	fn boxed_next(&mut self, handle: Handle) -> Result<Option<Value>> {
 		use super::boxed_iterator::Kind;
 		let Payload::OtherRangeIterator(state) = self.payload(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		match &state.kind {
-			Kind::Chars(_) => return self.chars_next(handle),
-			Kind::Split(_) => return self.split_next(handle),
-			// A lowered adapter can advance only through its charged pipeline.
-			Kind::Skip(_) | Kind::Take(_) | Kind::Hold => {
-				return Err(err(ErrorKind::InvalidCode));
-			}
-			Kind::Range(_) => (),
+			Kind::Skip(_) | Kind::Take(_) => self.text_adapter_next(handle),
+			Kind::Call(..) | Kind::Back => self.held_next(handle),
+			Kind::Window(_) => self.window_next(handle),
+			_ => Err(err(ErrorKind::InvalidCode)),
+		}
+	}
+
+	#[cold]
+	pub(super) fn other_range_next(&mut self, handle: Handle) -> Result<Option<Value>> {
+		let Payload::OtherRangeIterator(state) = self.payload(handle)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		match &state.kind {
+			super::boxed_iterator::Kind::Range(_) => (),
+			super::boxed_iterator::Kind::Chars(_) => return self.chars_next(handle),
+			super::boxed_iterator::Kind::Split(_) => return self.split_next(handle),
+			_ => return self.boxed_next(handle),
 		}
 
 		let Payload::OtherRangeIterator(state) = self.mutable(handle)? else {
@@ -526,6 +537,12 @@ impl Store {
 		}
 		if last {
 			cursor.done = true;
+			// `len` tells an ended range from one of a single element.
+			cursor.next = match value {
+				Value::I64(n) => n.checked_add(1).map_or(value, Value::I64),
+				Value::U64(n) => n.checked_add(1).map_or(value, Value::U64),
+				_ => value,
+			};
 			return Ok(Some(value));
 		}
 		let next = match value {

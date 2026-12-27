@@ -22,18 +22,7 @@
         "classification": "Inherited-refusal"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 93,
-            "source": 0,
-            "start": 60
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 60, end: 93 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 60:93, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     },
     {
@@ -57,18 +46,7 @@
         "classification": "Inherited-refusal"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 93,
-            "source": 0,
-            "start": 60
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 60, end: 93 }), operation: \"map\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 60:93, kind: Custom { error: \"map\" } }) })]"
+        "classification": "Exact"
       }
     }
   ]

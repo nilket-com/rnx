@@ -363,7 +363,7 @@ struct Retained {
 
 pub(crate) enum EvalValue {
 	Legacy(Value),
-	Fresh(one_shot::FreshValue),
+	Fresh(Box<one_shot::FreshValue>),
 }
 
 pub(crate) mod domain_session;
@@ -761,7 +761,7 @@ impl Session {
 					return result.map(|value| {
 						self.declarations = declarations;
 						self.names = names;
-						EvalValue::Fresh(value)
+						EvalValue::Fresh(Box::new(value))
 					});
 				}
 			} else {

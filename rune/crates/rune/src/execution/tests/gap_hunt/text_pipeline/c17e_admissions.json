@@ -40,6 +40,96 @@
     "stock_status": "value",
     "stock_observation_sha256": "7499b49efdac24cb401b3b03084fa75ce2f04484523ed356f6921bf2d15de174"
    }
+  },
+  "129": {
+   "legacy": {
+    "label": "wrong-receiver/skip",
+    "source_sha256": "92a0cbe25372f2125cda7f66579003152cd5f0893385fa309fc422fa13ce3db7",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-receiver",
+    "stock_status": "error",
+    "stock_observation_sha256": "a3e956b7f7b6be66b7775ecb918820d01970f8307f20a42c031f7cb6f8af4133"
+   },
+   "admitted": {
+    "label": "wrong-receiver/skip",
+    "source_sha256": "92a0cbe25372f2125cda7f66579003152cd5f0893385fa309fc422fa13ce3db7",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "132": {
+   "legacy": {
+    "label": "wrong-receiver/take",
+    "source_sha256": "4a7549f2605ec3c44cd4bc6b25ff613cc9146f49cfb2801911f5a2b1a0d947b3",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-receiver",
+    "stock_status": "error",
+    "stock_observation_sha256": "fbec5bac9c4b897e005012da4131b1859e9558af2e3c00b371dbfb7e7ba94308"
+   },
+   "admitted": {
+    "label": "wrong-receiver/take",
+    "source_sha256": "4a7549f2605ec3c44cd4bc6b25ff613cc9146f49cfb2801911f5a2b1a0d947b3",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "135": {
+   "legacy": {
+    "label": "wrong-receiver/count",
+    "source_sha256": "c974d0548aa4f55b6804acb0011df1a26645f82835e55af96d20d696a78e8333",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-receiver",
+    "stock_status": "error",
+    "stock_observation_sha256": "794c264fb603e84feb66508a02aa1cdf9fd121c42052a65780dd5f59b82c7377"
+   },
+   "admitted": {
+    "label": "wrong-receiver/count",
+    "source_sha256": "c974d0548aa4f55b6804acb0011df1a26645f82835e55af96d20d696a78e8333",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "147": {
+   "legacy": {
+    "label": "refused/147",
+    "source_sha256": "b389004ef04224a0c3dd5e492103a8cc13c8d699ce920520ef68cbcf9a4cdb2b",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-surface",
+    "stock_status": "error",
+    "stock_observation_sha256": "980d5e29ebc6934ccf993cd5c48fcb67fc1dc61e309817902c79b19f46d309da"
+   },
+   "admitted": {
+    "label": "refused/147",
+    "source_sha256": "b389004ef04224a0c3dd5e492103a8cc13c8d699ce920520ef68cbcf9a4cdb2b",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "148": {
+   "legacy": {
+    "label": "refused/148",
+    "source_sha256": "e2b3d49455a15fb976da29b8ac2af21e25c59dc71146448b86c96fec154e1c12",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-surface",
+    "stock_status": "value",
+    "stock_observation_sha256": "78c2c6a6913f9e839004f2f31364dea6a629e95b05930af6f7bff4d22cdadfb6"
+   },
+   "admitted": {
+    "label": "refused/148",
+    "source_sha256": "e2b3d49455a15fb976da29b8ac2af21e25c59dc71146448b86c96fec154e1c12",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
   }
  }
 }

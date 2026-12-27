@@ -30,6 +30,10 @@ receivers! {
 	UNSIGNED_FROM_ITER: rt::range_from::RangeFromIter<u64>,
 	CHAR_FROM_ITER: rt::range_from::RangeFromIter<char>,
  CHARS: crate::modules::string::Chars, SKIP:crate::modules::iter::Skip, TAKE:crate::modules::iter::Take,
+	MAP: crate::modules::iter::Map, FILTER: crate::modules::iter::Filter,
+	FILTER_MAP: crate::modules::iter::FilterMap, FLAT_MAP: crate::modules::iter::FlatMap,
+	ENUMERATE: crate::modules::iter::Enumerate, CHAIN: crate::modules::iter::Chain,
+	REV: crate::modules::iter::Rev, PEEKABLE: crate::modules::iter::Peekable,
  SPLIT_STRING: crate::modules::string::Split<crate::alloc::String>,
  SPLIT_CHAR: crate::modules::string::Split<char>,
  BYTES: rt::Bytes,
@@ -900,7 +904,7 @@ mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 42);
+		assert_eq!(RECEIVERS.len(), 50);
 		for receiver in RECEIVERS {
 			assert!(represented(*receiver));
 			for name in ["unrecognized", "parse", "next_back"] {

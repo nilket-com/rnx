@@ -56,6 +56,11 @@ impl Executor {
 			store.split_at_char(values[0])?
 		} else if id == crate::function::text::HOLD_FUNCTION && len == 1 {
 			store.hold_function(values[0])?
+		} else if let Some(op) = crate::function::held::Operation::from_id(id) {
+			if len != op.arity() {
+				return Err(invalid());
+			}
+			store.held_operation(op, values)?
 		} else if id == crate::function::text::SPLIT_OPERAND && len == 1 {
 			store.split_operand(values[0])?
 		} else {

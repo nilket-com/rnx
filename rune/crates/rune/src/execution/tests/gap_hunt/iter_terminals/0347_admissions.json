@@ -22,18 +22,7 @@
         "label": "compile/range-fn-value"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 101,
-            "source": 0,
-            "start": 87
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 87, end: 101 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 87:101, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     }
   ]

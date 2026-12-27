@@ -277,14 +277,16 @@ const WATCHER_AFTER: &str = "cargo:rerun-if-env-changed=CARGO_FEATURE_BUILTIN_CL
 // A historical layout undoes a prefix of these steps, newest first.
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
-	ByteProofs,
+	/// Source files that a record added and removed.
+	Sources(&'static Sources),
 	Builtin,
 	CatalogAndWording,
 	ModuleRoots,
 }
 
-const STEPS: [Step; 4] = [
-	Step::ByteProofs,
+const STEPS: [Step; 5] = [
+	Step::Sources(&HELD_ITERATORS),
+	Step::Sources(&BYTE_PROOFS),
 	Step::Builtin,
 	Step::CatalogAndWording,
 	Step::ModuleRoots,
@@ -358,27 +360,69 @@ fn undo_files(data: &[u8], moves: &[(&str, &str)]) -> Result<Vec<u8>> {
 	Ok(out)
 }
 
-// Older layouts always have both files, including before the module root move.
-const PROOFS: [&str; 2] = ["frontend/byte_returns.rs", "lower/literal_bytes.rs"];
-
-fn has_proofs(source: &Path, core: &str) -> Result<bool> {
-	let [a, b] = PROOFS.map(|leaf| {
-		crate::module_paths::disk(source, &core_path(core, leaf)).map_err(anyhow::Error::msg)
-	});
-	match (a?, b?) {
-		(Some(false), Some(false)) => Ok(true),
-		(None, None) => Ok(false),
-		_ => bail!("mixed byte proof layout"),
-	}
+/// Files below the source root. The execution directory had another name once.
+#[derive(PartialEq)]
+struct Sources {
+	added: &'static [&'static str],
+	removed: &'static [&'static str],
 }
 
-fn restore_proofs(data: &[u8], core: &str) -> Result<Vec<u8>> {
-	use std::io::Write;
-	let mut manifest = data.to_vec();
-	for leaf in PROOFS {
-		writeln!(manifest, "RE\tsource\t100644\t{}", core_path(core, leaf))?;
+const HELD_ITERATORS: Sources = Sources {
+	added: &[
+		"execution/heap/held.rs",
+		"execution/lower/held.rs",
+		"function/held.rs",
+	],
+	removed: &["execution/lower/adapter_escape.rs"],
+};
+const BYTE_PROOFS: Sources = Sources {
+	added: &[],
+	removed: &[
+		"execution/frontend/byte_returns.rs",
+		"execution/lower/literal_bytes.rs",
+	],
+};
+
+impl Sources {
+	fn path(core: &str, leaf: &str) -> String {
+		match leaf.strip_prefix("execution/") {
+			Some(leaf) => core_path(core, leaf),
+			None => format!("{}/{leaf}", crate::module_paths::REPO),
+		}
 	}
-	undo_files(&manifest, &[])
+
+	/// Whether the source is older than the record. A mix is refused.
+	fn prior(&self, source: &Path, core: &str) -> Result<bool> {
+		let all = |leaves: &[&str], kind: Option<bool>| -> Result<bool> {
+			for leaf in leaves {
+				let found = crate::module_paths::disk(source, &Self::path(core, leaf))
+					.map_err(anyhow::Error::msg)?;
+				if found != kind {
+					return Ok(false);
+				}
+			}
+			Ok(true)
+		};
+		if all(self.added, None)? && all(self.removed, Some(false))? {
+			return Ok(true);
+		}
+		ensure!(
+			all(self.added, Some(false))? && all(self.removed, None)?,
+			"mixed source layout"
+		);
+		Ok(false)
+	}
+
+	fn undo(&self, data: &[u8], core: &str) -> Result<Vec<u8>> {
+		let row = |leaf: &&str| format!("RE\tsource\t100644\t{}\n", Self::path(core, leaf));
+		let mut manifest = String::from_utf8(data.to_vec())?;
+		for row in self.added.iter().map(row) {
+			ensure!(manifest.matches(&row).count() == 1, "missing source row");
+			manifest = manifest.replace(&row, "");
+		}
+		manifest.extend(self.removed.iter().map(row));
+		undo_files(manifest.as_bytes(), &[])
+	}
 }
 
 // Both names must be checked, including links at an otherwise absent path.
@@ -402,7 +446,7 @@ fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
 	let mut layout = ExportLayout::CURRENT;
 	for (index, step) in STEPS.into_iter().enumerate() {
 		let prior = match step {
-			Step::ByteProofs => has_proofs(source, core)?,
+			Step::Sources(sources) => sources.prior(source, core)?,
 			Step::Builtin => uses_prior_name(source, IMAGE_BEFORE, IMAGE_AFTER)?,
 			Step::CatalogAndWording => {
 				let prior = uses_prior_name(source, PROJECT_BEFORE, PROJECT_AFTER)?;
@@ -424,7 +468,7 @@ fn approve_roles(source: &Path, submitted: &[u8]) -> Result<ExportLayout> {
 		}
 		ensure!(layout.undone == index, "out-of-order export layout");
 		expected = match step {
-			Step::ByteProofs => restore_proofs(&expected, map[0][1])?,
+			Step::Sources(sources) => sources.undo(&expected, map[0][1])?,
 			Step::Builtin => undo_files(&expected, &[(IMAGE_AFTER, IMAGE_BEFORE)])?,
 			Step::CatalogAndWording => undo_files(
 				&expected,
@@ -814,7 +858,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let embedded = include_str!("../../identity/inputs.tsv");
-		let previous_bytes = restore_proofs(embedded.as_bytes(), map[0][1])?;
+		let published_bytes = HELD_ITERATORS.undo(embedded.as_bytes(), map[0][1])?;
+		let published = std::str::from_utf8(&published_bytes)?;
+		let previous_bytes = BYTE_PROOFS.undo(&published_bytes, map[0][1])?;
 		let previous = std::str::from_utf8(&previous_bytes)?;
 		let base_bytes = undo_files(&previous_bytes, &[(IMAGE_AFTER, IMAGE_BEFORE)])?;
 		let base = std::str::from_utf8(&base_bytes)?;
@@ -834,7 +880,7 @@ mod tests {
 		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
-			for (depth, other) in [embedded, previous, base, middle, original]
+			for (depth, other) in [embedded, published, previous, base, middle, original]
 				.into_iter()
 				.enumerate()
 			{
@@ -845,7 +891,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if expected == embedded || expected == previous {
+				if [embedded, published, previous].contains(&expected) {
 					(
 						IMAGE_AFTER,
 						IMAGE_BEFORE,
@@ -917,9 +963,18 @@ mod tests {
 		for [a, _] in &map[..2] {
 			fs::create_dir(src.join(a))?;
 		}
-		for leaf in PROOFS {
+		// Below the execution directory, whatever its name.
+		let below = |sources: &Sources| {
+			let leaves = sources.removed.iter();
+			leaves
+				.map(|leaf| leaf.strip_prefix("execution/").unwrap())
+				.collect::<Vec<_>>()
+		};
+		let proofs = below(&BYTE_PROOFS);
+		let escape = below(&HELD_ITERATORS)[0];
+		for leaf in proofs.iter().chain([&escape]) {
 			let path = first.join(leaf);
-			fs::create_dir(path.parent().unwrap())?;
+			fs::create_dir_all(path.parent().unwrap())?;
 			fs::write(path, [])?;
 		}
 		fs::write(first.join(WORDING_BEFORE), [])?;
@@ -1000,7 +1055,7 @@ mod tests {
 		fs::write(&generic, [])?;
 		assert!(approve(original).is_err());
 		fs::remove_file(first.join(WORDING_BEFORE))?;
-		for leaf in PROOFS {
+		for leaf in &proofs {
 			let dir = Path::new(leaf).parent().unwrap();
 			fs::rename(first.join(dir), core.join(dir))?;
 		}
@@ -1062,14 +1117,14 @@ mod tests {
 		fs::rename(&generic, &wording)?;
 		fs::rename(&project, &catalog)?;
 		only(base)?;
-		for leaf in PROOFS {
+		for leaf in &proofs {
 			fs::remove_file(core.join(leaf))?;
 		}
 		out_of_order(&undo_files(
-			embedded.as_bytes(),
+			&published_bytes,
 			&[(IMAGE_AFTER, IMAGE_BEFORE)],
 		)?);
-		for leaf in PROOFS {
+		for leaf in &proofs {
 			fs::write(core.join(leaf), [])?;
 		}
 		assert!(undo_files(&middle_bytes, &pair).is_err());
@@ -1086,10 +1141,10 @@ mod tests {
 		assert!(approve(embedded).is_err());
 		fs::remove_file(&image_before)?;
 		only(previous)?;
-		assert!(restore_proofs(&previous_bytes, map[0][1]).is_err());
+		assert!(BYTE_PROOFS.undo(&previous_bytes, map[0][1]).is_err());
 		assert!(approve(&swap(previous)).is_err());
 		assert!(approve(&format!("{previous}R\tsource\t100644\tzzzz.rs\n")).is_err());
-		for leaf in PROOFS {
+		for leaf in &proofs {
 			let path = core.join(leaf);
 			let row = format!("RE\tsource\t100644\t{}\n", core_path(map[0][1], leaf));
 			assert!(previous.contains(&row));
@@ -1117,8 +1172,29 @@ mod tests {
 			fs::write(&path, [])?;
 		}
 		only(previous)?;
-		for leaf in PROOFS {
+		for leaf in &proofs {
 			fs::remove_file(core.join(leaf))?;
+		}
+		only(published)?;
+		assert!(HELD_ITERATORS.undo(&published_bytes, map[0][1]).is_err());
+		let added: Vec<_> = HELD_ITERATORS
+			.added
+			.iter()
+			.map(|leaf| root.0.join(Sources::path(map[0][1], leaf)))
+			.collect();
+		for path in &added {
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(path, [])?;
+			assert!(approve(published).is_err());
+			assert!(approve(embedded).is_err());
+		}
+		fs::remove_file(core.join(escape))?;
+		only(embedded)?;
+		for path in &added {
+			fs::remove_file(path)?;
+			assert!(approve(published).is_err());
+			assert!(approve(embedded).is_err());
+			fs::write(path, [])?;
 		}
 		only(embedded)?;
 		symlink("missing-target", &image_before)?;
