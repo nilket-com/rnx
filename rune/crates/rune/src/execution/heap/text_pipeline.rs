@@ -73,6 +73,17 @@ impl Store {
 			true,
 		)
 	}
+	/// A read lease of a function, as the legacy VM borrows it for the whole of
+	/// `split_once`. A function without a heap entry cannot be moved.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn hold_function(&mut self, function: Value) -> Result<Value> {
+		if !matches!(function, Value::Heap(_)) {
+			return Ok(function);
+		}
+		self.argument(function, 1, crate::execution::error::MovedAccess::Read)?;
+		self.pipeline_admit(function, Kind::Hold, 0, true)
+	}
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn pipeline_adapter(

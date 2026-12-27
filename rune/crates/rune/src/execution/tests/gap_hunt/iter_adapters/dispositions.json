@@ -2,9 +2,9 @@
  "summary": {
   "rows": 1134,
   "classifications": {
-   "Exact": 861,
+   "Exact": 862,
    "Inherited-divergence": 3,
-   "Inherited-refusal": 184,
+   "Inherited-refusal": 183,
    "Intentional-D1": 14,
    "Intentional-function-copy": 31,
    "Retained-frame (callback)": 30,
@@ -9845,18 +9845,7 @@
    "label": "combo/text-chars-filter-string",
    "source_sha256": "b9f7e2930d2779cfe127c0e21ca6b58dd7f5b7f93da404980676f8dc123d9bbb",
    "stock_row_sha256": "de0403cffbc9bdd02f10b5ef54b832041259e7df82145f8f05c637e3b4ee405b",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 106,
-     "source": 0,
-     "start": 89
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 89, end: 106 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 89:106, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 938,

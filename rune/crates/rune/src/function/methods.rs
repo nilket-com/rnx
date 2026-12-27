@@ -33,6 +33,8 @@ receivers! {
  SPLIT_STRING: crate::modules::string::Split<crate::alloc::String>,
  SPLIT_CHAR: crate::modules::string::Split<char>,
  BYTES: rt::Bytes,
+	PARSE_INT_ERROR: core::num::ParseIntError, PARSE_FLOAT_ERROR: core::num::ParseFloatError,
+	PARSE_CHAR_ERROR: core::char::ParseCharError, UTF8_ERROR: crate::alloc::string::FromUtf8Error,
 }
 
 #[derive(Default)]
@@ -898,7 +900,7 @@ mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 38);
+		assert_eq!(RECEIVERS.len(), 42);
 		for receiver in RECEIVERS {
 			assert!(represented(*receiver));
 			for name in ["unrecognized", "parse", "next_back"] {

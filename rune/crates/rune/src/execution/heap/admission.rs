@@ -108,7 +108,8 @@ impl Payload {
 					boxed_iterator::Kind::Split(_)
 					| boxed_iterator::Kind::Chars(_)
 					| boxed_iterator::Kind::Skip(_)
-					| boxed_iterator::Kind::Take(_) => small(source, None, None),
+					| boxed_iterator::Kind::Take(_)
+					| boxed_iterator::Kind::Hold => small(source, None, None),
 				}
 			}
 		}

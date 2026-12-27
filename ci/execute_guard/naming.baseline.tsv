@@ -832,8 +832,6 @@ file::tests	rust.fn	matching_function_pointer_in_new_handler_allocation_is_rejec
 @	rune/crates/rune/src/execution/execute/host_bridge/dynamic.rs
 file::impl Budget::reserve	rust.binding	old	old	1
 file::impl Plan::build	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/execution/execute/parse_number_tests.rs
-file	rust.fn	numeric_parse_requires_known_string_and_stock_target	stock	1
 @	rune/crates/rune/src/execution/execute/sliced.rs
 file::impl Executor::resume_sliced	rust.binding	new	new	6
 @	rune/crates/rune/src/execution/execute/sorting_tests.rs

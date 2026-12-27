@@ -318,6 +318,8 @@ fn format_parse_error(
 		(ParseError::Integer(error), true) => sink.formatted(format_args!("{error:?}")),
 		(ParseError::Float(error), false) => sink.formatted(format_args!("{error}")),
 		(ParseError::Float(error), true) => sink.formatted(format_args!("{error:?}")),
+		(ParseError::Char(error), false) => sink.formatted(format_args!("{error}")),
+		(ParseError::Char(error), true) => sink.formatted(format_args!("{error:?}")),
 		// Printed with its address, which only the caller has.
 		(ParseError::Utf8 { .. }, _) => Err(invalid()),
 	}

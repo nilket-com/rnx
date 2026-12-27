@@ -292,9 +292,9 @@ fn verify_case(
 }
 
 const EXPECTED_COUNTS: [(&str, u64); 7] = [
-	("Exact", 861),
+	("Exact", 862),
 	("Inherited-divergence", 3),
-	("Inherited-refusal", 184),
+	("Inherited-refusal", 183),
 	("Intentional-D1", 14),
 	("Intentional-function-copy", 31),
 	("Retained-frame (callback)", 30),

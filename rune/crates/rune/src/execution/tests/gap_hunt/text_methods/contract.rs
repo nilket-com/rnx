@@ -87,7 +87,6 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 	);
 	let observed = &d1_observed;
 	assert_eq!(observed["reuse"], expected["reuse"]);
-	let receivers: Json = serde_json::from_str(include_str!("receiver_policy.json")).unwrap();
 	let admissions: Json = serde_json::from_str(include_str!("c14b_admissions.json")).unwrap();
 	let mut admissions = admissions;
 	let native: Json = serde_json::from_str(include_str!("c18b3a_admissions.json")).unwrap();
@@ -107,12 +106,8 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 		&& frozen["disposition"]
 			.as_str()
 			.unwrap()
-			.starts_with("Refused-")
-		|| receivers.get(id).is_some();
+			.starts_with("Refused-");
 	if refused {
-		if let Some(rule) = receivers.get(id) {
-			assert_eq!(rule["source_sha256"], case["source_sha256"]);
-		}
 		assert_eq!(audit["invoked"], false);
 		assert_eq!(audit["reuse_used_fallback"], true);
 		assert_eq!(observed["outcome"]["status"], "refused");

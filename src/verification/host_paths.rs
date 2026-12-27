@@ -213,7 +213,14 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 		for (slot, kind, expr) in substitutions.chain(no_arguments) {
 			let mut args = row.arguments.clone();
 			if let Some(slot) = slot {
-				args[slot] = expr.to_owned();
+				// The legacy VM ends its process for a radix of 0 or 1.
+				let radix = slot == 1 && row.path.ends_with("::to_digit");
+				args[slot] = match expr {
+					"1" if radix => "10",
+					"1u64" if radix => "10u64",
+					_ => expr,
+				}
+				.to_owned();
 			}
 			let text = row.source(&args, false);
 			let fuel = row.fuel(&args);

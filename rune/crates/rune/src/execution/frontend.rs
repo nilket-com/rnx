@@ -773,6 +773,9 @@ impl Collector {
 							super::code::NativeBody::Extend => {
 								super::lower::sorting::extend_function()?
 							}
+							super::code::NativeBody::SplitOnce => {
+								super::lower::sorting::split_once_function()?
+							}
 							super::code::NativeBody::Sort => {
 								if entries.len() >= 65_535 {
 									return Err(Error::refused(Refusal::CodeLimit).at(at));
@@ -1434,6 +1437,8 @@ mod vec_resize_tests;
 
 #[cfg(test)]
 mod capacity_tests;
+#[cfg(test)]
+mod text_function_tests;
 
 #[cfg(test)]
 mod proven_receiver_tests;

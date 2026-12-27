@@ -434,6 +434,9 @@ pub struct Context {
 	/// Execution core: this module/context certifies String::from.
 	#[cfg(feature = "execution")]
 	string_from: bool,
+	/// Whether `String::from_str` is the std registration.
+	#[cfg(feature = "execution")]
+	string_from_str: bool,
 	#[cfg(feature = "execution")]
 	string_builders: u8,
 	#[cfg(feature = "execution")]
@@ -1020,7 +1023,7 @@ impl Context {
 				}
 			}
 			#[cfg(feature = "execution")]
-			if module.text
+			if module.text & crate::function::text::marker::STRING != 0
 				&& assoc.container == crate::hash_in!(crate, ::std::string::String)
 				&& assoc.name.function_parameters == Hash::EMPTY
 				&& matches!(&assoc.kind, ModuleAssociatedKind::Function(f) if f.trait_hash.is_none())
@@ -1038,10 +1041,15 @@ impl Context {
 			if module.string_from
 				&& assoc.container == Hash::type_hash(crate::item!(::std::string::String))
 				&& assoc.name.function_parameters == Hash::EMPTY
-				&& matches!(&assoc.name.kind, meta::AssociatedKind::Instance(name) if name.as_ref() == "from")
 				&& matches!(assoc.kind, ModuleAssociatedKind::Function(..))
 			{
-				self.string_from = true;
+				if let meta::AssociatedKind::Instance(name) = &assoc.name.kind {
+					match name.as_ref() {
+						"from" => self.string_from = true,
+						"from_str" => self.string_from_str = true,
+						_ => {}
+					}
+				}
 			}
 		}
 
@@ -1478,6 +1486,24 @@ impl Context {
 				.functions
 				.contains_key(&Hash::type_hash(crate::item!(::std::string::String::from)))
 	}
+
+	/// Whether the function at `hash` copies a string and is the std
+	/// registration. None for every other function.
+	#[cfg(feature = "execution")]
+	pub(crate) fn string_copy(&self, hash: Hash) -> Option<bool> {
+		match hash {
+			crate::hash_in!(crate, ::std::string::String::from)
+			| crate::hash_in!(crate, ::std::string::String.from) => Some(self.string_from()),
+			crate::hash_in!(crate, ::std::string::String::from_str)
+			| crate::hash_in!(crate, ::std::string::String.from_str) => Some(
+				self.string_from_str
+					&& self
+						.functions
+						.contains_key(&crate::hash_in!(crate, ::std::string::String::from_str)),
+			),
+			_ => None,
+		}
+	}
 	#[cfg(feature = "execution")]
 	pub(crate) fn default_sort(&self, nominals: impl Iterator<Item = Hash>) -> bool {
 		if !self.has_default_modules {
@@ -1519,14 +1545,19 @@ impl Context {
 		&self,
 		target: crate::function::text::parse::Target,
 	) -> bool {
-		self.text.parse_ready()
-			&& [Protocol::DISPLAY_FMT, Protocol::DEBUG_FMT]
-				.iter()
-				.all(|protocol| {
-					let key = Hash::associated_function(target.error_hash(), protocol);
-					self.functions.contains_key(&key)
-						&& self.format.snapshot().is_none_or(|c| !c.modified(key))
-				})
+		self.text.parse_ready() && self.prints(target.error_hash())
+	}
+
+	/// Whether the std registrations print a value of `ty`.
+	#[cfg(feature = "execution")]
+	fn prints(&self, ty: Hash) -> bool {
+		[Protocol::DISPLAY_FMT, Protocol::DEBUG_FMT]
+			.iter()
+			.all(|protocol| {
+				let key = Hash::associated_function(ty, protocol);
+				self.functions.contains_key(&key)
+					&& self.format.snapshot().is_none_or(|c| !c.modified(key))
+			})
 	}
 	/// Execution core (C17a): every stock provider of `m` is the certified std registration.
 	#[cfg(feature = "execution")]
@@ -1541,7 +1572,7 @@ impl Context {
 	/// Execution core (C17c): the stock provider `pair` is its std registration.
 	#[cfg(feature = "execution")]
 	pub(crate) fn number_pair(&self, pair: crate::function::number::Pair) -> bool {
-		self.number.ready(pair)
+		self.number.ready(pair) && pair.parse_error().is_none_or(|error| self.prints(error))
 	}
 	/// Execution core (C17c): every stock provider of `m` is its std registration.
 	#[cfg(feature = "execution")]
@@ -2421,7 +2452,7 @@ impl Context {
 				self.object.installed(m, bit);
 			}
 			if let Some((m, true)) = text_touch {
-				self.text.installed(m);
+				self.text.installed(m, assoc.container);
 			}
 			if text_collect
 				&& assoc.name.function_parameters == Hash::parameters([crate::runtime::Vec::HASH])

@@ -1104,7 +1104,7 @@
         "expression": "include_str!(\"../manifests/shadow.json\")",
         "path": "rune/tools/xtask/src/native_shadow.rs"
       },
-      "max_bytes": 1054,
+      "max_bytes": 1270,
       "reason": "ADR 0429 shadow input partition shared by both native runners and checked by the Rune tests."
     },
     "servers/http-postgres/dependency-graph.json": {

@@ -40,10 +40,7 @@ impl Executor {
 				.ok_or_else(invalid)?;
 		}
 		let args = &values[..len as usize];
-		let result = if let Some(target) = crate::function::text::parse::Target::ALL
-			.into_iter()
-			.find(|target| target.id() == id)
-		{
+		let result = if let Some(target) = crate::function::text::parse::Target::from_id(id) {
 			if len != 1 {
 				return Err(invalid());
 			}
@@ -53,10 +50,17 @@ impl Executor {
 				return Err(invalid());
 			}
 			store.string_builder(op, values[0], values[1])?
+		} else if id == crate::function::text::SPLITS_BY_FUNCTION && len == 2 {
+			store.splits_by_function(values[0], values[1])?
+		} else if id == crate::function::text::SPLIT_AT_CHAR && len == 1 {
+			store.split_at_char(values[0])?
+		} else if id == crate::function::text::HOLD_FUNCTION && len == 1 {
+			store.hold_function(values[0])?
+		} else if id == crate::function::text::SPLIT_OPERAND && len == 1 {
+			store.split_operand(values[0])?
 		} else {
-			let method = crate::function::text::Method::ALL
-				.into_iter()
-				.find(|m| m.id() == id && m.arity() == len)
+			let method = crate::function::text::Method::from_id(id)
+				.filter(|m| m.arity() == len)
 				.ok_or_else(invalid)?;
 			store.text_method(method, args)?
 		};

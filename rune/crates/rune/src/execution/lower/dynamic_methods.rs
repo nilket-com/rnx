@@ -45,7 +45,7 @@ impl Lower<'_, '_> {
 		// Stock also accepts callable split patterns. The core implements only
 		// string and char delimiters, so keep the existing operand proof even
 		// when the receiver is dispatched at run time.
-		if name == crate::function::text::Method::Split.hash()
+		if crate::function::text::Method::split_name(name)
 			&& call.args.len() == 1
 			&& self.delimiter(call.args[0]).is_none()
 		{

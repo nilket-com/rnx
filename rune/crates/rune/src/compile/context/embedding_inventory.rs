@@ -172,7 +172,7 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 	}
 	if r.name == "::std::string::String"
 		&& name == "parse"
-		&& matches!(parameters, [target] if *target == i64::HASH || *target == f64::HASH)
+		&& matches!(parameters, [target] if [i64::HASH, f64::HASH, char::HASH].contains(target))
 	{
 		return Verdict::Admit;
 	}
@@ -188,10 +188,10 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 			name,
 			"abs ceil exp floor ln max min partial_cmp powf powi round sqrt to_string clone cmp",
 		),
-		"::std::char" => name == "to_i64",
+		"::std::char" => in_names(name, "is_alphabetic is_alphanumeric is_control is_lowercase is_numeric is_uppercase is_whitespace to_digit to_i64"),
 		"::std::string::String" => in_names(
 			name,
-			"as_bytes capacity chars clear clone cmp contains ends_with from_utf8 get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split starts_with trim",
+			"as_bytes capacity char_at chars clear clone cmp contains ends_with from_utf8 get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split split_once split_str starts_with to_lowercase to_uppercase trim trim_end",
 		),
 		"::std::vec::Vec" => in_names(name, "capacity clear clone cmp extend get insert is_empty iter len pop push remove resize sort sort_by"),
 		"::std::tuple::Tuple" => in_names(name, "clone cmp get is_empty iter len"),
@@ -208,7 +208,7 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) ->
 		"::std::object::Iter" => name == "len",
 		"::std::option::Iter" => name == "clone",
 		_ if r.name.contains("::ops::Range") && !iterator(r) => {
-			name == "cmp"
+			in_names(name, "cmp contains")
 				|| (name == "iter"
 					&& !in_names(
 						&r.name,
@@ -307,7 +307,7 @@ fn arguments(
 		"fold" => args = vec!["0".into(), "|a,b|a+b".into()],
 		"reduce" => args = vec!["|a,b|a+b".into()],
 		"sort_by" => args = vec!["|a,b|a.cmp(b)".into()],
-		"split" => args = vec!["\" \"".into()],
+		"split" | "split_str" => args = vec!["\" \"".into()],
 		_ => {}
 	}
 	args
@@ -341,7 +341,7 @@ fn generic(context: &Context, parameters: &[Hash]) -> String {
 fn free_policy(item: &str) -> Verdict {
 	if in_names(
 		item,
-		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::iter::range ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from",
+		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::iter::range ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
 	) {
 		Verdict::Admit
 	} else {
@@ -438,7 +438,7 @@ fn registry_verdicts_are_live_and_every_metadata_row_is_accounted_for() {
 					Some("Hasher input has no Root representation")
 				} else if in_names(
 					&item,
-					"::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from",
+					"::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str",
 				) {
 					let args = arguments(&context, signature, None, name);
 					forms.push((

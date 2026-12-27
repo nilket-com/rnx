@@ -1,10 +1,10 @@
 {"args": 7, "forms": 10, "parts": {
-  "shadow-0": ["abs", "checked_div", "contains", "filter_map", "is_empty", "map", "product", "saturating_add", "sqrt", "unwrap_or"],
-  "shadow-1": ["all", "checked_mul", "contains_key", "find", "is_err", "max", "push", "saturating_mul", "starts_with", "wrapping_abs"],
-  "shadow-2": ["any", "checked_pow", "count", "flat_map", "is_none", "min", "reduce", "saturating_pow", "sum", "wrapping_add"],
-  "shadow-3": ["ceil", "checked_rem", "ends_with", "floor", "is_ok", "next", "remove", "saturating_sub", "take", "wrapping_div"],
-  "shadow-4": ["chain", "checked_sub", "enumerate", "fold", "is_some", "partial_cmp", "replace", "signum", "to_i64", "wrapping_mul"],
-  "shadow-5": ["chars", "clone", "exp", "from_i64", "iter", "pow", "rev", "skip", "to_string", "wrapping_pow"],
-  "shadow-6": ["checked_abs", "cmp", "expect", "get", "len", "powf", "round", "sort_by", "trim", "wrapping_rem"],
-  "shadow-7": ["checked_add", "collect", "filter", "insert", "ln", "powi", "saturating_abs", "split", "unwrap", "wrapping_sub"]
+  "shadow-0": ["abs", "char_at", "checked_div", "contains", "filter_map", "is_empty", "map", "parse", "product", "saturating_add", "sqrt", "unwrap_or"],
+  "shadow-1": ["all", "checked_mul", "contains_key", "find", "is_alphabetic", "is_err", "max", "push", "saturating_mul", "split_once", "starts_with", "wrapping_abs"],
+  "shadow-2": ["any", "checked_pow", "count", "flat_map", "is_alphanumeric", "is_none", "min", "reduce", "saturating_pow", "split_str", "sum", "wrapping_add"],
+  "shadow-3": ["ceil", "checked_rem", "ends_with", "floor", "is_control", "is_ok", "next", "remove", "saturating_sub", "take", "to_digit", "wrapping_div"],
+  "shadow-4": ["chain", "checked_sub", "enumerate", "fold", "is_lowercase", "is_some", "partial_cmp", "replace", "signum", "to_i64", "to_lowercase", "wrapping_mul"],
+  "shadow-5": ["chars", "clone", "exp", "from_i64", "is_numeric", "iter", "pow", "rev", "skip", "to_string", "to_uppercase", "wrapping_pow"],
+  "shadow-6": ["checked_abs", "cmp", "expect", "get", "is_uppercase", "len", "powf", "round", "sort_by", "trim", "trim_end", "wrapping_rem"],
+  "shadow-7": ["checked_add", "collect", "filter", "insert", "is_whitespace", "ln", "powi", "saturating_abs", "split", "unwrap", "wrapping_sub"]
 }}

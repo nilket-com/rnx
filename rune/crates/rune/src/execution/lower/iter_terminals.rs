@@ -20,7 +20,7 @@ enum Source {
 	Iter(hir::ExprId),
 	/// A `std::iter::range(start, end)` call.
 	Range(hir::ExprId),
-	/// A C14b text iterator call, `chars()` or `split(literal)`.
+	/// A C14b text iterator call, `chars()` or `split(literal)`, also by path.
 	Text(hir::ExprId),
 }
 
@@ -250,6 +250,10 @@ impl<'hir> Lower<'_, 'hir> {
 					Some(source)
 				}
 				hir::Call::Meta { hash } if hash == RANGE => Some(Source::Range(id)),
+				hir::Call::Meta { .. } => self
+					.pipeline_shape(id, 0)
+					.is_some_and(|s| s.len() == 1)
+					.then_some(Source::Text(id)),
 				_ => None,
 			},
 			_ => None,
@@ -1584,7 +1588,10 @@ impl<'hir> Lower<'_, 'hir> {
 					})
 			}
 			E::Call(call) => match call.call {
-				hir::Call::Meta { hash } => hash == RANGE && call.args.len() == 2,
+				hir::Call::Meta { hash } => {
+					hash == RANGE && call.args.len() == 2
+						|| closure && self.pipeline_shape(id, 0).is_some_and(|s| s.len() == 1)
+				}
 				hir::Call::Associated { target, hash, .. }
 					if self.opaque.and_then(|p| p.exact(target)).is_none()
 						&& !self.constants.method_script.closed(hash) =>

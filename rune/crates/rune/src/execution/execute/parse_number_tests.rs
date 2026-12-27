@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::error::Refusal;
 use crate::{Context, Diagnostics, Hash, Source, Sources};
 use core::num::NonZeroUsize;
 use std::string::ToString;
@@ -123,29 +124,26 @@ fn numeric_parse_drains_live_error_at_fuel_cut_and_cancel() {
 }
 
 #[test]
-fn numeric_parse_requires_known_string_and_stock_target() {
-	for source in [
-		r#"pub fn main(x) { x.parse::<i64>() }"#,
-		r#"pub fn main() { "a".parse::<char>() }"#,
-		r#"pub fn main() { "1".parse::<u64>() }"#,
-		r#"pub fn main() { "1".parse() }"#,
-		r#"pub fn main() { "1".parse::<i64>(1) }"#,
-		r#"pub fn main() { let f = "1".split("\t").collect::<Vec>(); f[0] = 1; f[0].parse::<i64>() }"#,
-		r#"pub fn main() { let f = "1".split("\t").collect::<Vec>(); let g = f; g[0] = 1; f[0].parse::<i64>() }"#,
+fn numeric_parse_takes_every_receiver_and_the_std_targets() {
+	for (source, refusal) in [
+		(r#"pub fn main() { "1".parse::<u64>() }"#, Refusal::Method),
+		(r#"pub fn main() { "1".parse() }"#, Refusal::Method),
+		(r#"pub fn main() { "1".parse::<i64>(1) }"#, Refusal::Arity),
 	] {
-		let Err(error) = compile(source) else {
-			panic!("admitted {source}");
-		};
-		assert_eq!(
-			error.refusal,
-			Some(super::super::error::Refusal::Method),
-			"{source}"
-		);
+		let error = compile(source).err().unwrap();
+		assert_eq!(error.refusal, Some(refusal), "{source}");
 		let at = error.location.unwrap();
 		assert!(
 			source[at.start as usize..at.end as usize].contains(".parse"),
 			"{source}"
 		);
+	}
+	for source in [
+		r#"pub fn main(x) { x.parse::<i64>() }"#,
+		r#"pub fn main() { "a".parse::<char>() }"#,
+		r#"pub fn main() { let f = "1".split("\t").collect::<Vec>(); f[0] = 1; f[0].parse::<i64>() }"#,
+	] {
+		assert!(compile(source).is_ok(), "{source}");
 	}
 	let program = compile(
 		r#"pub fn main() { let f = "12\t-2.5".split("\t").collect::<Vec>(); (f[0].parse::<i64>()?, f[1].parse::<f64>()?) }"#,

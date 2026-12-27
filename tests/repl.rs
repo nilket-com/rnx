@@ -251,8 +251,8 @@ fn gate_1_the_ordinary_session() {
 	t.expect("error at input");
 	t.prompt();
 	// An infinite loop, stopped with Ctrl-C, then the same session continues.
-	t.send("while true {}\r");
-	std::thread::sleep(Duration::from_millis(200));
+	t.send("println!(\"entered loop\"); while true {}\r");
+	t.expect("entered loop\n");
 	t.send("\x03");
 	t.expect("interrupted");
 	t.prompt();
@@ -306,8 +306,21 @@ fn gate_5_a_waited_child_is_canceled_and_the_next_input_runs() {
 	let history = history_file("child");
 	let mut t = Terminal::spawn(&history);
 	t.prompt();
-	t.send("process::run(\"/bin/sh\", [\"-c\", \"sleep 30\"], #{timeout_ms: 60000})\r");
-	std::thread::sleep(Duration::from_millis(300));
+	// The child says that it runs: an interrupt before that belongs to the
+	// prompt and cancels nothing.
+	let running = history.with_extension("running");
+	t.send(&format!(
+		"process::run(\"/bin/sh\", [\"-c\", \"touch '{}'; sleep 30\"], #{{timeout_ms: 60000}})\r",
+		running.display()
+	));
+	let deadline = Instant::now() + Duration::from_secs(10);
+	while !running.exists() {
+		t.pump();
+		assert!(Instant::now() < deadline, "the child did not start");
+		std::thread::sleep(Duration::from_millis(10));
+	}
+	// What was typed is not searched for the answer.
+	t.cursor = t.seen.len();
 	let start = Instant::now();
 	t.send("\x03");
 	t.expect("interrupted");
@@ -353,8 +366,8 @@ fn gate_5_interrupt_semantics_in_a_process_of_their_own() {
 	t.prompt();
 	// During evaluation: the shared push before the loop survives, the `let`
 	// in the same input is not published, and the prompt returns.
-	t.send("shared.push(2); let unpublished = 5; while true {}\r");
-	std::thread::sleep(Duration::from_millis(300));
+	t.send("shared.push(2); let unpublished = 5; println!(\"entered loop\"); while true {}\r");
+	t.expect("entered loop\n");
 	let start = Instant::now();
 	t.send("\x03");
 	t.expect("interrupted");

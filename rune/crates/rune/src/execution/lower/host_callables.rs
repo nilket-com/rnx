@@ -10,6 +10,7 @@ pub(crate) enum Body {
 	Sort(u32),
 	SortBy,
 	Extend,
+	SplitOnce,
 	TypedCmp(Type),
 	TypeOf(Type),
 	Debug,
@@ -24,6 +25,7 @@ impl Body {
 			Self::Sort(cmp) => sorting::merge_function(Some(cmp)),
 			Self::SortBy => sorting::merge_function(None),
 			Self::Extend => sorting::extend_function(),
+			Self::SplitOnce => sorting::split_once_function(),
 			Self::Operation(op, arity) => {
 				let mut f = Function::new(arity + 1, arity)?;
 				f.push(op, at)?;
@@ -107,6 +109,9 @@ impl Lower<'_, '_> {
 				)?;
 				return Ok(true);
 			}
+		}
+		if let Some(method) = crate::function::text::Method::split_path(hash) {
+			return self.call_split_path(call, method, out, span);
 		}
 		let value = self.slot()?;
 		if !self.host_value(hash, value, span)? {
@@ -250,10 +255,7 @@ impl Lower<'_, '_> {
 					1,
 				))
 			}
-			crate::hash_in!(crate, ::std::string::String::from)
-			| crate::hash_in!(crate, ::std::string::String.from)
-				if self.context.string_from() =>
-			{
+			_ if self.context.string_copy(hash) == Some(true) => {
 				Some(Operation(Op::StringFrom { out: 1, value: 0 }, 1))
 			}
 			crate::hash_in!(crate, ::std::option::Option::Some)
@@ -286,14 +288,13 @@ impl Lower<'_, '_> {
 			_ => None,
 		};
 		if let Some(body) = builtin {
-			let string_arg = matches!(
-				hash,
-				crate::hash_in!(crate, ::std::io::println)
-					| crate::hash_in!(crate, ::std::io::print)
-					| crate::hash_in!(crate, ::std::panic)
-					| crate::hash_in!(crate, ::std::string::String::from)
-					| crate::hash_in!(crate, ::std::string::String.from)
-			);
+			let string_arg = self.context.string_copy(hash).is_some()
+				|| matches!(
+					hash,
+					crate::hash_in!(crate, ::std::io::println)
+						| crate::hash_in!(crate, ::std::io::print)
+						| crate::hash_in!(crate, ::std::panic)
+				);
 			return Ok(Some((body, string_arg.then_some(TypeName::String))));
 		}
 		if let Some(function) = crate::function::methods::ByteFunction::named(hash) {
@@ -384,6 +385,12 @@ impl Lower<'_, '_> {
 				return Ok(Some((Intrinsic(id, u32::from(s.arity)), None)));
 			}
 			return Ok(None);
+		}
+		if let Some(target) = crate::function::text::parse::Target::from_path(hash) {
+			return Ok(self
+				.context
+				.numeric_string_parse(target)
+				.then_some((Intrinsic(target.id(), 1), Some(TypeName::String))));
 		}
 		self.associated_host_body(hash, span)
 	}
@@ -674,11 +681,15 @@ impl Lower<'_, '_> {
 				{
 					Body::Intrinsic(m.id(), m.arity())
 				} else if let Some(m) = text::Method::from_hash(key).filter(|m| {
-					ty == TypeName::String
-						&& *m != text::Method::Split
+					(ty == TypeName::String || (*m == text::Method::Contains && text::range(owner)))
+						&& !m.splits()
 						&& self.context.text_method(*m)
 				}) {
-					Body::Intrinsic(m.id(), m.arity())
+					if m == text::Method::SplitOnce {
+						Body::SplitOnce
+					} else {
+						Body::Intrinsic(m.id(), m.arity())
+					}
 				} else {
 					return Ok(None);
 				}
@@ -687,6 +698,7 @@ impl Lower<'_, '_> {
 		let native = match body {
 			Body::Intrinsic(id, arity) => Some(code::NativeBody::Intrinsic(id, arity)),
 			Body::Extend => Some(code::NativeBody::Extend),
+			Body::SplitOnce => Some(code::NativeBody::SplitOnce),
 			_ => None,
 		};
 		if let Some(native) = native {

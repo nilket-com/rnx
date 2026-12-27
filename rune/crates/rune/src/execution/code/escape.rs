@@ -74,7 +74,9 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 			| CheckedPow | WrappingPow | SaturatingPow | CheckedAdd | CheckedSub | CheckedMul
 			| CheckedDiv | CheckedRem | WrappingAdd | WrappingSub | WrappingMul | WrappingDiv
 			| WrappingRem | SaturatingAdd | SaturatingSub | SaturatingMul | CheckedAbs
-			| WrappingAbs | SaturatingAbs | Signum | ToI64 | FromI64 => false,
+			| WrappingAbs | SaturatingAbs | Signum | ToI64 | FromI64 | IsAlphabetic
+			| IsAlphanumeric | IsControl | IsLowercase | IsNumeric | IsUppercase | IsWhitespace
+			| ToDigit | Parse => false,
 		});
 	}
 	if let Some(effect) = numeric::Call::from_id(id) {
@@ -170,7 +172,8 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 		| crate::function::methods::ByteFunction::AS_BYTES_ID => Some(false),
 		// A vector or an object hands back an element that it already held.
 		_ if crate::function::object::Mutation::from_id(id).is_some()
-			|| crate::function::methods::ByteMethod::from_id(id).is_some() =>
+			|| crate::function::methods::ByteMethod::from_id(id).is_some()
+			|| later_text_intrinsic(id).is_some() =>
 		{
 			Some(false)
 		}

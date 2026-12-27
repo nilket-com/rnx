@@ -85,11 +85,7 @@ fn string_parse_matches_stock_in_file_runs() {
 #[test]
 fn other_string_parse_targets_keep_their_pre_effect_fallback() {
 	let source = Scratch::temp_file("other-parse-target", "parse.rn");
-	for call in [
-		r#""a".parse::<char>()"#,
-		r#""1".parse::<u64>()"#,
-		r#""1".parse()"#,
-	] {
+	for call in [r#""1".parse::<u64>()"#, r#""1".parse()"#] {
 		std::fs::write(
 			&*source,
 			format!("pub fn main(_) {{ println!(\"entered\"); {call} }}"),

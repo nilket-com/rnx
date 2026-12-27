@@ -78,6 +78,10 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 		("BadSecondVecIter", "[1,true,3].iter()"),
 		("OverflowVecIter", "[9223372036854775807,2,1].iter()"),
 		("Future", "time::sleep(0)"),
+		(
+			"ParseCharError",
+			"match \"\".parse::<char>(){Err(e)=>e,Ok(c)=>c}",
+		),
 	] {
 		assert!(kinds.insert(name.into(), expr).is_none());
 	}
@@ -175,7 +179,8 @@ pub(super) fn arguments(
 			"map" | "for_each" => *last = "|x|x",
 			"and_then" if owner == Some("::std::result::Result") => *last = "|x|Ok(x)",
 			"and_then" => *last = "|x|Some(x)",
-			"split" => *last = "\" \"",
+			"split" | "split_str" => *last = "\" \"",
+			"to_digit" => *last = "10u64",
 			_ => {}
 		}
 		let len = args.len();

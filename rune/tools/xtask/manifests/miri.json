@@ -348,7 +348,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "8f5adff47f5d6cdbd740c3354a4be3eaad85aac0dfdd856ce5bc8653c0c1ae50",
+      "fixture_sha256": "42e1c378fe845ab52546fa3516009f8f5f335cb35e9339ed42181f12af4d0d64",
       "ignored": false,
       "name": "registered-refusal-script-miss",
       "selected_labels": [],
@@ -357,7 +357,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "8f5adff47f5d6cdbd740c3354a4be3eaad85aac0dfdd856ce5bc8653c0c1ae50",
+      "fixture_sha256": "42e1c378fe845ab52546fa3516009f8f5f335cb35e9339ed42181f12af4d0d64",
       "ignored": false,
       "name": "runtime-dispatch-proof",
       "selected_labels": [],
@@ -366,7 +366,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "8f5adff47f5d6cdbd740c3354a4be3eaad85aac0dfdd856ce5bc8653c0c1ae50",
+      "fixture_sha256": "42e1c378fe845ab52546fa3516009f8f5f335cb35e9339ed42181f12af4d0d64",
       "ignored": false,
       "name": "missing-method-preflight",
       "selected_labels": [],
@@ -791,7 +791,7 @@
       "name": "bounded_shared_and_cyclic_graphs_preserve_inputs",
       "selector": "execution::heap::admission::tests::bounded_shared_and_cyclic_graphs_preserve_inputs",
       "fixture_source": "crates/rune/src/execution/heap/admission.rs",
-      "fixture_sha256": "d463ffa2340a964eec124c98c0fd7c3fe2ad555d8029cf342c458b0b061a85ea",
+      "fixture_sha256": "2c5a93d08458e45112656d55b0cb713b5e2af42a756d7b247902cc84ea5359af",
       "ignored": false,
       "first_bound": 600,
       "selected_labels": []
@@ -800,7 +800,7 @@
       "name": "bounded_deep_and_shared_safe_graphs_complete_without_a_depth_limit",
       "selector": "execution::heap::admission::tests::bounded_deep_and_shared_safe_graphs_complete_without_a_depth_limit",
       "fixture_source": "crates/rune/src/execution/heap/admission.rs",
-      "fixture_sha256": "d463ffa2340a964eec124c98c0fd7c3fe2ad555d8029cf342c458b0b061a85ea",
+      "fixture_sha256": "2c5a93d08458e45112656d55b0cb713b5e2af42a756d7b247902cc84ea5359af",
       "ignored": false,
       "first_bound": 600,
       "selected_labels": []
@@ -809,7 +809,7 @@
       "name": "bounded_authority_snapshots_share_identity_until_native_mutation",
       "selector": "execution::heap::admission::tests::bounded_authority_snapshots_share_identity_until_native_mutation",
       "fixture_source": "crates/rune/src/execution/heap/admission.rs",
-      "fixture_sha256": "d463ffa2340a964eec124c98c0fd7c3fe2ad555d8029cf342c458b0b061a85ea",
+      "fixture_sha256": "2c5a93d08458e45112656d55b0cb713b5e2af42a756d7b247902cc84ea5359af",
       "ignored": false,
       "first_bound": 600,
       "selected_labels": []
@@ -818,7 +818,7 @@
       "name": "bounded_enum_parent_authority_distinguishes_safe_variants",
       "selector": "execution::heap::admission::tests::bounded_enum_parent_authority_distinguishes_safe_variants",
       "fixture_source": "crates/rune/src/execution/heap/admission.rs",
-      "fixture_sha256": "d463ffa2340a964eec124c98c0fd7c3fe2ad555d8029cf342c458b0b061a85ea",
+      "fixture_sha256": "2c5a93d08458e45112656d55b0cb713b5e2af42a756d7b247902cc84ea5359af",
       "ignored": false,
       "first_bound": 600,
       "selected_labels": []

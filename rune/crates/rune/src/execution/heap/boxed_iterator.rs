@@ -13,6 +13,8 @@ pub(super) enum Kind {
 	Chars(Box<text_pipeline::Chars>),
 	Skip(Box<text_pipeline::Adapter>),
 	Take(Box<text_pipeline::Adapter>),
+	/// Gives nothing: keeps a function from being moved while it is called.
+	Hold,
 }
 impl State {
 	#[cold]
@@ -23,10 +25,11 @@ impl State {
 			Kind::Chars(_) => TypeName::Chars,
 			Kind::Skip(_) => TypeName::Skip,
 			Kind::Take(_) => TypeName::Take,
+			Kind::Hold => TypeName::Function,
 		}
 	}
 	pub(super) fn is_split(&self) -> bool {
-		!matches!(self.kind, Kind::Range(_))
+		!matches!(self.kind, Kind::Range(_) | Kind::Hold)
 	}
 }
 impl Store {
@@ -46,7 +49,7 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn detach_boxed_lease(&mut self, state: &State) -> Result<()> {
-		if matches!(state.kind, Kind::Chars(_) | Kind::Split(_)) {
+		if matches!(state.kind, Kind::Chars(_) | Kind::Split(_) | Kind::Hold) {
 			if let Some(h) = state.source {
 				let entry = self.entry_mut(h)?;
 				entry.readers = entry

@@ -2973,13 +2973,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if let Some(pair) = crate::function::numeric::Pair::from_item(hash) {
 			return self.call_numeric_direct(call, pair, out, span);
 		}
-		if hash == Hash::type_hash(crate::item!(::std::string::String::from))
-			|| hash
-				== Hash::associated_function(
-					Hash::type_hash(crate::item!(::std::string::String)),
-					Hash::ident("from"),
-				) {
-			if !self.context.string_from() {
+		if let Some(certified) = self.context.string_copy(hash) {
+			if !certified {
 				return Err(self.refused(span, Refusal::Native));
 			}
 			if call.args.len() != 1 {

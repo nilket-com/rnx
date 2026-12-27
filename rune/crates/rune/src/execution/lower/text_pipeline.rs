@@ -78,14 +78,24 @@ impl<'hir> Lower<'_, 'hir> {
 				.then_some(shape)
 			}
 			E::Call(c) => {
-				let hir::Call::Associated { target, hash, .. } = c.call else {
-					return None;
+				let (target, hash) = match c.call {
+					hir::Call::Associated { target, hash, .. } => (target, hash),
+					hir::Call::Meta { hash }
+						if crate::function::text::Method::split_path(hash).is_some()
+							&& c.args.len() == 2 =>
+					{
+						let mut v = Vec::new();
+						v.try_push(if self.delimiter(c.args[1])? { 0 } else { 1 })
+							.ok()?;
+						return Some(v);
+					}
+					_ => return None,
 				};
 				// A script method of the name may return anything.
 				if self.constants.method_script.closed(hash) {
 					return None;
 				}
-				if hash == crate::function::text::Method::Split.hash() && c.args.len() == 1 {
+				if crate::function::text::Method::split_name(hash) && c.args.len() == 1 {
 					let mut v = Vec::new();
 					v.try_push(if self.delimiter(c.args[0])? { 0 } else { 1 })
 						.ok()?;

@@ -43,7 +43,7 @@ pub fn module() -> Result<Module, ContextError> {
 	}
 	#[cfg(feature = "execution")]
 	{
-		m.text = true;
+		m.text = crate::function::text::marker::STRING;
 		m.iter = crate::function::iter::marker::ITERATOR;
 		m.object = crate::function::object::marker::STRING;
 	}
@@ -1370,6 +1370,11 @@ fn parse_char(s: &str) -> Result<char, char::ParseCharError> {
 /// ```
 #[rune::function(instance)]
 fn to_lowercase(s: &str) -> Result<String, VmError> {
+	Ok(lowercase(s)?)
+}
+
+/// `to_lowercase` of both engines.
+pub(crate) fn lowercase(s: &str) -> alloc::Result<String> {
 	let mut lowercase = String::try_with_capacity(s.len())?;
 
 	for (i, c) in s.char_indices() {
@@ -1441,6 +1446,11 @@ fn to_lowercase(s: &str) -> Result<String, VmError> {
 /// ```
 #[rune::function(instance)]
 fn to_uppercase(s: &str) -> Result<String, VmError> {
+	Ok(uppercase(s)?)
+}
+
+/// `to_uppercase` of both engines.
+pub(crate) fn uppercase(s: &str) -> alloc::Result<String> {
 	let mut uppercase = String::try_with_capacity(s.len())?;
 	uppercase.try_extend(s.chars().flat_map(|c| c.to_uppercase()))?;
 	Ok(uppercase)

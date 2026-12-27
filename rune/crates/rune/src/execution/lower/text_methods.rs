@@ -1,6 +1,7 @@
 //! Conservative binding-identity proof and cold text-method lowering.
 use super::*;
 use crate::function::text::{self, Method};
+use crate::TypeHash;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
 	String,
@@ -52,26 +53,6 @@ impl Lower<'_, '_> {
 		self.text_writes(v, |rhs| self.literal_kind(rhs) == Some(kind))
 			.then_some(kind)
 	}
-	fn nonrange(&self, id: hir::ExprId, depth: usize) -> bool {
-		if depth >= 128 {
-			return false;
-		}
-		use hir::ExprKind as E;
-		match self.exprs.get(id).kind {
-			E::Lit(_) | E::Vec(_) | E::Tuple(_) | E::Object(_) => true,
-			E::Group(i) => self.nonrange(i, depth + 1),
-			E::Variable(v) => {
-				self.text_init(v)
-					.is_some_and(|i| self.nonrange(i, depth + 1))
-					&& self.text_writes(v, |i| self.nonrange(i, depth + 1))
-			}
-			E::Call(c) => {
-				// A script method of the name may return anything.
-				matches!(c.call,hir::Call::Associated{hash,..} if matches!(Method::from_hash(hash),Some(Method::Trim|Method::Replace)) && !self.constants.method_script.closed(hash))
-			}
-			_ => false,
-		}
-	}
 	fn nonstring(&self, id: hir::ExprId, depth: usize) -> bool {
 		if depth >= 128 {
 			return false;
@@ -99,7 +80,7 @@ impl Lower<'_, '_> {
 		match self.exprs.get(id).kind {
 			hir::ExprKind::Call(c) => match c.call {
 				hir::Call::Associated { hash, target, .. }
-					if hash == Method::Split.hash()
+					if Method::split_name(hash)
 						&& c.args.len() == 1
 						&& !self.constants.method_script.closed(hash) =>
 				{
@@ -117,6 +98,12 @@ impl Lower<'_, '_> {
 						&& !self.constants.method_script.closed(hash) =>
 				{
 					self.split_origin(target, depth + 1).map(|_| Origin::Never)
+				}
+				hir::Call::Meta { hash }
+					if Method::split_path(hash).is_some() && c.args.len() == 2 =>
+				{
+					self.delimiter(c.args[1])
+						.map(|s| if s { Origin::String } else { Origin::Char })
 				}
 				_ => None,
 			},
@@ -142,9 +129,7 @@ impl Lower<'_, '_> {
 		if c.args.len() + 1 != m.arity() as usize {
 			return Err(self.refused(span, Refusal::Arity));
 		}
-		if (m == Method::Split && self.delimiter(c.args[0]).is_none() && !self.nonstring(target, 0))
-			|| (m == Method::Contains && !self.nonrange(target, 0))
-		{
+		if m.splits() && self.delimiter(c.args[0]).is_none() && !self.nonstring(target, 0) {
 			return Err(self.refused(span, Refusal::Method));
 		}
 		self.transaction
@@ -155,8 +140,59 @@ impl Lower<'_, '_> {
 		for i in c.args {
 			ids.try_push(*i)?;
 		}
+		// Only a function as the delimiter needs the frame that calls it.
+		let function = if m == Method::SplitOnce && self.delimiter(c.args[0]).is_none() {
+			let at = self.location(span);
+			(self.resolve)(
+				Resolve::NativeMethod {
+					hash: Hash::associated_function(crate::alloc::String::HASH, m.hash()),
+					body: super::super::code::NativeBody::SplitOnce,
+				},
+				at,
+			)?
+		} else {
+			m.id()
+		};
 		let operands = self.operands(&ids)?;
 		let (args_start, args_len) = self.function.arguments(&operands)?;
+		self.emit(
+			Op::Call {
+				out,
+				function,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+	/// `String::split(s, d)`, `d` a string or a character by proof as for the
+	/// method.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn call_split_path(
+		&mut self,
+		c: &hir::ExprCall<'_>,
+		m: Method,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		if c.args.len() != 2 || self.delimiter(c.args[1]).is_none() || !self.context.text_method(m)
+		{
+			return Ok(false);
+		}
+		let args = self.operands(c.args)?;
+		let (args_start, args_len) = self.function.arguments(&args[..1])?;
+		self.emit(
+			Op::Call {
+				out,
+				function: text::SPLIT_OPERAND,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
 		self.emit(
 			Op::Call {
 				out,
@@ -166,7 +202,7 @@ impl Lower<'_, '_> {
 			},
 			span,
 		)?;
-		Ok(())
+		Ok(true)
 	}
 	#[cold]
 	#[inline(never)]

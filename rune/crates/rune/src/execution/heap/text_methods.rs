@@ -1,5 +1,6 @@
 //! Stock String/char Split state machine, borrowing its source and copying its pattern.
-use super::super::error::{Detail, HostCause, TypeName};
+use super::super::arithmetic::Binary;
+use super::super::error::{BinarySymbol, Detail, HostCause, TypeName};
 use super::*;
 use crate::function::text::Method;
 #[derive(Debug)]
@@ -30,7 +31,7 @@ impl Split {
 	}
 }
 impl Store {
-	fn text_argument(&self, value: Value, arg: u8) -> Result<&str> {
+	pub(super) fn text_argument(&self, value: Value, arg: u8) -> Result<&str> {
 		self.text(value).map_err(|e| {
 			if matches!(
 				e.detail,
@@ -51,22 +52,26 @@ impl Store {
 	#[inline(never)]
 	pub(crate) fn text_method(&mut self, m: Method, args: &[Value]) -> Result<Value> {
 		let receiver = args[0];
-		if self.tag(receiver)? != Type::String {
-			return Err(self.text_missing(receiver, m.hash())?);
+		// Native borrows the receiver before converting explicit arguments.
+		if self.text(receiver).is_err() {
+			if m == Method::Contains
+				&& self
+					.diagnostic_type(receiver)
+					.and_then(TypeName::builtin_hash)
+					.is_some_and(crate::function::text::range)
+			{
+				return self.range_contains(receiver, args[1]);
+			}
+			return Err(self.no_text_receiver(receiver, m.hash())?);
 		}
-		self.text_argument(receiver, 0)?; // Native borrows the receiver before converting explicit arguments.
 		for (i, &v) in args.iter().enumerate().skip(1) {
-			if m == Method::Split && matches!(v, Value::Char(_)) {
+			if (m.splits() || m == Method::SplitOnce) && matches!(v, Value::Char(_)) {
 				continue;
 			}
-			let is_string = match self.tag(v) {
-				Ok(tag) => tag == Type::String,
-				// Inline function and type values have no heap tag, but still
-				// need the native argument diagnostic below.
-				Err(error) if error.kind == ErrorKind::Type => false,
-				Err(error) => return Err(error),
-			};
-			if !is_string {
+			if m == Method::CharAt {
+				return self.char_at(receiver, v);
+			}
+			if !self.is_string(v)? {
 				let found = self
 					.diagnostic_type(v)
 					.ok_or_else(|| err(ErrorKind::InvalidCode))?;
@@ -81,7 +86,7 @@ impl Store {
 			}
 			self.text_argument(v, i as u8)?;
 		}
-		if m == Method::Split {
+		if m.splits() {
 			return self.text_split(receiver, args[1]);
 		}
 		let text = self.text(receiver)?;
@@ -89,8 +94,33 @@ impl Store {
 			Method::StartsWith => return Ok(Value::Bool(text.starts_with(self.text(args[1])?))),
 			Method::EndsWith => return Ok(Value::Bool(text.ends_with(self.text(args[1])?))),
 			Method::Contains => return Ok(Value::Bool(text.contains(self.text(args[1])?))),
-			Method::Trim => {
-				let t = text.trim();
+			Method::SplitOnce => {
+				let found = match args[1] {
+					Value::Char(c) => text.split_once(c),
+					delimiter => text.split_once(self.text(delimiter)?),
+				};
+				let found = match found {
+					Some((before, after)) => Some((self.piece(before)?, self.piece(after)?)),
+					None => None,
+				};
+				return self.string_pair(found);
+			}
+			Method::ToLowercase | Method::ToUppercase => {
+				if text.len() > self.limits.bytes.saturating_sub(self.bytes) {
+					return Err(err(ErrorKind::StoreCapacity));
+				}
+				if m == Method::ToLowercase {
+					crate::modules::string::lowercase(text)?
+				} else {
+					crate::modules::string::uppercase(text)?
+				}
+			}
+			Method::Trim | Method::TrimEnd => {
+				let t = if m == Method::Trim {
+					text.trim()
+				} else {
+					text.trim_end()
+				};
 				if t.len() > self.limits.bytes.saturating_sub(self.bytes) {
 					return Err(err(ErrorKind::StoreCapacity));
 				}
@@ -113,10 +143,161 @@ impl Store {
 				}
 				crate::alloc::str::replace(text, from, to)?
 			}
-			Method::Split => return Err(err(ErrorKind::InvalidCode)),
+			Method::Split | Method::SplitStr | Method::CharAt => {
+				return Err(err(ErrorKind::InvalidCode));
+			}
 		};
 		self.string_owned(result)
 	}
+
+	/// A copy of a part of a string, as large as the store still has room for.
+	fn piece(&self, text: &str) -> Result<String> {
+		if text.len() > self.limits.bytes.saturating_sub(self.bytes) {
+			return Err(err(ErrorKind::StoreCapacity));
+		}
+		Ok(String::try_from(text)?)
+	}
+
+	/// `Some((before, after))` or `None`.
+	fn string_pair(&mut self, pair: Option<(String, String)>) -> Result<Value> {
+		let Some((before, after)) = pair else {
+			return self.variant(Type::Option, false, None);
+		};
+		let before = self.string_owned(before)?;
+		let after = match self.string_owned(after) {
+			Ok(after) => after,
+			Err(error) => {
+				self.release(before)?;
+				return Err(error);
+			}
+		};
+		let pair = self.list(Type::Tuple, &[before, after]);
+		self.release(before)?;
+		self.release(after)?;
+		let pair = pair?;
+		let result = self.variant(Type::Option, true, Some(pair));
+		self.release(pair)?;
+		result
+	}
+
+	fn char_at(&mut self, receiver: Value, index: Value) -> Result<Value> {
+		let index = self.usize_operand(index, 1)?;
+		let found = self
+			.text(receiver)?
+			.get(index..)
+			.and_then(|t| t.chars().next());
+		self.variant(Type::Option, found.is_some(), found.map(Value::Char))
+	}
+
+	/// Compares the start first, as the std ranges do.
+	fn range_contains(&mut self, range: Value, value: Value) -> Result<Value> {
+		let Value::Heap(h) = range else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let (start, end, closed) = match self.payload(h)? {
+			Payload::Range { start, end } => {
+				(Some(Value::I64(*start)), Some(Value::I64(*end)), false)
+			}
+			Payload::ValueRange { start, end } => (Some(*start), Some(*end), false),
+			Payload::OtherRange(shape) => (
+				shape.start,
+				shape.end,
+				matches!(shape.tag, Type::RangeInclusive | Type::RangeToInclusive),
+			),
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		};
+		// The std ranges ask for an order, not for the outcome of an operator.
+		let mut compare = |op, bound| {
+			self.compare(op, bound, value).map_err(|mut error| {
+				if let Detail::Binary { op, .. } = &mut error.detail {
+					*op = BinarySymbol::PartialCmp;
+				}
+				error
+			})
+		};
+		if let Some(start) = start {
+			if compare(Binary::Le, start)? != Value::Bool(true) {
+				return Ok(Value::Bool(false));
+			}
+		}
+		let Some(end) = end else {
+			return Ok(Value::Bool(true));
+		};
+		compare(if closed { Binary::Ge } else { Binary::Gt }, end)
+	}
+
+	/// Checks the string that `String::split` was given by its path.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn split_operand(&self, value: Value) -> Result<Value> {
+		if self.is_string(value)? {
+			return Ok(Value::Unit);
+		}
+		let found = self
+			.diagnostic_type(value)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		Err(err(ErrorKind::Type).with_detail(Detail::ExpectedType {
+			expected: TypeName::String,
+			found,
+		}))
+	}
+
+	/// Whether `split_once` has to call a function. Reports what is wrong with
+	/// the receiver or the delimiter.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn splits_by_function(&mut self, receiver: Value, by: Value) -> Result<Value> {
+		if self.text(receiver).is_err() {
+			return Err(self.no_text_receiver(receiver, Method::SplitOnce.hash())?);
+		}
+		Ok(Value::Bool(
+			self.diagnostic_type(by) == Some(TypeName::Function),
+		))
+	}
+
+	/// The two sides of the character that the `Chars` iterator gave last.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn split_at_char(&mut self, chars: Value) -> Result<Value> {
+		let invalid = || err(ErrorKind::InvalidCode);
+		let Value::Heap(h) = chars else {
+			return Err(invalid());
+		};
+		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+			return Err(invalid());
+		};
+		let (super::boxed_iterator::Kind::Chars(at), Some(source)) = (&state.kind, state.source)
+		else {
+			return Err(invalid());
+		};
+		let text = self.text(Value::Heap(source))?;
+		let (before, after) = text.split_at_checked(at.offset).ok_or_else(invalid)?;
+		let mut before = before.chars();
+		before.next_back().ok_or_else(invalid)?;
+		let pair = (self.piece(before.as_str())?, self.piece(after)?);
+		self.string_pair(Some(pair))
+	}
+
+	/// Why the receiver of a text method gives no text.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn no_text_receiver(&self, value: Value, method: crate::Hash) -> Result<Error> {
+		if !self.is_string(value)? {
+			return self.text_missing(value, method);
+		}
+		self.text_argument(value, 0)?;
+		Err(err(ErrorKind::InvalidCode))
+	}
+
+	/// Inline function and type values have no heap tag, and are no strings.
+	pub(super) fn is_string(&self, value: Value) -> Result<bool> {
+		match self.tag(value) {
+			Ok(tag) => Ok(tag == Type::String),
+			Err(error) if error.kind == ErrorKind::Type => Ok(false),
+			Err(error) => Err(error),
+		}
+	}
+
 	pub(crate) fn text_missing(&self, value: Value, method: crate::Hash) -> Result<Error> {
 		let target = self
 			.diagnostic_type(value)

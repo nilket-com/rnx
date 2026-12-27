@@ -14,6 +14,11 @@
     "label": "cert/script-name/ends_with",
     "policy": "Exact-stock-admission"
   },
+  "176": {
+    "source_sha256": "5320031d6b11c509de86c10aedb0d3ee6167fece8cd965803e967108f2a85f37",
+    "label": "cert/script-name/contains",
+    "policy": "Exact-stock-admission"
+  },
   "179": {
     "source_sha256": "edf7a14afeebe4fadce511f49f5b414b3fff79820a901033a0368af69d1afa44",
     "label": "cert/script-name/trim",

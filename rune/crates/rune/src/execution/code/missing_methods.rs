@@ -37,6 +37,7 @@ pub(crate) enum NativeBody {
 	Intrinsic(u32, u32),
 	Sort,
 	Extend,
+	SplitOnce,
 }
 
 pub(crate) const VEC_SORT: Hash = crate::hash_in!(crate, ::std::vec::Vec.sort);
@@ -112,8 +113,14 @@ fn native_method(
 		}
 	}
 	if let Some(method) = text::Method::from_hash(name) {
-		if receiver == crate::alloc::String::HASH && context.text_method(method) {
-			return Some(NativeBody::Intrinsic(method.id(), method.arity()));
+		let provider = receiver == crate::alloc::String::HASH
+			|| (method == text::Method::Contains && text::range(receiver));
+		if provider && context.text_method(method) {
+			return Some(if method == text::Method::SplitOnce {
+				NativeBody::SplitOnce
+			} else {
+				NativeBody::Intrinsic(method.id(), method.arity())
+			});
 		}
 	}
 	if let Some(method) = number::Method::from_hash(name) {
@@ -373,31 +380,69 @@ impl CompileTransaction {
 		p: &crate::compile::Pool,
 		m: crate::function::text::Method,
 	) -> Result<()> {
-		use crate::TypeHash;
 		if self.checked_text & m.bit() != 0 {
 			return Ok(());
 		}
 		if !c.text_method(m) || q.method_script.closed(m.hash()) {
 			return Err(Error::refused(Refusal::Method));
 		}
+		self.text_name(
+			c,
+			q,
+			p,
+			m.hash(),
+			m == crate::function::text::Method::Contains,
+		)?;
+		self.checked_text |= m.bit();
+		Ok(())
+	}
+
+	/// `parse` with the type parameter `target`.
+	pub(crate) fn text_parse(
+		&mut self,
+		c: &Context,
+		q: &crate::query::QueryInner<'_>,
+		p: &crate::compile::Pool,
+		target: crate::function::text::parse::Target,
+	) -> Result<()> {
+		if self.checked_text & target.bit() != 0 {
+			return Ok(());
+		}
+		// A script method has no type parameters, so it never takes this name.
+		if !c.numeric_string_parse(target) {
+			return Err(Error::refused(Refusal::Method));
+		}
+		self.text_name(c, q, p, target.hash(), false)?;
+		self.checked_text |= target.bit();
+		Ok(())
+	}
+
+	/// Proves that no receiver but a string has the method `name`. `ranges`
+	/// leaves out the six range types, which the caller certified.
+	fn text_name(
+		&mut self,
+		c: &Context,
+		q: &crate::query::QueryInner<'_>,
+		p: &crate::compile::Pool,
+		name: Hash,
+		ranges: bool,
+	) -> Result<()> {
 		for receiver in crate::function::methods::RECEIVERS
 			.iter()
 			.copied()
 			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
 		{
 			if receiver == crate::alloc::String::HASH
-				|| (m == crate::function::text::Method::Contains
-					&& crate::function::text::range(receiver))
+				|| (ranges && crate::function::text::range(receiver))
 			{
 				continue;
 			}
-			let h = Hash::associated_function(receiver, m.hash());
+			let h = Hash::associated_function(receiver, name);
 			if c.lookup_function(h).is_some() {
 				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(h)?;
 		}
-		self.checked_text |= m.bit();
 		Ok(())
 	}
 }

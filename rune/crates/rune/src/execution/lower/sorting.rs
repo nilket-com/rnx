@@ -94,6 +94,30 @@ impl Assembler {
 			args_len,
 		})
 	}
+	/// Gives every jump the place of its label.
+	fn finish(mut self) -> Result<Function> {
+		for (pc, label, condition) in self.fixes {
+			let target = *self
+				.labels
+				.get(label)
+				.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "sort label"))?;
+			if target == u32::MAX {
+				return Err(Error::new(ErrorKind::InvalidCode, "sort label"));
+			}
+			self.f.patch(
+				pc,
+				match condition {
+					Some(condition) => Op::Branch {
+						condition,
+						yes: target,
+						no: pc + 1,
+					},
+					None => Op::Jump { target },
+				},
+			)?;
+		}
+		Ok(self.f)
+	}
 	fn min_len(&mut self, out: u32, a: u32, b: u32, label: usize) -> Result<()> {
 		self.bin(out, Binary::Add, a, b)?;
 		self.bin(13, Binary::Le, out, 3)?;
@@ -103,6 +127,66 @@ impl Assembler {
 		Ok(())
 	}
 }
+/// `String.split_once`: the string in slot 0, the delimiter in slot 1. A
+/// function is called with each character, while an iterator holds the string
+/// and a second one holds the function.
+#[cold]
+#[inline(never)]
+pub(in crate::execution) fn split_once_function() -> Result<Function> {
+	use crate::function::{pipeline, text};
+	const STRING: u32 = 0;
+	const DELIMITER: u32 = 1;
+	const HOLD: u32 = 2;
+	const CHARS: u32 = 3;
+	const CHAR: u32 = 4;
+	const TEST: u32 = 5;
+	const RESULT: u32 = 6;
+	const CALLS: usize = 0;
+	const FOUND: usize = 1;
+	let mut a = Assembler {
+		f: Function::new(7, 2)?,
+		at: super::super::code::TRANSPARENT_SORT_LOCATION,
+		labels: Vec::new(),
+		fixes: Vec::new(),
+	};
+	a.labels.try_resize(2, u32::MAX)?;
+	a.call(TEST, text::SPLITS_BY_FUNCTION, &[STRING, DELIMITER])?;
+	a.branch(TEST, CALLS)?;
+	a.call(RESULT, text::Method::SplitOnce.id(), &[STRING, DELIMITER])?;
+	a.emit(Op::Return { value: RESULT })?;
+	a.label(CALLS);
+	a.call(HOLD, text::HOLD_FUNCTION, &[DELIMITER])?;
+	a.call(CHARS, pipeline::Method::Chars.id(), &[STRING])?;
+	let next = |none| Op::IterNext {
+		out: CHAR,
+		iterator: CHARS,
+		none,
+	};
+	let start = a.f.push(next(0), a.at)?;
+	let (args_start, args_len) = a.f.arguments(&[CHAR])?;
+	a.emit(Op::CallValue {
+		out: TEST,
+		value: DELIMITER,
+		args_start,
+		args_len,
+	})?;
+	a.branch(TEST, FOUND)?;
+	a.emit(Op::Jump { target: start })?;
+	let end = a.f.len() as u32;
+	a.f.patch(start, next(end))?;
+	a.emit(Op::Variant {
+		out: RESULT,
+		tag: Type::Option,
+		success: false,
+		payload: None,
+	})?;
+	a.emit(Op::Return { value: RESULT })?;
+	a.label(FOUND);
+	a.call(RESULT, text::SPLIT_AT_CHAR, &[CHARS])?;
+	a.emit(Op::Return { value: RESULT })?;
+	a.finish()
+}
+
 /// `Vec.extend`: the vector in slot 0, any value in slot 1. The elements are
 /// drawn by the operations of a `for` loop while the vector is held.
 #[cold]
@@ -247,25 +331,5 @@ pub(in crate::execution) fn merge_function(comparator: Option<u32>) -> Result<Fu
 	a.call(24, SORT_COMMIT, &[2, 5])?;
 	a.emit(Op::Release { value: 2 })?;
 	a.emit(Op::Return { value: 24 })?;
-	for (pc, label, condition) in a.fixes {
-		let target = *a
-			.labels
-			.get(label)
-			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "sort label"))?;
-		if target == u32::MAX {
-			return Err(Error::new(ErrorKind::InvalidCode, "sort label"));
-		}
-		a.f.patch(
-			pc,
-			match condition {
-				Some(condition) => Op::Branch {
-					condition,
-					yes: target,
-					no: pc + 1,
-				},
-				None => Op::Jump { target },
-			},
-		)?;
-	}
-	Ok(a.f)
+	a.finish()
 }

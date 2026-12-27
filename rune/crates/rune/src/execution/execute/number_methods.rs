@@ -31,6 +31,9 @@ impl Executor {
 					if id == super::super::code::VEC_CAPACITY {
 						return self.vec_capacity_call(store, function, base, out, start, count);
 					}
+					if super::super::code::later_text_intrinsic(id).is_some() {
+						return self.text_call(store, function, base, out, id, start, count);
+					}
 					if let Some(method) = crate::function::object::Mutation::from_id(id) {
 						return self
 							.mutation_call(store, function, base, out, method, start, count);

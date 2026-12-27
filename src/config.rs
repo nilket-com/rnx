@@ -293,12 +293,12 @@ mod tests {
 	fn a_refused_form_is_named_with_its_line_and_a_short_quote() {
 		for (source, expected) in [
 			(
-				"let a=1;\n\"Red\"\n\t.trim()\n\t.to_lowercase();",
-				"cannot run config at line 2: this method call cannot be used in a config yet: `\"Red\" .trim() .to_lowercase()`; using the default settings",
+				"let a=1;\n\"Red\"\n\t.trim()\n\t.parse::<u64>();",
+				"cannot run config at line 2: this method call cannot be used in a config yet: `\"Red\" .trim() .parse::<u64>()`; using the default settings",
 			),
 			(
-				"\"0123456789012345678901234567890123456789012345678901234567890123456789\".to_lowercase()",
-				"cannot run config at line 1: this method call cannot be used in a config yet: `…67890123456789012345678901234567890123456789\".to_lowercase()`; using the default settings",
+				"\"0123456789012345678901234567890123456789012345678901234567890123456789\".parse::<u64>()",
+				"cannot run config at line 1: this method call cannot be used in a config yet: `…67890123456789012345678901234567890123456789\".parse::<u64>()`; using the default settings",
 			),
 			(
 				"let q=1; q = 2; 1 += 2;",

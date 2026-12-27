@@ -497,7 +497,9 @@ impl Store {
 			Kind::Chars(_) => return self.chars_next(handle),
 			Kind::Split(_) => return self.split_next(handle),
 			// A lowered adapter can advance only through its charged pipeline.
-			Kind::Skip(_) | Kind::Take(_) => return Err(err(ErrorKind::InvalidCode)),
+			Kind::Skip(_) | Kind::Take(_) | Kind::Hold => {
+				return Err(err(ErrorKind::InvalidCode));
+			}
 			Kind::Range(_) => (),
 		}
 

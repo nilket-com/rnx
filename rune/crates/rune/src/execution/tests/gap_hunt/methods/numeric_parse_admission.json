@@ -1,4 +1,9 @@
 {
+  "054": {
+    "source_sha256": "fa5849a3bb4bd816da7b1adb5ab398fc831fbf587cca6ef8c3169d4431e7172d",
+    "record": "0505",
+    "policy": "Exact live stock observation for a range receiver"
+  },
   "059": {
     "source_sha256": "495eb68457aee62409a10f2d2b1162a47c6800035eef6c8929fd1767490f7527",
     "record": "0379",

@@ -51,7 +51,8 @@ impl Receiver {
 
 macro_rules! methods {
 	($($variant:ident $name:ident $provider:ident;)*) => {
-		/// A numeric method name. `FromI64` is the free function `char::from_i64`.
+		/// A numeric method name. `FromI64` is the free function `char::from_i64`,
+		/// and `Parse` is `i64::parse`, `u64::parse` or `f64::parse`.
 		#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 		pub(crate) enum Method {
 			$($variant,)*
@@ -134,12 +135,56 @@ methods! {
 	Signum signum i64;
 	ToI64 to_i64 char;
 	FromI64 from_i64 char;
+	IsAlphabetic is_alphabetic char;
+	IsAlphanumeric is_alphanumeric char;
+	IsControl is_control char;
+	IsLowercase is_lowercase char;
+	IsNumeric is_numeric char;
+	IsUppercase is_uppercase char;
+	IsWhitespace is_whitespace char;
+	ToDigit to_digit char;
+	Parse parse i64;
 }
 
-/// First id of the method intrinsics for receivers only known at run time.
-const METHOD_BASE: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0xa8;
-/// First id of the provider intrinsics, one per [`PAIRS`] entry.
-const PAIR_BASE: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0x04;
+/// The intrinsic ids of a table: the first `count` entries follow `first`,
+/// and the others, for which that range has no room, follow `rest`.
+#[derive(Clone, Copy)]
+struct Ids {
+	first: u32,
+	count: u32,
+	rest: u32,
+}
+
+impl Ids {
+	const fn id(self, index: u32) -> u32 {
+		if index < self.count {
+			self.first + index
+		} else {
+			self.rest + index - self.count
+		}
+	}
+
+	fn index(self, id: u32) -> Option<usize> {
+		let index = match id.checked_sub(self.first) {
+			Some(index) if index < self.count => index,
+			_ => id.checked_sub(self.rest)?.checked_add(self.count)?,
+		};
+		Some(index as usize)
+	}
+}
+
+/// The method intrinsics for receivers only known at run time.
+const METHOD_IDS: Ids = Ids {
+	first: crate::execution::code::FIRST_INTRINSIC_ID + 0xa8,
+	count: Method::IsAlphabetic as u32,
+	rest: crate::execution::code::FIRST_INTRINSIC_ID + 0x3180,
+};
+/// The provider intrinsics, one per [`PAIRS`] entry.
+const PAIR_IDS: Ids = Ids {
+	first: crate::execution::code::FIRST_INTRINSIC_ID + 0x04,
+	count: 56,
+	rest: crate::execution::code::FIRST_INTRINSIC_ID + 0x3100,
+};
 
 /// The type a provider converts an operand to, as its stock `FromValue` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,12 +195,14 @@ pub(crate) enum Operand {
 	Char,
 	U32,
 	I32,
+	Text,
 }
 
 impl Method {
-	/// Whether the name is an instance method. `char::from_i64` is not.
+	/// Whether the name is an instance method. `char::from_i64` and the three
+	/// free `parse` functions are not.
 	pub(crate) const fn instance(self) -> bool {
-		!matches!(self, Self::FromI64)
+		!matches!(self, Self::FromI64 | Self::Parse)
 	}
 
 	/// Whether receivers outside the numeric types also provide the name in
@@ -188,7 +235,17 @@ impl Method {
 			Self::CheckedAbs | Self::WrappingAbs | Self::SaturatingAbs | Self::Signum => {
 				matches!(receiver, R::I64)
 			}
-			Self::ToI64 | Self::FromI64 => matches!(receiver, R::Char),
+			Self::ToI64
+			| Self::FromI64
+			| Self::IsAlphabetic
+			| Self::IsAlphanumeric
+			| Self::IsControl
+			| Self::IsLowercase
+			| Self::IsNumeric
+			| Self::IsUppercase
+			| Self::IsWhitespace
+			| Self::ToDigit => matches!(receiver, R::Char),
+			Self::Parse => matches!(receiver, R::I64 | R::U64 | R::F64),
 			_ => matches!(receiver, R::I64 | R::U64),
 		}
 	}
@@ -197,14 +254,14 @@ impl Method {
 	/// receiver need not be proven.
 	pub(crate) const fn dynamic_id(self) -> Option<u32> {
 		if self.instance() && !self.shared_name() {
-			Some(METHOD_BASE + self as u32)
+			Some(METHOD_IDS.id(self as u32))
 		} else {
 			None
 		}
 	}
 
 	pub(crate) fn from_dynamic_id(id: u32) -> Option<Self> {
-		let m = *Self::ALL.get(id.checked_sub(METHOD_BASE)? as usize)?;
+		let m = *Self::ALL.get(METHOD_IDS.index(id)?)?;
 		(m.dynamic_id() == Some(id)).then_some(m)
 	}
 
@@ -229,7 +286,15 @@ impl Method {
 			| Self::SaturatingAbs
 			| Self::Signum
 			| Self::ToI64
-			| Self::FromI64 => 1,
+			| Self::FromI64
+			| Self::IsAlphabetic
+			| Self::IsAlphanumeric
+			| Self::IsControl
+			| Self::IsLowercase
+			| Self::IsNumeric
+			| Self::IsUppercase
+			| Self::IsWhitespace
+			| Self::Parse => 1,
 			_ => 2,
 		}
 	}
@@ -309,7 +374,7 @@ const fn sorted<const N: usize>(mut rows: [(u64, u8); N]) -> [(u64, u8); N] {
 	rows
 }
 
-const INSTANCE_METHODS: usize = Method::ALL.len() - 1;
+const INSTANCE_METHODS: usize = Method::ALL.len() - 2;
 
 /// Instance method name hashes to `Method::ALL` indexes, sorted by hash.
 const METHOD_HASHES: [(u64, u8); INSTANCE_METHODS] = {
@@ -325,10 +390,12 @@ const METHOD_HASHES: [(u64, u8); INSTANCE_METHODS] = {
 	sorted(out)
 };
 
-const PATHS: usize = 2 * PAIRS.len() - 1;
+// Every pair has an item, and all but `from_i64` and the three `parse` have an
+// associated form.
+const PATHS: usize = 2 * PAIRS.len() - 4;
 
 /// Item and associated hashes a path call can name, to `PAIRS` indexes,
-/// sorted by hash. `char::from_i64` has no associated form.
+/// sorted by hash. The free functions have no associated form.
 const PATH_HASHES: [(u64, u8); PATHS] = {
 	let mut out = [(0, 0); PATHS];
 	let (mut i, mut n) = (0, 0);
@@ -355,7 +422,6 @@ impl Pair {
 		self.method
 	}
 
-	#[cfg(test)]
 	pub(crate) const fn receiver(self) -> Receiver {
 		self.receiver
 	}
@@ -365,15 +431,23 @@ impl Pair {
 	}
 
 	pub(crate) fn id(self) -> u32 {
-		PAIR_BASE + self.index() as u32
+		PAIR_IDS.id(self.index() as u32)
 	}
 
 	pub(crate) fn from_id(id: u32) -> Option<Self> {
-		PAIRS.get(id.checked_sub(PAIR_BASE)? as usize).copied()
+		PAIRS.get(PAIR_IDS.index(id)?).copied()
 	}
 
-	fn bit(self) -> u64 {
+	fn bit(self) -> u128 {
 		1 << self.index()
+	}
+
+	/// The type of the error of `parse`.
+	pub(crate) fn parse_error(self) -> Option<Hash> {
+		(self.method == Method::Parse).then_some(match self.receiver {
+			Receiver::F64 => core::num::ParseFloatError::HASH,
+			_ => core::num::ParseIntError::HASH,
+		})
 	}
 
 	/// Operand conversions, receiver first.
@@ -386,6 +460,8 @@ impl Pair {
 		};
 		match self.method {
 			Method::FromI64 => (Operand::I64, None),
+			Method::Parse => (Operand::Text, None),
+			Method::ToDigit => (own, Some(Operand::U32)),
 			Method::Pow | Method::CheckedPow | Method::WrappingPow | Method::SaturatingPow => {
 				(own, Some(Operand::U32))
 			}
@@ -577,9 +653,9 @@ pub(crate) fn constant(item: Hash) -> Option<Constant> {
 #[derive(Default)]
 pub(crate) struct State {
 	pending: u8,
-	certified: u64,
+	certified: u128,
 	/// Pair bits whose alias the std trait forwarded during this module.
-	forwarded: u64,
+	forwarded: u128,
 }
 
 impl State {
@@ -617,7 +693,7 @@ impl State {
 		use crate::compile::meta::AssociatedKind;
 		use crate::module::{ModuleAssociatedKind, ModuleItemKind};
 		let marker = self.pending;
-		let mut protocols = 0u64;
+		let mut protocols = 0u128;
 		for assoc in &module.associated {
 			let Some(receiver) = Receiver::from_hash(assoc.container) else {
 				continue;
@@ -651,11 +727,10 @@ impl State {
 		}
 		self.certified |= protocols & self.forwarded;
 		self.forwarded = 0;
-		if marker & marker::CHAR != 0 {
-			let pair = Pair {
-				method: Method::FromI64,
-				receiver: Receiver::Char,
-			};
+		for pair in PAIRS {
+			if pair.method.instance() || marker & pair.receiver.marker() == 0 {
+				continue;
+			}
 			for item in &module.items {
 				if item.hash == pair.item() && matches!(item.kind, ModuleItemKind::Function(..)) {
 					self.certified |= pair.bit();
@@ -687,7 +762,7 @@ mod tests {
 
 	#[test]
 	fn hashes_ids_and_items() {
-		assert_eq!(PAIRS.len(), 56);
+		assert_eq!(PAIRS.len(), 67);
 		for m in Method::ALL {
 			assert_eq!(m.hash(), Hash::ident(m.name()));
 			assert_eq!(Method::from_name(m.name()), Some(m));
@@ -714,19 +789,27 @@ mod tests {
 			assert_eq!(p.item(), std_item(receiver, p.method().name()));
 			assert_eq!(Pair::from_item(p.item()), Some(p));
 		}
-		assert_eq!(Pair::from_id(PAIRS[55].id() + 1), None);
+		assert_eq!(Pair::from_id(PAIRS[66].id() + 1), None);
 		for table in [&METHOD_HASHES[..], &PATH_HASHES[..]] {
 			assert!(table.windows(2).all(|w| w[0].0 < w[1].0));
 		}
 		assert_eq!(Pair::from_item(Hash::EMPTY), None);
 		assert_eq!(Method::from_hash(Hash::ident("abs")), None);
-		assert!(PAIRS[55].id() < crate::execution::code::FIRST_INTRINSIC_ID + 0x40);
-		let last = Method::ALL.len() as u32 - 1;
-		assert!(METHOD_BASE + last < crate::execution::code::FIRST_INTRINSIC_ID + 0xff);
+		const F: u32 = crate::execution::code::FIRST_INTRINSIC_ID;
+		assert_eq!(PAIRS[55].method(), Method::FromI64);
+		assert_eq!((PAIRS[55].id(), PAIRS[56].id()), (F + 0x3b, F + 0x3100));
+		assert!(PAIRS[66].id() < METHOD_IDS.rest);
+		assert_eq!(Pair::from_id(F + 0x3c), None);
+		assert_eq!(
+			Method::ToI64.dynamic_id(),
+			Some(METHOD_IDS.rest - 0x3180 + 0xa8 + Method::ToI64 as u32)
+		);
+		assert_eq!(Method::IsAlphabetic.dynamic_id(), Some(METHOD_IDS.rest));
 		assert_eq!(Method::Max.dynamic_id(), None);
 		assert_eq!(Method::FromI64.dynamic_id(), None);
+		assert_eq!(Method::Parse.dynamic_id(), None);
 		assert_eq!(
-			Method::from_dynamic_id(METHOD_BASE + Method::Max as u32),
+			Method::from_dynamic_id(METHOD_IDS.id(Method::Max as u32)),
 			None
 		);
 		assert_eq!(Pair::new(Method::Sqrt, Receiver::I64), None);

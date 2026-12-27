@@ -814,18 +814,7 @@
         "label": "kinds/native-fn-filter-alpha"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 104,
-            "source": 0,
-            "start": 85
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 85, end: 104 }), operation: \"Native\", refusal: Some(Native), detail: None }",
-          "refusal": "Native",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 85:104, kind: HostNotEnrolled { item: ::std::char::is_alphabetic } }) })]"
+        "classification": "Exact"
       }
     },
     {

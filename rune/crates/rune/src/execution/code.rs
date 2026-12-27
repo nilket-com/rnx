@@ -1345,9 +1345,7 @@ fn certified_intrinsic(table: &[CertifiedIntrinsic], id: u32) -> Option<Certifie
 		})
 		.or_else(|| number_intrinsic(id))
 		.or_else(|| {
-			crate::function::text::parse::Target::ALL
-				.into_iter()
-				.find(|target| target.id() == id)
+			crate::function::text::parse::Target::from_id(id)
 				.map(|_| CertifiedIntrinsic { id, arity: 1 })
 		})
 		.or_else(|| terminal_intrinsic(id))
@@ -1377,6 +1375,23 @@ fn terminal_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 	})
 }
 
+/// The arity of a text function with an ID outside the first range.
+pub(super) fn later_text_intrinsic(id: u32) -> Option<u32> {
+	use crate::function::text::{
+		parse::Target, Method, HOLD_FUNCTION, SPLITS_BY_FUNCTION, SPLIT_AT_CHAR, SPLIT_OPERAND,
+	};
+	if id <= ITER_LAST {
+		return None;
+	}
+	match id {
+		SPLITS_BY_FUNCTION => Some(2),
+		HOLD_FUNCTION | SPLIT_AT_CHAR | SPLIT_OPERAND => Some(1),
+		_ => Method::from_id(id)
+			.map(Method::arity)
+			.or_else(|| Target::from_id(id).map(|_| 1)),
+	}
+}
+
 /// Certify numeric calls first. Only a numeric miss can reach the
 /// collection mutations, keeping the shared certificate table unchanged.
 #[cold]
@@ -1394,7 +1409,10 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 				VEC_CAPACITY => 1,
 				_ => match crate::function::object::Mutation::from_id(id) {
 					Some(method) => method.arity(),
-					None => crate::function::methods::ByteMethod::from_id(id)?.arity(),
+					None => match crate::function::methods::ByteMethod::from_id(id) {
+						Some(method) => method.arity(),
+						None => later_text_intrinsic(id)?,
+					},
 				},
 			},
 		},
@@ -1667,7 +1685,7 @@ pub(crate) struct CompileTransaction {
 	checked_absent: Vec<crate::Hash>,
 	/// Method names whose dispatch proof is recorded.
 	checked_dynamic: Vec<crate::Hash>,
-	checked_text: u8,
+	checked_text: u16,
 	checked_pipeline: u8,
 	checked_variant: u8,
 	checked_object: u8,
@@ -3884,10 +3902,10 @@ mod intrinsic_partition_tests {
 					.filter_map(|m| Some((m.dynamic_id()?, m.arity()))),
 			)
 			.collect::<std::vec::Vec<_>>();
-		assert_eq!(ids.len(), 56 + 29);
+		assert_eq!(ids.len(), 67 + 37);
 		for (i, &(id, arity)) in ids.iter().enumerate() {
 			assert!(ids[i + 1..].iter().all(|(other, _)| *other != id));
-			assert!(reserved_intrinsic_id(id) && id < FIRST_HOST);
+			assert!(reserved_intrinsic_id(id) && !(FIRST_HOST..=ITER_LAST).contains(&id));
 			assert!(CERTIFIED_INTRINSICS.iter().all(|entry| entry.id != id));
 			assert_eq!(
 				certified_intrinsic(CERTIFIED_INTRINSICS, id).unwrap().arity,
@@ -3920,7 +3938,7 @@ mod intrinsic_partition_tests {
 			);
 		}
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, VARIANT_SUCCESS + 1).is_none());
-		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, PAIRS[55].id() + 1).is_none());
+		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, PAIRS[66].id() + 1).is_none());
 	}
 }
 

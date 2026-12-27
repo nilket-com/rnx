@@ -33,6 +33,7 @@ pub fn module() -> Result<Module, ContextError> {
 	#[cfg(feature = "execution")]
 	{
 		m.iter = crate::function::iter::marker::ITER | crate::function::iter::marker::ITERATOR;
+		m.text = crate::function::text::marker::RANGES;
 	}
 
 	macro_rules! iter {

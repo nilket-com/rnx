@@ -2,7 +2,7 @@
 //! result for every value.
 use super::super::error::{Detail, HostCause, IntTarget, IntValue, TypeName};
 use super::*;
-use crate::function::number::{Method, Operand, Pair};
+use crate::function::number::{Method, Operand, Pair, Receiver};
 
 /// A converted operand.
 #[derive(Clone, Copy)]
@@ -36,6 +36,30 @@ impl core::fmt::Write for Text {
 	}
 }
 
+fn coercion(value: IntValue, arg: u8, to: IntTarget) -> Error {
+	err(ErrorKind::IntegerCoercion).with_detail(Detail::NumericArgumentCoerce {
+		cause: HostCause::IntegerCoercion,
+		arg,
+		value,
+		to,
+	})
+}
+
+/// The functions of `char` that ask what a character is.
+#[inline(never)]
+fn char_is(method: Method, c: char) -> Option<bool> {
+	Some(match method {
+		Method::IsAlphabetic => c.is_alphabetic(),
+		Method::IsAlphanumeric => c.is_alphanumeric(),
+		Method::IsControl => c.is_control(),
+		Method::IsLowercase => c.is_lowercase(),
+		Method::IsNumeric => c.is_numeric(),
+		Method::IsUppercase => c.is_uppercase(),
+		Method::IsWhitespace => c.is_whitespace(),
+		_ => return None,
+	})
+}
+
 impl Store {
 	fn number_type(&self, value: Value) -> Result<TypeName> {
 		self.diagnostic_type(value)
@@ -53,16 +77,9 @@ impl Store {
 				Value::Char(v) => return Ok(Number::Char(v)),
 				_ => TypeName::Char,
 			},
+			Operand::Text => return Err(err(ErrorKind::InvalidCode)),
 			Operand::I64 | Operand::U64 | Operand::U32 | Operand::I32 => {
-				let Some(int) = IntValue::of(value) else {
-					return Err(
-						err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
-							cause: HostCause::ExpectedNumber,
-							arg,
-							found: self.number_type(value)?,
-						}),
-					);
-				};
+				let int = self.integer_operand(value, arg)?;
 				let wide = int.wide();
 				let (converted, to) = match operand {
 					Operand::I64 => (i64::try_from(wide).ok().map(Number::I64), IntTarget::I64),
@@ -70,17 +87,27 @@ impl Store {
 					Operand::U32 => (u32::try_from(wide).ok().map(Number::U32), IntTarget::U32),
 					_ => (i32::try_from(wide).ok().map(Number::I32), IntTarget::I32),
 				};
-				return converted.ok_or_else(|| {
-					err(ErrorKind::IntegerCoercion).with_detail(Detail::NumericArgumentCoerce {
-						cause: HostCause::IntegerCoercion,
-						arg,
-						value: int,
-						to,
-					})
-				});
+				return converted.ok_or_else(|| coercion(int, arg, to));
 			}
 		};
-		Err(
+		Err(self.operand_type(value, expected, arg)?)
+	}
+
+	fn integer_operand(&self, value: Value, arg: u8) -> Result<IntValue> {
+		let Some(int) = IntValue::of(value) else {
+			return Err(
+				err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {
+					cause: HostCause::ExpectedNumber,
+					arg,
+					found: self.number_type(value)?,
+				}),
+			);
+		};
+		Ok(int)
+	}
+
+	fn operand_type(&self, value: Value, expected: TypeName, arg: u8) -> Result<Error> {
+		Ok(
 			err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
 				cause: HostCause::ExpectedType,
 				arg,
@@ -88,6 +115,12 @@ impl Store {
 				found: self.number_type(value)?,
 			}),
 		)
+	}
+
+	/// An argument that a native function takes as `usize`.
+	pub(super) fn usize_operand(&self, value: Value, arg: u8) -> Result<usize> {
+		let int = self.integer_operand(value, arg)?;
+		usize::try_from(int.wide()).map_err(|_| coercion(int, arg, IntTarget::Usize))
 	}
 
 	pub(crate) fn qualified_cmp(&self, tag: Type, lhs: Value, rhs: Value) -> Result<Value> {
@@ -113,6 +146,33 @@ impl Store {
 			_ => return Err(err(ErrorKind::InvalidCode)),
 		};
 		self.method_cmp(receiver, rhs)
+	}
+
+	/// `i64::parse`, `u64::parse` and `f64::parse`.
+	#[inline(never)]
+	fn parse_as(&mut self, target: Receiver, value: Value) -> Result<Value> {
+		use super::parse_number::ParseError;
+		if !self.is_string(value)? {
+			return Err(self.operand_type(value, TypeName::String, 0)?);
+		}
+		let text = self.text_argument(value, 0)?;
+		let parsed = match target {
+			Receiver::I64 => text.parse().map(Value::I64).map_err(ParseError::Integer),
+			Receiver::U64 => text.parse().map(Value::U64).map_err(ParseError::Integer),
+			Receiver::F64 => text.parse().map(Value::F64).map_err(ParseError::Float),
+			Receiver::Char => return Err(err(ErrorKind::InvalidCode)),
+		};
+		self.parsed(parsed)
+	}
+
+	#[inline(never)]
+	fn char_digit(&mut self, c: char, radix: u32) -> Result<Value> {
+		let reason = match radix {
+			37.. => "to_digit: radix is too high (maximum 36)",
+			0 | 1 => "to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive",
+			_ => return self.number_option(c.to_digit(radix).map(|n| Value::U64(u64::from(n)))),
+		};
+		Err(err(ErrorKind::Panic).with_detail(Detail::Reduction(reason)))
 	}
 
 	fn number_option(&mut self, value: Option<Value>) -> Result<Value> {
@@ -142,6 +202,9 @@ impl Store {
 			return Err(invalid());
 		}
 		let (own, other) = pair.operands();
+		if own == Operand::Text {
+			return self.parse_as(pair.receiver(), args[0]);
+		}
 		let a = self.number_operand(*args.first().ok_or_else(invalid)?, own, 0)?;
 		let b = match other {
 			Some(operand) => {
@@ -219,6 +282,7 @@ impl Store {
 			(M::WrappingAbs, N::I64(x), None) => Value::I64(x.wrapping_abs()),
 			(M::SaturatingAbs, N::I64(x), None) => Value::I64(x.saturating_abs()),
 			(M::Signum, N::I64(x), None) => Value::I64(x.signum()),
+			(M::ToDigit, N::Char(c), Some(N::U32(radix))) => return self.char_digit(c, radix),
 			(M::ToI64, N::Char(c), None) => Value::I64(i64::from(u32::from(c))),
 			(M::FromI64, N::I64(v), None) => {
 				if v < 0 {
@@ -227,6 +291,7 @@ impl Store {
 				let v = u32::try_from(v).map_err(|_| overflow())?;
 				option!(char::from_u32(v), Value::Char)
 			}
+			(method, N::Char(c), None) => Value::Bool(char_is(method, c).ok_or_else(invalid)?),
 			_ => return Err(invalid()),
 		})
 	}

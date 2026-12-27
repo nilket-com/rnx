@@ -1,5 +1,6 @@
 use super::*;
 use crate::function::text::parse::Target;
+use core::char::ParseCharError;
 use core::num::{ParseFloatError, ParseIntError};
 
 /// A built-in leaf with the stock native identity and no adapter payload.
@@ -7,6 +8,7 @@ use core::num::{ParseFloatError, ParseIntError};
 pub(super) enum ParseError {
 	Integer(ParseIntError),
 	Float(ParseFloatError),
+	Char(ParseCharError),
 	/// `FromUtf8Error`. No script can reach the bytes or the position. Every
 	/// operation but a second take still works on it after it was taken, so the
 	/// entry stays and records that instead of becoming a moved value.
@@ -19,16 +21,27 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn parse_number(&mut self, input: Value, target: Target) -> Result<Value> {
-		let text = self.text(input)?;
-		match target {
-			Target::I64 => match text.parse::<i64>() {
-				Ok(value) => self.variant(Type::Result, true, Some(Value::I64(value))),
-				Err(error) => self.number_parse_error(ParseError::Integer(error)),
-			},
-			Target::F64 => match text.parse::<f64>() {
-				Ok(value) => self.variant(Type::Result, true, Some(Value::F64(value))),
-				Err(error) => self.number_parse_error(ParseError::Float(error)),
-			},
+		let Ok(text) = self.text(input) else {
+			return Err(self.no_text_receiver(input, target.hash())?);
+		};
+		let parsed = match target {
+			Target::I64 => text.parse().map(Value::I64).map_err(ParseError::Integer),
+			Target::F64 => text.parse().map(Value::F64).map_err(ParseError::Float),
+			Target::Char => text.parse().map(Value::Char).map_err(ParseError::Char),
+		};
+		self.parsed(parsed)
+	}
+
+	/// The script value of what a parse gave. Inlined because a call of its own
+	/// costs every `String::parse` 20 instructions.
+	#[inline(always)]
+	pub(super) fn parsed(
+		&mut self,
+		parsed: core::result::Result<Value, ParseError>,
+	) -> Result<Value> {
+		match parsed {
+			Ok(value) => self.variant(Type::Result, true, Some(value)),
+			Err(error) => self.number_parse_error(error),
 		}
 	}
 
@@ -36,6 +49,7 @@ impl Store {
 		let (target, name) = match &error {
 			ParseError::Integer(_) => (Target::I64, "std::num::ParseIntError"),
 			ParseError::Float(_) => (Target::F64, "std::num::ParseFloatError"),
+			ParseError::Char(_) => (Target::Char, "std::char::ParseCharError"),
 			ParseError::Utf8 { .. } => return Err(err(ErrorKind::InvalidCode)),
 		};
 		let host = host_value::HostValue::from_parse_error(error);

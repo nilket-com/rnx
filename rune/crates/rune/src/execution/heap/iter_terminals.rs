@@ -336,7 +336,7 @@ impl Store {
 			match &state.kind {
 				Kind::Range(cursor) if cursor.end.is_none() => return Ok(u64::MAX),
 				Kind::Range(_) => (),
-				Kind::Split(_) | Kind::Chars(_) => return Ok(0),
+				Kind::Split(_) | Kind::Chars(_) | Kind::Hold => return Ok(0),
 				Kind::Skip(skip) => return Ok(source()?.saturating_sub(skip.remaining as u64)),
 				Kind::Take(take) => return Ok(source()?.min(take.remaining as u64)),
 			}

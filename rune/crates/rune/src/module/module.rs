@@ -110,7 +110,7 @@ pub struct Module {
 	#[cfg(feature = "execution")]
 	pub(crate) iter: u8,
 	#[cfg(feature = "execution")]
-	pub(crate) text: bool,
+	pub(crate) text: u8,
 	#[cfg(feature = "execution")]
 	pub(crate) pipeline: u8,
 	/// Private C17a provider markers (`function::variant::marker`), never set by
@@ -962,7 +962,7 @@ impl Module {
 			#[cfg(feature = "execution")]
 			iter: 0,
 			#[cfg(feature = "execution")]
-			text: false,
+			text: 0,
 			#[cfg(feature = "execution")]
 			pipeline: 0,
 			#[cfg(feature = "execution")]

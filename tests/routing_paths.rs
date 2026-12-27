@@ -474,16 +474,16 @@ fn match_receiver_runs_each_effect_once_on_its_selected_route() {
 		("execution", "m", "x.m()"),
 		("execution", "capacity", "through(x)"),
 		("execution", "capacity", "make().capacity()"),
-		("legacy refusal=Method", "to_uppercase", "through(x)"),
+		("legacy refusal=Method", "keys", "through(x)"),
 	] {
 		let root = scratch("match-receiver");
 		for (v, hit) in [(1, true), (2, false)] {
 			let pick = format!("match {v} {{1=>S{{}}}}");
 			let (helper, init) = match caller {
-				// A string can reach the call too, and the engine has no
-				// `to_uppercase` for one.
+				// An object can reach the call too, and the engine has no `keys`
+				// for one.
 				"through(x)" => (
-					format!("fn through(x){{x.{method}()}} fn other(){{through(\"a\")}}"),
+					format!("fn through(x){{x.{method}()}} fn other(){{through(#{{}})}}"),
 					pick,
 				),
 				"make().capacity()" => (format!("fn make(){{{pick}}}"), "0".to_owned()),
