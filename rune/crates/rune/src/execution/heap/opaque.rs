@@ -87,6 +87,7 @@ pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
 		TypeName::Chain => "std::iter::Chain",
 		TypeName::Rev => "std::iter::Rev",
 		TypeName::Peekable => "std::iter::Peekable",
+		TypeName::GeneratorIter => "std::ops::generator::Iter",
 		_ => return None,
 	})
 }

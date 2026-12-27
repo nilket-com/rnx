@@ -18,6 +18,10 @@ use crate::runtime::Call;
 use crate::worker::{self, Import, ImportKind, ImportState};
 
 use super::items::Guard;
+/// The parameters of a generator closure, whose captures are not known here.
+#[cfg(feature = "execution")]
+pub(crate) const CLOSURE: usize = usize::MAX;
+
 use super::{validate_call, IndexItem, Indexed, Indexer};
 
 use Kind::*;
@@ -222,6 +226,13 @@ impl<'a> Processor<'a> {
 						.q
 						.item_for("closure", idx.item.id)
 						.with_span(self.span)?;
+					#[cfg(feature = "execution")]
+					if idx.q.inner.collecting && matches!(call, crate::runtime::Call::Generator) {
+						idx.q.inner.generators.try_insert(
+							idx.q.pool.item_type_hash(item_meta.item),
+							(CLOSURE, call),
+						)?;
+					}
 
 					idx.q.index_meta(
 						&self.span,
@@ -655,8 +666,9 @@ impl<'a> Processor<'a> {
 		#[cfg(feature = "execution")]
 		if idx.q.inner.collecting
 			&& (matches!(call, crate::runtime::Call::Generator)
-				|| (idx.q.inner.file_streams && matches!(call, crate::runtime::Call::Stream)))
-			&& idx.item.impl_item.is_none()
+				|| (idx.q.inner.file_streams
+					&& matches!(call, crate::runtime::Call::Stream)
+					&& idx.item.impl_item.is_none()))
 		{
 			idx.q.inner.generators.try_insert(
 				idx.q.pool.item_type_hash(item_meta.item),

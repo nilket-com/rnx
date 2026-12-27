@@ -269,6 +269,9 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::Peekable
 			| T::Chain
 			| T::Rev
+			| T::GeneratorIter
+			| T::Generator
+			| T::GeneratorState
 			| T::Struct(_) => unreachable!(),
 		}
 		let hash = name.builtin_hash().unwrap();

@@ -174,7 +174,7 @@ pub(super) fn function(
 		pool,
 		transaction,
 	};
-	// A step takes a private (resume point, saved slots) tuple in slot zero.
+	// A step takes the private parts of its generator in slot zero.
 	if producer {
 		cx.slot()?;
 		cx.emit(Op::Jump { target: 0 }, item.span)?;
@@ -1305,7 +1305,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			breaks: Vec::new(),
 			valued: true,
 		})?;
-		let prior_next = self.generator_next_count();
 		let condition = if let Some(condition) = loop_.condition {
 			let hir::Condition::Expr(_, id) = condition else {
 				return Err(self.refused(span, Refusal::Condition));
@@ -1322,12 +1321,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.last_mut()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "loop context"))?
 			.cleanup = self.next;
-		let drives = self.generator_next_count() != prior_next;
 		let body_start = self.pc();
 		self.block(&loop_.body, Mode::Discard)?;
-		if drives {
-			self.protect_generator_consumer(body_start, span)?;
-		}
 		self.emit(Op::Jump { target: start }, span)?;
 		let end = self.pc();
 
@@ -1355,15 +1350,17 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 	fn for_(&mut self, for_: &hir::ExprFor<'hir>, out: Option<u32>, span: Span) -> Result<()> {
 		if !self.constants.generators.is_empty() {
-			if let Some((hash, call)) = self.generator_call(for_.iter) {
+			if let Some((hash, call)) = self.proven_generator(for_.iter) {
 				return self.generator_for(for_, out, hash, call, span);
 			}
 		}
-		if self.pipeline_is_origin(for_.iter) {
-			return self.pipeline_for(for_, out, span);
-		}
-		if self.adapted(for_.iter) {
-			return self.terminal_for(for_, out, span);
+		if !self.stops_in(&for_.body)? {
+			if self.pipeline_is_origin(for_.iter) {
+				return self.pipeline_for(for_, out, span);
+			}
+			if self.adapted(for_.iter) {
+				return self.terminal_for(for_, out, span);
+			}
 		}
 		if let Some(out) = out {
 			self.unit_into(out, span)?;
@@ -2744,6 +2741,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			if ordering_constructor(hash).is_some() {
 				return self.call_ordering_constructor(hash, call, out, span);
 			}
+			if held::generator_state(hash).is_some() {
+				return self.call_generator_state(hash, call, out, span);
+			}
 			let tag = if hash == Hash::type_hash(crate::item!(::std::option::Option::Some))
 				|| hash == Hash::type_hash(crate::item!(::std::option::Option::None))
 			{
@@ -3640,6 +3640,9 @@ fn type_tag(hash: Hash) -> Option<Type> {
 	} else if hash == <Option<crate::runtime::Value> as crate::TypeHash>::HASH { Type::Option
 	} else if hash == <core::result::Result<crate::runtime::Value, crate::runtime::Value> as crate::TypeHash>::HASH { Type::Result
 	} else if hash == crate::runtime::Object::HASH { Type::Object
+	} else if hash == crate::runtime::Generator::HASH { Type::Generator
+	} else if hash == crate::runtime::generator::Iter::HASH { Type::GeneratorIter
+	} else if hash == crate::runtime::GeneratorState::HASH { Type::GeneratorState
 	} else if hash == crate::runtime::Function::HASH {
 		Type::Function
 	} else {

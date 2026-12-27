@@ -11,6 +11,33 @@ enum Walk<'p, 'hir> {
 	Field(&'p hir::Binding<'hir>, u32, usize, bool),
 }
 
+/// `Yielded(x)` or `Complete(x)` with a name or `_` inside: whether it is
+/// `Complete`, and the inner pattern. The error is where another form begins.
+fn state_shape<'a, 'hir>(
+	pat: &'a hir::Pat<'hir>,
+) -> core::result::Result<(bool, &'a hir::Pat<'hir>), Span> {
+	let hir::PatKind::Sequence(seq) = pat.kind else {
+		return Err(pat.span);
+	};
+	let hir::PatSequenceKind::Type { hash, variant_hash } = seq.kind else {
+		return Err(pat.span);
+	};
+	let complete =
+		variant_hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Complete);
+	let yielded =
+		variant_hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded);
+	let state = hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState);
+	match seq.items {
+		[payload] if state && (complete || yielded) => match payload.kind {
+			hir::PatKind::Ignore | hir::PatKind::Path(hir::PatPathKind::Ident { .. }) => {
+				Ok((complete, payload))
+			}
+			_ => Err(payload.span),
+		},
+		_ => Err(pat.span),
+	}
+}
+
 impl<'a, 'hir> Lower<'a, 'hir> {
 	#[cold]
 	#[inline(never)]
@@ -323,6 +350,21 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 						span,
 					)?;
 					self.pattern_require(condition, ok, misses, span)?;
+				} else if let Some(state) = held::generator_state(variant_hash) {
+					self.pattern_is(value, Type::GeneratorState, misses, span)?;
+					let condition = self.slot()?;
+					let (args_start, args_len) = self.function.arguments(&[value])?;
+					self.emit(
+						Op::Call {
+							out: condition,
+							function: super::super::code::VARIANT_SUCCESS,
+							args_start,
+							args_len,
+						},
+						span,
+					)?;
+					let yielded = state == crate::function::held::Operation::Yielded;
+					self.pattern_require(condition, yielded, misses, span)?;
 				} else {
 					if variant_hash != Hash::EMPTY {
 						let shape = self
@@ -629,38 +671,22 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if fallback && matches!(binding.pat.kind, hir::PatKind::Ignore) {
 			return Ok(Vec::new());
 		}
-		let hir::PatKind::Sequence(seq) = binding.pat.kind else {
-			return Err(self.refused(span, Refusal::Pattern));
-		};
-		let hir::PatSequenceKind::Type { hash, variant_hash } = seq.kind else {
-			return Err(self.refused(span, Refusal::Pattern));
-		};
-		let complete =
-			variant_hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Complete);
-		if hash != crate::hash_in!(crate, ::std::ops::generator::GeneratorState)
-			|| (!complete
-				&& variant_hash
-					!= crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded))
-		{
-			return Err(self.refused(span, Refusal::Pattern));
-		}
-		let [payload] = seq.items else {
-			return Err(self.refused(span, Refusal::Pattern));
-		};
+		let (complete, payload) =
+			state_shape(&binding.pat).map_err(|at| self.refused(at, Refusal::Pattern))?;
 		let mut misses = Vec::new();
 		self.pattern_require(done, complete, &mut misses, span)?;
-		match payload.kind {
-			hir::PatKind::Ignore => (),
-			hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) => {
-				self.pattern_name(*variable, item, binding.names, linear, span)?
-			}
-			_ => return Err(self.refused(payload.span, Refusal::Pattern)),
+		if let hir::PatKind::Path(hir::PatPathKind::Ident { variable, .. }) = payload.kind {
+			self.pattern_name(*variable, item, binding.names, linear, span)?;
 		}
 		Ok(misses)
 	}
 
-	fn conditional_root(&mut self, expr: hir::ExprId) -> Result<(u32, Option<u32>)> {
-		if let Some((item, done)) = self.resume_pattern_root(expr)? {
+	fn conditional_root(
+		&mut self,
+		expr: hir::ExprId,
+		pat: &hir::Pat<'hir>,
+	) -> Result<(u32, Option<u32>)> {
+		if let Some((item, done)) = self.resume_pattern_root(expr, state_shape(pat).is_ok())? {
 			return Ok((item, Some(done)));
 		}
 		Ok((self.pattern_root(expr, Refusal::Condition)?, None))
@@ -699,13 +725,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		let vars = self.variables.len();
 		let mark = self.next;
-		let state = self.resume_pattern_root(hir.expr)?;
-		if state.is_some()
+		let ignored =
+			|arm: &hir::ExprMatchBranch<'_>| matches!(arm.pat.pat.kind, hir::PatKind::Ignore);
+		let ignores = hir.branches.iter().all(ignored);
+		let states = !ignores
 			&& hir
 				.branches
 				.iter()
-				.all(|arm| matches!(arm.pat.pat.kind, hir::PatKind::Ignore))
-		{
+				.all(|arm| ignored(arm) || state_shape(&arm.pat.pat).is_ok());
+		let state = self.resume_pattern_root(hir.expr, states)?;
+		if state.is_some() && ignores {
 			return Err(self.refused(span, Refusal::Match));
 		}
 		let root = match state {
@@ -812,7 +841,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					(misses, cleanup)
 				}
 				hir::Condition::ExprLet(let_) => {
-					let (root, state) = self.conditional_root(let_.expr)?;
+					let (root, state) = self.conditional_root(let_.expr, &let_.pat.pat)?;
 					let misses = match state {
 						Some(done) => self.state_pattern(&let_.pat, root, done, &linear, false),
 						None => self.pattern_tree(&let_.pat, root, &linear),
@@ -880,8 +909,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			breaks: Vec::new(),
 			valued: true,
 		})?;
-		let prior_next = self.generator_next_count();
-		let (root, state) = self.conditional_root(let_.expr)?;
+		let (root, state) = self.conditional_root(let_.expr, &let_.pat.pat)?;
 		let temps = self.next;
 		let misses = match state {
 			Some(done) => self.state_pattern(&let_.pat, root, done, &linear, false),
@@ -895,12 +923,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.last_mut()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "pattern loop context"))?
 			.cleanup = self.next;
-		let drives = self.generator_next_count() != prior_next;
-		let body_start = self.pc();
 		self.block(&hir.body, Mode::Discard)?;
-		if drives {
-			self.protect_generator_consumer(body_start, span)?;
-		}
 		self.emit(Op::Jump { target: start }, span)?;
 		let miss = self.pc();
 		self.pattern_patch(&misses, miss)?;

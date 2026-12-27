@@ -46,7 +46,7 @@ impl Store {
 			kind,
 		})
 		.map_err(crate::alloc::Error::from)?;
-		let result = self.admit(Payload::OtherRangeIterator(node))?;
+		let result = self.admit(Payload::boxed(node))?;
 		let Value::Heap(iter) = result else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -98,7 +98,8 @@ impl Store {
 		let Value::Heap(h) = source else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		if !matches!(self.payload(h)?,Payload::OtherRangeIterator(s) if s.is_split()) {
+		if !matches!(self.payload(h)?,Payload::OtherRangeIterator { state: s, .. } if s.is_split())
+		{
 			return Err(err(ErrorKind::InvalidCode));
 		}
 		let state = Box::try_new(Adapter { remaining: n }).map_err(crate::alloc::Error::from)?;
@@ -119,7 +120,7 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		if !matches!(state.kind, Kind::Skip(_) | Kind::Take(_)) {
@@ -135,7 +136,7 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		let Payload::OtherRangeIterator(state) = self.mutable(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		match &mut state.kind {
@@ -157,7 +158,7 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn chars_next(&mut self, h: Handle) -> Result<Option<Value>> {
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		let Kind::Chars(chars) = &state.kind else {
@@ -171,7 +172,7 @@ impl Store {
 			.chars()
 			.next();
 		if let Some(c) = c {
-			let Payload::OtherRangeIterator(state) = self.mutable(h)? else {
+			let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
 				return Err(err(ErrorKind::InvalidCode));
 			};
 			let Kind::Chars(chars) = &mut state.kind else {

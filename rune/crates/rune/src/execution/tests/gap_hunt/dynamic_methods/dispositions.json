@@ -4515,19 +4515,7 @@
    "label": "kinds/generator-method-dynamic",
    "source_sha256": "f3b8b1d676df4f3ac953a28bf57d2d558b86d3689b828066f8ab5cbaedfdbb67",
    "stock_row_sha256": "45a2a4c747b8bbcc8e2ea9ff599a746649253be3c2f51b13640f3faa431a7cdf",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 57,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 57 }), operation: \"Yield\", refusal: Some(Yield), detail: None }",
-    "refusal": "Yield",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 45:57, kind: Custom { error: \"Yield\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 187,
@@ -18733,8 +18721,8 @@
  ],
  "summary": {
   "classifications": {
-   "Exact": 167,
-   "Inherited-refusal": 11,
+   "Exact": 168,
+   "Inherited-refusal": 10,
    "Intentional-D1": 48,
    "Refused-native": 28,
    "Retained-frame-limit": 1,

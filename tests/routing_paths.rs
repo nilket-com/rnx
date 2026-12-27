@@ -1180,7 +1180,7 @@ fn file_generator_drives_a_direct_loop_or_local_next() {
 		),
 		(
 			"let gen=g(); for x in gen { return x; } 0",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
@@ -1190,23 +1190,23 @@ fn file_generator_drives_a_direct_loop_or_local_next() {
 		),
 		(
 			"let v=g(); let alias=v; alias.next().unwrap()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
 			"let v=g(); let f=||v.next(); f().unwrap()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
 			"let v=g(); [v][0].next().unwrap()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
-		("take(g())", "rnx: engine=legacy refusal=", "once\n1\n"),
+		("take(g())", "rnx: engine=execution ", "once\n1\n"),
 		(
 			"make().next().unwrap()",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
@@ -1216,17 +1216,17 @@ fn file_generator_drives_a_direct_loop_or_local_next() {
 		),
 		(
 			"if let std::ops::generator::GeneratorState::Yielded(x)=g().resume(()) {x} else {0}",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 		(
 			"let c=|| {yield 4;}; for x in c(){return x;} 0",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n4\n",
 		),
 		(
 			"for x in g(){for y in g(){return x+y;}} 0",
-			"rnx: engine=legacy refusal=",
+			"rnx: engine=execution ",
 			"once\n2\n",
 		),
 	] {
@@ -1264,14 +1264,10 @@ fn file_generator_calls_a_local_closure_across_yields() {
 			"rnx: engine=execution ",
 			"once\n1\n",
 		),
-		(
-			"yield incoming();",
-			"rnx: engine=legacy refusal=Yield",
-			"once\n1\n",
-		),
+		("yield incoming();", "rnx: engine=execution ", "once\n1\n"),
 		(
 			"let give=||drive(n); yield give();",
-			"rnx: engine=legacy refusal=Yield",
+			"rnx: engine=execution ",
 			"once\n1\n",
 		),
 	] {
@@ -1287,8 +1283,10 @@ fn file_generator_calls_a_local_closure_across_yields() {
 	}
 }
 
+/// `next` sends nothing: the body reads `()`, where the other engine has a value
+/// that prints as `<empty>`.
 #[test]
-fn implicit_generator_feedback_keeps_stock_empty() {
+fn a_generator_reads_unit_after_next() {
 	let root = scratch("generator-feedback");
 	for consumer in [
 		"for x in g(){dbg!(x);}",
@@ -1301,11 +1299,21 @@ fn implicit_generator_feedback_keeps_stock_empty() {
 			),
 		)
 		.unwrap();
-		verify(&root, &[], "rnx: engine=legacy refusal=Yield");
-		assert_eq!(
-			fs::read(root.join("off-auto.stdout")).unwrap(),
-			b"once\n1\n<empty>\n"
-		);
+		for native in [false, true] {
+			for (oracle, expected) in [(true, "once\n1\n<empty>\n"), (false, "once\n1\n()\n")] {
+				let options: &[&str] = if oracle { &[] } else { &["--debug-engine"] };
+				let label = format!("{native}-{oracle}");
+				let output = run(&root, &[], oracle, native, options, &label);
+				assert!(output.status.success());
+				assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+				let text = String::from_utf8(output.stderr).unwrap();
+				assert_eq!(
+					text.starts_with("rnx: engine=execution "),
+					!oracle,
+					"{text}"
+				);
+			}
+		}
 	}
 }
 
@@ -1355,28 +1363,28 @@ fn resume_state_and_consuming_collect_match_stock() {
 		(
 			g,
 			"let v=g();let state=v.resume(());dbg!(state);",
-			"legacy refusal=",
+			"execution",
 			"once\nYielded(1)\n",
 			true,
 		),
 		(
 			g,
 			"let v=g();dbg!(v.resume(()));",
-			"legacy refusal=",
+			"execution",
 			"once\nYielded(1)\n",
 			true,
 		),
 		(
 			g,
 			"let v=g();enum User{Yielded(field)} if let User::Yielded(x)=v.resume(()) {dbg!(x);}",
-			"legacy refusal=",
+			"execution",
 			"once\n",
 			true,
 		),
 		(
 			g,
 			"let v=g();dbg!(v.iter().skip(1).collect::<Vec>());",
-			"legacy refusal=",
+			"execution",
 			"once\n[2]\n",
 			true,
 		),
@@ -5381,7 +5389,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-yield",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay().len()}"#,
-		Some("Yield"),
+		None,
 		"once\n",
 		Some(91),
 	);
@@ -7269,7 +7277,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-yield",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some("Yield"),
+		None,
 		"once\n<::std::ops::generator::Generator>\n",
 		None,
 	);
@@ -8146,7 +8154,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-yield",
 		r#"fn leaf(){let x=b"abc";x}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"Yield"#),
+		None,
 		"once\n<::std::ops::generator::Generator>\n",
 		"",
 	);
@@ -9294,7 +9302,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-yield",
 		r#"fn leaf(){b"abc"}fn relay(){yield 1;leaf()}pub fn main(_){println!("once");relay()}"#,
 		None,
-		Some(r#"Yield"#),
+		None,
 		"once\n<::std::ops::generator::Generator>\n",
 		"",
 	);
@@ -9302,7 +9310,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-yield-body",
 		r#"fn leaf(){yield 1;b"abc"}pub fn main(_){println!("once");leaf()}"#,
 		None,
-		Some(r#"Yield"#),
+		None,
 		"once\n<::std::ops::generator::Generator>\n",
 		"",
 	);
@@ -20275,7 +20283,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"deny-yield",
 			r##"fn f(a){yield a.len();}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Yield"),
+			None,
 			0,
 		),
 		(
@@ -21085,7 +21093,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"neg-other",
 			r##"pub fn main(_){println!("once");let x=b"a";(x,||{yield 1;})}"##,
-			Some("CallClosure"),
+			None,
 			0,
 		),
 		(
@@ -21338,7 +21346,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"mirror-neg-other",
 			r##"pub fn main(_){println!("once");let x=1234;(x,||{yield 1;})}"##,
-			Some("CallClosure"),
+			None,
 			0,
 		),
 		(

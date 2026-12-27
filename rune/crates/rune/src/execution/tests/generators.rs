@@ -74,6 +74,16 @@ pub fn send() {
     if let GeneratorState::Complete(x)=v.resume(0){total+=x;}
     total
 }
+pub fn stored(){
+    let v=[seq(3,2),feed()];let total=0;
+    for x in v[0].clone() {total+=x;}
+    let i=v[0].iter().map(|x|x+1);
+    println!("stored");
+    total+=i.next().unwrap();
+    v[1].resume(0);v[1].resume([5]);
+    if let std::ops::generator::GeneratorState::Complete(x)=v[1].resume(2){total+=x;}
+    total
+}
 pub fn collect_tail(){
     let v=seq(3,3);v.next();println!("collect");
     let tail=v.iter().collect::<Vec>();tail[0]+tail[1]
@@ -129,6 +139,12 @@ fn generator_loop_lifetime_and_effect_order() {
 					"producer\nproducer\nconsumer\nproducer\ndone\nproducer\ndone\n",
 				),
 				("send", 10000, Some(14), "send\n"),
+				(
+					"stored",
+					10000,
+					Some(22),
+					"producer\nproducer\ndone\nstored\nproducer\n",
+				),
 				(
 					"collect_tail",
 					10000,
@@ -195,7 +211,14 @@ fn generator_loop_lifetime_and_effect_order() {
 #[cfg_attr(miri, ignore = "exhaustively checks every charged cut")]
 fn generator_loop_cancellation_releases_every_live_slot() {
 	let p = compile(SOURCE).unwrap();
-	for name in ["main", "held", "send", "collect_tail", "closure_sum"] {
+	for name in [
+		"main",
+		"held",
+		"send",
+		"collect_tail",
+		"closure_sum",
+		"stored",
+	] {
 		let id = p.function(Hash::type_hash([name])).unwrap();
 		for native in [false, true] {
 			for cancel in [false, true] {
@@ -240,36 +263,162 @@ fn generator_loop_cancellation_releases_every_live_slot() {
 	}
 }
 
+/// The debug text of what `main` gives, native code off and on and in slices.
+fn shown(source: &str) -> std::string::String {
+	let p = compile(source).unwrap_or_else(|e| ::core::panic!("{e:?}: {source}"));
+	let id = p.function(Hash::type_hash(["main"])).unwrap();
+	let mut texts = std::vec::Vec::new();
+	for (native, sliced) in [(false, false), (true, false), (false, true)] {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let mut ex = Executor::new().unwrap();
+		ex.set_native_enabled(native);
+		ex.test_output = Some(std::vec::Vec::new());
+		let call = ex.prepare(&p, &mut store, id, &[]).unwrap();
+		let result = if sliced {
+			let mut run = call.start_sliced(1_000_000).unwrap();
+			loop {
+				match run.resume(NonZeroUsize::MIN) {
+					SliceOutcome::Limited => (),
+					SliceOutcome::Complete(root) => break Ok(root),
+					SliceOutcome::Failed(failure) => break Err(failure),
+				}
+			}
+		} else {
+			call.invoke(1_000_000)
+		};
+		let mut text = std::string::String::from_utf8(ex.test_output.take().unwrap()).unwrap();
+		match result {
+			Ok(root) => store.root_release(root).unwrap(),
+			Err(failure) => {
+				assert!(failure.cleanup_error.is_none());
+				text.push_str(&std::format!("{:?}", failure.error.kind));
+			}
+		}
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		texts.push(text);
+	}
+	assert!(texts.iter().all(|text| *text == texts[0]), "{texts:?}");
+	texts.swap_remove(0)
+}
+
 #[test]
 #[cfg_attr(miri, ignore = "compiles multiple default-module scripts")]
-fn generator_loop_refuses_other_ingresses() {
-	for body in [
-		"let x=g(); for i in x {}",
-		"return g();",
-		"f(g())",
-		"g().next()",
-		"g().resume(())",
-		"let v=g(); v.resume(())",
-		"let v=g(); match v.resume(()) {_=>1}",
-		"let v=g(); let s=v.resume(());dbg!(s);",
-		"let v=g(); v.iter().skip(1).collect::<Vec>()",
-		"let v=g(); return v",
-		"let v=g(); f(v)",
-		"let v=g(); [v]",
-		"let v=g(); let alias=v; alias.next()",
-		"let v=g(); let capture=|| v.next(); capture()",
-		"let v=g(); while let Some(x)=v.next(){drive();}",
-		"let v=g(); for x in g(){v.next();}",
-		"let f=g; for i in f() {}",
-		"let f=|| {yield 1;}; for x in f() {}",
-		"for i in g() { for j in g() {} }",
-		"for i in g() { drive(); }",
+fn a_generator_is_a_value() {
+	for (body, text) in [
+		("let x=g(3); for i in x {print!(\"{i} \");}", "0 1 2 "),
+		("print!(\"{:?}\", f(g(3)).next());", "Some(0)"),
+		("let a=g(3); a.next(); let b=a.clone(); a.next(); print!(\"{:?} {:?}\", a.next(), b.next());", "Some(2) None"),
+		("let a=[g(2),g(3)]; for x in a {print!(\"{} \",x.iter().count());}", "2 3 "),
+		("print!(\"{:?}\", g(4).iter().skip(1).map(|x|x*2).collect::<Vec>());", "[2, 4, 6]"),
+		("let a=g(1); let c=||a.next(); print!(\"{:?} {:?}\",c(),c());", "Some(0) None"),
+		("let v=g(1); print!(\"{:?} {:?}\", v.resume(()), v.resume(()));", "Yielded(0) Complete(9)"),
+		("let k=g; for i in k(2) {print!(\"{i} \");}", "0 1 "),
+		("let k=|n| {yield n; yield n+1;}; for i in k(5) {print!(\"{i} \");}", "5 6 "),
+		("for i in g(2) { for j in g(2) {print!(\"{i}{j} \");} }", "00 01 10 11 "),
+		("let v=[]; v.extend(g(3)); print!(\"{:?}\", v);", "[0, 1, 2]"),
 	] {
-		let src=std::format!("fn g(){{yield 1;}} fn f(x){{x}} fn drive(){{for x in g(){{}}}} pub fn main(){{println!(\"once\");{body}}}");
-		let err = compile(&src)
-			.err()
-			.unwrap_or_else(|| ::core::panic!("admitted {body}"));
-		assert!(err.location.is_some(), "{err:?}: {body}");
+		let source = std::format!(
+			"fn g(n){{for i in 0..n {{yield i;}} 9}} fn f(x){{x}} pub fn main(){{{body}}}"
+		);
+		assert_eq!(shown(&source), text, "{body}");
+	}
+}
+
+/// Unlike an option, a copy of a state shares the value, also one that has no
+/// copy or that has moved.
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn a_copy_of_a_state_shares_its_value() {
+	for (body, text) in [
+		(
+			"let s=Yielded([1]); let c=s.clone(); c.0.push(2); print!(\"{s:?} {c:?}\");",
+			"Yielded([1, 2]) Yielded([1, 2])",
+		),
+		(
+			"let s=Some(Complete([1])); let c=s.clone(); c.unwrap().0.push(2); print!(\"{s:?}\");",
+			"Some(Complete([1, 2]))",
+		),
+		(
+			"let s=Yielded(g()); let c=s.clone(); print!(\"{:?} {:?}\", s.0.next(), c.0.next());",
+			"Some(1) Some(2)",
+		),
+		(
+			"let s=Yielded(1..5); let c=s.clone(); print!(\"{:?}\", s==c);",
+			"true",
+		),
+		(
+			"let v=[1]; let s=Yielded(v); drop(v); let c=s.clone(); print!(\"made\");",
+			"made",
+		),
+	] {
+		let source = std::format!(
+			"use std::ops::generator::GeneratorState::{{Yielded, Complete}}; fn g(){{yield 1; yield 2;}} pub fn main(){{{body}}}"
+		);
+		assert_eq!(shown(&source), text, "{body}");
+	}
+}
+
+/// A draw from a value that has moved says so.
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn a_moved_generator_or_adapter_says_so() {
+	for body in [
+		"let a=g(); drop(a); a.resume(());",
+		"let a=g(); let i=a.iter(); a.resume(());",
+		"let a=g(); for _ in a {} a.next();",
+		"let a=[1].iter().map(|x|x).peekable(); drop(a); a.peek();",
+	] {
+		let source = std::format!("fn g(){{yield 1; yield 2;}} pub fn main(){{{body}}}");
+		assert_eq!(shown(&source), "AccessConflict", "{body}");
+	}
+}
+
+/// A copy shares what the locals refer to, such as the iterator of a loop. The
+/// locals move between the frame and the generator, so a copy needs its
+/// own, and a frame that grows between two stops needs more room for them.
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn copies_of_a_generator_share_no_locals() {
+	let source = "fn g(){let a=[1]; yield 0; let b=[2]; let c=[3]; yield a[0]; let d=[4]; yield b[0]+c[0]; a.push(5); d[0]+a.len()} pub fn main(){let all=[]; let x=g(); for _ in 0..4 {all.push(x.clone()); x.next();} for y in all {let v=[]; while let Some(n)=y.next() {v.push(n);} print!(\"{v:?} \");}}";
+	assert_eq!(shown(source), "[0, 1, 5] [1, 5] [5] [] ");
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn a_failed_body_ends_its_generator() {
+	let source = "fn g(v){for n in v {if n==2 {[][5];} yield n;}} pub fn main(){let v=[1,2,3]; let a=g(v); a.next(); a.next();}";
+	assert_eq!(shown(source), "IndexOutOfBounds");
+}
+
+/// A body reads `()` after `next` and the value of `resume` after `resume`.
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn a_body_reads_the_value_of_its_yield() {
+	let g = "fn g(){let s=yield 1; print!(\"{s:?} \"); let s=yield 2; print!(\"{s:?} \");}";
+	for (body, text) in [
+		("for x in g() {}", "() () "),
+		("let a=g(); a.next(); a.resume(7); a.next();", "7 () "),
+		(
+			"let a=[g()]; a[0].next(); a[0].resume([8]); a[0].resume(9);",
+			"[8] 9 ",
+		),
+	] {
+		assert_eq!(
+			shown(&std::format!("{g} pub fn main(){{{body}}}")),
+			text,
+			"{body}"
+		);
+	}
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn only_the_bodies_of_generators_are_steps() {
+	let p = compile("fn g(){yield 1;} fn f(x){x} pub fn main(){for x in f(g()) {}}").unwrap();
+	for (name, step) in [("g", true), ("f", false), ("main", false)] {
+		// The entry of `g` is its constructor, if a program can name it.
+		let id = p.function(Hash::type_hash([name])).unwrap();
+		assert_eq!(p.code.is_step(id), step, "{name}");
 	}
 }
 
@@ -366,42 +515,16 @@ fn hard_fuel_exhaustion_after_yield_matches_the_sliced_location() {
 
 #[test]
 #[cfg_attr(miri, ignore = "compiles default-module scripts")]
-fn implicit_feedback_refuses_observed_yield_at_its_source() {
-	for consumer in [
-		"for x in g() { dbg!(x); }",
-		"let h=g(); h.next(); h.next();",
+fn a_generator_calls_any_closure() {
+	for (producer, text) in [
+		("yield incoming();", "1 "),
+		("let a=||n; let b=a; yield b();", "4 "),
+		("let a=||n; let other=||a(); yield other();", "4 "),
+		("let a=||n; if true {a=incoming;} yield a();", "1 "),
+		("let a=||drive(n); yield a();", "8 "),
 	] {
-		let src=std::format!("fn g(){{let sent=yield 1; yield sent;}} pub fn main(){{println!(\"once\");{consumer}}}");
-		let e = compile(&src).err().expect("value-position yield admitted");
-		assert_eq!(e.refusal, Some(super::super::error::Refusal::Yield));
-		let at = e.location.unwrap();
-		assert_eq!(&src[at.start as usize..at.end as usize], "yield 1");
-	}
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "compiles default-module scripts")]
-fn generator_closure_requires_an_unescaped_fixed_target() {
-	for producer in [
-		"yield incoming();",
-		"let a=||n; let b=a; yield a();",
-		"let a=||n; let other=||a(); yield a();",
-		"let a=||n; if false {a=incoming;} yield a();",
-		"let a=||n; yield a(); return a;",
-		"let a=||drive(n); yield a();",
-		"let a=plain; yield a();",
-	] {
-		let src=std::format!("fn plain(){{1}} fn drive(n){{if n<0 {{for x in gen(plain,n){{return x;}}}} 1}} fn gen(incoming,n){{{producer}}} pub fn main(){{for x in gen(plain,1){{return x;}} 0}}");
-		let err = compile(&src)
-			.err()
-			.unwrap_or_else(|| ::core::panic!("admitted {producer}"));
-		assert_eq!(
-			err.refusal,
-			Some(super::super::error::Refusal::Yield),
-			"{producer}"
-		);
-		let at = err.location.unwrap();
-		assert!(at.end > at.start && src.get(at.start as usize..at.end as usize).is_some());
+		let source = std::format!("fn plain(){{1}} fn drive(n){{let c=0; for x in twice(n){{c+=x;}} c}} fn twice(n){{yield n; yield n;}} fn gen(incoming,n){{{producer}}} pub fn main(){{for x in gen(plain,4){{print!(\"{{x}} \");}}}}");
+		assert_eq!(shown(&source), text, "{producer}");
 	}
 }
 
@@ -447,6 +570,26 @@ fn generator_collect_obeys_the_store_limit() {
 				}
 				assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 			}
+		}
+	}
+}
+
+/// A state is matched like any other value, also where the compiler sees every
+/// use of the generator.
+#[test]
+#[cfg_attr(miri, ignore = "compiles default-module scripts")]
+fn a_state_takes_any_pattern() {
+	let head = "use std::ops::generator::GeneratorState as S; enum User{Yielded(field)} fn g(){yield [1,2]; yield 3; 9}";
+	for make in ["g()", "[g()][0]"] {
+		for (body, text) in [
+			("if let S::Yielded([x,y])=a.resume(()) {print!(\"{x} {y}\");}", "1 2"),
+			("if let User::Yielded(x)=a.resume(()) {print!(\"{x:?}\");} else {print!(\"no\");}", "no"),
+			("if let x=a.resume(()) {print!(\"{x:?}\");}", "Yielded([1, 2])"),
+			("for _ in 0..3 {match a.resume(()) {S::Yielded(3)=>print!(\"three \"), S::Complete(x)=>print!(\"end {x}\"), x=>print!(\"{x:?} \")}}", "Yielded([1, 2]) three end 9"),
+			("match a.resume(()) {_=>print!(\"any\")}", "any"),
+		] {
+			let source = std::format!("{head} pub fn main(){{let a={make}; {body}}}");
+			assert_eq!(shown(&source), text, "{source}");
 		}
 	}
 }

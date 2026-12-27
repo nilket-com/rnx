@@ -395,7 +395,8 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 
 						if let SecondaryBuild::Closure(c) = &build.build {
 							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
-							if immediate || collector.allows_held_closure(c) {
+							let generator = matches!(c.call, crate::runtime::Call::Generator);
+							if immediate || generator || collector.allows_held_closure(c) {
 								let closure_hash = self.q.pool.item_type_hash(build.item_meta.item);
 								let closure = hir::ItemFn {
 									span: c.hir.span,
@@ -512,7 +513,8 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 
 						if let SecondaryBuild::Closure(c) = &build.build {
 							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
-							if immediate || collector.allows_held_closure(c) {
+							let generator = matches!(c.call, crate::runtime::Call::Generator);
+							if immediate || generator || collector.allows_held_closure(c) {
 								let closure = hir::ItemFn {
 									span: c.hir.span,
 									args: c.hir.args,

@@ -99,7 +99,7 @@ impl Payload {
 				state.values.iter(),
 			),
 			Self::OtherRange(shape) => small(shape.start, shape.end, None),
-			Self::OtherRangeIterator(state) => {
+			Self::OtherRangeIterator { state, .. } => {
 				let source = state.source.map(Value::Heap);
 				match &state.kind {
 					boxed_iterator::Kind::Range(cursor) => {

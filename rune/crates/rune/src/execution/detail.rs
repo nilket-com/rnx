@@ -52,6 +52,9 @@ pub enum TypeName {
 	Chain,
 	Rev,
 	Peekable,
+	GeneratorIter,
+	Generator,
+	GeneratorState,
 }
 
 #[allow(missing_docs)]
@@ -537,6 +540,9 @@ impl TypeName {
 			Self::Chain => crate::modules::iter::Chain::HASH,
 			Self::Rev => crate::modules::iter::Rev::HASH,
 			Self::Peekable => crate::modules::iter::Peekable::HASH,
+			Self::GeneratorIter => rt::generator::Iter::HASH,
+			Self::Generator => rt::Generator::HASH,
+			Self::GeneratorState => rt::GeneratorState::HASH,
 			Self::RangeIter => rt::range::RangeIter::<i64>::HASH,
 			Self::UnsignedRangeIter => rt::range::RangeIter::<u64>::HASH,
 			Self::CharRangeIter => rt::range::RangeIter::<char>::HASH,
@@ -591,6 +597,8 @@ impl TypeName {
 			Type::RangeFrom => Self::RangeFrom,
 			Type::Iterator => Self::VecIter,
 			Type::Function => Self::Function,
+			Type::Generator => Self::Generator,
+			Type::GeneratorState => Self::GeneratorState,
 			Type::VecIter
 			| Type::ObjectIter
 			| Type::OptionIter
@@ -615,7 +623,8 @@ impl TypeName {
 			| Type::Enumerate
 			| Type::Chain
 			| Type::Rev
-			| Type::Peekable => Self::Type,
+			| Type::Peekable
+			| Type::GeneratorIter => Self::Type,
 		}
 	}
 }
@@ -681,6 +690,9 @@ impl fmt::Display for TypeName {
 			Self::Chain => "std::iter::Chain",
 			Self::Rev => "std::iter::Rev",
 			Self::Peekable => "std::iter::Peekable",
+			Self::GeneratorIter => "std::ops::generator::Iter",
+			Self::Generator => "std::ops::generator::Generator",
+			Self::GeneratorState => "std::ops::generator::GeneratorState",
 			Self::RangeIter => "std::ops::RangeIter<std::i64>",
 			Self::UnsignedRangeIter => "std::ops::RangeIter<std::u64>",
 			Self::CharRangeIter => "std::ops::RangeIter<std::char>",

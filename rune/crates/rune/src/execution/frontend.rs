@@ -185,6 +185,10 @@ pub(crate) struct Collector {
 	sort_helper: Option<u32>,
 	any_helper: Option<u32>,
 	native_helpers: crate::hash::Map<u32>,
+	/// The functions that make generators, written once their bodies are known.
+	makers: Vec<Maker>,
+	/// The parameters of each body that yields, its captures included.
+	yields: Vec<(u32, u32)>,
 	pub(crate) failure: Option<Error>,
 	variable_moved: Option<(Span, Span)>,
 	invalid_break: Option<Location>,
@@ -675,6 +679,7 @@ impl Collector {
 		let sort_helper = &mut self.sort_helper;
 		let any_helper = &mut self.any_helper;
 		let native_helpers = &mut self.native_helpers;
+		let makers = &mut self.makers;
 		let unenrolled_host = &mut self.unenrolled_host;
 		let async_host = &mut self.async_host;
 		let script_await = &mut self.script_await;
@@ -700,12 +705,14 @@ impl Collector {
 			&mut |request, at| {
 				let held_closure = matches!(request, super::lower::Resolve::HeldClosure(_));
 				let hash = match request {
-					super::lower::Resolve::Script(hash) => {
-						if constants.generators.contains_key(&hash) {
-							return Err(Error::refused(Refusal::Yield).at(at));
+					super::lower::Resolve::Script(hash) => match constants.generators.get(&hash) {
+						None => hash,
+						Some((_, crate::runtime::Call::Generator)) => {
+							return generator(entries, native_helpers, makers, hash)
+								.map_err(|e| e.at(at));
 						}
-						hash
-					}
+						Some(_) => return Err(Error::refused(Refusal::Yield).at(at)),
+					},
 					super::lower::Resolve::GeneratorStep(hash)
 					| super::lower::Resolve::HeldClosure(hash) => hash,
 					super::lower::Resolve::ScriptAwait {
@@ -930,10 +937,13 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
-		if constants.generators.contains_key(&hash) {
+		if let Some((_, call)) = constants.generators.get(&hash) {
+			let parameters = u32::try_from(captures.len() + item.args.len())
+				.map_err(|_| Error::refused(Refusal::Arity).at(function_at))?;
+			self.yields.try_push((id, parameters))?;
+			let stream = matches!(call, crate::runtime::Call::Stream);
 			self.transaction
-				.generators
-				.try_push((id, hash, function_at))?;
+				.generator_step(id, hash, function_at, stream)?;
 		}
 		if matches!(self.file_entry, Some(FileEntry::Sync))
 			&& matches!(body_kind, BodyKind::Function | BodyKind::PublicFileMain)
@@ -959,12 +969,8 @@ impl Collector {
 		);
 		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
 		self.transaction.seal_callbacks(&mut entry_ineligible)?;
-		self.transaction.seal_generators(
-			&self.entries,
-			&self.source_uses,
-			context,
-			&mut entry_ineligible,
-		)?;
+		self.transaction
+			.seal_generators(&self.entries, context, &mut entry_ineligible)?;
 		for &id in self.transaction.callable_ids.values() {
 			entry_ineligible.try_push(id)?;
 		}
@@ -979,6 +985,19 @@ impl Collector {
 				return Err(Error::refused(Refusal::Method).at(at));
 			}
 			entry_ineligible.try_push(id)?;
+		}
+		for maker in &self.makers {
+			let (_, parameters) = self
+				.yields
+				.iter()
+				.find(|(body, _)| *body == maker.body)
+				.ok_or_else(|| Error::refused(Refusal::UnresolvedFunction))?;
+			self.entries[maker.id as usize].1 = Some(super::lower::held::generator_function(
+				*parameters,
+				maker.body,
+				maker.step,
+				maker.finish,
+			)?);
 		}
 		// A function value a C17e chain calls with the wrong argument count
 		// refuses the program, so stock raises its error only if it is called.
@@ -1044,6 +1063,63 @@ fn reserve(
 
 	let id = entries.len() as u32;
 	entries.try_push((hash, None, None))?;
+	Ok(id)
+}
+
+/// A function that makes generators, whose body is not lowered yet.
+struct Maker {
+	id: u32,
+	body: u32,
+	step: u32,
+	finish: u32,
+}
+
+/// Adds a function that no source names, or room for one.
+fn add(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+	key: Hash,
+	function: Option<Function>,
+) -> Result<u32> {
+	if entries.len() >= 65_536 {
+		return Err(Error::refused(Refusal::CodeLimit));
+	}
+	let id = entries.len() as u32;
+	entries.try_push((Hash::EMPTY, function, None))?;
+	helpers.try_insert(key, id)?;
+	Ok(id)
+}
+
+/// The function that makes the generators of the body `hash`.
+#[cold]
+#[inline(never)]
+fn generator(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+	makers: &mut Vec<Maker>,
+	hash: Hash,
+) -> Result<u32> {
+	use super::lower::held::{generator_key, Beside};
+	let key = generator_key(hash);
+	if let Some(&id) = helpers.get(&key) {
+		return Ok(id);
+	}
+	let mut ids = [0; 2];
+	for (id, beside) in ids.iter_mut().zip([Beside::Step, Beside::Finish]) {
+		*id = match helpers.get(&beside.key()) {
+			Some(&id) => id,
+			None => add(entries, helpers, beside.key(), Some(beside.function()?))?,
+		};
+	}
+	let id = add(entries, helpers, key, None)?;
+	let body = reserve(entries, hash)?;
+	let [step, finish] = ids;
+	makers.try_push(Maker {
+		id,
+		body,
+		step,
+		finish,
+	})?;
 	Ok(id)
 }
 
@@ -1295,6 +1371,8 @@ pub(super) fn compile_with_entry(
 		sort_helper: None,
 		any_helper: None,
 		native_helpers: crate::hash::Map::default(),
+		makers: Vec::new(),
+		yields: Vec::new(),
 		failure: None,
 		variable_moved: None,
 		invalid_break: None,

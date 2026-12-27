@@ -263,7 +263,7 @@ impl Store {
 		let Value::Heap(h) = chars else {
 			return Err(invalid());
 		};
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(invalid());
 		};
 		let (super::boxed_iterator::Kind::Chars(at), Some(source)) = (&state.kind, state.source)
@@ -368,7 +368,7 @@ impl Store {
 			kind: super::boxed_iterator::Kind::Split(state),
 		})
 		.map_err(crate::alloc::Error::from)?;
-		let value = self.admit(Payload::OtherRangeIterator(state))?;
+		let value = self.admit(Payload::boxed(state))?;
 		// admit charges the fixed outer box. Add the preflighted extra to its
 		// post-admission count; invariant failures report InvalidCode, not panic.
 		let Value::Heap(iter) = value else {
@@ -394,7 +394,7 @@ impl Store {
 	#[inline(never)]
 	pub(super) fn split_next(&mut self, h: Handle) -> Result<Option<Value>> {
 		let (copy, from, to, finish) = {
-			let Payload::OtherRangeIterator(boxed) = self.payload(h)? else {
+			let Payload::OtherRangeIterator { state: boxed, .. } = self.payload(h)? else {
 				return Err(err(ErrorKind::InvalidCode));
 			};
 			let super::boxed_iterator::Kind::Split(state) = &boxed.kind else {
@@ -464,7 +464,7 @@ impl Store {
 			(String::try_from(text)?, from, to, finish)
 		};
 		let result = self.string_owned(copy)?;
-		let Payload::OtherRangeIterator(boxed) = self.mutable(h)? else {
+		let Payload::OtherRangeIterator { state: boxed, .. } = self.mutable(h)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		let super::boxed_iterator::Kind::Split(state) = &mut boxed.kind else {

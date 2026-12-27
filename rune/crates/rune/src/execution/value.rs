@@ -136,6 +136,12 @@ pub enum Type {
 	Rev,
 	/// The iterator type `Peekable`, only ever held by a type value.
 	Peekable,
+	/// `std::ops::generator::Iter`, only ever held by a type value.
+	GeneratorIter,
+	/// `std::ops::generator::Generator`.
+	Generator,
+	/// `std::ops::generator::GeneratorState`.
+	GeneratorState,
 }
 
 impl Type {
@@ -168,6 +174,7 @@ impl Type {
 			N::Chain => Self::Chain,
 			N::Rev => Self::Rev,
 			N::Peekable => Self::Peekable,
+			N::GeneratorIter => Self::GeneratorIter,
 			_ => return None,
 		})
 	}
@@ -201,6 +208,7 @@ impl Type {
 			Self::Chain => N::Chain,
 			Self::Rev => N::Rev,
 			Self::Peekable => N::Peekable,
+			Self::GeneratorIter => N::GeneratorIter,
 			_ => return None,
 		})
 	}

@@ -474,7 +474,7 @@ impl Store {
 			}
 			_ => return Err(err(ErrorKind::Type)),
 		};
-		self.admit(Payload::OtherRangeIterator(
+		self.admit(Payload::boxed(
 			Box::try_new(super::boxed_iterator::State {
 				source: None,
 				kind: super::boxed_iterator::Kind::Range(RangeCursor {
@@ -491,7 +491,7 @@ impl Store {
 	#[inline(never)]
 	fn boxed_next(&mut self, handle: Handle) -> Result<Option<Value>> {
 		use super::boxed_iterator::Kind;
-		let Payload::OtherRangeIterator(state) = self.payload(handle)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		match &state.kind {
@@ -504,7 +504,7 @@ impl Store {
 
 	#[cold]
 	pub(super) fn other_range_next(&mut self, handle: Handle) -> Result<Option<Value>> {
-		let Payload::OtherRangeIterator(state) = self.payload(handle)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		match &state.kind {
@@ -514,7 +514,7 @@ impl Store {
 			_ => return self.boxed_next(handle),
 		}
 
-		let Payload::OtherRangeIterator(state) = self.mutable(handle)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(handle)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		let super::boxed_iterator::Kind::Range(cursor) = &mut state.kind else {

@@ -69,6 +69,7 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 		"::std::iter::FilterMap" => "[1,2].iter().filter_map(|x|Some(x))",
 		"::std::iter::FlatMap" => "[1,2].iter().flat_map(|x|[x])",
 		"::std::iter::Peekable" => "[1,2].iter().peekable()",
+		"::std::ops::generator::Iter" => "{let g=||{yield 1;yield 2;};g().iter()}",
 		"::std::iter::Skip" => "[1,2].iter().skip(1)",
 		"::std::iter::Take" => "[1,2].iter().take(1)",
 		_ => return None,
@@ -536,12 +537,11 @@ fn constructors_and_macros_have_live_closed_policies() {
 						format!("{item}({})", arguments(&context, sig, None, "").join(","))
 					}
 				});
-				let expected =
-					if item.contains("ControlFlow::") || item.contains("GeneratorState::") {
-						Verdict::Refuse(Refusal::Native)
-					} else {
-						Verdict::Admit
-					};
+				let expected = if item.contains("ControlFlow::") {
+					Verdict::Refuse(Refusal::Native)
+				} else {
+					Verdict::Admit
+				};
 				assert_eq!(
 					observe(&context, &format!("pub fn main(){{{expr}}}")),
 					expected,

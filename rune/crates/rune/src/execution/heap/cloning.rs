@@ -24,7 +24,11 @@ pub(super) fn frame_size_for_test() -> usize {
 
 impl Store {
 	pub(crate) fn option_iterator_receiver(&self, value: Value) -> Result<bool> {
-		Ok(self.tag(value)? == Type::Iterator
+		let tag = self.tag(value)?;
+		if matches!(tag, Type::Generator | Type::GeneratorState) {
+			return Ok(true);
+		}
+		Ok(tag == Type::Iterator
 			&& self.diagnostic_type(value).and_then(TypeName::builtin_hash)
 				== TypeName::OptionIter.builtin_hash())
 	}
@@ -89,7 +93,8 @@ impl Store {
 				)?;
 				let mut copy = Vec::try_with_capacity(values.len())?;
 				for &v in values {
-					copy.try_push(v)?;
+					copy.push_within_capacity(v)
+						.map_err(|_| err(ErrorKind::InvalidCode))?;
 				}
 				Payload::List {
 					tag: *tag,
@@ -136,6 +141,26 @@ impl Store {
 				} else {
 					Payload::Record { tag, fields: copy }
 				}
+			}
+			// Unlike an option, a copy of a state shares its value.
+			&Payload::Variant {
+				tag: tag @ Type::GeneratorState,
+				success,
+				payload,
+			} => {
+				self.clone_room(start, scratch, 0)?;
+				Payload::Variant {
+					tag,
+					success,
+					payload,
+				}
+			}
+			Payload::OtherRangeIterator {
+				tag: Type::Generator,
+				..
+			} => {
+				self.clone_room(start, scratch, 0)?;
+				return self.clone_generator(h);
 			}
 			_ => {
 				return Err(err(ErrorKind::Type).with_detail(Detail::NoCloneProtocol {

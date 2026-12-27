@@ -166,12 +166,12 @@ std::thread_local! {
 }
 
 fn analyzed(code: &Code) -> StdVec<Region> {
-	if code.interpreted_generators {
-		return StdVec::new();
-	}
 	let mut regions = StdVec::new();
 	let transform = TRANSFORM.with(|t| t.get());
 	for id in 0..code.functions() as u32 {
+		if code.is_step(id) {
+			continue;
+		}
 		let budget = super::budget::Budget::unlimited();
 		let context = super::FunctionContext::new(code, id, &budget, super::TRANSFER_FACTOR)
 			.expect("context");

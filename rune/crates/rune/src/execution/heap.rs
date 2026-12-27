@@ -188,7 +188,10 @@ enum Payload {
 	},
 	SortGuard(Box<sorting::SortState>),
 	OtherRange(Box<ranges::RangeShape>),
-	OtherRangeIterator(Box<boxed_iterator::State>),
+	OtherRangeIterator {
+		tag: Type,
+		state: Box<boxed_iterator::State>,
+	},
 	Host {
 		tag: Type,
 		value: Box<host_value::HostValue>,
@@ -292,7 +295,7 @@ impl Payload {
 			Self::SortGuard(state) => Some(state.bytes()?),
 			Self::OtherRange(_) => Some(size_of::<ranges::RangeShape>()),
 			// Split reserves its separately boxed state in its cold constructor.
-			Self::OtherRangeIterator(_) => Some(size_of::<boxed_iterator::State>()),
+			Self::OtherRangeIterator { .. } => Some(size_of::<boxed_iterator::State>()),
 			Self::String(s) => Some(s.capacity()),
 			Self::Bytes(bytes) => Some(bytes.capacity()),
 			Self::Range { .. } => Some(16),
@@ -323,7 +326,7 @@ impl Payload {
 	fn children(&self) -> Children<'_> {
 		match self {
 			Self::Host { .. } | Self::HostFunction { .. } => Children::Empty,
-			Self::OtherRangeIterator(state) => Children::One(state.source.map(Value::Heap)),
+			Self::OtherRangeIterator { state, .. } => Children::One(state.source.map(Value::Heap)),
 			Self::Moved(_)
 			| Self::String(_)
 			| Self::Bytes(_)
@@ -347,6 +350,16 @@ impl Payload {
 		}
 	}
 
+	/// The type of a boxed iterator lies beside the box, where it is as cheap to
+	/// read as that of a list.
+	fn boxed(state: Box<boxed_iterator::State>) -> Self {
+		Self::OtherRangeIterator {
+			tag: state.tag(),
+			state,
+		}
+	}
+
+	#[inline(always)]
 	fn tag(&self) -> Type {
 		match self {
 			Self::Object { .. } => Type::Object,
@@ -360,13 +373,15 @@ impl Payload {
 				Type::Range
 			}
 			Self::Variant { tag, .. } => *tag,
-			Self::OtherRangeIterator(_)
-			| Self::SortGuard(..)
+			Self::SortGuard(..)
 			| Self::VectorIterator(..)
 			| Self::OptionIterator { .. }
 			| Self::RangeIterator { .. }
 			| Self::ValueRangeIterator { .. } => Type::Iterator,
-			Self::List { tag, .. } | Self::Record { tag, .. } | Self::Host { tag, .. } => *tag,
+			Self::List { tag, .. }
+			| Self::Record { tag, .. }
+			| Self::Host { tag, .. }
+			| Self::OtherRangeIterator { tag, .. } => *tag,
 			Self::Closure { .. } | Self::HostFunction { .. } => Type::Function,
 		}
 	}
@@ -677,7 +692,7 @@ impl Store {
 				shape.start.map_or(0, Self::heap_edge) + shape.end.map_or(0, Self::heap_edge)
 			}
 			Payload::VectorIterator(_) => 1,
-			Payload::OtherRangeIterator(state) => usize::from(state.source.is_some()),
+			Payload::OtherRangeIterator { state, .. } => usize::from(state.source.is_some()),
 			Payload::SortGuard(state) => {
 				1 + state
 					.values
@@ -1362,7 +1377,7 @@ impl Store {
 			return TypeName::primitive(value);
 		};
 		Some(match self.entry(h).ok()?.payload.as_ref() {
-			Some(Payload::OtherRangeIterator(cursor)) => cursor.diagnostic_type(),
+			Some(Payload::OtherRangeIterator { state: cursor, .. }) => cursor.diagnostic_type(),
 			Some(Payload::RangeIterator { .. }) => TypeName::RangeIter,
 			Some(Payload::ValueRangeIterator {
 				next: Value::U64(_),
@@ -1577,8 +1592,8 @@ impl Store {
 		success: bool,
 		payload: Option<Value>,
 	) -> Result<Value> {
-		if !matches!(tag, Type::Option | Type::Result)
-			|| tag == Type::Result && payload.is_none()
+		if !matches!(tag, Type::Option | Type::Result | Type::GeneratorState)
+			|| tag != Type::Option && payload.is_none()
 			|| tag == Type::Option && success != payload.is_some()
 		{
 			return Err(err(ErrorKind::Type));
@@ -1613,7 +1628,7 @@ impl Store {
 				tag,
 				success,
 				payload,
-			} => Ok((*tag, *success, *payload)),
+			} if *tag != Type::GeneratorState => Ok((*tag, *success, *payload)),
 			_ => Err(err(ErrorKind::Type)),
 		}
 	}
@@ -1631,17 +1646,25 @@ impl Store {
 			// An iterator is its own iterator, as stock's `INTO_ITER`. Identity does
 			// not read its payload: a moved iterator is rejected when next tries to
 			// advance it, matching stock's site/access.
-			if matches!(
-				self.entry(h)?.payload.as_ref(),
+			let identity = match self.entry(h)?.payload.as_ref() {
 				Some(
 					Payload::VectorIterator(_)
-						| Payload::OptionIterator { .. }
-						| Payload::RangeIterator { .. }
-						| Payload::ValueRangeIterator { .. }
-						| Payload::OtherRangeIterator(_)
-						| Payload::Moved(Type::Iterator)
-				)
-			) {
+					| Payload::OptionIterator { .. }
+					| Payload::RangeIterator { .. }
+					| Payload::ValueRangeIterator { .. }
+					| Payload::Moved(Type::Iterator),
+				) => true,
+				Some(Payload::OtherRangeIterator {
+					tag: Type::Iterator,
+					..
+				}) => true,
+				// A generator moves into its iterator, also one that has moved.
+				Some(Payload::OtherRangeIterator { .. } | Payload::Moved(Type::Generator)) => {
+					return self.generator_iterator(value);
+				}
+				_ => false,
+			};
+			if identity {
 				self.retain(value)?;
 				return Ok(value);
 			}
@@ -1764,7 +1787,7 @@ impl Store {
 			// These adjacent cold discriminants share one cold boundary.
 			Payload::SortGuard(_)
 			| Payload::OtherRange(_)
-			| Payload::OtherRangeIterator(_)
+			| Payload::OtherRangeIterator { .. }
 			| Payload::Host { .. } => self.prepare_boxed_detach(&mut payload)?,
 			_ => None,
 		};

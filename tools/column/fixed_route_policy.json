@@ -5,6 +5,18 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "intrinsic"
+      },
+      "baseline": "c3f8779d5e3d608316ab8b9efdf6f53e00c58ce8",
+      "old_sha256": "bf8c27d8369738373548218640c1d6362ae96d9e9d5813e4c7e1e56d3c15656f",
+      "new_sha256": "7217aca927650ea35a27f26212dd3c89c7349876ff8b3bf089f0cf6b749783ae",
+      "adr": "plans/adr/0507_generators_are_values_of_the_execution_engine.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "struct",
         "receiver": "",
         "name": "Executor"

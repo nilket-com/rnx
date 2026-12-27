@@ -59,6 +59,8 @@ fn indexed(text: &str, loader: &mut dyn compile::SourceLoader) -> (Result<Progra
 		self_proofs: Vec::new(),
 		proofs: receiver_proofs::Proofs::default(),
 		proof_entries: Vec::new(),
+		makers: Vec::new(),
+		yields: Vec::new(),
 	};
 	let result = compile::compile(
 		&mut UnitBuilder::default(),
@@ -223,6 +225,8 @@ fn invalid_break_marker_belongs_only_to_its_error() {
 		self_proofs: Vec::new(),
 		proofs: receiver_proofs::Proofs::default(),
 		proof_entries: Vec::new(),
+		makers: Vec::new(),
+		yields: Vec::new(),
 	};
 	let at = Location {
 		source: 2,

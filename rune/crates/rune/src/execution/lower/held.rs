@@ -11,6 +11,9 @@ use crate::function::iter_terminal::{Closure, Intrinsic, Terminal};
 /// Separates the hashes of written iterator functions from those of items.
 const WRITTEN: u64 = 0x6865_6c64_5f73_7465;
 
+/// The number of a generator among the kinds of `heap::boxed_iterator`.
+const GENERATOR: u64 = 10;
+
 /// The sides of `Store::step_side`.
 const SOURCE: u64 = 0;
 const NEAR: u64 = 1;
@@ -283,6 +286,90 @@ fn step(method: Method) -> Result<Function> {
 	w.a.label(END);
 	w.held(DONE, Operation::End, &[GUARD])?;
 	w.a.emit(Op::Return { value: DONE })?;
+	w.finish()
+}
+
+/// The step function of a generator: the element that its body yields next.
+fn generator_step() -> Result<Function> {
+	const GUARD: u32 = 1;
+	const OUT: u32 = 2;
+	const PACKET: u32 = 3;
+	const X: u32 = 4;
+	const T: u32 = 5;
+	const UNIT: u32 = 6;
+	const END: usize = 0;
+	let mut w = Written::new(7, 1, 1)?;
+	w.held(GUARD, Operation::Begin, &[0])?;
+	// A slot starts as Unit, which is what a body reads after `next`.
+	w.held(PACKET, Operation::Packet, &[GUARD, UNIT])?;
+	w.is_unit(T, PACKET)?;
+	w.a.branch(T, END)?;
+	w.held(T, Operation::Function, &[GUARD])?;
+	w.invoke(X, T, PACKET)?;
+	w.held(OUT, Operation::Stepped, &[GUARD, X])?;
+	w.a.emit(Op::Return { value: OUT })?;
+	w.a.label(END);
+	w.held(OUT, Operation::End, &[GUARD])?;
+	w.a.emit(Op::Return { value: OUT })?;
+	w.finish()
+}
+
+/// `resume` of a generator in slot 0, with the value in slot 1.
+fn resume() -> Result<Function> {
+	const GUARD: u32 = 2;
+	const PACKET: u32 = 3;
+	const X: u32 = 4;
+	const T: u32 = 5;
+	const ENDED: usize = 0;
+	let mut w = Written::new(6, 2, 1)?;
+	w.held(GUARD, Operation::Begin, &[0])?;
+	w.held(PACKET, Operation::Packet, &[GUARD, 1])?;
+	w.is_unit(T, PACKET)?;
+	w.a.branch(T, ENDED)?;
+	w.held(T, Operation::Function, &[GUARD])?;
+	w.invoke(X, T, PACKET)?;
+	w.held(T, Operation::State, &[GUARD, X])?;
+	w.a.emit(Op::Return { value: T })?;
+	w.a.label(ENDED);
+	w.a.call(T, super::super::code::GENERATOR_COMPLETE, &[])?;
+	w.a.emit(Op::Return { value: T })?;
+	w.finish()
+}
+
+/// The function that a call of a generator function runs: a generator of its
+/// arguments, whose body `body` has not started.
+fn generator(arguments: u32, body: u32, step: u32, finish: u32, kind: u64) -> Result<Function> {
+	let slot = |n: u32| arguments + n;
+	let (unit, point, parts, out) = (slot(0), slot(1), slot(2), slot(3));
+	let functions = [slot(4), slot(5), slot(6)];
+	let mut w = Written::new(arguments + 7, arguments, 0)?;
+	w.a.emit(Op::Literal {
+		out: unit,
+		value: Value::Unit,
+	})?;
+	w.a.lit(point, 0)?;
+	for (slot, id) in functions.into_iter().zip([step, body, finish]) {
+		w.a.emit(Op::Literal {
+			out: slot,
+			value: Value::Function { code: 0, id },
+		})?;
+	}
+	let [step, body, finish] = functions;
+	let mut values = Vec::try_with_capacity(arguments as usize + 5)?;
+	values.try_extend_from_slice(&[point, step, unit, body, finish])?;
+	for n in 0..arguments {
+		values.try_push(n)?;
+	}
+	let (args_start, args_len) = w.a.f.arguments(&values)?;
+	w.a.emit(Op::List {
+		out: parts,
+		tag: Type::Tuple,
+		args_start,
+		args_len,
+	})?;
+	w.number(point, kind)?;
+	w.held(out, Operation::Adapter, &[parts, point])?;
+	w.a.emit(Op::Return { value: out })?;
 	w.finish()
 }
 
@@ -630,6 +717,43 @@ fn answer(f: &mut Function) -> Result<()> {
 	Ok(())
 }
 
+/// The functions beside the body of a generator that is a value: its step, and
+/// the end of a comparison that waits for it.
+pub(in crate::execution) enum Beside {
+	Step,
+	Finish,
+}
+
+impl Beside {
+	pub(in crate::execution) fn key(&self) -> Hash {
+		Hash::new(match self {
+			Self::Step => WRITTEN ^ 4,
+			Self::Finish => WRITTEN,
+		})
+	}
+
+	pub(in crate::execution) fn function(&self) -> Result<Function> {
+		match self {
+			Self::Step => generator_step(),
+			Self::Finish => finish_comparison(),
+		}
+	}
+}
+
+pub(in crate::execution) fn generator_function(
+	arguments: u32,
+	body: u32,
+	step: u32,
+	finish: u32,
+) -> Result<Function> {
+	generator(arguments, body, step, finish, GENERATOR)
+}
+
+/// The key of the function that makes the generators of `body`.
+pub(in crate::execution) fn generator_key(body: Hash) -> Hash {
+	Hash::new(!WRITTEN ^ body.into_inner())
+}
+
 /// The functions that a site by run-time dispatch needs before its lookup.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Prepared {
@@ -638,7 +762,46 @@ pub(super) struct Prepared {
 	pub(super) result: Option<u32>,
 }
 
+/// The operation that makes the state of a generator which `hash` names.
+#[cold]
+pub(super) fn generator_state(hash: Hash) -> Option<Operation> {
+	if hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded) {
+		return Some(Operation::Yielded);
+	}
+	(hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Complete))
+		.then_some(Operation::Complete)
+}
+
 impl Lower<'_, '_> {
+	#[cold]
+	#[inline(never)]
+	pub(super) fn call_generator_state(
+		&mut self,
+		hash: Hash,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let state = generator_state(hash)
+			.filter(|_| self.context.has_default_modules())
+			.ok_or_else(|| self.refused(span, Refusal::Yield))?;
+		if call.args.len() != 1 {
+			return Err(self.refused(span, Refusal::Arity));
+		}
+		let args = self.operands(call.args)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		self.emit(
+			Op::Call {
+				out,
+				function: state.id(),
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
 	fn written(&mut self, key: u64, f: Function, span: Span) -> Result<u32> {
 		let at = self.location(span);
 		let body = crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?;
@@ -661,6 +824,7 @@ impl Lower<'_, '_> {
 			Method::SizeHint => native_method_function(Operation::SizeHint.id(), 1)?,
 			Method::IntoIter => native_method_function(Intrinsic::IntoIter.id(), 1)?,
 			Method::Peek => peek()?,
+			Method::Resume => resume()?,
 			Method::Nth => nth(true, false)?,
 			Method::NthBack => nth(true, true)?,
 			Method::NextBack => nth(false, true)?,

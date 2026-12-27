@@ -20,6 +20,7 @@ use super::{
 	value::{Root, Value},
 };
 use crate::alloc::{Box, Vec};
+use crate::function::held::Operation as Held;
 
 #[rustfmt::skip]
 mod sliced;
@@ -1168,19 +1169,8 @@ impl Executor {
 		if id == super::code::ARRAY_SET {
 			return self.array_set_call(store, function, base, out, args_start, args_len);
 		}
-		// Asked at the end of every loop that can draw from a held adapter.
-		if id == crate::function::held::Operation::Wanted.id() {
-			let slot = *function
-				.args
-				.get(args_start as usize)
-				.ok_or_else(|| error(ErrorKind::InvalidCode))?;
-			let value = self
-				.slots
-				.get(base + slot as usize)
-				.copied()
-				.ok_or_else(|| error(ErrorKind::InvalidCode))?;
-			let wanted = Value::Bool(store.step_wanted(value));
-			return self.put(store, base + out as usize, wanted);
+		if let Some(op) = Held::from_id(id) {
+			return self.held_call(store, function, base, out, op, args_start, args_len);
 		}
 		if super::code::variant_test_id(id).is_some() {
 			if args_len != 1 {
@@ -1200,6 +1190,88 @@ impl Executor {
 			return self.put(store, base + out as usize, Value::Bool(matches));
 		}
 		self.fixed_intrinsic(code, store, function, base, out, id, args_start, args_len)
+	}
+
+	/// An operation of a held adapter or a generator. The certificate of the call
+	/// has checked the operand count.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	fn held_call(
+		&mut self,
+		store: &mut Store,
+		function: &super::code::Function,
+		base: usize,
+		out: u32,
+		op: Held,
+		args_start: u32,
+		args_len: u32,
+	) -> Result<()> {
+		if matches!(op, Held::Suspend | Held::Restore) {
+			return self.generator_frame(store, function, base, out, op, args_start, args_len);
+		}
+		let invalid = || error(ErrorKind::InvalidCode);
+		let start = args_start as usize;
+		let args = function
+			.args
+			.get(start..start + args_len as usize)
+			.ok_or_else(invalid)?;
+		if args_len != op.arity() {
+			return Err(invalid());
+		}
+		let mut values = [Value::Unit; 3];
+		for (value, &slot) in values.iter_mut().zip(args) {
+			*value = *self.slots.get(base + slot as usize).ok_or_else(invalid)?;
+		}
+		let value = if op == Held::Wanted {
+			Value::Bool(store.step_wanted(values[0]))
+		} else {
+			store.held_operation(op, values)?
+		};
+		self.put(store, base + out as usize, value)
+	}
+
+	/// Moves the locals of a generator's body between its frame and its packet.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	fn generator_frame(
+		&mut self,
+		store: &mut Store,
+		function: &super::code::Function,
+		base: usize,
+		out: u32,
+		op: Held,
+		args_start: u32,
+		args_len: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let start = args_start as usize;
+		let [packet, point, locals @ ..] = function
+			.args
+			.get(start..start + args_len as usize)
+			.ok_or_else(invalid)?
+		else {
+			return Err(invalid());
+		};
+		let read = |slot: u32| {
+			let value = self.slots.get(base + slot as usize).copied();
+			value.ok_or_else(invalid)
+		};
+		let (packet, point) = (read(*packet)?, read(*point)?);
+		// The locals are the slots from the first one on.
+		let first = base + locals.first().copied().unwrap_or(0) as usize;
+		let locals = self
+			.slots
+			.get_mut(first..first + locals.len())
+			.ok_or_else(invalid)?;
+		let value = if op == Held::Suspend {
+			store.save_locals(packet, point, locals)?;
+			Value::Unit
+		} else {
+			store.restore_locals(packet, locals)?
+		};
+		self.put(store, base + out as usize, value)
 	}
 
 	// Only a certified shared Call miss reaches this out-of-line intrinsic path.

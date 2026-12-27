@@ -9,7 +9,6 @@ use crate::TypeHash;
 #[derive(Default)]
 pub(super) struct Locals {
 	bindings: Vec<(hir::Variable, Cursor)>,
-	next_count: usize,
 	closure_calls: Vec<(hir::Variable, u32)>,
 }
 
@@ -267,6 +266,37 @@ impl<'hir> Lower<'_, 'hir> {
 		(!stream).then_some((hash, call))
 	}
 
+	/// Whether a generator can stop in `body`. A copy of it that is made then
+	/// shares the iterator of the loop, so the loop needs a value for it.
+	pub(super) fn stops_in(&self, body: &hir::Block<'_>) -> Result<bool> {
+		if !self.constants.generators.contains_key(&self.body_hash) {
+			return Ok(false);
+		}
+		let mut pending = Vec::new();
+		super::super::hir_walk::block(body, &mut pending)?;
+		while let Some(id) = pending.pop() {
+			let kind = self.exprs.get(id).kind;
+			if matches!(kind, hir::ExprKind::Yield(_)) {
+				return Ok(true);
+			}
+			super::super::hir_walk::children(kind, &mut pending)?;
+		}
+		Ok(false)
+	}
+
+	/// A call that makes a generator which nothing but its loop can reach. In
+	/// the body of another one a copy of that one could reach it as well.
+	pub(super) fn proven_generator(
+		&self,
+		id: hir::ExprId,
+	) -> Option<(Hash, &'hir hir::ExprCall<'hir>)> {
+		let (hash, call) = self.generator_call(id)?;
+		(self.context.has_default_modules()
+			&& !self.constants.generators.contains_key(&self.body_hash)
+			&& self.constants.generators.get(&hash).map(|entry| entry.0) == Some(call.args.len()))
+		.then_some((hash, call))
+	}
+
 	fn step_constructor(&self, id: hir::ExprId) -> Option<(Hash, &'hir hir::ExprCall<'hir>, bool)> {
 		let call = call_at(self.exprs, id)?;
 		let hir::Call::Meta { hash } = call.call else {
@@ -322,8 +352,35 @@ impl<'hir> Lower<'_, 'hir> {
 		self.pop_to(mark, span)
 	}
 
-	// The saved tuple is inaccessible to script. Drop its ownership before
-	// returning to any user operation (including a second suspension).
+	/// Moves the locals below `end` between the frame and the packet.
+	fn move_locals(
+		&mut self,
+		operation: crate::function::held::Operation,
+		end: u32,
+		out: u32,
+		point: u32,
+		span: Span,
+	) -> Result<()> {
+		let mut slots = Vec::try_with_capacity(end as usize + 1)?;
+		slots.try_extend_from_slice(&[0, point])?;
+		for slot in 1..end {
+			slots.try_push(slot)?;
+		}
+		let (args_start, args_len) = self.function.arguments(&slots)?;
+		self.emit(
+			Op::Call {
+				out,
+				function: operation.id(),
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
+	/// The packet is inaccessible to script. It gives up the locals before any
+	/// user operation runs, also before a second suspension.
 	pub(super) fn restore_generator_slots(
 		&mut self,
 		end: u32,
@@ -331,19 +388,14 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		let mark = self.next;
-		let saved = self.slot()?;
-		self.read_tuple_slot(saved, 0, 1, span)?;
+		let out = match feedback {
+			Some(out) => out,
+			None => self.slot()?,
+		};
+		self.move_locals(crate::function::held::Operation::Restore, end, out, 0, span)?;
 		for slot in 1..end {
-			self.read_tuple_slot(slot, saved, slot - 1, span)?;
+			self.raise(slot);
 		}
-		let empty = self.literal(Value::Unit, span)?;
-		self.write_tuple_slot(0, 1, empty, span)?;
-		if let Some(out) = feedback {
-			self.read_tuple_slot(out, 0, 2, span)?;
-		}
-		self.write_tuple_slot(0, 2, empty, span)?;
-		let completed = self.literal(Value::I64(-1), span)?;
-		self.write_tuple_slot(0, 0, completed, span)?;
 		self.pop_to(mark, span)
 	}
 
@@ -353,24 +405,25 @@ impl<'hir> Lower<'_, 'hir> {
 		feedback: Option<u32>,
 		span: Span,
 	) -> Result<()> {
-		if feedback.is_some() {
-			self.transaction
-				.generator_feedback(self.body_hash, self.location(span))?;
-		}
 		let live = self.next;
-		let item = match value {
+		let mut item = match value {
 			Some(id) => self.operand(id)?,
 			None => self.literal(Value::Unit, span)?,
 		};
-		let saved = self.slot()?;
-		let mut slots = Vec::try_with_capacity((live - 1) as usize)?;
-		for slot in 1..live {
-			slots.try_push(slot)?;
+		if item < live {
+			let out = self.slot()?;
+			self.emit(Op::Copy { out, value: item }, span)?;
+			item = out;
 		}
-		self.tuple(saved, &slots, span)?;
-		self.write_tuple_slot(0, 1, saved, span)?;
 		let point = self.literal(Value::I64(self.resume_points.len() as i64 + 1), span)?;
-		self.write_tuple_slot(0, 0, point, span)?;
+		let out = self.slot()?;
+		self.move_locals(
+			crate::function::held::Operation::Suspend,
+			live,
+			out,
+			point,
+			span,
+		)?;
 		self.emit(Op::Return { value: item }, span)?;
 		self.forget_to(live);
 		self.resume_points.try_push(self.pc())?;
@@ -432,14 +485,16 @@ impl<'hir> Lower<'_, 'hir> {
 		}
 		let at = self.location(span);
 		let step = (self.resolve)(Resolve::GeneratorStep(hash), at)?;
-		self.transaction.generator_source(step, at)?;
 		let temps = self.next;
 		let args = self.operands(call.args)?;
-		let saved = self.slot()?;
-		self.tuple(saved, &args, span)?;
 		let initial = self.literal(Value::I64(0), span)?;
-		let feedback = self.literal(Value::Unit, span)?;
-		self.tuple(packet, &[initial, saved, feedback], span)?;
+		let unit = self.literal(Value::Unit, span)?;
+		// The parts of a generator that is a value, whose functions this one does
+		// not need: see `heap::held`.
+		let mut parts = Vec::try_with_capacity(args.len() + 5)?;
+		parts.try_extend_from_slice(&[initial, unit, unit, unit, unit])?;
+		parts.try_extend_from_slice(&args)?;
+		self.tuple(packet, &parts, span)?;
 		self.pop_to(temps, span)?;
 		Ok(step)
 	}
@@ -455,6 +510,9 @@ impl<'hir> Lower<'_, 'hir> {
 		let Some((hash, call, stream)) = self.step_constructor(id) else {
 			return Ok(false);
 		};
+		if !stream && self.proven_generator(id).is_none() {
+			return Ok(false);
+		}
 		let span = self.exprs.get(id).span;
 		if stream && !matches!(self.await_policy, AwaitPolicy::File) {
 			return Err(self.refused(span, Refusal::Yield));
@@ -467,6 +525,9 @@ impl<'hir> Lower<'_, 'hir> {
 			.is_some_and(|(_, set)| set.contains(&var))
 			|| !self.context.has_default_modules()
 		{
+			if !stream {
+				return Ok(false);
+			}
 			return Err(self.refused(span, Refusal::Yield));
 		}
 		let step = self.generator_packet(hash, call, slot, span)?;
@@ -479,17 +540,6 @@ impl<'hir> Lower<'_, 'hir> {
 			},
 		))?;
 		Ok(true)
-	}
-
-	pub(super) fn generator_next_count(&self) -> usize {
-		self.generator_locals
-			.as_ref()
-			.map_or(0, |locals| locals.next_count)
-	}
-
-	pub(super) fn protect_generator_consumer(&mut self, start: u32, span: Span) -> Result<()> {
-		self.transaction
-			.generator_consumer(self.body_hash, start..self.pc(), self.location(span))
 	}
 
 	fn completed(
@@ -527,14 +577,20 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<bool> {
 		let Some(var) = next_receiver(self.exprs, call) else {
-			// Valid resume expressions have already been consumed by pattern lowering.
-			if resume_receiver(self.exprs, call)
-				.and_then(|(v, _)| self.local_cursor(v))
-				.is_some()
-			{
+			let Some((var, input)) = resume_receiver(self.exprs, call) else {
+				return Ok(false);
+			};
+			let Some(cursor) = self.local_cursor(var) else {
+				return Ok(false);
+			};
+			if cursor.stream {
 				return Err(self.refused(span, Refusal::Yield));
 			}
-			return Ok(false);
+			let mark = self.next;
+			let (item, done) = self.resume_cursor(cursor, input, span)?;
+			self.state_value(item, done, out, span)?;
+			self.pop_to(mark, span)?;
+			return Ok(true);
 		};
 		let Some(cursor) = self.local_cursor(var) else {
 			return Ok(false);
@@ -542,7 +598,6 @@ impl<'hir> Lower<'_, 'hir> {
 		if cursor.stream {
 			return Err(self.refused(span, Refusal::Yield));
 		}
-		self.generator_local_state()?.next_count += 1;
 		self.advance_next(cursor, out, span)?;
 		Ok(true)
 	}
@@ -555,7 +610,6 @@ impl<'hir> Lower<'_, 'hir> {
 
 	pub(super) fn advance_next(&mut self, cursor: Cursor, out: u32, span: Span) -> Result<()> {
 		let Cursor { packet, step, .. } = cursor;
-		self.transaction.implicit_generator(step)?;
 		let mark = self.next;
 		let item = self.slot()?;
 		let state = self.slot()?;
@@ -610,8 +664,13 @@ impl<'hir> Lower<'_, 'hir> {
 			.find_map(|&(v, cursor)| (v == var).then_some(cursor))
 	}
 
-	// Only pattern lowering receives these two slots; no script value encodes the state.
-	pub(super) fn resume_pattern_root(&mut self, id: hir::ExprId) -> Result<Option<(u32, u32)>> {
+	/// The element and whether the generator has ended, for patterns that need no
+	/// more than that (`states`). Any other pattern takes the state as a value.
+	pub(super) fn resume_pattern_root(
+		&mut self,
+		id: hir::ExprId,
+		states: bool,
+	) -> Result<Option<(u32, u32)>> {
 		if self.generator_locals.is_none() {
 			return Ok(None);
 		}
@@ -628,18 +687,62 @@ impl<'hir> Lower<'_, 'hir> {
 		let Some((var, input)) = resume_receiver(self.exprs, call) else {
 			return Ok(None);
 		};
-		let Some(Cursor {
-			packet,
-			step,
-			stream,
-		}) = self.local_cursor(var)
-		else {
+		let Some(cursor) = self.local_cursor(var) else {
 			return Ok(None);
 		};
-		if stream != awaited {
+		if cursor.stream != awaited {
 			return Err(self.refused(expr.span, Refusal::Yield));
 		}
-		let span = expr.span;
+		if !states && !cursor.stream {
+			return Ok(None);
+		}
+		self.resume_cursor(cursor, input, expr.span).map(Some)
+	}
+
+	/// The state of a generator, of its element and whether it has ended.
+	fn state_value(&mut self, item: u32, done: u32, out: u32, span: Span) -> Result<()> {
+		use crate::function::held::Operation;
+		let branch = self.emit(Op::Jump { target: 0 }, span)?;
+		let mut ends = [0; 2];
+		let mut starts = [0; 2];
+		for (n, state) in [Operation::Complete, Operation::Yielded]
+			.into_iter()
+			.enumerate()
+		{
+			starts[n] = self.pc();
+			let (args_start, args_len) = self.function.arguments(&[item])?;
+			self.emit(
+				Op::Call {
+					out,
+					function: state.id(),
+					args_start,
+					args_len,
+				},
+				span,
+			)?;
+			ends[n] = self.emit(Op::Jump { target: 0 }, span)?;
+		}
+		let end = self.pc();
+		for pc in ends {
+			self.function.patch(pc, Op::Jump { target: end })?;
+		}
+		self.function.patch(
+			branch,
+			Op::Branch {
+				condition: done,
+				yes: starts[0],
+				no: starts[1],
+			},
+		)
+	}
+
+	fn resume_cursor(
+		&mut self,
+		cursor: Cursor,
+		input: hir::ExprId,
+		span: Span,
+	) -> Result<(u32, u32)> {
+		let Cursor { packet, step, .. } = cursor;
 		let item = self.slot()?;
 		let done = self.slot()?;
 		let mark = self.next;
@@ -670,10 +773,7 @@ impl<'hir> Lower<'_, 'hir> {
 		self.step_generator(item, packet, step, span)?;
 		self.completed(done, state, packet, end, span)?;
 		self.pop_to(mark, span)?;
-		if !stream {
-			self.generator_local_state()?.next_count += 1;
-		}
-		Ok(Some((item, done)))
+		Ok((item, done))
 	}
 
 	pub(super) fn collect_site(&self, call: &hir::ExprCall<'_>) -> Option<(hir::ExprId, Span)> {
@@ -682,7 +782,7 @@ impl<'hir> Lower<'_, 'hir> {
 			return None;
 		};
 		if !self.context.has_default_modules()
-			|| (self.generator_call(src).is_none()
+			|| (self.proven_generator(src).is_none()
 				&& receiver(self.exprs, src)
 					.and_then(|v| self.local_cursor(v))
 					.filter(|c| !c.stream)
@@ -719,14 +819,13 @@ impl<'hir> Lower<'_, 'hir> {
 				iter_span,
 			)?;
 			(taken, step)
-		} else if let Some((hash, init)) = self.generator_call(src) {
+		} else if let Some((hash, init)) = self.proven_generator(src) {
 			let packet = self.slot()?;
 			let step = self.generator_packet(hash, init, packet, self.exprs.get(src).span)?;
 			(packet, step)
 		} else {
 			return Err(self.refused(iter_span, Refusal::Yield));
 		};
-		self.transaction.implicit_generator(step)?;
 		self.emit(
 			Op::List {
 				out,
@@ -783,7 +882,6 @@ impl<'hir> Lower<'_, 'hir> {
 		let vars = self.variables.len();
 		let packet = self.slot()?;
 		let step = self.generator_packet(hash, call, packet, self.exprs.get(for_.iter).span)?;
-		self.transaction.implicit_generator(step)?;
 
 		let item = self.slot()?;
 		let end_marker = self.literal(Value::I64(-1), span)?;
@@ -830,11 +928,6 @@ impl<'hir> Lower<'_, 'hir> {
 		{
 			self.function.patch(pc, Op::Jump { target: end })?;
 		}
-		self.transaction.generator_consumer(
-			self.body_hash,
-			header + 1..end,
-			self.location(span),
-		)?;
 		// A completed step can return a heap value even when a successful
 		// destructuring path had already released a yielded item.
 		self.raise(item);

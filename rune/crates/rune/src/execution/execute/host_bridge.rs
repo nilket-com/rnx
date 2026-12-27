@@ -194,6 +194,9 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::Chain
 		| Type::Rev
 		| Type::Peekable
+		| Type::GeneratorIter
+		| Type::Generator
+		| Type::GeneratorState
 		| Type::Function
 		| Type::RangeInclusive
 		| Type::RangeFull

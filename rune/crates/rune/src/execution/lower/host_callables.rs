@@ -338,6 +338,9 @@ impl Lower<'_, '_> {
 					1,
 				))
 			}
+			_ if self.context.has_default_modules() && held::generator_state(hash).is_some() => {
+				held::generator_state(hash).map(|state| Intrinsic(state.id(), 1))
+			}
 			_ => None,
 		};
 		if let Some(body) = builtin {

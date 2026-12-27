@@ -612,6 +612,9 @@ impl Store {
 								success,
 								payload,
 							} => {
+								if *tag == Type::GeneratorState && !equality {
+									return Err(self.unsupported_pair(op, a, b));
+								}
 								let other = match b {
 									Item::Value(Value::Heap(h)) => match self.payload(h)? {
 										Payload::Variant {
@@ -1014,7 +1017,9 @@ impl Store {
 
 	fn comparison(&mut self, cell: Value) -> Result<&mut Comparison> {
 		if let Value::Heap(h) = cell {
-			if let Some(Payload::OtherRangeIterator(state)) = self.entry_mut(h)?.payload.as_mut() {
+			if let Some(Payload::OtherRangeIterator { state, .. }) =
+				self.entry_mut(h)?.payload.as_mut()
+			{
 				if let super::boxed_iterator::Kind::Comparison(comparison) = &mut state.kind {
 					return Ok(comparison);
 				}
@@ -1045,7 +1050,7 @@ impl Store {
 		let Value::Heap(h) = cell else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
 		let held = state.source.ok_or_else(|| error(ErrorKind::InvalidCode))?;
@@ -1361,7 +1366,7 @@ impl Store {
 			Some(Payload::OtherRange(shape)) => {
 				matches!(shape.tag, Type::RangeFrom | Type::RangeInclusive)
 			}
-			Some(Payload::OtherRangeIterator(state)) => !matches!(
+			Some(Payload::OtherRangeIterator { state, .. }) => !matches!(
 				state.kind,
 				super::boxed_iterator::Kind::Hold
 					| super::boxed_iterator::Kind::Guard { .. }
@@ -1374,6 +1379,7 @@ impl Store {
 				| Payload::ValueRangeIterator { .. },
 			) => true,
 			Some(Payload::Moved(Type::Iterator)) => self.moved_iterator_name(handle).is_some(),
+			Some(Payload::Moved(Type::Generator)) => true,
 			_ => false,
 		})
 	}

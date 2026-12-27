@@ -21,7 +21,7 @@ impl Store {
 		}
 		if let Value::Heap(h) = value {
 			use boxed_iterator::Kind as K;
-			if matches!(self.payload(h)?, Payload::OtherRangeIterator(state)
+			if matches!(self.payload(h)?, Payload::OtherRangeIterator { state, .. }
 				if matches!(state.kind, K::Window(_) | K::Back | K::Call(..)))
 			{
 				return self.held_method_len(value);
@@ -37,7 +37,7 @@ impl Store {
 			};
 			if hash == crate::modules::iter::Skip::HASH || hash == crate::modules::iter::Take::HASH
 			{
-				let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+				let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 					return Err(err(ErrorKind::InvalidCode));
 				};
 				match &state.kind {
@@ -79,7 +79,7 @@ impl Store {
 				}
 				Payload::RangeIterator { next, end } => (Value::I64(*next), Value::I64(*end)),
 				Payload::ValueRangeIterator { next, end } => (*next, *end),
-				Payload::OtherRangeIterator(state) => match &state.kind {
+				Payload::OtherRangeIterator { state, .. } => match &state.kind {
 					Kind::Range(cursor) => (
 						cursor.next,
 						cursor.end.ok_or_else(|| err(ErrorKind::InvalidCode))?,
@@ -335,7 +335,7 @@ impl Store {
 			};
 			return Ok(len.saturating_sub(iter.index) as u64);
 		}
-		if let Payload::OtherRangeIterator(state) = payload {
+		if let Payload::OtherRangeIterator { state, .. } = payload {
 			use boxed_iterator::Kind;
 			let source = || match state.source {
 				Some(source) => self.promise(Value::Heap(source)),
@@ -357,7 +357,7 @@ impl Store {
 			Payload::OptionIterator { .. }
 				| Payload::RangeIterator { .. }
 				| Payload::ValueRangeIterator { .. }
-				| Payload::OtherRangeIterator(_)
+				| Payload::OtherRangeIterator { .. }
 		) {
 			return Ok(0);
 		}
@@ -523,6 +523,7 @@ impl Store {
 					| Type::RangeFrom
 					| Type::RangeInclusive
 					| Type::Iterator
+					| Type::Generator
 			),
 			_ => false,
 		}
@@ -579,9 +580,13 @@ impl Store {
 				},
 				_ => return Err(err(ErrorKind::InvalidCode)),
 			},
-			Payload::OtherRangeIterator(state) => {
-				let boxed_iterator::Kind::Range(cursor) = &state.kind else {
-					return Err(err(ErrorKind::InvalidCode));
+			Payload::OtherRangeIterator { state, .. } => {
+				let cursor = match &state.kind {
+					boxed_iterator::Kind::Range(cursor) => cursor,
+					boxed_iterator::Kind::Call(_, boxed_iterator::Held::GeneratorIter) => {
+						return Err(missing()?);
+					}
+					_ => return Err(err(ErrorKind::InvalidCode)),
 				};
 				let Some(end) = cursor.end else {
 					return Err(missing()?);

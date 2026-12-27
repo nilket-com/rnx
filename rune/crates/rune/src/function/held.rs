@@ -50,11 +50,25 @@ pub(crate) enum Operation {
 	/// Whether `nth` leaves this iterator as it is, as it does for the iterator
 	/// of a vector with no element at the count.
 	Stays,
+	/// The state of a generator that its step may use, or Unit at its end.
+	Packet,
+	/// The body returned this value, which is an element unless it has ended.
+	Stepped,
+	/// What `resume` gives, of the element and whether the generator goes on.
+	State,
+	/// The two states of a generator, of their value.
+	Yielded,
+	Complete,
+	/// Moves the locals of a generator's body into its packet, with the point
+	/// where it goes on, and back. The operands after the packet and the point
+	/// are the slots of the locals.
+	Suspend,
+	Restore,
 }
 
 impl Operation {
 	pub(crate) const FIRST: u32 = 0x8000_3220;
-	const ALL: [Self; 22] = [
+	const ALL: [Self; 29] = [
 		Self::Adapter,
 		Self::Rev,
 		Self::Wanted,
@@ -77,6 +91,13 @@ impl Operation {
 		Self::Compare,
 		Self::OptionTake,
 		Self::Stays,
+		Self::Packet,
+		Self::Stepped,
+		Self::State,
+		Self::Yielded,
+		Self::Complete,
+		Self::Suspend,
+		Self::Restore,
 	];
 
 	pub(crate) const fn id(self) -> u32 {
@@ -89,11 +110,20 @@ impl Operation {
 			.copied()
 	}
 
-	/// Operand count.
+	/// Operand count. The largest number stands for any count.
 	pub(crate) const fn arity(self) -> u32 {
 		match self {
+			Self::Suspend | Self::Restore => u32::MAX,
 			Self::Put => 3,
-			Self::Adapter | Self::Side | Self::Keep | Self::Ready | Self::Give | Self::Stays => 2,
+			Self::Adapter
+			| Self::Side
+			| Self::Keep
+			| Self::Ready
+			| Self::Give
+			| Self::Stays
+			| Self::Packet
+			| Self::Stepped
+			| Self::State => 2,
 			_ => 1,
 		}
 	}
@@ -118,12 +148,14 @@ pub(crate) enum Method {
 	NthBack,
 	SizeHint,
 	IntoIter,
+	/// `resume` of a generator.
+	Resume,
 	/// A consumer, by the hash of its call.
 	Consumer(Hash),
 }
 
 impl Method {
-	const NAMED: [(Self, &'static str); 16] = [
+	const NAMED: [(Self, &'static str); 17] = [
 		(Self::Map, "map"),
 		(Self::Filter, "filter"),
 		(Self::FilterMap, "filter_map"),
@@ -140,6 +172,7 @@ impl Method {
 		(Self::NthBack, "nth_back"),
 		(Self::SizeHint, "size_hint"),
 		(Self::IntoIter, "into_iter"),
+		(Self::Resume, "resume"),
 	];
 
 	/// The method that a call names, with the hash of its type parameters.
@@ -169,13 +202,13 @@ impl Method {
 	pub(crate) fn everywhere(self) -> bool {
 		!matches!(
 			self,
-			Self::Rev | Self::Peek | Self::NextBack | Self::NthBack
+			Self::Rev | Self::Peek | Self::NextBack | Self::NthBack | Self::Resume
 		)
 	}
 }
 
 /// The iterators that the engine can hold.
-pub(crate) const ITERATORS: [Hash; 25] = {
+pub(crate) const ITERATORS: [Hash; 26] = {
 	use crate::modules::{option, string};
 	use crate::runtime::{object, range, range_from, range_inclusive, slice};
 	[
@@ -204,18 +237,25 @@ pub(crate) const ITERATORS: [Hash; 25] = {
 		std_iter::Chain::HASH,
 		std_iter::Rev::HASH,
 		std_iter::Peekable::HASH,
+		crate::runtime::generator::Iter::HASH,
 	]
 };
 
 /// Whether `receiver` is an iterator whose method at `name` is the library's.
 #[cold]
 pub(crate) fn provided(context: &crate::Context, receiver: Hash, name: Hash) -> bool {
+	if receiver == crate::runtime::Generator::HASH {
+		return name == Hash::ident("resume")
+			&& context
+				.lookup_function(Hash::associated_function(receiver, name))
+				.is_some();
+	}
 	if !ITERATORS.contains(&receiver) || !context.iter_method(super::iter::Name::Next) {
 		return false;
 	}
 	let hash = Hash::associated_function(receiver, name);
 	match Method::from_hash(name) {
-		None => false,
+		None | Some(Method::Resume) => false,
 		// The type's own method, which its module installs once.
 		Some(Method::Peek) => {
 			receiver == std_iter::Peekable::HASH && context.lookup_function(hash).is_some()

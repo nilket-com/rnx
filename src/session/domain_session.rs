@@ -791,7 +791,7 @@ pub(crate) fn refused_construct(refusal: rune::execution::error::Refusal) -> &'s
 		Field | FieldIndex => "this field access",
 		Format | FormatParts | FormatSpec => "this formatting expression",
 		FrontendDiagnostic => "this source form",
-		GeneratorFunction | Yield => "generators and yield",
+		GeneratorFunction | Yield => "async streams and a top-level yield",
 		Impl => "impl declarations",
 		Import => "imports",
 		LabelledBlock | LoopControl => "this loop-control form",

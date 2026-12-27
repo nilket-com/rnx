@@ -958,6 +958,8 @@ impl Store {
 						| Type::Result
 						| Type::Struct(_)
 						| Type::Function
+						| Type::Generator
+						| Type::GeneratorState
 				) {
 					return Err(self.no_display(value));
 				}
@@ -1050,6 +1052,10 @@ impl Store {
 							close,
 						},
 					)?;
+				}
+				Payload::OtherRangeIterator { .. } if debug => {
+					let completed = self.generator_ended(value)?;
+					sink.formatted(format_args!("Generator {{ completed: {completed} }}"))?;
 				}
 				Payload::Closure {
 					function, captures, ..
@@ -1172,6 +1178,8 @@ impl Store {
 						(Type::Option, false) => "None",
 						(Type::Result, true) => "Ok",
 						(Type::Result, false) => "Err",
+						(Type::GeneratorState, true) => "Yielded",
+						(Type::GeneratorState, false) => "Complete",
 						_ => return Err(invalid()),
 					};
 					sink.push(name)?;
@@ -1187,7 +1195,7 @@ impl Store {
 				}
 				| Payload::Object { .. }
 				| Payload::Variant {
-					tag: Type::Option | Type::Result,
+					tag: Type::Option | Type::Result | Type::GeneratorState,
 					..
 				} if !debug => return Err(self.no_display(value)),
 				_ => return Err(invalid()),

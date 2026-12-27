@@ -47,9 +47,12 @@ pub(super) enum Held {
 	Skip,
 	Take,
 	Peekable,
+	/// `iter()` of a generator.
+	GeneratorIter,
+	Generator,
 }
 impl Held {
-	const ALL: [(Self, TypeName); 9] = [
+	const ALL: [(Self, TypeName); 11] = [
 		(Self::Map, TypeName::Map),
 		(Self::Filter, TypeName::Filter),
 		(Self::FilterMap, TypeName::FilterMap),
@@ -59,6 +62,8 @@ impl Held {
 		(Self::Skip, TypeName::Skip),
 		(Self::Take, TypeName::Take),
 		(Self::Peekable, TypeName::Peekable),
+		(Self::GeneratorIter, TypeName::GeneratorIter),
+		(Self::Generator, TypeName::Generator),
 	];
 	pub(super) fn new(kind: u64) -> Option<Self> {
 		Self::ALL.get(usize::try_from(kind).ok()?).map(|(h, _)| *h)
@@ -78,6 +83,15 @@ pub(super) enum Step {
 	End,
 }
 impl State {
+	/// A generator is no iterator: `iter` makes one of it.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn tag(&self) -> Type {
+		match self.kind {
+			Kind::Call(_, Held::Generator) => Type::Generator,
+			_ => Type::Iterator,
+		}
+	}
 	#[cold]
 	pub(super) fn diagnostic_type(&self) -> TypeName {
 		match &self.kind {
@@ -109,7 +123,7 @@ impl Store {
 				self.sort_restore(state)?;
 				Ok(None)
 			}
-			Payload::OtherRangeIterator(state) => Ok(self.detach_boxed_lease(state).err()),
+			Payload::OtherRangeIterator { state, .. } => Ok(self.detach_boxed_lease(state).err()),
 			_ => Ok(None),
 		}
 	}

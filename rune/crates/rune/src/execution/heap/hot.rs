@@ -173,7 +173,7 @@ impl Store {
 	#[inline(never)]
 	fn iterator_next_cold(&mut self, h: Handle) -> Result<Option<Value>> {
 		match self.payload(h)? {
-			Payload::OtherRangeIterator(_) => self.other_range_next(h),
+			Payload::OtherRangeIterator { .. } => self.other_range_next(h),
 			Payload::ValueRangeIterator { next, end } => self.value_range_next(h, *next, *end),
 			Payload::OptionIterator { payload } => {
 				let value = *payload;

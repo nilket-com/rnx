@@ -1370,7 +1370,7 @@ fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 
 impl CertifiedIntrinsic {
 	fn accepts(self, len: u32) -> bool {
-		self.id == DEBUG_LINES || self.arity == len
+		self.arity == u32::MAX || self.arity == len
 	}
 }
 
@@ -1474,7 +1474,6 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 pub struct Code {
 	pub(super) byte_evidence: Option<crate::sync::Arc<crate::function::methods::ByteEvidence>>,
 	produces_bytes: bool,
-	pub(super) interpreted_generators: bool,
 	callables: crate::alloc::Box<[(u32, HostCallable)]>,
 	/// Process-unique, never 0 (the lowerer's "unstamped" marker), never
 	/// reused: a function token names the program it indexes by this.
@@ -1705,7 +1704,6 @@ impl Builder {
 		}
 
 		Ok(Code {
-			interpreted_generators: false,
 			byte_evidence: None,
 			produces_bytes: false,
 			callables: self.callables.try_into_boxed_slice()?,
@@ -1727,8 +1725,8 @@ pub(crate) struct CompileTransaction {
 	pub(super) files: bool,
 	produces_bytes: bool,
 	select: Option<crate::alloc::Box<ready_select::Readiness>>,
-	pub(super) generators: Vec<(u32, crate::Hash, Location)>,
-	generator_drives: Vec<generators::Drive>,
+	generators: Vec<generators::Step>,
+	generator_calls: Vec<generators::ClosureCall>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
 	staging: nominal::Staging,
@@ -1800,7 +1798,6 @@ impl CompileTransaction {
 		let mut code = self
 			.builder
 			.finish_validated(&|tag| tag.nominal().is_none_or(|n| self.staging.valid(n)))?;
-		code.interpreted_generators = !self.generators.is_empty();
 		code.produces_bytes = self.produces_bytes;
 		// All validation, decoded allocation, audit and remap allocation precede
 		// global publication. No Result-returning operation follows publication.

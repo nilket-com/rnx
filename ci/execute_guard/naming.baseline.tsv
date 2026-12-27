@@ -6653,7 +6653,6 @@ file	rust.fn	real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_
 file::real_cli_live_census_demos_and_l1_match_legacy_with_native_off_and_on	rust.env	RNX_TEST_LEGACY_FILE_ORACLE_SHA256	legacy	1
 file::run	rust.parameter	legacy	legacy	1
 @	tests/routing_paths.rs
-file	rust.fn	implicit_generator_feedback_keeps_stock_empty	stock	1
 file	rust.fn	resume_state_and_consuming_collect_match_stock	stock	1
 file::explicit_source_map_loads_an_external_module_and_keeps_entry_admission	rust.binding	legacy	legacy	1
 file::run	rust.cli	--engine=legacy	legacy	1

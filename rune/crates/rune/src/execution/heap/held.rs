@@ -19,6 +19,12 @@ const FINISH: usize = 4;
 const FRONT: usize = 5;
 const BACK: usize = 6;
 
+/// A generator: where its body goes on, the value that the body reads from its
+/// `yield`, and the first of its locals. `lower::generators` writes them.
+const POINT: usize = SOURCE;
+const FEEDBACK: usize = ELEMENT;
+const LOCALS: usize = 5;
+
 /// The deepest nest of adapters that a length walks, as in the legacy VM.
 const DEPTH: usize = 64;
 
@@ -78,6 +84,18 @@ impl Store {
 			Operation::Compare => self.compare_on(a),
 			Operation::OptionTake => self.option_take(a),
 			Operation::Stays => self.stays(a, b),
+			Operation::Packet => self.packet(a, b),
+			Operation::Stepped => {
+				let element = self.generator_goes_on(a)?.then_some(b);
+				self.step_done(a, element)
+			}
+			Operation::State => {
+				let yielded = self.generator_goes_on(a)?;
+				self.variant(Type::GeneratorState, yielded, Some(b))
+			}
+			Operation::Yielded => self.variant(Type::GeneratorState, true, Some(a)),
+			Operation::Complete => self.variant(Type::GeneratorState, false, Some(a)),
+			Operation::Suspend | Operation::Restore => Err(invalid()),
 		}
 	}
 
@@ -89,6 +107,169 @@ impl Store {
 		};
 		let kind = Held::new(kind).ok_or_else(invalid)?;
 		self.pipeline_admit(parts, Kind::Call(Step::Idle, kind), 0, false)
+	}
+
+	/// `iter` of a generator, which moves it.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn generator_iterator(&mut self, value: Value) -> Result<Value> {
+		let iterator = self
+			.take_capture(value)
+			.map_err(|error| match error.detail {
+				Detail::TakeExclusive => error.with_detail(Detail::ExclusiveArgument {
+					access: MovedAccess::Take,
+					arg: 0,
+				}),
+				_ => error,
+			})?;
+		let Value::Heap(h) = iterator else {
+			return Err(invalid());
+		};
+		let Some(Payload::OtherRangeIterator { tag, state }) = self.entry_mut(h)?.payload.as_mut()
+		else {
+			return Err(invalid());
+		};
+		state.kind = Kind::Call(Step::Idle, Held::GeneratorIter);
+		*tag = state.tag();
+		Ok(iterator)
+	}
+
+	/// The parts of the generator below `guard`, with the value that the body
+	/// reads from its `yield`. Unit is a generator that has ended.
+	fn packet(&mut self, guard: Value, feedback: Value) -> Result<Value> {
+		let (parts, ..) = self.guarded(guard)?;
+		if self.part(Some(parts), POINT)? == Value::I64(-1) {
+			return Ok(Value::Unit);
+		}
+		self.tuple_set(parts, FEEDBACK, feedback)?;
+		self.retain(parts)?;
+		Ok(parts)
+	}
+
+	/// Moves the locals of a body into its generator, which goes on at `point`.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn save_locals(
+		&mut self,
+		parts: Value,
+		point: Value,
+		locals: &mut [Value],
+	) -> Result<()> {
+		let Value::Heap(h) = parts else {
+			return Err(invalid());
+		};
+		let heap = locals.iter().filter(|v| !Self::is_slot_scalar(v)).count();
+		self.reserve_work(heap, 0)?;
+		let edges = self
+			.edges
+			.checked_add(heap)
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		let len = LOCALS + locals.len();
+		let Payload::List { values, .. } = self.mutable(h)? else {
+			return Err(invalid());
+		};
+		if values.len() < len {
+			self.locals_room(h, len)?;
+		}
+		let Payload::List { values, .. } = self.mutable(h)? else {
+			return Err(invalid());
+		};
+		values[POINT] = point;
+		for (place, local) in values[LOCALS..].iter_mut().zip(locals) {
+			debug_assert_eq!(*place, Value::Unit);
+			*place = core::mem::replace(local, Value::Unit);
+		}
+		self.edges = edges;
+		Ok(())
+	}
+
+	/// Makes room for the locals of a body that keeps more than it did before.
+	#[cold]
+	#[inline(never)]
+	fn locals_room(&mut self, h: Handle, len: usize) -> Result<()> {
+		let charge = |n: usize| {
+			n.checked_mul(size_of::<Value>())
+				.ok_or_else(|| err(ErrorKind::Overflow))
+		};
+		self.replacement_bytes(h, charge(len)?)?;
+		let Payload::List { values, .. } = self.mutable(h)? else {
+			return Err(invalid());
+		};
+		values.try_reserve_exact(len - values.len())?;
+		values.try_resize_with(len, || Value::Unit)?;
+		let charge = charge(values.capacity())?;
+		self.bytes = self.replacement_bytes(h, charge)?;
+		self.entry_mut(h)?.set_charged_bytes(charge);
+		Ok(())
+	}
+
+	/// Moves the locals of a body back, which marks its generator as ended until
+	/// the body stops again. Gives the value that the body reads from its `yield`.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn restore_locals(&mut self, parts: Value, locals: &mut [Value]) -> Result<Value> {
+		let Value::Heap(h) = parts else {
+			return Err(invalid());
+		};
+		let Payload::List { values, .. } = self.mutable(h)? else {
+			return Err(invalid());
+		};
+		if values.len() < LOCALS + locals.len() {
+			return Err(invalid());
+		}
+		values[POINT] = Value::I64(-1);
+		let feedback = core::mem::replace(&mut values[FEEDBACK], Value::Unit);
+		let mut heap = Self::heap_edge(feedback);
+		for (place, local) in values[LOCALS..].iter_mut().zip(locals) {
+			// The dispatch to a resume point leaves its scalars here.
+			debug_assert!(Self::is_slot_scalar(local));
+			*local = core::mem::replace(place, Value::Unit);
+			heap += Self::heap_edge(*local);
+		}
+		self.edges = self.edges.checked_sub(heap).ok_or_else(invalid)?;
+		Ok(feedback)
+	}
+
+	/// Whether the body of the generator below `guard` stopped at a `yield`.
+	fn generator_goes_on(&self, guard: Value) -> Result<bool> {
+		let (parts, ..) = self.guarded(guard)?;
+		Ok(self.part(Some(parts), POINT)? != Value::I64(-1))
+	}
+
+	/// Whether a generator has ended, which is all that it prints.
+	pub(super) fn generator_ended(&self, value: Value) -> Result<bool> {
+		let Value::Heap(h) = value else {
+			return Err(invalid());
+		};
+		self.unlocked(h)?;
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
+			return Err(invalid());
+		};
+		Ok(self.part(state.source.map(Value::Heap), POINT)? == Value::I64(-1))
+	}
+
+	/// A copy of a generator: its own place in the body and its own locals, with
+	/// the same values.
+	pub(super) fn clone_generator(&mut self, h: Handle) -> Result<Value> {
+		self.unlocked(h)?;
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
+			return Err(invalid());
+		};
+		let (Kind::Call(_, held @ Held::Generator), Some(parts)) = (&state.kind, state.source)
+		else {
+			return Err(invalid());
+		};
+		let held = *held;
+		let Payload::List { values, .. } = self.payload(parts)? else {
+			return Err(invalid());
+		};
+		let mut copy = Vec::new();
+		copy.try_resize_with(values.len(), || Value::Unit)?;
+		copy.copy_from_slice(values);
+		let parts = self.list(Type::Tuple, &copy)?;
+		let cell = self.pipeline_admit(parts, Kind::Call(Step::Idle, held), 0, false);
+		self.release(parts)?;
+		cell
 	}
 
 	/// The iterator of a vector moves only if it has an element at the count.
@@ -138,7 +319,7 @@ impl Store {
 		};
 		let mut back = false;
 		let mut payload = self.payload(h)?;
-		while let Payload::OtherRangeIterator(state) = payload {
+		while let Payload::OtherRangeIterator { state, .. } = payload {
 			if !matches!(state.kind, Kind::Back) {
 				break;
 			}
@@ -163,14 +344,17 @@ impl Store {
 		let mut back = false;
 		loop {
 			match self.entry(h)?.payload.as_ref() {
-				Some(Payload::OtherRangeIterator(state)) if matches!(state.kind, Kind::Back) => {
+				Some(Payload::OtherRangeIterator { state, .. })
+					if matches!(state.kind, Kind::Back) =>
+				{
 					h = state.source.ok_or_else(invalid)?;
 					back = !back;
 				}
 				_ => break,
 			}
 		}
-		let Some(Payload::OtherRangeIterator(state)) = self.entry_mut(h)?.payload.as_mut() else {
+		let Some(Payload::OtherRangeIterator { state, .. }) = self.entry_mut(h)?.payload.as_mut()
+		else {
 			return Err(invalid());
 		};
 		let parts = Value::Heap(state.source.ok_or_else(invalid)?);
@@ -201,6 +385,10 @@ impl Store {
 	/// Locks the cell for its step function, which holds the guard. `peek` is a
 	/// step that nothing asked for.
 	fn step_begin(&mut self, value: Value) -> Result<Value> {
+		// A value that has moved is no adapter any more.
+		if let Value::Heap(h) = value {
+			self.mutable(h)?;
+		}
 		let (_, step, ..) = self.stepped(value)?;
 		let back = matches!(step, Step::Wanted { back: true });
 		let (h, _) = self.drawn(value)?;
@@ -219,7 +407,9 @@ impl Store {
 			let entry = self.entry_mut(h)?;
 			entry.readers = readers;
 			match entry.payload.as_ref() {
-				Some(Payload::OtherRangeIterator(state)) if matches!(state.kind, Kind::Back) => {
+				Some(Payload::OtherRangeIterator { state, .. })
+					if matches!(state.kind, Kind::Back) =>
+				{
 					h = state.source.ok_or_else(invalid)?;
 				}
 				_ => return Ok(()),
@@ -236,14 +426,15 @@ impl Store {
 		let Value::Heap(h) = guard else {
 			return Err(invalid());
 		};
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(invalid());
 		};
 		let (Kind::Guard { back }, Some(mut cell)) = (&state.kind, state.source) else {
 			return Err(invalid());
 		};
 		let (state, held) = loop {
-			let Some(Payload::OtherRangeIterator(state)) = self.entry(cell)?.payload.as_ref()
+			let Some(Payload::OtherRangeIterator { state, .. }) =
+				self.entry(cell)?.payload.as_ref()
 			else {
 				return Err(invalid());
 			};
@@ -444,7 +635,7 @@ impl Store {
 
 	fn draw(&mut self, h: Handle, back: bool) -> Result<Option<Value>> {
 		let state = match self.mutable(h)? {
-			Payload::OtherRangeIterator(state) => state,
+			Payload::OtherRangeIterator { state, .. } => state,
 			_ if back => return self.plain_back(h),
 			_ => return self.iterator_next(Value::Heap(h)),
 		};
@@ -493,8 +684,9 @@ impl Store {
 			Payload::OptionIterator { .. }
 			| Payload::RangeIterator { .. }
 			| Payload::ValueRangeIterator { .. } => true,
-			Payload::OtherRangeIterator(state) => match &state.kind {
+			Payload::OtherRangeIterator { state, .. } => match &state.kind {
 				Kind::Range(cursor) => cursor.end.is_some(),
+				Kind::Call(_, Held::GeneratorIter | Held::Generator) => false,
 				Kind::Chars(_)
 				| Kind::Window(_)
 				| Kind::Back
@@ -524,7 +716,7 @@ impl Store {
 				self.window(h, list, Window { index, end })?;
 				return self.plain_back(h);
 			}
-			Payload::OtherRangeIterator(state) => match &mut state.kind {
+			Payload::OtherRangeIterator { state, .. } => match &mut state.kind {
 				Kind::Window(window) => {
 					if window.index >= window.end {
 						return Ok(None);
@@ -564,7 +756,7 @@ impl Store {
 				}
 			}
 			Payload::ValueRangeIterator { end, .. } => *end = element,
-			Payload::OtherRangeIterator(state) => {
+			Payload::OtherRangeIterator { state, .. } => {
 				let Kind::Range(cursor) = &mut state.kind else {
 					return Err(invalid());
 				};
@@ -591,7 +783,7 @@ impl Store {
 
 	/// A draw from `skip` or `take` over text, which needs no script code.
 	pub(super) fn text_adapter_next(&mut self, h: Handle) -> Result<Option<Value>> {
-		let Payload::OtherRangeIterator(state) = self.mutable(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
 			return Err(invalid());
 		};
 		let source = Value::Heap(state.source.ok_or_else(invalid)?);
@@ -614,7 +806,7 @@ impl Store {
 	}
 
 	pub(super) fn window_next(&mut self, h: Handle) -> Result<Option<Value>> {
-		let Payload::OtherRangeIterator(state) = self.mutable(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
 			return Err(invalid());
 		};
 		let source = state.source;
@@ -631,7 +823,7 @@ impl Store {
 
 	/// The last character of `chars`.
 	fn chars_back(&mut self, h: Handle) -> Result<Option<Value>> {
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(invalid());
 		};
 		let (Kind::Chars(chars), Some(source)) = (&state.kind, state.source) else {
@@ -644,7 +836,7 @@ impl Store {
 			.chars()
 			.next_back();
 		if let Some(c) = c {
-			if let Payload::OtherRangeIterator(state) = self.mutable(h)? {
+			if let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? {
 				if let Kind::Chars(chars) = &mut state.kind {
 					chars.end -= c.len_utf8();
 				}
@@ -663,7 +855,7 @@ impl Store {
 			kind: Kind::Window(window),
 		})
 		.map_err(crate::alloc::Error::from)?;
-		*self.mutable(h)? = Payload::OtherRangeIterator(node);
+		*self.mutable(h)? = Payload::boxed(node);
 		self.entry_mut(h)?.set_charged_bytes(charge);
 		self.bytes = bytes;
 		Ok(())
@@ -691,7 +883,7 @@ impl Store {
 			return Ok(len.saturating_sub(iterator.index));
 		}
 		self.unlocked(h)?;
-		let Payload::OtherRangeIterator(state) = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return self
 				.iterator_method_len(value)
 				.or_else(|error| match error.detail {
@@ -715,7 +907,11 @@ impl Store {
 					_ => Err(invalid()),
 				};
 				match held {
-					Held::Filter | Held::FilterMap | Held::FlatMap => Err(missing()?),
+					Held::Filter
+					| Held::FilterMap
+					| Held::FlatMap
+					| Held::GeneratorIter
+					| Held::Generator => Err(missing()?),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(of(part(SOURCE)?)?.saturating_add(of(part(STATE)?)?)),
 					Held::Skip => Ok(of(part(SOURCE)?)?.saturating_sub(count()?)),
@@ -767,8 +963,11 @@ impl Store {
 		};
 		let payload = match self.entry(h)?.payload.as_ref() {
 			// It says so without a look at its parts, also while its step runs.
-			Some(Payload::OtherRangeIterator(state))
-				if matches!(state.kind, Kind::Call(_, Held::FilterMap)) =>
+			Some(Payload::OtherRangeIterator { state, .. })
+				if matches!(
+					state.kind,
+					Kind::Call(_, Held::FilterMap | Held::GeneratorIter)
+				) =>
 			{
 				Self::walk(&state.kind, depth)?;
 				return Ok((0, None));
@@ -779,7 +978,7 @@ impl Store {
 				self.payload(h)?
 			}
 		};
-		let Payload::OtherRangeIterator(state) = payload else {
+		let Payload::OtherRangeIterator { state, .. } = payload else {
 			return Ok(exact(self.promise(value)?));
 		};
 		Self::walk(&state.kind, depth)?;
@@ -818,7 +1017,7 @@ impl Store {
 					_ => Err(invalid()),
 				};
 				match held {
-					Held::FilterMap => Err(invalid()),
+					Held::FilterMap | Held::GeneratorIter | Held::Generator => Err(invalid()),
 					Held::Filter => Ok((0, of(part(SOURCE)?)?.1)),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(add(of(part(SOURCE)?)?, of(part(STATE)?)?)),
@@ -894,7 +1093,13 @@ impl Store {
 		use super::super::error::TypeName as Name;
 		matches!(
 			self.diagnostic_type(value),
-			Some(Name::Chars | Name::StringSplit | Name::CharSplit | Name::FilterMap)
+			Some(
+				Name::Chars
+					| Name::StringSplit
+					| Name::CharSplit
+					| Name::FilterMap
+					| Name::GeneratorIter
+			)
 		)
 	}
 
@@ -922,10 +1127,14 @@ impl Store {
 	/// `len` of an adapter by its name: a type without one has no such method.
 	pub(super) fn held_method_len(&self, value: Value) -> Result<usize> {
 		if let Value::Heap(h) = value {
-			if let Payload::OtherRangeIterator(state) = self.payload(h)? {
+			if let Payload::OtherRangeIterator { state, .. } = self.payload(h)? {
 				if matches!(
 					state.kind,
-					Kind::Window(_) | Kind::Call(_, Held::Filter | Held::FilterMap | Held::FlatMap)
+					Kind::Window(_)
+						| Kind::Call(
+							_,
+							Held::Filter | Held::FilterMap | Held::FlatMap | Held::GeneratorIter
+						)
 				) {
 					return Err(err(ErrorKind::Type));
 				}

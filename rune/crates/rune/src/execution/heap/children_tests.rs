@@ -12,7 +12,9 @@ impl Payload {
 				Self::OtherRange(shape) => {
 					[shape.start, shape.end].into_iter().flatten().nth(index)
 				}
-				Self::OtherRangeIterator(state) if index == 0 => state.source.map(Value::Heap),
+				Self::OtherRangeIterator { state, .. } if index == 0 => {
+					state.source.map(Value::Heap)
+				}
 				Self::Variant { payload, .. } | Self::OptionIterator { payload } if index == 0 => {
 					*payload
 				}
@@ -58,7 +60,7 @@ fn variant(payload: &Payload) -> &'static str {
 	match payload {
 		Payload::Host { .. } => "Host",
 		Payload::OtherRange(_) => "OtherRange",
-		Payload::OtherRangeIterator(_) => "OtherRangeIterator",
+		Payload::OtherRangeIterator { .. } => "OtherRangeIterator",
 		Payload::SortGuard(_) => "SortGuard",
 		Payload::Moved(_) => "Moved",
 		Payload::String(_) => "String",
@@ -182,7 +184,7 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 			Box::try_new(ranges::RangeShape { tag, start, end }).unwrap(),
 		));
 	}
-	cases.push(Payload::OtherRangeIterator(
+	cases.push(Payload::boxed(
 		Box::try_new(boxed_iterator::State {
 			source: None,
 			kind: boxed_iterator::Kind::Range(ranges::RangeCursor {
@@ -194,7 +196,7 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 		.unwrap(),
 	));
 	for source in [None, Some(h)] {
-		cases.push(Payload::OtherRangeIterator(
+		cases.push(Payload::boxed(
 			Box::try_new(boxed_iterator::State {
 				source,
 				kind: boxed_iterator::Kind::Split(

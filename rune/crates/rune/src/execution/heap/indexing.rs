@@ -89,7 +89,12 @@ impl Store {
 			Value::Unit => return Err(self.missing_integer(value, index)?),
 			Value::Heap(h) => {
 				match self.entry(h)?.tag()? {
-					Type::Vec | Type::Tuple | Type::Option | Type::Result | Type::String => (),
+					Type::Vec
+					| Type::Tuple
+					| Type::Option
+					| Type::Result
+					| Type::GeneratorState
+					| Type::String => (),
 					Type::Struct(_) => return self.tuple_struct_get(value, h, index),
 					_ => return Err(self.tuple_get_error(value, index)?),
 				}

@@ -1005,9 +1005,13 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::F64
 			| Type::Char
 			| Type::Ordering => "scalar",
-			Type::String | Type::Vec | Type::Tuple | Type::Object | Type::Option | Type::Result => {
-				"builtin payload"
-			}
+			Type::String
+			| Type::Vec
+			| Type::Tuple
+			| Type::Object
+			| Type::Option
+			| Type::Result
+			| Type::GeneratorState => "builtin payload",
 			Type::Struct(_) => "script nominal",
 			Type::Host(_) => "enrolled opaque value in a checked execution session",
 			Type::Range
@@ -1043,7 +1047,9 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Enumerate
 			| Type::Chain
 			| Type::Rev
-			| Type::Peekable => "iterator type value",
+			| Type::Peekable
+			| Type::GeneratorIter => "iterator type value",
+			Type::Generator => "generator",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");
