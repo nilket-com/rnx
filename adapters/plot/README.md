@@ -1,0 +1,121 @@
+# rnx-plot
+
+ADR 0508: draws a page of rectangles, lines and text to SVG and PNG from a Rune script. It is opt-in. The
+built-in CLI does not contain it.
+
+- `plot::text_width(text, font, size)`: the width in page units.
+- `plot::svg(page)`: the page as a string.
+- `plot::png(page, "2x")`: the page as bytes, with two pixels to a page unit.
+
+Each returns a `Result`. Write the output with `fs::write`. The execution REPL refuses `plot::png`; files on
+either engine and the legacy REPL run it.
+
+## Draw a page
+
+Copy `rune/page.rn` beside the script:
+
+```rune
+mod page;
+
+pub fn main(_args) {
+	let title = page::style("sans-bold", 24.0, "#e8eef6");
+	let sheet = page::page(320, 120, "#070b12", [
+		page::text(20, 40, "Elapsed time", title),
+		page::rect(20, 60, 200, 16, "#3b9eff", 3),
+		page::line(20, 90, 300, 90, "#1c2636", 1),
+	]);
+	fs::write("page.svg", plot::svg(sheet)?)?;
+	fs::write("page.png", plot::png(sheet, "2x")?)?;
+	Ok(())
+}
+```
+
+```sh
+cargo run --release --locked -- run script.rn
+```
+
+`rune/matrix.rn` is a complete example. It draws the source-to-exit graphic of rnx-bench from its report.
+
+## Charts
+
+`rune/chart.rn` has words for lines, bars, points, histograms and boxes. Put it beside a script and declare `mod chart;`.
+
+```rust
+mod chart;
+use chart::{figure, line, sheet, title, x_axis, y_axis};
+
+pub fn main(_args) {
+	let data = #{
+		threads: [1, 2, 4, 1, 2, 4],
+		speed: [37.9, 54.5, 63.3, 39.2, 53.2, 80.7],
+		kernel: ["axpy", "axpy", "axpy", "fused", "fused", "fused"],
+	};
+	let bandwidth = figure([
+		title("Memory bandwidth"),
+		x_axis().label("Threads").tick_step(1),
+		y_axis().label("GB/s"),
+		line("threads", "speed").series("kernel"),
+	]);
+	fs::write("chart.svg", plot::svg(sheet(640, 400, "#ffffff", data, bandwidth))?)?;
+	Ok(())
+}
+```
+
+| Word | Methods |
+| --- | --- |
+| `title(text)` | `.font_size(6 to 96)` |
+| `x_axis()`, `y_axis()` | `.label(text)`, `.bounds(low, high)`, `.tick_step(step)`, `.log()`, `.hide()`, `.hide_labels()` |
+| `line(x, y)` | `.series(field)`, `.stroke_width(0.25 to 8)`, `.point_size(0.25 to 8)` |
+| `bar(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)`, `.stacked()`, `.percent()` |
+| `scatter(x, y)` | `.series(field)`, `.point_size(0.25 to 8)` |
+| `histogram(x)` | `.bin_width(width)` |
+| `box(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)` |
+| `x_rule(value)`, `y_rule(value)` | `.label(text)` |
+| `palette(colors)` | |
+| `legend()` | `.hide()`, `.only()` |
+| `markers()`, `focus(names)`, `panel(color)`, `series_order(names)` | |
+
+- `markers()` gives each series a shape, `focus(names)` draws some series heavier and over the others, and
+  `panel(color)` fills the plot. `.hide_labels()` keeps the grid, for charts that share an axis.
+- A figure can hold several marks and rules. They share the data, the axes and the colors, and are painted in order.
+- `place(x, y, width, height, data, figure)` is a chart as one item of a page. `sheet` is a page with one chart.
+- `data` is an object of columns of equal length. A column holds numbers or strings. `()` and `None` are missing:
+  a line breaks, and a point or a bar is left out. NaN, infinities and a missing category or series are errors.
+- A bar has strings on one axis and numbers on the other. Numbers on x make it horizontal. Bars start at zero.
+  Two rows for one bar are an error, so sum or average them first.
+- `.log()` makes an axis of numbers logarithmic. Its values must be positive: zero is an error, and `()` leaves a gap.
+  It chooses its own ticks. Bars on it need `.bounds(low, high)` and start at the low bound. That bound decides how
+  long the bars look, so name it in the axis label.
+- Categories and series keep the order of their first row. A chart has at most eight series. In a scatter, readers
+  with a color vision deficiency can tell the first three colors apart, but not all eight.
+- The labels and the page background choose the margins, inks and colors. Labels that do not fit are an error.
+
+- A column can be packed `f64` values: `f64_le(fs::read_bytes("speed.bin")?)`, or `f64_le_masked` with a bit per row.
+
+- `.stacked()` puts the series of a category on one bar, and `.stacked().percent()` shows their shares.
+- `facets([x, y, width, height], columns, data, field, figure)?` gives page items: one chart for each name in the
+  column `field`, with the same series colors in all of them and one legend above. Each chart has its own range
+  unless the figure sets `.bounds`.
+
+There are no time scales yet.
+
+## Posters
+
+`rune/page.rn` has the words for a page that a script lays out by itself: `rect`, `outline`, `line`, `path`, `polygon`,
+`circle`, `gradient`, `marker` and the three texts. `fade(item, opacity)` and `track(text, units)` change an item.
+`page_with_fonts` takes fonts that the script reads, and `plot::text_width` measures text in them. A font file is
+trusted as the script is.
+
+## Rules
+
+- Lengths are in page units, y grows downward, and the `y` of a text is its baseline. A number is an `i64` or
+  an `f64`. So is the size given to `text_width`.
+- The fonts are `sans`, `sans-bold`, `mono` and `mono-bold`: DejaVu, bundled under `core/fonts/LICENSE.txt`.
+  A page can bring its own. Both outputs draw outlines, so no font has to be installed. There is no shaping and no kerning.
+- An error names its field, such as `items[3].width`. A character without a glyph is an error.
+- The limits are constants in `core/src/lib.rs`.
+
+`core/` does not depend on Rune or rnx.
+
+`THIRD-PARTY-NOTICES.md` has the licences of the fonts and of the locked packages. `scripts/third-party-notices.sh`
+writes it, and with `--check` it fails if the file is out of date.

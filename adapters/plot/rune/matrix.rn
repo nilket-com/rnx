@@ -1,0 +1,612 @@
+// Draw the source-to-exit matrix of an rnx-bench report (ADR 0508):
+// rnx-plot run matrix.rn REPORT.md PREVIOUS.md OUT.svg OUT.png
+mod page;
+
+const INK = "#e8eef6";
+const MUTED = "#93a3b8";
+const FAINT = "#5c6b80";
+const ACCENT = "#3b9eff";
+const NEUTRAL = "#5f6f84";
+const BEST = "#f2b84b";
+const GRID = "#1c2636";
+const PANEL = "#0d1420";
+
+fn workloads() {
+	[
+		["Print 42", "print 42"],
+		["10k JSON", "10k JSON"],
+		["Fib", "fib"],
+		["Loops", "loops"],
+		["Numeric calls", "calls"],
+		["AWFY Sieve", "sieve"],
+		["AWFY Permute", "permute"],
+		["List i64", "list i64"],
+		["List bool", "list bool"],
+		["1M i64", "1M i64"],
+		["1M bool", "1M bool"]
+	]
+}
+
+fn runtimes() {
+	[
+		["rnx", "rnx"],
+		["LuaJIT", "LuaJIT"],
+		["Lua 5.4", "Lua 5.4"],
+		["Bun", "Bun"],
+		["Node", "Node"],
+		["Python", "Python"],
+		["Perl", "Perl"],
+		["Julia", "Julia"],
+		["Haskell (runghc)", "Haskell runghc"],
+		["Haskell (GHC -O2)", "GHC -O2, build + run"],
+		["Kotlin", "Kotlin, build + run"],
+		["Scala", "Scala, build + run"]
+	]
+}
+
+fn cells(line) {
+	let parts = line.trim().split("|").collect::<Vec>();
+	let out = [];
+	for i in 1..parts.len() - 1 {
+		out.push(parts[i].trim());
+	}
+	out
+}
+
+// "runtime/workload" -> milliseconds, or -1.0 for an unmeasured cell
+fn read_matrix(md) {
+	let out = #{};
+	let header = [];
+	for line in md.split("\n") {
+		if !line.starts_with("|") {
+			header = [];
+			continue;
+		}
+		let row = cells(line);
+		if row[0] == "Runtime" {
+			header = row;
+			continue;
+		}
+		if header.len() == 0 || row[0].starts_with("--") {
+			continue;
+		}
+		for i in 1..row.len() {
+			let v = if row[i] == "—" || row[i] == "-" || row[i] == "" {
+				-1.0
+			} else {
+				row[i].replace(",", "").parse::<f64>()?
+			};
+			out.insert(format!("{}/{}", row[0], header[i]), v);
+		}
+	}
+	Ok(out)
+}
+
+// the text after `mark`, up to `stop`
+fn after(s, mark, stop) {
+	match s.split_once(mark) {
+		Some((_, rest)) => match rest.split_once(stop) {
+			Some((found, _)) => Ok(found),
+			None => Err(format!("no {} after {}", stop, mark))
+		},
+		None => Err(format!("the report lacks {}", mark)),
+	}
+}
+
+fn ms(v) {
+	if v >= 1000.0 {
+		text::group_digits(v.round() as i64)
+	} else if v >= 100.0 {
+		format!("{:.0}", v)
+	} else if v >= 10.0 {
+		format!("{:.1}", v)
+	} else {
+		format!("{:.2}", v)
+	}
+}
+
+fn clamp(v, low, high) {
+	if v < low {
+		low
+	} else if v > high {
+		high
+	} else {
+		v
+	}
+}
+
+fn ordinal(n) {
+	let suffix = if n % 100 >= 10 && n % 100 <= 20 {
+		"th"
+	} else {
+		match n % 10 {
+			1 => "st",
+			2 => "nd",
+			3 => "rd",
+			_ => "th"
+		}
+	};
+	format!("{}{}", n, suffix)
+}
+
+fn join(parts, separator) {
+	let out = String::new();
+	for (i, part) in parts.iter().enumerate() {
+		if i > 0 {
+			out.push_str(separator);
+		}
+		out.push_str(part);
+	}
+	out
+}
+
+// sizes are in points, at 100 page units to the inch
+fn sans(size, fill, bold) {
+	page::style(if bold {
+		"sans-bold"
+	} else {
+		"sans"
+	}, size * 100.0 / 72.0, fill)
+}
+
+fn mono(size, fill, bold) {
+	page::style(if bold {
+		"mono-bold"
+	} else {
+		"mono"
+	}, size * 100.0 / 72.0, fill)
+}
+
+// a text that must be at most `room` wide
+fn fitted(c, x, y, s, style, room) {
+	let width = plot::text_width(s, style.font, style.size)?;
+	if width > room {
+		return Err(format!("{:?} is {:.1} wide, with room for {:.1}", s, width, room));
+	}
+	c.push(page::text(x, y, s, style));
+	Ok(())
+}
+
+fn tile(c, x, w, accent, big, label, sub) {
+	c.push(page::rect(
+		x,
+		140.0,
+		w,
+		112.0,
+		PANEL,
+		6
+	));
+	c.push(page::rect(
+		x,
+		140.0,
+		4.0,
+		112.0,
+		if accent {
+			ACCENT
+		} else {
+			NEUTRAL
+		},
+		0
+	));
+	fitted(
+		c,
+		x + 22.0,
+		196.0,
+		big,
+		sans(30.0, if accent {
+			ACCENT
+		} else {
+			INK
+		}, true),
+		w - 30.0
+	)?;
+	fitted(
+		c,
+		x + 22.0,
+		222.0,
+		label,
+		sans(12.5, INK, true),
+		w - 30.0
+	)?;
+	fitted(
+		c,
+		x + 22.0,
+		241.0,
+		sub,
+		sans(10.5, MUTED, false),
+		w - 30.0
+	)
+}
+
+pub fn main(args) {
+	let md = fs::read(args[0])?;
+	let previous = fs::read(args[1])?;
+	let data = read_matrix(md)?;
+	let before = read_matrix(previous)?;
+	let cols = workloads();
+	let rows = runtimes();
+	let commit = after(md, "published rnx `", "`")?;
+	let since = after(previous, "rnx `", "`")?;
+	let host = after(md, "Measured on ", " (CPU")?;
+	let samples = after(md, "median of ", " samples")?;
+	let title = after(md, "# ", "\n")?;
+	let date = title.split(" · ").collect::<Vec>()[1];
+
+	// rank of rnx, the measured count and the best value, per workload
+	let ranks = [];
+	let wins = 0;
+	let slower = [];
+	let gain = 0.0;
+	let mover = 0;
+	let measured = 0;
+	for (j, w) in cols.iter().enumerate() {
+		let own = data[format!("rnx/{}", w[0])];
+		let place = 1;
+		let count = 0;
+		let best = own;
+		for r in rows {
+			let v = data[format!("{}/{}", r[0], w[0])];
+			if v < 0.0 {
+				continue;
+			}
+			count += 1;
+			if v < own {
+				place += 1;
+			}
+			if v < best {
+				best = v;
+			}
+		}
+		measured += count;
+		ranks.push([place, count, best]);
+		if own < data[format!("Python/{}", w[0])] {
+			wins += 1;
+		} else {
+			slower.push(w[1]);
+		}
+		let g = before[format!("rnx/{}", w[0])] / own;
+		if g > gain {
+			gain = g;
+			mover = j;
+		}
+	}
+
+	let c = [];
+	let left = 40.0;
+	let edge = 1200.0;
+	let full = edge - left;
+	c.push(page::rect(
+		left,
+		20.0,
+		full,
+		1.0,
+		GRID,
+		0
+	));
+	c.push(page::rect(
+		left,
+		19.0,
+		90.0,
+		3.5,
+		ACCENT,
+		0
+	));
+	fitted(
+		c,
+		left,
+		82.0,
+		"Source to exit",
+		sans(30.0, INK, true),
+		full
+	)?;
+	fitted(
+		c,
+		left,
+		112.0,
+		format!("rnx against {} other language runtimes  ·  {}, one CPU  ·  {}", rows.len() - 1, host, date),
+		sans(12.0, MUTED, false),
+		full
+	)?;
+	c.push(page::text_end(edge, 66.0, "rnx", mono(11.0, MUTED, false)));
+	c.push(page::text_end(edge, 96.0, commit, mono(19.0, ACCENT, true)));
+
+	let tw = (full - 32.0) / 3.0;
+	let sub = if slower.len() == 0 {
+		"every workload in the matrix"
+	} else {
+		format!("slower on {}", join(slower, ", "))
+	};
+	tile(
+		c,
+		left,
+		tw,
+		true,
+		format!("{} of {}", wins, cols.len()),
+		"workloads faster than Python",
+		sub
+	)?;
+	let old = before[format!("rnx/{}", cols[mover][0])];
+	let new = data[format!("rnx/{}", cols[mover][0])];
+	let change = format!("{}, {} → {} ms", cols[mover][1], ms(old), ms(new));
+	if gain < 1.1 {
+		tile(
+			c,
+			left + tw + 16.0,
+			tw,
+			true,
+			"no change",
+			format!("rnx since {}", since),
+			format!("largest: {}", change)
+		)?;
+	} else {
+		tile(
+			c,
+			left + tw + 16.0,
+			tw,
+			true,
+			format!("{:.1}× faster", gain),
+			format!("since {}", since),
+			change
+		)?;
+	}
+	let top_place = 99;
+	for r in ranks {
+		if r[0] < top_place {
+			top_place = r[0];
+		}
+	}
+	let at = [];
+	for (j, r) in ranks.iter().enumerate() {
+		if r[0] == top_place {
+			at.push(cols[j][1]);
+		}
+	}
+	tile(
+		c,
+		left + 2.0 * (tw + 16.0),
+		tw,
+		false,
+		format!("{} of {}", ordinal(top_place), rows.len()),
+		"rnx's best placing",
+		join(at, ", ")
+	)?;
+
+	fitted(
+		c,
+		left,
+		300.0,
+		"Milliseconds from source file to process exit",
+		sans(17.0, INK, true),
+		full
+	)?;
+	fitted(
+		c,
+		left,
+		322.0,
+		format!("median of {}   ↓ lower is faster   bars: log scale   ★ fastest", samples),
+		mono(10.5, ACCENT, false),
+		full
+	)?;
+	let y0 = 338.0;
+	let name_w = 200.0;
+	let cw = (full - name_w) / cols.len() as f64;
+	let rh = 44.0;
+	c.push(page::rect(
+		left,
+		y0,
+		full,
+		1.5,
+		ACCENT,
+		0
+	));
+	c.push(page::rect(
+		left,
+		y0 + 1.5,
+		full,
+		34.0,
+		PANEL,
+		0
+	));
+	fitted(
+		c,
+		left + 14.0,
+		y0 + 23.0,
+		"Runtime",
+		sans(11.0, MUTED, true),
+		name_w - 10.0
+	)?;
+	for (j, w) in cols.iter().enumerate() {
+		fitted(
+			c,
+			left + name_w + j as f64 * cw + 8.0,
+			y0 + 23.0,
+			w[1],
+			sans(10.5, MUTED, true),
+			cw - 8.0
+		)?;
+	}
+	for (i, r) in rows.iter().enumerate() {
+		let y = y0 + 36.0 + i as f64 * rh;
+		let own = r[0] == "rnx";
+		if own {
+			c.push(page::rect(
+				left,
+				y,
+				full,
+				rh,
+				"#0c1a2c",
+				0
+			));
+			c.push(page::rect(
+				left,
+				y,
+				4.0,
+				rh,
+				ACCENT,
+				0
+			));
+		}
+		c.push(page::rect(
+			left,
+			y + rh - 1.0,
+			full,
+			1.0,
+			GRID,
+			0
+		));
+		fitted(
+			c,
+			left + 14.0,
+			y + 27.0,
+			r[1],
+			sans(12.0, INK, own),
+			name_w - 10.0
+		)?;
+		for (j, w) in cols.iter().enumerate() {
+			let x = left + name_w + j as f64 * cw + 8.0;
+			let v = data[format!("{}/{}", r[0], w[0])];
+			if v < 0.0 {
+				fitted(
+					c,
+					x,
+					y + 23.0,
+					"—",
+					mono(11.0, FAINT, false),
+					cw - 18.0
+				)?;
+				continue;
+			}
+			let win = v == ranks[j][2];
+			if win {
+				c.push(page::outline(
+					x - 5.0,
+					y + 4.0,
+					cw - 6.0,
+					rh - 8.0,
+					BEST,
+					1.53,
+					5
+				));
+				c.push(page::text_end(x + cw - 16.0, y + 22.0, "★", sans(10.0, BEST, false)));
+			}
+			let strong = own || win;
+			fitted(
+				c,
+				x,
+				y + 22.0,
+				ms(v),
+				mono(11.0, if strong {
+					INK
+				} else {
+					MUTED
+				}, strong),
+				cw - 18.0
+			)?;
+			c.push(page::rect(
+				x,
+				y + 30.0,
+				cw - 18.0,
+				4.0,
+				GRID,
+				2
+			));
+			let part = clamp(v.ln() / 5000.0.ln(), 0.02, 1.0);
+			c.push(page::rect(
+				x,
+				y + 30.0,
+				(cw - 18.0) * part,
+				4.0,
+				if own {
+					ACCENT
+				} else {
+					NEUTRAL
+				},
+				2
+			));
+		}
+	}
+	let tb = y0 + 36.0 + rows.len() as f64 * rh;
+	c.push(page::rect(
+		left,
+		tb,
+		full,
+		40.0,
+		PANEL,
+		0
+	));
+	fitted(
+		c,
+		left + 14.0,
+		tb + 17.0,
+		"rnx's place",
+		sans(10.5, MUTED, true),
+		name_w - 10.0
+	)?;
+	let short = [];
+	for (j, r) in ranks.iter().enumerate() {
+		if r[1] != rows.len() {
+			short.push(format!("{} on {}", r[1], cols[j][1]));
+		}
+		fitted(
+			c,
+			left + name_w + j as f64 * cw + 8.0,
+			tb + 26.0,
+			ordinal(r[0]),
+			mono(12.0, INK, true),
+			cw - 8.0
+		)?;
+	}
+	let note = if short.len() == 0 {
+		""
+	} else {
+		format!(" ({})", join(short, ", "))
+	};
+	fitted(
+		c,
+		left + 14.0,
+		tb + 33.0,
+		format!("of {}{}", rows.len(), note),
+		sans(10.5, MUTED, false),
+		name_w - 10.0
+	)?;
+
+	let fy = tb + 84.0;
+	c.push(page::rect(
+		left,
+		fy - 22.0,
+		full,
+		1.0,
+		GRID,
+		0
+	));
+	fitted(
+		c,
+		left,
+		fy,
+		"Each sample is one fresh process from source file to exit, every process pinned to one CPU, every output checked. Compiled rows include the compile.",
+		sans(10.5, MUTED, false),
+		full
+	)?;
+	fitted(
+		c,
+		left,
+		fy + 20.0,
+		"A dash marks an unmeasured cell.",
+		sans(10.5, MUTED, false),
+		full
+	)?;
+	fitted(
+		c,
+		left,
+		fy + 40.0,
+		format!("Full tables, method and versions: {}", args[0]),
+		sans(10.5, MUTED, false),
+		full
+	)?;
+
+	let sheet = page::page(1240.0, fy + 60.0, "#070b12", c);
+	fs::write(args[2], plot::svg(sheet)?)?;
+	fs::write(args[3], plot::png(sheet, "2x")?)?;
+	println!("{} measured cells, {} elements", measured, c.len());
+	Ok(())
+}

@@ -8,7 +8,7 @@ plan_fetches() {
 	manifests=(ci/execute_guard/Cargo.toml Cargo.toml)
 	inventory=()
 	if [[ $successor == true ]]; then return 0; fi
-	manifests+=(adapters/{candle,file-provider,polars,postgres}/Cargo.toml
+	manifests+=(adapters/{candle,file-provider,plot,plot/core,polars,postgres}/Cargo.toml
 		demos/{candle,polars}/Cargo.toml jupyter/Cargo.toml tools/project/Cargo.toml
 		servers/http-postgres/Cargo.toml rune/hegel_tests/Cargo.toml
 		rune/tools/xtask/{measure/harness,column/probe}/Cargo.toml

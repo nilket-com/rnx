@@ -209,6 +209,28 @@
 						]
 					],
 					[
+						"fetch-adapters-plot-Cargo.toml",
+						[
+							"cargo",
+							"+1.100.1",
+							"fetch",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/Cargo.toml"
+						]
+					],
+					[
+						"fetch-adapters-plot-core-Cargo.toml",
+						[
+							"cargo",
+							"+1.100.1",
+							"fetch",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/core/Cargo.toml"
+						]
+					],
+					[
 						"fetch-adapters-polars-Cargo.toml",
 						[
 							"cargo",
@@ -1170,6 +1192,81 @@
 							"adapters/file-provider/Cargo.toml",
 							"--all-targets",
 							"--no-deps",
+							"--",
+							"-D",
+							"warnings"
+						]
+					],
+					[
+						"plot-controls",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/Cargo.toml"
+						]
+					],
+					[
+						"format-plot",
+						[
+							"cargo",
+							"+1.100.1",
+							"fmt",
+							"--manifest-path",
+							"adapters/plot/Cargo.toml",
+							"--check"
+						]
+					],
+					[
+						"clippy-plot",
+						[
+							"cargo",
+							"+1.100.1",
+							"clippy",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/Cargo.toml",
+							"--all-targets",
+							"--no-deps",
+							"--",
+							"-D",
+							"warnings"
+						]
+					],
+					[
+						"plot-core-controls",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/core/Cargo.toml"
+						]
+					],
+					[
+						"format-plot-core",
+						[
+							"cargo",
+							"+1.100.1",
+							"fmt",
+							"--manifest-path",
+							"adapters/plot/core/Cargo.toml",
+							"--check"
+						]
+					],
+					[
+						"clippy-plot-core",
+						[
+							"cargo",
+							"+1.100.1",
+							"clippy",
+							"--locked",
+							"--manifest-path",
+							"adapters/plot/core/Cargo.toml",
+							"--all-targets",
 							"--",
 							"-D",
 							"warnings"
@@ -4289,6 +4386,10 @@
 		{
 			"record": "0462",
 			"change": "Include both reduced root commands in complete and required selections and update the record requirements."
+		},
+		{
+			"record": "0508",
+			"change": "Add eight stages to the complete selection: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. The other scopes are of a record that changes neither package."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

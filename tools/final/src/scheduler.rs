@@ -371,11 +371,13 @@ pub fn conflict(a: &Resources, b: &Resources) -> bool {
 /// `adapters/polars/target/debug` placed immediately after the initial weight-1
 /// heavy lane heads to avoid early queued-run head-of-line blocking), preserving
 /// relative order within every shared target lane and keeping ALONE stages last.
-pub const FROZEN_ADMISSION_ORDER: [&str; 115] = [
+pub const FROZEN_ADMISSION_ORDER: [&str; 123] = [
 	"commit-discipline",
 	"fetch-Cargo.toml",
 	"fetch-tools-project-Cargo.toml",
 	"fetch-adapters-candle-Cargo.toml",
+	"fetch-adapters-plot-Cargo.toml",
+	"fetch-adapters-plot-core-Cargo.toml",
 	"fetch-adapters-polars-Cargo.toml",
 	"fetch-adapters-postgres-Cargo.toml",
 	"fetch-demos-candle-Cargo.toml",
@@ -411,6 +413,8 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 115] = [
 	"format-final",
 	"format-engine-image",
 	"format-file-provider",
+	"format-plot",
+	"format-plot-core",
 	"file-oracle-stock-build",
 	"inventory",
 	"column-host",
@@ -438,6 +442,8 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 115] = [
 	"engine-image-controls",
 	"clippy-engine-image",
 	"file-provider-controls",
+	"plot-controls",
+	"plot-core-controls",
 	"lint-package-xtask",
 	"project-suite",
 	"lint-check-demos-candle-Cargo.toml",
@@ -461,6 +467,8 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 115] = [
 	"suite-adapter-candle",
 	"lint-package-measure-harness",
 	"clippy-file-provider",
+	"clippy-plot",
+	"clippy-plot-core",
 	"suite-adapter-postgres",
 	"clippy-adapter-postgres",
 	"clippy-adapter-candle",
@@ -491,7 +499,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 115] = [
 
 /// Pinned SHA-256 of `FROZEN_ADMISSION_ORDER.join("\n")` (ADR 0409 Step 2).
 pub const FROZEN_ADMISSION_ORDER_SHA256: &str =
-	"6bc40b6ca3dacc822b65993a92739ea0f1e6ffbcc9e5e128a97b1f94bc459cde";
+	"8814edd068be8b3590cf316b1a3dc73f038d548248352d2889c8a18727c86df3";
 
 /// Compute the SHA-256 hex digest of [`FROZEN_ADMISSION_ORDER`] joined by `'\n'`.
 pub fn frozen_admission_order_sha256() -> String {

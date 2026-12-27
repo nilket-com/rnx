@@ -1,0 +1,195 @@
+// Words for a page that plot::svg and plot::png draw (ADR 0508).
+// Put this file beside a script and declare `mod page;`.
+// Lengths are in page units and y grows downward. Colors are "#rrggbb".
+// Fonts are "sans", "sans-bold", "mono" and "mono-bold", and those of `fonts`.
+
+pub fn page(width, height, background, items) {
+	#{ width, height, background, items }
+}
+
+// a filled rectangle; `radius` rounds its corners
+pub fn rect(x, y, width, height, fill, radius) {
+	#{
+		kind: "rect",
+		x,
+		y,
+		width,
+		height,
+		fill,
+		radius
+	}
+}
+
+// the outline of a rectangle, centered on its edge
+pub fn outline(x, y, width, height, stroke, stroke_width, radius) {
+	#{
+		kind: "rect",
+		x,
+		y,
+		width,
+		height,
+		stroke,
+		stroke_width,
+		radius
+	}
+}
+
+pub fn line(x1, y1, x2, y2, stroke, stroke_width) {
+	#{
+		kind: "line",
+		x1,
+		y1,
+		x2,
+		y2,
+		stroke,
+		stroke_width
+	}
+}
+
+// what a text looks like, for `text` and its two relatives
+pub fn style(font, size, fill) {
+	#{ font, size, fill }
+}
+
+// a text that starts at x, with its baseline at y
+pub fn text(x, y, text, style) {
+	anchored(x, y, text, style, "start")
+}
+
+pub fn text_middle(x, y, text, style) {
+	anchored(x, y, text, style, "middle")
+}
+
+pub fn text_end(x, y, text, style) {
+	anchored(x, y, text, style, "end")
+}
+
+fn anchored(x, y, text, style, anchor) {
+	#{
+		kind: "text",
+		x,
+		y,
+		text,
+		font: style.font,
+		size: style.size,
+		fill: style.fill,
+		anchor
+	}
+}
+
+// a page with fonts from files, for example
+// `font("lato", fs::read_bytes("Lato-Bold.ttf")?)`
+pub fn page_with_fonts(width, height, background, fonts, items) {
+	#{ width, height, background, fonts, items }
+}
+
+pub fn font(name, bytes) {
+	#{ name, bytes }
+}
+
+// one weight of a variable font, from 1 to 1000
+pub fn font_weight(name, bytes, weight) {
+	#{ name, bytes, weight }
+}
+
+pub fn circle(x, y, radius, fill) {
+	#{ kind: "circle", x, y, radius, fill }
+}
+
+// lines from point to point; a point is `[x, y]`
+pub fn path(points, stroke, stroke_width) {
+	#{ kind: "path", points, stroke, stroke_width }
+}
+
+pub fn polygon(points, fill) {
+	#{ kind: "path", points, closed: true, fill }
+}
+
+// a rectangle whose color changes from `from` to `to`, two points in
+// fractions of its width and height
+pub fn gradient(x, y, width, height, from, to, colors) {
+	#{
+		kind: "gradient",
+		x,
+		y,
+		width,
+		height,
+		from,
+		to,
+		colors
+	}
+}
+
+// "circle", "square", "diamond", "triangle", "triangle-down", "plus", "cross"
+// or "triangle-left": the shapes of `markers()` in chart.rn, in that order
+pub fn marker(shape, x, y, size, fill) {
+	let (x, y, r) = (x as f64, y as f64, size as f64 / 2.0);
+	if shape == "circle" {
+		return circle(x, y, r, fill);
+	}
+	if shape == "square" {
+		let half = r * 0.89;
+		return rect(
+			x - half,
+			y - half,
+			half * 2.0,
+			half * 2.0,
+			fill,
+			r / 4.0
+		);
+	}
+	let (tip, base, side) = (r * 1.3, r * 0.8, r * 1.25);
+	let (a, b) = (r * 0.42, r * 1.25);
+	let points = match shape {
+		"diamond" => [[0.0, -b], [b, 0.0], [0.0, b], [-b, 0.0]],
+		"triangle" => [[0.0, -tip], [side, base], [-side, base]],
+		"triangle-down" => [[0.0, tip], [side, -base], [-side, -base]],
+		"triangle-left" => [[-tip, 0.0], [base, -side], [base, side]],
+		"plus" => plus(a, b),
+		"cross" => {
+			let out = [];
+			for [x, y] in plus(a, b) {
+				out.push([(x - y) * 0.7071067811865476, (x + y) * 0.7071067811865476]);
+			}
+			out
+		}
+		// no item has this kind, so the page is refused at it
+		_ => return #{ kind: `marker ${shape}` },
+	};
+	let out = [];
+	for [dx, dy] in points {
+		out.push([x + dx, y + dy]);
+	}
+	polygon(out, fill)
+}
+
+fn plus(a, b) {
+	[
+		[-a, -b],
+		[a, -b],
+		[a, -a],
+		[b, -a],
+		[b, a],
+		[a, a],
+		[a, b],
+		[-a, b],
+		[-a, a],
+		[-b, a],
+		[-b, -a],
+		[-a, -a],
+	]
+}
+
+// the same item with an opacity from 0 to 1
+pub fn fade(item, opacity) {
+	let item = item.clone();
+	item.insert("opacity", opacity);
+	item
+}
+
+// the same text with space between its letters
+pub fn track(text, units) {
+	let text = text.clone();
+	text.insert("track", units);
+	text
+}

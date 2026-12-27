@@ -61,68 +61,57 @@
 			[],
 			[],
 			[],
-			[
-				10
-			],
-			[
-				10
-			],
-			[
-				10
-			],
-			[
-				10
-			],
-			[
-				10
-			],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
-			[],
 			[],
 			[],
 			[
 				12
 			],
 			[
-				11
+				12
+			],
+			[
+				12
+			],
+			[
+				12
+			],
+			[
+				12
+			],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[
+				14
 			],
 			[
 				13
 			],
-			[],
 			[
-				84,
-				11
+				15
 			],
 			[],
-			[],
-			[],
-			[],
-			[],
 			[
-				90,
-				11
-			],
-			[],
-			[],
-			[],
-			[],
-			[
-				12
-			],
-			[
+				92,
 				13
 			],
 			[],
@@ -130,6 +119,25 @@
 			[],
 			[],
 			[],
+			[
+				98,
+				13
+			],
+			[],
+			[],
+			[],
+			[],
+			[
+				14
+			],
+			[
+				15
+			],
+			[],
+			[],
+			[],
+			[],
+			[],
 			[],
 			[],
 			[],
@@ -141,7 +149,7 @@
 			[],
 			[],
 			[
-				92
+				100
 			],
 			[]
 		],
@@ -197,6 +205,34 @@
 					"RUST_TEST_THREADS": "4"
 				},
 				"name": "fetch-adapters-candle-Cargo.toml",
+				"resources": [
+					"first"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "fetch-adapters-plot-Cargo.toml",
+				"resources": [
+					"first"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "fetch-adapters-plot-core-Cargo.toml",
 				"resources": [
 					"first"
 				],
@@ -1223,6 +1259,86 @@
 					"RNX_FINAL_STAGE_TOKENS": "7",
 					"RUST_TEST_THREADS": "4"
 				},
+				"name": "plot-controls",
+				"resources": [
+					"<ROOT>/adapters/plot/target/debug"
+				],
+				"weight": 4
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "format-plot",
+				"resources": [],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "clippy-plot",
+				"resources": [
+					"<ROOT>/adapters/plot/target/debug"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "plot-core-controls",
+				"resources": [
+					"<ROOT>/adapters/plot/core/target/debug"
+				],
+				"weight": 4
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "format-plot-core",
+				"resources": [],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "clippy-plot-core",
+				"resources": [
+					"<ROOT>/adapters/plot/core/target/debug"
+				],
+				"weight": 1
+			},
+			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
 				"name": "adapter-candle",
 				"resources": [
 					"<ROOT>/adapters/candle/target/debug"
@@ -1730,6 +1846,10 @@
 		{
 			"record": "0462",
 			"change": "Schedule both reduced root tests at weight four on the shared debug lane with the file oracle."
+		},
+		{
+			"record": "0508",
+			"change": "Schedule eight stages: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. Tests have weight four, each package has a target lane of its own, and no stage has a producer. Later positions in the producer lists move up."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

@@ -1,0 +1,54 @@
+mod chart;
+
+fn sheet(x, y) {
+	chart::sheet(640, 360, "#ffffff", #{x, y}, chart::figure([chart::line("x", "y")]))
+}
+
+fn reject(path, x, y) {
+	match plot::svg(sheet(x, y)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].data.{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let b = fs::read_bytes("x.bin")?;
+	let c = fs::read_bytes("y.bin")?;
+	let bits = fs::read_bytes("mask.bin")?;
+	let empty = fs::read_bytes("empty.bin")?;
+	let short = fs::read_bytes("one.bin")?;
+	let x = chart::f64_le(b);
+	let y = chart::f64_le_masked(c, bits);
+	let none = #{kind: "f64_le", bytes: empty, validity: empty};
+	let vx = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+	let vy = [1.25, -2, None, 0, 1, 2, 3.25, (), None, 9, 5];
+	let p = sheet(x, y);
+	let svg = plot::svg(p)?;
+	let png = plot::png(p, "1x")?;
+	println!("{}", svg == plot::svg(sheet(vx, vy))?);
+	println!("{}", png == plot::png(sheet(vx, vy), "1x")?);
+	println!("{}", svg == plot::svg(sheet(x, vy))?);
+	println!("{}", png == plot::png(sheet(vx, y), "1x")?);
+	println!("{}", plot::svg(sheet(none, none))? == plot::svg(sheet([], []))?);
+	fs::write("packed.svg", svg)?;
+	fs::write("packed.png", png)?;
+
+	reject("x.kind", #{bytes:b}, y);
+	reject("x.kind", #{kind:"f64", bytes:b}, y);
+	reject("x.kind", #{kind:3, bytes:b}, y);
+	reject("x.extra", #{kind:"f64_le", bytes:b, extra:0}, y);
+	reject("x.bytes", #{kind:"f64_le"}, y);
+	reject("x.bytes", #{kind:"f64_le", bytes:vx}, y);
+	reject("x.bytes", #{kind:"f64_le", bytes:short}, y);
+	reject("y.validity", x, #{kind:"f64_le", bytes:b, validity:"bad"});
+	reject("y.validity", x, #{kind:"f64_le", bytes:b, validity:short});
+	reject("y.validity", x, #{kind:"f64_le", bytes:b, validity:b});
+	reject("y", x, none);
+	reject("y[2]", x, #{kind:"f64_le", bytes:c});
+	Ok(())
+}

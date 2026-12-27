@@ -1,0 +1,18 @@
+mod page;
+
+pub fn main(_args) {
+	// LEGACY
+	let p = page::page(120, 60.0, "#112233", [
+		page::rect(0, 1, 100, 40, "#0000aa", 4),
+		page::outline(0, 1, 100, 40, "#999999", 1.5, 2),
+		#{kind: "line", x1: 0, y1: 0, x2: 100, y2: 50, stroke: "#ffffff"},
+		page::text_middle(10, 25, "Test & <>", page::style("sans", 14, "#ffffff")),
+	]);
+	fs::write("page.svg", plot::svg(p)?)?;
+	fs::write("page.png", plot::png(p, "2x")?)?;
+	println!("{}", plot::text_width("Test & <>", "sans", 14.0)?);
+	println!("{:?}", plot::png(p, "0x"));
+	println!("{:?}", plot::png(p, "4294967296x"));
+	println!("{:?}", plot::png(page::page(10, 10, "#abcdef", [#{kind:"text"}]), "1x"));
+	Ok(())
+}

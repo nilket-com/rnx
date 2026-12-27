@@ -1,0 +1,86 @@
+mod chart;
+mod page;
+
+use chart::{x_axis, y_axis, line, bar, scatter, figure, place, sheet};
+
+fn reject(path, p) {
+	match plot::svg(p) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+fn report(path, data, parts) {
+	reject(path, sheet(640, 360, "#ffffff", data, parts));
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{ x: [1, 10, 100, 1000], y: [0, 50, 100, 50] };
+	let axis = x_axis().bounds(1, 1000);
+	let y = y_axis().bounds(0, 100);
+	let mark = line("x", "y");
+	let original = figure([mark, axis, y]);
+	let log = figure([mark, axis.log(), y]);
+	let plain = [
+		#{kind:"line", x:"x", y:"y"},
+		#{kind:"x_axis", scale:"log", bounds:[1,1000]},
+		#{kind:"y_axis", scale:"linear", bounds:[0,100]},
+	];
+	let linear = [
+		#{kind:"line", x:"x", y:"y"},
+		#{kind:"x_axis", scale:"linear", bounds:[1,1000]},
+		#{kind:"y_axis", scale:"linear", bounds:[0,100]},
+	];
+	let explicit = sheet(640, 360, "#ffffff", data, linear);
+	let omitted = sheet(640, 360, "#ffffff", data, original);
+	let reused = sheet(640, 360, "#ffffff", data, figure([mark, axis, y]));
+	let expected = plot::svg(explicit)?;
+	let actual = plot::svg(sheet(640, 360, "#ffffff", data, log))?;
+	println!("{}", actual == plot::svg(sheet(640, 360, "#ffffff", data, plain))?);
+	println!("{}", actual != expected);
+	println!("{}", expected == plot::svg(omitted)?);
+	println!("{}", expected == plot::svg(reused)?);
+	println!("{}", plot::png(explicit, "1x")? == plot::png(omitted, "1x")?);
+
+	let bars = #{ cat: ["A","B","C","D"], v: [1,10,100,2000] };
+	let p = page::page(1280, 720, "#ffffff", [
+		place(0, 0, 640, 360, data, log),
+		place(640, 0, 640, 360, #{x:[10,100], y:[1,10]},
+			figure([scatter("x","y"), axis.log(), y_axis().log().bounds(0.1,10)])),
+		place(0, 360, 640, 360, bars,
+			figure([bar("cat","v"), y_axis().bounds(1,1000).log()])),
+		place(640, 360, 640, 360, bars,
+			figure([bar("v","cat"), axis.log()])),
+	]);
+	fs::write("log.svg", plot::svg(p)?)?;
+	fs::write("log.png", plot::png(p, "1x")?)?;
+
+	let m = #{kind:"line", x:"x", y:"y"};
+	report("figure[1].scale", data, [m, #{kind:"x_axis", scale:"log10"}]);
+	report("figure[0].scale", data, [#{kind:"y_axis", scale:1}, m]);
+	report("figure[0].scale", data, [#{kind:"line", x:"x", y:"y", scale:"log"}]);
+	report("figure[1].scale", bars, [#{kind:"bar", x:"cat", y:"v"}, #{kind:"x_axis", scale:"linear"}]);
+	report("figure[1].scale", bars, figure([bar("v","cat"), y_axis().log()]));
+	report("data.x[1]", #{x:[1,0], y:[1,None]}, log);
+	report("data.x[0]", #{x:[-0.0], y:[1]}, log);
+	report("data.y[0]", #{x:[1], y:[-2]}, figure([mark, y_axis().log()]));
+	report("data.x", #{x:[1.79e308], y:[1]}, figure([mark, x_axis().log()]));
+	report("figure[1].bounds", data, figure([mark, x_axis().log().bounds(0,100)]));
+	report("figure[0].bounds", data, figure([x_axis().bounds(10,1).log(), mark]));
+	report("figure[1].bounds", data, figure([mark, x_axis().log().bounds(1,1)]));
+	report("figure[1].bounds", data, figure([mark, x_axis().log().bounds(1,1.0/0.0)]));
+	report("figure[1].bounds", data, figure([mark, x_axis().log().bounds(1,1.0000000000001)]));
+	report("figure[1].bounds", bars, figure([bar("cat","v"), y_axis().log()]));
+	report("figure[0].bounds", #{cat:[], v:[]}, figure([y_axis().log(), bar("cat","v")]));
+	report("data.v[1]", #{cat:["a","b"],v:[(),0.5]}, figure([bar("v","cat"), axis.log()]));
+	report("figure[1].tick_step", data, figure([mark, axis.log().tick_step(2)]));
+	report("figure[0].tick_step", data, figure([axis.tick_step(2).log(), y, mark]));
+	report("data.x[0]", #{x:[1.0/0.0], y:[1]}, log);
+	reject("width", sheet(70, 360, "#ffffff", data, log));
+	Ok(())
+}

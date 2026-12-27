@@ -1,0 +1,51 @@
+mod chart;
+mod page;
+
+pub fn main(_args) {
+	// LEGACY
+	let base = chart::line("x", "y");
+	let original = chart::figure([
+		chart::title("Line"), chart::x_axis(), chart::y_axis(), base,
+	]);
+	let second = chart::figure([base.stroke_width(2)]);
+	let third = chart::figure([base.stroke_width(3)]);
+	println!("{} {}", second[0].stroke_width, third[0].stroke_width);
+
+	let line = chart::place(0, 0, 540, 440,
+		#{ x: [44, 4.0, 24], y: [2, 22, 42] }, original);
+	let bars = chart::place(540, 0, 540, 440,
+		#{ cat: ["A", "A", "B", "B"], group: ["a", "z", "a", "z"], count: [80, 60, 20, 40] },
+		chart::figure([
+			chart::title("Bars"), chart::x_axis(), chart::y_axis(),
+			chart::bar("cat", "count").series("group").bar_width(0.9).category_gap(0),
+		]));
+	let dots = chart::place(0, 440, 540, 360,
+		#{ x: [4, 24, 44, 24], y: [22, 12, 2, 12] },
+		chart::figure([
+			chart::title("Scatter"), chart::x_axis(), chart::y_axis(),
+			chart::scatter("x", "y").point_size(1),
+		]));
+	let p = page::page(1080, 800, "#ffffff", [line, bars, dots]);
+	fs::write("charts.svg", plot::svg(p)?)?;
+	fs::write("charts.png", plot::png(p, "1x")?)?;
+
+	let data = #{ x: [0, 1, 2, 3, 4, 5], y: [0, 1, (), None, 4, 5] };
+	let from_words = chart::sheet(640, 400, "#ffffff", data, chart::figure([
+		chart::title("Gaps"),
+		chart::x_axis().label("Time").bounds(0, 6).tick_step(2),
+		chart::y_axis(),
+		base,
+	]));
+	let plain = #{ width: 640, height: 400, background: "#ffffff", items: [
+		#{ kind: "chart", x: 16, y: 16, width: 608, height: 368, data, figure: [
+			#{ kind: "title", text: "Gaps" },
+			#{ kind: "x_axis", label: "Time", bounds: [0.0, 6], tick_step: 2 },
+			#{ kind: "y_axis" },
+			#{ kind: "line", x: "x", y: "y", stroke_width: 1 },
+		] }
+	] };
+	let svg = plot::svg(from_words)?;
+	println!("{}", svg == plot::svg(plain)?);
+	fs::write("gaps.svg", svg)?;
+	Ok(())
+}

@@ -1,0 +1,89 @@
+mod page;
+use page::{page_with_fonts, font, font_weight, style, text, track, circle, path, polygon, gradient, marker, fade};
+
+fn reject(expected, result) {
+	match result {
+		Err(message) => {
+			if !message.starts_with(format!("{}:", expected)) {
+				println!("expected {}, got {}", expected, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", expected),
+	}
+}
+
+fn bad(field, item) {
+	reject(format!("items[0]{}", field), plot::svg(page::page(100,60,"#ffffff",[item])));
+}
+
+fn bad_fonts(field, fonts) {
+	reject(field, plot::svg(page_with_fonts(100,60,"#ffffff",fonts,[])));
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let bytes = fs::read_bytes("sans.ttf")?;
+	let own = font("local",bytes);
+	let words = "Rust & Rune";
+	let width = plot::text_width(words,"sans",18.0)?;
+	println!("{}", plot::text_width(words,own,18)? == width);
+	let label = text(10,33,words,style("local",18,"#ffffff"));
+	let builtin = text(10,33,words,style("sans",18,"#ffffff"));
+	let a = page_with_fonts(240,60,"#000000",[own],[label]);
+	let b = page::page(240,60,"#000000",[builtin]);
+	println!("{}", plot::svg(a)? == plot::svg(b)?);
+	println!("{}", plot::png(a,"1x")? == plot::png(b,"1x")?);
+	let gold = "#ffd34d";
+	let blue = "#69d9fc";
+	let line = path([[12,80],[80,60],[140,90],[229,54]],blue,3);
+	let p = page_with_fonts(240,140,"#0a1020",[own],[
+		gradient(0,0,240,50,[0,0],[1,0.3],["#0a1020","#183352"]),
+		track(label,2),
+		fade(line,0.75),
+		#{kind:"circle",x:80,y:60,radius:7,fill:gold,stroke:"#ffffff",stroke_width:1},
+		marker("circle",20.0,118.0,16.0,blue),
+		marker("square",60,118,16,blue),
+		marker("triangle",100.0,118.0,16.0,blue),
+		marker("diamond",140.0,118.0,16.0,blue),
+		fade(polygon([[170,130],[190,106],[210,130]],gold),0.5),
+	]);
+	fs::write("poster.svg",plot::svg(p)?)?;
+	fs::write("poster.png",plot::png(p,"2x")?)?;
+
+	bad(".opacity",fade(line,-1));
+	bad(".opacity",fade(builtin,1.01));
+	bad(".opacity",fade(circle(2,3,4,gold),false));
+	bad(".opacity",fade(#{kind:"chart"},1));
+	bad(".track",track(builtin,1.0/0.0));
+	bad(".track",track(builtin,false));
+	bad(".font",label);
+	bad(".radius",circle(2,3,-1,gold));
+	bad(".kind",marker("star",2,3,4,gold));
+	bad("",#{kind:"circle",x:1,y:1,radius:1});
+	bad(".stroke_width",#{kind:"circle",x:1,y:1,radius:1,stroke_width:1});
+	bad("",#{kind:"path",points:[[0,0],[2,2]]});
+	bad(".closed",#{kind:"path",points:[],closed:1,fill:blue});
+	bad(".points",path(1,blue,1));
+	bad(".points[1]",path([[0,0],[1]],blue,1));
+	bad(".points[1][0]",path([[0,0],["x",2]],blue,1));
+	bad(".points[0].y",path([[1,1.0/0.0]],blue,1));
+	bad(".stroke_width",path([[1,1]],blue,-1));
+	bad(".from",gradient(0,0,10,10,[0,2],[1,1],[blue,gold]));
+	bad(".to",gradient(0,0,10,10,[0,0],[0,0],[blue,gold]));
+	bad(".to[1]",gradient(0,0,10,10,[0,0],[1,false],[blue,gold]));
+	bad(".colors",gradient(0,0,10,10,[0,0],[1,1],[blue]));
+	bad(".colors[1]",gradient(0,0,10,10,[0,0],[1,1],[blue,"yellow"]));
+	bad_fonts("fonts",false);
+	bad_fonts("fonts",[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]);
+	bad_fonts("fonts[0]",[false]);
+	bad_fonts("fonts[0].name",[font("",bytes)]);
+	bad_fonts("fonts[0].name",[font("mono",bytes)]);
+	bad_fonts("fonts[1].name",[own,own]);
+	bad_fonts("fonts[0].bytes",[font("abc",[])]);
+	bad_fonts("fonts[0].weight",[font_weight("abc",bytes,500)]);
+	bad_fonts("fonts[0].weight",[font_weight("abc",bytes,1001)]);
+	reject("font.weight",plot::text_width(words,font_weight("abc",bytes,"bold"),12));
+	reject("font.bytes",plot::text_width(words,font("abc",false),12));
+	reject("size",plot::text_width(words,"sans",false));
+	Ok(())
+}

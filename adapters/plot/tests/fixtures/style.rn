@@ -1,0 +1,74 @@
+mod chart;
+mod page;
+use chart::{title, line, scatter, bar, x_axis, y_axis, palette, legend, figure, place, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let colors = palette(["#cc00aa", "#00aabb"]);
+	let data = #{x:["B","A","C","A"], y:[1,4,3,2], s:["red","red","blue","red"]};
+	let mark = line("x","y").series("s");
+	let parts = figure([
+		title("Rank").font_size(24), x_axis(), y_axis().hide(),
+		mark.point_size(2), colors, legend().hide(),
+	]);
+	let plain = [
+		#{kind:"title", text:"Rank", font_size:24}, #{kind:"x_axis", hide:false},
+		#{kind:"y_axis", hide:true}, #{kind:"line", x:"x", y:"y", series:"s", point_size:2},
+		#{kind:"palette", colors:["#cc00aa","#00aabb"]}, #{kind:"legend", hide:true},
+	];
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",data,parts))? ==
+		plot::svg(sheet(640,360,"#ffffff",data,plain))?);
+	let original = sheet(640,360,"#ffffff",data,figure([mark]));
+	let defaults = sheet(640,360,"#ffffff",data,figure([mark,legend(),x_axis(),y_axis()]));
+	println!("{}", plot::svg(original)? == plot::svg(defaults)?);
+	let bars = #{x:["A","B","C","D"], y:[12.34,-0.5,0,None]};
+	let dots = #{x:["cat","dog"], y:["north","south"]};
+	let p = page::page(1280,720,"#ffffff",[
+		place(0,0,640,360,data,parts),
+		place(640,0,640,360,bars,figure([bar("x","y").labels(3),y_axis().hide()])),
+		place(0,360,640,360,bars,figure([bar("y","x").labels(2.0),x_axis().hide()])),
+		place(640,360,640,360,dots,figure([scatter("x","y"),colors])),
+	]);
+	fs::write("style.svg",plot::svg(p)?)?;
+	fs::write("style.png",plot::png(p,"1x")?)?;
+
+	let b = bar("x","y");
+	reject("figure[1].font_size", data, figure([mark,title("T").font_size(5)]));
+	reject("figure[0].font_size", data, figure([title("T").font_size("16"),mark]));
+	reject("figure[0].point_size", data, figure([mark.point_size(9)]));
+	reject("figure[0].point_size", data, figure([mark.point_size(true)]));
+	reject("figure[0].labels", bars, figure([b.labels(0)]));
+	reject("figure[0].labels", bars, figure([b.labels(18)]));
+	reject("figure[0].labels", bars, figure([b.labels(-1)]));
+	reject("figure[0].labels", bars, figure([b.labels(1.5)]));
+	reject("figure[0].labels", bars, figure([b.labels(4294967296)]));
+	reject("figure[0].labels", bars, figure([b.labels(false)]));
+	reject("figure[0].labels", data, figure([mark.labels(2)]));
+	reject("figure[1].bounds", bars, figure([b.labels(2),y_axis().bounds(-1,12.34)]));
+	reject("figure[1].hide", data, [plain[3],#{kind:"x_axis",hide:1}]);
+	reject("figure[0].hide", data, [#{kind:"legend",hide:()},plain[3]]);
+	reject("figure[1].colors", data, figure([mark,palette([])]));
+	reject("figure[1].colors", data, figure([mark,palette(["#ffeeaa"]),legend().hide()]));
+	reject("figure[1].colors", data, figure([mark,palette([1,2,3,4,5,6,7,8,9])]));
+	reject("figure[1].colors", data, figure([mark,palette("red")]));
+	reject("figure[1].colors[1]", data, figure([mark,palette(["#112233","red"])]));
+	reject("figure[1].colors[0]", data, figure([mark,palette([42])]));
+	reject("figure[2]", data, figure([mark,colors,colors]));
+	reject("figure[2]", data, figure([mark,legend(),legend()]));
+	reject("figure[1].scale", data, figure([mark,x_axis().log()]));
+	reject("figure[0].y", dots, figure([line("x","y")]));
+	reject("data.x[1]", #{x:["A",None],y:[0,1]}, figure([line("x","y")]));
+	reject("data.y[0]", #{x:[1,2],y:[None,"A"]}, figure([scatter("x","y")]));
+	Ok(())
+}

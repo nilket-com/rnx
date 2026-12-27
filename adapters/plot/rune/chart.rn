@@ -1,0 +1,452 @@
+// Words for the charts that plot::svg and plot::png draw (ADR 0508).
+// Put this file beside a script and declare `mod chart;`.
+
+struct Part {
+	fields,
+}
+
+// Each method returns a changed copy, so a part can be used again.
+impl Part {
+	fn set(self, key, value) {
+		let fields = self.fields.clone();
+		fields.insert(key, value);
+		Part { fields }
+	}
+
+	// x_axis, y_axis
+	fn label(self, text) {
+		self.set("label", text)
+	}
+
+	fn bounds(self, low, high) {
+		self.set("bounds", [low, high])
+	}
+
+	fn tick_step(self, step) {
+		self.set("tick_step", step)
+	}
+
+	// a logarithmic axis: its values are positive, and bars on it need bounds
+	fn log(self) {
+		self.set("scale", "log")
+	}
+
+	// x_axis, y_axis: no ticks, labels and grid lines. legend: no legend
+	fn hide(self) {
+		self.set("hide", true)
+	}
+
+	// keep the grid lines of an axis, and leave out its labels
+	fn hide_labels(self) {
+		self.set("hide_labels", true)
+	}
+
+	// legend: draw the title and the legend, and no plot
+	fn only(self) {
+		self.set("only", true)
+	}
+
+	// title: 16 page units by default
+	fn font_size(self, size) {
+		self.set("font_size", size)
+	}
+
+	// line, bar, scatter: one color for each value of this column
+	fn series(self, field) {
+		self.set("series", field)
+	}
+
+	// line: a factor of 2 page units
+	fn stroke_width(self, factor) {
+		self.set("stroke_width", factor)
+	}
+
+	// histogram: 1, 2 or 5 times a power of ten by default
+	fn bin_width(self, width) {
+		self.set("bin_width", width)
+	}
+
+	// bar, box: the part of its slot that it fills
+	fn bar_width(self, fraction) {
+		self.set("bar_width", fraction)
+	}
+
+	// bar, box: the part of its band that a category leaves free
+	fn category_gap(self, fraction) {
+		self.set("category_gap", fraction)
+	}
+
+	// bar: stack the series of each category, outward from zero
+	fn stacked(self) {
+		self.set("stacked", true)
+	}
+
+	// stacked bar: show each nonnegative value as a share of its category
+	fn percent(self) {
+		self.set("percent", true)
+	}
+
+	// bar: its value or stack total, with this many significant digits
+	fn labels(self, digits) {
+		self.set("labels", digits)
+	}
+
+	// scatter: a factor of a radius of 3 page units. line: points of this size
+	fn point_size(self, factor) {
+		self.set("point_size", factor)
+	}
+}
+
+pub fn title(text) {
+	Part { fields: #{ kind: "title", text } }
+}
+
+pub fn x_axis() {
+	Part { fields: #{ kind: "x_axis" } }
+}
+
+pub fn y_axis() {
+	Part { fields: #{ kind: "y_axis" } }
+}
+
+// colors such as "#3b9eff" in the order of the series
+pub fn palette(colors) {
+	Part { fields: #{ kind: "palette", colors } }
+}
+
+pub fn legend() {
+	Part { fields: #{ kind: "legend" } }
+}
+
+// a shape for each series: circle, square, diamond, triangle and so on
+pub fn markers() {
+	Part { fields: #{ kind: "markers" } }
+}
+
+// series that are drawn heavier and over the others
+pub fn focus(names) {
+	Part { fields: #{ kind: "focus", names } }
+}
+
+// all series in their order, so that colors stay when one has no rows
+pub fn series_order(names) {
+	Part { fields: #{ kind: "series_order", names } }
+}
+
+// the color behind the plot
+pub fn panel(color) {
+	Part { fields: #{ kind: "panel", color } }
+}
+
+pub fn line(x, y) {
+	Part { fields: #{ kind: "line", x, y } }
+}
+
+pub fn bar(x, y) {
+	Part { fields: #{ kind: "bar", x, y } }
+}
+
+// counts of the numbers in a column
+pub fn histogram(x) {
+	Part { fields: #{ kind: "histogram", x } }
+}
+
+// quartiles, whiskers and outliers of the numbers of each category
+pub fn box(x, y) {
+	Part { fields: #{ kind: "box", x, y } }
+}
+
+pub fn scatter(x, y) {
+	Part { fields: #{ kind: "scatter", x, y } }
+}
+
+// a dashed line at a value of the x axis; `.label(text)` names it
+pub fn x_rule(value) {
+	Part { fields: #{ kind: "x_rule", value } }
+}
+
+pub fn y_rule(value) {
+	Part { fields: #{ kind: "y_rule", value } }
+}
+
+pub fn figure(parts) {
+	let out = [];
+	for part in parts {
+		out.push(part.fields);
+	}
+	out
+}
+
+// a chart as an item of a page
+pub fn place(x, y, width, height, data, figure) {
+	#{
+		kind: "chart",
+		x,
+		y,
+		width,
+		height,
+		data,
+		figure
+	}
+}
+
+// a page that holds one chart
+pub fn sheet(width, height, background, data, figure) {
+	let chart = place(
+		16,
+		16,
+		width - 32,
+		height - 32,
+		data,
+		figure
+	);
+	#{ width, height, background, items: [chart] }
+}
+
+// a column of packed little-endian f64 values, such as the bytes of a file
+pub fn f64_le(bytes) {
+	#{ kind: "f64_le", bytes }
+}
+
+// one bit for each row, the lowest first; a 0 marks a missing value
+pub fn f64_le_masked(bytes, validity) {
+	#{ kind: "f64_le", bytes, validity }
+}
+
+// One chart for each name in the column `field`, side by side in `columns`
+// columns, as items of a page. `area` is `[x, y, width, height]`. All charts
+// have the same series colors and share one legend above them. A title in the
+// figure gives its size to the names of the charts. Columns must be vectors.
+pub fn facets(area, columns, data, field, figure) {
+	if !(columns is i64) || columns < 1 {
+		return Err("facets: columns must be a positive integer");
+	}
+	if !(field is String) || !data.contains_key(field) {
+		return Err("facets: field must name a column");
+	}
+	if !(data[field] is Vec) {
+		return Err(format!("facets: data.{} must be a vector", field));
+	}
+	let count = data[field].len();
+	for (key, column) in data {
+		if !(column is Vec) {
+			return Err(format!("facets: data.{} must be a vector", key));
+		}
+		if column.len() != count {
+			return Err(format!("facets: data.{} has {} rows, not {}", key, column.len(), count));
+		}
+	}
+	let groups = #{};
+	let names = [];
+	let row = 0;
+	for name in data[field] {
+		if !(name is String) {
+			return Err(format!("facets: data.{}[{}] is not a name", field, row));
+		}
+		if !groups.contains_key(name) {
+			groups.insert(name, []);
+			names.push(name);
+		}
+		groups[name].push(row);
+		row += 1;
+	}
+
+	if count == 0 {
+		return Ok([]);
+	}
+
+	if !(area is Vec) || area.len() != 4 {
+		return Err("facets: area must be [x, y, width, height]");
+	}
+	for value in area {
+		if !(value is i64) && !(value is f64) {
+			return Err("facets: area must hold numbers");
+		}
+	}
+	let [left, top, width, height] = area;
+	let (left, top, width, height) = (left as f64, top as f64, width as f64, height as f64);
+	let head = #{ kind: "title", font_size: 14 };
+	let parts = [];
+	let series = [];
+	let marks = [];
+	let ordered = false;
+	let shown = true;
+	for part in figure {
+		if part.kind == "title" {
+			head = part.clone();
+			continue;
+		}
+		if part.kind == "legend" {
+			if let Some(hide) = part.get("hide") {
+				if !(hide is bool) {
+					return Err("facets: legend.hide must be a boolean");
+				}
+				shown = !hide;
+			}
+			continue;
+		}
+		if part.kind == "series_order" {
+			if !part.contains_key("names") || !(part.names is Vec) {
+				return Err("facets: series_order.names must be a vector");
+			}
+			ordered = true;
+			series = part.names;
+		}
+		if part.contains_key("x") {
+			marks.push(part);
+		}
+		parts.push(part);
+	}
+
+	// The first mark of a series decides the swatch, even when the first
+	// panel has no row for that series.
+	let first = #{};
+	let found = [];
+	let horizontal = marks.len() > 1 && names_on_y(marks, data);
+	for mark in marks {
+		if let Some(column) = mark.get("series") {
+			if !(column is String) || !data.contains_key(column) {
+				return Err("facets: series must name a column");
+			}
+			collect_series(first, found, mark, data[column], column)?;
+		} else if marks.len() > 1 {
+			let own = if horizontal || mark.kind == "histogram" { mark.x } else { mark.y };
+			collect_series(first, found, mark, [own], own)?;
+		}
+	}
+	if !ordered && found.len() > 0 {
+		series = found;
+		parts.push(#{ kind: "series_order", names: series });
+	}
+
+	let items = [];
+	if series.len() > 8 {
+		return Err("facets: series_order.names has more than 8 names");
+	}
+	if shown && series.len() > 1 {
+		// as many rows as the names need, with the widest swatch
+		let rows = 1;
+		let used = 0.0;
+		for name in series {
+			if !(name is String) {
+				return Err("facets: series_order.names must hold strings");
+			}
+			let need = 28.0 + plot::text_width(name, "sans", 12)?;
+			if used > 0.0 && used + need > width {
+				rows += 1;
+				used = 0.0;
+			}
+			used += need + 16.0;
+		}
+		let high = 18.0 * rows as f64 + 14.0;
+		if marks.len() == 0 {
+			return Err("facets: the figure needs a mark");
+		}
+		let (keys, legend) = swatches(parts, series, first, marks[0]);
+		items.push(place(left, top, width, high, keys, legend));
+		top += high;
+		height -= high;
+	}
+
+	let lines = (names.len() - 1) / columns + 1;
+	let wide = (width - 32.0 * (columns - 1) as f64) / columns as f64;
+	let high = (height - 24.0 * (lines - 1) as f64) / lines as f64;
+	if wide <= 0.0 || high <= 0.0 {
+		return Err("facets: area leaves no room for the charts");
+	}
+	let at = 0;
+	for name in names {
+		let own = #{};
+		for (key, column) in data {
+			let cells = [];
+			for row in groups[name] {
+				cells.push(column[row]);
+			}
+			own.insert(key, cells);
+		}
+		let title = head.clone();
+		title.insert("text", name);
+		let chart = [title, #{ kind: "legend", hide: true }];
+		for part in parts {
+			chart.push(part);
+		}
+		let x = left + (wide + 32.0) * (at % columns) as f64;
+		let y = top + (high + 24.0) * (at / columns) as f64;
+		items.push(place(
+			x,
+			y,
+			wide,
+			high,
+			own,
+			chart
+		));
+		at += 1;
+	}
+	Ok(items)
+}
+
+// The core names an ungrouped layer by x when y holds names.
+fn names_on_y(marks, data) {
+	for mark in marks {
+		if let Some(y) = mark.get("y") {
+			if y is String && data.contains_key(y) {
+				for cell in data[y] {
+					if cell is String {
+						return true;
+					}
+					if cell is i64 || cell is f64 {
+						break;
+					}
+				}
+			}
+		}
+	}
+	false
+}
+
+fn collect_series(first, names, mark, values, column) {
+	let row = 0;
+	for name in values {
+		if !(name is String) {
+			return Err(format!("facets: data.{}[{}] is not a name", column, row));
+		}
+		if !first.contains_key(name) {
+			if names.len() == 8 {
+				return Err(format!("facets: data.{}[{}] gives more than 8 series", column, row));
+			}
+			first.insert(name, mark);
+			names.push(name);
+		}
+		row += 1;
+	}
+	Ok(())
+}
+
+// One key per name. The legend needs the shape of each mark but none of
+// the panels' values, bounds or rules. A missing y leaves the plot empty.
+fn swatches(parts, names, first, fallback) {
+	let keys = #{x:["key"],y:[None]};
+	let legend = [#{kind:"legend",only:true}];
+	for part in parts {
+		if part.kind == "palette" || part.kind == "markers" ||
+			part.kind == "panel" || part.kind == "series_order" {
+			legend.push(part);
+		}
+	}
+	let i = 0;
+	for name in names {
+		let mark = if let Some(m) = first.get(name) { m } else { fallback };
+		let column = format!("s{}", i);
+		keys.insert(column, [name]);
+		let key = if mark.kind == "scatter" {
+			scatter("x","y")
+		} else if mark.kind == "line" {
+			if mark.contains_key("point_size") { line("x","y").point_size(1) } else { line("x","y") }
+		} else {
+			bar("x","y")
+		};
+		legend.push(key.series(column).fields);
+		i += 1;
+	}
+	(keys, legend)
+}

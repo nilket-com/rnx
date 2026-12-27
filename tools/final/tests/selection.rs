@@ -128,6 +128,29 @@ fn selections_match_the_witness() {
 		61..61,
 		["root-tests-builtin-only", "root-tests-no-defaults"],
 	);
+	for (earlier, plot) in [
+		(
+			"fetch-adapters-candle-Cargo.toml",
+			&[
+				"fetch-adapters-plot-Cargo.toml",
+				"fetch-adapters-plot-core-Cargo.toml",
+			][..],
+		),
+		(
+			"clippy-file-provider",
+			&[
+				"plot-controls",
+				"format-plot",
+				"clippy-plot",
+				"plot-core-controls",
+				"format-plot-core",
+				"clippy-plot-core",
+			],
+		),
+	] {
+		let at = expected_names.iter().position(|n| *n == earlier).unwrap() + 1;
+		expected_names.splice(at..at, plot.iter().copied());
+	}
 	assert_eq!(complete_names, expected_names);
 
 	let commands = catalog::commands(&out, &root).unwrap();
@@ -163,7 +186,7 @@ fn selections_match_the_witness() {
 		.map(|row| row[0].as_str().unwrap().to_owned())
 		.collect();
 	assert_eq!(stages, expected);
-	assert_eq!(stages.len(), 52);
+	assert_eq!(stages.len(), 56);
 	assert_eq!(quality["publication_eligible"], false);
 
 	let names = ["format".to_string(), "lint-package-no-std".to_string()];

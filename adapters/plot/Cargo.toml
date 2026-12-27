@@ -1,0 +1,18 @@
+[package]
+name = "rnx-plot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "A Rune extension for measuring text and drawing pages (ADR 0508)"
+
+[workspace]
+exclude = ["core"]
+
+[dependencies]
+rnx = { path = "../..", default-features = false, features = ["count-allocations"] }
+rnx-plot-core = { path = "core" }
+
+# Reinvoke the test executable with a VM-only function to exercise legacy files.
+[[test]]
+name = "files"
+harness = false

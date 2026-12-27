@@ -1,0 +1,13 @@
+[package]
+name = "rnx-plot-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Measures text and draws a page to SVG and PNG (ADR 0508)"
+
+[workspace]
+
+[dependencies]
+png = "=0.18.1"
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "variable-fonts", "gvar-alloc"] }

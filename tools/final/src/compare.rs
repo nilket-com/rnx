@@ -1302,7 +1302,7 @@ enum HostMode {
 
 fn check_host_stage_counts(nano: usize, strix: usize) -> Result<()> {
 	anyhow::ensure!(
-		matches!((nano, strix), (113, 113) | (115, 115)),
+		matches!((nano, strix), (113, 113) | (115, 115) | (123, 123)),
 		"unsupported host stage counts (nano {nano}, strix {strix})"
 	);
 	Ok(())
@@ -1643,10 +1643,10 @@ mod tests {
 
 	#[test]
 	fn host_comparison_requires_matching_supported_stage_counts() {
-		for count in [113, 115] {
+		for count in [113, 115, 123] {
 			check_host_stage_counts(count, count).unwrap();
 		}
-		for (nano, strix) in [(113, 115), (115, 113), (114, 114)] {
+		for (nano, strix) in [(113, 115), (115, 113), (115, 123), (123, 115), (114, 114)] {
 			let error = check_host_stage_counts(nano, strix).unwrap_err();
 			assert_eq!(
 				error.to_string(),

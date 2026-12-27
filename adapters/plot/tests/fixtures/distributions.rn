@@ -1,0 +1,67 @@
+mod chart;
+mod page;
+use chart::{histogram, x_axis, y_axis, figure, place, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{x:[0.5, (), 1, 1.5, 3.5]};
+	let h = histogram("x");
+	let bins = figure([h.bin_width(1)]);
+	let plain = [#{kind:"histogram", x:"x", bin_width:1.0}];
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",data,bins))? ==
+		plot::svg(sheet(640,360,"#ffffff",data,plain))?);
+	let groups = #{
+		x:["B","B","B","B","B","A","A","A","A","A","C"],
+		y:[1,2,3,4,10,10,20,30,40,100,None],
+		s:["first","first","first","first","first","next","next","next","next","next","next"]
+	};
+	let boxes = chart::box("x","y");
+	let defaults = [#{kind:"box", x:"x", y:"y", bar_width:0.6, category_gap:0}];
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",groups,figure([boxes])))? ==
+		plot::svg(sheet(640,360,"#ffffff",groups,defaults))?);
+	let packed = #{x:#{kind:"f64_le",bytes:fs::read_bytes("x.bin")?}};
+	let auto = figure([h]);
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",packed,auto))? ==
+		plot::svg(sheet(640,360,"#ffffff",#{x:[0,1,2,3,4,5,6,7,8,9,10]},auto))?);
+	let p = page::page(1280,720,"#ffffff",[
+		place(0,0,640,360,data,bins),
+		place(640,0,640,360,packed,auto),
+		place(0,360,640,360,groups,figure([boxes.series("s"), y_axis().log()])),
+		place(640,360,640,360,groups,figure([chart::box("y","x").bar_width(0.8).category_gap(0.1)])),
+	]);
+	fs::write("distributions.svg",plot::svg(p)?)?;
+	fs::write("distributions.png",plot::png(p,"1x")?)?;
+
+	reject("figure[0].x", data, figure([histogram("other")]));
+	reject("figure[0].x", groups, figure([h]));
+	reject("figure[0].y", data, [#{kind:"histogram",x:"x",y:"count"}]);
+	reject("figure[0].bin_width", data, figure([h.bin_width("auto")]));
+	reject("figure[0].bin_width", data, figure([h.bin_width(0)]));
+	reject("figure[0].bin_width", data, figure([h.bin_width(-1)]));
+	reject("figure[0].bin_width", data, figure([h.bin_width(0.0/0.0)]));
+	reject("figure[0].bin_width", data, figure([h.bin_width(0.0001)]));
+	reject("figure[0].series", data, figure([h.series("x")]));
+	reject("figure[1].scale", data, figure([h, x_axis().log()]));
+	reject("figure[1].bounds", data, figure([h, y_axis().log()]));
+	reject("data.x[1]", #{x:[1,1.0/0.0]}, figure([h]));
+	reject("figure[0].y", data, figure([boxes]));
+	reject("figure[0].x", groups, figure([chart::box("y","y")]));
+	reject("figure[0].x", groups, figure([chart::box("x","s")]));
+	reject("figure[0].bar_width", groups, figure([boxes.bar_width(0)]));
+	reject("figure[0].category_gap", groups, figure([boxes.category_gap(1)]));
+	reject("figure[0].labels", groups, figure([boxes.labels(3)]));
+	reject("figure[0].series", groups, figure([boxes.series("y")]));
+	reject("data.y[0]", #{x:["A"], y:[0]}, figure([boxes, y_axis().log()]));
+	Ok(())
+}

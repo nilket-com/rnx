@@ -1,0 +1,56 @@
+mod chart;
+mod page;
+use chart::{line, scatter, x_axis, y_axis, markers, focus, panel, palette, figure, place, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let dots = #{x:[1,2,3,4,5,6,7,8], y:[1,3,2,4,3,5,4,6], s:["a","b","c","d","e","f","g","h"]};
+	let points = scatter("x","y").series("s").point_size(2);
+	let parts = figure([points,markers(),panel("#f2f1ed"),x_axis().hide_labels(),y_axis().hide_labels()]);
+	let plain = [
+		#{kind:"scatter",x:"x",y:"y",series:"s",point_size:2}, #{kind:"markers"},
+		#{kind:"panel",color:"#f2f1ed"}, #{kind:"x_axis",hide_labels:true}, #{kind:"y_axis",hide_labels:true},
+	];
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",dots,parts))? ==
+		plot::svg(sheet(640,360,"#ffffff",dots,plain))?);
+	let data = #{x:[1,2,1,2],y:[1,2,2,1],s:["first","first","second","second"]};
+	let lines = line("x","y").point_size(1).series("s");
+	let colors = palette(["#bd3745","#27558d"]);
+	let front = figure([lines,colors,markers(),focus(["first"])]);
+	let duplicate = figure([lines,colors,markers(),focus(["first","first"])]);
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",data,front))? ==
+		plot::svg(sheet(640,360,"#ffffff",data,duplicate))?);
+	let p = page::page(1330,392,"#ffffff",[
+		place(16,16,640,360,dots,parts),
+		place(674,16,640,360,data,front),
+	]);
+	fs::write("markers.svg",plot::svg(p)?)?;
+	fs::write("markers.png",plot::png(p,"1x")?)?;
+
+	reject("figure[1].names", dots, [plain[0],#{kind:"focus"}]);
+	reject("figure[1].names", dots, figure([points,focus("a")]));
+	reject("figure[1].names", dots, figure([points,focus([0,1,2,3,4,5,6,7,8])]));
+	reject("figure[1].names[1]", dots, figure([points,focus(["a",false])]));
+	reject("figure[1].names[1]", dots, figure([points,focus(["a","unknown"])]));
+	reject("figure[1].color", dots, [plain[0],#{kind:"panel"}]);
+	reject("figure[1].color", dots, figure([points,panel("blue")]));
+	reject("figure[1].color", dots, figure([points,panel(1)]));
+	reject("figure[1].label", dots, figure([points,markers().label("a")]));
+	reject("figure[1].hide_labels", dots, figure([points,x_axis().set("hide_labels",1)]));
+	reject("figure[1].hide_labels", dots, figure([points,y_axis().set("hide_labels","yes")]));
+	reject("figure[2]", dots, figure([points,markers(),markers()]));
+	reject("figure[2]", dots, figure([points,panel("#ffffff"),panel("#ffffff")]));
+	reject("figure[2]", dots, figure([points,focus(["a"]),focus(["b"])]));
+	Ok(())
+}

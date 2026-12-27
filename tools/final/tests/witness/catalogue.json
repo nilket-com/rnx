@@ -31,6 +31,8 @@
 			"clippy-engine-image": [],
 			"clippy-file-provider": [],
 			"clippy-final": [],
+			"clippy-plot": [],
+			"clippy-plot-core": [],
 			"column-adapter-integration": [],
 			"column-adapter-unit": [],
 			"column-host": [],
@@ -42,6 +44,8 @@
 			"engine-image-controls": [],
 			"fetch-Cargo.toml": [],
 			"fetch-adapters-candle-Cargo.toml": [],
+			"fetch-adapters-plot-Cargo.toml": [],
+			"fetch-adapters-plot-core-Cargo.toml": [],
 			"fetch-adapters-polars-Cargo.toml": [],
 			"fetch-adapters-postgres-Cargo.toml": [],
 			"fetch-demos-candle-Cargo.toml": [],
@@ -82,6 +86,8 @@
 			"format-package-polars-gen": [],
 			"format-package-site": [],
 			"format-package-xtask": [],
+			"format-plot": [],
+			"format-plot-core": [],
 			"generated-projects": [
 				"project"
 			],
@@ -147,6 +153,8 @@
 			"package-polars-gen": [],
 			"package-site": [],
 			"package-xtask": [],
+			"plot-controls": [],
+			"plot-core-controls": [],
 			"polars-inventories": [],
 			"polars-inventory-preflight": [],
 			"polars-suite": [],
@@ -211,6 +219,28 @@
 					"--locked",
 					"--manifest-path",
 					"adapters/candle/Cargo.toml"
+				]
+			],
+			[
+				"fetch-adapters-plot-Cargo.toml",
+				[
+					"cargo",
+					"+1.100.1",
+					"fetch",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/Cargo.toml"
+				]
+			],
+			[
+				"fetch-adapters-plot-core-Cargo.toml",
+				[
+					"cargo",
+					"+1.100.1",
+					"fetch",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/core/Cargo.toml"
 				]
 			],
 			[
@@ -1181,6 +1211,81 @@
 				]
 			],
 			[
+				"plot-controls",
+				[
+					"cargo",
+					"+1.100.1",
+					"test",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/Cargo.toml"
+				]
+			],
+			[
+				"format-plot",
+				[
+					"cargo",
+					"+1.100.1",
+					"fmt",
+					"--manifest-path",
+					"adapters/plot/Cargo.toml",
+					"--check"
+				]
+			],
+			[
+				"clippy-plot",
+				[
+					"cargo",
+					"+1.100.1",
+					"clippy",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/Cargo.toml",
+					"--all-targets",
+					"--no-deps",
+					"--",
+					"-D",
+					"warnings"
+				]
+			],
+			[
+				"plot-core-controls",
+				[
+					"cargo",
+					"+1.100.1",
+					"test",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/core/Cargo.toml"
+				]
+			],
+			[
+				"format-plot-core",
+				[
+					"cargo",
+					"+1.100.1",
+					"fmt",
+					"--manifest-path",
+					"adapters/plot/core/Cargo.toml",
+					"--check"
+				]
+			],
+			[
+				"clippy-plot-core",
+				[
+					"cargo",
+					"+1.100.1",
+					"clippy",
+					"--locked",
+					"--manifest-path",
+					"adapters/plot/core/Cargo.toml",
+					"--all-targets",
+					"--",
+					"-D",
+					"warnings"
+				]
+			],
+			[
 				"adapter-candle",
 				[
 					"cargo",
@@ -1658,6 +1763,10 @@
 		{
 			"record": "0462",
 			"change": "Add both reduced root test commands after root-tests with no bulk roots."
+		},
+		{
+			"record": "0508",
+			"change": "Add eight stages without bulk roots: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. Written from the record; nothing else changed."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

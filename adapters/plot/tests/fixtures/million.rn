@@ -1,0 +1,21 @@
+// ADR 0508. Run beside chart.rn and x.bin, y.bin (one million little-endian
+// binary64 values each). Arguments are line or scatter, then svg or png.
+mod chart;
+
+pub fn main(args) {
+	// LEGACY
+	let x = #{kind: "f64_le", bytes: fs::read_bytes("x.bin")?};
+	let y = #{kind: "f64_le", bytes: fs::read_bytes("y.bin")?};
+	let mark = match args[0] {
+		"line" => chart::line("x", "y"),
+		"scatter" => chart::scatter("x", "y"),
+		_ => return Err("expected line or scatter"),
+	};
+	let p = chart::sheet(960, 540, "#ffffff", #{x, y}, chart::figure([mark]));
+	match args[1] {
+		"svg" => fs::write("result.svg", plot::svg(p)?)?,
+		"png" => fs::write("result.png", plot::png(p, "1x")?)?,
+		_ => return Err("expected svg or png"),
+	}
+	Ok(())
+}

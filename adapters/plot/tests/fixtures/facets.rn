@@ -1,0 +1,111 @@
+mod chart;
+mod page;
+use chart::{bar, line, scatter, x_axis, x_rule, y_axis, legend, series_order, focus, markers, palette, title, figure, facets, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+fn bad(prefix, result) {
+	match result {
+		Err(message) => {
+			if !message.starts_with(format!("facets: {}", prefix)) {
+				println!("expected {}, got {}", prefix, message);
+			}
+		}
+		Ok(_) => println!("expected a facets error for {}", prefix),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let area = [24,16,960,600];
+	let data = #{
+		region:["North","East","South","West","North","West","North","East","South","West","North","West"],
+		phase:["Plan","Plan","Plan","Plan","Plan","Plan","Run","Run","Run","Run","Run","Run"],
+		ms:[4,5,3,8,7,3,6,8,4,4,9,6],
+		mode:["Cold","Warm","Cold","Warm","Warm","Cold","Cold","Warm","Cold","Warm","Warm","Cold"],
+	};
+	let b = bar("phase","ms").series("mode").category_gap(0.2);
+	let colors = palette(["#255096","#c7571c"]);
+	let axis = y_axis().bounds(0,10);
+	let parts = figure([b,axis,colors,title("Region").font_size(18)]);
+	let items = facets(area,2,data,"region",parts)?;
+	let p = page::page(1008,632,"#ffffff",items);
+	let svg = plot::svg(p)?;
+	fs::write("facets.svg",svg)?;
+	fs::write("facets.png",plot::png(p,"1x")?)?;
+	let order = series_order(["Cold","Warm"]);
+	let explicit = figure([b,axis,colors,title("Region").font_size(18),order]);
+	let same = facets(area,2,data,"region",explicit)?;
+	println!("{}", svg == plot::svg(page::page(1008,632,"#ffffff",same))?);
+	let empty = facets(area,2,#{region:[]}, "region",parts)?;
+	let hidden = facets(area,2,data,"region",figure([b,legend().hide()]))?;
+	println!("{} {} {}",items.len(),hidden.len(),empty.len());
+
+	// A focused series missing from the first panel, and a name with no rows anywhere.
+	let points = scatter("phase","ms").series("mode");
+	let named = series_order(["Warm","Cold","Absent"]);
+	let sparse = #{region:["East","West"],phase:["Plan","Plan"],ms:[3,7],mode:["Cold","Warm"]};
+	let dots = figure([points,named,markers(),focus(["Warm"])]);
+	let panels = facets(area,2,sparse,"region",dots)?;
+	fs::write("sparse.svg",plot::svg(page::page(1008,632,"#ffffff",panels))?)?;
+	let plain = [#{kind:"bar",x:"phase",y:"ms",series:"mode"},
+		#{kind:"series_order",names:["Cold","Warm"]},#{kind:"legend",only:true}];
+	let words = figure([bar("phase","ms").series("mode"),order,legend().only()]);
+	let example = #{phase:["Plan"],ms:[3],mode:["Cold"]};
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",example,plain))? ==
+		plot::svg(sheet(640,360,"#ffffff",example,words))?);
+
+	reject("figure[1].names",example,[plain[0],#{kind:"series_order"}]);
+	reject("figure[1].names",example,figure([b,series_order("Cold")]));
+	reject("figure[1].names",example,figure([b,series_order([0,1,2,3,4,5,6,7,8])]));
+	reject("figure[1].names[1]",example,figure([b,series_order(["Cold",1])]));
+	reject("figure[1].names[1]",example,figure([b,series_order(["Cold","Cold"])]));
+	reject("figure[2]",example,figure([b,order,order]));
+	reject("data.mode[0]",example,figure([b,series_order(["Warm"])]));
+	reject("figure[1].only",example,figure([b,legend().set("only",1)]));
+	reject("figure[1].only",example,figure([b,legend().only().hide()]));
+	// A shared legend has no rows. Horizontal axes and rules belong to the panels.
+	let layered = figure([
+		bar("ms","phase").series("mode"),scatter("ms","phase"),
+		x_axis().bounds(0,10),x_rule(5),
+	]);
+	let across = facets(area,2,data,"region",layered)?;
+	let horizontal = plot::svg(page::page(1008,632,"#ffffff",across))?;
+	fs::write("across.svg",horizontal)?;
+
+	let trends = figure([line("ms","ms").series("mode").point_size(1),markers()]);
+	let lines = facets(area,2,sparse,"region",trends)?;
+	fs::write("trends.svg",plot::svg(page::page(1008,632,"#ffffff",lines))?)?;
+
+	bad("legend.hide",facets(area,2,data,"region",figure([b,legend().set("hide",1)])));
+	bad("the figure",facets(area,2,data,"region",figure([order])));
+	bad("columns",facets(area,0,data,"region",parts));
+	bad("columns",facets(area,1.5,data,"region",parts));
+	bad("area",facets(area,1000,data,"region",parts));
+	bad("area",facets([1,2,3],2,data,"region",parts));
+	bad("area",facets([0,0,"x",1],2,data,"region",parts));
+	bad("field",facets(area,2,data,"other",parts));
+	bad("data.region",facets(area,1,#{region:1},"region",parts));
+	bad("series",facets(area,1,#{region:["A"]},"region",parts));
+	bad("data.mode[1]",facets(area,1,#{region:["A","A"],mode:["a",None]},"region",parts));
+	bad("data.mode[0]",facets(area,1,#{region:["A"],mode:[1]},"region",parts));
+	let many = ["a","b","c","d","e","f","g","h","i"];
+	bad("data.mode[8]",facets(area,1,#{region:many,mode:many},"region",parts));
+	bad("series_order.names",facets(area,2,data,"region",figure([b,series_order(1)])));
+	bad("series_order.names",facets(area,2,data,"region",figure([b,series_order(["a",1])])));
+	bad("series_order.names",facets(area,2,data,"region",figure([b,series_order(many)])));
+	bad("data.ms",facets(area,1,#{region:["A"],ms:[]},"region",parts));
+	bad("data.region[1]",facets(area,1,#{region:["A",None]},"region",parts));
+	let packed = chart::f64_le(fs::read_bytes("stack.bin")?);
+	bad("data.ms",facets(area,1,#{region:["A"],ms:packed},"region",parts));
+	Ok(())
+}

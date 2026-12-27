@@ -12,10 +12,12 @@ pub(crate) const OPTIMIZED_CORE_FEATURES: &str = "emit,workspace,fmt,execution,n
 
 pub use crate::toolchain::{cargo_arg, stable_toolchain};
 
-pub const MANIFESTS: [&str; 8] = [
+pub const MANIFESTS: [&str; 10] = [
 	"Cargo.toml",
 	"tools/project/Cargo.toml",
 	"adapters/candle/Cargo.toml",
+	"adapters/plot/Cargo.toml",
+	"adapters/plot/core/Cargo.toml",
 	"adapters/polars/Cargo.toml",
 	"adapters/postgres/Cargo.toml",
 	"demos/candle/Cargo.toml",
@@ -230,6 +232,12 @@ pub fn package_checks() -> Vec<(&'static str, &'static str, Vec<Command>)> {
 	rows
 }
 
+/// The plot adapter and its core, which is a workspace of its own.
+pub const PLOT: [(&str, &str); 2] = [
+	("adapters/plot/Cargo.toml", "plot"),
+	("adapters/plot/core/Cargo.toml", "plot-core"),
+];
+
 pub const DEMOS: [&str; 3] = [
 	"demos/candle/Cargo.toml",
 	"demos/polars/Cargo.toml",
@@ -410,6 +418,16 @@ pub fn packages() -> BTreeMap<String, Quality> {
 			"clippy-file-provider",
 		),
 	);
+	for (manifest, stage) in PLOT {
+		rows.insert(
+			manifest.into(),
+			owned(
+				&[&format!("{stage}-controls")],
+				&format!("format-{stage}"),
+				&format!("clippy-{stage}"),
+			),
+		);
+	}
 	rows
 }
 
@@ -756,6 +774,8 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 		("final", "tools/final/Cargo.toml"),
 		("engine-image", "engine/image/Cargo.toml"),
 		("file-provider", "adapters/file-provider/Cargo.toml"),
+		(PLOT[0].1, PLOT[0].0),
+		(PLOT[1].1, PLOT[1].0),
 	] {
 		let mut tests = cargo(&["test", "--locked", "--manifest-path", manifest]);
 		if stage == "engine-image" {
@@ -776,7 +796,7 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 		if stage == "engine-image" {
 			// The product's existing lints have their own baseline comparison.
 			lint.extend(strings(&["--features", "linked", "--no-deps"]));
-		} else if stage == "file-provider" {
+		} else if matches!(stage, "file-provider" | "plot") {
 			lint.push("--no-deps".into());
 		}
 		lint.extend(strings(&["--", "-D", "warnings"]));
@@ -1050,6 +1070,12 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 				"clippy-file-provider",
 				"format-file-provider",
 			]);
+		} else if p.starts_with("adapters/plot/") {
+			// The adapter builds the core and holds the notices of both.
+			for (manifest, _) in PLOT {
+				let (tests, format, lint) = quality(manifest)?;
+				add(&[&tests[0], &format, &lint]);
+			}
 		} else if let Some(rest) = p.strip_prefix("adapters/") {
 			let name = rest.split('/').next().unwrap_or("");
 			if !["candle", "polars", "postgres"].contains(&name) {

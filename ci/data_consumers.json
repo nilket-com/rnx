@@ -23,6 +23,42 @@
     }
   },
   "entries": {
+    "adapters/plot/core/fonts/DejaVuSans-Bold.ttf": {
+      "class": "live-fixture",
+      "consumer": {
+        "expression": "include_bytes!(\"../fonts/DejaVuSans-Bold.ttf\")",
+        "path": "adapters/plot/core/src/font.rs"
+      },
+      "max_bytes": 708920,
+      "reason": "Font built into the plot adapter; its text metrics and glyphs define the drawn pages."
+    },
+    "adapters/plot/core/fonts/DejaVuSans.ttf": {
+      "class": "live-fixture",
+      "consumer": {
+        "expression": "include_bytes!(\"../fonts/DejaVuSans.ttf\")",
+        "path": "adapters/plot/core/src/font.rs"
+      },
+      "max_bytes": 759720,
+      "reason": "Font built into the plot adapter; its text metrics and glyphs define the drawn pages."
+    },
+    "adapters/plot/core/fonts/DejaVuSansMono-Bold.ttf": {
+      "class": "live-fixture",
+      "consumer": {
+        "expression": "include_bytes!(\"../fonts/DejaVuSansMono-Bold.ttf\")",
+        "path": "adapters/plot/core/src/font.rs"
+      },
+      "max_bytes": 334268,
+      "reason": "Font built into the plot adapter; its text metrics and glyphs define the drawn pages."
+    },
+    "adapters/plot/core/fonts/DejaVuSansMono.ttf": {
+      "class": "live-fixture",
+      "consumer": {
+        "expression": "include_bytes!(\"../fonts/DejaVuSansMono.ttf\")",
+        "path": "adapters/plot/core/src/font.rs"
+      },
+      "max_bytes": 343140,
+      "reason": "Font built into the plot adapter; its text metrics and glyphs define the drawn pages."
+    },
     "adapters/polars/oracle-results.json": {
       "class": "reviewed-retention",
       "max_bytes": 1135192,
@@ -1190,7 +1226,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/common/witness.rs"
       },
-      "max_bytes": 31956,
+      "max_bytes": 33947,
       "reason": "ADR 0284 witness fixture: expected values generated once from the published Python controller at 2b7323ae (method recorded inside); the Rust tests compare against it. ADR 0286 adds two stages as a reviewed successor, recorded in the fixture. ADR 0287 moves 55 stage commands to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0289 moves rune-suite to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0291 moves jupyter-kernel and production-cli-controls to the Rust stage modes as a reviewed successor, recorded in the fixture. ADR 0293 moves polars-inventory-preflight and polars-inventories to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0294 moves cross to the Rust stage mode and removes pin-controls and engine-source-controls as a reviewed successor, recorded in the fixture. ADR 0298 moves fixed-route to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0318 adds the three engine image quality stages to the complete run. ADR 0322 adds the three product file provider quality stages. ADR 0381 adds the file-adapter-parity stage. ADR 0407 adds the rune-contracts-exclusive alone stage immediately before fixed-route. ADR 0422 adds the four feature-gated file-oracle build stages. ADR 0462 adds the two reduced root test stages."
     },
     "tools/final/tests/witness/cli-controls.json": {
@@ -1208,7 +1244,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/cross.rs"
       },
-      "max_bytes": 71344,
+      "max_bytes": 71720,
       "reason": "ADR 0294 witness fixture: the Python cross launcher's refusals, calls, environments, requests, receipts and files generated once at 152b0c07 from controlled values with every child intercepted (method recorded inside); the Rust stage mode is compared against it. ADR 0318 adds the engine image to the checkout manifest inventory. ADR 0322 includes the product file provider in the checkout inventory."
     },
     "tools/final/tests/witness/fixed-route-anchor-cache.json": {
@@ -1325,7 +1361,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/common/witness.rs"
       },
-      "max_bytes": 37355,
+      "max_bytes": 39995,
       "reason": "ADR 0284 witness fixture: expected values generated once from the published Python controller at 2b7323ae (method recorded inside); the Rust tests compare against it. ADR 0286 adds two stages as a reviewed successor, recorded in the fixture. ADR 0287 moves 55 stage commands to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0294 moves cross to the Rust stage mode and removes pin-controls and engine-source-controls as a reviewed successor, recorded in the fixture. ADR 0318 adds the three engine image scheduling rows and their prerequisite entries. ADR 0322 adds the three product file provider quality stages. ADR 0381 adds the file-adapter-parity stage. ADR 0407 adds the rune-contracts-exclusive alone stage immediately before fixed-route. ADR 0422 adds the four file-oracle stages and their producer edges. ADR 0424 adds the stock oracle prerequisite for generated-projects. ADR 0462 adds the two reduced root test stages."
     },
     "tools/final/tests/witness/selection.json": {
@@ -1334,7 +1370,7 @@
         "expression": "std::fs::read_to_string(&path)",
         "path": "tools/final/tests/common/witness.rs"
       },
-      "max_bytes": 90578,
+      "max_bytes": 92548,
       "reason": "ADR 0284 witness fixture: expected values generated once from the published Python controller at 2b7323ae (method recorded inside); the Rust tests compare against it. ADR 0286 adds two stages as a reviewed successor, recorded in the fixture. ADR 0287 moves 55 stage commands to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0289 moves rune-suite to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0291 moves jupyter-kernel and production-cli-controls to the Rust stage modes as a reviewed successor, recorded in the fixture. ADR 0293 moves polars-inventory-preflight and polars-inventories to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0294 moves cross to the Rust stage mode and removes pin-controls and engine-source-controls as a reviewed successor, recorded in the fixture. ADR 0298 moves fixed-route to the Rust stage mode as a reviewed successor, recorded in the fixture. ADR 0318 adds the three engine image quality stages to the complete run. ADR 0322 adds the three product file provider quality stages. ADR 0381 adds the file-adapter-parity stage. ADR 0407 adds the rune-contracts-exclusive alone stage immediately before fixed-route. ADR 0422 adds the file-oracle producers to complete and scoped stage selections. ADR 0462 adds the two reduced root test stages."
     },
     "tools/final/tests/witness/suite-recipes.json": {

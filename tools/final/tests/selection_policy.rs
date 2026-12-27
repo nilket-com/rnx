@@ -318,6 +318,51 @@ fn root_suites_share_required_selection_but_can_run_individually() {
 }
 
 #[test]
+fn a_change_to_the_plot_adapter_or_its_core_selects_the_checks_of_both() {
+	use rnx_final::catalog::{Graph, required};
+	let (adapter, core) = ("adapters/plot/Cargo.toml", "adapters/plot/core/Cargo.toml");
+	let plot = [
+		"clippy-plot",
+		"clippy-plot-core",
+		"format-plot",
+		"format-plot-core",
+		"plot-controls",
+		"plot-core-controls",
+	];
+	let selected = |path: &str| -> Vec<String> {
+		// The adapter depends on rnx and on the core.
+		let graph = Graph::from([
+			("Cargo.toml".into(), Vec::new()),
+			(core.into(), Vec::new()),
+			(adapter.into(), vec!["Cargo.toml".into(), core.into()]),
+		]);
+		let graphs = path.ends_with(".toml").then(|| vec![graph.clone(), graph]);
+		required(&[path.into()], graphs.as_deref(), None).unwrap()
+	};
+	for path in [
+		"adapters/plot/src/lib.rs",
+		"adapters/plot/rune/chart.rn",
+		"adapters/plot/THIRD-PARTY-NOTICES.md",
+		"adapters/plot/core/src/layout.rs",
+		"adapters/plot/core/fonts/DejaVuSans.ttf",
+	] {
+		let mut want = vec!["commit-discipline", "controller-controls", "python-list"];
+		want.extend(plot);
+		want.sort_unstable();
+		assert_eq!(selected(path), want, "{path}");
+	}
+	for path in [adapter, core, "Cargo.toml"] {
+		let stages = selected(path);
+		for name in plot {
+			assert!(stages.iter().any(|s| s == name), "{path}: {name}");
+		}
+	}
+	for path in ["adapters/polars/src/lib.rs", "src/lib.rs"] {
+		assert!(!selected(path).iter().any(|s| s.contains("plot")), "{path}");
+	}
+}
+
+#[test]
 fn cross_is_added_and_omission_or_spoof_is_refused() {
 	let g = Gates::new();
 	g.write("src/a.rs", "changed");

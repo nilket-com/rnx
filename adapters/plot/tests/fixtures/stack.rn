@@ -1,0 +1,61 @@
+mod chart;
+mod page;
+use chart::{bar, scatter, x_axis, y_axis, y_rule, palette, title, figure, place, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let cat = ["A","A","A","B","B","B"];
+	let s = ["red","blue","green","green","blue","red"];
+	let data = #{cat, s, y:[3,-2,4,2,None,1], target:[5,None,None,2,None,None]};
+	let shares = #{cat, s, y:[1,0,3,0,None,0]};
+	let colors = palette(["#bd3745","#27558d","#258564"]);
+	let grouped = bar("cat","y").series("s");
+	let mark = grouped.stacked();
+	let across = bar("y","cat").stacked().series("s");
+	let plain = [#{kind:"bar", x:"cat", y:"y", series:"s", stacked:false, percent:false}];
+	println!("{}", plot::svg(sheet(640,360,"#ffffff",data,plain))? ==
+		plot::svg(sheet(640,360,"#ffffff",data,figure([grouped])))?);
+	let packed = #{cat, s, y:chart::f64_le(fs::read_bytes("stack.bin")?)};
+	let share = figure([mark.percent()]);
+	let page = sheet(640,360,"#ffffff",shares,share);
+	let raw = [#{kind:"bar", x:"cat", y:"y", series:"s", stacked:true, percent:true}];
+	println!("{}", plot::svg(page)? == plot::svg(sheet(640,360,"#ffffff",packed,raw))?);
+	println!("{}", plot::png(page,"1x")? ==
+		plot::png(sheet(640,360,"#ffffff",packed,figure([grouped.percent().stacked()])),"1x")?);
+	let targets = palette(["#bd3745","#27558d","#258564","#151520"]);
+	let p = page::page(1330,770,"#ffffff",[
+		place(16,16,640,360,data,figure([title("Signed totals"),mark.labels(3),colors])),
+		place(674,16,640,360,data,figure([title("Clipped at five"),across,x_axis().bounds(-5,5),colors])),
+		place(16,394,640,360,shares,figure([title("Share of each category"),mark.percent().labels(3),y_rule(25),colors])),
+		place(674,394,640,360,data,figure([title("Totals against targets"),mark,scatter("cat","target").point_size(2),targets])),
+	]);
+	fs::write("stack.svg",plot::svg(p)?)?;
+	fs::write("stack.png",plot::png(p,"1x")?)?;
+
+	reject("figure[0].stacked", data, figure([grouped.set("stacked",1)]));
+	reject("figure[0].percent", data, figure([mark.set("percent","true")]));
+	reject("figure[0].percent", data, figure([grouped.percent()]));
+	reject("figure[0].series", data, figure([bar("cat","y").stacked()]));
+	reject("figure[1].scale", data, figure([mark,y_axis().log()]));
+	reject("figure[1].scale", shares, figure([across.percent(),x_axis().log().bounds(1,100)]));
+	reject("figure[1].bounds", data, figure([mark,y_axis().bounds(1,10)]));
+	reject("figure[1]", data, figure([mark,grouped]));
+	reject("figure[1]", data, figure([chart::box("cat","y"),mark]));
+	reject("figure[1]", data, figure([mark,mark]));
+	reject("data.y[1]", data, share);
+	reject("data.y[1]", #{cat:["A","A"],s:["a","b"],y:[1e308,1e308]}, figure([mark]));
+	reject("data.cat[1]", #{cat:["A","A"],s:["a","a"],y:[None,0]}, share);
+	reject("data.s[1]", #{cat:["A","A"],s:["a",None],y:[0,0]}, share);
+	Ok(())
+}
