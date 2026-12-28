@@ -197,8 +197,15 @@ The executable fixture at `tests/fixtures/modules/mixed` checks this layout
 against Rune's loader. A relative entry path resolves against the working
 directory; module lookup adds no working-directory search. Symlinks are
 followed. This is local source loading, with no package search path or
-manifest in an ordinary run. Eval, sessions and notebook cells still refuse module declarations;
-settings still cannot load files.
+manifest in an ordinary run. Settings still cannot load files.
+
+A session input, a notebook cell and `rnx eval` can declare a module too:
+`mod chart;` reads `chart.rn` from the current directory, by the same layout.
+The text is read once and kept with the session's declarations. Enter the
+declaration again to read an edited file; a struct or enum in it that changed
+needs a `:reset`. The files of one input hold at most 256 KiB together, and an
+error in one names the file and its line. `use`, macro declarations and `impl`
+blocks work inside of such a module, not at the top of an input.
 
 With an executable built using the optional `project-sources` feature,
 `project-source-version` returns `{"format":1}` without constructing a context.
@@ -502,7 +509,8 @@ answer even when the session is over its memory bound. The session supports a de
 set of persistent declarations and bindings; unsupported declarations refuse
 rather than pretending to survive. Successful inputs publish bindings and
 declarations; failed inputs can still mutate shared values and perform
-external effects. Tests: `cargo test --locked` (the session gates run through
+external effects. A struct or enum of an input that ran and failed keeps its
+shape until `:reset`, since a shared value can hold one. Tests: `cargo test --locked` (the session gates run through
 a pseudo-terminal on Linux).
 
 ## Files and directories

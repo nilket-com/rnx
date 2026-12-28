@@ -95,7 +95,7 @@ pub struct ProgramKey {
 }
 struct SessionSchema {
 	entry: u32,
-	bindings: Vec<(String, Option<super::heap::host_value::Identity>)>,
+	bindings: Vec<(String, super::heap::host_value::Restored)>,
 }
 /// Sealed synchronous file invocation.
 pub mod file;
@@ -410,8 +410,8 @@ impl ProgramDomain {
 				if !seen.try_insert(*name)? {
 					return Err(invalid());
 				}
-				let identity = self.store.session_identity(self.check(&registry, root)?)?;
-				if let Some(id) = identity {
+				let restored = self.store.session_restored(self.check(&registry, root)?)?;
+				if let Some(id) = restored.host {
 					if !context.opaque.types.get(&id.hash).is_some_and(|r| {
 						id.native
 							.is_none_or(|native| r.descriptor.type_id == native)
@@ -419,8 +419,12 @@ impl ProgramDomain {
 						return Err(invalid());
 					}
 				}
-				facts.try_push((String::try_from(*name)?, identity.map(|id| id.hash)))?;
-				schema.try_push((String::try_from(*name)?, identity))?;
+				facts.try_push(frontend::opaque::Binding {
+					name: String::try_from(*name)?,
+					host: restored.host.map(|id| id.hash),
+					script: restored.script,
+				})?;
+				schema.try_push((String::try_from(*name)?, restored))?;
 			}
 		}
 		let mut names = Vec::try_with_capacity(delta.len())?;
@@ -1739,6 +1743,101 @@ mod host_session_tests {
 		)
 		.unwrap_err();
 		assert_eq!(error.refusal, Some(Refusal::OpaqueContainer));
+		d.close().unwrap();
+	}
+	#[test]
+	fn a_restored_script_type_finds_its_methods_and_is_checked_before_the_entry() {
+		let c = context();
+		let mut d = domain(&c);
+		let types = "struct A{x} struct B{x} enum E{V(x)} \
+			impl A{fn read(self){self.x} fn next(self){self.x}} impl B{fn read(self){0-self.x} fn next(self){0-self.x}} \
+			impl E{fn read(self){let E::V(x)=self;x} fn next(self){let E::V(x)=self;x}} ";
+		let value = |d: &mut ProgramDomain, text: &str| {
+			let source = std::format!("{types}pub fn main(s){{let r={text};(#{{}},r)}}");
+			let key = compile(d, &c, &source, &[]).unwrap();
+			let empty = d.record().unwrap();
+			let output = call(d, &key, &empty);
+			d.get(&output, 1).unwrap()
+		};
+		let a = value(&mut d, "A{x:7}");
+		let b = value(&mut d, "B{x:7}");
+		let e = value(&mut d, "E::V(9)");
+		let held = value(&mut d, "[A{x:7}]");
+		let get = std::format!("{types}pub fn main(s){{let x=s[\"x\"];let r=x.next();(#{{}},r)}}");
+		for (root, expected) in [(&a, 7), (&b, -7), (&e, 9)] {
+			let key = compile(&mut d, &c, &get, &[("x", root)]).unwrap();
+			let state = d.record_from_fields(&[("x", root)]).unwrap();
+			let output = call(&mut d, &key, &state);
+			let result = d.get(&output, 1).unwrap();
+			assert_eq!(d.scalar(&result).unwrap(), Some(Scalar::I64(expected)));
+		}
+		// The program compiled for an `A` cannot start on anything else.
+		let key = compile(&mut d, &c, &get, &[("x", &a)]).unwrap();
+		let entry = d.entry(&key, crate::Hash::type_hash(["main"])).unwrap();
+		let seven = d.i64(7).unwrap();
+		for other in [&b, &e, &held, &seven] {
+			let forged = d.record_from_fields(&[("x", other)]).unwrap();
+			assert!(
+				matches!(d.start(&key,entry,&[&forged],1000),Err(StartError::Prepare(super::super::execute::PrepareError::Invalid(e))) if e.refusal==Some(Refusal::OpaqueEnvelope))
+			);
+		}
+		// `next` is a method of iterators too, so only a proof admits it. A name
+		// that no other type has is found when the input runs, in a list too.
+		let first =
+			std::format!("{types}pub fn main(s){{let x=s[\"x\"];let r=x[0].read();(#{{}},r)}}");
+		let other = value(&mut d, "[B{x:7}]");
+		for (root, expected) in [(&held, 7), (&other, -7)] {
+			let key = compile(&mut d, &c, &first, &[("x", root)]).unwrap();
+			let state = d.record_from_fields(&[("x", root)]).unwrap();
+			let output = call(&mut d, &key, &state);
+			let result = d.get(&output, 1).unwrap();
+			assert_eq!(d.scalar(&result).unwrap(), Some(Scalar::I64(expected)));
+		}
+		let mixed = std::format!(
+			"{types}pub fn main(s){{let x=s[\"x\"];x=B{{x:1}};let r=x.next();(#{{}},r)}}"
+		);
+		let error = compile(&mut d, &c, &mixed, &[("x", &a)]).unwrap_err();
+		assert_eq!(error.refusal, Some(Refusal::Method));
+		d.close().unwrap();
+	}
+	/// What this program stores in a field says nothing about a restored value.
+	#[test]
+	fn the_fields_of_a_restored_script_value_are_not_known() {
+		let c = context();
+		let mut d = domain(&c);
+		let types = "struct P{x} struct Q{x} struct Hold{v} \
+			impl P{fn next(self){self.x}} impl Q{fn next(self){0-self.x}} ";
+		let through = std::format!("{types}impl Hold{{fn get(self,n){{self.v.next()+n}}}} ");
+		let source = std::format!("{types}pub fn main(s){{let r=Hold{{v:P{{x:7}}}};(#{{}},r)}}");
+		let key = compile(&mut d, &c, &source, &[]).unwrap();
+		let empty = d.record().unwrap();
+		let output = call(&mut d, &key, &empty);
+		let kept = d.get(&output, 1).unwrap();
+		// Refused or right, never the `next` of the `Q` that is stored here.
+		for (types, read) in [
+			(types, "h.v.next()"),
+			(types, "{let k=h;k.v.next()}"),
+			(&through, "h.get(0)"),
+			(&through, "h.get(0)+q.get(0)*0"),
+		] {
+			let source = std::format!(
+				"{types}pub fn main(s){{let h=s[\"h\"];let q=Hold{{v:Q{{x:1}}}};let r={read};(#{{}},r)}}"
+			);
+			match compile(&mut d, &c, &source, &[("h", &kept)]) {
+				Err(error) => assert_eq!(error.refusal, Some(Refusal::Method), "{read}"),
+				Ok(key) => {
+					let state = d.record_from_fields(&[("h", &kept)]).unwrap();
+					let output = call(&mut d, &key, &state);
+					let result = d.get(&output, 1).unwrap();
+					assert_eq!(d.scalar(&result).unwrap(), Some(Scalar::I64(7)), "{read}");
+				}
+			}
+		}
+		// A value made here is still read by its fields beside a restored one.
+		let source = std::format!(
+			"{types}pub fn main(s){{let h=s[\"h\"];let q=Q{{x:1}};let r=q.next();(#{{}},r)}}"
+		);
+		compile(&mut d, &c, &source, &[("h", &kept)]).unwrap();
 		d.close().unwrap();
 	}
 	#[test]

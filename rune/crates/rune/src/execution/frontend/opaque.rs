@@ -33,9 +33,19 @@ impl Fact {
 	}
 }
 
+/// A binding of the session that this input restores, with the type its value
+/// has. The entry refuses to start on a value of another type.
+pub(crate) struct Binding {
+	pub(crate) name: String,
+	/// A native object's type.
+	pub(crate) host: Option<Hash>,
+	/// The struct or enum of a script value.
+	pub(crate) script: Option<Hash>,
+}
+
 /// Constructed only by ProgramDomain from its own checked roots.
 pub(crate) struct Envelope {
-	pub(crate) bindings: Vec<(String, Option<Hash>)>,
+	pub(crate) bindings: Vec<Binding>,
 	pub(crate) delta: Vec<String>,
 }
 
@@ -290,7 +300,8 @@ impl Builder<'_, '_> {
 		if item.body.label.is_some() || item.body.statements.len() < contract.bindings.len() + 1 {
 			return Err(fail());
 		}
-		for (stmt, (name, hash)) in item.body.statements.iter().zip(&contract.bindings) {
+		for (stmt, binding) in item.body.statements.iter().zip(&contract.bindings) {
+			let name = &binding.name;
 			let hir::Stmt::Local(local) = stmt else {
 				return Err(fail());
 			};
@@ -307,7 +318,7 @@ impl Builder<'_, '_> {
 				return Err(fail());
 			}
 			self.restores
-				.try_push((local.expr, hash.map_or(Fact::Plain, Fact::Exact)))?;
+				.try_push((local.expr, binding.host.map_or(Fact::Plain, Fact::Exact)))?;
 			self.state_uses[index.target.index()] = true;
 			self.restored[local.expr.index()] = true;
 		}
@@ -993,7 +1004,7 @@ pub(crate) fn analyze(
 ) -> Result<Proof> {
 	// No host fact can arise without a verified host binding or an enrolled
 	// reference in this input. Still validate the wrapper and state escape.
-	let bounded = contract.is_some_and(|c| c.bindings.iter().any(|(_, h)| h.is_some()))
+	let bounded = contract.is_some_and(|c| c.bindings.iter().any(|b| b.host.is_some()))
 		|| exprs.expressions().any(|e| match e.kind {
 			hir::ExprKind::Fn(h) => context.opaque.factories.contains_key(&h) || context.opaque.methods.contains_key(&h),
 			hir::ExprKind::Type(t) => context.opaque.types.contains_key(&t.into_hash()),

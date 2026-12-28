@@ -128,7 +128,7 @@ mod tests {
 		for source in [
 			"time::sleep(0)",
 			"let f=time::sleep;0",
-			"mod elsewhere;",
+			"use elsewhere::name;",
 			&" ".repeat(INPUT_CAP + 1),
 		] {
 			let mut observed = Vec::new();

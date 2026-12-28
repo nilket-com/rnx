@@ -9,14 +9,21 @@ use std::{ffi::OsString, sync::Arc};
 /// Skip argv[0] as an OS string, without attempting to decode it. Positions
 /// number the command word as 1. This runs before any command is dispatched.
 pub fn command_line(argv: impl IntoIterator<Item = OsString>) -> Result<Vec<String>, String> {
-	argv.into_iter()
-		.skip(1)
-		.enumerate()
-		.map(|(index, raw)| {
-			raw.into_string()
-				.map_err(|raw| format!("rnx: argument {} is not Unicode: {raw:?}", index + 1))
-		})
-		.collect()
+	// A loop: every start runs this, and a chain of adapters is split into calls
+	// or not from one build to the next.
+	let mut raw_arguments = argv.into_iter();
+	raw_arguments.next();
+	let mut arguments = Vec::with_capacity(raw_arguments.size_hint().0);
+	for raw in raw_arguments {
+		match raw.into_string() {
+			Ok(argument) => arguments.push(argument),
+			Err(raw) => {
+				let position = arguments.len() + 1;
+				return Err(format!("rnx: argument {position} is not Unicode: {raw:?}"));
+			}
+		}
+	}
+	Ok(arguments)
 }
 fn unicode(raw: OsString, source: &str) -> Result<String, String> {
 	raw.into_string()

@@ -41,6 +41,19 @@ pub struct Origin {
 	pub column: usize,
 	/// The text of that line, for the diagnostic.
 	pub text: String,
+	/// ADR 0510: the module file that line is in, when it is not in the input
+	/// itself. `input` is then the input that read the file.
+	pub file: Option<String>,
+}
+impl Origin {
+	/// The place as a person names it: an input by its number, a file by its name.
+	fn place(&self) -> String {
+		let source = match &self.file {
+			Some(file) => crate::format::terminal_safe(file),
+			None => format!("input {}", self.number),
+		};
+		format!("{source}, line {}, column {}", self.line, self.column)
+	}
 }
 
 /// A presentation label resolved against the current numbering. Source maps
@@ -154,11 +167,7 @@ fn located(
 			// characters. The caret is placed separately, by the display width
 			// of the escaped prefix actually printed, which is the same rule
 			// the file runner uses.
-			writeln!(
-				f,
-				"{kind} at input {}, line {}, column {}: {message}",
-				o.number, o.line, o.column
-			)?;
+			writeln!(f, "{kind} at {}: {message}", o.place())?;
 			writeln!(f, "  {}", crate::format::terminal_safe(&o.text))?;
 			let prefix: String = o.text.chars().take(o.column.saturating_sub(1)).collect();
 			let columns = crate::format::display_width(&crate::format::terminal_safe(&prefix));
@@ -288,17 +297,27 @@ fn first_error_span(input: &str) -> Option<ast::Span> {
 }
 
 struct Declaration {
-	is_type: bool,
 	/// Record 0150: the kind, recorded from the parsed item when it was
-	/// entered ("function", "const", "struct" or "enum"), never inferred
+	/// entered ("function", "const", "struct", "enum" or "module"), never inferred
 	/// from its text.
 	kind: &'static str,
 	source: String,
 	/// Input number the declaration was last entered in, and its offset there.
 	input: usize,
 	offset: usize,
+	/// Where each piece of `source` was written.
+	map: SourceMap,
+	/// The structs and enums it declares, by path.
+	types: modules::Types,
 	/// Field names for a struct, in declaration order; used by the formatter.
 	fields: Vec<String>,
+}
+
+impl Declaration {
+	/// The text it holds, and the map of it.
+	fn bytes(&self) -> usize {
+		self.source.len() + self.map.bytes() + modules::bytes(&self.types)
+	}
 }
 
 /// One contiguous piece of generated source with a known origin.
@@ -307,18 +326,21 @@ struct Segment {
 	start: usize,
 	end: usize,
 	input: usize,
-	offset: usize,
+	at: At,
 }
 #[derive(Clone, Debug, Default)]
 pub struct SourceMap {
 	segments: Vec<Segment>,
 }
 impl SourceMap {
-	fn locate(&self, generated: usize) -> Option<(usize, usize)> {
+	fn locate(&self, generated: usize) -> Option<(usize, At)> {
 		self.segments
 			.iter()
 			.find(|s| s.start <= generated && generated < s.end)
-			.map(|s| (s.input, s.offset + (generated - s.start)))
+			.map(|s| {
+				let offset = s.at.offset + (generated - s.start);
+				(s.input, At { offset, ..s.at })
+			})
 	}
 	fn bytes(&self) -> usize {
 		self.segments.len() * std::mem::size_of::<Segment>()
@@ -340,15 +362,27 @@ impl Generated {
 	fn raw(&mut self, s: &str) {
 		self.text.push_str(s);
 	}
-	fn user(&mut self, s: &str, input: usize, offset: usize) {
+	fn user(&mut self, s: &str, input: usize, at: impl Into<At>) {
 		let start = self.text.len();
 		self.text.push_str(s);
 		self.map.segments.push(Segment {
 			start,
 			end: self.text.len(),
 			input,
-			offset,
+			at: at.into(),
 		});
+	}
+	/// A text that has a map of its own.
+	fn mapped(&mut self, s: &str, map: &SourceMap) {
+		let before = self.text.len();
+		self.text.push_str(s);
+		self.map
+			.segments
+			.extend(map.segments.iter().map(|segment| Segment {
+				start: before + segment.start,
+				end: before + segment.end,
+				..segment.clone()
+			}));
 	}
 }
 
@@ -368,7 +402,9 @@ pub(crate) enum EvalValue {
 
 pub(crate) mod domain_session;
 pub(crate) mod interactive;
+mod modules;
 mod one_shot;
+use modules::{At, Input, Module};
 pub(crate) mod remedy;
 
 pub struct Session {
@@ -380,13 +416,19 @@ pub struct Session {
 	/// `plans/0006_what_a_retained_value_pins.md`.
 	context: Context,
 	declarations: BTreeMap<String, Declaration>,
+	/// The types of inputs that ran and failed. Nothing declares them any
+	/// more, but a value of one can be alive in a vector or an object that
+	/// an earlier input made.
+	strays: modules::Types,
 	names: BTreeSet<String>,
 	/// The published bindings, name to value, held on this side rather than
 	/// inside a Rune object. Publishing a delta into a `BTreeMap` cannot
 	/// fail, so an input either publishes all of its delta or none of it;
 	/// every fallible step happens before anything is committed.
 	state: BTreeMap<String, Value>,
-	inputs: Vec<String>,
+	inputs: Vec<Input>,
+	/// Where module files are found: empty, for the current directory.
+	directory: std::path::PathBuf,
 	/// Number of admitted inputs before each :renumber. The initial zero
 	/// boundary is implicit, so ordinary sessions allocate nothing here.
 	numberings: Vec<usize>,
@@ -411,6 +453,12 @@ pub struct Session {
 impl Session {
 	pub fn with_lifecycle(mut self, lifecycle: crate::lifecycle::Lifecycle) -> Self {
 		self.lifecycle = lifecycle;
+		self
+	}
+	/// Read module files from here and not from the process's directory.
+	#[cfg(test)]
+	pub(crate) fn in_directory(mut self, directory: &std::path::Path) -> Self {
+		self.directory = directory.to_owned();
 		self
 	}
 	pub fn with_presenters(mut self, presenters: crate::present::Presenters) -> Self {
@@ -457,9 +505,11 @@ impl Session {
 		Ok(Self {
 			context,
 			declarations: BTreeMap::new(),
+			strays: modules::Types::new(),
 			names: BTreeSet::new(),
 			state: BTreeMap::new(),
 			inputs: Vec::new(),
+			directory: Default::default(),
 			numberings: Vec::new(),
 			units: Vec::new(),
 			last_generated: String::new(),
@@ -503,12 +553,13 @@ impl Session {
 	/// binding holds are not counted either. Record 0005's figure is the
 	/// measured one, and this is a named component of it.
 	pub fn retained_bytes(&self) -> usize {
-		self.inputs.iter().map(String::len).sum::<usize>()
+		self.inputs.iter().map(Input::bytes).sum::<usize>()
 			+ self
 				.declarations
 				.values()
-				.map(|d| d.source.len())
+				.map(Declaration::bytes)
 				.sum::<usize>()
+			+ modules::bytes(&self.strays)
 			+ self.units.iter().map(|u| u.map.bytes()).sum::<usize>()
 	}
 	/// Instructions one input may spend before it is halted.
@@ -528,6 +579,7 @@ impl Session {
 	pub fn reset_fallible(&mut self) -> std::result::Result<(), String> {
 		let cleanup = self.lifecycle.clear();
 		self.declarations.clear();
+		self.strays.clear();
 		self.names.clear();
 		self.state.clear();
 		self.inputs.clear();
@@ -614,7 +666,7 @@ impl Session {
 	pub fn fields(&self) -> crate::declared::Fields {
 		let mut fields = crate::declared::Fields::default();
 		for declaration in self.declarations.values() {
-			if declaration.is_type {
+			if !declaration.types.is_empty() {
 				// Read from the declaration's own text by the one walker, so a
 				// struct, a struct inside it, and an enum's variants are all
 				// found the same way here as in a file.
@@ -697,7 +749,7 @@ impl Session {
 			))));
 		}
 		super::host::clear_interrupt();
-		self.inputs.push(input.to_owned());
+		self.inputs.push(input.into());
 		let number = self.inputs.len();
 		on_armed(number)?;
 		let result = self.eval_inner(input, number, options);
@@ -714,12 +766,25 @@ impl Session {
 		number: usize,
 		options: Option<crate::engine::Options>,
 	) -> std::result::Result<EvalValue, Failure> {
+		let (files, modules) = modules::read(input, number, &self.directory);
+		self.inputs[number - 1].files = files;
+		let modules = modules.map_err(|fault| {
+			if fault.refused {
+				self.refused_at(&fault.message, number, fault.at)
+			} else {
+				self.compile_failure(fault.message, Some((number, fault.at)))
+			}
+		})?;
 		let prepared = prepare_input(
 			input,
 			number,
-			&self.declarations,
-			&self.names,
-			|message, at| self.compile_failure(message, at),
+			&Held {
+				declarations: &self.declarations,
+				strays: &self.strays,
+				names: &self.names,
+			},
+			modules,
+			|message, at| self.compile_failure(message, at.map(|(i, o)| (i, o.into()))),
 			|message, input, offset| self.refused_at(message, input, offset),
 		)?;
 		let referenced = prepared.referenced.iter().map(String::as_str).collect();
@@ -780,6 +845,7 @@ impl Session {
 			unit: Arc::downgrade(&unit),
 			map: generated.map,
 		});
+		hold_types(&mut self.strays, &self.declarations, &declarations);
 		let output = self.execute(&unit, restored, awaits)?;
 		let (delta, value): (Value, Value) =
 			rune::from_value(output).map_err(|e| Failure::Runtime {
@@ -791,6 +857,7 @@ impl Session {
 		// The delta is merged entry by entry, so a binding this input never
 		// mentioned keeps its value and its identity untouched.
 		self.merge(delta)?;
+		release_types(&mut self.strays, &declarations);
 		self.declarations = declarations;
 		self.names = names;
 		Ok(EvalValue::Legacy(value))
@@ -930,7 +997,7 @@ impl Session {
 	/// error names is found by identity whichever input produced it.
 	fn runtime_failure(&self, error: VmError) -> Failure {
 		let message = error.to_string();
-		let origin = error.first_location().and_then(|location| {
+		let place = error.first_location().and_then(|location| {
 			// The unit that raised the error is alive, because the error holds
 			// it; an entry whose weak reference no longer upgrades belongs to a
 			// unit nothing can call and so cannot be this one.
@@ -944,43 +1011,39 @@ impl Session {
 				})
 				.map(|r| &r.map)?;
 			let inst = location.unit.debug_info()?.instruction_at(location.ip)?;
-			let (input, offset) = map.locate(inst.span.range().start)?;
-			self.origin(input, offset)
+			map.locate(inst.span.range().start)
 		});
+		let origin = place.and_then(|(input, at)| self.origin(input, at));
 		// Prove the name against the call site's retained input, never the
 		// caller's input or a display number. Unplaced errors remain untouched.
-		let named = origin
-			.as_ref()
-			.and_then(|o| o.input.checked_sub(1))
-			.and_then(|index| self.inputs.get(index))
-			.and_then(|source| crate::method::named(&error, source));
+		let named = place
+			.and_then(|(input, at)| self.inputs.get(input.checked_sub(1)?)?.source(at))
+			.and_then(|(source, _)| crate::method::named(&error, source));
 		let message = named.unwrap_or(message);
 		Failure::Runtime { message, origin }
 	}
 
-	fn compile_failure(&self, message: String, at: Option<(usize, usize)>) -> Failure {
+	fn compile_failure(&self, message: String, at: Option<(usize, At)>) -> Failure {
 		let origin = at.and_then(|(i, o)| self.origin(i, o));
 		Failure::Compile { message, origin }
 	}
-	fn refused_at(&self, message: &str, input: usize, offset: usize) -> Failure {
-		match self.origin(input, offset) {
-			Some(o) => Failure::Refused(format!(
-				"{message} (input {}, line {}, column {})",
-				o.number, o.line, o.column
-			)),
+	fn refused_at(&self, message: &str, input: usize, at: impl Into<At>) -> Failure {
+		match self.origin(input, at.into()) {
+			Some(o) => Failure::Refused(format!("{message} ({})", o.place())),
 			None => Failure::Refused(message.to_owned()),
 		}
 	}
 	/// Line and column of a byte offset in a retained input.
-	fn origin(&self, input: usize, offset: usize) -> Option<Origin> {
-		let text = self.inputs.get(input.checked_sub(1)?)?;
-		let (line, column, line_text) = position(text, offset);
+	fn origin(&self, input: usize, at: At) -> Option<Origin> {
+		let (text, file) = self.inputs.get(input.checked_sub(1)?)?.source(at)?;
+		let (line, column, line_text) = position(text, at.offset);
 		Some(Origin {
 			input,
 			number: self.input_number(input),
 			line,
 			column,
 			text: line_text,
+			file: file.map(str::to_owned),
 		})
 	}
 }
@@ -1144,7 +1207,7 @@ impl PreparedInput {
 		} = self;
 		let mut generated = Generated::new();
 		for declaration in declarations.values() {
-			generated.user(&declaration.source, declaration.input, declaration.offset);
+			generated.mapped(&declaration.source, &declaration.map);
 			generated.raw("\n");
 		}
 		generated.raw(if awaits {
@@ -1172,14 +1235,85 @@ impl PreparedInput {
 	}
 }
 
+/// Why another declaration of the name of `kept` is refused, if it is. A value of
+/// a type in `kept` may be alive, and its fields are found by the type's path. A
+/// module or a function may gain types; a struct or enum is what it was.
+fn changed_type(kept: &Declaration, kind: &str, types: &modules::Types) -> Option<String> {
+	let lost = kept
+		.types
+		.iter()
+		.find(|(path, shape)| types.get(*path) != Some(*shape));
+	let gained = matches!(kind, "struct" | "enum")
+		.then(|| {
+			types
+				.iter()
+				.find(|(path, _)| !kept.types.contains_key(*path))
+		})
+		.flatten();
+	let (path, shape) = lost.or(gained)?;
+	Some(changed_shape(path, shape))
+}
+
+/// The same for a type of an input that ran and failed. It may be missing here,
+/// since nothing declares it, but it may not become another type.
+fn changed_stray(strays: &modules::Types, types: &modules::Types) -> Option<String> {
+	types.iter().find_map(|(path, shape)| {
+		let stray = strays.get(path)?;
+		(stray != shape).then(|| changed_shape(path, stray))
+	})
+}
+
+/// `shape` is the older one: the new declaration may be of any kind.
+fn changed_shape(path: &str, shape: &modules::Shape) -> String {
+	if shape.inside {
+		format!("`{path}` was declared with a type in its body; :reset before redeclaring it")
+	} else {
+		format!("`{path}` is a type whose shape changed; :reset before redeclaring it")
+	}
+}
+
+/// Before an input runs: remember the types that it adds, since it can store a
+/// value of one and fail after that.
+fn hold_types(
+	strays: &mut modules::Types,
+	kept: &BTreeMap<String, Declaration>,
+	proposed: &BTreeMap<String, Declaration>,
+) {
+	for (name, declaration) in proposed {
+		let before = kept.get(name).map(|kept| &kept.types);
+		for (path, shape) in &declaration.types {
+			if before.is_none_or(|types| !types.contains_key(path)) {
+				strays.insert(path.clone(), shape.clone());
+			}
+		}
+	}
+}
+
+/// After it succeeded: its declarations hold their types from now on.
+fn release_types(strays: &mut modules::Types, declared: &BTreeMap<String, Declaration>) {
+	strays.retain(|path, _| !declared.values().any(|d| d.types.contains_key(path)));
+}
+
+/// What a session holds when an input is prepared.
+struct Held<'a> {
+	declarations: &'a BTreeMap<String, Declaration>,
+	strays: &'a modules::Types,
+	names: &'a BTreeSet<String>,
+}
+
 fn prepare_input(
 	input: &str,
 	number: usize,
-	declarations: &BTreeMap<String, Declaration>,
-	existing_names: &BTreeSet<String>,
+	held: &Held<'_>,
+	mut modules: modules::Modules,
 	compile_failure: impl Fn(String, Option<(usize, usize)>) -> Failure,
 	refused_at: impl Fn(&str, usize, usize) -> Failure,
 ) -> std::result::Result<PreparedInput, Failure> {
+	let &Held {
+		declarations,
+		strays,
+		names: existing_names,
+	} = held;
 	// The wrapper is one byte of `{` before the input; wrapped offsets map
 	// to input offsets by subtracting it.
 	let wrapped = format!("{{{input}\n}}");
@@ -1197,11 +1331,12 @@ fn prepare_input(
 			(
 				k.clone(),
 				Declaration {
-					is_type: d.is_type,
 					kind: d.kind,
 					source: d.source.clone(),
 					input: d.input,
 					offset: d.offset,
+					map: d.map.clone(),
+					types: d.types.clone(),
 					fields: d.fields.clone(),
 				},
 			)
@@ -1223,8 +1358,20 @@ fn prepare_input(
 			.map(|s| s.span().range().start)
 			.unwrap_or(block.close.span().range().start);
 		let statement_source = &wrapped[start..end];
+		// The body of every input has the same path, so types in statements
+		// of two inputs could not be told apart.
+		if !matches!(statement, ast::Stmt::Item(..))
+			&& modules::inside(statement_source) != modules::Inside::None
+		{
+			return Err(refused_at(
+				"a session accepts a struct or enum as a declaration of its own, not inside of a statement",
+				number,
+				start - 1,
+			));
+		}
 		match statement {
 			ast::Stmt::Item(item, _) => {
+				let mut module = None;
 				let (name, is_type, kind, fields) = match item {
 					ast::Item::Fn(f) => (slice(f.name.span()), false, "function", Vec::new()),
 					// record 0150: a const is a retained, non-type
@@ -1237,9 +1384,14 @@ fn prepare_input(
 						struct_fields(s, &wrapped),
 					),
 					ast::Item::Enum(e) => (slice(e.name.span()), true, "enum", Vec::new()),
+					ast::Item::Mod(m) => {
+						// read before this, with its files in place
+						module = modules.remove(&(item.span().range().start - 1));
+						(slice(m.name.span()), false, "module", Vec::new())
+					}
 					_ => {
 						return Err(refused_at(
-							"a session accepts fn, const, struct, and enum declarations; modules, imports, macro declarations, and impl blocks work in files",
+							"a session accepts fn, const, struct, enum, and mod declarations; imports, macro declarations, and impl blocks work in files and modules",
 							number,
 							start - 1,
 						));
@@ -1248,26 +1400,29 @@ fn prepare_input(
 				valid_name(name).map_err(Failure::Refused)?;
 				let trimmed = statement_source.trim_end();
 				let leading = statement_source.len() - statement_source.trim_start().len();
-				let source = trimmed.trim_start().to_owned();
-				if let Some(old) = declarations.get(name) {
-					if (old.is_type || is_type) && old.source != source {
-						return Err(refused_at(
-							&format!(
-								"`{name}` is a type whose shape changed; :reset before redeclaring it"
-							),
-							number,
-							start - 1,
-						));
-					}
+				let offset = start + leading - 1;
+				if module.is_none() && modules::inside(trimmed) == modules::Inside::Unplaced {
+					return Err(refused_at(modules::UNPLACED, number, start - 1));
+				}
+				let Module { source, map, types } = module.unwrap_or_else(|| {
+					Module::plain(name, trimmed.trim_start(), is_type, number, offset)
+				});
+				if let Some(changed) = declarations
+					.get(name)
+					.and_then(|kept| changed_type(kept, kind, &types))
+					.or_else(|| changed_stray(strays, &types))
+				{
+					return Err(refused_at(&changed, number, start - 1));
 				}
 				declarations.insert(
 					name.to_owned(),
 					Declaration {
-						is_type,
 						kind,
 						source,
 						input: number,
-						offset: start + leading - 1,
+						offset,
+						map,
+						types,
 						fields,
 					},
 				);
@@ -2414,14 +2569,10 @@ mod const_tests {
 		let e = s.eval("const S = 1;").unwrap_err().to_string();
 		assert!(e.contains("is a type whose shape changed"), "{e}");
 		// the other item kinds are still refused, with the new message
-		for item in [
-			"mod m {}",
-			"use std::string::String;",
-			"impl S { fn f(self) {} }",
-		] {
+		for item in ["use std::string::String;", "impl S { fn f(self) {} }"] {
 			let e = s.eval(item).unwrap_err().to_string();
 			assert!(
-				e.contains("a session accepts fn, const, struct, and enum declarations"),
+				e.contains("a session accepts fn, const, struct, enum, and mod declarations"),
 				"{item}: {e}"
 			);
 		}

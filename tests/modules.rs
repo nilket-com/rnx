@@ -187,20 +187,29 @@ fn real_allowance_and_invalid_utf8_name_the_crossing_module() {
 }
 
 #[test]
-fn sessions_eval_and_config_gain_no_module_loading() {
+fn sessions_and_eval_read_modules_beside_them_and_config_does_not() {
 	let app = App::new();
 	app.write("config.rn", "mod a; pub fn main() { #{} }");
-	app.write("a.rn", "pub fn value() { 42 }");
+	app.write(
+		"a.rn",
+		"pub fn value() { 42 }\npub fn fails(x) { x.missing() }",
+	);
 	for module in ["mod a;", "mod a { pub fn value() { 42 } }"] {
-		let out = command().arg("eval").arg(module).output().unwrap();
-		assert!(!out.status.success());
-		assert!(
-			stderr(&out)
-				.contains("modules, imports, macro declarations, and impl blocks work in files")
-		);
+		let out = command()
+			.current_dir(&app.0)
+			.arg("eval")
+			.arg(format!("{module} a::value()"))
+			.output()
+			.unwrap();
+		assert!(out.status.success(), "{}", stderr(&out));
+		assert_eq!(String::from_utf8(out.stdout).unwrap(), "42\n");
+	}
+	for engine in ["legacy", "execution"] {
 		let mut child = command()
+			.current_dir(&app.0)
 			.arg("--no-splash")
 			.arg("repl")
+			.arg(format!("--engine={engine}"))
 			.env("RNX_CONFIG", app.0.join("config.rn"))
 			.env("RNX_HISTORY", app.0.join("history"))
 			.stdin(Stdio::piped())
@@ -210,22 +219,21 @@ fn sessions_eval_and_config_gain_no_module_loading() {
 			.unwrap();
 		writeln!(
 			child.stdin.take().unwrap(),
-			"{module}\n:reset\n{module}\n42\n:q"
+			"mod a;\na::value() + 1\na::fails(1)\n:reset\na::value()\nmod absent;\nuse a::value;\n:q"
 		)
 		.unwrap();
 		let out = child.wait_with_output().unwrap();
-		assert!(out.status.success(), "{}", stderr(&out));
-		assert_eq!(
-			stderr(&out)
-				.matches("modules, imports, macro declarations, and impl blocks work in files")
-				.count(),
-			2
-		);
-		assert!(
-			stderr(&out).contains("Source loading is not supported"),
-			"{}",
-			stderr(&out)
-		);
-		assert!(String::from_utf8(out.stdout).unwrap().contains("42"));
+		let errors = stderr(&out);
+		assert!(out.status.success(), "{errors}");
+		assert!(String::from_utf8(out.stdout).unwrap().contains("43"));
+		for part in [
+			// the settings file still loads nothing
+			"Source loading is not supported",
+			"at a.rn, line 2, column 19",
+			"expected a module file like `absent.rn`",
+			"imports, macro declarations, and impl blocks work in files and modules",
+		] {
+			assert!(errors.contains(part), "{engine}: `{part}`: {errors}");
+		}
 	}
 }

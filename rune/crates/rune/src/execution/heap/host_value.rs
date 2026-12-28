@@ -252,7 +252,48 @@ pub(crate) struct Identity {
 	pub(crate) hash: crate::Hash,
 	pub(crate) native: Option<core::any::TypeId>,
 }
+/// What a session knows about a binding before it compiles the next input, and
+/// checks again when that input starts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Restored {
+	pub(crate) host: Option<Identity>,
+	/// The struct or enum of a script value, so that the methods a script
+	/// declares for it can be found.
+	pub(crate) script: Option<crate::Hash>,
+}
 impl Store {
+	pub(crate) fn session_restored(&self, root: &Root) -> Result<Restored> {
+		self.session_value_restored(self.import(root)?)
+	}
+	fn session_value_restored(&self, value: Value) -> Result<Restored> {
+		Ok(Restored {
+			host: self.session_value_identity(value)?,
+			script: self.session_value_script(value)?,
+		})
+	}
+	fn session_value_script(&self, value: Value) -> Result<Option<crate::Hash>> {
+		let Value::Heap(handle) = value else {
+			return Ok(None);
+		};
+		let payload = self.entry(handle)?.payload.as_ref();
+		let Some(
+			Payload::Record {
+				tag: Type::Struct(nominal),
+				..
+			}
+			| Payload::List {
+				tag: Type::Struct(nominal),
+				..
+			},
+		) = payload
+		else {
+			return Ok(None);
+		};
+		// for a variant this is the hash of its enum
+		let hash = super::super::nominal::hash_copy(*nominal)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		Ok(Some(crate::Hash::new(hash)))
+	}
 	pub(crate) fn session_identity(&self, root: &Root) -> Result<Option<Identity>> {
 		self.session_value_identity(self.import(root)?)
 	}
@@ -296,7 +337,7 @@ impl Store {
 	pub(crate) fn validate_session_record(
 		&self,
 		root: &Root,
-		expected: &[(String, Option<Identity>)],
+		expected: &[(String, Restored)],
 	) -> Result<()> {
 		let Value::Heap(handle) = self.import(root)? else {
 			return Err(err(ErrorKind::Type));
@@ -307,8 +348,8 @@ impl Store {
 		if fields.len() != expected.len() {
 			return Err(Error::refused(super::super::error::Refusal::OpaqueEnvelope));
 		}
-		for ((name, identity), (key, value)) in expected.iter().zip(fields) {
-			if name != key || self.session_value_identity(*value)? != *identity {
+		for ((name, restored), (key, value)) in expected.iter().zip(fields) {
+			if name != key || self.session_value_restored(*value)? != *restored {
 				return Err(Error::refused(super::super::error::Refusal::OpaqueEnvelope));
 			}
 		}

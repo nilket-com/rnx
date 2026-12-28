@@ -190,6 +190,11 @@ fn failure(f: &Failure, epoch: u64) -> Value {
 	if let Some(o) = origin {
 		let (excerpt, cut) = bounded(crate::format::terminal_safe(&o.text), 4096);
 		answer["origin"] = json!({"epoch":epoch,"input":o.input,"line":o.line,"column":o.column,"excerpt":excerpt,"excerpt_truncated":cut});
+		// ADR 0510: line and column are then in this file, not in the input.
+		if let Some(file) = &o.file {
+			let (file, _) = bounded(crate::format::terminal_safe(file), 4096);
+			answer["origin"]["file"] = json!(file);
+		}
 	}
 	match f {
 		Failure::Budget(n) => answer["budget"] = json!(n),

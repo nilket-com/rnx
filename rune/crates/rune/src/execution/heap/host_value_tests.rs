@@ -917,8 +917,8 @@ fn restored_host_identity_cannot_be_claimed_plain_or_hidden_in_a_container() {
 	let mut f = fixture(false, false);
 	let mut s = store();
 	let host = make(&mut f, &mut s, 0);
-	let identity = s.session_identity(&host).unwrap();
-	assert!(identity.is_some());
+	let identity = s.session_restored(&host).unwrap();
+	assert!(identity.host.is_some());
 	let good = s.root_record(None, &[("x", &host)]).unwrap();
 	let plain = s.root_i64(7);
 	let bad = s.root_record(None, &[("x", &plain)]).unwrap();
@@ -930,7 +930,8 @@ fn restored_host_identity_cannot_be_claimed_plain_or_hidden_in_a_container() {
 			.refusal,
 		Some(super::super::error::Refusal::OpaqueEnvelope)
 	);
-	let false_claim = [(crate::alloc::String::try_from("x").unwrap(), None)];
+	let plain_type = s.session_restored(&plain).unwrap();
+	let false_claim = [(crate::alloc::String::try_from("x").unwrap(), plain_type)];
 	assert_eq!(
 		s.validate_session_record(&good, &false_claim)
 			.unwrap_err()

@@ -261,19 +261,27 @@ fn a_wrong_page_in_a_cell_gives_what_the_readme_says() {
 	for text in [field, unread, value] {
 		assert!(readme.lines().any(|line| line == text), "{text}");
 	}
-	let source = r##"let page = #{width:0.5,height:180,background:"#223344",items:[]};
-plot::show(page)?
-plot::show(page)
-40+2
-"##;
-	for engine in ["legacy", "execution"] {
-		let out = repl(engine, source);
-		let wraps = engine == "legacy";
-		assert_eq!(out.contains(field), !wraps, "{out}");
-		assert_eq!(out.contains(unread), wraps, "{out}");
-		assert_eq!(out.contains(value), wraps, "{out}");
-		assert_eq!(out.contains("refused: "), !wraps, "{out}");
-		assert!(out.lines().any(|line| line == "42"), "{out}");
+	let refused = "refused: ";
+	// each form in a session of its own, so that they cannot swap their texts
+	for (engine, form, expected) in [
+		("legacy", "plot::show(page)?", unread),
+		("legacy", "plot::show(page)", value),
+		("execution", "plot::show(page)?", field),
+		("execution", "plot::show(page)", refused),
+	] {
+		let page = r##"let page = #{width:0.5,height:180,background:"#223344",items:[]};"##;
+		let out = repl(engine, &format!("{page}\n{form}\n40+2\n"));
+		for text in [field, unread, value, refused] {
+			assert_eq!(
+				out.contains(text),
+				text == expected,
+				"{engine} {form}: {out}"
+			);
+		}
+		assert!(
+			out.lines().any(|line| line == "42"),
+			"{engine} {form}: {out}"
+		);
 	}
 }
 

@@ -286,8 +286,12 @@ impl Collector {
 			return Ok(());
 		}
 
+		let restored = match &self.opaque_session {
+			Some(session) if hash == Hash::type_hash(["main"]) => &session.bindings[..],
+			_ => &[],
+		};
 		match self.proofs.observe(
-			arena, hash, receiver, immediate, exprs, item, captures, query, pool, context,
+			arena, hash, receiver, immediate, exprs, item, captures, restored, query, pool, context,
 		) {
 			Err(error) if error.refusal == Some(Refusal::CodeLimit) => {
 				self.proofs.disabled = true;
@@ -1359,6 +1363,10 @@ pub(super) fn compile_with_entry(
 		.transpose()?;
 	let mut transaction = CompileTransaction::default();
 	transaction.files = opaque_session.is_none();
+	let mut proofs = receiver_proofs::Proofs::default();
+	if opaque_session.is_some() {
+		proofs.in_session();
+	}
 	let mut collector = Collector {
 		checked_files,
 		checked_main: false,
@@ -1384,7 +1392,7 @@ pub(super) fn compile_with_entry(
 		async_block_control: None,
 		source_uses: Vec::new(),
 		self_proofs: Vec::new(),
-		proofs: receiver_proofs::Proofs::default(),
+		proofs,
 		proof_entries: Vec::new(),
 	};
 

@@ -746,6 +746,7 @@ RE	source	100644	src/session/domain_session.rs
 RE	source	100644	src/session/domain_session/awaiting.rs
 RE	source	100644	src/session/domain_session/frames.rs
 RE	source	100644	src/session/interactive.rs
+RE	source	100644	src/session/modules.rs
 RE	source	100644	src/session/one_shot.rs
 RE	source	100644	src/session/remedy.rs
 RE	source	100644	src/source_fmt.rs

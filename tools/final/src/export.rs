@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 5] = [
+const STEPS: [Step; 6] = [
+	Step::Sources(&SESSION_MODULES),
 	Step::Sources(&HELD_ITERATORS),
 	Step::Sources(&BYTE_PROOFS),
 	Step::Builtin,
@@ -360,13 +361,18 @@ fn undo_files(data: &[u8], moves: &[(&str, &str)]) -> Result<Vec<u8>> {
 	Ok(out)
 }
 
-/// Files below the source root. The execution directory had another name once.
+/// Files below the source root of the engine, or with `src/` below that of rnx.
+/// The execution directory had another name once.
 #[derive(PartialEq)]
 struct Sources {
 	added: &'static [&'static str],
 	removed: &'static [&'static str],
 }
 
+const SESSION_MODULES: Sources = Sources {
+	added: &["src/session/modules.rs"],
+	removed: &[],
+};
 const HELD_ITERATORS: Sources = Sources {
 	added: &[
 		"execution/heap/held.rs",
@@ -387,6 +393,7 @@ impl Sources {
 	fn path(core: &str, leaf: &str) -> String {
 		match leaf.strip_prefix("execution/") {
 			Some(leaf) => core_path(core, leaf),
+			None if leaf.starts_with("src/") => leaf.to_owned(),
 			None => format!("{}/{leaf}", crate::module_paths::REPO),
 		}
 	}
@@ -857,7 +864,9 @@ mod tests {
 	fn manifest_approval_follows_export_layout() -> Result<()> {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
-		let embedded = include_str!("../../identity/inputs.tsv");
+		let newest = include_str!("../../identity/inputs.tsv");
+		let embedded_bytes = SESSION_MODULES.undo(newest.as_bytes(), map[0][1])?;
+		let embedded = std::str::from_utf8(&embedded_bytes)?;
 		let published_bytes = HELD_ITERATORS.undo(embedded.as_bytes(), map[0][1])?;
 		let published = std::str::from_utf8(&published_bytes)?;
 		let previous_bytes = BYTE_PROOFS.undo(&published_bytes, map[0][1])?;
@@ -880,10 +889,10 @@ mod tests {
 		let approve = |text: &str| approve_roles(&root.0, text.as_bytes());
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
-			for (depth, other) in [embedded, published, previous, base, middle, original]
-				.into_iter()
-				.enumerate()
-			{
+			let layouts = [
+				newest, embedded, published, previous, base, middle, original,
+			];
+			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
 					assert_eq!(layout.undone, depth);
 				} else {
@@ -891,7 +900,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if [embedded, published, previous].contains(&expected) {
+				if [newest, embedded, published, previous].contains(&expected) {
 					(
 						IMAGE_AFTER,
 						IMAGE_BEFORE,
@@ -1196,6 +1205,12 @@ mod tests {
 			assert!(approve(embedded).is_err());
 			fs::write(path, [])?;
 		}
+		only(embedded)?;
+		let modules = root.0.join(SESSION_MODULES.added[0]);
+		fs::create_dir_all(modules.parent().unwrap())?;
+		fs::write(&modules, [])?;
+		only(newest)?;
+		fs::remove_file(&modules)?;
 		only(embedded)?;
 		symlink("missing-target", &image_before)?;
 		assert!(approve(embedded).is_err());

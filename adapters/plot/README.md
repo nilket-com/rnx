@@ -16,25 +16,26 @@ Use a matching `rnx-jupyter` kernel with `rnx-plot` as its worker. On
 either engine, end a cell with the picture and no semicolon after it:
 `plot::show(page)?` shows it, and `plot::show(page)?;` shows nothing.
 
-A session does not read module files, so a cell writes the page as plain
-objects. They have the fields that `rune/chart.rn` gives:
+Keep `rune/chart.rn` beside the notebook:
+
+```rune
+mod chart;
+```
 
 ```rune
 let orders = #{ day: [1, 2, 3, 4, 5], count: [12, 18, 15, 22, 30] };
-let pic = plot::show(#{ width: 640, height: 360, background: "#ffffff", items: [#{
-    kind: "chart", x: 16, y: 16, width: 608, height: 328, data: orders,
-    figure: [
-        #{ kind: "title", text: "Orders per day" },
-        #{ kind: "x_axis", label: "Day", tick_step: 1 },
-        #{ kind: "y_axis", label: "Orders" },
-        #{ kind: "line", x: "day", y: "count" },
-    ],
-}] })?;
+let pic = plot::show(chart::sheet(640, 360, "#ffffff", orders, chart::figure([
+    chart::title("Orders per day"),
+    chart::x_axis().label("Day").tick_step(1),
+    chart::y_axis().label("Orders"),
+    chart::line("day", "count"),
+])))?;
 pic
 ```
 
 This shows a 1280 by 720 PNG at 640 by 360 page units. Enter `pic` in
-another cell to display it again. The REPL prints `<plot 640x360>`.
+another cell to display it again. Run the `mod chart;` cell again after an
+edit of `chart.rn`. The REPL prints `<plot 640x360>`.
 The notebook keeps that label when the PNG exceeds 1 MiB. Use
 `plot::png` in a file to save a larger image.
 

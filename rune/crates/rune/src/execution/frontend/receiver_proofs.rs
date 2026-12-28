@@ -261,6 +261,14 @@ pub(crate) fn methods(
 }
 
 impl Proofs {
+	/// The field phase joins the stores of one program. In a session those are
+	/// not all of them: a restored value was filled by another program, and a
+	/// closure or a generator that is kept runs its stores on values made here,
+	/// or its reads after a later input has stored something else.
+	pub(crate) fn in_session(&mut self) {
+		self.fields.disabled = true;
+	}
+
 	pub(crate) fn methods(
 		&mut self,
 		query: &crate::query::QueryInner<'_>,
@@ -328,6 +336,7 @@ impl Proofs {
 		exprs: &hir::Exprs<'_>,
 		item: &hir::ItemFn<'_>,
 		captures: &[hir::Variable],
+		restored: &[super::opaque::Binding],
 		query: &crate::query::QueryInner<'_>,
 		pool: &Pool,
 		context: &Context,
@@ -393,6 +402,7 @@ impl Proofs {
 				builder.bind(variable, input, None)?;
 			}
 		}
+		builder.restore(item, restored)?;
 		builder.block(&item.body)?;
 		builder.walk()?;
 		// Allocate every binding's final node before resolving any initializer.
@@ -778,6 +788,25 @@ impl Builder<'_, '_, '_> {
 			return Ok(end);
 		}
 		self.proofs.node(Kind::Unknown)
+	}
+
+	/// A session's entry begins with one local per binding it restores. Its
+	/// envelope proof refuses any other beginning, and the entry refuses a
+	/// value of another type, so the binding's type is a fact about the local.
+	/// What its fields hold is not, see `Proofs::in_session`.
+	fn restore(
+		&mut self,
+		item: &hir::ItemFn<'_>,
+		restored: &[super::opaque::Binding],
+	) -> Result<()> {
+		for (statement, binding) in item.body.statements.iter().zip(restored) {
+			let (hir::Stmt::Local(local), Some(hash)) = (statement, binding.script) else {
+				continue;
+			};
+			let node = self.proofs.node(Kind::Exact(hash))?;
+			self.body.expressions[local.expr.index()] = Some(node);
+		}
+		Ok(())
 	}
 
 	fn term(&mut self, id: hir::ExprId, depth: usize) -> Result<Id> {

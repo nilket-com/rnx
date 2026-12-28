@@ -202,14 +202,39 @@ fn refusals_precede_script_and_contexts_do_not_inherit_a_map() {
 		.unwrap();
 	assert!(!out.status.success());
 	assert!(out.stdout.is_empty());
-	let out = t
+	// A session reads a module beside it, and never the file of a map.
+	let mapped = t.write(
+		"mapped.rn",
+		"mod pkg; pub fn main(_) { print!(\"{}\", pkg::value()); }",
+	);
+	t.write("external/mod.rn", "pub fn value() { \"MAPPED\" }");
+	let map = t.map(&mapped);
+	let positive = t
 		.command()
-		.args(["eval", "mod pkg;"])
-		.env("RNX_SOURCE_MAP", &map)
+		.arg("run")
+		.arg("--source-map")
+		.arg(&map)
+		.arg(&mapped)
 		.output()
 		.unwrap();
+	assert_eq!(ok(positive), "MAPPED");
+	let eval = || {
+		t.command()
+			.args(["eval", "mod pkg; pkg::value()"])
+			.env("RNX_SOURCE_MAP", &map)
+			.output()
+			.unwrap()
+	};
+	let refused = |out: &Output| {
+		let error = String::from_utf8_lossy(&out.stderr);
+		assert!(error.contains("expected a module file"), "{error}");
+		assert!(!error.contains("MAPPED"), "{error}");
+		let shown = String::from_utf8_lossy(&out.stdout);
+		assert!(!shown.contains("MAPPED"), "{shown}");
+	};
+	let out = eval();
 	assert!(!out.status.success());
-	assert!(String::from_utf8_lossy(&out.stderr).contains("modules"));
+	refused(&out);
 	let mut child = t
 		.command()
 		.stdin(Stdio::piped())
@@ -222,10 +247,11 @@ fn refusals_precede_script_and_contexts_do_not_inherit_a_map() {
 		.stdin
 		.take()
 		.unwrap()
-		.write_all(b"mod pkg;\n:q\n")
+		.write_all(b"mod pkg; pkg::value()\n:q\n")
 		.unwrap();
-	let out = child.wait_with_output().unwrap();
-	assert!(String::from_utf8_lossy(&out.stderr).contains("modules"));
+	refused(&child.wait_with_output().unwrap());
+	t.write("pkg.rn", "pub fn value() { \"BESIDE\" }");
+	assert_eq!(ok(eval()).trim(), "\"BESIDE\"");
 	#[cfg(unix)]
 	{
 		use std::{ffi::CString, os::unix::ffi::OsStrExt};

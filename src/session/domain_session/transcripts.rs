@@ -4,7 +4,7 @@ use super::*;
 #[derive(Debug, PartialEq, Eq)]
 struct Diagnostic {
 	category: &'static str,
-	origin: Option<Origin>,
+	origin: Option<Box<Origin>>,
 	message: String,
 }
 fn diagnostic(f: Failure) -> Diagnostic {
@@ -23,7 +23,7 @@ fn diagnostic(f: Failure) -> Diagnostic {
 	};
 	Diagnostic {
 		category,
-		origin,
+		origin: origin.map(Box::new),
 		message,
 	}
 }

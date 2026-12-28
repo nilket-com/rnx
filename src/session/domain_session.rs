@@ -25,8 +25,12 @@ pub(crate) struct DomainSession {
 	store_limits: Limits,
 	state: BTreeMap<String, DomainRoot>,
 	declarations: BTreeMap<String, Declaration>,
+	/// The types of inputs that ran and failed, as in `Session`.
+	strays: modules::Types,
 	names: BTreeSet<String>,
-	inputs: Vec<String>,
+	inputs: Vec<Input>,
+	/// Where module files are found: empty, for the current directory.
+	directory: std::path::PathBuf,
 	numberings: Vec<usize>,
 	maps: BTreeMap<u64, SourceMap>,
 	last_generated: String,
@@ -77,8 +81,10 @@ impl DomainSession {
 			store_limits,
 			state: BTreeMap::new(),
 			declarations: BTreeMap::new(),
+			strays: modules::Types::new(),
 			names: BTreeSet::new(),
 			inputs: Vec::new(),
+			directory: Default::default(),
 			numberings: Vec::new(),
 			maps: BTreeMap::new(),
 			last_generated: String::new(),
@@ -96,6 +102,12 @@ impl DomainSession {
 			#[cfg(test)]
 			last_compile_times: Vec::new(),
 		})
+	}
+	/// Read module files from here and not from the process's directory.
+	#[cfg(test)]
+	pub(crate) fn in_directory(mut self, directory: &std::path::Path) -> Self {
+		self.directory = directory.to_owned();
+		self
 	}
 	pub(crate) fn with_presenters(mut self, presenters: crate::present::Presenters) -> Self {
 		self.presenters = presenters;
@@ -140,6 +152,7 @@ impl DomainSession {
 		let closed = self.domain.close().map_err(|e| format!("{e:?}"));
 		self.domain = replacement;
 		self.declarations.clear();
+		self.strays.clear();
 		self.names.clear();
 		self.inputs.clear();
 		self.numberings.clear();
@@ -172,12 +185,13 @@ impl DomainSession {
 		Some(live)
 	}
 	pub(crate) fn retained_bytes(&self) -> usize {
-		self.inputs.iter().map(String::len).sum::<usize>()
+		self.inputs.iter().map(Input::bytes).sum::<usize>()
 			+ self
 				.declarations
 				.values()
-				.map(|d| d.source.len())
+				.map(Declaration::bytes)
 				.sum::<usize>()
+			+ modules::bytes(&self.strays)
 			+ self.maps.values().map(SourceMap::bytes).sum::<usize>()
 	}
 	pub(crate) fn retained_units(&self) -> usize {
@@ -196,7 +210,7 @@ impl DomainSession {
 	}
 	pub(crate) fn fields(&self) -> crate::declared::Fields {
 		let mut fields = crate::declared::Fields::default();
-		for d in self.declarations.values().filter(|d| d.is_type) {
+		for d in self.declarations.values().filter(|d| !d.types.is_empty()) {
 			crate::declared::into_fields(&d.source, &mut fields);
 		}
 		fields
@@ -412,7 +426,7 @@ impl DomainSession {
 			return Ok(Err(error));
 		}
 		super::super::host::clear_interrupt();
-		self.inputs.push(input.to_owned());
+		self.inputs.push(input.into());
 		let number = self.inputs.len();
 		// Same boundary as legacy: a numbered input is armed before compilation.
 		// Transport failure has no compiled entry, lifecycle begin or script effect.
@@ -433,14 +447,30 @@ impl DomainSession {
 		number: usize,
 		interrupted: &mut impl FnMut() -> bool,
 	) -> std::result::Result<DomainRoot, Failure> {
+		let (files, modules) = modules::read(input, number, &self.directory);
+		self.inputs[number - 1].files = files;
+		let modules = modules.map_err(|fault| {
+			if fault.refused {
+				self.refused_at(&fault.message, number, fault.at)
+			} else {
+				Failure::Compile {
+					message: fault.message,
+					origin: self.origin(number, fault.at),
+				}
+			}
+		})?;
 		let p = prepare_input(
 			input,
 			number,
-			&self.declarations,
-			&self.names,
+			&Held {
+				declarations: &self.declarations,
+				strays: &self.strays,
+				names: &self.names,
+			},
+			modules,
 			|message, at| Failure::Compile {
 				message,
-				origin: at.and_then(|(i, o)| self.origin(i, o)),
+				origin: at.and_then(|(i, o)| self.origin(i, o.into())),
 			},
 			|message, i, o| self.refused_at(message, i, o),
 		)?;
@@ -522,7 +552,7 @@ impl DomainSession {
 					.or(e.location.map(|l| l.start as usize));
 				let at = at
 					.and_then(|at| generated.map.locate(at))
-					.unwrap_or((number, 0));
+					.unwrap_or((number, 0.into()));
 
 				if let Some((error, reason)) = diagnostics.diagnostics().iter().find_map(|d| {
 					let rune::diagnostics::Diagnostic::Fatal(f) = d else {
@@ -571,7 +601,7 @@ impl DomainSession {
 						&& old.source != new.source
 						&& origin.0 != number
 					{
-						origin = (number, new.offset);
+						origin = (number, new.offset.into());
 					}
 					return Err(self.refused_at(
 						&remedy::script_await(caller, function, as_value, remove_await),
@@ -647,6 +677,7 @@ impl DomainSession {
 			}
 		};
 		self.maps.insert(number as u64, generated.map);
+		hold_types(&mut self.strays, &self.declarations, &p.declarations);
 		let result = (|| {
 			let fields: Vec<_> = p
 				.referenced
@@ -725,6 +756,7 @@ impl DomainSession {
 			for (name, value) in staged {
 				self.state.insert(name, value);
 			}
+			release_types(&mut self.strays, &p.declarations);
 			self.declarations = p.declarations;
 			self.names = p.names;
 			Ok(value)
@@ -735,7 +767,7 @@ impl DomainSession {
 			.map_err(|e| fault(format!("entry release: {e:?}")));
 		self.after_cleanup(result, release)
 	}
-	fn unsupported(&self, construct: &str, at: (usize, usize)) -> Failure {
+	fn unsupported(&self, construct: &str, at: (usize, At)) -> Failure {
 		self.refused_at(
 			&self.frontend.fallback(&format!(
 				"{construct} is not available in an execution session"
@@ -745,15 +777,12 @@ impl DomainSession {
 		)
 	}
 
-	fn origin(&self, input: usize, offset: usize) -> Option<Origin> {
-		origin_in(&self.inputs, &self.numberings, input, offset)
+	fn origin(&self, input: usize, at: At) -> Option<Origin> {
+		origin_in(&self.inputs, &self.numberings, input, at)
 	}
-	fn refused_at(&self, message: &str, input: usize, offset: usize) -> Failure {
-		match self.origin(input, offset) {
-			Some(o) => Failure::Refused(format!(
-				"{message} (input {}, line {}, column {})",
-				o.number, o.line, o.column
-			)),
+	fn refused_at(&self, message: &str, input: usize, at: impl Into<At>) -> Failure {
+		match self.origin(input, at.into()) {
+			Some(o) => Failure::Refused(format!("{message} ({})", o.place())),
 			None => Failure::Refused(message.to_owned()),
 		}
 	}
@@ -819,14 +848,9 @@ pub(crate) fn refused_construct(refusal: rune::execution::error::Refusal) -> &'s
 	}
 }
 
-fn origin_in(
-	inputs: &[String],
-	numberings: &[usize],
-	input: usize,
-	offset: usize,
-) -> Option<Origin> {
-	let text = inputs.get(input.checked_sub(1)?)?;
-	let (line, column, text) = position(text, offset);
+fn origin_in(inputs: &[Input], numberings: &[usize], input: usize, at: At) -> Option<Origin> {
+	let (text, file) = inputs.get(input.checked_sub(1)?)?.source(at)?;
+	let (line, column, text) = position(text, at.offset);
 	let epoch = numberings.partition_point(|&boundary| boundary < input);
 	let base = epoch.checked_sub(1).map_or(0, |i| numberings[i]);
 	Some(Origin {
@@ -838,6 +862,7 @@ fn origin_in(
 		line,
 		column,
 		text,
+		file: file.map(str::to_owned),
 	})
 }
 
@@ -1201,7 +1226,7 @@ mod tests {
 		for text in [
 			"a.push(2); let future=async {1};0",
 			"a.push(2); async {1}",
-			"mod M {}",
+			"use std::fmt;",
 		] {
 			let failure = s.eval(text).expect_err(text);
 			assert!(matches!(failure, Failure::Refused(_)), "{text}: {failure}");

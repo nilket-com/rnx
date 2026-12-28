@@ -52,7 +52,7 @@ impl Loader {
 		Self::with_limit(SOURCE_ALLOWANCE)
 	}
 
-	fn with_limit(limit: usize) -> Self {
+	pub(crate) fn with_limit(limit: usize) -> Self {
 		Self {
 			#[cfg(feature = "project-sources")]
 			mounts: Mounts::default(),
@@ -274,6 +274,14 @@ impl Loader {
 			}
 		}
 		self.candidate(&base, false)
+	}
+
+	/// ADR 0510: the file and text of the module whose path below the root is
+	/// `base`, by the same rule as a module of a file.
+	pub(crate) fn module(&mut self, base: &Path) -> Result<(PathBuf, String), String> {
+		self.candidate(base, false)?;
+		let read = self.texts.pop().ok_or("the module's text was not kept")?;
+		Ok((read.path, read.text))
 	}
 
 	fn candidate(&mut self, base: &Path, at_mount: bool) -> Result<Source, String> {

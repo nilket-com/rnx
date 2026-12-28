@@ -6484,7 +6484,6 @@ file::slot_tests::slots_match_existing_prepare_results_and_failures	rust.binding
 file::EvalValue	rust.Variant	Fresh	fresh	1
 file::EvalValue	rust.Variant	Legacy	legacy	1
 file::numbering_tests	rust.fn	repeated_boundaries_and_three_generations_do_not_relabel_old_sources	old	1
-file::prepare_input	rust.binding	old	old	1
 @	src/session/domain_session.rs
 file::impl DomainSession::eval_inner	rust.binding	new	new	1
 file::impl DomainSession::eval_inner	rust.binding	old	old	1

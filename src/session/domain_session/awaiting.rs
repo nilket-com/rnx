@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) struct Locations<'a> {
 	pub maps: &'a BTreeMap<u64, SourceMap>,
-	pub inputs: &'a [String],
+	pub inputs: &'a [Input],
 	pub numberings: &'a [usize],
 	pub awaits: bool,
 }

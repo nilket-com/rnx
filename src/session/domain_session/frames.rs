@@ -26,7 +26,7 @@ impl Write for Text {
 pub(super) fn render(
 	failure: &CrossFailure<'_>,
 	maps: &BTreeMap<u64, SourceMap>,
-	inputs: &[String],
+	inputs: &[Input],
 	numberings: &[usize],
 ) -> String {
 	let mut text = Text(String::new());
@@ -67,11 +67,7 @@ pub(super) fn render(
 		}
 		shown += 1;
 		cut = match origin {
-			Some(o) => write!(
-				text,
-				"\n  at input {}, line {}, column {}",
-				o.number, o.line, o.column
-			),
+			Some(o) => write!(text, "\n  at {}", o.place()),
 			None => text.write_str("\n  at unavailable source"),
 		}
 		.is_err();
@@ -86,7 +82,7 @@ pub(super) fn render(
 fn map_location(
 	map: Option<&SourceMap>,
 	start: usize,
-	inputs: &[String],
+	inputs: &[Input],
 	numberings: &[usize],
 ) -> Option<Option<Origin>> {
 	let Some(map) = map else {
