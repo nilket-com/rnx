@@ -923,6 +923,7 @@ impl Store {
 					| Type::RangeToInclusive
 					| Type::RangeFull
 					| Type::Iterator
+					| Type::Future
 			) {
 				// Opaque protocols select by retained type, even after explicit drop.
 				if !debug {
@@ -960,6 +961,7 @@ impl Store {
 						| Type::Function
 						| Type::Generator
 						| Type::GeneratorState
+						| Type::Stream
 				) {
 					return Err(self.no_display(value));
 				}
@@ -1053,9 +1055,14 @@ impl Store {
 						},
 					)?;
 				}
-				Payload::OtherRangeIterator { .. } if debug => {
+				Payload::OtherRangeIterator { tag, .. } if debug => {
 					let completed = self.generator_ended(value)?;
-					sink.formatted(format_args!("Generator {{ completed: {completed} }}"))?;
+					let name = if *tag == Type::Stream {
+						"Stream"
+					} else {
+						"Generator"
+					};
+					sink.formatted(format_args!("{name} {{ completed: {completed} }}"))?;
 				}
 				Payload::Closure {
 					function, captures, ..

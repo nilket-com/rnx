@@ -12,7 +12,7 @@ const SOURCE: usize = 0;
 const STEP: usize = 1;
 const ELEMENT: usize = 2;
 /// The function, the count, the peeked element or the second iterator.
-const STATE: usize = 3;
+pub(super) const STATE: usize = 3;
 /// The function that finishes a comparison which draws from the cell.
 const FINISH: usize = 4;
 /// `flat_map`: the inner iterators at the front and at the back.
@@ -21,8 +21,8 @@ const BACK: usize = 6;
 
 /// A generator: where its body goes on, the value that the body reads from its
 /// `yield`, and the first of its locals. `lower::generators` writes them.
-const POINT: usize = SOURCE;
-const FEEDBACK: usize = ELEMENT;
+pub(super) const POINT: usize = SOURCE;
+pub(super) const FEEDBACK: usize = ELEMENT;
 const LOCALS: usize = 5;
 
 /// The deepest nest of adapters that a length walks, as in the legacy VM.
@@ -95,7 +95,17 @@ impl Store {
 			}
 			Operation::Yielded => self.variant(Type::GeneratorState, true, Some(a)),
 			Operation::Complete => self.variant(Type::GeneratorState, false, Some(a)),
-			Operation::Suspend | Operation::Restore => Err(invalid()),
+			Operation::Resumed => self.stream_future(a, Some(b)),
+			Operation::StreamStep => self.stream_step(a, b),
+			Operation::StreamDone => self.stream_done(a, b, c),
+			Operation::Suspend
+			| Operation::Restore
+			| Operation::Awaited
+			| Operation::Waited
+			| Operation::Select
+			| Operation::Only
+			| Operation::Join
+			| Operation::Ended => Err(invalid()),
 		}
 	}
 
@@ -186,7 +196,7 @@ impl Store {
 	/// Makes room for the locals of a body that keeps more than it did before.
 	#[cold]
 	#[inline(never)]
-	fn locals_room(&mut self, h: Handle, len: usize) -> Result<()> {
+	pub(super) fn locals_room(&mut self, h: Handle, len: usize) -> Result<()> {
 		let charge = |n: usize| {
 			n.checked_mul(size_of::<Value>())
 				.ok_or_else(|| err(ErrorKind::Overflow))
@@ -245,7 +255,11 @@ impl Store {
 		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(invalid());
 		};
-		Ok(self.part(state.source.map(Value::Heap), POINT)? == Value::I64(-1))
+		let parts = state.source.map(Value::Heap);
+		if matches!(state.kind, Kind::Call(_, Held::Stream)) {
+			return self.stream_ended(parts);
+		}
+		Ok(self.part(parts, POINT)? == Value::I64(-1))
 	}
 
 	/// A copy of a generator: its own place in the body and its own locals, with
@@ -255,21 +269,30 @@ impl Store {
 		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
 			return Err(invalid());
 		};
-		let (Kind::Call(_, held @ Held::Generator), Some(parts)) = (&state.kind, state.source)
+		let (Kind::Call(_, held @ (Held::Generator | Held::Stream)), Some(parts)) =
+			(&state.kind, state.source)
 		else {
 			return Err(invalid());
 		};
 		let held = *held;
+		let parts = match held {
+			Held::Stream => self.clone_stream(parts)?,
+			_ => self.copy_parts(parts)?,
+		};
+		let cell = self.pipeline_admit(parts, Kind::Call(Step::Idle, held), 0, false);
+		self.release(parts)?;
+		cell
+	}
+
+	/// The parts of a generator, in a tuple of their own.
+	pub(super) fn copy_parts(&mut self, parts: Handle) -> Result<Value> {
 		let Payload::List { values, .. } = self.payload(parts)? else {
 			return Err(invalid());
 		};
 		let mut copy = Vec::new();
 		copy.try_resize_with(values.len(), || Value::Unit)?;
 		copy.copy_from_slice(values);
-		let parts = self.list(Type::Tuple, &copy)?;
-		let cell = self.pipeline_admit(parts, Kind::Call(Step::Idle, held), 0, false);
-		self.release(parts)?;
-		cell
+		self.list(Type::Tuple, &copy)
 	}
 
 	/// The iterator of a vector moves only if it has an element at the count.
@@ -422,7 +445,7 @@ impl Store {
 		self.lock(cell, 0)
 	}
 
-	fn guarded(&self, guard: Value) -> Result<(Value, Handle, Held, bool)> {
+	pub(super) fn guarded(&self, guard: Value) -> Result<(Value, Handle, Held, bool)> {
 		let Value::Heap(h) = guard else {
 			return Err(invalid());
 		};
@@ -686,7 +709,10 @@ impl Store {
 			| Payload::ValueRangeIterator { .. } => true,
 			Payload::OtherRangeIterator { state, .. } => match &state.kind {
 				Kind::Range(cursor) => cursor.end.is_some(),
-				Kind::Call(_, Held::GeneratorIter | Held::Generator) => false,
+				Kind::Call(
+					_,
+					Held::GeneratorIter | Held::Generator | Held::Future | Held::Stream,
+				) => false,
 				Kind::Chars(_)
 				| Kind::Window(_)
 				| Kind::Back
@@ -911,7 +937,9 @@ impl Store {
 					| Held::FilterMap
 					| Held::FlatMap
 					| Held::GeneratorIter
-					| Held::Generator => Err(missing()?),
+					| Held::Generator
+					| Held::Future
+					| Held::Stream => Err(missing()?),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(of(part(SOURCE)?)?.saturating_add(of(part(STATE)?)?)),
 					Held::Skip => Ok(of(part(SOURCE)?)?.saturating_sub(count()?)),
@@ -942,7 +970,7 @@ impl Store {
 	}
 
 	/// A part of a cell, not retained.
-	fn part(&self, parts: Option<Value>, n: usize) -> Result<Value> {
+	pub(super) fn part(&self, parts: Option<Value>, n: usize) -> Result<Value> {
 		let Some(Value::Heap(h)) = parts else {
 			return Err(invalid());
 		};
@@ -1017,7 +1045,11 @@ impl Store {
 					_ => Err(invalid()),
 				};
 				match held {
-					Held::FilterMap | Held::GeneratorIter | Held::Generator => Err(invalid()),
+					Held::FilterMap
+					| Held::GeneratorIter
+					| Held::Generator
+					| Held::Future
+					| Held::Stream => Err(invalid()),
 					Held::Filter => Ok((0, of(part(SOURCE)?)?.1)),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(add(of(part(SOURCE)?)?, of(part(STATE)?)?)),
@@ -1112,7 +1144,7 @@ impl Store {
 	}
 
 	/// Fails for an adapter whose step runs.
-	fn unlocked(&self, h: Handle) -> Result<()> {
+	pub(super) fn unlocked(&self, h: Handle) -> Result<()> {
 		if self.entry(h)?.readers != sorting::EXCLUSIVE {
 			return Ok(());
 		}

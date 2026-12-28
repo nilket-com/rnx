@@ -142,6 +142,10 @@ pub enum Type {
 	Generator,
 	/// `std::ops::generator::GeneratorState`.
 	GeneratorState,
+	/// `std::future::Future`.
+	Future,
+	/// `std::stream::Stream`.
+	Stream,
 }
 
 impl Type {

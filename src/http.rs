@@ -464,9 +464,10 @@ pub fn install(
 				let state = fresh_state.clone();
 				let future =
 					fresh_scope.track(async move { state.request(url, request, false).await });
-				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+				async move { crate::execute::result_value(future.await) }
 			},
 			rune::host::OutputCertificate::JSON_RESULT,
+			crate::execute::drive,
 		)?;
 	}
 	{
@@ -489,9 +490,10 @@ pub fn install(
 				drop(options);
 				let future =
 					fresh_scope.track(async move { state.request(url, request, false).await });
-				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+				async move { crate::execute::result_value(future.await) }
 			},
 			rune::host::OutputCertificate::JSON_RESULT,
+			crate::execute::drive,
 		)?;
 	}
 	{
@@ -513,9 +515,10 @@ pub fn install(
 				let state = wait_state.clone();
 				let future =
 					wait_scope.track(async move { state.request(url, request, true).await });
-				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+				async move { crate::execute::result_value(future.await) }
 			},
 			BINARY_RESPONSE,
+			crate::execute::drive,
 		)?;
 	}
 	{
@@ -538,9 +541,10 @@ pub fn install(
 				drop(options);
 				let future =
 					wait_scope.track(async move { state.request(url, request, true).await });
-				crate::execute::result_value(crate::execute::with_native_wait(future)?)
+				async move { crate::execute::result_value(future.await) }
 			},
 			BINARY_RESPONSE,
+			crate::execute::drive,
 		)?;
 	}
 	for (name, doc) in [

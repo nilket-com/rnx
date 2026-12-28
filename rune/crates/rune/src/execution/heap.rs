@@ -37,9 +37,11 @@ mod opaque_tests;
 mod owned_output;
 pub(super) mod packed_array;
 mod parse_number;
+mod streams;
 mod string_builder;
 mod vec_constructors;
 mod vec_resize;
+pub(crate) mod waits;
 pub use formatting::FormatLimits;
 mod boxed_iterator;
 mod programs;
@@ -1659,7 +1661,13 @@ impl Store {
 					..
 				}) => true,
 				// A generator moves into its iterator, also one that has moved.
-				Some(Payload::OtherRangeIterator { .. } | Payload::Moved(Type::Generator)) => {
+				Some(
+					Payload::OtherRangeIterator {
+						tag: Type::Generator,
+						..
+					}
+					| Payload::Moved(Type::Generator),
+				) => {
 					return self.generator_iterator(value);
 				}
 				_ => false,

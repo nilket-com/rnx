@@ -86,7 +86,7 @@ mod tests {
 	}
 
 	#[test]
-	fn file_entry_uses_the_root_convention_and_validates_unused_helpers() {
+	fn file_entry_uses_the_root_convention() {
 		let context = Context::with_default_modules().unwrap();
 		let (_program, mode) = frontend::compile_file(
 			&mut sources("mod nested { pub async fn main() { 7 } } pub fn main() { 9 }"),
@@ -96,116 +96,158 @@ mod tests {
 		)
 		.unwrap();
 		assert!(matches!(mode, frontend::FileEntry::Sync));
-		for (source, refusal, site) in [
+	}
+
+	#[test]
+	fn futures_streams_and_closures_are_values() {
+		let context = Context::with_default_modules().unwrap();
+		for (source, outcome) in [
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); let alias=x; alias.await}",
-				Refusal::AwaitRequired,
-				"f()",
+				None,
 			),
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); x.await; x.await}",
-				Refusal::AwaitRequired,
-				"f()",
+				Some(ErrorKind::AccessConflict),
 			),
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); for i in 0..2 {x.await;} }",
-				Refusal::AwaitRequired,
-				"f()",
+				Some(ErrorKind::AccessConflict),
 			),
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); while x.await == 7 {} }",
-				Refusal::AwaitRequired,
-				"f()",
+				Some(ErrorKind::AccessConflict),
 			),
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); let get=|| x; 7}",
-				Refusal::AwaitRequired,
-				"f()",
+				None,
 			),
-			(
-				"async fn f(){7} pub fn main(){let x=f(); x}",
-				Refusal::AwaitRequired,
-				"f()",
-			),
+			("async fn f(){7} pub fn main(){let x=f(); x}", None),
 			(
 				"async fn f(){7} fn pass(x){x} pub async fn main(){let x=f(); pass(x).await}",
-				Refusal::AwaitRequired,
-				"f()",
+				None,
 			),
 			(
 				"async fn f(){7} pub async fn main(){let x=f(); select {v=x => v, _=x => 2}}",
-				Refusal::AwaitRequired,
-				"f()",
+				Some(ErrorKind::AccessConflict),
 			),
 			(
 				"pub async fn main(){let bad=effect(42); let good=id(7); select {v=bad=>v,v=good=>v}} async fn effect(x){let y=x; y} async fn id(x){x}",
-				Refusal::AwaitRequired,
-				"effect(42)",
+				None,
 			),
 			(
 				"async fn id(x){x} pub async fn main(){let bad=id(42); select {v=bad=>v}; bad.await}",
-				Refusal::AwaitRequired,
-				"id(42)",
+				Some(ErrorKind::Host),
 			),
 			(
 				"async fn f(){7} pub async fn main(){let h=f; h().await}",
-				Refusal::FutureValue,
-				"f",
+				None,
 			),
-			(
-				"async fn f(){7} pub fn main(){f()}",
-				Refusal::AwaitRequired,
-				"f()",
-			),
+			("async fn f(){7} pub fn main(){f()}", None),
 			(
 				"fn f(){7} pub async fn main(){f().await}",
-				Refusal::Await,
-				"f()",
+				Some(ErrorKind::Type),
 			),
 			(
 				"async fn unused(){(async {7}).await} pub fn main(){7}",
-				Refusal::AsyncBlock,
-				"async {7}",
+				None,
 			),
 			(
 				"pub async fn main(){let h=async || 7; let alias=h; alias().await}",
-				Refusal::CallClosure,
-				"async || 7",
+				None,
 			),
 			(
 				"async fn stream(){yield 1;} pub fn main(){let _s=stream(); 7}",
-				Refusal::Yield,
-				"stream()",
+				None,
 			),
 			(
 				"async fn s(){yield 1;} pub async fn main(){let a=s();let f=a.next();f.await}",
-				Refusal::Yield,
-				"s()",
+				None,
 			),
 			(
 				"async fn s(){yield 1;} pub async fn main(){let a=s();let b=a;b.next().await}",
-				Refusal::Yield,
-				"s()",
+				None,
 			),
 			(
 				"async fn s(){yield 1;} pub async fn main(){let a=s();select{_=a.next()=>(),_=a.next()=>()}}",
-				Refusal::Select,
-				"a.next()",
+				Some(ErrorKind::AccessConflict),
 			),
 			(
 				"async fn f(){7} pub async fn main(){select { x=f() => x }}",
-				Refusal::Select,
-				"select",
+				None,
+			),
+			(
+				"pub async fn main(){let f=(async || 7)(); f.await; f.await} fn pass(_){7}",
+				Some(ErrorKind::AccessConflict),
+			),
+			(
+				"pub async fn main(){let f=(async || 7)(); let alias=f; alias.await} fn pass(_){7}",
+				None,
+			),
+			(
+				"pub async fn main(){let n=7; let f=(async || n)(); f.await} fn pass(_){7}",
+				None,
+			),
+			(
+				"pub async fn main(){let c=async || 7; let f=c(); f.await} fn pass(_){7}",
+				None,
+			),
+			("pub async fn main(){pass(async || 7)} fn pass(_){7}", None),
+			(
+				"async fn f(cb){cb(1).await} pub async fn main(){f(async |x| x).await; f(7).await}",
+				Some(ErrorKind::Type),
+			),
+			(
+				"async fn f(cb){cb(1).await} pub async fn main(){let unused=f(7); f(async |x| x).await}",
+				None,
+			),
+			(
+				"async fn f(cb){cb(1).await} pub async fn main(){f(async || 7).await}",
+				Some(ErrorKind::ArgumentCount),
+			),
+			("async fn f(cb){cb(1).await} pub async fn main(){7}", None),
+			(
+				"async fn f(cb){let alias=||cb; cb(1).await} pub async fn main(){f(async |x| x).await}",
+				None,
+			),
+			(
+				"async fn f(cb){cb(1).await} pub async fn main(){let v=async |x|x; f(v).await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;cb=async || 8;yield cb().await;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;let alias=cb;yield alias().await;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;yield cb;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;yield 1;return cb;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;let nested=||cb;yield 1;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;consume(cb);yield 1;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;let values=[cb];yield 1;} pub async fn main(){let s=seq();s.next().await}",
+				None,
+			),
+			(
+				"fn consume(_){} async fn seq(){let cb=async || 7;let future=cb();yield future.await;} pub async fn main(){let s=seq();s.next().await}",
+				None,
 			),
 		] {
-			let error =
-				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
-					.err()
-					.unwrap();
-			assert_eq!(error.refusal, Some(refusal), "{source}: {error:?}");
-			let at = error.location.unwrap();
-			let span = &source[at.start as usize..at.end as usize];
-			assert!(span.contains(site), "{source}: {refusal:?} at {span:?}");
+			assert_async_cleanup(&context, source, 1024, 16, outcome);
 		}
 	}
 
@@ -225,49 +267,6 @@ mod tests {
 	}
 
 	#[test]
-	fn an_unproved_async_closure_has_a_located_frontend_refusal() {
-		let mut context = Context::with_default_modules().unwrap();
-		crate::time::install(&mut context).unwrap();
-		for (body, refusal, site) in [
-			(
-				"let f=(async || {time::sleep(1).await?;7})(); f.await",
-				Refusal::Await,
-				"time::sleep(1).await?",
-			),
-			(
-				"let f=(async || 7)(); f.await; f.await",
-				Refusal::CallClosure,
-				"async || 7",
-			),
-			(
-				"let f=(async || 7)(); let alias=f; alias.await",
-				Refusal::CallClosure,
-				"async || 7",
-			),
-			(
-				"let n=7; let f=(async || n)(); f.await",
-				Refusal::CallClosure,
-				"async || n",
-			),
-			(
-				"let c=async || 7; let f=c(); f.await",
-				Refusal::CallClosure,
-				"async || 7",
-			),
-			("pass(async || 7)", Refusal::CallClosure, "async || 7"),
-		] {
-			let source = format!("pub async fn main(){{{body}}} fn pass(_){{7}}");
-			let error =
-				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
-					.err()
-					.unwrap();
-			assert_eq!(error.refusal, Some(refusal), "{body}: {error:?}");
-			let at = error.location.unwrap();
-			assert_eq!(&source[at.start as usize..at.end as usize], site);
-		}
-	}
-
-	#[test]
 	fn async_closure_callbacks_unwind_the_capture_on_every_exit() {
 		let context = Context::with_default_modules().unwrap();
 		for (body, fuel, frames, outcome) in [
@@ -280,53 +279,6 @@ mod tests {
 				"async fn invoke(cb){{cb([1]).await}} pub async fn main(){{let n=[7]; invoke(async |x|{{let buf=[n,x];{body}}}).await}}"
 			);
 			assert_async_cleanup(&context, &source, fuel, frames, outcome);
-		}
-	}
-
-	#[test]
-	fn callback_parameters_require_literals_at_every_incoming_call() {
-		let context = Context::with_default_modules().unwrap();
-		for source in [
-			"async fn f(cb){cb(1).await} pub async fn main(){f(async |x| x).await; f(7).await}",
-			"async fn f(cb){cb(1).await} pub async fn main(){let unused=f(7); f(async |x| x).await}",
-			"async fn f(cb){cb(1).await} pub async fn main(){f(async || 7).await}",
-			"async fn f(cb){cb(1).await} pub async fn main(){7}",
-			"async fn f(cb){let alias=||cb; cb(1).await} pub async fn main(){f(async |x| x).await}",
-			"async fn f(cb){cb(1).await} pub async fn main(){let v=async |x|x; f(v).await}",
-		] {
-			let err =
-				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
-					.err()
-					.expect(source);
-			assert!(
-				matches!(err.refusal, Some(Refusal::CallClosure | Refusal::Await)),
-				"{source}: {err:?}"
-			);
-			let at = err.location.unwrap();
-			assert!(at.end > at.start);
-		}
-		for body in ["cb(1).await", "7"] {
-			let source =
-				format!("pub async fn f(cb){{{body}}} pub async fn main(){{f(async |x| x).await}}");
-			let (program, _) =
-				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
-					.unwrap();
-			let main = program.function(Hash::type_hash(["main"])).unwrap();
-			let f = program.function(Hash::type_hash(["f"])).unwrap();
-			assert!(program.entry_eligible(main));
-			assert!(!program.entry_eligible(f));
-			let mut store = Store::new(Limits::default()).unwrap();
-			let value = store.root_i64(7);
-			let mut exec = Executor::new().unwrap();
-			let failure = exec
-				.prepare(&program, &mut store, f, &[&value])
-				.err()
-				.unwrap();
-			assert!(matches!(
-				failure,
-				rune::execution::execute::PrepareError::Refused(Refusal::Entry)
-			));
-			store.root_release(value).unwrap();
 		}
 	}
 
@@ -390,11 +342,16 @@ mod tests {
 				8,
 				Some(ErrorKind::FuelExhausted),
 			),
-			// There is only room for main. Eagerly entering either callee fails.
-			("if false { select {_=a=>1,_=b=>2}; } 0", 1024, 1, None),
+			// A callee that ran when it is called would divide by zero.
+			(
+				"if false { select {_=a=>1,_=b=>2}; } let c=bad(0); 0",
+				1024,
+				2,
+				None,
+			),
 		] {
 			let source = format!(
-				"async fn id(v){{v}} pub async fn main(){{let a=id([7]); let b=id([8]); {body}}}"
+				"async fn id(v){{v}} async fn bad(v){{1/v}} pub async fn main(){{let a=id([7]); let b=id([8]); {body}}}"
 			);
 			assert_async_cleanup(&context, &source, fuel, frames, outcome);
 		}
@@ -442,51 +399,19 @@ mod tests {
 	}
 
 	#[test]
-	fn escaping_async_closure_is_refused_at_the_literal() {
-		let context = Context::with_default_modules().unwrap();
-		for use_site in [
-			"cb=async || 8;yield cb().await",
-			"let alias=cb;yield alias().await",
-			"yield cb",
-			"yield 1;return cb",
-			"let nested=||cb;yield 1",
-			"consume(cb);yield 1",
-			"let values=[cb];yield 1",
-			"let future=cb();yield future.await",
-		] {
-			let source = format!(
-				"fn consume(_){{}} async fn seq(){{let cb=async || 7;{use_site};}} pub async fn main(){{let s=seq();s.next().await}}"
-			);
-			let error =
-				frontend::compile_file(&mut sources(&source), &context, &mut Diagnostics::new(), 1)
-					.err()
-					.unwrap();
-			assert_eq!(
-				error.refusal,
-				Some(Refusal::CallClosure),
-				"{source}: {error:?}"
-			);
-			let at = error.location.unwrap();
-			assert_eq!(
-				&source[at.start as usize..at.end as usize],
-				"async || 7",
-				"{source}"
-			);
-		}
-	}
-
-	#[test]
-	fn stream_await_rejects_transitive_host_waits_at_the_host_site() {
+	fn a_stream_and_a_closure_may_wait_for_the_host() {
 		let mut context = Context::with_default_modules().unwrap();
 		crate::time::install(&mut context).unwrap();
-		let source = "async fn leaf(){time::sleep(1).await?;7} async fn next(){leaf().await} async fn seq(){yield next().await;} pub async fn main(){let s=seq();s.next().await}";
-		let error =
-			frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
-				.err()
-				.unwrap();
-		assert_eq!(error.refusal, Some(Refusal::Await));
-		let at = error.location.unwrap();
-		assert!(source[at.start as usize..at.end as usize].contains("time::sleep(1)"));
+		for source in [
+			"async fn leaf(){time::sleep(1).await?;7} async fn next(){leaf().await} async fn seq(){yield next().await;} pub async fn main(){let s=seq();s.next().await}",
+			"pub async fn main(){let f=(async || {time::sleep(1).await?;7})(); f.await}",
+		] {
+			let (program, _) =
+				frontend::compile_file(&mut sources(source), &context, &mut Diagnostics::new(), 1)
+					.unwrap();
+			let main = program.function(Hash::type_hash(["main"])).unwrap();
+			assert!(program.entry_eligible(main));
+		}
 	}
 
 	#[test]
@@ -555,7 +480,7 @@ mod tests {
 					store.root_release(root).unwrap();
 				}
 				Err(failure) => {
-					assert_eq!(Some(failure.error.kind), outcome);
+					assert_eq!(Some(failure.error.kind), outcome, "{source}");
 					assert!(failure.cleanup_error.is_none());
 				}
 			}
@@ -591,7 +516,12 @@ mod tests {
 							settled = true;
 						}
 						SliceOutcome::Failed(failure) => {
-							assert_eq!(Some(failure.error.kind), outcome);
+							assert_eq!(
+								Some(failure.error.kind),
+								outcome,
+								"{source} at {cut}: {:?}",
+								failure.error
+							);
 							assert!(failure.cleanup_error.is_none());
 							settled = true;
 						}
@@ -690,20 +620,18 @@ mod tests {
 			.host_function_await(
 				"wait",
 				|n: i64| async move { n },
-				|n: i64| {
-					crate::execute::with_native_wait(async {
-						// This poll occurs inside the loan, after the held call entered.
-						// SAFETY: raise delivers SIGINT to this thread's installed handler.
-						assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0);
-						tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-						n
-					})
-					.map(rune::Value::from)
+				|n: i64| async move {
+					// This poll occurs inside the loan, after the held call entered.
+					// SAFETY: raise delivers SIGINT to this thread's installed handler.
+					assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0);
+					tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+					Ok(rune::Value::from(n))
 				},
 				rune::host::OutputCertificate {
 					nodes: &[rune::host::OutputShape::Scalar(rune::host::HostType::I64)],
 					root: 0,
 				},
+				crate::execute::drive,
 			)
 			.unwrap();
 		context.install(module).unwrap();

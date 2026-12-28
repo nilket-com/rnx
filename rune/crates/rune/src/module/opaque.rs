@@ -199,7 +199,7 @@ impl Module {
 					certificate: None,
 				},
 				policy: crate::function::host::InputPolicy::Ordinary,
-				await_only: false,
+				wait: None,
 			}),
 		)
 	}
@@ -437,7 +437,7 @@ impl Module {
 		let original = function.handler.clone();
 		function.alternate_host = Some(AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler: inactive.clone(),
 			enrollment: HostEnrollment {
 				signature: HostSignature {
@@ -670,7 +670,7 @@ impl Module {
 
 		data.alternate_host = Some(crate::host::AlternateHost {
 			policy,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: HostEnrollment {
 				signature,
@@ -807,7 +807,7 @@ impl Module {
 		};
 		function.alternate_host = Some(crate::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: HostEnrollment {
 				signature: HostSignature {
@@ -1036,7 +1036,7 @@ impl Module {
 		let original = function.handler.clone();
 		function.alternate_host = Some(crate::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler: inactive.clone(),
 			enrollment: HostEnrollment {
 				certificate: None,
@@ -1121,7 +1121,7 @@ impl Module {
 		};
 		function.alternate_host = Some(crate::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: HostEnrollment {
 				signature: HostSignature {

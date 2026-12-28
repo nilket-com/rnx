@@ -58,6 +58,15 @@ fn native_method(
 	nominals: impl Iterator<Item = Hash>,
 ) -> Option<NativeBody> {
 	use crate::function::{number, object, text, variant};
+	if receiver == crate::runtime::Stream::HASH {
+		context.lookup_function(Hash::associated_function(receiver, name))?;
+		if name == Hash::ident("next") {
+			return Some(NativeBody::Intrinsic(super::NEXT_METHOD, 1));
+		}
+		let resumed = crate::function::held::Operation::Resumed;
+		return (name == Hash::ident("resume"))
+			.then_some(NativeBody::Intrinsic(resumed.id(), resumed.arity()));
+	}
 	if crate::function::held::provided(context, receiver, name) {
 		return Some(NativeBody::Iterator);
 	}

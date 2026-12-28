@@ -5,6 +5,66 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "struct",
+        "receiver": "",
+        "name": "Executor"
+      },
+      "baseline": "40f885d7355db729234abdf02445450615051ea3",
+      "old_sha256": "f99efde73177fa1dd4a4f05979dc69be3514dcc3a875d220395f55b4a1094bf3",
+      "new_sha256": "a1d8987550132b482854b1de3d521aeec06687ef839d8519177f4e7ab61d2e95",
+      "adr": "plans/adr/0511_futures_and_streams_are_values.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "return_failure"
+      },
+      "baseline": "40f885d7355db729234abdf02445450615051ea3",
+      "old_sha256": "c9035d80d37993161f13b1711af547ccee01adac9b0373330f20c81234ca63f2",
+      "new_sha256": "731c93e2fad6855ecb3716f4b65b204c3d3f47601dfb876598bb89a8eabb9a52",
+      "adr": "plans/adr/0511_futures_and_streams_are_values.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "intrinsic"
+      },
+      "baseline": "40f885d7355db729234abdf02445450615051ea3",
+      "old_sha256": "7217aca927650ea35a27f26212dd3c89c7349876ff8b3bf089f0cf6b749783ae",
+      "new_sha256": "89a7775c5499771ff17dabac61e6add2da86fffbb8b76c0de7d39650175876a7",
+      "adr": "plans/adr/0511_futures_and_streams_are_values.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "invoke_args"
+      },
+      "baseline": "40f885d7355db729234abdf02445450615051ea3",
+      "old_sha256": "fd845322877fad342521727fcdd1f2a64568481f77e2348719c57ea8c877dcff",
+      "new_sha256": "e1998a6749df4c8a91b680ea921a4e867fa7fa65aaf3701574c405d46f6fdde5",
+      "adr": "plans/adr/0511_futures_and_streams_are_values.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute/host_bridge.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "host_call"
+      },
+      "baseline": "40f885d7355db729234abdf02445450615051ea3",
+      "old_sha256": "72be09615daa4748c2edbf498cb8db001473cb9c82388fe6f2df360f4f7efe7f",
+      "new_sha256": "c3c6bee9a9010db9fe060e8a6fb4049cc6a589f2cdd7d58fac5c9dda65268c3d",
+      "adr": "plans/adr/0511_futures_and_streams_are_values.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "method",
         "receiver": "Executor",
         "name": "intrinsic"

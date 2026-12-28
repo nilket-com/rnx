@@ -49,6 +49,7 @@ mod embedding_boundary;
 mod executor;
 mod formatting;
 mod frontend;
+mod futures;
 #[cfg(all(feature = "std", not(miri)))]
 mod gap_hunt;
 mod generators;

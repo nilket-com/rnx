@@ -939,7 +939,6 @@ file::impl Store::set_key	rust.binding	old	old	1
 file::impl Store::set_key	rust.parameter	new	new	1
 file::impl Store::tuple_get	rust.binding	old	old	2
 file::impl Store::tuple_get_mut	rust.binding	old	old	2
-file::impl Store::tuple_set	rust.binding	old	old	2
 file::impl Store::tuple_set	rust.parameter	new	new	1
 file::impl Store::tuple_set_mut	rust.binding	old	old	2
 file::impl Store::tuple_set_mut	rust.parameter	new	new	1
@@ -6597,21 +6596,15 @@ file::tests::frontend_is_a_closed_startup_choice_with_a_neutral_default	rust.cli
 file	rust.fn	awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect	stock	1
 file	rust.fn	legacy_file	legacy	1
 file::a_held_call_owns_its_arguments_but_starts_its_body_at_await	rust.binding	stock	stock	1
-file::a_repeated_drive_falls_back_before_the_first_effect	rust.binding	stock	stock	1
 file::a_stream_awaits_ready_named_calls_and_its_captured_async_closure	rust.binding	stock	stock	1
 file::an_immediate_async_closure_starts_only_when_awaited	rust.binding	stock	stock	1
 file::async_closure_callbacks_use_the_literal_environment_and_wait_for_the_call	rust.binding	stock	stock	1
-file::async_closure_forms_outside_the_held_call_proof_fall_back_before_effects	rust.binding	stock	stock	1
 file::awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect	rust.binding	stock	stock	1
 file::each_loop_iteration_can_create_and_await_its_own_call	rust.binding	stock	stock	1
 file::named_file_awaits_evaluate_arguments_once_and_keep_the_inner_error_site	rust.binding	stock	stock	1
-file::other_file_async_forms_decline_before_effects	rust.binding	stock	stock	1
 file::public_select_and_stream_entries_run_on_the_execution_engine	rust.binding	stock	stock	1
-file::selects_outside_the_ready_proof_refuse_before_the_first_effect	rust.binding	stock	stock	1
 file::selects_share_completion_across_sites_and_only_drive_the_winner	rust.binding	stock	stock	1
-file::stream_local_async_closure_escapes_and_waits_fall_back_before_effects	rust.binding	stock	stock	1
 file::stream_select_drops_losers_and_resume_preserves_feedback	rust.binding	stock	stock	1
-file::unsupported_streams_fall_back_before_effects	rust.binding	stock	stock	1
 @	tests/budget.rs
 file::exhausting_an_iterator_reports_once_in_both_engines_and_native_modes	rust.binding	legacy	legacy	1
 @	tests/console_interrupt.rs

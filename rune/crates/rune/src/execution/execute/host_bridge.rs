@@ -5,6 +5,7 @@ use crate as rune;
 use crate::TypeHash;
 mod shared_producer;
 
+use crate::function::host::opaque::Descriptor;
 use crate::function::host::{
 	HostOutputKind, HostSignature, HostType, InputPolicy, OpaqueProducerLimit,
 };
@@ -197,6 +198,8 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::GeneratorIter
 		| Type::Generator
 		| Type::GeneratorState
+		| Type::Future
+		| Type::Stream
 		| Type::Function
 		| Type::RangeInclusive
 		| Type::RangeFull
@@ -287,7 +290,7 @@ fn leaf(store: &mut Store, value: &stock::Value, expected: HostType) -> Result<V
 impl Executor {
 	#[cold]
 	#[inline(never)]
-	fn host_error(&mut self, native: stock::VmError) -> Error {
+	pub(super) fn host_error(&mut self, native: stock::VmError) -> Error {
 		use super::super::error::HostCause;
 		use stock::VmErrorKind as K;
 		let class = match native.error_class() {
@@ -594,6 +597,105 @@ impl Executor {
 		result
 	}
 
+	fn host_panicked(&mut self, payload: &(dyn core::any::Any + Send)) -> Error {
+		let text = payload.downcast_ref::<&str>().copied().or_else(|| {
+			payload
+				.downcast_ref::<std::string::String>()
+				.map(|s| s.as_str())
+		});
+		self.pending_host_message =
+			text.and_then(|text| owned_message(&text, self.format_limits.bytes));
+		error(ErrorKind::Host).with_detail(Detail::HostPanicked)
+	}
+
+	/// Drives what a host function has started, and gives its result. The work
+	/// ends with this call, also when the wait is interrupted.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	pub(super) fn host_wait(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		function: &super::super::code::Function,
+		base: usize,
+		out: u32,
+		start: u32,
+		count: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let end = start.checked_add(count).ok_or_else(invalid)?;
+		let Some(&[started, host]) = function.args.get(start as usize..end as usize) else {
+			return Err(invalid());
+		};
+		let slot = |slot: u32| -> Result<usize> {
+			if slot >= function.slots {
+				return Err(invalid());
+			}
+			base.checked_add(slot as usize).ok_or_else(invalid)
+		};
+		let destination = slot(out)?;
+		let get = |at: u32| self.slots.get(slot(at)?).copied().ok_or_else(invalid);
+		let (started, Value::U64(host)) = (get(started)?, get(host)?) else {
+			return Err(invalid());
+		};
+		let host = u32::try_from(host).map_err(|_| invalid())?;
+		let binding = code.host(host).ok_or_else(invalid)?;
+		let wait = binding.wait.ok_or_else(invalid)?;
+		if let Some(at) = self.waiting_place() {
+			let future = store.host_snapshot(started)?;
+			let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+				self.poll_host(&future, wait, at)
+			}));
+			drop(future);
+			return match polled {
+				Err(payload) => Err(self.host_panicked(&*payload)),
+				Ok(Err(native)) => Err(self.host_error(native)),
+				Ok(Ok(Some(output))) => self.host_waited(store, binding, output, destination),
+				Ok(Ok(None)) => Err(invalid().with_detail(Detail::Suspended)),
+			};
+		}
+		let mut future = store
+			.host_snapshot(started)?
+			.into_future()
+			.map_err(|native| self.host_error(native.into()))?;
+		let mut result = None;
+		let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+			wait(core::pin::pin!(async {
+				result = Some((&mut future).await);
+			}))
+		}));
+		drop(future);
+		let output = match (waited, result) {
+			(Err(payload), _) => return Err(self.host_panicked(&*payload)),
+			(Ok(Err(native)), _) | (Ok(Ok(())), Some(Err(native))) => {
+				return Err(self.host_error(native));
+			}
+			(Ok(Ok(())), Some(Ok(output))) => output,
+			(Ok(Ok(())), None) => return Err(invalid()),
+		};
+		self.host_waited(store, binding, output, destination)
+	}
+
+	/// Keeps the result of a host function that has waited.
+	fn host_waited(
+		&mut self,
+		store: &mut Store,
+		binding: &crate::function::host::HostBinding,
+		output: stock::Value,
+		destination: usize,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		let result = if binding.policy.producer() {
+			let certificate = binding.certificate.ok_or_else(invalid)?;
+			dynamic::producer(self, store, &output, certificate)
+		} else {
+			self.import_output(store, &output, binding.signature.output, false)
+		};
+		drop(output);
+		self.put(store, destination, result?)
+	}
+
 	#[cold]
 	#[inline(never)]
 	#[allow(clippy::too_many_arguments)]
@@ -810,14 +912,7 @@ impl Executor {
 		match called {
 			Err(payload) => {
 				clear(&mut scratch);
-				let text = payload.downcast_ref::<&str>().copied().or_else(|| {
-					payload
-						.downcast_ref::<std::string::String>()
-						.map(|s| s.as_str())
-				});
-				self.pending_host_message =
-					text.and_then(|text| owned_message(&text, self.format_limits.bytes));
-				return Err(error(ErrorKind::Host).with_detail(Detail::HostPanicked));
+				return Err(self.host_panicked(&*payload));
 			}
 			Ok(Err(native)) => {
 				clear(&mut scratch);
@@ -829,6 +924,11 @@ impl Executor {
 		clear(&mut scratch[..count as usize]);
 		#[cfg(test)]
 		fault_tests::observe("output-start");
+		if binding.wait.is_some() {
+			let started = store.host_value(&output, started_descriptor()?);
+			drop(output);
+			return self.put(store, destination, started?);
+		}
 		let result = if policy.producer() {
 			dynamic::producer(
 				self,
@@ -850,6 +950,11 @@ impl Executor {
 		fault_tests::observe("put");
 		self.put(store, destination, value)
 	}
+}
+
+/// How the store holds the work of a host function. No script value is one.
+fn started_descriptor() -> Result<crate::sync::Arc<Descriptor>> {
+	Descriptor::new::<stock::Future>(|_| size_of::<stock::Future>(), None).map_err(Into::into)
 }
 
 #[cfg(test)]

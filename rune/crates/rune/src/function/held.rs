@@ -64,11 +64,35 @@ pub(crate) enum Operation {
 	/// are the slots of the locals.
 	Suspend,
 	Restore,
+	/// The call that an await makes, which it takes out of the future.
+	Awaited,
+	/// The result of a started host function, by the number of the function.
+	Waited,
+	/// The results of the futures in a vector or a tuple, with the function
+	/// that runs one of them.
+	Join,
+	/// The value with which such a future ends.
+	Ended,
+	/// The place and the result of the first of the futures in the operands that
+	/// ends, or Unit if they have all ended before. The first operands are the
+	/// function that runs one of them, and the function that waits for one that
+	/// has already started.
+	Select,
+	/// The result of a future that has already started, of its stack and the
+	/// function that runs one.
+	Only,
+	/// `resume` of a stream: a future.
+	Resumed,
+	/// The step of the stream below a guard, or Unit if its body has ended.
+	StreamStep,
+	/// What `next` or `resume` gives, of the guard, of what `select` gave for the
+	/// step, and whether it is `resume`.
+	StreamDone,
 }
 
 impl Operation {
 	pub(crate) const FIRST: u32 = 0x8000_3220;
-	const ALL: [Self; 29] = [
+	const ALL: [Self; 38] = [
 		Self::Adapter,
 		Self::Rev,
 		Self::Wanted,
@@ -98,6 +122,15 @@ impl Operation {
 		Self::Complete,
 		Self::Suspend,
 		Self::Restore,
+		Self::Awaited,
+		Self::Waited,
+		Self::Join,
+		Self::Ended,
+		Self::Select,
+		Self::Only,
+		Self::Resumed,
+		Self::StreamStep,
+		Self::StreamDone,
 	];
 
 	pub(crate) const fn id(self) -> u32 {
@@ -113,8 +146,8 @@ impl Operation {
 	/// Operand count. The largest number stands for any count.
 	pub(crate) const fn arity(self) -> u32 {
 		match self {
-			Self::Suspend | Self::Restore => u32::MAX,
-			Self::Put => 3,
+			Self::Suspend | Self::Restore | Self::Select => u32::MAX,
+			Self::Put | Self::StreamDone => 3,
 			Self::Adapter
 			| Self::Side
 			| Self::Keep
@@ -123,7 +156,12 @@ impl Operation {
 			| Self::Stays
 			| Self::Packet
 			| Self::Stepped
-			| Self::State => 2,
+			| Self::State
+			| Self::Waited
+			| Self::Join
+			| Self::Only
+			| Self::Resumed
+			| Self::StreamStep => 2,
 			_ => 1,
 		}
 	}

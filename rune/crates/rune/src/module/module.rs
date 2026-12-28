@@ -342,7 +342,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -426,7 +426,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::TextLast,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -464,7 +464,7 @@ impl Module {
 			} else {
 				InputPolicy::BytesLast
 			},
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -523,7 +523,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -558,7 +558,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: InputPolicy::TreeBytes,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -613,7 +613,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -656,7 +656,7 @@ impl Module {
 			} else {
 				InputPolicy::TreeBytes
 			},
-			await_only: false,
+			wait: None,
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -686,7 +686,7 @@ impl Module {
 		B: FunctionArgs,
 	{
 		let data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
-		self.install_producer(data, adapter, G::signature(), certificate, false)
+		self.install_producer(data, adapter, G::signature(), certificate, None)
 	}
 
 	/// Declare a synchronous byte producer with owned tree arguments.
@@ -709,7 +709,7 @@ impl Module {
 		B: FunctionArgs,
 	{
 		let data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
-		self.install_producer(data, adapter, G::tree_signature(), certificate, false)
+		self.install_producer(data, adapter, G::tree_signature(), certificate, None)
 	}
 
 	/// Declare a byte producer for an immediate await.
@@ -723,6 +723,7 @@ impl Module {
 		vm_handler: F,
 		adapter: G,
 		certificate: crate::host::OutputCertificate,
+		wait: crate::function::host::HostWait,
 	) -> Result<ItemFnMut<'_>, ContextError>
 	where
 		N: IntoComponent,
@@ -732,21 +733,22 @@ impl Module {
 		B: FunctionArgs,
 	{
 		let data = FunctionData::new::<N, F, A, crate::function::Async>(name, vm_handler)?;
-		self.install_producer(data, adapter, G::await_signature(), certificate, true)
+		self.install_producer(data, adapter, G::await_signature(), certificate, Some(wait))
 	}
 
 	#[cfg(feature = "execution")]
-	fn install_producer<G, B>(
+	fn install_producer<G, B, K>(
 		&mut self,
 		mut data: FunctionData,
 		adapter: G,
 		signature: crate::function::host::HostSignature,
 		certificate: crate::host::OutputCertificate,
-		await_only: bool,
+		wait: Option<crate::function::host::HostWait>,
 	) -> Result<ItemFnMut<'_>, ContextError>
 	where
-		G: Function<B, crate::function::Plain>,
+		G: Function<B, K>,
 		B: FunctionArgs,
+		K: 'static,
 	{
 		use crate::function::host::{AlternateHost, HostEnrollment, HostType, InputPolicy};
 		let policy = if signature.arguments.contains(&HostType::OwnedTreeInput) {
@@ -759,7 +761,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(AlternateHost {
 			policy,
-			await_only,
+			wait,
 			handler,
 			enrollment: HostEnrollment {
 				signature,
@@ -769,21 +771,21 @@ impl Module {
 		self.function_inner(data, Docs::EMPTY, None)
 	}
 
-	/// Enroll a session-only direct awaited host call, preserving its legacy future.
-	/// The adapter drives owned native work without callbacks or script reentry.
-	/// Ordinary calls and future values are refused by the execution compiler.
-	/// No invocation runtime is captured: the session supplies its own scoped driver.
+	/// Enroll an async host function. A call checks its arguments and starts the
+	/// work, which owns its input and cannot call back into the script. The
+	/// engine drives the future of the adapter with `wait`, and drops it to end
+	/// it. The embedder's `wait` finds the runtime of the invocation itself.
 	///
 	/// ```
 	/// # use rune::{Module, Value, VmError};
 	/// # fn main() -> Result<(), rune::ContextError> {
 	/// let mut m = Module::new();
 	/// m.host_function_await("f", |n: i64| async move { n },
-	///     |n: i64| Ok::<_, VmError>(Value::from(n)),
+	///     |n: i64| async move { Ok::<_, VmError>(Value::from(n)) },
 	///     rune::host::OutputCertificate {
 	///         nodes: &[rune::host::OutputShape::Scalar(rune::host::HostType::I64)],
 	///         root: 0,
-	///     })?;
+	///     }, rune::host::without_waiting)?;
 	/// # Ok(()) }
 	/// ```
 	///
@@ -792,21 +794,24 @@ impl Module {
 	/// # use rune::{Module, Value, VmError};
 	/// # let mut m = Module::new();
 	/// m.host_function_await("f", |n: i64| n,
-	///     |n: i64| Ok::<_, VmError>(Value::from(n)), rune::host::OutputCertificate::JSON_RESULT);
+	///     |n: i64| async move { Ok::<_, VmError>(Value::from(n)) },
+	///     rune::host::OutputCertificate::JSON_RESULT, rune::host::without_waiting);
 	/// ```
-	/// The adapter must return a terminal result, never another future.
+	/// The adapter must give a future too, with a terminal result.
 	/// ```compile_fail
 	/// # use rune::{Module, Value, VmError};
 	/// # let mut m = Module::new();
 	/// m.host_function_await("f", |n: i64| async move { n },
-	///     |n: i64| async move { Ok::<_, VmError>(Value::from(n)) }, rune::host::OutputCertificate::JSON_RESULT);
+	///     |n: i64| Ok::<_, VmError>(Value::from(n)),
+	///     rune::host::OutputCertificate::JSON_RESULT, rune::host::without_waiting);
 	/// ```
 	/// The input set is closed; an arbitrary dynamic value is not a waiting input.
 	/// ```compile_fail
 	/// # use rune::{Module, Value, VmError};
 	/// # let mut m = Module::new();
 	/// m.host_function_await("f", |n: Value| async move { n },
-	///     |n: Value| Ok::<_, VmError>(n), rune::host::OutputCertificate::JSON_RESULT);
+	///     |n: Value| async move { Ok::<_, VmError>(n) },
+	///     rune::host::OutputCertificate::JSON_RESULT, rune::host::without_waiting);
 	/// ```
 	#[cfg(feature = "execution")]
 	pub fn host_function_await<N, F, A, G, B>(
@@ -815,6 +820,7 @@ impl Module {
 		legacy: F,
 		adapter: G,
 		certificate: crate::function::host::OutputCertificate,
+		wait: crate::function::host::HostWait,
 	) -> Result<ItemFnMut<'_>, ContextError>
 	where
 		N: IntoComponent,
@@ -830,7 +836,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
-			await_only: true,
+			wait: Some(wait),
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,
@@ -848,6 +854,7 @@ impl Module {
 		vm_handler: F,
 		adapter: G,
 		certificate: crate::function::host::OutputCertificate,
+		wait: crate::function::host::HostWait,
 	) -> Result<ItemFnMut<'_>, ContextError>
 	where
 		N: IntoComponent,
@@ -867,7 +874,7 @@ impl Module {
 		})?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: InputPolicy::TreeBytes,
-			await_only: true,
+			wait: Some(wait),
 			handler,
 			enrollment: crate::function::host::HostEnrollment {
 				signature,

@@ -215,7 +215,7 @@ fn cases() -> Result<Vec<Case>> {
 		("admitted-arity-error", "time::from_parts(#{})", 2_000_000),
 		(
 			"refused",
-			r#"println!("once");let _join=std::future::join;42"#,
+			r#"println!("once");let _map=std::collections::HashMap::new();42"#,
 			2_000_000,
 		),
 		// E1's live edge oracle: legacy reaches Panic at remaining=0,

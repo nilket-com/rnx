@@ -12,7 +12,6 @@ mod call_arity;
 mod escape;
 mod generators;
 mod literal_bytes;
-mod ready_select;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
 use missing_methods::MethodEntry;
@@ -1724,9 +1723,7 @@ pub(crate) struct CompileTransaction {
 	/// Files may build byte strings. A session has no place for one.
 	pub(super) files: bool,
 	produces_bytes: bool,
-	select: Option<crate::alloc::Box<ready_select::Readiness>>,
 	generators: Vec<generators::Step>,
-	generator_calls: Vec<generators::ClosureCall>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
 	builder: Builder,
 	staging: nominal::Staging,

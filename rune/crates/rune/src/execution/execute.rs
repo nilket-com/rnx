@@ -402,6 +402,8 @@ pub struct Executor {
 	/// The frames are of several programs, so none of them alone can tell the
 	/// position of an error, see `CrossInvocation::failure`.
 	crossing: bool,
+	/// The futures that wait together, from the first list of them on.
+	waits: Option<Box<waits::Waits>>,
 }
 
 /// Preparation stopped before argument transfer or program execution.
@@ -529,6 +531,7 @@ impl Executor {
 			#[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 			no_region_code: 0,
 			parked: None,
+			waits: None,
 			crossing: false,
 		})
 	}
@@ -873,6 +876,8 @@ impl Executor {
 	) -> core::result::Result<Root, Failure> {
 		let result = self.run_steps(code, store, failure);
 		self.active_host_runtime = None;
+		// What ended the run is the error to report.
+		let _ = self.drop_waits(store);
 		result
 	}
 
@@ -1170,6 +1175,13 @@ impl Executor {
 			return self.array_set_call(store, function, base, out, args_start, args_len);
 		}
 		if let Some(op) = Held::from_id(id) {
+			if matches!(
+				op,
+				Held::Awaited | Held::Waited | Held::Join | Held::Ended | Held::Select | Held::Only
+			) {
+				return self
+					.wait_operation(code, store, function, base, out, op, args_start, args_len);
+			}
 			return self.held_call(store, function, base, out, op, args_start, args_len);
 		}
 		if super::code::variant_test_id(id).is_some() {
@@ -1190,6 +1202,47 @@ impl Executor {
 			return self.put(store, base + out as usize, Value::Bool(matches));
 		}
 		self.fixed_intrinsic(code, store, function, base, out, id, args_start, args_len)
+	}
+
+	/// An operation that waits. The certificate of the call has checked the
+	/// operand count.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	fn wait_operation(
+		&mut self,
+		code: &Code,
+		store: &mut Store,
+		function: &super::code::Function,
+		base: usize,
+		out: u32,
+		op: Held,
+		args_start: u32,
+		args_len: u32,
+	) -> Result<()> {
+		if op == Held::Waited {
+			return self.host_wait(code, store, function, base, out, args_start, args_len);
+		}
+		let invalid = || error(ErrorKind::InvalidCode);
+		let args = function
+			.args
+			.get(args_start as usize..args_start as usize + args_len as usize)
+			.ok_or_else(invalid)?;
+		let mut values = Vec::try_with_capacity(args.len())?;
+		for &slot in args {
+			values.try_push(*self.slots.get(base + slot as usize).ok_or_else(invalid)?)?;
+		}
+		let out = base + out as usize;
+		match (op, &values[..]) {
+			(Held::Awaited, &[value]) => self.awaited(store, value, out),
+			(Held::Join, &[value, task]) => self.join(store, value, task, out),
+			(Held::Ended, &[value]) => self.ended(store, value),
+			(Held::Select, &[task, one, ref futures @ ..]) => {
+				self.select(store, futures, [task, one], out)
+			}
+			(Held::Only, &[stack, task]) => self.wait_for(store, stack, task, out),
+			_ => Err(invalid()),
+		}
 	}
 
 	/// An operation of a held adapter or a generator. The certificate of the call
@@ -2365,7 +2418,7 @@ impl Executor {
 			Err(mut failure) => {
 				let numeric_context =
 					invocation_numeric_context(&failure, code, store, &self.frames, &self.slots);
-				self.resolve_failure_location(code, &mut failure);
+				self.resolve_failure_location(code, store, &mut failure);
 				let mut cleanup_error = setup_cleanup_error.or(self.pending_host_cleanup.take());
 				let mut host_message = self.pending_host_message.take();
 				if failure.kind == ErrorKind::Panic
@@ -2833,6 +2886,9 @@ impl Executor {
 	fn unpark(&mut self, code: &Code, store: &mut Store) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		self.parked.take().ok_or_else(invalid)?.publish(self);
+		if self.stopped() {
+			return self.next_stack(code, store, &mut None);
+		}
 		self.resume_comparison(code, code, store)
 	}
 
@@ -3105,7 +3161,8 @@ fn guarded_operand(
 fn held_operation(op: &Op) -> bool {
 	matches!(op, Op::Call { function, .. } if *function == code::NEXT_METHOD
 		|| *function == crate::function::iter_terminal::Intrinsic::RequireNext.id()
-		|| crate::function::held::Operation::from_id(*function).is_some())
+		|| crate::function::held::Operation::from_id(*function)
+			.is_some_and(|op| op != crate::function::held::Operation::Select))
 }
 
 fn enrich_error(
@@ -3809,6 +3866,7 @@ mod text_methods;
 mod variant_methods;
 mod vec_constructors;
 mod vec_resize;
+mod waits;
 
 #[cfg(test)]
 mod numeric_tests;

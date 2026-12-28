@@ -348,7 +348,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "5c3a789f564d2f63c71bc98efc07d8b6f7f9948062af681a7f99c56730a51493",
+      "fixture_sha256": "5015c20150b7865c6b1d338636f1e58801ed345cf8b7bee67c45abb5c937abbe",
       "ignored": false,
       "name": "registered-refusal-script-miss",
       "selected_labels": [],
@@ -357,7 +357,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "5c3a789f564d2f63c71bc98efc07d8b6f7f9948062af681a7f99c56730a51493",
+      "fixture_sha256": "5015c20150b7865c6b1d338636f1e58801ed345cf8b7bee67c45abb5c937abbe",
       "ignored": false,
       "name": "runtime-dispatch-proof",
       "selected_labels": [],
@@ -366,7 +366,7 @@
     },
     {
       "first_bound": 3600,
-      "fixture_sha256": "5c3a789f564d2f63c71bc98efc07d8b6f7f9948062af681a7f99c56730a51493",
+      "fixture_sha256": "5015c20150b7865c6b1d338636f1e58801ed345cf8b7bee67c45abb5c937abbe",
       "ignored": false,
       "name": "missing-method-preflight",
       "selected_labels": [],
@@ -566,7 +566,7 @@
       "name": "excluded_receivers_are_disjoint_from_represented_builtins",
       "selector": "execution::receiver_domain::tests::excluded_receivers_are_disjoint_from_represented_builtins",
       "fixture_source": "crates/rune/src/execution/receiver_domain.rs",
-      "fixture_sha256": "ee183deafdd15b926bfbbbe22d74a3110892f565baf37d4eb74ba57d103ab1c9",
+      "fixture_sha256": "5e173cf6a32ff3c63e0635e2d593682a377aef077025195a8d93afa61cfbc14a",
       "ignored": false,
       "first_bound": 3600,
       "selected_labels": []

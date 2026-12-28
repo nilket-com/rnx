@@ -47,7 +47,7 @@ pub(crate) mod opaque;
 pub(crate) mod owned_output;
 pub(crate) mod owned_tree;
 pub(crate) mod shared_producer;
-pub use awaiting::AwaitHostFunction;
+pub use awaiting::{without_waiting, AwaitHostFunction, HostWait};
 pub use owned_output::{OutputNode, OwnedOutputSource, OwnedTreeOutput};
 pub use owned_tree::{OwnedTreeInput, TreeKind, TreeNode};
 pub use shared_producer::{ColumnSelection, FloatDtype, NameSelection, SelectionError};
@@ -627,6 +627,8 @@ pub(crate) struct HostBinding {
 	pub(crate) handler: FunctionHandler,
 	pub(crate) signature: HostSignature,
 	pub(crate) certificate: Option<OutputCertificate>,
+	/// Drives what a call starts. Without it, a call gives its result.
+	pub(crate) wait: Option<HostWait>,
 }
 impl TryClone for HostBinding {
 	fn try_clone(&self) -> crate::alloc::Result<Self> {
@@ -636,7 +638,7 @@ impl TryClone for HostBinding {
 #[cfg(target_pointer_width = "64")]
 const _: () = {
 	assert!(core::mem::size_of::<HostSignature>() == 7);
-	assert!(core::mem::size_of::<HostBinding>() == 56);
+	assert!(core::mem::size_of::<HostBinding>() == 64);
 };
 impl HostBinding {
 	pub(crate) fn same(&self, other: &Self) -> bool {
@@ -812,7 +814,7 @@ pub(crate) struct AlternateHost {
 	pub policy: InputPolicy,
 	pub handler: FunctionHandler,
 	pub enrollment: HostEnrollment,
-	pub await_only: bool,
+	pub wait: Option<HostWait>,
 }
 impl AlternateHost {
 	pub(crate) fn admitted(&self) -> bool {
@@ -824,7 +826,7 @@ impl AlternateHost {
 				&& !s.arguments.contains(&HostType::OpaqueShared)
 				&& self.policy.tree() == s.arguments.contains(&OwnedTreeInput)
 				&& matches!(
-					(self.await_only, s.output),
+					(self.wait.is_some(), s.output),
 					(false, HostOutputKind::ResultDynamicString) | (true, HostOutputKind::Dynamic)
 				)
 				&& e.certificate.is_some_and(OutputCertificate::valid_producer);
@@ -833,7 +835,7 @@ impl AlternateHost {
 			return e.admitted();
 		}
 		s.valid()
-			&& !self.await_only
+			&& self.wait.is_none()
 			&& s.output == HostOutputKind::ResultDynamicString
 			&& e.certificate == Some(OutputCertificate::WEB_RESPONSE)
 			&& matches!(
@@ -855,7 +857,6 @@ impl TryClone for AlternateHost {
 pub(crate) struct InstalledAlternate {
 	pub original: FunctionHandler,
 	pub binding: HostBinding,
-	pub await_only: bool,
 }
 impl TryClone for InstalledAlternate {
 	fn try_clone(&self) -> crate::alloc::Result<Self> {

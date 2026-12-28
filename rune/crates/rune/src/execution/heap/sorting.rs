@@ -14,6 +14,9 @@ pub(super) fn conflict(kind: Access, entry: &Entry) -> Error {
 		Access::Read => {
 			if entry.readers == EXCLUSIVE {
 				access(Access::Read)
+			} else if matches!(entry.payload, Some(Payload::Moved(Type::Future))) {
+				// Only `await` asks if a future has moved, all others for its type.
+				err(ErrorKind::Type)
 			} else {
 				err(ErrorKind::AccessConflict).with_detail(Detail::Moved {
 					access: super::super::error::MovedAccess::Read,

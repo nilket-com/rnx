@@ -1,17 +1,35 @@
-//! Session-only waiting adapters. No future is admitted as an execution Value.
+//! Host functions that wait. A call starts one, and the engine drives it.
 use super::{HostOutputKind, HostSignature, HostType, OwnedTreeInput};
-use crate::function::{Function, Plain, Ref};
+use crate::function::{Async, Function, Ref};
 use crate::runtime::{Value, VmError};
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll, Waker};
+
+/// Drives started work until it ends, or gives a terminal error when the wait
+/// is interrupted. The embedder supplies the runtime that the work needs.
+#[doc(hidden)]
+pub type HostWait = fn(Pin<&mut dyn Future<Output = ()>>) -> Result<(), VmError>;
+
+/// Drives work that never waits.
+#[doc(hidden)]
+pub fn without_waiting(work: Pin<&mut dyn Future<Output = ()>>) -> Result<(), VmError> {
+	match work.poll(&mut Context::from_waker(Waker::noop())) {
+		Poll::Ready(()) => Ok(()),
+		Poll::Pending => Err(VmError::panic("the host function waits")),
+	}
+}
 
 mod sealed {
 	pub trait Callable<A> {}
 }
 
-/// Closed waiting signatures with owned input and a terminal error channel.
+/// Closed waiting signatures with a terminal error channel. The future owns its
+/// input: the call that starts it has read and checked every argument.
 /// The successful Value must satisfy the enrollment's output certificate.
 #[doc(hidden)]
 pub trait AwaitHostFunction<A>:
-	Function<A, Plain, Return = Result<Value, VmError>> + sealed::Callable<A>
+	Function<A, Async, Return = Result<Value, VmError>> + sealed::Callable<A>
 {
 	/// Immutable signature used by the unchanged synchronous host bridge.
 	fn await_signature() -> HostSignature;
@@ -19,12 +37,12 @@ pub trait AwaitHostFunction<A>:
 
 macro_rules! signature {
 	(($($arg:ty),*), ($($rust:ty),*), [$($kind:expr),*], $n:expr) => {
-		impl<F> sealed::Callable<($($arg,)*)> for F where
-			F: Fn($($rust),*) -> Result<Value, VmError>
-				+ Function<($($arg,)*), Plain, Return = Result<Value, VmError>> {}
-		impl<F> AwaitHostFunction<($($arg,)*)> for F where
-			F: Fn($($rust),*) -> Result<Value, VmError>
-				+ Function<($($arg,)*), Plain, Return = Result<Value, VmError>>
+		impl<F, O> sealed::Callable<($($arg,)*)> for F where
+			F: Fn($($rust),*) -> O + Function<($($arg,)*), Async, Return = Result<Value, VmError>>,
+			O: 'static + Future<Output = Result<Value, VmError>> {}
+		impl<F, O> AwaitHostFunction<($($arg,)*)> for F where
+			F: Fn($($rust),*) -> O + Function<($($arg,)*), Async, Return = Result<Value, VmError>>,
+			O: 'static + Future<Output = Result<Value, VmError>>
 		{
 			fn await_signature() -> HostSignature {
 				HostSignature { arity: $n, arguments: [$($kind),*], output: HostOutputKind::Dynamic }
@@ -96,12 +114,13 @@ mod tests {
 			|n: i64| async move { n },
 			move |n: i64| {
 				copy.fetch_add(1, Ordering::SeqCst);
-				Ok(Value::from(n))
+				async move { Ok(Value::from(n)) }
 			},
 			crate::host::OutputCertificate {
 				nodes: &[crate::host::OutputShape::Scalar(HostType::I64)],
 				root: 0,
 			},
+			without_waiting,
 		)
 		.unwrap();
 		m.function("unenrolled", |n: i64| async move { n })
@@ -327,11 +346,12 @@ mod tests {
 		m.host_function_await(
 			"f",
 			|_s: &str| async { 0i64 },
-			|_s: &str| Err(VmError::panic("terminal wait control")),
+			|_s: &str| async { Err(VmError::panic("terminal wait control")) },
 			crate::host::OutputCertificate {
 				nodes: &[crate::host::OutputShape::Scalar(HostType::I64)],
 				root: 0,
 			},
+			without_waiting,
 		)
 		.unwrap();
 		c.install(m).unwrap();
@@ -383,12 +403,13 @@ mod tests {
 				assert!(matches!(node.kind(), crate::host::TreeKind::Object));
 				assert_eq!(node.len(), 1);
 				copy.fetch_add(1, Ordering::SeqCst);
-				Ok(Value::from(7i64))
+				async { Ok(Value::from(7i64)) }
 			},
 			crate::host::OutputCertificate {
 				nodes: &[crate::host::OutputShape::Scalar(HostType::I64)],
 				root: 0,
 			},
+			without_waiting,
 		)
 		.unwrap();
 		c.install(m).unwrap();

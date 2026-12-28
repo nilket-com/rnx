@@ -1,4 +1,4 @@
 pub fn value() {
-	let _ = async {1};
+	let _ = std::collections::HashMap::new();
 	42
 }

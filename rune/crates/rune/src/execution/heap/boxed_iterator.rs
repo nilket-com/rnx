@@ -50,9 +50,14 @@ pub(super) enum Held {
 	/// `iter()` of a generator.
 	GeneratorIter,
 	Generator,
+	/// A call that has not started: its parts are the function to call.
+	Future,
+	/// Its parts are those of a generator, whose body can wait, and the step that
+	/// has started: see `heap::streams`.
+	Stream,
 }
 impl Held {
-	const ALL: [(Self, TypeName); 11] = [
+	const ALL: [(Self, TypeName); 13] = [
 		(Self::Map, TypeName::Map),
 		(Self::Filter, TypeName::Filter),
 		(Self::FilterMap, TypeName::FilterMap),
@@ -64,6 +69,8 @@ impl Held {
 		(Self::Peekable, TypeName::Peekable),
 		(Self::GeneratorIter, TypeName::GeneratorIter),
 		(Self::Generator, TypeName::Generator),
+		(Self::Future, TypeName::Future),
+		(Self::Stream, TypeName::Stream),
 	];
 	pub(super) fn new(kind: u64) -> Option<Self> {
 		Self::ALL.get(usize::try_from(kind).ok()?).map(|(h, _)| *h)
@@ -83,12 +90,15 @@ pub(super) enum Step {
 	End,
 }
 impl State {
-	/// A generator is no iterator: `iter` makes one of it.
+	/// A generator is no iterator, `iter` makes one of it, and a future or a
+	/// stream is none.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn tag(&self) -> Type {
 		match self.kind {
 			Kind::Call(_, Held::Generator) => Type::Generator,
+			Kind::Call(_, Held::Future) => Type::Future,
+			Kind::Call(_, Held::Stream) => Type::Stream,
 			_ => Type::Iterator,
 		}
 	}

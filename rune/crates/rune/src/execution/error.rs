@@ -107,9 +107,9 @@ pub enum Refusal {
 	AsyncFunction,
 	/// An `.await` expression.
 	Await,
-	/// An async host call must be directly awaited; no future Value is admitted.
+	/// In a session, an async call that is not awaited.
 	AwaitRequired,
-	/// A future-producing function is taken as a Value.
+	/// In a session, an async function that is taken as a value.
 	FutureValue,
 	/// A byte-string literal.
 	ByteStr,

@@ -687,7 +687,11 @@ impl<'hir> Lower<'_, 'hir> {
 			Some(n) if n != passes as usize => return Err(self.refused(span, Refusal::Arity)),
 			Some(_) => (),
 			None => {
-				let id = (self.resolve)(Resolve::Script(hash), at)?;
+				let target = match self.async_literal(self.exprs.get(init).kind) {
+					Some(_) => Resolve::Future(hash),
+					None => Resolve::Script(hash),
+				};
+				let id = (self.resolve)(target, at)?;
 				let parameters = u32::try_from(captures)
 					.ok()
 					.and_then(|c| c.checked_add(passes))

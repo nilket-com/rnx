@@ -1093,6 +1093,8 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Peekable
 			| Type::GeneratorIter => "iterator type value",
 			Type::Generator => "generator",
+			Type::Future => "call that an await runs",
+			Type::Stream => "stream",
 		}
 	}
 	assert_eq!(represented(Type::Function), "same-program function");

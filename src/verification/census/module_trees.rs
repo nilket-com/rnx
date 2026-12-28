@@ -86,8 +86,8 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 		),
 		"refused-leaf" => (
 			WILDCARD,
-			"df4c7298c9b7a8a070e5785c8742b553394b8e7221833c0acf3b4c73d870afc7",
-			Some(Refusal::AsyncBlock),
+			"8a32fc8a65a40893eaf9bfe8b13e074837f2d9e24b7901ba8f452c472a7f0d8b",
+			Some(Refusal::Native),
 		),
 		_ => return Err("unknown module-tree census case".into()),
 	};
@@ -156,9 +156,10 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 				.get(SourceId::new(location.source))
 				.ok_or("module refusal source is absent")?;
 			if source.path() != Some(prefix.join("pkg/leaf.rn").as_path())
-				|| leaf.get(location.start as usize..location.end as usize) != Some("async {1}")
+				|| leaf.get(location.start as usize..location.end as usize)
+					!= Some("std::collections::HashMap::new()")
 			{
-				return Err("module refusal must point to the async block in the leaf".into());
+				return Err("module refusal must point to the hash map in the leaf".into());
 			}
 		}
 		(result, _) => {

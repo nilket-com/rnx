@@ -83,11 +83,35 @@ fn error(kind: ErrorKind) -> Error {
 }
 
 impl Store {
+	/// What a comparison reads. A future that has moved still has its type, and
+	/// the error names it.
+	#[inline(always)]
+	fn compared_payload(&self, h: Handle) -> Result<&Payload> {
+		match self.entry(h)?.payload.as_ref() {
+			Some(Payload::Moved(_)) | None => self.moved_operand(h),
+			Some(payload) => Ok(payload),
+		}
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn moved_operand(&self, h: Handle) -> Result<&Payload> {
+		let entry = self.entry(h)?;
+		match &entry.payload {
+			Some(moved @ Payload::Moved(Type::Future))
+				if entry.readers != super::sorting::EXCLUSIVE =>
+			{
+				Ok(moved)
+			}
+			_ => self.payload(h),
+		}
+	}
+
 	fn nominal_sequence(&self, item: Item<'_>, op: BinarySymbol) -> Result<Sequence<'_>> {
 		let Item::Value(Value::Heap(h)) = item else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
-		match self.payload(h)? {
+		match self.compared_payload(h)? {
 			Payload::List {
 				tag: Type::Struct(_),
 				values,
@@ -115,7 +139,7 @@ impl Store {
 			Item::Text(_) => Ok(TypeName::String),
 			Item::Pair(..) => Ok(TypeName::Tuple),
 			Item::Value(Value::Heap(h)) => {
-				if matches!(self.payload(h)?, Payload::Host { value, .. } if value.parse_error().is_none())
+				if matches!(self.compared_payload(h)?, Payload::Host { value, .. } if value.parse_error().is_none())
 				{
 					return Err(error(ErrorKind::Type));
 				}
@@ -149,7 +173,7 @@ impl Store {
 	fn item_text<'a>(&'a self, item: Item<'a>) -> Result<Option<&'a str>> {
 		Ok(match item {
 			Item::Text(text) => Some(text),
-			Item::Value(Value::Heap(h)) => match self.payload(h)? {
+			Item::Value(Value::Heap(h)) => match self.compared_payload(h)? {
 				Payload::String(text) => Some(text),
 				_ => None,
 			},
@@ -161,7 +185,7 @@ impl Store {
 		Ok(match item {
 			Item::Pair(key, value) if tag == Type::Tuple => Some(Sequence::Pair(key, value)),
 			Item::Value(Value::Unit) if tag == Type::Tuple => Some(Sequence::Values(&[])),
-			Item::Value(Value::Heap(h)) => match self.payload(h)? {
+			Item::Value(Value::Heap(h)) => match self.compared_payload(h)? {
 				Payload::List {
 					tag: actual,
 					values,
@@ -176,7 +200,7 @@ impl Store {
 		match item {
 			Item::Pair(key, value) => return Ok(Sequence::Pair(key, value)),
 			Item::Value(Value::Unit) => return Ok(Sequence::Values(&[])),
-			Item::Value(Value::Heap(h)) => match self.payload(h)? {
+			Item::Value(Value::Heap(h)) => match self.compared_payload(h)? {
 				Payload::List { values, .. } => return Ok(Sequence::Values(values)),
 				Payload::Object { fields, .. } => return Ok(Sequence::Pairs(fields)),
 				Payload::Range { start, end } => return Ok(Sequence::Range(*start, *end)),
@@ -275,7 +299,7 @@ impl Store {
 
 	fn protocol_borrow<const NAMED: bool>(&self, item: Item<'_>, arg: Option<u8>) -> Result<()> {
 		if let Item::Value(Value::Heap(handle)) = item {
-			self.payload(handle)
+			self.compared_payload(handle)
 				.map_err(|e| Self::protocol_access::<NAMED>(e, arg))?;
 		}
 		Ok(())
@@ -541,19 +565,21 @@ impl Store {
 							None
 						}
 					} else if let Item::Value(Value::Heap(h)) = a {
-						match self.payload(h)? {
+						match self.compared_payload(h)? {
 							Payload::List {
 								tag: Type::Struct(n),
 								values,
 							} => {
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										Payload::List {
-											tag: Type::Struct(m),
-											values,
-										} if n == m => Some(values),
-										_ => None,
-									},
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											Payload::List {
+												tag: Type::Struct(m),
+												values,
+											} if n == m => Some(values),
+											_ => None,
+										}
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.unsupported_pair(op, a, b))?;
@@ -570,10 +596,12 @@ impl Store {
 									return Err(self.unsupported_pair(op, a, b));
 								}
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										p @ Payload::Object { .. } => Some(p),
-										_ => None,
-									},
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											p @ Payload::Object { .. } => Some(p),
+											_ => None,
+										}
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.expected_pair(lhs, b))?;
@@ -586,12 +614,14 @@ impl Store {
 							}
 							Payload::Record { tag, fields } => {
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										Payload::Record { tag: t, fields } if t == tag => {
-											Some(fields)
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											Payload::Record { tag: t, fields } if t == tag => {
+												Some(fields)
+											}
+											_ => None,
 										}
-										_ => None,
-									},
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.unsupported_pair(op, a, b))?;
@@ -616,14 +646,16 @@ impl Store {
 									return Err(self.unsupported_pair(op, a, b));
 								}
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										Payload::Variant {
-											tag: t,
-											success,
-											payload,
-										} if t == tag => Some((*success, *payload)),
-										_ => None,
-									},
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											Payload::Variant {
+												tag: t,
+												success,
+												payload,
+											} if t == tag => Some((*success, *payload)),
+											_ => None,
+										}
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.expected_pair(lhs, b))?;
@@ -641,12 +673,16 @@ impl Store {
 							}
 							Payload::OtherRange(shape) => {
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										Payload::OtherRange(other) if shape.tag == other.tag => {
-											Some(other)
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											Payload::OtherRange(other)
+												if shape.tag == other.tag =>
+											{
+												Some(other)
+											}
+											_ => None,
 										}
-										_ => None,
-									},
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.expected_pair(lhs, b))?;
@@ -671,11 +707,13 @@ impl Store {
 							payload @ (Payload::Range { .. } | Payload::ValueRange { .. }) => {
 								let bounds = payload.range_values()?;
 								let other = match b {
-									Item::Value(Value::Heap(h)) => match self.payload(h)? {
-										payload @ (Payload::Range { .. }
-										| Payload::ValueRange { .. }) => Some(payload.range_values()?),
-										_ => None,
-									},
+									Item::Value(Value::Heap(h)) => {
+										match self.compared_payload(h)? {
+											payload @ (Payload::Range { .. }
+											| Payload::ValueRange { .. }) => Some(payload.range_values()?),
+											_ => None,
+										}
+									}
 									_ => None,
 								}
 								.ok_or_else(|| self.expected_pair(lhs, b))?;
@@ -872,9 +910,11 @@ impl DrawSequence {
 		};
 		let view = match self {
 			Self::Values(owner) => Sequence::Values(store.draw_list_values(owner)?),
-			Self::Fields(owner) => Sequence::Fields(store.payload(owner)?.record_fields()?),
+			Self::Fields(owner) => {
+				Sequence::Fields(store.compared_payload(owner)?.record_fields()?)
+			}
 			Self::Pairs(owner) => {
-				let pairs = Sequence::Pairs(store.payload(owner)?.record_fields()?);
+				let pairs = Sequence::Pairs(store.compared_payload(owner)?.record_fields()?);
 				return Ok(pairs
 					.get(index)
 					.map(|item| field(owner, index as usize, item)));
@@ -887,7 +927,7 @@ impl DrawSequence {
 				let pair = Sequence::Pair(store.draw_field_key(owner, at)?, value);
 				return Ok(pair.get(index).map(|item| field(owner, at, item)));
 			}
-			Self::Inside(owner) => match store.payload(owner)? {
+			Self::Inside(owner) => match store.compared_payload(owner)? {
 				Payload::Variant { payload, .. } => Sequence::One(*payload),
 				Payload::OtherRange(shape) => match (shape.start, shape.end) {
 					(Some(start), Some(end)) => Sequence::Bounds(start, end),
@@ -1050,7 +1090,7 @@ impl Store {
 		let Value::Heap(h) = cell else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
-		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
+		let Payload::OtherRangeIterator { state, .. } = self.compared_payload(h)? else {
 			return Err(error(ErrorKind::InvalidCode));
 		};
 		let held = state.source.ok_or_else(|| error(ErrorKind::InvalidCode))?;
@@ -1126,14 +1166,14 @@ impl Store {
 	}
 
 	fn draw_list_values(&self, owner: Handle) -> Result<&[Value]> {
-		match self.payload(owner)? {
+		match self.compared_payload(owner)? {
 			Payload::List { values, .. } => Ok(values),
 			_ => Err(error(ErrorKind::InvalidCode)),
 		}
 	}
 
 	fn draw_field_key(&self, owner: Handle, at: usize) -> Result<&str> {
-		self.payload(owner)?
+		self.compared_payload(owner)?
 			.record_fields()?
 			.get(at)
 			.map(|(key, _)| key.as_str())
@@ -1160,8 +1200,8 @@ impl Store {
 				});
 			}
 			DrawTask::Object(a, b, index, depth) => {
-				let fields = self.payload(a)?.record_fields()?;
-				let other = self.payload(b)?;
+				let fields = self.compared_payload(a)?.record_fields()?;
+				let other = self.compared_payload(b)?;
 				let Some((key, value)) = fields.get(index) else {
 					return Ok(None);
 				};
@@ -1268,7 +1308,7 @@ impl Store {
 			);
 		}
 		if let Item::Value(Value::Heap(owner)) = a {
-			let decision = match self.payload(owner)? {
+			let decision = match self.compared_payload(owner)? {
 				Payload::List { .. } | Payload::Record { .. } => {
 					return Err(self.unsupported_pair(op, a, b))
 				}
@@ -1276,7 +1316,7 @@ impl Store {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
-					let obj = self.payload(other)?;
+					let obj = self.compared_payload(other)?;
 					if !matches!(obj, Payload::Object { .. }) {
 						return Err(self.expected_pair(lhs, b));
 					}
@@ -1290,7 +1330,7 @@ impl Store {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
-					match self.payload(other)? {
+					match self.compared_payload(other)? {
 						Payload::Variant {
 							tag: rhs,
 							success: flag,
@@ -1311,7 +1351,7 @@ impl Store {
 					let Item::Value(Value::Heap(other)) = b else {
 						return Err(self.expected_pair(lhs, b));
 					};
-					if !matches!(self.payload(other)?, Payload::OtherRange(rhs) if rhs.tag == shape.tag)
+					if !matches!(self.compared_payload(other)?, Payload::OtherRange(rhs) if rhs.tag == shape.tag)
 					{
 						return Err(self.expected_pair(lhs, b));
 					}
@@ -1322,7 +1362,7 @@ impl Store {
 						return Err(self.expected_pair(lhs, b));
 					};
 					if !matches!(
-						self.payload(other)?,
+						self.compared_payload(other)?,
 						Payload::Range { .. } | Payload::ValueRange { .. }
 					) {
 						return Err(self.expected_pair(lhs, b));
@@ -1366,6 +1406,10 @@ impl Store {
 			Some(Payload::OtherRange(shape)) => {
 				matches!(shape.tag, Type::RangeFrom | Type::RangeInclusive)
 			}
+			Some(Payload::OtherRangeIterator {
+				tag: Type::Future | Type::Stream,
+				..
+			}) => false,
 			Some(Payload::OtherRangeIterator { state, .. }) => !matches!(
 				state.kind,
 				super::boxed_iterator::Kind::Hold
@@ -1539,6 +1583,8 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 		Type::Tuple => crate::runtime::OwnedTuple::HASH.into_inner(),
 		Type::Function => crate::runtime::Function::HASH.into_inner(),
 		Type::Object => rt::Object::HASH.into_inner(),
+		Type::Future => rt::Future::HASH.into_inner(),
+		Type::Stream => rt::Stream::HASH.into_inner(),
 		Type::Option => Option::<rt::Value>::HASH.into_inner(),
 		Type::Result => core::result::Result::<rt::Value, rt::Value>::HASH.into_inner(),
 		Type::Range => rt::Range::HASH.into_inner(),

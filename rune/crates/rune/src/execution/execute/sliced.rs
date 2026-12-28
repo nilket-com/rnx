@@ -128,6 +128,8 @@ impl SlicedInvocation<'_> {
 		if !matches!(result, SliceOutcome::Limited) {
 			self.active = false;
 			self.executor.active_host_runtime = None;
+			// What ended the run is the error to report.
+			let _ = self.executor.drop_waits(self.store);
 		}
 		result
 	}
@@ -166,6 +168,7 @@ impl SlicedInvocation<'_> {
 		self.active = false;
 		let failure = self.abandon(error(ErrorKind::Cancelled));
 		self.executor.active_host_runtime = None;
+		let _ = self.executor.drop_waits(self.store);
 		failure
 	}
 
@@ -218,6 +221,9 @@ impl Executor {
 		parked
 			.ok_or_else(|| error(ErrorKind::InvalidCode))?
 			.publish(self);
+		if self.stopped() {
+			return self.next_stack(code, store, cross);
+		}
 		let owner = store.waiting_owner()?;
 		Self::cross_prepare_owner(cross, owner)?;
 		let (code, callee) = match cross {
@@ -244,7 +250,7 @@ impl Executor {
 		let result: core::result::Result<Root, Failure> = {
 			let numeric_context =
 				invocation_numeric_context(&failure, code, store, &self.frames, &self.slots);
-			self.resolve_failure_location(code, &mut failure);
+			self.resolve_failure_location(code, store, &mut failure);
 			let mut cleanup_error = setup_cleanup_error.or(self.pending_host_cleanup.take());
 			let mut host_message = self.pending_host_message.take();
 			if failure.kind == ErrorKind::Panic
@@ -936,7 +942,7 @@ impl Executor {
 				let result: core::result::Result<Root, Failure> = {
 					let numeric_context =
 						invocation_numeric_context(&failure, code, store, &self.frames, &self.slots);
-					self.resolve_failure_location(code, &mut failure);
+					self.resolve_failure_location(code, store, &mut failure);
 					let mut cleanup_error = setup_cleanup_error.or(self.pending_host_cleanup.take());
 					let mut host_message = self.pending_host_message.take();
 					if failure.kind == ErrorKind::Panic

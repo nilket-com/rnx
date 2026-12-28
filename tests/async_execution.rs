@@ -308,6 +308,132 @@ fn script(name: &str, source: &str) -> Scratch {
 // Gate 2: `.await` works at all three entry points, and a synchronous file
 // still runs.
 
+/// Runs `source` on both engines, native code on and off, and requires the same
+/// status, output and diagnostics. Its first effect is one line `once`.
+fn runs_on_the_engine_like_the_oracle(name: &str, source: &str) -> Ran {
+	let path = script(name, source);
+	let path = path.to_str().unwrap();
+	let reference = legacy_file(&["run", path], None);
+	let effects = reference.stdout.lines().filter(|s| *s == "once").count();
+	assert_eq!(effects, 1, "{source}: {}", reference.stderr);
+	for mode in ["off", "on"] {
+		let native = format!("--native={mode}");
+		let ran = rnx(&["run", "--debug-engine", &native, path], None);
+		assert_eq!(
+			ran.stderr.replace("rnx: result=Unit\n", ""),
+			format!(
+				"rnx: engine=execution native-requested={mode}\n{}",
+				reference.stderr
+			),
+			"{source}"
+		);
+		assert_eq!(
+			(ran.code, &ran.stdout),
+			(reference.code, &reference.stdout),
+			"{source}"
+		);
+	}
+	reference
+}
+
+/// Functions that the programs of `FUTURES` share.
+const FUTURES_HEAD: &str = r#"use std::future::join;
+async fn one(x) { x + 1 }
+async fn say(x) { println!("say {}", x); x }
+async fn w(ms, x) { println!("s{}", x); time::sleep(ms).await?; println!("w{}", x); x }
+async fn bad(x) { println!("bad"); [1][x + 7] }
+async fn late(x) { time::sleep(5).await?; println!("late"); [1][x + 7] }
+async fn up(n) { for i in 0..n { yield i; } }
+async fn slow(n, ms) { for i in 0..n { println!("p{}", i); time::sleep(ms).await?; yield i; } println!("fin"); }
+async fn talk() { let x = yield 1; println!("got {:?}", x); let y = yield 2; println!("got {:?}", y); 3 }
+async fn drain(s) { let r = []; while let Some(x) = s.next().await { r.push(x); } r }
+"#;
+
+/// Bodies of `main`. Timers that decide an order lie 50 ms apart.
+const FUTURES: &[&str] = &[
+	// Values.
+	r#"let a = say(1); let v = [a]; println!("{}", v[0].await); v[0].await"#,
+	r#"let o = #{f: w(1, 2)}; println!("{}", o.f is std::future::Future); println!("{}", o.f.await)"#,
+	r#"let f = say; let c = async |x| f(x).await + 1; let v = [c]; println!("{}", v[0](4).await)"#,
+	r#"let n = 1; let b = async { n += 1; time::sleep(1).await?; n += 1; n }; println!("{:?} {}", b.await, n)"#,
+	r#"say(1); let f = say(2); drop(f); println!("end")"#,
+	r#"let f = one(1); f.clone()"#,
+	r#"let sleep = time::sleep; let f = sleep(1); println!("{:?}", f.await)"#,
+	r#"let v = [3, 1, 2]; let kept = []; v.sort_by(|a, b| { kept.push(one(a)); a.cmp(b) }); println!("{:?} {}", v, kept[0].await > 1)"#,
+	r#"for f in [1, 2, 3].iter().map(async |x| x * 2) { println!("{}", f.await); }"#,
+	// `join`.
+	r#"println!("{:?}", join([w(60, 1), w(1, 2), say(3)]).await)"#,
+	r#"println!("{:?}", join((say(1), join([w(1, 2), one(3)]), async { "x" })).await)"#,
+	r#"println!("{:?} {:?}", join([]).await, join(()).await)"#,
+	r#"join([w(60, 1), late(1), say(2)]).await; println!("no")"#,
+	r#"join([say(1), 2]).await"#,
+	r#"let a = one(1); join([a, a]).await"#,
+	r#"let v = [w(2, 1)]; let push = async { v.push(9); }; join([join(v), push]).await"#,
+	r#"let v = [1, 2]; let each = async { for x in v { println!("{}", x); time::sleep(60).await?; } }; let push = async { time::sleep(1).await?; v.push(3); }; join([each, push]).await"#,
+	// `select`.
+	r#"let a = w(60, 1); let b = w(1, 2); select { v = a => println!("a{}", v), v = b => println!("b{}", v) } println!("{}", a.await); b.await"#,
+	r#"let a = one(1); let b = one(2); for _ in 0..3 { println!("{:?}", select { v = a => ("a", v), v = b => ("b", v), default => ("d", 0) }); }"#,
+	r#"println!("{:?}", select { (a, b, c) = one(1) => a, Some(x) = one(2) => x })"#,
+	r#"let a = one(1); select { v = a => v, v = a => v }"#,
+	r#"select { v = one(1) => v, v = "x" => v }"#,
+	r#"let v = [1]; select { _ = async { for x in v { time::sleep(60).await?; } } => (), _ = one(1) => { v.push(2); } }"#,
+	r#"let v = [1]; select { _ = async { for x in v { time::sleep(60).await?; } } => (), _ = one(1) => () } v.push(2); println!("{:?}", v)"#,
+	r#"let v = [w(60, 1), w(1, 2)]; select { a = v[0] => println!("a{}", a), b = v[1] => println!("b{}", b) } println!("{}", v[0].await)"#,
+	r#"let t = time::sleep(200); let n = 0; loop { select { _ = t => { break; } _ = time::sleep(3) => { n += 1; } } } println!("{}", n > 0)"#,
+	// Streams.
+	r#"let v = [up(3), up(2)]; println!("{:?} {:?} {:?}", v[0].next().await, v[1].next().await, drain(v[0]).await)"#,
+	r#"let v = [talk()]; for x in [7, 8, 9] { println!("{:?}", v[0].resume(x).await); }"#,
+	r#"let s = slow(2, 2); let f = s.next(); select { _ = f => (), _ = one(1) => println!("one") } println!("{:?} {:?}", f.await, s.next().await)"#,
+	r#"let s = up(3); let f = s.next(); let g = s.next();"#,
+	r#"let s = up(3); let t = s.clone(); println!("{:?} {:?} {:?}", s.next().await, s.next().await, t.next().await)"#,
+	r#"let s = async { yield w(1, 1).await; yield 2; }; println!("{:?}", drain(s).await)"#,
+	r#"let pass = async |s| { while let Some(x) = s.next().await { yield x * 10; } }; println!("{:?}", drain(pass(pass(up(3)))).await)"#,
+	r#"let v = [slow(2, 60), slow(2, 1)]; println!("{:?}", join([drain(v[0]), drain(v[1])]).await)"#,
+	r#"let s = up(2); for x in s {}"#,
+	// A failure in a step of the library, which no line of a program calls.
+	r#"let f = w(1, 1); join([w(1, 2), join([f, f])]).await"#,
+	r#"let f = one(1); let mid = async { join([w(1, 2), join([f, f])]).await }; join([w(1, 3), mid]).await"#,
+	r#"let s = up(0); s.next().await; select { _ = s.resume(1) => (), _ = w(1, 2) => () }"#,
+];
+
+#[test]
+fn futures_and_streams_in_files_run_like_the_oracle() {
+	std::thread::scope(|scope| {
+		for (n, body) in FUTURES.iter().enumerate() {
+			scope.spawn(move || {
+				let source =
+					format!("{FUTURES_HEAD}pub async fn main(_) {{ println!(\"once\"); {body} }}");
+				runs_on_the_engine_like_the_oracle(&format!("future-{n}.rn"), &source);
+			});
+		}
+	});
+}
+
+/// The legacy engine loses the wait of a `next()` that is dropped.
+#[test]
+fn a_stream_goes_on_after_a_step_that_was_dropped() {
+	for (body, stdout) in [
+		(
+			r#"let s = slow(2, 2); select { _ = s.next() => (), _ = one(1) => println!("one") } println!("{:?}", drain(s).await)"#,
+			"p0\none\np1\nfin\n[0, 1]\n",
+		),
+		(
+			r#"let s = slow(2, 60); let t = slow(2, 1); loop { select { Some(v) = s.next() => println!("s{}", v), Some(v) = t.next() => println!("t{}", v), default => { break; } } }"#,
+			"p0\np0\nt0\np1\nt1\nfin\ns0\np1\ns1\nfin\n",
+		),
+	] {
+		let source = format!("{FUTURES_HEAD}pub async fn main(_) {{ {body} }}");
+		let path = script("dropped-step.rn", &source);
+		for mode in ["--native=off", "--native=on"] {
+			let ran = rnx(&["run", mode, path.to_str().unwrap()], None);
+			assert_eq!(
+				(ran.code, ran.stdout.as_str(), ran.stderr.as_str()),
+				(Some(0), stdout, "")
+			);
+		}
+	}
+}
+
 #[test]
 fn a_file_may_await_in_main() {
 	let path = script(
@@ -561,7 +687,7 @@ pub async fn main(_) {
 }
 
 #[test]
-fn async_closure_forms_outside_the_held_call_proof_fall_back_before_effects() {
+fn async_closures_are_values() {
 	for (body, helpers) in [
 		("let f=(async || {time::sleep(1).await?; 7})(); f.await", ""),
 		("let f=(async || 7)(); f.await; f.await", ""),
@@ -600,30 +726,7 @@ fn async_closure_forms_outside_the_held_call_proof_fall_back_before_effects() {
 		("pass(async || 7)", "fn pass(_){7}"),
 	] {
 		let source = format!("pub async fn main(_){{println!(\"once\");{body}}} {helpers}");
-		let path = script("closure-fallback.rn", &source);
-		let path = path.to_str().unwrap();
-		let stock = legacy_file(&["run", path], None);
-		assert_eq!(
-			stock.stdout.lines().filter(|s| *s == "once").count(),
-			1,
-			"{body}: {}",
-			stock.stderr
-		);
-		for mode in ["off", "on"] {
-			let ran = rnx(
-				&["run", "--debug-engine", &format!("--native={mode}"), path],
-				None,
-			);
-			let (route, diagnostics) = ran.stderr.split_once('\n').unwrap();
-			assert!(
-				route.starts_with("rnx: engine=legacy refusal="),
-				"{body}: {route}"
-			);
-			assert_eq!(
-				(ran.code, &ran.stdout, diagnostics),
-				(stock.code, &stock.stdout, stock.stderr.as_str())
-			);
-		}
+		runs_on_the_engine_like_the_oracle("closure-value.rn", &source);
 	}
 }
 
@@ -757,7 +860,7 @@ pub async fn main(_){
 }
 
 #[test]
-fn stream_local_async_closure_escapes_and_waits_fall_back_before_effects() {
+fn a_closure_leaves_a_stream_and_a_stream_waits() {
 	for step in [
 		"let cb=async || 7;cb=async || 8; yield cb().await;",
 		"let cb=async || 7;let alias=cb;yield alias().await;",
@@ -773,30 +876,17 @@ fn stream_local_async_closure_escapes_and_waits_fall_back_before_effects() {
 		let source = format!(
 			"async fn leaf(){{time::sleep(1).await?;7}} async fn delayed(){{leaf().await}} fn consume(_){{}} async fn seq(){{{step}}} pub async fn main(_){{println!(\"once\");let s=seq();s.next().await;7}}"
 		);
-		let path = script("stream-closure-refusal.rn", &source);
-		let path = path.to_str().unwrap();
-		let stock = legacy_file(&["run", path], None);
-		assert_eq!(stock.stdout, "once\n7\n", "{step}: {}", stock.stderr);
-		for mode in ["on", "off"] {
-			let actual = rnx(
-				&["run", "--debug-engine", &format!("--native={mode}"), path],
-				None,
-			);
-			let (route, diagnostics) = actual.stderr.split_once('\n').unwrap();
-			assert!(
-				route.starts_with("rnx: engine=legacy refusal="),
-				"{step}: {route}"
-			);
-			assert_eq!(
-				(actual.code, &actual.stdout, diagnostics),
-				(stock.code, &stock.stdout, stock.stderr.as_str())
-			);
-		}
+		let reference = runs_on_the_engine_like_the_oracle("stream-closure.rn", &source);
+		assert_eq!(
+			reference.stdout, "once\n7\n",
+			"{step}: {}",
+			reference.stderr
+		);
 	}
 }
 
 #[test]
-fn unsupported_streams_fall_back_before_effects() {
+fn streams_are_values() {
 	for (step, body, either_arm_fails) in [
 		("time::sleep(1).await?;yield 7;", "a.next().await;", false),
 		("yield 7;", "let b=a;b.next().await;", false),
@@ -809,30 +899,27 @@ fn unsupported_streams_fall_back_before_effects() {
 		),
 	] {
 		let source = format!(
-			"async fn s(){{{step}}} pub async fn main(_){{println!(\"once\");let a=s();{body}}}"
+			"async fn s(){{{step}}} pub async fn main(_){{println!(\"once\");let a=s();{body} 7}}"
 		);
-		let path = script("unsupported-stream.rn", &source);
+		let path = script("stream-value.rn", &source);
 		let path = path.to_str().unwrap();
-		let stock = legacy_file(&["run", path], None);
-		assert_eq!(stock.stdout, "once\n");
-		let actual = rnx(&["run", "--debug-engine", path], None);
-		let (route, diagnostic) = actual.stderr.split_once('\n').unwrap();
-		assert!(
-			route.starts_with("rnx: engine=legacy refusal="),
-			"{body}: {route}"
-		);
-		assert_eq!(stock.code, actual.code);
-		assert_eq!(stock.stdout, actual.stdout);
 		if either_arm_fails {
 			// Either arm can win; its attempted borrow of the loser must fail.
-			for error in [stock.stderr.as_str(), diagnostic] {
+			for ran in [
+				legacy_file(&["run", path], None),
+				rnx(&["run", "--debug-engine", path], None),
+			] {
+				assert_eq!((ran.code, ran.stdout.as_str()), (Some(1), "once\n"));
+				assert!(!ran.stderr.contains("engine=legacy"), "{}", ran.stderr);
 				assert!(
-					error.contains("Cannot write the receiver: it is being written"),
-					"{error}"
+					ran.stderr
+						.contains("Cannot write the receiver: it is being written"),
+					"{}",
+					ran.stderr
 				);
 			}
 		} else {
-			assert_eq!(stock.stderr, diagnostic);
+			runs_on_the_engine_like_the_oracle("stream-value.rn", &source);
 		}
 	}
 }
@@ -889,7 +976,7 @@ pub async fn main(_) {
 }
 
 #[test]
-fn selects_outside_the_ready_proof_refuse_before_the_first_effect() {
+fn a_select_waits_for_any_future() {
 	for body in [
 		"let a=pause(); let b=id(7); select {x=a=>x,x=b=>x}",
 		"let a=pause(); let b=id(7); select {x=a=>x,x=b=>x,default=>0}",
@@ -902,26 +989,7 @@ fn selects_outside_the_ready_proof_refuse_before_the_first_effect() {
 		let source = format!(
 			"async fn id(x){{x}} async fn work(x){{x+1}} async fn pause(){{time::sleep(1).await?;7}} fn pass(_){{7}} pub async fn main(_){{println!(\"once\");{body}}}"
 		);
-		let path = script("select-refusal.rn", &source);
-		let path = path.to_str().unwrap();
-		let stock = legacy_file(&["run", path], None);
-		assert_eq!(
-			stock.stdout.lines().filter(|s| *s == "once").count(),
-			1,
-			"{body}: {}",
-			stock.stderr
-		);
-		for mode in ["on", "off"] {
-			let ran = rnx(
-				&["run", "--debug-engine", &format!("--native={mode}"), path],
-				None,
-			);
-			let (route, diagnostics) = ran.stderr.split_once('\n').unwrap();
-			assert_eq!(route, "rnx: engine=legacy refusal=AwaitRequired", "{body}");
-			assert_eq!(ran.code, stock.code);
-			assert_eq!(ran.stdout, stock.stdout);
-			assert_eq!(diagnostics, stock.stderr);
-		}
+		runs_on_the_engine_like_the_oracle("select-value.rn", &source);
 	}
 }
 
@@ -953,24 +1021,17 @@ fn each_loop_iteration_can_create_and_await_its_own_call() {
 }
 
 #[test]
-fn a_repeated_drive_falls_back_before_the_first_effect() {
+fn a_future_is_awaited_once() {
 	for body in ["f.await; f.await", "for i in 0..2 { f.await; }"] {
-		let path = script(
+		let reference = runs_on_the_engine_like_the_oracle(
 			"twice.rn",
 			&format!(
 				"async fn work() {{ 3 }} pub async fn main(_) {{ println!(\"once\"); let f=work(); {body} }}"
 			),
 		);
-		let path = path.to_str().unwrap();
-		let stock = legacy_file(&["run", path], None);
-		let ran = rnx(&["run", "--debug-engine", path], None);
-		assert_eq!(ran.code, Some(1));
-		assert_eq!(ran.code, stock.code);
-		assert_eq!(ran.stdout, "once\n");
-		assert_eq!(ran.stdout, stock.stdout);
 		assert_eq!(
-			ran.stderr,
-			format!("rnx: engine=legacy refusal=AwaitRequired\n{}", stock.stderr)
+			(reference.code, reference.stdout.as_str()),
+			(Some(1), "once\n")
 		);
 	}
 }
@@ -1008,7 +1069,7 @@ fn an_execution_file_halts_with_its_full_budget_before_or_after_a_wait() {
 }
 
 #[test]
-fn other_file_async_forms_decline_before_effects() {
+fn futures_are_values_in_a_file() {
 	for source in [
 		"async fn helper() { 7 } pub async fn main(_) { println!(\"once\"); let pending = helper(); let alias = pending; alias.await }",
 		"async fn helper() { 7 } fn pass(x) {x} pub async fn main(_) { println!(\"once\"); let p=helper(); pass(p).await }",
@@ -1024,41 +1085,20 @@ fn other_file_async_forms_decline_before_effects() {
 		"pub async fn main(_) { println!(\"once\"); let _pending = time::sleep(1); 7 }",
 		"pub async fn main(_) { println!(\"once\"); select { _ = time::sleep(1) => 7 } }",
 	] {
-		let path = script("decline.rn", source);
-		let path = path.to_str().unwrap();
-		let ran = rnx(&["run", "--debug-engine", path], None);
-		assert!(
-			ran.stderr.starts_with("rnx: engine=legacy refusal="),
-			"{source}: {}",
-			ran.stderr
-		);
-		assert_eq!(ran.code, Some(0), "{source}: {}", ran.stderr);
-		assert_eq!(ran.stdout, "once\n7\n", "{source}");
-		let stock = legacy_file(&["run", path], None);
-		assert_eq!(stock.code, ran.code);
-		assert_eq!(stock.stdout, ran.stdout);
-		assert_eq!(stock.stderr, ran.stderr.split_once('\n').unwrap().1);
+		let reference = runs_on_the_engine_like_the_oracle("value.rn", source);
+		assert_eq!(reference.code, Some(0), "{source}: {}", reference.stderr);
+		assert_eq!(reference.stdout, "once\n7\n", "{source}");
 	}
 }
 
 #[test]
 fn awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect() {
-	let path = script(
+	let stock = runs_on_the_engine_like_the_oracle(
 		"wrong-target.rn",
 		"fn value() { 7 } pub async fn main(_) { println!(\"once\"); value().await }",
 	);
-	let path = path.to_str().unwrap();
-	let stock = legacy_file(&["run", path], None);
-	let auto = rnx(&["run", "--debug-engine", path], None);
-	assert_eq!(auto.code, Some(1));
-	assert_eq!(stock.code, auto.code);
-	assert_eq!(auto.stdout, "once\n");
-	assert_eq!(stock.stdout, auto.stdout);
+	assert_eq!((stock.code, stock.stdout.as_str()), (Some(1), "once\n"));
 	assert!(stock.stderr.contains("INTO_FUTURE"));
-	assert_eq!(
-		auto.stderr,
-		format!("rnx: engine=legacy refusal=Await\n{}", stock.stderr)
-	);
 }
 
 #[test]

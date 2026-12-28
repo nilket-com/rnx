@@ -1,21 +1,33 @@
-//! A directly awaited block is a separate captured-parameter function.
+//! An async block is a function whose parameters are its captures. An await
+//! of the block calls it, and any other use makes a future of the call.
 use super::*;
 
 impl Lower<'_, '_> {
-	#[cold]
+	/// The future of a block that is not awaited at once, where a future is a
+	/// value.
 	#[inline(never)]
-	pub(super) fn refuse_async_block(&mut self, do_move: bool, span: Span) -> Result<()> {
+	pub(super) fn future_block(
+		&mut self,
+		block: &hir::ExprAsyncBlock<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		if self.holds_futures() {
+			return self.call_block(block, true, out, span);
+		}
 		let at = self.location(span);
 		if self.opaque.is_some() {
+			let do_move = block.do_move;
 			(self.resolve)(Resolve::AsyncBlockValue { do_move }, at)?;
 		}
 		Err(self.refused(span, Refusal::AsyncBlock))
 	}
 
 	#[inline(never)]
-	pub(super) fn await_block(
+	pub(super) fn call_block(
 		&mut self,
 		block: &hir::ExprAsyncBlock<'_>,
+		future: bool,
 		out: u32,
 		span: Span,
 	) -> Result<()> {
@@ -31,7 +43,12 @@ impl Lower<'_, '_> {
 			}
 		}
 
-		let function = (self.resolve)(Resolve::Script(block.hash), at)?;
+		let target = if future {
+			Resolve::Future(block.hash)
+		} else {
+			Resolve::Script(block.hash)
+		};
+		let function = (self.resolve)(target, at)?;
 		let mut arguments = Vec::try_with_capacity(block.captures.len())?;
 		for &variable in block.captures {
 			let source = self.variable(variable, span)?;

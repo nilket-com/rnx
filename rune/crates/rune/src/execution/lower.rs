@@ -35,6 +35,16 @@ mod vec_resize;
 pub(crate) enum Resolve {
 	Script(Hash),
 	HeldClosure(Hash),
+	/// The function that makes the futures of a body.
+	Future(Hash),
+	/// The function that makes the future of started work of a host function.
+	HostFuture(u32),
+	/// The function that makes the futures of `join`.
+	Join,
+	/// The functions that run a future on a stack of its own, and that wait for
+	/// one which has already started.
+	WaitTask,
+	WaitOne,
 	GeneratorStep(Hash),
 	AsyncHost {
 		hash: Hash,
@@ -217,7 +227,6 @@ pub(super) fn function(
 	}
 	cx.block(&item.body, Mode::Return)?;
 	if producer {
-		cx.seal_local_closures(&item.body)?;
 		cx.finish_generator(item.span)?;
 	}
 	cx.function.slots = cx.high.max(1);
@@ -1483,13 +1492,13 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			E::Call(call) => self.call(call, out, span),
 			E::If(conditional) => self.conditional(conditional, Some(out), span),
 			E::Match(hir) => self.pattern_match(hir, Some(out), span),
-			E::AsyncBlock(block) => self.refuse_async_block(block.do_move, span),
+			E::AsyncBlock(block) => self.future_block(block, out, span),
 			E::Yield(value) if self.constants.generators.contains_key(&self.body_hash) => {
 				self.generator_yield(value, Some(out), span)
 			}
 			E::Yield(_) => Err(self.refused(span, Refusal::Yield)),
 			E::Await(value) => self.await_host(value, out, span),
-			E::Select(select) => self.select_ready(select, out, span),
+			E::Select(select) => self.select(select, out, span),
 			E::CallClosure(_) => self.inner_call_closure(&expr, out),
 
 			E::Format(_) => Err(self.refused(span, Refusal::Format)),
@@ -1506,7 +1515,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
 		let at = self.location(span);
-		let id = (self.resolve)(Resolve::Script(closure.hash), at)?;
+		let resolve = if self.async_literal(expr.kind).is_some() {
+			Resolve::Future(closure.hash)
+		} else {
+			Resolve::Script(closure.hash)
+		};
+		let id = (self.resolve)(resolve, at)?;
 		self.make_closure(closure, id, out, span)
 	}
 
@@ -1850,14 +1864,17 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
 		self.check_byte_host(hash, span)?;
-		if self.context.host_is_wait_adapter(hash) {
+		if self.context.host_is_wait_adapter(hash) && !self.holds_futures() {
 			return self.refuse_async_host(hash, Refusal::FutureValue, expr.span);
 		}
-		if self.constants.async_functions.contains(&hash) {
+		let future = self.constants.async_functions.contains(&hash)
+			|| self.async_literal(expr.kind).is_some();
+		if future && !self.holds_futures() {
 			return self.refuse_script_await(hash, Refusal::FutureValue, expr.span);
 		}
 		let at = self.location(span);
 		let resolve = match self.constants.struct_shape(hash) {
+			_ if future => Resolve::Future(hash),
 			Some(shape) => match shape.fields {
 				crate::compile::meta::Fields::Unnamed(arity) if *arity > 0 => {
 					let arity =
@@ -2541,29 +2558,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Err(self.refused(span, refusal))
 	}
 
-	// Only a literal at this named argument may produce a private callback.
-	fn named_async_argument(
-		&mut self,
-		owner: Hash,
-		index: usize,
-		arg: hir::ExprId,
-		snapshot: bool,
-	) -> Result<u32> {
-		let expr = super::code::async_callbacks::ungroup(self.exprs, arg);
-		let literal = self.async_literal(expr.kind);
-		let at = self.location(expr.span);
-		self.transaction
-			.record_callback_argument(owner, index, literal.map(|(_, n)| n), at)?;
-		let Some((hash, _)) = literal else {
-			return if snapshot {
-				self.expr(arg)
-			} else {
-				self.operand(arg)
-			};
-		};
-		self.async_literal_slot(hash, expr)
-	}
-
 	fn async_literal(&self, kind: hir::ExprKind<'hir>) -> Option<(Hash, usize)> {
 		let hash = match kind {
 			hir::ExprKind::Fn(hash) => hash,
@@ -2597,51 +2591,69 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(out)
 	}
 
-	// A script await is a normal iterative call. No future can escape this site.
+	/// Whether a call of an async function that is not awaited at once gives a
+	/// future here.
+	fn holds_futures(&self) -> bool {
+		matches!(self.await_policy, AwaitPolicy::File | AwaitPolicy::FileSync)
+	}
+
+	/// Whether a call of `hash` makes a future of the library's `join` here.
+	fn is_join(&self, hash: Hash) -> bool {
+		hash == crate::hash_in!(crate, ::std::future::join)
+			&& self.context.has_default_modules()
+			&& self.holds_futures()
+	}
+
+	/// Calls a function of the program. The call of an async function runs its
+	/// body, so only an await of the call may name the body itself.
 	#[inline(never)]
-	fn await_script(
+	fn call_script(
 		&mut self,
-		call: &hir::ExprCall<'_>,
-		hash: Hash,
+		target: Resolve,
+		args: &[hir::ExprId],
 		out: u32,
 		span: Span,
 	) -> Result<()> {
 		let at = self.location(span);
-		let function = (self.resolve)(Resolve::Script(hash), at)?;
-		let args = if matches!(self.await_policy, AwaitPolicy::File) || self.is_file_stream_step() {
-			let mut slots = Vec::try_with_capacity(call.args.len())?;
-			for (index, &arg) in call.args.iter().enumerate() {
-				let snapshot = call.args[index + 1..]
-					.iter()
-					.any(|later| !self.writes_nothing(*later));
-				slots.try_push(self.named_async_argument(hash, index, arg, snapshot)?)?;
-			}
-			slots
-		} else {
-			self.operands(call.args)?
-		};
+		let function = (self.resolve)(target, at)?;
+		let args = self.operands(args)?;
 		let (args_start, args_len) = self.function.arguments(&args)?;
 		let call = self.transaction.script_call(function, args_len, at)?;
 		self.emit(call.op(out, args_start), span)?;
 		Ok(())
 	}
 
+	/// Awaits any value: the call is taken out of the future, which is moved.
+	#[inline(never)]
+	fn await_value(&mut self, value: hir::ExprId, out: u32, span: Span) -> Result<()> {
+		let mark = self.next;
+		let future = self.operand(value)?;
+		let call = self.slot()?;
+		let (args_start, args_len) = self.function.arguments(&[future])?;
+		self.emit(
+			Op::Call {
+				out: call,
+				function: crate::function::held::Operation::Awaited.id(),
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		let (args_start, args_len) = self.function.arguments(&[])?;
+		self.emit(
+			Op::CallValue {
+				out,
+				value: call,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		self.pop_to(mark, span)
+	}
+
 	#[inline(never)]
 	fn await_host(&mut self, value: hir::ExprId, out: u32, span: Span) -> Result<()> {
-		if self.is_file_stream_step() {
-			let expr = super::code::async_callbacks::ungroup(self.exprs, value);
-			if let hir::ExprKind::Call(call) = expr.kind {
-				if self.await_local_closure(call, out, span)? {
-					return Ok(());
-				}
-				if let hir::Call::Meta { hash } = call.call {
-					if self.constants.async_functions.contains(&hash) {
-						return self.await_script(call, hash, out, span);
-					}
-				}
-			}
-			return Err(self.refused(span, Refusal::Await));
-		}
 		if matches!(
 			self.await_policy,
 			AwaitPolicy::Refuse | AwaitPolicy::FileSync
@@ -2656,16 +2668,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			expr = self.exprs.get(inner);
 		}
 		if let hir::ExprKind::AsyncBlock(block) = expr.kind {
-			return if matches!(self.await_policy, AwaitPolicy::Session) {
-				self.await_block(block, out, expr.span)
-			} else {
-				Err(self.refused(expr.span, Refusal::AsyncBlock))
-			};
+			// A block that yields makes a stream, which an await fails on.
+			if !self.constants.generators.contains_key(&block.hash) {
+				return self.call_block(block, false, out, expr.span);
+			}
 		}
-		if matches!(expr.kind, hir::ExprKind::Select(_)) {
-			return Err(self.refused(span, Refusal::Select));
-		}
+		let any = matches!(self.await_policy, AwaitPolicy::File);
 		let hir::ExprKind::Call(call) = expr.kind else {
+			if any {
+				return self.await_value(value, out, span);
+			}
 			return Err(self.refused(span, Refusal::Await));
 		};
 		if matches!(self.await_policy, AwaitPolicy::File)
@@ -2676,19 +2688,22 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if let Some((_, cursor)) = self.stream_next(call) {
 			return self.advance_next(cursor, out, span);
 		}
-		if matches!(self.await_policy, AwaitPolicy::File)
-			&& super::code::async_callbacks::variable_callee(self.exprs, call.call)
-				.is_some_and(|v| self.transaction.callback_parameter(self.body_hash, v))
-		{
-			return self.call_indirect(call, out, span);
+		if any && self.stream_resume(call, out, span)? {
+			return Ok(());
 		}
 		let hir::Call::Meta { hash } = call.call else {
+			if any {
+				return self.await_value(value, out, span);
+			}
 			return Err(self.refused(span, Refusal::Await));
 		};
 		if self.constants.async_functions.contains(&hash) {
-			return self.await_script(call, hash, out, span);
+			return self.call_script(Resolve::Script(hash), call.args, out, span);
 		}
-		if !self.context.host_requires_await(hash) {
+		if self.is_join(hash) || !self.context.host_requires_await(hash) {
+			if any {
+				return self.await_value(value, out, span);
+			}
 			if self.pool.item_for_hash(hash).is_some()
 				&& self.context.lookup_function(hash).is_none()
 			{
@@ -2714,12 +2729,104 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.transaction
 			.host(binding)
 			.map_err(|e| e.at(self.location(span)))?;
-		let args = self.operands(call.args)?;
+		let started = self.start_host(id, call.args, span)?;
+		let host = self.slot()?;
+		let value = Value::U64(u64::from(id));
+		self.emit(Op::Literal { out: host, value }, span)?;
+		let (args_start, args_len) = self.function.arguments(&[started, host])?;
+		let function = crate::function::held::Operation::Waited.id();
+		self.emit(
+			Op::Call {
+				out,
+				function,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
+	/// Calls a host function that waits, which starts its work.
+	fn start_host(&mut self, id: u32, args: &[hir::ExprId], span: Span) -> Result<u32> {
+		let args = self.operands(args)?;
 		let (args_start, args_len) = self.function.arguments(&args)?;
+		let out = self.slot()?;
 		self.emit(
 			Op::Call {
 				out,
 				function: id,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(out)
+	}
+
+	/// Whether a call of `hash` gives a future.
+	#[inline(never)]
+	fn gives_future(&self, hash: Hash) -> bool {
+		self.context.host_is_wait_adapter(hash)
+			|| self.is_join(hash)
+			|| self.constants.async_functions.contains(&hash)
+	}
+
+	/// A call that gives a future. `call` only returns what this gives: a result
+	/// that it had to look at would take a place in its frame, which limits how
+	/// deep calls nest.
+	#[inline(never)]
+	fn call_future(
+		&mut self,
+		hash: Hash,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		if self.context.host_is_wait_adapter(hash) {
+			if self.holds_futures() {
+				return self.host_future(hash, call.args, out, span);
+			}
+			return self.refuse_async_host(hash, Refusal::AwaitRequired, span);
+		}
+		if self.is_join(hash) {
+			if call.args.len() != 1 {
+				return Err(self.refused(span, Refusal::Arity));
+			}
+			return self.call_script(Resolve::Join, call.args, out, span);
+		}
+		if self.holds_futures() {
+			return self.call_script(Resolve::Future(hash), call.args, out, span);
+		}
+		self.refuse_script_await(hash, Refusal::AwaitRequired, span)
+	}
+
+	/// The future of a host function.
+	#[cold]
+	#[inline(never)]
+	fn host_future(
+		&mut self,
+		hash: Hash,
+		args: &[hir::ExprId],
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let binding = self
+			.context
+			.host(hash)
+			.ok_or_else(|| self.refused(span, Refusal::Native))?;
+		if args.len() != usize::from(binding.signature.arity) {
+			return Err(self.refused(span, Refusal::Arity));
+		}
+		let at = self.location(span);
+		let id = self.transaction.host(binding).map_err(|e| e.at(at))?;
+		let started = self.start_host(id, args, span)?;
+		let function = (self.resolve)(Resolve::HostFuture(id), at)?;
+		let (args_start, args_len) = self.function.arguments(&[started])?;
+		self.emit(
+			Op::Call {
+				out,
+				function,
 				args_start,
 				args_len,
 			},
@@ -2732,11 +2839,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn call(&mut self, call: &hir::ExprCall<'_>, out: u32, span: Span) -> Result<()> {
 		if let hir::Call::Meta { hash } = call.call {
 			self.check_byte_host(hash, span)?;
-			if self.context.host_is_wait_adapter(hash) {
-				return self.refuse_async_host(hash, Refusal::AwaitRequired, span);
-			}
-			if self.constants.async_functions.contains(&hash) {
-				return self.refuse_script_await(hash, Refusal::AwaitRequired, span);
+			if self.gives_future(hash) {
+				return self.call_future(hash, call, out, span);
 			}
 			if ordering_constructor(hash).is_some() {
 				return self.call_ordering_constructor(hash, call, out, span);
@@ -2896,22 +3000,22 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn call_indirect(&mut self, call: &hir::ExprCall<'_>, out: u32, span: Span) -> Result<()> {
 		// Read plain variables after argument evaluation, including through
 		// parentheses. Other callees produce a snapshot before the arguments.
-		let (value, binding) = match call.call {
-			hir::Call::Var { name } => (self.variable(name, span)?, Some(name)),
+		let value = match call.call {
+			hir::Call::Var { name } => self.variable(name, span)?,
 			hir::Call::Expr { mut expr } => {
 				while let hir::ExprKind::Group(inner) = self.exprs.get(expr).kind {
 					expr = inner;
 				}
 				match self.exprs.get(expr).kind {
-					hir::ExprKind::Variable(name) => (self.variable(name, span)?, Some(name)),
-					_ => (self.expr(expr)?, None),
+					hir::ExprKind::Variable(name) => self.variable(name, span)?,
+					_ => self.expr(expr)?,
 				}
 			}
 			_ => return Err(Error::new(ErrorKind::InvalidCode, "indirect callee")),
 		};
 		let args = self.operands(call.args)?;
 		let (args_start, args_len) = self.function.arguments(&args)?;
-		let pc = self.emit(
+		self.emit(
 			Op::CallValue {
 				out,
 				value,
@@ -2920,9 +3024,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			},
 			span,
 		)?;
-		if let Some(name) = binding {
-			self.record_step_call(name, pc)?;
-		}
 		Ok(())
 	}
 
@@ -3643,6 +3744,8 @@ fn type_tag(hash: Hash) -> Option<Type> {
 	} else if hash == crate::runtime::Generator::HASH { Type::Generator
 	} else if hash == crate::runtime::generator::Iter::HASH { Type::GeneratorIter
 	} else if hash == crate::runtime::GeneratorState::HASH { Type::GeneratorState
+	} else if hash == crate::runtime::Future::HASH { Type::Future
+	} else if hash == crate::runtime::Stream::HASH { Type::Stream
 	} else if hash == crate::runtime::Function::HASH {
 		Type::Function
 	} else {

@@ -40,8 +40,7 @@
 //! between slices; a single native call can delay it for the remaining total.
 mod host_wait;
 pub(crate) use host_wait::{
-	host_wait_interrupted, interrupted_host_call, result_value, session_host_scope,
-	with_native_wait,
+	drive, host_wait_interrupted, interrupted_host_call, result_value, session_host_scope,
 };
 
 use rune::Vm;

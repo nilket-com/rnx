@@ -219,6 +219,8 @@ fn every_builtin_identity_is_a_proven_receiver() {
 		T::Skip,
 		T::Take,
 		T::ObjectIter,
+		T::Future,
+		T::Stream,
 	];
 	for name in all {
 		match name {
@@ -260,7 +262,9 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::Chars
 			| T::Skip
 			| T::Take
-			| T::ObjectIter => (),
+			| T::ObjectIter
+			| T::Future
+			| T::Stream => (),
 			T::Map
 			| T::Filter
 			| T::FilterMap

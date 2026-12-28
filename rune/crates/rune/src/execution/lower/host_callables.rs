@@ -403,6 +403,15 @@ impl Lower<'_, '_> {
 			};
 			return Ok(Some((body, None)));
 		}
+		if self.is_join(hash) {
+			let at = self.location(span);
+			let maker = (self.resolve)(Resolve::Join, at)?;
+			let function = held::call_through(1, maker)?;
+			let body = Body::Generated(
+				crate::alloc::Box::try_new(function).map_err(crate::alloc::Error::from)?,
+			);
+			return Ok(Some((body, None)));
+		}
 		if hash == crate::function::iter_terminal::RANGE {
 			self.transaction.iter_range(self.context)?;
 			return Ok(Some((
@@ -428,8 +437,20 @@ impl Lower<'_, '_> {
 		if let Some(binding) = self.context.host(hash) {
 			use crate::function::host::{HostOutputKind as O, HostType};
 			let s = binding.signature;
-			if !self.context.host_is_wait_adapter(hash)
-				&& !s.arguments.contains(&HostType::OpaqueShared)
+			if self.context.host_is_wait_adapter(hash) {
+				if !self.holds_futures() {
+					return Ok(None);
+				}
+				let at = self.location(span);
+				let id = self.transaction.host(binding).map_err(|e| e.at(at))?;
+				let maker = (self.resolve)(Resolve::HostFuture(id), at)?;
+				let function = held::host_starter(u32::from(s.arity), id, maker)?;
+				let body = Body::Generated(
+					crate::alloc::Box::try_new(function).map_err(crate::alloc::Error::from)?,
+				);
+				return Ok(Some((body, None)));
+			}
+			if !s.arguments.contains(&HostType::OpaqueShared)
 				&& !matches!(
 					s.output,
 					O::OpaqueOwned | O::OpaqueResultString | O::ScalarResultNative(_)

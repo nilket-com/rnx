@@ -195,6 +195,26 @@ impl Store {
 		Ok(old)
 	}
 	pub(crate) fn tuple_set(&mut self, value: Value, index: usize, new: Value) -> Result<()> {
+		match self.tuple_write(value, index, new) {
+			Ok(()) => Ok(()),
+			Err(error) => Err(self.tuple_set_error(value, error)?),
+		}
+	}
+
+	/// A future has no fields, also one that has moved.
+	#[cold]
+	#[inline(never)]
+	fn tuple_set_error(&self, value: Value, error: Error) -> Result<Error> {
+		if self.tag(value)? != Type::Future {
+			return Ok(error);
+		}
+		Ok(unsupported(value).with_detail(Detail::TupleIndexSet {
+			target: self.index_type(value)?,
+		}))
+	}
+
+	#[inline(always)]
+	fn tuple_write(&mut self, value: Value, index: usize, written: Value) -> Result<()> {
 		let unsupported = |this: &Self| -> Result<Error> {
 			Ok(unsupported(value).with_detail(Detail::TupleIndexSet {
 				target: this.index_type(value)?,
@@ -203,7 +223,7 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Err(unsupported(self)?);
 		};
-		let old = match self.mutable(h)? {
+		let replaced = match self.mutable(h)? {
 			Payload::List { values, .. } => values.get(index).copied(),
 			Payload::Variant {
 				tag,
@@ -223,10 +243,10 @@ impl Store {
 			}
 			_ => None,
 		};
-		let Some(old) = old else {
+		let Some(replaced) = replaced else {
 			return Err(unsupported(self)?);
 		};
-		self.replace_tuple_place(value, index, old, new)
+		self.replace_tuple_place(value, index, replaced, written)
 	}
 	pub(crate) fn tuple_set_mut(&mut self, value: Value, index: usize, new: Value) -> Result<()> {
 		let Value::Heap(h) = value else {

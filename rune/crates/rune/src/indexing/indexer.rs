@@ -63,6 +63,28 @@ impl<'a> Ignore<'a> for Indexer<'_, '_> {
 }
 
 impl Indexer<'_, '_> {
+	/// Records a closure or an async block that yields.
+	#[cfg(feature = "execution")]
+	pub(super) fn held_generator(
+		&mut self,
+		item: crate::compile::ItemId,
+		call: Call,
+	) -> crate::compile::Result<()> {
+		let inner = &mut *self.q.inner;
+		if inner.collecting
+			&& match call {
+				Call::Generator => true,
+				Call::Stream => inner.file_streams,
+				_ => false,
+			} {
+			let hash = self.q.pool.item_type_hash(item);
+			inner
+				.generators
+				.try_insert(hash, (super::index2::CLOSURE, call))?;
+		}
+		Ok(())
+	}
+
 	/// Bound how many components an item path is allowed to have.
 	///
 	/// Every level of lexical nesting pushes a component, and allocating an

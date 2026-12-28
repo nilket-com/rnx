@@ -270,7 +270,7 @@ impl Executor {
 			.checked_sub(capture_count)
 			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
 		if expected != len {
-			return Err(error(ErrorKind::Type)
+			return Err(error(ErrorKind::ArgumentCount)
 				.with_detail(Detail::Arity {
 					given: len,
 					expected,

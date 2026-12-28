@@ -67,15 +67,19 @@ impl Executor {
 				values[0]
 			}
 			code::NEXT_METHOD => {
-				if !matches!(store.tag(values[0])?, Type::Iterator | Type::Generator) {
+				let tag = store.tag(values[0])?;
+				if tag == Type::Stream {
+					store.stream_future(values[0], None)?
+				} else if !matches!(tag, Type::Iterator | Type::Generator) {
 					return Err(missing_iterator_method(store, values[0], "next")?);
+				} else {
+					let next = store.iterator_next(values[0])?;
+					let result = store.variant(Type::Option, next.is_some(), next);
+					if let Some(value) = next {
+						store.release(value)?;
+					}
+					result?
 				}
-				let next = store.iterator_next(values[0])?;
-				let result = store.variant(Type::Option, next.is_some(), next);
-				if let Some(value) = next {
-					store.release(value)?;
-				}
-				result?
 			}
 			_ => return Err(invalid()),
 		};

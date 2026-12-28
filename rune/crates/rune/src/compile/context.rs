@@ -807,7 +807,6 @@ impl Context {
 						alternates.try_insert(
 							item.hash,
 							crate::function::host::InstalledAlternate {
-								await_only: alternate.await_only,
 								original: function.handler.clone(),
 								binding: crate::function::host::HostBinding {
 									hash: item.hash,
@@ -815,6 +814,7 @@ impl Context {
 									signature: alternate.enrollment.signature,
 									policy: alternate.policy,
 									certificate: alternate.enrollment.certificate,
+									wait: alternate.wait,
 								},
 							},
 						)?;
@@ -828,6 +828,7 @@ impl Context {
 								signature: enrollment.signature,
 								policy: crate::function::host::InputPolicy::Ordinary,
 								certificate: enrollment.certificate,
+								wait: None,
 							},
 						)?;
 					}
@@ -846,7 +847,6 @@ impl Context {
 						alternates.try_insert(
 							key,
 							crate::function::host::InstalledAlternate {
-								await_only: alternate.await_only,
 								original: function.handler.clone(),
 								binding: crate::function::host::HostBinding {
 									hash: key,
@@ -854,6 +854,7 @@ impl Context {
 									signature: alternate.enrollment.signature,
 									policy: alternate.policy,
 									certificate: alternate.enrollment.certificate,
+									wait: alternate.wait,
 								},
 							},
 						)?;
@@ -867,6 +868,7 @@ impl Context {
 								signature: enrollment.signature,
 								policy: crate::function::host::InputPolicy::Ordinary,
 								certificate: enrollment.certificate,
+								wait: None,
 							},
 						)?;
 					}
@@ -1267,7 +1269,7 @@ impl Context {
 	#[cfg(feature = "execution")]
 	pub(crate) fn host_is_wait_adapter(&self, hash: Hash) -> bool {
 		self.alternate_hosts.get(&hash).is_some_and(|a| {
-			a.await_only
+			a.binding.wait.is_some()
 				&& self
 					.functions
 					.get(&hash)
@@ -1305,6 +1307,7 @@ impl Context {
 				signature,
 				policy: crate::function::host::InputPolicy::Ordinary,
 				certificate: None,
+				wait: None,
 			},
 		)?;
 		Ok(())
@@ -3426,8 +3429,9 @@ mod byte_evidence_tests {
 		m.host_function_producer_await(
 			"wait_for_bytes",
 			|_: &str| async {},
-			|_: &str| Ok::<_, crate::runtime::VmError>(crate::Value::unit()),
+			|_: &str| async { Ok(crate::Value::unit()) },
 			CERT,
+			crate::function::host::without_waiting,
 		)
 		.unwrap();
 		let other = Context::with_default_modules().unwrap();

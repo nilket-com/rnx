@@ -22,8 +22,8 @@ impl Executor {
 	// The saved frame is passed explicitly: a failed return may have popped it.
 	#[cold]
 	#[inline(never)]
-	fn diagnostic_location(
-		&self,
+	pub(super) fn diagnostic_location(
+		frames: &[Frame],
 		code: &Code,
 		mut index: usize,
 		mut frame: Frame,
@@ -34,7 +34,7 @@ impl Executor {
 				return None;
 			}
 			index = index.checked_sub(1)?;
-			let caller = *self.frames.get(index)?;
+			let caller = *frames.get(index)?;
 			at = *code
 				.function(caller.function)?
 				.locations
@@ -47,7 +47,12 @@ impl Executor {
 	// primary needs resolution, once, before cleanup destroys the frames.
 	#[cold]
 	#[inline(never)]
-	pub(super) fn resolve_failure_location(&mut self, code: &Code, error: &mut Error) {
+	pub(super) fn resolve_failure_location(
+		&mut self,
+		code: &Code,
+		store: &Store,
+		error: &mut Error,
+	) {
 		if error.detail == Detail::Suspended {
 			// Out of the way of the cleanup, see `run_steps`.
 			self.parked = Some(Parked {
@@ -65,7 +70,8 @@ impl Executor {
 			let frame = *self.frames.get(index)?;
 			let function = code.function(frame.function)?;
 			if function.is_transparent_sort() {
-				return self.diagnostic_location(
+				return Self::diagnostic_location(
+					&self.frames,
 					code,
 					index,
 					frame,
@@ -86,7 +92,8 @@ impl Executor {
 				return None;
 			}
 			function.locations.get(call_pc).copied()
-		})();
+		})()
+		.or_else(|| self.waiting_location(code, store));
 	}
 	#[cold]
 	#[inline(never)]
@@ -107,7 +114,7 @@ impl Executor {
 				.function(caller.function)
 				.and_then(|f| f.locations.get(frame.callsite_pc as usize))
 				.copied()
-				.and_then(|at| self.diagnostic_location(code, index - 1, caller, at))
+				.and_then(|at| Self::diagnostic_location(&self.frames, code, index - 1, caller, at))
 				.unwrap_or(Location::UNKNOWN);
 			if self.diagnostics.try_push(at).is_err() {
 				break;

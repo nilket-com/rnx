@@ -332,9 +332,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 								}
 							}
 							SecondaryBuild::AsyncBlock(b) => {
-								if collector.allows_async_functions()
-									&& matches!(b.call, crate::runtime::Call::Async)
-								{
+								if collector.allows_async_block(b.call) {
 									continue;
 								}
 								SecondaryPolicy::Refused(
@@ -376,9 +374,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						.map_err(|e| collector.compile_error(e, location.span))?;
 					for build in &secondary_builds {
 						if let SecondaryBuild::AsyncBlock(b) = &build.build {
-							if collector.allows_async_functions()
-								&& matches!(b.call, crate::runtime::Call::Async)
-							{
+							if collector.allows_async_block(b.call) {
 								collector
 									.observe_async_block(
 										hash,
@@ -395,8 +391,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 
 						if let SecondaryBuild::Closure(c) = &build.build {
 							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
-							let generator = matches!(c.call, crate::runtime::Call::Generator);
-							if immediate || generator || collector.allows_held_closure(c) {
+							if collector.allows_closure(c) {
 								let closure_hash = self.q.pool.item_type_hash(build.item_meta.item);
 								let closure = hir::ItemFn {
 									span: c.hir.span,
@@ -480,9 +475,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						})?;
 					for build in &secondary_builds {
 						if let SecondaryBuild::AsyncBlock(b) = &build.build {
-							if collector.allows_async_functions()
-								&& matches!(b.call, crate::runtime::Call::Async)
-							{
+							if collector.allows_async_block(b.call) {
 								collector.checkpoint_diagnostics(
 									self.q.diagnostics,
 									hash,
@@ -512,9 +505,7 @@ impl<'arena> CompileBuildEntry<'_, 'arena> {
 						}
 
 						if let SecondaryBuild::Closure(c) = &build.build {
-							let immediate = matches!(c.call, crate::runtime::Call::Immediate);
-							let generator = matches!(c.call, crate::runtime::Call::Generator);
-							if immediate || generator || collector.allows_held_closure(c) {
+							if collector.allows_closure(c) {
 								let closure = hir::ItemFn {
 									span: c.hir.span,
 									args: c.hir.args,

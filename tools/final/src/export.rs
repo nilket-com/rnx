@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 6] = [
+const STEPS: [Step; 7] = [
+	Step::Sources(&HELD_FUTURES),
 	Step::Sources(&SESSION_MODULES),
 	Step::Sources(&HELD_ITERATORS),
 	Step::Sources(&BYTE_PROOFS),
@@ -369,6 +370,14 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const HELD_FUTURES: Sources = Sources {
+	added: &[
+		"execution/execute/waits.rs",
+		"execution/heap/streams.rs",
+		"execution/heap/waits.rs",
+	],
+	removed: &["execution/code/ready_select.rs"],
+};
 const SESSION_MODULES: Sources = Sources {
 	added: &["src/session/modules.rs"],
 	removed: &[],
@@ -865,7 +874,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let embedded_bytes = SESSION_MODULES.undo(newest.as_bytes(), map[0][1])?;
+		let modular_bytes = HELD_FUTURES.undo(newest.as_bytes(), map[0][1])?;
+		let modular = std::str::from_utf8(&modular_bytes)?;
+		let embedded_bytes = SESSION_MODULES.undo(modular.as_bytes(), map[0][1])?;
 		let embedded = std::str::from_utf8(&embedded_bytes)?;
 		let published_bytes = HELD_ITERATORS.undo(embedded.as_bytes(), map[0][1])?;
 		let published = std::str::from_utf8(&published_bytes)?;
@@ -890,7 +901,7 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, embedded, published, previous, base, middle, original,
+				newest, modular, embedded, published, previous, base, middle, original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -900,7 +911,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if [newest, embedded, published, previous].contains(&expected) {
+				if [newest, modular, embedded, published, previous].contains(&expected) {
 					(
 						IMAGE_AFTER,
 						IMAGE_BEFORE,
@@ -981,7 +992,8 @@ mod tests {
 		};
 		let proofs = below(&BYTE_PROOFS);
 		let escape = below(&HELD_ITERATORS)[0];
-		for leaf in proofs.iter().chain([&escape]) {
+		let select = below(&HELD_FUTURES)[0];
+		for leaf in proofs.iter().chain([&escape, &select]) {
 			let path = first.join(leaf);
 			fs::create_dir_all(path.parent().unwrap())?;
 			fs::write(path, [])?;
@@ -1064,7 +1076,7 @@ mod tests {
 		fs::write(&generic, [])?;
 		assert!(approve(original).is_err());
 		fs::remove_file(first.join(WORDING_BEFORE))?;
-		for leaf in &proofs {
+		for leaf in proofs.iter().chain([&select]) {
 			let dir = Path::new(leaf).parent().unwrap();
 			fs::rename(first.join(dir), core.join(dir))?;
 		}
@@ -1209,7 +1221,31 @@ mod tests {
 		let modules = root.0.join(SESSION_MODULES.added[0]);
 		fs::create_dir_all(modules.parent().unwrap())?;
 		fs::write(&modules, [])?;
+		only(modular)?;
+		assert!(HELD_FUTURES.undo(&modular_bytes, map[0][1]).is_err());
+		let waits: Vec<_> = HELD_FUTURES
+			.added
+			.iter()
+			.map(|leaf| root.0.join(Sources::path(map[0][1], leaf)))
+			.collect();
+		for path in &waits {
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(path, [])?;
+			assert!(approve(modular).is_err());
+			assert!(approve(newest).is_err());
+		}
+		fs::remove_file(core.join(select))?;
 		only(newest)?;
+		for path in &waits {
+			fs::remove_file(path)?;
+			assert!(approve(modular).is_err());
+			assert!(approve(newest).is_err());
+			fs::write(path, [])?;
+		}
+		only(newest)?;
+		waits.iter().try_for_each(fs::remove_file)?;
+		fs::write(core.join(select), [])?;
+		only(modular)?;
 		fs::remove_file(&modules)?;
 		only(embedded)?;
 		symlink("missing-target", &image_before)?;

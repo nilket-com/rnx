@@ -56,6 +56,8 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 			"Peekable" => "[1,2].iter().peekable()",
 			"Generator" => "{let g=||{yield 1;}; g()}",
 			"GeneratorIter" => "{let g=||{yield 1;}; g().iter()}",
+			"Future" => "time::sleep(0)",
+			"Stream" => "{let g=async||{yield 1;}; g()}",
 			"GeneratorState" => "std::ops::generator::GeneratorState::Yielded(1)",
 			"ObjectIter" => "#{a:1}.iter()",
 			"RangeIter" => "(1..3).iter()",
@@ -81,7 +83,7 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 		("MixedIntegerVecIter", "[2,3u64].iter()"),
 		("BadSecondVecIter", "[1,true,3].iter()"),
 		("OverflowVecIter", "[9223372036854775807,2,1].iter()"),
-		("Future", "time::sleep(0)"),
+		("ScriptFuture", "{let f=async||1; f()}"),
 		(
 			"ParseCharError",
 			"match \"\".parse::<char>(){Err(e)=>e,Ok(c)=>c}",

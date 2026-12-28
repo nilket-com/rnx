@@ -437,6 +437,7 @@ fn every_failure_location_is_user_facing_and_never_sentinel() {
 #[test]
 fn cold_primary_resolution_handles_surviving_and_popped_helpers() {
 	let code = sentinel_user_entry_code();
+	let store = Store::new(Default::default()).unwrap();
 	let mut executor = Executor::new().unwrap();
 	let caller = Frame {
 		function: 2,
@@ -460,11 +461,11 @@ fn cold_primary_resolution_handles_surviving_and_popped_helpers() {
 			executor.frames.pop();
 		}
 		let mut failure = error(ErrorKind::Allocation).at(marker);
-		executor.resolve_failure_location(&code, &mut failure);
+		executor.resolve_failure_location(&code, &store, &mut failure);
 		assert_eq!(failure.location, Some(at()));
 		assert_eq!(failure.kind, ErrorKind::Allocation);
 		let mut ordinary = error(ErrorKind::Type).at(at());
-		executor.resolve_failure_location(&code, &mut ordinary);
+		executor.resolve_failure_location(&code, &store, &mut ordinary);
 		assert_eq!(ordinary.location, Some(at()));
 	}
 	executor.frames.clear();
@@ -476,10 +477,10 @@ fn cold_primary_resolution_handles_surviving_and_popped_helpers() {
 		})
 		.unwrap();
 	let mut root = error(ErrorKind::FuelExhausted).at(marker);
-	executor.resolve_failure_location(&code, &mut root);
+	executor.resolve_failure_location(&code, &store, &mut root);
 	assert_eq!(root.location, None);
 	executor.frames.clear();
-	executor.resolve_failure_location(&code, &mut root);
+	executor.resolve_failure_location(&code, &store, &mut root);
 	assert_eq!(root.location, None);
 	assert!(executor.is_idle());
 }

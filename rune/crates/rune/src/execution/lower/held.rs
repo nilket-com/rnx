@@ -13,6 +13,11 @@ const WRITTEN: u64 = 0x6865_6c64_5f73_7465;
 
 /// The number of a generator among the kinds of `heap::boxed_iterator`.
 const GENERATOR: u64 = 10;
+/// The number of a future among them.
+const FUTURE: u64 = 11;
+
+/// The number of a stream among them.
+const STREAM: u64 = 12;
 
 /// The sides of `Store::step_side`.
 const SOURCE: u64 = 0;
@@ -368,8 +373,59 @@ fn generator(arguments: u32, body: u32, step: u32, finish: u32, kind: u64) -> Re
 		args_len,
 	})?;
 	w.number(point, kind)?;
-	w.held(out, Operation::Adapter, &[parts, point])?;
+	if kind == STREAM {
+		let (args_start, args_len) = w.a.f.arguments(&[parts, step, unit])?;
+		w.a.emit(Op::List {
+			out: body,
+			tag: Type::Tuple,
+			args_start,
+			args_len,
+		})?;
+		w.held(out, Operation::Adapter, &[body, point])?;
+	} else {
+		w.held(out, Operation::Adapter, &[parts, point])?;
+	}
 	w.a.emit(Op::Return { value: out })?;
+	w.finish()
+}
+
+/// The function that a call of an async function runs: a future of its
+/// arguments, whose body `body` has not started.
+fn future(arguments: u32, body: u32) -> Result<Function> {
+	let slot = |n: u32| arguments + n;
+	let (call, captures, parts, kind) = (slot(0), slot(1), slot(2), slot(3));
+	let mut w = Written::new(arguments + 4, arguments, 0)?;
+	if arguments == 0 {
+		w.a.emit(Op::Literal {
+			out: call,
+			value: Value::Function { code: 0, id: body },
+		})?;
+	} else {
+		let mut values = Vec::try_with_capacity(arguments as usize)?;
+		for n in 0..arguments {
+			values.try_push(n)?;
+		}
+		let (args_start, args_len) = w.a.f.arguments(&values)?;
+		w.a.emit(Op::List {
+			out: captures,
+			tag: Type::Tuple,
+			args_start,
+			args_len,
+		})?;
+		w.number(kind, u64::from(body))?;
+		w.a.call(call, super::super::code::CLOSURE_CREATE, &[kind, captures])?;
+		w.a.emit(Op::Release { value: captures })?;
+	}
+	let (args_start, args_len) = w.a.f.arguments(&[call])?;
+	w.a.emit(Op::List {
+		out: parts,
+		tag: Type::Tuple,
+		args_start,
+		args_len,
+	})?;
+	w.number(kind, FUTURE)?;
+	w.held(captures, Operation::Adapter, &[parts, kind])?;
+	w.a.emit(Op::Return { value: captures })?;
 	w.finish()
 }
 
@@ -749,7 +805,138 @@ pub(in crate::execution) fn generator_function(
 	generator(arguments, body, step, finish, GENERATOR)
 }
 
-/// The key of the function that makes the generators of `body`.
+pub(in crate::execution) fn stream_function(
+	arguments: u32,
+	body: u32,
+	waits: u32,
+) -> Result<Function> {
+	generator(arguments, body, waits, waits, STREAM)
+}
+
+/// The body of the futures of `next` and `resume`: waits for the step of the
+/// stream below the guard in slot 0. Slot 1 is the value that `resume` passes,
+/// and slot 2 tells whether it does.
+pub(in crate::execution) fn stream_waits(task: u32, one: u32) -> Result<Function> {
+	const RESUMES: u32 = 2;
+	const FUNCTIONS: [u32; 2] = [3, 4];
+	const STEP: u32 = 5;
+	const T: u32 = 6;
+	const ENDED: usize = 0;
+	const FAILS: usize = 1;
+	let mut w = Written::new(7, 3, 2)?;
+	w.held(STEP, Operation::StreamStep, &[0, 1])?;
+	w.is_unit(T, STEP)?;
+	w.a.branch(T, ENDED)?;
+	for (out, id) in FUNCTIONS.into_iter().zip([task, one]) {
+		w.a.emit(Op::Literal {
+			out,
+			value: Value::Function { code: 0, id },
+		})?;
+	}
+	let [task, one] = FUNCTIONS;
+	w.held(T, Operation::Select, &[task, one, STEP])?;
+	w.held(STEP, Operation::StreamDone, &[0, T, RESUMES])?;
+	w.a.emit(Op::Return { value: STEP })?;
+	w.a.label(ENDED);
+	w.a.branch(RESUMES, FAILS)?;
+	w.option(T, None)?;
+	w.a.emit(Op::Return { value: T })?;
+	w.a.label(FAILS);
+	w.a.call(T, super::super::code::GENERATOR_COMPLETE, &[])?;
+	w.a.emit(Op::Return { value: T })?;
+	w.finish()
+}
+
+pub(in crate::execution) fn future_function(arguments: u32, body: u32) -> Result<Function> {
+	future(arguments, body)
+}
+
+/// What an await of the future of a host function calls.
+pub(in crate::execution) fn host_wait(host: u32) -> Result<Function> {
+	let mut w = Written::new(3, 1, 0)?;
+	w.number(1, u64::from(host))?;
+	w.held(2, Operation::Waited, &[0, 1])?;
+	w.a.emit(Op::Return { value: 2 })?;
+	w.finish()
+}
+
+/// The body of the futures that `join` makes.
+pub(in crate::execution) fn join_body(task: u32) -> Result<Function> {
+	let mut w = Written::new(3, 1, 0)?;
+	w.a.emit(Op::Literal {
+		out: 1,
+		value: Value::Function { code: 0, id: task },
+	})?;
+	w.held(2, Operation::Join, &[0, 1])?;
+	w.a.emit(Op::Return { value: 2 })?;
+	w.finish()
+}
+
+/// Runs a future of a list, from its call.
+pub(in crate::execution) fn wait_task() -> Result<Function> {
+	let mut w = Written::new(3, 1, 0)?;
+	let (args_start, args_len) = w.a.f.arguments(&[])?;
+	w.a.emit(Op::CallValue {
+		out: 1,
+		value: 0,
+		args_start,
+		args_len,
+	})?;
+	w.held(2, Operation::Ended, &[1])?;
+	w.a.emit(Op::Return { value: 2 })?;
+	w.finish()
+}
+
+/// Waits for a future that has already started, of its stack.
+pub(in crate::execution) fn wait_one(task: u32) -> Result<Function> {
+	let mut w = Written::new(3, 1, 0)?;
+	w.a.emit(Op::Literal {
+		out: 1,
+		value: Value::Function { code: 0, id: task },
+	})?;
+	w.held(2, Operation::Only, &[0, 1])?;
+	w.a.emit(Op::Return { value: 2 })?;
+	w.finish()
+}
+
+/// The keys of the functions that `join` and `select` need.
+pub(in crate::execution) const JOIN: Hash = Hash::new(WRITTEN ^ 5);
+pub(in crate::execution) const WAIT_TASK: Hash = Hash::new(WRITTEN ^ 6);
+pub(in crate::execution) const WAIT_ONE: Hash = Hash::new(WRITTEN ^ 7);
+pub(in crate::execution) const STREAM_WAITS: Hash = Hash::new(WRITTEN ^ 8);
+
+/// A host function that waits, as a value.
+pub(super) fn host_starter(arguments: u32, host: u32, maker: u32) -> Result<Function> {
+	let (started, future) = (arguments, arguments + 1);
+	let mut w = Written::new(arguments + 2, arguments, 0)?;
+	let mut values = Vec::try_with_capacity(arguments as usize)?;
+	for n in 0..arguments {
+		values.try_push(n)?;
+	}
+	w.a.call(started, host, &values)?;
+	w.a.call(future, maker, &[started])?;
+	w.a.emit(Op::Return { value: future })?;
+	w.finish()
+}
+
+/// Calls a function of the program with the same arguments.
+pub(super) fn call_through(arguments: u32, function: u32) -> Result<Function> {
+	let mut w = Written::new(arguments + 1, arguments, 0)?;
+	let mut values = Vec::try_with_capacity(arguments as usize)?;
+	for n in 0..arguments {
+		values.try_push(n)?;
+	}
+	w.a.call(arguments, function, &values)?;
+	w.a.emit(Op::Return { value: arguments })?;
+	w.finish()
+}
+
+/// The key of the function that makes the futures of a host function.
+pub(in crate::execution) fn host_future_key(host: u32) -> Hash {
+	Hash::new(!WRITTEN ^ u64::from(host))
+}
+
+/// The key of the function that makes the generators or futures of `body`.
 pub(in crate::execution) fn generator_key(body: Hash) -> Hash {
 	Hash::new(!WRITTEN ^ body.into_inner())
 }

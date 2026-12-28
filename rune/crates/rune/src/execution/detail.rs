@@ -55,6 +55,8 @@ pub enum TypeName {
 	GeneratorIter,
 	Generator,
 	GeneratorState,
+	Future,
+	Stream,
 }
 
 #[allow(missing_docs)]
@@ -208,6 +210,10 @@ pub enum Detail {
 	},
 	/// Stock's `protocol_into_iter` failing on a value without `INTO_ITER`.
 	MissingIntoIter {
+		found: TypeName,
+	},
+	/// An await of a value that is no future.
+	MissingIntoFuture {
 		found: TypeName,
 	},
 	/// A reduction tried NEXT on a value without the protocol.
@@ -433,6 +439,8 @@ pub enum Detail {
 	/// Stock Vec constructor layout exceeds the allocator addressable limit.
 	CapacityOverflow,
 	GeneratorComplete,
+	/// `clone` of a stream whose step has started and waits.
+	StreamWaits,
 	/// A packed reduction rejected the receiver or argument.
 	Reduction(&'static str),
 	/// A packed vector has an element of the wrong primitive type.
@@ -543,6 +551,8 @@ impl TypeName {
 			Self::GeneratorIter => rt::generator::Iter::HASH,
 			Self::Generator => rt::Generator::HASH,
 			Self::GeneratorState => rt::GeneratorState::HASH,
+			Self::Future => rt::Future::HASH,
+			Self::Stream => rt::Stream::HASH,
 			Self::RangeIter => rt::range::RangeIter::<i64>::HASH,
 			Self::UnsignedRangeIter => rt::range::RangeIter::<u64>::HASH,
 			Self::CharRangeIter => rt::range::RangeIter::<char>::HASH,
@@ -599,6 +609,8 @@ impl TypeName {
 			Type::Function => Self::Function,
 			Type::Generator => Self::Generator,
 			Type::GeneratorState => Self::GeneratorState,
+			Type::Future => Self::Future,
+			Type::Stream => Self::Stream,
 			Type::VecIter
 			| Type::ObjectIter
 			| Type::OptionIter
@@ -693,6 +705,8 @@ impl fmt::Display for TypeName {
 			Self::GeneratorIter => "std::ops::generator::Iter",
 			Self::Generator => "std::ops::generator::Generator",
 			Self::GeneratorState => "std::ops::generator::GeneratorState",
+			Self::Future => "std::future::Future",
+			Self::Stream => "std::stream::Stream",
 			Self::RangeIter => "std::ops::RangeIter<std::i64>",
 			Self::UnsignedRangeIter => "std::ops::RangeIter<std::u64>",
 			Self::CharRangeIter => "std::ops::RangeIter<std::char>",
@@ -912,6 +926,7 @@ impl fmt::Display for Message<'_> {
 			),
 			Reduction(reason) => write!(f, "Panicked: {reason}"),
 			ArrayElement { index } => write!(f, "Panicked: wrong array element at index {index}"),
+			StreamWaits => f.write_str("Cannot clone a stream while one of its steps waits"),
 			GeneratorComplete => {
 				fmt::Display::fmt(&crate::runtime::VmErrorKind::GeneratorComplete, f)
 			}
@@ -935,6 +950,9 @@ impl fmt::Display for Message<'_> {
 			} => messages::expected_type(f, expected, found),
 			NumericArgumentNumber { found, .. } => messages::expected_number(f, found),
 			NumericArgumentCoerce { value, to, .. } => messages::coerce(f, value, to),
+			MissingIntoFuture { found } => {
+				write!(f, "Missing protocol function `INTO_FUTURE` for `{found}`")
+			}
 			MissingNext { found } => write!(f, "Missing protocol function `NEXT` for `{found}`"),
 			MissingIntoIter { found } => {
 				write!(f, "Missing protocol function `INTO_ITER` for `{found}`")

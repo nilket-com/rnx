@@ -81,6 +81,11 @@ fn failed(message: &'static str) -> VmError {
 	VmError::panic(message)
 }
 
+/// Drives the host functions that a script waits for on the session's runtime.
+pub(crate) fn drive(work: std::pin::Pin<&mut dyn Future<Output = ()>>) -> Result<(), VmError> {
+	with_native_wait(work)
+}
+
 /// The native future owns its complete input and cannot call back into script.
 /// VmError is terminal; an interrupted wait is never a catchable script Err.
 pub(crate) fn with_native_wait<F: Future>(future: F) -> Result<F::Output, VmError> {

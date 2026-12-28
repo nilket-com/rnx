@@ -231,6 +231,10 @@ impl Collector {
 		self.checked_files
 	}
 
+	pub(crate) fn allows_async_blocks(&self) -> bool {
+		self.allows_async_functions() || self.allows_file_async_functions()
+	}
+
 	pub(crate) fn allows_file_async_functions(&self) -> bool {
 		self.file_entry.is_some()
 	}
@@ -254,6 +258,25 @@ impl Collector {
 
 	pub(crate) fn allows_held_closure(&self, closure: &crate::query::Closure<'_>) -> bool {
 		self.allows_file_async_functions() && matches!(closure.call, crate::runtime::Call::Async)
+	}
+
+	/// Whether the body of an async block can be lowered.
+	pub(crate) fn allows_async_block(&self, call: crate::runtime::Call) -> bool {
+		match call {
+			crate::runtime::Call::Async => self.allows_async_blocks(),
+			crate::runtime::Call::Stream => self.allows_file_async_functions(),
+			_ => false,
+		}
+	}
+
+	/// Whether the body of a closure can be lowered.
+	pub(crate) fn allows_closure(&self, closure: &crate::query::Closure<'_>) -> bool {
+		match closure.call {
+			crate::runtime::Call::Immediate | crate::runtime::Call::Generator => true,
+			crate::runtime::Call::Async | crate::runtime::Call::Stream => {
+				self.allows_file_async_functions()
+			}
+		}
 	}
 
 	pub(crate) fn record_failure(&mut self, error: Error) {
@@ -645,11 +668,6 @@ impl Collector {
 			return Err(Error::new(ErrorKind::InvalidCode, "duplicate function"));
 		}
 
-		if matches!(body_kind, BodyKind::FileAsync { .. }) {
-			self.transaction.observe_select_producer(id, exprs, item)?;
-			self.transaction
-				.observe_callback_parameters(hash, id, exprs, item, function_at)?;
-		}
 		self.checked_main |= uses_checked;
 		let proof = if uses_checked {
 			opaque::analyze(exprs, item, context, None, false, captures).map(Some)
@@ -715,7 +733,10 @@ impl Collector {
 							return generator(entries, native_helpers, makers, hash)
 								.map_err(|e| e.at(at));
 						}
-						Some(_) => return Err(Error::refused(Refusal::Yield).at(at)),
+						Some(_) => {
+							return stream(entries, native_helpers, makers, hash)
+								.map_err(|e| e.at(at));
+						}
 					},
 					super::lower::Resolve::GeneratorStep(hash)
 					| super::lower::Resolve::HeldClosure(hash) => hash,
@@ -760,6 +781,26 @@ impl Collector {
 							*async_host = Some((at, item.try_clone()?, refusal));
 						}
 						return Err(Error::refused(refusal).at(at));
+					}
+					super::lower::Resolve::Future(hash)
+						if constants.generators.contains_key(&hash) =>
+					{
+						return stream(entries, native_helpers, makers, hash).map_err(|e| e.at(at));
+					}
+					super::lower::Resolve::Future(hash) => {
+						return future(entries, native_helpers, makers, hash).map_err(|e| e.at(at));
+					}
+					super::lower::Resolve::HostFuture(host) => {
+						return host_future(entries, native_helpers, host).map_err(|e| e.at(at));
+					}
+					super::lower::Resolve::Join => {
+						return join(entries, native_helpers).map_err(|e| e.at(at));
+					}
+					super::lower::Resolve::WaitTask => {
+						return wait_task(entries, native_helpers).map_err(|e| e.at(at));
+					}
+					super::lower::Resolve::WaitOne => {
+						return wait_one(entries, native_helpers).map_err(|e| e.at(at));
 					}
 					super::lower::Resolve::HostCallable(body) => {
 						if entries.len() >= 65_536 {
@@ -839,6 +880,11 @@ impl Collector {
 							| super::lower::Resolve::RetainedAsyncMove { .. }
 							| super::lower::Resolve::NativeMethod { .. }
 							| super::lower::Resolve::HostCallable { .. }
+							| super::lower::Resolve::Future(_)
+							| super::lower::Resolve::HostFuture(_)
+							| super::lower::Resolve::Join
+							| super::lower::Resolve::WaitTask
+							| super::lower::Resolve::WaitOne
 							| super::lower::Resolve::Constructor { .. } => unreachable!(),
 						};
 						if let Some(id) = *cache {
@@ -860,6 +906,11 @@ impl Collector {
 							| super::lower::Resolve::RetainedAsyncMove { .. }
 							| super::lower::Resolve::NativeMethod { .. }
 							| super::lower::Resolve::HostCallable { .. }
+							| super::lower::Resolve::Future(_)
+							| super::lower::Resolve::HostFuture(_)
+							| super::lower::Resolve::Join
+							| super::lower::Resolve::WaitTask
+							| super::lower::Resolve::WaitOne
 							| super::lower::Resolve::Constructor { .. } => unreachable!(),
 						};
 						entries.try_push((Hash::EMPTY, Some(function), None))?;
@@ -907,7 +958,16 @@ impl Collector {
 			self.checked_files,
 			self.opaque_session.is_none(),
 			has_byte_source,
-			if matches!(body_kind, BodyKind::FileAsync { .. }) {
+			if matches!(body_kind, BodyKind::FileAsync { .. })
+				|| self.file_entry.is_some()
+					&& (matches!(body_kind, BodyKind::AsyncBlock { .. })
+						|| matches!(
+							constants.generators.get(&hash),
+							Some((_, crate::runtime::Call::Stream))
+						)
+						|| secondary.iter().any(|(h, p)| {
+							*h == hash && matches!(p, SecondaryPolicy::HeldAsyncClosure { .. })
+						})) {
 				super::lower::AwaitPolicy::File
 			} else if self.opaque_session.is_some()
 				&& (matches!(body_kind, BodyKind::AsyncBlock { .. })
@@ -941,13 +1001,11 @@ impl Collector {
 			self.self_proofs.try_push((id, hash, associated, at))?;
 		}
 
-		if let Some((_, call)) = constants.generators.get(&hash) {
+		if constants.generators.contains_key(&hash) {
 			let parameters = u32::try_from(captures.len() + item.args.len())
 				.map_err(|_| Error::refused(Refusal::Arity).at(function_at))?;
 			self.yields.try_push((id, parameters))?;
-			let stream = matches!(call, crate::runtime::Call::Stream);
-			self.transaction
-				.generator_step(id, hash, function_at, stream)?;
+			self.transaction.generator_step(id, hash, function_at)?;
 		}
 		if matches!(self.file_entry, Some(FileEntry::Sync))
 			&& matches!(body_kind, BodyKind::Function | BodyKind::PublicFileMain)
@@ -972,9 +1030,7 @@ impl Collector {
 			"unresolved receiver site at sealing"
 		);
 		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
-		self.transaction.seal_callbacks(&mut entry_ineligible)?;
-		self.transaction
-			.seal_generators(&self.entries, context, &mut entry_ineligible)?;
+		self.transaction.seal_generators(&mut entry_ineligible)?;
 		for &id in self.transaction.callable_ids.values() {
 			entry_ineligible.try_push(id)?;
 		}
@@ -991,22 +1047,35 @@ impl Collector {
 			entry_ineligible.try_push(id)?;
 		}
 		for maker in &self.makers {
-			let (_, parameters) = self
-				.yields
-				.iter()
-				.find(|(body, _)| *body == maker.body)
-				.ok_or_else(|| Error::refused(Refusal::UnresolvedFunction))?;
-			self.entries[maker.id as usize].1 = Some(super::lower::held::generator_function(
-				*parameters,
-				maker.body,
-				maker.step,
-				maker.finish,
-			)?);
+			let unresolved = || Error::refused(Refusal::UnresolvedFunction);
+			let function = if let Makes::Future = maker.kind {
+				let body = self.entries[maker.body as usize].1.as_ref();
+				let parameters = body.ok_or_else(unresolved)?.parameters;
+				super::lower::held::future_function(parameters, maker.body)?
+			} else {
+				let (_, parameters) = self
+					.yields
+					.iter()
+					.find(|(body, _)| *body == maker.body)
+					.ok_or_else(unresolved)?;
+				match maker.kind {
+					Makes::Generator([step, finish]) => super::lower::held::generator_function(
+						*parameters,
+						maker.body,
+						step,
+						finish,
+					)?,
+					Makes::Stream(waits) => {
+						super::lower::held::stream_function(*parameters, maker.body, waits)?
+					}
+					Makes::Future => return Err(unresolved()),
+				}
+			};
+			self.entries[maker.id as usize].1 = Some(function);
 		}
 		// A function value a C17e chain calls with the wrong argument count
 		// refuses the program, so stock raises its error only if it is called.
 		let entries = &self.entries;
-		self.transaction.check_select_producers()?;
 		if let Some(at) = self.transaction.wrong_parameters(|id| {
 			entries
 				.get(id as usize)
@@ -1070,12 +1139,19 @@ fn reserve(
 	Ok(id)
 }
 
-/// A function that makes generators, whose body is not lowered yet.
+/// A function that makes generators or futures, whose body is not lowered yet.
 struct Maker {
 	id: u32,
 	body: u32,
-	step: u32,
-	finish: u32,
+	kind: Makes,
+}
+
+enum Makes {
+	/// With its step, and the end of a comparison.
+	Generator([u32; 2]),
+	/// With the function that waits for a step.
+	Stream(u32),
+	Future,
 }
 
 /// Adds a function that no source names, or room for one.
@@ -1117,14 +1193,128 @@ fn generator(
 	}
 	let id = add(entries, helpers, key, None)?;
 	let body = reserve(entries, hash)?;
-	let [step, finish] = ids;
 	makers.try_push(Maker {
 		id,
 		body,
-		step,
-		finish,
+		kind: Makes::Generator(ids),
 	})?;
 	Ok(id)
+}
+
+/// The function that makes the streams of the body `hash`.
+#[cold]
+#[inline(never)]
+fn stream(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+	makers: &mut Vec<Maker>,
+	hash: Hash,
+) -> Result<u32> {
+	use super::lower::held::{generator_key, stream_waits, STREAM_WAITS};
+	let key = generator_key(hash);
+	if let Some(&id) = helpers.get(&key) {
+		return Ok(id);
+	}
+	let waits = match helpers.get(&STREAM_WAITS) {
+		Some(&id) => id,
+		None => {
+			let task = wait_task(entries, helpers)?;
+			let one = wait_one(entries, helpers)?;
+			add(
+				entries,
+				helpers,
+				STREAM_WAITS,
+				Some(stream_waits(task, one)?),
+			)?
+		}
+	};
+	let id = add(entries, helpers, key, None)?;
+	let body = reserve(entries, hash)?;
+	makers.try_push(Maker {
+		id,
+		body,
+		kind: Makes::Stream(waits),
+	})?;
+	Ok(id)
+}
+
+/// The function that makes the futures of the body `hash`.
+#[cold]
+#[inline(never)]
+fn future(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+	makers: &mut Vec<Maker>,
+	hash: Hash,
+) -> Result<u32> {
+	let key = super::lower::held::generator_key(hash);
+	if let Some(&id) = helpers.get(&key) {
+		return Ok(id);
+	}
+	let id = add(entries, helpers, key, None)?;
+	let body = reserve(entries, hash)?;
+	makers.try_push(Maker {
+		id,
+		body,
+		kind: Makes::Future,
+	})?;
+	Ok(id)
+}
+
+/// The function that makes the futures of a host function.
+fn host_future(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+	host: u32,
+) -> Result<u32> {
+	let key = super::lower::held::host_future_key(host);
+	if let Some(&id) = helpers.get(&key) {
+		return Ok(id);
+	}
+	let body = entries.len() as u32;
+	let wait = super::lower::held::host_wait(host)?;
+	entries.try_push((Hash::EMPTY, Some(wait), None))?;
+	let function = super::lower::held::future_function(1, body)?;
+	add(entries, helpers, key, Some(function))
+}
+
+fn wait_task(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+) -> Result<u32> {
+	use super::lower::held::{wait_task, WAIT_TASK};
+	match helpers.get(&WAIT_TASK) {
+		Some(&id) => Ok(id),
+		None => add(entries, helpers, WAIT_TASK, Some(wait_task()?)),
+	}
+}
+
+fn wait_one(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+) -> Result<u32> {
+	use super::lower::held::{wait_one, WAIT_ONE};
+	if let Some(&id) = helpers.get(&WAIT_ONE) {
+		return Ok(id);
+	}
+	let task = wait_task(entries, helpers)?;
+	add(entries, helpers, WAIT_ONE, Some(wait_one(task)?))
+}
+
+/// The function that makes the futures of `join`.
+fn join(
+	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	helpers: &mut crate::hash::Map<u32>,
+) -> Result<u32> {
+	use super::lower::held::{join_body, JOIN};
+	if let Some(&id) = helpers.get(&JOIN) {
+		return Ok(id);
+	}
+	let task = wait_task(entries, helpers)?;
+	let body = entries.len() as u32;
+	entries.try_push((Hash::EMPTY, Some(join_body(task)?), None))?;
+	let function = super::lower::held::future_function(1, body)?;
+	add(entries, helpers, JOIN, Some(function))
 }
 
 /// Compiles `sources` against `context` for the execution core.

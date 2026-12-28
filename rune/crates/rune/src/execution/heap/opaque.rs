@@ -56,6 +56,7 @@ pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
 		{
 			super::formatting::UTF8_ERROR
 		}
+		TypeName::Future => "std::future::Future",
 		TypeName::Range => "::std::ops::Range",
 		TypeName::RangeInclusive => "::std::ops::RangeInclusive",
 		TypeName::RangeFrom => "::std::ops::RangeFrom",

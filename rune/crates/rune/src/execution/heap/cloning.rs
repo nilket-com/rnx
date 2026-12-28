@@ -25,7 +25,7 @@ pub(super) fn frame_size_for_test() -> usize {
 impl Store {
 	pub(crate) fn option_iterator_receiver(&self, value: Value) -> Result<bool> {
 		let tag = self.tag(value)?;
-		if matches!(tag, Type::Generator | Type::GeneratorState) {
+		if matches!(tag, Type::Generator | Type::GeneratorState | Type::Stream) {
 			return Ok(true);
 		}
 		Ok(tag == Type::Iterator
@@ -156,7 +156,7 @@ impl Store {
 				}
 			}
 			Payload::OtherRangeIterator {
-				tag: Type::Generator,
+				tag: Type::Generator | Type::Stream,
 				..
 			} => {
 				self.clone_room(start, scratch, 0)?;

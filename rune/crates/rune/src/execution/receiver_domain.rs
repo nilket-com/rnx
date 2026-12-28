@@ -9,11 +9,12 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-/// `Bytes` and the iterator of a generator, then the types that no value of
-/// the engine has.
+/// `Bytes`, the iterator of a generator and a stream, then the types that no
+/// value of the engine has.
 pub(super) const RESERVED: [Hash; 20] = [
 	crate::runtime::Bytes::HASH,
 	crate::runtime::generator::Iter::HASH,
+	crate::runtime::Stream::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
 	crate::modules::num::array::iterator::ITER_HASH,
@@ -31,11 +32,12 @@ pub(super) const RESERVED: [Hash; 20] = [
 	crate::modules::string::Split::<crate::runtime::Function>::HASH,
 	crate::runtime::object::RuneIterKeys::HASH,
 	crate::runtime::object::RuneValues::HASH,
-	crate::runtime::Stream::HASH,
 ];
 
+const REPRESENTED: usize = 3;
+
 pub(super) fn unreachable(receiver: Hash) -> bool {
-	RESERVED[2..].contains(&receiver)
+	RESERVED[REPRESENTED..].contains(&receiver)
 }
 
 /// Reject before looking up or publishing a nominal, even if an earlier
@@ -53,7 +55,7 @@ mod tests {
 
 	#[test]
 	fn excluded_receivers_are_disjoint_from_represented_builtins() {
-		for receiver in &RESERVED[2..] {
+		for receiver in &RESERVED[REPRESENTED..] {
 			assert!(!crate::function::methods::RECEIVERS.contains(receiver));
 			assert!(unreachable(*receiver));
 		}
@@ -133,7 +135,9 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 			| T::Peekable
 			| T::GeneratorIter
 			| T::Generator
-			| T::GeneratorState => name
+			| T::GeneratorState
+			| T::Future
+			| T::Stream => name
 				.builtin_hash()
 				.is_some_and(|hash| crate::function::methods::RECEIVERS.contains(&hash)),
 		}
@@ -181,6 +185,8 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 		T::GeneratorIter,
 		T::Generator,
 		T::GeneratorState,
+		T::Future,
+		T::Stream,
 	] {
 		assert!(covered(name), "{name:?}");
 	}

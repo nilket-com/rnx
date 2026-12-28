@@ -191,6 +191,8 @@ fn type_info(
 		TypeName::GeneratorIter => TypeInfo::any::<rt::generator::Iter>(),
 		TypeName::Generator => TypeInfo::any::<rt::Generator>(),
 		TypeName::GeneratorState => TypeInfo::any::<rt::GeneratorState>(),
+		TypeName::Future => TypeInfo::any::<rt::Future>(),
+		TypeName::Stream => TypeInfo::any::<rt::Stream>(),
 		TypeName::Unit | TypeName::Tuple => TypeInfo::any::<rt::OwnedTuple>(),
 		TypeName::Bool => TypeInfo::named::<bool>(),
 		TypeName::Function => TypeInfo::any::<rt::Function>(),

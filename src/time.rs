@@ -327,8 +327,9 @@ pub fn install(context: &mut Context) -> crate::Result<Vec<HostFunction>> {
 	module.host_function_await(
 		"sleep",
 		sleep,
-		|ms: i64| crate::execute::result_value(crate::execute::with_native_wait(sleep(ms))?),
+		|ms: i64| async move { crate::execute::result_value(sleep(ms).await) },
 		rune::host::OutputCertificate::JSON_RESULT,
+		crate::execute::drive,
 	)?;
 	context.install(module)?;
 	Ok([

@@ -9,7 +9,6 @@ use crate::TypeHash;
 #[derive(Default)]
 pub(super) struct Locals {
 	bindings: Vec<(hir::Variable, Cursor)>,
-	closure_calls: Vec<(hir::Variable, u32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -133,22 +132,6 @@ fn forbidden_uses(
 				}
 				pending.try_push(id)?;
 			}
-			E::Select(select) if stream => {
-				for &id in select.exprs {
-					if call_at(exprs, id)
-						.and_then(|c| next_receiver(exprs, c))
-						.is_none()
-					{
-						pending.try_push(id)?;
-					}
-				}
-				for arm in select.branches {
-					pending.try_push(arm.body)?;
-				}
-				if let Some(default) = select.default {
-					pending.try_push(default)?;
-				}
-			}
 			E::Call(c) if !stream && next_receiver(exprs, c).is_some() => {}
 			E::Call(c) => {
 				if let Some((_, input)) = resume_receiver(exprs, c).filter(|_| !stream) {
@@ -189,73 +172,6 @@ impl<'hir> Lower<'_, 'hir> {
 				crate::alloc::Box::try_new(Locals::default()).map_err(crate::alloc::Error::from)?,
 			),
 		})
-	}
-
-	pub(super) fn record_step_call(&mut self, name: hir::Variable, pc: u32) -> Result<()> {
-		if self.constants.generators.contains_key(&self.body_hash) {
-			self.generator_local_state()?
-				.closure_calls
-				.try_push((name, pc))?;
-		}
-		Ok(())
-	}
-
-	// A closure binding may appear only as a plain callee. Assignment, return,
-	// capture, or any other read (even on a dead branch) invalidates all its calls.
-	pub(super) fn seal_local_closures(&mut self, block: &hir::Block<'_>) -> Result<()> {
-		use hir::ExprKind as E;
-		let Some(locals) = &self.generator_locals else {
-			return Ok(());
-		};
-		if locals.closure_calls.is_empty() {
-			return Ok(());
-		}
-		let mut forbidden = HashSet::new();
-		let mut pending = Vec::new();
-		super::super::hir_walk::block(block, &mut pending)?;
-		while let Some(id) = pending.pop() {
-			match self.exprs.get(id).kind {
-				E::Variable(v) => {
-					forbidden.try_insert(v)?;
-				}
-				E::CallClosure(c) => {
-					for v in c.captures {
-						forbidden.try_insert(*v)?;
-					}
-				}
-				E::AsyncBlock(c) => {
-					for v in c.captures {
-						forbidden.try_insert(*v)?;
-					}
-				}
-				E::Call(c) if matches!(c.call, hir::Call::Expr { expr } if receiver(self.exprs, expr).is_some()) =>
-				{
-					pending.try_extend_from_slice(c.args)?;
-				}
-				kind => super::super::hir_walk::children(kind, &mut pending)?,
-			}
-		}
-		for &(v, pc) in &locals.closure_calls {
-			if forbidden.contains(&v) {
-				continue;
-			}
-			let Some(&(_, mut init)) = self.text_bindings.iter().find(|(var, _)| *var == v) else {
-				continue;
-			};
-			while let E::Group(inner) = self.exprs.get(init).kind {
-				init = inner;
-			}
-			let target = match self.exprs.get(init).kind {
-				E::CallClosure(c) => c.hash,
-				E::Fn(hash) => hash,
-				_ => continue,
-			};
-			if self.constants.is_sync_closure(target) {
-				self.transaction
-					.generator_closure_call(self.body_hash, pc, target)?;
-			}
-		}
-		Ok(())
 	}
 
 	pub(super) fn generator_call(
@@ -514,8 +430,13 @@ impl<'hir> Lower<'_, 'hir> {
 			return Ok(false);
 		}
 		let span = self.exprs.get(id).span;
-		if stream && !matches!(self.await_policy, AwaitPolicy::File) {
-			return Err(self.refused(span, Refusal::Yield));
+		if stream
+			&& (!matches!(self.await_policy, AwaitPolicy::File)
+				|| self.constants.generators.contains_key(&self.body_hash)
+				|| self.constants.generators.get(&hash).map(|entry| entry.0)
+					!= Some(call.args.len()))
+		{
+			return Ok(false);
 		}
 		if forbidden.as_ref().is_none_or(|(kind, _)| *kind != stream) {
 			*forbidden = Some((stream, forbidden_uses(self.exprs, block, stream)?));
@@ -525,10 +446,7 @@ impl<'hir> Lower<'_, 'hir> {
 			.is_some_and(|(_, set)| set.contains(&var))
 			|| !self.context.has_default_modules()
 		{
-			if !stream {
-				return Ok(false);
-			}
-			return Err(self.refused(span, Refusal::Yield));
+			return Ok(false);
 		}
 		let step = self.generator_packet(hash, call, slot, span)?;
 		self.generator_local_state()?.bindings.try_push((
@@ -606,6 +524,26 @@ impl<'hir> Lower<'_, 'hir> {
 		let var = next_receiver(self.exprs, call)?;
 		let cursor = self.local_cursor(var)?;
 		cursor.stream.then_some((var, cursor))
+	}
+
+	/// `resume` of a proven stream, awaited.
+	pub(super) fn stream_resume(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let Some((var, input)) = resume_receiver(self.exprs, call) else {
+			return Ok(false);
+		};
+		let Some(cursor) = self.local_cursor(var).filter(|c| c.stream) else {
+			return Ok(false);
+		};
+		let mark = self.next;
+		let (item, done) = self.resume_cursor(cursor, input, span)?;
+		self.state_value(item, done, out, span)?;
+		self.pop_to(mark, span)?;
+		Ok(true)
 	}
 
 	pub(super) fn advance_next(&mut self, cursor: Cursor, out: u32, span: Span) -> Result<()> {

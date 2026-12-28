@@ -18,7 +18,8 @@ use crate::runtime::Call;
 use crate::worker::{self, Import, ImportKind, ImportState};
 
 use super::items::Guard;
-/// The parameters of a generator closure, whose captures are not known here.
+/// The parameters of a closure or an async block that yields, whose captures
+/// are not known here.
 #[cfg(feature = "execution")]
 pub(crate) const CLOSURE: usize = usize::MAX;
 
@@ -185,6 +186,8 @@ impl<'a> Processor<'a> {
 					let call = validate_call(false, true, &layer)?;
 
 					if let Some(call) = call {
+						#[cfg(feature = "execution")]
+						idx.held_generator(item_meta.item, call)?;
 						idx.q.index_meta(
 							&span,
 							item_meta,
@@ -227,12 +230,7 @@ impl<'a> Processor<'a> {
 						.item_for("closure", idx.item.id)
 						.with_span(self.span)?;
 					#[cfg(feature = "execution")]
-					if idx.q.inner.collecting && matches!(call, crate::runtime::Call::Generator) {
-						idx.q.inner.generators.try_insert(
-							idx.q.pool.item_type_hash(item_meta.item),
-							(CLOSURE, call),
-						)?;
-					}
+					idx.held_generator(item_meta.item, call)?;
 
 					idx.q.index_meta(
 						&self.span,

@@ -271,7 +271,6 @@ RE	source	100644	rune/crates/rune/src/execution/code/escape.rs
 RE	source	100644	rune/crates/rune/src/execution/code/generators.rs
 RE	source	100644	rune/crates/rune/src/execution/code/literal_bytes.rs
 RE	source	100644	rune/crates/rune/src/execution/code/missing_methods.rs
-RE	source	100644	rune/crates/rune/src/execution/code/ready_select.rs
 RE	source	100644	rune/crates/rune/src/execution/column/boolean.rs
 RE	source	100644	rune/crates/rune/src/execution/column/drivers.rs
 RE	source	100644	rune/crates/rune/src/execution/column/f64_plan.rs
@@ -312,6 +311,7 @@ RE	source	100644	rune/crates/rune/src/execution/execute/text_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/execute/variant_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/execute/vec_constructors.rs
 RE	source	100644	rune/crates/rune/src/execution/execute/vec_resize.rs
+RE	source	100644	rune/crates/rune/src/execution/execute/waits.rs
 RE	source	100644	rune/crates/rune/src/execution/format_spec.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend.rs
 RE	source	100644	rune/crates/rune/src/execution/frontend/opaque.rs
@@ -352,6 +352,7 @@ RE	source	100644	rune/crates/rune/src/execution/heap/programs.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/ranges.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/roots.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/sorting.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/streams.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/string_builder.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/taking.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/text_methods.rs
@@ -360,6 +361,7 @@ RE	source	100644	rune/crates/rune/src/execution/heap/variant_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/vec_constructors.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/vec_resize.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/view.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/waits.rs
 RE	source	100644	rune/crates/rune/src/execution/hir_walk.rs
 RE	source	100644	rune/crates/rune/src/execution/lower.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/array_iter.rs

@@ -1,5 +1,6 @@
 //! Trusted original identity, not a name or a documentation flag, grants await.
 use super::*;
+use crate::function::host::without_waiting;
 use crate::host::{HostType, OutputCertificate, OutputShape};
 use crate::Value;
 fn certificate() -> OutputCertificate {
@@ -15,8 +16,9 @@ fn awaited_alternate_is_bound_to_installed_original_and_keeps_abi() {
 	m.host_function_await(
 		"f",
 		|n: i64| async move { n },
-		|n: i64| Ok(Value::from(n)),
+		|n: i64| async move { Ok(Value::from(n)) },
 		certificate(),
+		without_waiting,
 	)
 	.unwrap();
 	c.install(m).unwrap();
@@ -48,7 +50,7 @@ fn awaited_alternate_is_bound_to_installed_original_and_keeps_abi() {
 	assert_eq!(core::mem::size_of::<crate::host::HostSignature>(), 7);
 	assert_eq!(
 		core::mem::size_of::<crate::function::host::HostBinding>(),
-		56
+		64
 	);
 }
 #[test]
@@ -63,8 +65,9 @@ fn a_doc_flag_or_failed_install_cannot_publish_await_permission() {
 	m.host_function_await(
 		"f",
 		|n: i64| async move { n },
-		|n: i64| Ok(Value::from(n)),
+		|n: i64| async move { Ok(Value::from(n)) },
 		certificate(),
+		without_waiting,
 	)
 	.unwrap();
 	assert!(c.install(m).is_err());
@@ -78,11 +81,12 @@ fn an_invalid_wait_output_certificate_does_not_enroll_the_adapter() {
 	m.host_function_await(
 		"f",
 		|n: i64| async move { n },
-		|n: i64| Ok(Value::from(n)),
+		|n: i64| async move { Ok(Value::from(n)) },
 		OutputCertificate {
 			nodes: &[OutputShape::Unsupported(Hash::EMPTY)],
 			root: 0,
 		},
+		without_waiting,
 	)
 	.unwrap();
 	c.install(m).unwrap();
