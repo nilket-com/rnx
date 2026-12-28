@@ -237,3 +237,61 @@ let bar=#{kind:"bar",x:"a",y:"b"}; let dots=#{kind:"scatter",x:"a",y:"b",series:
 		assert!(out.contains("data.a[1]: is the same bar as row 0"), "{out}");
 	}
 }
+
+#[test]
+fn picture_is_a_reusable_native_result_on_both_engines() {
+	let source = r##"let page = #{width:320.1,height:180,background:"#223344",items:[]};
+let pic = plot::show(page)?;
+pic
+plot::show(page)?
+format!("{}", pic)
+"##;
+	for engine in ["legacy", "execution"] {
+		let out = repl(engine, source);
+		assert_eq!(out.matches("<plot 321x180>").count(), 3, "{engine}: {out}");
+	}
+}
+
+#[test]
+fn a_wrong_page_in_a_cell_gives_what_the_readme_says() {
+	let readme = include_str!("../README.md");
+	let field = "error: width: must be from 1 to 20000";
+	let unread = "Expected type `std::tuple::Tuple` but found `std::result::Result`";
+	let value = "Err(\"width: must be from 1 to 20000\")";
+	for text in [field, unread, value] {
+		assert!(readme.lines().any(|line| line == text), "{text}");
+	}
+	let source = r##"let page = #{width:0.5,height:180,background:"#223344",items:[]};
+plot::show(page)?
+plot::show(page)
+40+2
+"##;
+	for engine in ["legacy", "execution"] {
+		let out = repl(engine, source);
+		let wraps = engine == "legacy";
+		assert_eq!(out.contains(field), !wraps, "{out}");
+		assert_eq!(out.contains(unread), wraps, "{out}");
+		assert_eq!(out.contains(value), wraps, "{out}");
+		assert_eq!(out.contains("refused: "), !wraps, "{out}");
+		assert!(out.lines().any(|line| line == "42"), "{out}");
+	}
+}
+
+#[test]
+fn a_helper_gives_the_page_and_a_page_too_large_names_no_scale() {
+	let source = r##"fn draw(w) { #{width:w,height:w,background:"#223344",items:[]} }
+plot::show(draw(320))?
+match plot::svg(draw(20000)) { Ok(_) => "as svg", Err(e) => e }
+"##;
+	for engine in ["legacy", "execution"] {
+		let out = repl(engine, source);
+		assert!(out.contains("<plot 320x320>"), "{engine}: {out}");
+		assert!(out.contains("as svg"), "{engine}: {out}");
+	}
+	let large = "page: at 2x it has 40000 x 40000 pixels, at most 33554432 in all";
+	let page = r##"#{width:20000,height:20000,background:"#223344",items:[]}"##;
+	let out = repl("legacy", &format!("plot::show({page})\n"));
+	assert!(out.contains(&format!("Err(\"{large}\")")), "{out}");
+	let out = repl("execution", &format!("plot::show({page})?\n"));
+	assert!(out.contains(&format!("error: {large}")), "{out}");
+}

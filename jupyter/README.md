@@ -137,12 +137,19 @@ Tornado dependency of rnx-jupyter. See the evidence for versions and limits.
 `rnx-jupyter install --rnx /absolute/path/to/rnx --engine=execution` installs
 `rnx-execution` alongside the unchanged default `rnx` kernel. The selected engine
 survives reset and kernel restart. The execution worker supports synchronous
-inputs and plain-text results; async input and native values requiring presenters
-are refused before script effects. It never falls back to legacy.
+inputs and plain-text results. It never falls back to legacy.
+
+For inline plots, build the [plot adapter](../adapters/plot/README.md)
+and pass the absolute path to `rnx-plot` as `--rnx`. Build the kernel and
+worker from the same sources. Both engines can display `plot::show(page)?`
+as a 2x PNG with the logical page dimensions in the result metadata.
+The text label remains available when the image exceeds 1 MiB.
 
 Every numbered input emits `armed` before compilation, then an ordinary settled
 result or failure. Execution readiness adds `engine: "execution"` and capabilities
-`html: false, async: false`; default readiness remains unchanged. Secondary cleanup
+`html: false, async: false`. Both engines advertise the optional
+`bounds.image_bytes` separately. The kernel requests images only when the
+worker advertises the supported bound. Secondary cleanup
 notes precede the input's stderr barrier. Transport failure while sending `armed`
 executes no script instruction.
 

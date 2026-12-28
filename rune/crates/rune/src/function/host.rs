@@ -351,7 +351,11 @@ impl HostSignature {
 				|| self.file_method_argument() == Some(HostType::Bool))
 			&& (self.output != HostOutputKind::OpaqueResultString
 				|| self.shared_producer()
-				|| (self.arity == 1 && self.arguments[0] == HostType::String)
+				|| (self.arity == 1
+					&& matches!(
+						self.arguments[0],
+						HostType::String | HostType::OwnedTreeInput
+					))
 				|| (self.arity == 2
 					&& self.arguments[..2] == [HostType::String, HostType::OwnedTreeInput]))
 			&& (self.output != HostOutputKind::OwnedTree

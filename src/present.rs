@@ -171,6 +171,20 @@ pub fn html_allowed(html: &str) -> bool {
 	open.is_empty()
 }
 
+/// Maximum decoded size of a notebook PNG. The encoded form, text, HTML
+/// and envelope must fit a 2 MiB Jupyter publication.
+pub const IMAGE_BYTES: usize = 1 << 20;
+pub(crate) const IMAGE_BASE64: usize = IMAGE_BYTES.div_ceil(3) * 4;
+
+type ImageCallback<T> = Box<dyn Fn(&T) -> Option<String>>;
+type ExecutionImageCallback =
+	Box<dyn Fn(&rune::execution::heap::ValueView<'_, '_>) -> Option<String>>;
+struct ImagePresenter {
+	owner: &'static str,
+	vm: ImageCallback<Value>,
+	execution: ExecutionImageCallback,
+}
+
 type Presenter = Box<dyn Fn(&Value, &mut Output) -> Result<(), String>>;
 type ExecutionPresenter =
 	Box<dyn Fn(&rune::execution::heap::ValueView<'_, '_>, &mut Output) -> Result<(), String>>;
@@ -178,6 +192,7 @@ type ExecutionPresenter =
 /// Presenters keyed by native type hash, owned by one serving context.
 #[derive(Default)]
 pub struct Presenters {
+	images: BTreeMap<rune::Hash, ImagePresenter>,
 	execution: BTreeMap<rune::Hash, ExecutionPresenter>,
 	entries: BTreeMap<rune::Hash, (&'static str, Presenter)>,
 	/// Record 0159: optional HTML forms, asked for only by the notebook
@@ -231,6 +246,53 @@ impl Presenters {
 			Err(e) => Err(e),
 		})
 	}
+	/// Register a 2x PNG for top-level notebook results on either engine.
+	/// Return standard padded base64, or None to keep just the other forms.
+	/// The trusted presenter must check IMAGE_BYTES before encoding.
+	pub fn register_image<T>(
+		&mut self,
+		present: impl Fn(&T) -> Option<String> + 'static,
+	) -> Result<(), String>
+	where
+		T: rune::Any + rune::TypeHash + 'static,
+	{
+		if let Some(previous) = self.images.get(&T::HASH) {
+			return Err(format!(
+				"image presentation for `{}` was already registered by extension `{}`",
+				std::any::type_name::<T>(),
+				previous.owner
+			));
+		}
+		let vm = std::rc::Rc::new(present);
+		let execution = vm.clone();
+		self.images.insert(
+			T::HASH,
+			ImagePresenter {
+				owner: self.owner,
+				vm: Box::new(move |value| {
+					let borrowed = value.borrow_ref::<T>().ok()?;
+					vm(&borrowed)
+				}),
+				execution: Box::new(move |value| {
+					let borrowed = value.borrow_host::<T>().ok()?;
+					execution(&borrowed)
+				}),
+			},
+		);
+		Ok(())
+	}
+
+	pub(crate) fn present_image(&self, value: &Value) -> Option<String> {
+		(self.images.get(&value.type_hash())?.vm)(value)
+	}
+
+	pub(crate) fn present_execution_image(
+		&self,
+		value: &rune::execution::heap::ValueView<'_, '_>,
+	) -> Option<String> {
+		(self.images.get(&value.host_type_hash().ok()?)?.execution)(value)
+	}
+
 	/// Record 0159: register an HTML form for the concrete native type `T`,
 	/// beside its text presenter. It writes into an [`Output`] of
 	/// [`HTML_BYTES`]; the result is used only if the callback returns `Ok`,
@@ -302,6 +364,23 @@ mod tests {
 	#[derive(rune::Any)]
 	#[rune(item = ::probe)]
 	struct Other;
+
+	#[test]
+	fn image_registration_is_per_native_type_and_respects_borrows() {
+		let mut p = Presenters::default();
+		p.set_owner("probe");
+		p.register_image::<Cell>(|c| Some(c.0.to_string())).unwrap();
+		assert!(
+			p.register_image::<Cell>(|_| None)
+				.unwrap_err()
+				.contains("probe")
+		);
+		let cell = rune::to_value(Cell(7)).unwrap();
+		assert_eq!(p.present_image(&cell).as_deref(), Some("7"));
+		assert!(p.present_image(&rune::to_value(Other).unwrap()).is_none());
+		let _guard = cell.borrow_mut::<Cell>().unwrap();
+		assert!(p.present_image(&cell).is_none());
+	}
 
 	#[test]
 	fn presenters_match_type_identity_and_bound_output() {

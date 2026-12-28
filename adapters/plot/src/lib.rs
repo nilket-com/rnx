@@ -1,5 +1,7 @@
 //! ADR 0508. The same page reader and renderers serve both Rune engines.
 mod input;
+mod picture;
+pub use picture::present;
 
 use input::Input;
 use rnx::rune::{
@@ -39,6 +41,7 @@ fn png_owned(page: OwnedTreeInput, scale: &str) -> Result<Result<Value, String>,
 
 /// Register the opt-in plot namespace and its help entries.
 pub fn build(module: &mut Module) -> Result<Vec<(String, &'static str)>, String> {
+	picture::install(module)?;
 	module
 		.host_function_binary_trees(
 			"text_width",
@@ -65,6 +68,10 @@ pub fn build(module: &mut Module) -> Result<Vec<(String, &'static str)>, String>
 		)
 		.map_err(|e| e.to_string())?;
 	Ok(vec![
+		(
+			"plot::show".into(),
+			"show(page) -> Result<Picture>: display a 2x PNG as a notebook result",
+		),
 		(
 			"plot::text_width".into(),
 			"text_width(text, font, size) -> Result<f64>: width in page units for a bundled face name or font object",

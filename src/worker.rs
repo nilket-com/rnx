@@ -11,6 +11,7 @@ use std::{
 };
 
 pub const FRAME_CAP: usize = 256 * 1024;
+const IMAGE_FRAME_CAP: usize = FRAME_CAP + crate::present::IMAGE_BASE64;
 const MAX_ID: u64 = (1_u64 << 53) - 1;
 pub struct Transport {
 	engine: EngineChoice,
@@ -71,7 +72,12 @@ impl Transport {
 	fn send(&mut self, value: Value) -> io::Result<()> {
 		// Every variable field is bounded before this encoding. Never truncate JSON.
 		let bytes = serde_json::to_vec(&value)?;
-		if bytes.len() > FRAME_CAP {
+		let cap = if value.get("image_png").is_some() {
+			IMAGE_FRAME_CAP
+		} else {
+			FRAME_CAP
+		};
+		if bytes.len() > cap {
 			return Err(io::Error::other("worker reply exceeds control bound"));
 		}
 		self.write.write_all(&bytes)?;
@@ -195,6 +201,43 @@ fn failure(f: &Failure, epoch: u64) -> Value {
 	}
 	answer
 }
+// The extra frame allowance counts unescaped base64 bytes. A bad presenter
+// cannot use JSON escapes or padding to take the reply past its bounds.
+fn bounded_image(encoded: &str) -> bool {
+	if encoded.is_empty()
+		|| encoded.len() > crate::present::IMAGE_BASE64
+		|| !encoded.len().is_multiple_of(4)
+	{
+		return false;
+	}
+	let data = encoded.trim_end_matches('=');
+	let padding = encoded.len() - data.len();
+	padding <= 2
+		&& encoded.len() / 4 * 3 - padding <= crate::present::IMAGE_BYTES
+		&& data
+			.bytes()
+			.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+}
+
+fn requested_images(request: &Value, op: &str) -> io::Result<bool> {
+	match op {
+		"execute" if request.get("images").is_some() => {
+			object(request, &["id", "op", "source", "nonce", "images"])?;
+			return request["images"]
+				.as_bool()
+				.ok_or_else(|| io::Error::other("worker images must be a boolean"));
+		}
+		"execute" => {
+			object(request, &["id", "op", "source", "nonce"])?;
+		}
+		"reset" | "shutdown" => {
+			object(request, &["id", "op", "nonce"])?;
+		}
+		_ => return Err(io::Error::other("unknown worker operation")),
+	}
+	Ok(false)
+}
+
 pub fn run(
 	mut transport: Transport,
 	context: rune::Context,
@@ -217,6 +260,7 @@ pub fn run(
 	session.sample();
 	let mut ready = json!({"type":"ready","protocol":1,"rnx":crate::VERSION,"rune":env!("RNX_WORKER_IDENTITY"),
         "bounds":{"control_bytes":FRAME_CAP,"source_bytes":crate::session::INPUT_CAP,"render_bytes":16384,"stream_bytes":2097152,"pending_stream_bytes":2097152,"unassociated_stream_bytes":2097152,"parent_wait_ms":5000,"budget":crate::session::BUDGET}});
+	ready["bounds"]["image_bytes"] = json!(crate::present::IMAGE_BYTES);
 	if engine == EngineChoice::Execution {
 		ready["engine"] = json!("execution");
 		ready["capabilities"] = json!({"html":false,"async":false});
@@ -229,15 +273,7 @@ pub fn run(
 		let op = request["op"]
 			.as_str()
 			.ok_or_else(|| io::Error::other("worker operation must be a string"))?;
-		match op {
-			"execute" => {
-				object(&request, &["id", "op", "source", "nonce"])?;
-			}
-			"reset" | "shutdown" => {
-				object(&request, &["id", "op", "nonce"])?;
-			}
-			_ => return Err(io::Error::other("unknown worker operation")),
-		}
+		let images = requested_images(&request, op)?;
 		let id = request["id"]
 			.as_u64()
 			.filter(|n| *n > last && *n <= MAX_ID)
@@ -262,7 +298,7 @@ pub fn run(
 			let source = request["source"]
 				.as_str()
 				.ok_or_else(|| io::Error::other("worker source must be a string"))?;
-			let result = session.eval_worker(source, &mut |input| {
+			let result = session.eval_worker(source, images, &mut |input| {
 				test_pause("armed");
 				reply["input"] = json!(input);
 				transport.send(json!({"type":"armed","id":id,"epoch":epoch,"input":input}))
@@ -272,6 +308,9 @@ pub fn run(
 					reply["text_plain"] = json!(text.plain);
 					reply["render_bounded"] = json!(true);
 					reply["text_html"] = json!(text.html);
+					if let Some(image) = text.image_png.filter(|s| bounded_image(s)) {
+						reply["image_png"] = Value::String(image);
+					}
 				}
 				Ok(None) => {}
 				Err(f) => reply["failure"] = failure(&f, epoch),
@@ -394,6 +433,38 @@ mod tests {
 		}
 		assert!(marker(1, "stdout", &"a".repeat(64), Broken).is_err());
 	}
+	#[test]
+	fn an_optional_image_cannot_expand_beyond_the_frame_allowance() {
+		assert!(bounded_image("a+/A"));
+		for bad in ["", "AAA", "A===", "A=B=", "AA\nA", "AA\"A"] {
+			assert!(!bounded_image(bad));
+		}
+		let mut limit = "A".repeat(crate::present::IMAGE_BASE64 - 2);
+		limit.push_str("==");
+		assert!(bounded_image(&limit));
+		limit.pop();
+		limit.pop();
+		limit.push_str("A=");
+		assert!(!bounded_image(&limit));
+	}
+
+	#[test]
+	fn image_requests_are_explicit_and_only_for_execution() {
+		let mut request = json!({"id":1,"op":"execute","source":"1","nonce":"n"});
+		assert!(!requested_images(&request, "execute").unwrap());
+		for images in [true, false] {
+			request["images"] = json!(images);
+			assert_eq!(requested_images(&request, "execute").unwrap(), images);
+		}
+		request["images"] = json!(1);
+		assert!(requested_images(&request, "execute").is_err());
+		for op in ["reset", "shutdown"] {
+			assert!(
+				requested_images(&json!({"id":2,"op":op,"nonce":"n","images":true}), op).is_err()
+			);
+		}
+	}
+
 	#[test]
 	fn unknown_keys_are_not_ignored() {
 		assert!(object(&json!({"op":"ack","id":1,"source":"42"}), &["op", "id"]).is_err());

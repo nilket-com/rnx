@@ -4,6 +4,8 @@ pub mod connection;
 pub mod containment;
 pub mod html;
 #[cfg(target_os = "linux")]
+mod image;
+#[cfg(target_os = "linux")]
 pub mod kernel;
 pub mod streams;
 pub mod transport;

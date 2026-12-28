@@ -46,6 +46,7 @@ pub(crate) enum InteractiveSession {
 pub(crate) struct WorkerText {
 	pub plain: String,
 	pub html: Option<String>,
+	pub image_png: Option<String>,
 }
 impl InteractiveSession {
 	pub(crate) fn new(
@@ -77,13 +78,27 @@ impl InteractiveSession {
 	pub(crate) fn eval_worker(
 		&mut self,
 		input: &str,
+		images: bool,
 		armed: &mut dyn FnMut(usize) -> std::io::Result<()>,
 	) -> std::io::Result<Result<Option<WorkerText>, Failure>> {
 		let limits = crate::format::Limits::default();
 		match self {
-			Self::Execution(s) => Ok(s
-				.eval_rendered_with_armed(input, &limits, armed)?
-				.map(|text| text.map(|plain| WorkerText { plain, html: None }))),
+			Self::Execution(s) => {
+				let mut image_png = None;
+				Ok(s.eval_rendered_with_armed(
+					input,
+					&limits,
+					images.then_some(&mut image_png),
+					armed,
+				)?
+				.map(|text| {
+					text.map(|plain| WorkerText {
+						plain,
+						html: None,
+						image_png,
+					})
+				}))
+			}
 			Self::Legacy(s) => Ok(s.eval_with_armed(input, armed)?.map(|value| {
 				if crate::runner::is_unit(&value) {
 					return None;
@@ -97,7 +112,16 @@ impl InteractiveSession {
 					None => crate::format::render(&value, Some(&s.fields()), &limits),
 				};
 				let html = s.present_html(&value);
-				Some(WorkerText { plain, html })
+				let image_png = if images {
+					s.presenters.present_image(&value)
+				} else {
+					None
+				};
+				Some(WorkerText {
+					plain,
+					html,
+					image_png,
+				})
 			})),
 		}
 	}

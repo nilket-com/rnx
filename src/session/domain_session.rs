@@ -257,21 +257,23 @@ impl DomainSession {
 		limits: &crate::format::Limits,
 	) -> std::result::Result<Option<String>, Failure> {
 		let root = self.eval(input)?;
-		self.render_root(root, limits)
+		self.render_root(root, limits, None)
 	}
 	pub(crate) fn eval_rendered_with_armed(
 		&mut self,
 		input: &str,
 		limits: &crate::format::Limits,
+		image: Option<&mut Option<String>>,
 		armed: &mut dyn FnMut(usize) -> std::io::Result<()>,
 	) -> std::io::Result<std::result::Result<Option<String>, Failure>> {
 		let result = self.eval_interruptible_armed(input, crate::host::interrupted, armed)?;
-		Ok(result.and_then(|root| self.render_root(root, limits)))
+		Ok(result.and_then(|root| self.render_root(root, limits, image)))
 	}
 	fn render_root(
 		&mut self,
 		root: DomainRoot,
 		limits: &crate::format::Limits,
+		image: Option<&mut Option<String>>,
 	) -> std::result::Result<Option<String>, Failure> {
 		let rendered = (|| {
 			let view = self
@@ -290,6 +292,9 @@ impl DomainSession {
 				ViewKind::Scalar(Scalar::Unit)
 			) {
 				return Ok(None);
+			}
+			if let Some(image) = image {
+				*image = self.presenters.present_execution_image(&value);
 			}
 			if let Some(outcome) = self
 				.presenters
@@ -1143,7 +1148,7 @@ mod tests {
 		let before = s.next_number();
 		let generated = s.last_generated().to_owned();
 		let error = s
-			.eval_rendered_with_armed("alias.push(2);9", &limits, &mut |number| {
+			.eval_rendered_with_armed("alias.push(2);9", &limits, None, &mut |number| {
 				assert_eq!(number, before);
 				Err(std::io::Error::other("lost armed transport"))
 			})
@@ -1168,10 +1173,15 @@ mod tests {
 		);
 		let mut armed = 0;
 		let result = s
-			.eval_rendered_with_armed("a.push(2);let future=async {1};0", &limits, &mut |_| {
-				armed += 1;
-				Ok(())
-			})
+			.eval_rendered_with_armed(
+				"a.push(2);let future=async {1};0",
+				&limits,
+				None,
+				&mut |_| {
+					armed += 1;
+					Ok(())
+				},
+			)
 			.unwrap();
 		assert_eq!(armed, 1);
 		assert!(matches!(result, Err(Failure::Refused(_))));
@@ -1346,10 +1356,15 @@ mod tests {
 			.with_presenters(presenters);
 		let mut armed = 0;
 		let refused = s
-			.eval_rendered_with_armed("native()", &crate::format::Limits::default(), &mut |_| {
-				armed += 1;
-				Ok(())
-			})
+			.eval_rendered_with_armed(
+				"native()",
+				&crate::format::Limits::default(),
+				None,
+				&mut |_| {
+					armed += 1;
+					Ok(())
+				},
+			)
 			.unwrap();
 		assert_eq!(armed, 1);
 		assert!(matches!(refused, Err(Failure::Refused(_))));

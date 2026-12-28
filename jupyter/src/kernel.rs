@@ -494,13 +494,12 @@ impl App {
 					&metadata,
 					&error_output(&result),
 				)?;
-			} else if let Some(data) = crate::html::result_data(reply) {
-				// record 0159: text/plain, and text/html beside it when allowed
+			} else if let Some((data, forms)) = crate::image::result(reply) {
 				self.out.publish(
 					&job.parent.header,
 					"execute_result",
 					&metadata,
-					&json!({"execution_count":count,"data":data,"metadata":{}}),
+					&json!({"execution_count":count,"data":data,"metadata":forms}),
 				)?;
 			}
 		}

@@ -1338,6 +1338,7 @@ dependencies = [
 name = "rnx-plot"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "rnx",
  "rnx-plot-core",
 ]

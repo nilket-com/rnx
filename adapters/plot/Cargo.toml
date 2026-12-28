@@ -9,6 +9,7 @@ description = "A Rune extension for measuring text and drawing pages (ADR 0508)"
 exclude = ["core"]
 
 [dependencies]
+base64 = "=0.22.1"
 rnx = { path = "../..", default-features = false, features = ["count-allocations"] }
 rnx-plot-core = { path = "core" }
 

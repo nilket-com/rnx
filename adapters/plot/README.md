@@ -10,6 +10,61 @@ built-in CLI does not contain it.
 Each returns a `Result`. Write the output with `fs::write`. The execution REPL refuses `plot::png`; files on
 either engine and the legacy REPL run it.
 
+## Show a plot in a notebook
+
+Use a matching `rnx-jupyter` kernel with `rnx-plot` as its worker. On
+either engine, end a cell with the picture and no semicolon after it:
+`plot::show(page)?` shows it, and `plot::show(page)?;` shows nothing.
+
+A session does not read module files, so a cell writes the page as plain
+objects. They have the fields that `rune/chart.rn` gives:
+
+```rune
+let orders = #{ day: [1, 2, 3, 4, 5], count: [12, 18, 15, 22, 30] };
+let pic = plot::show(#{ width: 640, height: 360, background: "#ffffff", items: [#{
+    kind: "chart", x: 16, y: 16, width: 608, height: 328, data: orders,
+    figure: [
+        #{ kind: "title", text: "Orders per day" },
+        #{ kind: "x_axis", label: "Day", tick_step: 1 },
+        #{ kind: "y_axis", label: "Orders" },
+        #{ kind: "line", x: "day", y: "count" },
+    ],
+}] })?;
+pic
+```
+
+This shows a 1280 by 720 PNG at 640 by 360 page units. Enter `pic` in
+another cell to display it again. The REPL prints `<plot 640x360>`.
+The notebook keeps that label when the PNG exceeds 1 MiB. Use
+`plot::png` in a file to save a larger image.
+
+A mistake in the page is an error that names the field. After
+`plot::show(page)?`, only the execution engine prints it:
+
+```text
+error: width: must be from 1 to 20000
+```
+
+The legacy engine, which is the default, says this for every error that
+a `?` takes out of a cell:
+
+```text
+Expected type `std::tuple::Tuple` but found `std::result::Result`
+```
+
+There, enter `plot::show(page)` without the `?` to read the error:
+
+```text
+Err("width: must be from 1 to 20000")
+```
+
+The execution engine refuses that form.
+
+On the execution engine a picture can have a name, be shown and be
+formatted with `{}`, and nothing else: a function cannot return it, and
+a vector or an object cannot hold it. Let the function return the page,
+and call `plot::show` in the cell, as in `plot::show(draw(data))?`.
+
 ## Draw a page
 
 Copy `rune/page.rn` beside the script:

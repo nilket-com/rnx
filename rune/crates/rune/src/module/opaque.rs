@@ -577,9 +577,80 @@ impl Module {
 			+ Send
 			+ Sync,
 	{
-		use crate::host::AlternateHost;
-		use crate::runtime::FunctionHandler;
+		let data = FunctionData::from_raw(
+			ItemBuf::with_item([name])?,
+			crate::runtime::FunctionHandler::new(legacy)?,
+		);
+		self.install_opaque_result::<T>(
+			data,
+			opaque_result_handler(producer)?,
+			crate::function::host::InputPolicy::Ordinary,
+			HostSignature {
+				arity: 2,
+				arguments: [
+					HostType::String,
+					HostType::OwnedTreeInput,
+					HostType::Unit,
+					HostType::Unit,
+				],
+				output: HostOutputKind::OpaqueResultString,
+			},
+		)
+	}
 
+	/// A session producer taking one owned tree (including binary leaves).
+	/// Only the declared native type or a string error can cross back.
+	#[doc(hidden)]
+	pub fn opaque_tree_result_function<N, T, F, G>(
+		&mut self,
+		name: N,
+		vm: F,
+		producer: G,
+	) -> Result<ItemFnMut<'_>, ContextError>
+	where
+		N: IntoComponent,
+		T: crate::Any + MaybeTypeOf,
+		F: Fn(Value) -> Result<T, std::string::String> + 'static + Send + Sync,
+		G: Fn(
+				crate::host::OwnedTreeInput,
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			+ 'static
+			+ Send
+			+ Sync,
+	{
+		use crate::host::OwnedTreeInput;
+		let data = FunctionData::new::<N, _, (Value,), Plain>(name, move |page: Value| {
+			opaque_result_value(Ok(vm(page)))
+		})?;
+		let checked = move |tree: OwnedTreeInput| opaque_result_value(producer(tree));
+		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
+			Function::<(OwnedTreeInput,), Plain>::call(&checked, stack, addr, args, out)
+		})?;
+		self.install_opaque_result::<T>(
+			data,
+			handler,
+			crate::function::host::InputPolicy::TreeBytes,
+			HostSignature {
+				arity: 1,
+				arguments: [
+					HostType::OwnedTreeInput,
+					HostType::Unit,
+					HostType::Unit,
+					HostType::Unit,
+				],
+				output: HostOutputKind::OpaqueResultString,
+			},
+		)
+	}
+
+	fn install_opaque_result<T: crate::Any>(
+		&mut self,
+		mut data: FunctionData,
+		handler: crate::runtime::FunctionHandler,
+		policy: crate::function::host::InputPolicy,
+		signature: HostSignature,
+	) -> Result<ItemFnMut<'_>, ContextError> {
 		let native = NativeType::of::<T>();
 		let registered = self.opaque.types.get(&native.hash);
 		if !registered.is_some_and(|entry| entry.descriptor.type_id == native.id) {
@@ -588,8 +659,7 @@ impl Module {
 				registered: registered.map(|entry| entry.descriptor.info.into()),
 			});
 		}
-		let item = ItemBuf::with_item([name])?;
-		let path = self.item.join(&item)?;
+		let path = self.item.join(&data.item)?;
 		let hash = Hash::type_hash(&path);
 		if self.names.contains(&Name::Item(hash))
 			|| self.opaque.factories.contains_key(&hash)
@@ -598,23 +668,12 @@ impl Module {
 			return Err(ContextError::ConflictingFunctionName { item: path, hash });
 		}
 
-		let handler = opaque_result_handler(producer)?;
-		let mut data = FunctionData::from_raw(item, FunctionHandler::new(legacy)?);
-		data.alternate_host = Some(AlternateHost {
-			policy: crate::function::host::InputPolicy::Ordinary,
+		data.alternate_host = Some(crate::host::AlternateHost {
+			policy,
 			await_only: false,
 			handler,
 			enrollment: HostEnrollment {
-				signature: HostSignature {
-					arity: 2,
-					arguments: [
-						HostType::String,
-						HostType::OwnedTreeInput,
-						HostType::Unit,
-						HostType::Unit,
-					],
-					output: HostOutputKind::OpaqueResultString,
-				},
+				signature,
 				certificate: None,
 			},
 		});
@@ -1169,6 +1228,17 @@ impl Module {
 	}
 }
 
+fn opaque_result_value<T: crate::Any>(
+	output: Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>,
+) -> Result<Value, VmError> {
+	let result = match output {
+		Ok(Ok(native)) => Ok(Value::new(native)?),
+		Ok(Err(message)) => Err(crate::to_value(message)?),
+		Err(limit) => return Ok(Value::new(limit)?),
+	};
+	Ok(Value::try_from(result)?)
+}
+
 fn opaque_result_handler<T: crate::Any>(
 	producer: impl Fn(
 			&str,
@@ -1180,14 +1250,7 @@ fn opaque_result_handler<T: crate::Any>(
 ) -> crate::alloc::Result<crate::runtime::FunctionHandler> {
 	use crate::host::OwnedTreeInput;
 	use crate::runtime::FunctionHandler;
-	let checked = move |name: &str, tree: OwnedTreeInput| -> Result<Value, VmError> {
-		let result = match producer(name, tree) {
-			Ok(Ok(native)) => Ok(Value::new(native)?),
-			Ok(Err(message)) => Err(crate::to_value(message)?),
-			Err(limit) => return Ok(Value::new(limit)?),
-		};
-		Ok(Value::try_from(result)?)
-	};
+	let checked = move |name: &str, tree: OwnedTreeInput| opaque_result_value(producer(name, tree));
 	FunctionHandler::new(move |stack, addr, args, out| {
 		Function::<(Ref<str>, OwnedTreeInput), Plain>::call(&checked, stack, addr, args, out)
 	})
@@ -1219,6 +1282,39 @@ mod associated_metadata_tests {
 	#[rune::function(free, path = Impostor::make, opaque_factory)]
 	fn impostor_factory() -> Impostor {
 		Impostor
+	}
+
+	#[test]
+	fn unary_tree_producer_requires_its_registered_native_type() {
+		let mut module = Module::with_crate("opaque_test").unwrap();
+		let vm = |_| Ok(Native(7));
+		let owned = |_| Ok(Ok(Native(7)));
+		assert!(matches!(
+			module.opaque_tree_result_function("draw", vm, owned),
+			Err(ContextError::OpaqueType {
+				registered: None,
+				..
+			})
+		));
+		module.opaque_type::<Native>(|_| 0, |_, _| Ok(())).unwrap();
+		assert!(matches!(
+			module.opaque_tree_result_function("draw", |_| Ok(Impostor), |_| Ok(Ok(Impostor))),
+			Err(ContextError::OpaqueType {
+				registered: Some(_),
+				..
+			})
+		));
+		assert!(module.items.is_empty());
+		assert!(module.opaque.factories.is_empty());
+		module
+			.opaque_tree_result_function("draw", vm, owned)
+			.unwrap();
+		assert!(matches!(
+			module.opaque_tree_result_function("draw", vm, owned),
+			Err(ContextError::ConflictingFunctionName { .. })
+		));
+		assert_eq!(module.items.len(), 1);
+		assert_eq!(module.opaque.factories.len(), 1);
 	}
 
 	#[test]

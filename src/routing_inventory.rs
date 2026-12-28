@@ -602,6 +602,18 @@ fn host_inventory(root: &Path) -> Result<Json> {
 				"module . host_function_producer_trees (\"png\" , | page : Value , scale : & str | png (Input :: Vm (& page) , scale) , png_owned , PNG_RESULT ,)",
 			),
 			(
+				"adapters/plot/src/picture.rs",
+				"install",
+				"host-value",
+				"module . opaque_type :: < Picture > (Picture :: charge , Picture :: display)",
+			),
+			(
+				"adapters/plot/src/picture.rs",
+				"install",
+				"opaque-result-factory",
+				"module . opaque_tree_result_function (\"show\" , | page | Picture :: draw (Input :: Vm (& page)) , | page | Ok (Picture :: draw (Input :: owned (& page))) ,)",
+			),
+			(
 				"adapters/polars/src/generated/functions.rs",
 				"install_2",
 				"file-bool-builder",
@@ -687,9 +699,9 @@ fn host_inventory(root: &Path) -> Result<Json> {
 		json!({"rows":rows,"counts":counts,"registration_evidence":actual,"registration_templates":templates,"rust_function_shapes":syntax::function_shapes(root)?,"adapter_registrations":adapters,
 			"adapter_enrollments":{
 				"plot":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/plot/")).count(),
-					"paths":["plot::text_width","plot::svg","plot::png"],
-					"display":"none",
-					"admission":"the PNG bytes producer requires a file"},
+					"paths":["plot::text_width","plot::svg","plot::png","plot::Picture","plot::show"],
+					"display":"Picture has a label and an optional notebook PNG",
+					"admission":"the opaque picture factory requires a session and the PNG bytes producer requires a file"},
 				"candle":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/candle/")).count()+methods.len(),"paths":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"display":"Tensor has a display; Mlp has none","file_only":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::to_dense"]),"checked_file":candle_paths(&["candle::Mlp::load","candle::Mlp::dims","candle::Mlp::forward","candle::Tensor::from_dense","candle::Tensor::rank","candle::Tensor::elem_count","candle::Tensor::to_dense"]),"admission":"Mlp requires a sealed synchronous file main; Tensor also supports sessions"},"polars":{"source_sites":enrolled.iter().filter(|site| site.0.starts_with("adapters/polars/")).count(),"paths":["polars::DataFrame","polars::DataFrame::empty","polars::DataFrame::width","polars::DataFrame::height","polars::DataFrame::to_dense","polars::DataFrame::with_dense","polars::SortMultipleOptions::new","polars::SortMultipleOptions::with_order_descending","polars::Error","polars::Error::kind","polars::read_csv"],"display":"opaque_type also installs the internal display adapter","checked_file":["polars::read_csv","polars::DataFrame::width","polars::DataFrame::to_dense","polars::DataFrame::with_dense","polars::SortMultipleOptions::new","polars::SortMultipleOptions::with_order_descending"],"admission":"only listed checked_file sites in a sealed file main; other sites require a session"}},
 			"adapter_rule":"only the listed sites enroll for execution. Other adapter registrations remain undeclared"}),
 	)
@@ -798,7 +810,7 @@ fn entries() -> Vec<Entry> {
 			file: "adapters/plot/src/main.rs",
 			owner: "main",
 			call: "CALL rnx::main_with",
-			needs: "text and SVG tree inputs, certified PNG bytes",
+			needs: "text and SVG tree inputs, certified PNG bytes, opaque picture calls select legacy",
 		},
 		Entry {
 			name: "polars-file-run",

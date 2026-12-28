@@ -314,6 +314,7 @@ impl<'ast> Visit<'ast> for Scan {
             "opaque_factory",
 			"file_opaque_result_function",
 			"opaque_result_function",
+			"opaque_tree_result_function",
 			"opaque_columns_producer",
 			"file_names_producer",
 			"file_pair_producer",
@@ -364,7 +365,7 @@ impl<'ast> Visit<'ast> for Scan {
 			let class = match method.as_str() {
 				"opaque_method" | "opaque_factory" => "host-value",
 				"file_opaque_result_function" => "file-opaque-result-factory",
-				"opaque_result_function" => "opaque-result-factory",
+				"opaque_result_function" | "opaque_tree_result_function" => "opaque-result-factory",
 				"opaque_columns_producer" => "opaque-columns-producer",
 				"file_names_producer" => "file-names-producer",
 				"file_pair_producer" | "file_pair_producer_to" => "file-pair-producer",
@@ -449,6 +450,7 @@ impl<'ast> Visit<'ast> for Scan {
 				if [
 					"file_opaque_result_function",
 					"opaque_result_function",
+					"opaque_tree_result_function",
 					"opaque_columns_producer",
 					"file_names_producer",
 					"file_pair_producer",
@@ -481,7 +483,9 @@ impl<'ast> Visit<'ast> for Scan {
 				{
 					let class = match method.as_str() {
 						"file_opaque_result_function" => "file-opaque-result-factory",
-						"opaque_result_function" => "opaque-result-factory",
+						"opaque_result_function" | "opaque_tree_result_function" => {
+							"opaque-result-factory"
+						}
 						"opaque_columns_producer" => "opaque-columns-producer",
 						"file_names_producer" => "file-names-producer",
 						"file_pair_producer" | "file_pair_producer_to" => "file-pair-producer",

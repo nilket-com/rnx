@@ -5,6 +5,7 @@ use crate::{
 	transport::Res,
 };
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
 	future::Future,
 	io,
@@ -155,6 +156,44 @@ pub struct StreamEvent {
 	pub replaced: bool,
 	pub unassociated: bool,
 }
+const FRAME_CAP: usize = 256 * 1024;
+
+// Only the settlement for the current image request gets extra room.
+// The reader task sees the request id before the first byte is sent.
+#[derive(Default)]
+struct ImageRequest(AtomicU64);
+impl ImageRequest {
+	fn limit(&self) -> usize {
+		if self.0.load(Ordering::Acquire) == 0 {
+			FRAME_CAP
+		} else {
+			FRAME_CAP + crate::image::ENCODED
+		}
+	}
+
+	fn receive(&self, bytes: &[u8]) -> Res<Value> {
+		let mut value: Value = serde_json::from_slice(bytes)?;
+		let id = self.0.load(Ordering::Acquire);
+		let expected = id != 0 && value["type"] == "settled" && value["id"].as_u64() == Some(id);
+		if expected {
+			self.0.store(0, Ordering::Release);
+		} else if let Some(fields) = value.as_object_mut() {
+			fields.remove("image_png");
+		}
+		let extra = value["image_png"]
+			.as_str()
+			.map_or(0, str::len)
+			.min(crate::image::ENCODED);
+		if bytes.len() > FRAME_CAP + extra {
+			return Err("worker control frame exceeds its bound".into());
+		}
+		Ok(value)
+	}
+}
+fn accepts_images(ready: &Value) -> bool {
+	ready["bounds"]["image_bytes"].as_u64() == Some(crate::image::BYTES as u64)
+}
+
 struct Control {
 	value: Value,
 }
@@ -162,6 +201,8 @@ pub struct Worker {
 	child: ChildGuard,
 	write: Sender,
 	control: mpsc::Receiver<Control>,
+	images: bool,
+	image_request: Arc<ImageRequest>,
 	collected: Arc<Mutex<Collected>>,
 	notify: Arc<Notify>,
 	deadline: watch::Sender<Option<Instant>>,
@@ -305,6 +346,8 @@ impl Worker {
 		let shared = collected.clone();
 		let changed = notify.clone();
 		let end = deadline.clone();
+		let image_request = Arc::new(ImageRequest::default());
+		let incoming = image_request.clone();
 		tasks.spawn(async move {
 			let mut reader = BufReader::new(read);
 			loop {
@@ -319,13 +362,13 @@ impl Worker {
 						}
 						let newline = b.iter().position(|b| *b == b'\n');
 						let n = newline.unwrap_or(b.len());
-						if line.len() + n > 262144 {
-							return Err("worker control frame exceeds 256 KiB".into());
+						if line.len() + n > incoming.limit() {
+							return Err("worker control frame exceeds its bound".into());
 						}
 						line.extend_from_slice(&b[..n]);
 						reader.consume(n + usize::from(newline.is_some()));
 						if newline.is_some() {
-							return Ok(serde_json::from_slice(&line)?);
+							return incoming.receive(&line);
 						}
 					}
 				}
@@ -357,6 +400,8 @@ impl Worker {
 			child,
 			write,
 			control,
+			images: false,
+			image_request,
 			collected,
 			notify,
 			deadline,
@@ -370,6 +415,7 @@ impl Worker {
 			.ok_or("worker died before ready")?
 			.value;
 		validate_peer(&ready, engine.accepts(&ready))?;
+		worker.images = accepts_images(&ready);
 		Ok(worker)
 	}
 	pub fn notify(&self) -> Arc<Notify> {
@@ -384,7 +430,7 @@ impl Worker {
 	}
 	async fn send(&mut self, value: Value) -> Res<()> {
 		let mut b = serde_json::to_vec(&value)?;
-		if b.len() > 262144 {
+		if b.len() > FRAME_CAP {
 			return Err("outgoing worker frame exceeds 256 KiB".into());
 		}
 		b.push(b'\n');
@@ -455,7 +501,12 @@ impl Worker {
 			]);
 		}
 		let request = if let Some(source) = source {
-			json!({"op":"execute","id":self.id,"nonce":nonce,"source":source})
+			let mut execute = json!({"op":"execute","id":self.id,"nonce":nonce,"source":source});
+			if self.images {
+				self.image_request.0.store(self.id, Ordering::Release);
+				execute["images"] = json!(true);
+			}
+			execute
 		} else {
 			json!({"op":"shutdown","id":self.id,"nonce":nonce})
 		};
@@ -611,6 +662,113 @@ impl Drop for Worker {
 #[cfg(test)]
 mod identity_tests {
 	use super::*;
+
+	// Run with RNX_PLOT_WORKER set to an absolute rnx-plot from the same tree.
+	#[tokio::test]
+	#[ignore = "requires the opt-in plot worker"]
+	async fn notebook_images_on_both_engines() -> Res<()> {
+		use crate::engine::Engine;
+		let binary = std::env::var_os("RNX_PLOT_WORKER").expect("RNX_PLOT_WORKER");
+		let mut expected = None;
+		for engine in [Engine::Legacy, Engine::Execution] {
+			let mut worker = Worker::spawn_with_engine(
+				Path::new(&binary),
+				Arc::new(Interrupt::default()),
+				engine,
+			)
+			.await?;
+			assert!(worker.images);
+			let mut sink = |_: StreamEvent| async { Ok(()) };
+			let mut complete = |_: Value| async { Ok(()) };
+			let page = r##"let pic = plot::show(#{width:320,height:180,background:"#112233",items:[]})?;"##;
+			let reply = worker.operate(Some(page), &mut sink, &mut complete).await?;
+			assert!(reply["failure"].is_null(), "{reply}");
+			assert!(crate::image::result(&reply).is_none());
+			worker.images = false; // an older kernel sends no opt-in
+			let reply = worker
+				.operate(Some("pic"), &mut sink, &mut complete)
+				.await?;
+			assert_eq!(reply["text_plain"], "<plot 320x180>");
+			assert!(reply.get("image_png").is_none());
+			worker.images = true;
+			let reply = worker
+				.operate(Some("pic"), &mut sink, &mut complete)
+				.await?;
+			let (data, meta) = crate::image::result(&reply).unwrap();
+			assert_eq!(meta, json!({"image/png":{"width":320,"height":180}}));
+			assert_eq!(data["text/plain"], "<plot 320x180>");
+			assert!(data["image/png"].is_string());
+			// The encoded PNG alone exceeds the old control bound.
+			let large = r##"let dots=[];for i in 0..800 {
+				dots.push(#{kind:"circle",x:(i*157)%999,y:(i*i*53)%997,radius:11.35,fill:"#3794ad"});
+			}plot::show(#{width:1000,height:1000,background:"#ffffff",items:dots})?"##;
+			let reply = worker
+				.operate(Some(large), &mut sink, &mut complete)
+				.await?;
+			assert!(reply["failure"].is_null(), "{reply}");
+			let (data, meta) = crate::image::result(&reply).unwrap();
+			assert_eq!(meta, json!({"image/png":{"width":1000,"height":1000}}));
+			let encoded = data["image/png"].as_str().unwrap();
+			assert!(encoded.len() > FRAME_CAP);
+			if let Some(other) = &expected {
+				assert!(encoded == other);
+			} else {
+				expected = Some(encoded.to_owned());
+			}
+			// These circles produce over a MiB at 2x. The label survives.
+			let too_large = r##"let more=[];for i in 0..5000 {
+				more.push(#{kind:"circle",x:(i*157)%1999,y:(i*i*53)%1997,radius:13.35,fill:"#3794ad"});
+			}plot::show(#{width:2000,height:2000,background:"#ffffff",items:more})?"##;
+			let reply = worker
+				.operate(Some(too_large), &mut sink, &mut complete)
+				.await?;
+			assert!(reply["failure"].is_null(), "{reply}");
+			assert_eq!(reply["text_plain"], "<plot 2000x2000>");
+			assert!(reply.get("image_png").is_none());
+			let reply = worker.operate(Some("42"), &mut sink, &mut complete).await?;
+			assert_eq!(reply["text_plain"], "42");
+			assert!(reply.get("image_png").is_none());
+			worker.operate(None, &mut sink, &mut complete).await?;
+			worker
+				.terminate(Instant::now() + Duration::from_secs(5))
+				.await?;
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn image_room_is_negotiated_for_one_settlement() {
+		assert!(!accepts_images(
+			&json!({"bounds":{"control_bytes":FRAME_CAP}})
+		));
+		assert!(accepts_images(
+			&json!({"bounds":{"image_bytes":crate::image::BYTES}})
+		));
+		let gate = ImageRequest::default();
+		let large =
+			serde_json::to_vec(&json!({"id":1,"type":"settled","image_png":"A".repeat(FRAME_CAP)}))
+				.unwrap();
+		assert!(gate.receive(&large).is_err());
+		assert!(
+			gate.receive(br#"{"id":1,"type":"settled","image_png":"ignored"}"#)
+				.unwrap()
+				.get("image_png")
+				.is_none()
+		);
+		gate.0.store(1, Ordering::Release);
+		assert!(gate.limit() >= large.len());
+		let unsolicited = gate
+			.receive(br#"{"id":2,"type":"settled","image_png":"ignored"}"#)
+			.unwrap();
+		assert!(unsolicited.get("image_png").is_none());
+		let wrong =
+			serde_json::to_vec(&json!({"id":1,"type":"armed","image_png":"A".repeat(FRAME_CAP)}))
+				.unwrap();
+		assert!(gate.receive(&wrong).is_err());
+		assert!(gate.receive(&large).unwrap()["image_png"].is_string());
+		assert_eq!(gate.limit(), FRAME_CAP);
+		assert!(gate.receive(&large).is_err());
+	}
 
 	#[test]
 	fn the_worker_requirement_tracks_the_shared_sources() {
