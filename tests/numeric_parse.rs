@@ -83,7 +83,7 @@ fn string_parse_matches_stock_in_file_runs() {
 }
 
 #[test]
-fn other_string_parse_targets_keep_their_pre_effect_fallback() {
+fn other_string_parse_targets_are_missing_methods() {
 	let source = Scratch::temp_file("other-parse-target", "parse.rn");
 	for call in [r#""1".parse::<u64>()"#, r#""1".parse()"#] {
 		std::fs::write(
@@ -92,28 +92,30 @@ fn other_string_parse_targets_keep_their_pre_effect_fallback() {
 		)
 		.unwrap();
 		for native in ["--native=on", "--native=off"] {
-			let stock = run(&source, true, native);
+			let reference = run(&source, true, native);
 			let candidate = run(&source, false, native);
 			let diagnostics = candidate
 				.stderr
-				.strip_prefix(b"rnx: engine=legacy refusal=Method\n")
+				.strip_prefix(
+					format!("rnx: engine=execution native-requested={}\n", &native[9..]).as_bytes(),
+				)
 				.unwrap_or_else(|| {
 					panic!(
-						"expected Method fallback: {}",
+						"candidate did not enter execution: {}",
 						String::from_utf8_lossy(&candidate.stderr)
 					)
 				});
 			assert_eq!(
-				stock
+				reference
 					.stdout
 					.split(|&byte| byte == b'\n')
 					.filter(|line| *line == b"entered")
 					.count(),
 				1,
 			);
-			assert_eq!(candidate.stdout, stock.stdout);
-			assert_eq!(candidate.status.code(), stock.status.code());
-			assert_eq!(diagnostics, stock.stderr);
+			assert_eq!(candidate.stdout, reference.stdout);
+			assert_eq!(candidate.status.code(), reference.status.code());
+			assert_eq!(diagnostics, reference.stderr);
 		}
 	}
 }

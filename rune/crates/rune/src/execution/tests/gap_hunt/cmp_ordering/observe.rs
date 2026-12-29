@@ -187,6 +187,12 @@ fn primary_kind(
 				_ => return None,
 			}
 		}
+		Detail::Arity { given, expected } if error.kind == ErrorKind::ArgumentCount => {
+			K::BadArgumentCount {
+				actual: given as usize,
+				expected: expected as usize,
+			}
+		}
 		Detail::FloatComparison { lhs_bits, rhs_bits }
 			if error.kind == ErrorKind::IllegalFloatComparison =>
 		{

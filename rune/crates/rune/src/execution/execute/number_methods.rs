@@ -28,6 +28,10 @@ impl Executor {
 					if id == super::super::code::HOLD_VECTOR {
 						return self.hold_call(store, function, base, out, start, count);
 					}
+					if let Some(operation) = crate::function::library::Operation::from_id(id) {
+						return self
+							.library_call(store, function, base, out, operation, start, count);
+					}
 					if id == super::super::code::VEC_CAPACITY {
 						return self.vec_capacity_call(store, function, base, out, start, count);
 					}
@@ -53,7 +57,7 @@ impl Executor {
 			.args
 			.get(start as usize..end as usize)
 			.ok_or_else(invalid)?;
-		let mut values = [Value::Unit; 2];
+		let mut values = [Value::Unit; 3];
 		for (value, &slot) in values.iter_mut().zip(args) {
 			if slot >= function.slots {
 				return Err(invalid());
@@ -83,6 +87,45 @@ impl Executor {
 		};
 		let result = store.number(pair, values)?;
 		self.put(store, destination, result)
+	}
+}
+
+impl Executor {
+	/// A method of the library for any receiver that has it.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	fn library_call(
+		&mut self,
+		store: &mut Store,
+		function: &super::super::code::Function,
+		base: usize,
+		out: u32,
+		operation: crate::function::library::Operation,
+		start: u32,
+		count: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		if count != operation.arity() || out >= function.slots {
+			return Err(invalid());
+		}
+		let end = start.checked_add(count).ok_or_else(invalid)?;
+		let args = function
+			.args
+			.get(start as usize..end as usize)
+			.ok_or_else(invalid)?;
+		let mut values = [Value::Unit; 2];
+		for (value, &slot) in values.iter_mut().zip(args) {
+			if slot >= function.slots {
+				return Err(invalid());
+			}
+			*value = *self
+				.slots
+				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
+				.ok_or_else(invalid)?;
+		}
+		let result = store.library_method(operation, values[0], values[1])?;
+		self.put(store, base + out as usize, result)
 	}
 }
 

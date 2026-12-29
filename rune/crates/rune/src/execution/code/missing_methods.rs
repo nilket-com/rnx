@@ -43,6 +43,7 @@ pub(crate) enum NativeBody {
 	Iterator,
 	OptionMethod,
 	ResultMap,
+	Library(crate::function::library::Body),
 }
 
 pub(crate) const VEC_SORT: Hash = crate::hash_in!(crate, ::std::vec::Vec.sort);
@@ -53,19 +54,23 @@ fn native_method(
 	context: &Context,
 	receiver: Hash,
 	name: Hash,
-	script_provider: bool,
 	files: bool,
 	nominals: impl Iterator<Item = Hash>,
 ) -> Option<NativeBody> {
 	use crate::function::{number, object, text, variant};
+	let key = Hash::associated_function(receiver, name);
+	let library =
+		|| crate::function::library::body(context, receiver, name).map(NativeBody::Library);
 	if receiver == crate::runtime::Stream::HASH {
-		context.lookup_function(Hash::associated_function(receiver, name))?;
+		context.lookup_function(key)?;
 		if name == Hash::ident("next") {
 			return Some(NativeBody::Intrinsic(super::NEXT_METHOD, 1));
 		}
 		let resumed = crate::function::held::Operation::Resumed;
-		return (name == Hash::ident("resume"))
-			.then_some(NativeBody::Intrinsic(resumed.id(), resumed.arity()));
+		if name == Hash::ident("resume") {
+			return Some(NativeBody::Intrinsic(resumed.id(), resumed.arity()));
+		}
+		return library();
 	}
 	if crate::function::held::provided(context, receiver, name) {
 		return Some(NativeBody::Iterator);
@@ -74,13 +79,12 @@ fn native_method(
 		return Some(NativeBody::OptionMethod);
 	}
 	if receiver == core::result::Result::<crate::runtime::Value, crate::runtime::Value>::HASH
-		&& name == crate::function::iter_terminal::Closure::Map.hash()
-		&& context.result_callback(variant::Callback::Map)
+		&& variant::Callback::from_name(name).is_some_and(|c| context.result_callback(c))
 	{
 		return Some(NativeBody::ResultMap);
 	}
 	if receiver == BYTES {
-		return byte_adapter(context, Hash::associated_function(receiver, name));
+		return byte_adapter(context, key).or_else(library);
 	}
 	if receiver == crate::runtime::Vec::HASH
 		&& Hash::associated_function(receiver, name) == VEC_SORT
@@ -120,9 +124,13 @@ fn native_method(
 	}
 
 	if receiver == crate::alloc::String::HASH {
+		if let Some(target) = text::parse::Target::from_hash(name) {
+			return context
+				.numeric_string_parse(target)
+				.then_some(NativeBody::Intrinsic(target.id(), 1));
+		}
 		if let Some(op) = crate::function::string_builder::Operation::method(name) {
-			let open = crate::function::object::shared(name)
-				|| (op.single_provider_name() && !script_provider);
+			let open = crate::function::object::shared(name) || op.single_provider_name();
 			if open && context.string_builder(op) {
 				return Some(NativeBody::Intrinsic(op.id(), op.arity()));
 			}
@@ -150,13 +158,16 @@ fn native_method(
 		}
 	}
 	if let Some(method) = number::Method::from_hash(name) {
-		if method.instance() && context.number_method(method) {
-			let receiver = number::Receiver::from_hash(receiver)?;
-			let pair = number::Pair::new(method, receiver)?;
-			return Some(NativeBody::Intrinsic(pair.id(), method.arity()));
+		let number = number::Receiver::from_hash(receiver);
+		if let Some(receiver) =
+			number.filter(|_| method.instance() && context.number_method(method))
+		{
+			if let Some(pair) = number::Pair::new(method, receiver) {
+				return Some(NativeBody::Intrinsic(pair.id(), method.arity()));
+			}
 		}
 	}
-	None
+	library()
 }
 
 impl Builder {
@@ -219,6 +230,21 @@ impl Builder {
 	}
 }
 
+/// Every type that the value of an unproven receiver can have: those of the
+/// engine and those of the program. The items of the source are more than its
+/// types, which only makes a proof stricter. No other type of the context
+/// counts. A host value or a packed array is known wherever it is, and a
+/// program that passes one on, stores it or captures it is refused.
+fn receivers<'a, 'q>(
+	query: &'a crate::query::QueryInner<'q>,
+	pool: &'a crate::compile::Pool,
+) -> impl Iterator<Item = Hash> + use<'a, 'q> {
+	crate::function::methods::RECEIVERS
+		.iter()
+		.copied()
+		.chain(query.items.keys().map(|id| pool.item_type_hash(*id)))
+}
+
 impl CompileTransaction {
 	pub(crate) fn missing_nominal_method(
 		&mut self,
@@ -278,7 +304,8 @@ impl CompileTransaction {
 		effective: Hash,
 		resolve: &mut dyn FnMut(Hash, NativeBody) -> Result<u32>,
 	) -> Result<bool> {
-		if context.method_closed(name) || query.method_script.closed(name) {
+		// A script method takes the plain name only.
+		if !query.instances.complete() || (name == effective && query.method_script.closed(name)) {
 			return Err(Error::refused(Refusal::Method));
 		}
 		if self.checked_absent.contains(&effective) {
@@ -286,18 +313,12 @@ impl CompileTransaction {
 				.lookup_function(Hash::associated_function(BYTES, effective))
 				.is_some());
 		}
-		// Source item hashes are a conservative superset of source nominal hashes.
-		// The complete index is available before new lowering begins.
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(query.items.keys().map(|id| pool.item_type_hash(*id)))
-		{
+		for receiver in receivers(query, pool) {
 			if receiver == BYTES {
 				continue;
 			}
 			let hash = Hash::associated_function(receiver, effective);
-			if context.lookup_function(hash).is_some() {
+			if !absent(context, receiver, hash) {
 				return Err(Error::refused(Refusal::Method));
 			}
 			self.builder.record_absent(hash)?;
@@ -453,11 +474,7 @@ impl CompileTransaction {
 		name: Hash,
 		ranges: bool,
 	) -> Result<()> {
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
-		{
+		for receiver in receivers(q, p) {
 			if receiver == crate::alloc::String::HASH
 				|| (ranges && crate::function::text::range(receiver))
 			{
@@ -493,11 +510,7 @@ impl CompileTransaction {
 			m,
 			crate::function::pipeline::Method::Chars | crate::function::pipeline::Method::Unwrap
 		) {
-			for receiver in crate::function::methods::RECEIVERS
-				.iter()
-				.copied()
-				.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
-			{
+			for receiver in receivers(q, p) {
 				if m.provider(receiver).is_some() {
 					continue;
 				}
@@ -529,11 +542,7 @@ impl CompileTransaction {
 		if !c.variant_method(m) || q.method_script.closed(m.hash()) {
 			return Err(Error::refused(Refusal::Method));
 		}
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
-		{
+		for receiver in receivers(q, p) {
 			if m.provider(receiver).is_some() {
 				continue;
 			}
@@ -571,11 +580,7 @@ impl CompileTransaction {
 		if q.method_script.closed(m.hash()) {
 			return Err(Error::refused(Refusal::Method));
 		}
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
-		{
+		for receiver in receivers(q, p) {
 			if receiver == BYTES && m == crate::function::object::Method::IsEmpty {
 				continue;
 			}
@@ -612,18 +617,13 @@ impl CompileTransaction {
 		if m.shared_name() || !m.instance() || !c.number_method(m) {
 			return Err(Error::refused(Refusal::Method));
 		}
-		let bit = 1u64 << m as u32;
-		if self.checked_number & bit != 0 {
+		if self.checked_number & m.bit() != 0 {
 			return Ok(());
 		}
 		if q.method_script.closed(m.hash()) {
 			return Err(Error::refused(Refusal::Method));
 		}
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(q.items.keys().map(|id| p.item_type_hash(*id)))
-		{
+		for receiver in receivers(q, p) {
 			if Receiver::from_hash(receiver).is_some_and(|r| Pair::new(m, r).is_some()) {
 				continue;
 			}
@@ -633,7 +633,7 @@ impl CompileTransaction {
 			}
 			self.builder.record_absent(h)?;
 		}
-		self.checked_number |= bit;
+		self.checked_number |= m.bit();
 		Ok(())
 	}
 }
@@ -728,46 +728,26 @@ impl CompileTransaction {
 		pool: &crate::compile::Pool,
 		name: Hash,
 	) -> bool {
-		if name == crate::function::object::Method::Get.hash() && query.method_script.closed(name) {
-			return false;
-		}
-		// Keep the pre-C17f script dispatch choice; only the new resize path
-		// may add this provider after proving its fill at the individual site.
-		if name == crate::function::clone::RESIZE_NAME
-			&& context
-				.lookup_function(crate::function::clone::RESIZE)
-				.is_some()
-		{
-			return false;
-		}
 		if self.checked_dynamic.contains(&name) {
 			return true;
 		}
 		query.instances.complete()
-			&& crate::function::methods::RECEIVERS
-				.iter()
-				.copied()
-				.chain(query.items.keys().map(|id| pool.item_type_hash(*id)))
-				.chain(context.types())
-				.all(|receiver| {
-					super::super::receiver_domain::unreachable(receiver)
-						|| absent(context, receiver, Hash::associated_function(receiver, name))
-						|| native_method(
-							context,
-							receiver,
-							name,
-							query.method_script.closed(name),
-							self.files,
-							query.items.keys().map(|id| pool.item_type_hash(*id)),
-						)
-						.is_some()
-				})
+			&& receivers(query, pool).all(|receiver| {
+				absent(context, receiver, Hash::associated_function(receiver, name))
+					|| native_method(
+						context,
+						receiver,
+						name,
+						self.files,
+						query.items.keys().map(|id| pool.item_type_hash(*id)),
+					)
+					.is_some()
+			})
 	}
 
-	/// Proves stock's dispatch over builtin, source and context types. A native
-	/// provider must have a certified core implementation or an exact receiver
-	/// unreachability proof; otherwise the site is refused. Native adapters take
-	/// precedence over script instance methods.
+	/// Proves stock's dispatch over builtin and source types. A native provider
+	/// must have a certified core implementation; otherwise the site is refused.
+	/// Native adapters take precedence over script instance methods.
 	/// Missing keys carry an absence proof. Once per name.
 	pub(crate) fn dynamic_method(
 		&mut self,
@@ -783,26 +763,13 @@ impl CompileTransaction {
 		if !query.instances.complete() {
 			return Err(Error::refused(Refusal::Method));
 		}
-		for receiver in crate::function::methods::RECEIVERS
-			.iter()
-			.copied()
-			.chain(query.items.keys().map(|id| pool.item_type_hash(*id)))
-			.chain(context.types())
-		{
-			// This is a value-domain proof, not an absence claim or a native
-			// adapter. Every Context type is still examined, and unknown
-			// providers remain refused. Nominal admission and host import
-			// jointly prevent these exact receiver hashes in every program.
-			if super::super::receiver_domain::unreachable(receiver) {
-				continue;
-			}
+		for receiver in receivers(query, pool) {
 			let hash = Hash::associated_function(receiver, name);
 			if let Some(handler) = context.lookup_function(hash) {
 				let native = native_method(
 					context,
 					receiver,
 					name,
-					query.method_script.closed(name),
 					self.files,
 					query.items.keys().map(|id| pool.item_type_hash(*id)),
 				)
@@ -900,5 +867,79 @@ impl Code {
 	pub(crate) fn permits_bytes(&self, runtime: Option<&crate::runtime::RuntimeContext>) -> bool {
 		self.byte_evidence.as_ref().is_some_and(|e| e.complete)
 			&& runtime.is_none_or(|r| self.matches_byte_runtime(r))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::compile::meta::{AssociatedKind, Kind};
+	use std::collections::BTreeSet;
+	use std::string::{String, ToString};
+
+	/// Methods of types that a value can have, without a body here. A call of
+	/// such a name is refused wherever the receiver's type is not proven.
+	const WITHOUT_BODY: &[(&str, &str)] = &[
+		// The iterators over a map of the library have no value here.
+		("std::object::Object", "keys"),
+		("std::object::Object", "values"),
+		// It takes any value and gives its type.
+		("std::any::Type", "of_val"),
+	];
+
+	/// Types of the library whose methods no dynamic call finds: the packed
+	/// array has other instructions, and no value here has another of them.
+	const NOT_CALLED: &[&str] = &[
+		"std::fmt::Format",
+		"std::mem::Snapshot",
+		"std::num::Array",
+		"std::ops::ControlFlow",
+		"std::test::Bencher",
+	];
+
+	/// A method that the library gains fails here until it has a body or is
+	/// named above. So does a name above that has one.
+	#[test]
+	fn every_library_method_has_a_body_or_a_reason() {
+		let context = Context::with_default_modules().unwrap();
+		let metas = context.file_inventory_metas();
+		let types: std::vec::Vec<(Hash, String)> = metas
+			.iter()
+			.filter(|m| !matches!(m.kind, Kind::Function { .. }))
+			.filter_map(|m| Some((m.hash, m.item.as_ref()?.to_string())))
+			.map(|(hash, item)| (hash, item.trim_start_matches("::").to_string()))
+			.collect();
+		let (mut bodies, mut methods, mut valueless) = (0, BTreeSet::new(), BTreeSet::new());
+		for meta in metas {
+			let Kind::Function {
+				associated: Some(AssociatedKind::Instance(name)),
+				parameters: Hash::EMPTY,
+				..
+			} = &meta.kind
+			else {
+				continue;
+			};
+			let hash = Hash::ident(name.as_ref());
+			let (receiver, owner) = types
+				.iter()
+				.find(|t| Hash::associated_function(t.0, hash) == meta.hash)
+				.unwrap_or_else(|| panic!("no type has the method {name}"));
+			if !crate::function::methods::RECEIVERS.contains(receiver) {
+				let is_trait = metas
+					.iter()
+					.any(|m| m.hash == *receiver && matches!(m.kind, Kind::Trait));
+				if !is_trait && !crate::execution::receiver_domain::unreachable(*receiver) {
+					valueless.insert(owner.as_str());
+				}
+			} else if native_method(&context, *receiver, hash, true, core::iter::empty()).is_some()
+			{
+				bodies += 1;
+			} else {
+				methods.insert((owner.as_str(), name.as_ref()));
+			}
+		}
+		assert!(bodies > 500, "{bodies}");
+		assert_eq!(methods, WITHOUT_BODY.iter().copied().collect());
+		assert_eq!(valueless, NOT_CALLED.iter().copied().collect());
 	}
 }

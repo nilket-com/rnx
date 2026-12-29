@@ -1642,7 +1642,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod host_session_tests {
+pub(crate) mod host_session_tests {
 	use super::super::error::Refusal;
 	use super::*;
 	use crate as rune;
@@ -1781,8 +1781,7 @@ mod host_session_tests {
 				matches!(d.start(&key,entry,&[&forged],1000),Err(StartError::Prepare(super::super::execute::PrepareError::Invalid(e))) if e.refusal==Some(Refusal::OpaqueEnvelope))
 			);
 		}
-		// `next` is a method of iterators too, so only a proof admits it. A name
-		// that no other type has is found when the input runs, in a list too.
+		// Without a proof the method is found when the input runs, in a list too.
 		let first =
 			std::format!("{types}pub fn main(s){{let x=s[\"x\"];let r=x[0].read();(#{{}},r)}}");
 		let other = value(&mut d, "[B{x:7}]");
@@ -1796,8 +1795,11 @@ mod host_session_tests {
 		let mixed = std::format!(
 			"{types}pub fn main(s){{let x=s[\"x\"];x=B{{x:1}};let r=x.next();(#{{}},r)}}"
 		);
-		let error = compile(&mut d, &c, &mixed, &[("x", &a)]).unwrap_err();
-		assert_eq!(error.refusal, Some(Refusal::Method));
+		let key = compile(&mut d, &c, &mixed, &[("x", &a)]).unwrap();
+		let state = d.record_from_fields(&[("x", &a)]).unwrap();
+		let output = call(&mut d, &key, &state);
+		let result = d.get(&output, 1).unwrap();
+		assert_eq!(d.scalar(&result).unwrap(), Some(Scalar::I64(-1)));
 		d.close().unwrap();
 	}
 	/// What this program stores in a field says nothing about a restored value.
@@ -1861,6 +1863,99 @@ mod host_session_tests {
 			);
 		}
 		d.close().unwrap();
+	}
+	/// Each way from `h` to the receiver of a method that nothing proves.
+	pub(crate) const WAYS: &[&str] = &[
+		"r=probe(h);",
+		"r=probe(domain_host::make());",
+		"let f=|x|x.len();r=f(h);",
+		"let f=||h.len();r=f();",
+		"let f=move||h;r=f().len();",
+		"r=(if r==0{h}else{1}).len();",
+		"let x=if r==0{h}else{1};r=x.len();",
+		"let x=if r==1{1}else{domain_host::make()};r=x.len();",
+		"let x=match r{0=>h,_=>1};r=x.len();",
+		"match h{x=>{r=x.len();}}",
+		"let x=loop{if r==0{break h;}break 1;};r=x.len();",
+		"let x=1;x=h;r=x.len();",
+		"let x=1;if r==0{x=h;}r=x.len();",
+		"let x=h;if r==1{x=1;}r=x.len();",
+		"let x=1;for i in 0..2{if i==1{r=x.len();}x=h;}",
+		"let x=[h];r=x[0].len();",
+		"for x in [h]{r=x.len();}",
+		"let v=[];v.push(h);r=v[0].len();",
+		"let v=[1];v[0]=h;r=v[0].len();",
+		"let (x,y)=(h,1);r=x.len();",
+		"let x=(h,1);r=x.0.len();",
+		"let o=#{a:h};r=o.a.len();",
+		"let o=#{};o.a=h;r=o.a.len();",
+		"let x=S{x:h};r=x.x.len();",
+		"let x=S{x:1};x.x=h;r=x.x.len();",
+		"r=S{x:1}.probe(h);",
+		"r=Some(h).unwrap().len();",
+		"if let Some(x)=Some(h){r=x.len();}",
+		"r=Ok(h).unwrap().len();",
+		"r=None.unwrap_or(h).len();",
+		"r=Some(1).map(|x|h).unwrap().len();",
+		"r=[1].iter().fold(h,|a,b|a).len();",
+		"r=h.clone().len();",
+		"r=made().len();",
+		"let f=made;r=f().len();",
+		"let f=domain_host::make;r=f().len();",
+		"for x in given(){r=x.len();}",
+		"let v=[];v.resize(2,h);r=v[0].len();",
+		"let v=[];v.resize(2,Some(h));r=v.len();",
+		"[1,h].sort();",
+		"let v=[1];v.push(h);v.sort();",
+		"r=h==[1];",
+		"r=[1]==h;",
+		"r=[1].eq(h);",
+	];
+	/// The proofs about a call whose receiver is not proven leave out host
+	/// types. So no program may bring a host value to one: each way that a
+	/// value can take is refused, whatever methods the host type has.
+	#[test]
+	#[cfg_attr(miri, ignore = "compiles many programs")]
+	fn a_host_value_never_reaches_an_unproven_receiver() {
+		let mut with = Context::with_default_modules().unwrap();
+		let mut m = crate::Module::with_crate("domain_host").unwrap();
+		m.opaque_type::<Native>(|_| 1, display).unwrap();
+		m.opaque_factory::<Native, _, _>("make", || Native).unwrap();
+		m.associated_function("len", |_: &Native| 7i64).unwrap();
+		with.install(m).unwrap();
+		for c in [context(), with] {
+			let mut d = domain(&c);
+			let program = |way: &str| {
+				let helpers = std::format!(
+					"struct S{{x}} impl S{{fn probe(self,x){{x.len()}}}} fn probe(x){{x.len()}} {}{}",
+					if way.contains("made") { "fn made(){domain_host::make()} " } else { "" },
+					if way.contains("given") { "fn given(){let h=domain_host::make();yield h;} " } else { "" },
+				);
+				(
+					std::format!("{helpers}pub fn main(s){{let h=domain_host::make();let r={{let r=0;{way}r}};(#{{}},r)}}"),
+					std::format!("{helpers}pub fn main(s){{let h=s[\"h\"];let r={{let r=0;{way}r}};(#{{}},r)}}"),
+				)
+			};
+			let host = make(&mut d, &c);
+			// The programs run without a host value at the place in question.
+			let (made, restored) = program("drop(h);r=probe([1]);");
+			compile(&mut d, &c, &made, &[]).unwrap();
+			compile(&mut d, &c, &restored, &[("h", &host)]).unwrap();
+			for way in WAYS {
+				let (made, restored) = program(way);
+				for (source, bindings) in [(made, &[][..]), (restored, &[("h", &host)][..])] {
+					let refusal = compile(&mut d, &c, &source, bindings)
+						.err()
+						.and_then(|error| error.refusal);
+					assert!(
+						refusal.is_some_and(|r| r != Refusal::OpaqueEnvelope
+							&& std::format!("{r:?}").starts_with("Opaque")),
+						"{way}: {refusal:?}"
+					);
+				}
+			}
+			d.close().unwrap();
+		}
 	}
 	#[test]
 	fn a_host_value_cannot_enter_a_non_session_program() {

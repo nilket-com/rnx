@@ -185,13 +185,14 @@ fn vec_resize_sources_and_prior_lowering_are_pinned() {
 			.map(|b| std::format!("{b:02x}"))
 			.collect::<std::string::String>();
 		assert_eq!(hash, row["source_sha256"].as_str().unwrap());
-		if row["before"]["admitted"] == true {
+		// This row now chooses by the receiver, like every other method name.
+		if row["name"] != "script-self-unknown-fill" && row["before"]["admitted"] == true {
 			assert_eq!(baseline(row), row["before"], "{}", row["name"]);
 			prior += 1;
 		}
 	}
 	assert_eq!(contract["rows"].as_array().unwrap().len(), 40);
-	assert_eq!(prior, 3);
+	assert_eq!(prior, 2);
 }
 
 #[test]
@@ -206,10 +207,12 @@ fn vec_resize_matches_the_frozen_contract() {
 		let name = row["name"].as_str().unwrap();
 		let context = context(row);
 		let compiled = compile_in(row, &context);
-		if row["classification"]
-			.as_str()
-			.unwrap()
-			.starts_with("Refused")
+		// Only an embedder's own clone still closes the method.
+		if row["context"] == "custom-range-clone"
+			&& row["classification"]
+				.as_str()
+				.unwrap()
+				.starts_with("Refused")
 		{
 			let error = compiled.err().expect(name);
 			assert!(
@@ -219,11 +222,9 @@ fn vec_resize_matches_the_frozen_contract() {
 			continue;
 		}
 		let program = compiled.unwrap_or_else(|e| panic!("{name}: {e:?}"));
-		// C18b3e additive overlay: the frozen script-parameter row now has
-		// Exact(S), so the range operand is passed to script without cloning.
 		if name == "script-parameter" {
 			let call = program.function(Hash::type_hash(["call"])).unwrap();
-			assert_eq!(program.entry_ineligible.as_slice(), &[call]);
+			assert!(program.entry_eligible(call));
 			assert!(program.entry_eligible(program.function(Hash::type_hash(["main"])).unwrap()));
 		}
 
@@ -285,16 +286,71 @@ fn vec_resize_matches_the_frozen_contract() {
 	}
 }
 
+/// Runs `main` on both engines and wants the same integer or the same error.
+fn agrees(source: &str) -> Json {
+	use crate::execution::{
+		execute::Executor,
+		heap::{Limits, Store},
+		value::Value,
+	};
+	let row = json!({"source":source,"context":"default"});
+	let context = context(&row);
+	let program = compile_in(&row, &context).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+	let expected = legacy_observation(&row)["result"].clone();
+	let mut store = Store::new(Limits::default()).unwrap();
+	let mut executor = Executor::new().unwrap();
+	executor
+		.set_host_runtime(Some(context.execution_runtime().unwrap()))
+		.unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	match executor.invoke(&program, &mut store, main, &[], 100000) {
+		Ok(root) => {
+			let Value::I64(value) = store.import(&root).unwrap() else {
+				panic!("{source}: not an integer");
+			};
+			assert_eq!(expected["value"], value, "{source}");
+			store.root_release(root).unwrap();
+		}
+		Err(failure) => {
+			assert!(failure.error.refusal.is_none(), "{source}");
+			assert_eq!(
+				expected["error"],
+				failure.message(&program).to_string(),
+				"{source}"
+			);
+		}
+	}
+	assert!(executor.is_idle(), "{source}");
+	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	expected
+}
+
 #[test]
-fn vec_resize_unknown_or_mutated_wrapper_fills_refuse_before_execution() {
-	for source in [
-		"fn f(v,x){v.resize(3,x)}pub fn main(){f([],None)}",
-		"pub fn main(){let fill=Some([1]);fill.0=0..2;let v=[];v.resize(2,fill)}",
-		"fn mutate(x){x.0=0..2}pub fn main(){let fill=Some([1]);mutate(fill);let v=[];v.resize(2,fill)}",
-		"pub fn main(){let fill=Some([1]);let alias=fill;alias.0=0..2;let v=[];v.resize(2,fill)}",
-		"pub fn main(){let fill=Some([1]);let f=||{fill.0=0..2};f();let v=[];v.resize(2,fill)}",
+fn vec_resize_takes_a_fill_that_only_the_run_knows() {
+	for (source, error) in [
+		("fn f(v,x){v.resize(3,x)}pub fn main(){let v=[];f(v,None);v.len() as i64}", None),
+		(
+			"pub fn main(){let fill=Some([1]);fill.0=0..2;let v=[];v.resize(2,fill);v.len() as i64}",
+			Some("CLONE"),
+		),
+		(
+			"fn mutate(x){x.0=0..2}pub fn main(){let fill=Some([1]);mutate(fill);let v=[];v.resize(2,fill);v.len() as i64}",
+			Some("CLONE"),
+		),
+		(
+			"pub fn main(){let fill=Some([1]);let alias=fill;alias.0=0..2;let v=[];v.resize(2,fill);v.len() as i64}",
+			Some("CLONE"),
+		),
+		(
+			"pub fn main(){let fill=Some([1]);let f=||{fill.0=0..2};f();let v=[];v.resize(2,fill);v.len() as i64}",
+			Some("CLONE"),
+		),
 	] {
-		let row=json!({"source":source,"context":"default"});let error=compile_source(&row).err().expect(source);assert!(error.refusal.is_some()&&error.location.is_some(),"{source}");
+		let result = agrees(source);
+		match error {
+			None => assert_eq!(result["value"], 3, "{source}"),
+			Some(word) => assert!(result["error"].as_str().unwrap().contains(word), "{result}"),
+		}
 	}
 }
 
@@ -348,19 +404,13 @@ fn vec_resize_native_adapter_cannot_be_guessed_as_a_host_entry() {
 }
 
 #[test]
-fn vec_resize_moved_heap_fills_refuse_before_execution() {
+fn vec_resize_reports_a_moved_fill() {
 	for fill in ["[1]", "\"x\"", "#{x:1}", "Some([1])", "([1],)"] {
 		let source=std::format!("pub fn main(){{let fill={fill};let alias=fill;std::mem::drop(alias);let v=[];v.resize(2,fill);v.len() as i64}}");
-		let row = json!({"source":source,"context":"default"});
-		let stock = legacy_observation(&row);
+		let result = agrees(&source);
 		assert!(
-			stock["result"]["error"].as_str().unwrap().contains("moved"),
-			"{fill}: {stock}"
-		);
-		let error = compile_source(&row).err().expect(fill);
-		assert!(
-			error.refusal.is_some() && error.location.is_some(),
-			"{fill}"
+			result["error"].as_str().unwrap().contains("moved"),
+			"{fill}: {result}"
 		);
 	}
 }

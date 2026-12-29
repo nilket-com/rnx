@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 8] = [
+	Step::Sources(&LIBRARY_METHODS),
 	Step::Sources(&HELD_FUTURES),
 	Step::Sources(&SESSION_MODULES),
 	Step::Sources(&HELD_ITERATORS),
@@ -370,6 +371,10 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const LIBRARY_METHODS: Sources = Sources {
+	added: &["function/library.rs"],
+	removed: &[],
+};
 const HELD_FUTURES: Sources = Sources {
 	added: &[
 		"execution/execute/waits.rs",
@@ -874,7 +879,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let modular_bytes = HELD_FUTURES.undo(newest.as_bytes(), map[0][1])?;
+		let futures_bytes = LIBRARY_METHODS.undo(newest.as_bytes(), map[0][1])?;
+		let futures = std::str::from_utf8(&futures_bytes)?;
+		let modular_bytes = HELD_FUTURES.undo(futures.as_bytes(), map[0][1])?;
 		let modular = std::str::from_utf8(&modular_bytes)?;
 		let embedded_bytes = SESSION_MODULES.undo(modular.as_bytes(), map[0][1])?;
 		let embedded = std::str::from_utf8(&embedded_bytes)?;
@@ -901,7 +908,7 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, modular, embedded, published, previous, base, middle, original,
+				newest, futures, modular, embedded, published, previous, base, middle, original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -911,7 +918,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if [newest, modular, embedded, published, previous].contains(&expected) {
+				if [newest, futures, modular, embedded, published, previous].contains(&expected) {
 					(
 						IMAGE_AFTER,
 						IMAGE_BEFORE,
@@ -1232,17 +1239,27 @@ mod tests {
 			fs::create_dir_all(path.parent().unwrap())?;
 			fs::write(path, [])?;
 			assert!(approve(modular).is_err());
-			assert!(approve(newest).is_err());
+			assert!(approve(futures).is_err());
 		}
 		fs::remove_file(core.join(select))?;
-		only(newest)?;
+		only(futures)?;
 		for path in &waits {
 			fs::remove_file(path)?;
 			assert!(approve(modular).is_err());
-			assert!(approve(newest).is_err());
+			assert!(approve(futures).is_err());
 			fs::write(path, [])?;
 		}
+		only(futures)?;
+		assert!(LIBRARY_METHODS.undo(&futures_bytes, map[0][1]).is_err());
+		let library = root
+			.0
+			.join(Sources::path(map[0][1], LIBRARY_METHODS.added[0]));
+		fs::create_dir_all(library.parent().unwrap())?;
+		fs::write(&library, [])?;
+		assert!(approve(futures).is_err());
 		only(newest)?;
+		fs::remove_file(&library)?;
+		only(futures)?;
 		waits.iter().try_for_each(fs::remove_file)?;
 		fs::write(core.join(select), [])?;
 		only(modular)?;

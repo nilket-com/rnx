@@ -138,8 +138,9 @@ fn verify_case(
 	assert_eq!(hex(stderr), hex(&stock_run.stderr), "stderr");
 }
 
-const EXPECTED_COUNTS: [(&str, u64); 3] = [
-	("Exact", 238),
-	("Inherited-refusal", 91),
-	("Intentional-D1", 41),
+const EXPECTED_COUNTS: [(&str, u64); 4] = [
+	("Exact", 301),
+	("Inherited-refusal", 18),
+	("Intentional-D1", 48),
+	("Retained-frame (callback)", 3),
 ];

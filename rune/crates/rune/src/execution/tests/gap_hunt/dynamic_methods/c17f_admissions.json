@@ -24,19 +24,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 61:72, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Refused-native",
-        "fresh": {
-          "kind": "Unsupported",
-          "location": {
-            "end": 72,
-            "source": 0,
-            "start": 61
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 61, end: 72 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-          "refusal": "Arity",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 61:72, kind: Custom { error: \"Arity\" } }) })]"
+        "classification": "Exact"
       }
     }
   ]

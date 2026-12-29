@@ -2,9 +2,9 @@
   "summary": {
     "rows": 580,
     "classifications": {
-      "Exact": 512,
-      "Inherited-refusal": 42,
-      "Intentional-D1": 24,
+      "Exact": 525,
+      "Inherited-refusal": 25,
+      "Intentional-D1": 28,
       "Retained-fuel": 2
     },
     "status": "FROZEN",
@@ -2932,36 +2932,14 @@
       "label": "collect/script-type",
       "source_sha256": "62f7248552853de32cb15358bf360a1e579fb0ffb11d3c599b882a939d4d8ae7",
       "stock_row_sha256": "62446b85649e0156d3ba50b1c6631f6776d9e418ec73bd194af05f262bcdf9cd",
-      "fresh": {
-        "location": {
-          "end": 89,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 411,
       "label": "collect/i64",
       "source_sha256": "01db06c304bfe63840bd35ac87896bc36ed9d1a1a6aefcde0112dc1d761b3bee",
       "stock_row_sha256": "dae1afdca9bf96be268bfbb91312fc5163668b0a5ef35d5588b1aac309fbb177",
-      "fresh": {
-        "location": {
-          "end": 91,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 91 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:91, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 412,
@@ -5065,18 +5043,7 @@
       "label": "script/impl-iter-unused",
       "source_sha256": "57183121e4f38fa38ef96cd91f6ec2348fca85016df70b685275d0585aea056a",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 107,
-          "source": 0,
-          "start": 95
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 95, end: 107 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:107, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 518,
@@ -5236,54 +5203,168 @@
       "label": "compile/sum-no-turbofish",
       "source_sha256": "165d5c3fec611cc6ce26fac58119ede7201b024d23d8d4f421fdc6ec5c71c9ec",
       "stock_row_sha256": "c3174253fe0a2edd61391c8c93e99281a9fbeb3ccdb274f11d0fcf1b6371eb2b",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 84,
-          "source": 0,
-          "start": 64
+        "diagnostics": "[]",
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 84,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::slice::Iter` has no method named `sum`\n  at c17d.rn:1:65"
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 84 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::slice::Iter` has no method named `sum`",
+            "kind": "MissingInstanceFunction { hash: 0xa001a74c0870db97, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xf42162e28d142851 }) }",
+            "sites": [
+              {
+                "end": 84,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
+        }
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:84, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::slice::Iter` has no method named `sum`",
+      "stock_display": "Type `std::slice::Iter` has no matching method"
     },
     {
       "index": 533,
       "label": "compile/product-no-turbofish",
       "source_sha256": "c81949e4d1f61f2fb101aec40fa55e1322b56696e56ee14d3bc0b652e2d3e8ff",
       "stock_row_sha256": "a93975fe51c82179150e801b45911b7d246442a35d054ca8b41ab5167b095a13",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 88,
-          "source": 0,
-          "start": 64
+        "diagnostics": "[]",
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 88,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::slice::Iter` has no method named `product`\n  at c17d.rn:1:65"
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 88 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::slice::Iter` has no method named `product`",
+            "kind": "MissingInstanceFunction { hash: 0xdacf676b980243f5, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xf42162e28d142851 }) }",
+            "sites": [
+              {
+                "end": 88,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
+        }
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:88, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::slice::Iter` has no method named `product`",
+      "stock_display": "Type `std::slice::Iter` has no matching method"
     },
     {
       "index": 534,
       "label": "compile/collect-no-turbofish",
       "source_sha256": "5ceade7db35819e23508157b47a0a7ab9451ffee79b5188697d4e6396f7e0e1d",
       "stock_row_sha256": "9e8466585fcc34b15498aafd25c4f2e420bcae2d2eb412735d70ad85201e5389",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 84,
-          "source": 0,
-          "start": 64
+        "diagnostics": "[]",
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 84,
+                "source": 0,
+                "start": 64
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::slice::Iter` has no method named `collect`\n  at c17d.rn:1:65"
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 84 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::slice::Iter` has no method named `collect`",
+            "kind": "MissingInstanceFunction { hash: 0xa48543aac47e0b98, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xf42162e28d142851 }) }",
+            "sites": [
+              {
+                "end": 84,
+                "source": 0,
+                "start": 64
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
+        }
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:84, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::slice::Iter` has no method named `collect`",
+      "stock_display": "Type `std::slice::Iter` has no matching method"
     },
     {
       "index": 535,
@@ -5344,18 +5425,7 @@
       "label": "compile/sum-string",
       "source_sha256": "b4f644a4851ff82397aa1f824319e22d27e398bf4fb432292c5d47d43ded7523",
       "stock_row_sha256": "13929e374ed8fb5743d08667d9def8ef638ab5fa2f3c8b0454e06a1ada1106d3",
-      "fresh": {
-        "location": {
-          "end": 90,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 90 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:90, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 539,
@@ -5369,162 +5439,63 @@
       "label": "compile/sum-two-params",
       "source_sha256": "bf548a403363a3f81ea167882d1584c3b6607b3360d93bb7b803cfeb6ba4fbae",
       "stock_row_sha256": "0eead6049caa1a3694797346d82aa400cb67b455b97b431dd0e2cd40c0b538f4",
-      "fresh": {
-        "location": {
-          "end": 91,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 91 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:91, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 541,
       "label": "compile/count-turbofish",
       "source_sha256": "24c22259f39aca4f2ae7705e67931f848ca91c033f7ea975708d898fab21e9e0",
       "stock_row_sha256": "a892e0c5b2c953cfcb27900c3124caa711f22efe5dad6040b5d79c7cd4d07616",
-      "fresh": {
-        "location": {
-          "end": 89,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 542,
       "label": "compile/skip-turbofish",
       "source_sha256": "fade793f1b515fbef2fb790e76eb94b89fb60b4c28dc282019881b5cdd5a659a",
       "stock_row_sha256": "4db05da8c75be2664a258d7f4b0fa0b2f4c3f71bc38438e4ac3f67a9ab8e863a",
-      "classification": "Inherited-refusal",
-      "fresh": {
-        "location": {
-          "end": 89,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 89 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:89, kind: Custom { error: \"Method\" } }) })]"
+      "classification": "Exact"
     },
     {
       "index": 543,
       "label": "compile/count-arity",
       "source_sha256": "1991f84bbbb71b1b4b57e4a8fa4a0697dd3eca1513f054e8b56d670581959927",
       "stock_row_sha256": "80c4a8fa68d5641eb64ca420507319a2d3c201b81ca1dbfd601ea43fea0102df",
-      "fresh": {
-        "location": {
-          "end": 83,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 83 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:83, kind: Custom { error: \"Arity\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 544,
       "label": "compile/sum-arity",
       "source_sha256": "53ab9545c741bf67f9545be1d29e17588ef453866ff990867ca994b171cede60",
       "stock_row_sha256": "87e3ccb2f6a3e5dc86c27c3cd3afa957e927a873b094a32b07a48b95cf3d4dff",
-      "fresh": {
-        "location": {
-          "end": 88,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 88 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:88, kind: Custom { error: \"Arity\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 545,
       "label": "compile/skip-no-arg",
       "source_sha256": "7b908084c4a4304e0e16c74c9a7af890b56fbfe2ef12e9bc7977f0dfe86c6042",
       "stock_row_sha256": "f71bcba15e538269e25d9abf9a4e236a5873165bd045fbecd7ec51ace7fe804c",
-      "classification": "Inherited-refusal",
-      "fresh": {
-        "location": {
-          "end": 81,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 81 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:81, kind: Custom { error: \"Arity\" } }) })]"
+      "classification": "Exact"
     },
     {
       "index": 546,
       "label": "compile/skip-two-args",
       "source_sha256": "aed731bce39bd9b2771b234c66926e1013ebb97a0c2826a6c1574edf056f8473",
       "stock_row_sha256": "fdfaa1cdde609d85e3a30a2f70956c58e461fd4095908e591ddca4571611e7f4",
-      "classification": "Inherited-refusal",
-      "fresh": {
-        "location": {
-          "end": 84,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 84 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:84, kind: Custom { error: \"Arity\" } }) })]"
+      "classification": "Exact"
     },
     {
       "index": 547,
       "label": "compile/take-no-arg",
       "source_sha256": "3e7fbe09adacc14c88ff018ac970a667887ede5fce365d855864a1aaf3edbd83",
       "stock_row_sha256": "f71bcba15e538269e25d9abf9a4e236a5873165bd045fbecd7ec51ace7fe804c",
-      "classification": "Inherited-refusal",
-      "fresh": {
-        "location": {
-          "end": 81,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 81 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:81, kind: Custom { error: \"Arity\" } }) })]"
+      "classification": "Exact"
     },
     {
       "index": 548,
       "label": "compile/collect-arity",
       "source_sha256": "ad18c254ea33251e6a80565fe081b0bb6e92e00a30ec24a820b1ea8c8ec3252e",
       "stock_row_sha256": "6970b1a07d9b90a116502e980f40d19b039700a90f02d98b3a11cb21a998212d",
-      "fresh": {
-        "location": {
-          "end": 92,
-          "source": 0,
-          "start": 64
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 64, end: 92 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-        "refusal": "Arity",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 64:92, kind: Custom { error: \"Arity\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 549,
@@ -5899,18 +5870,72 @@
       "label": "chain/missing-turbofish",
       "source_sha256": "e1ebba4a5aa86b3b33a961b960fe1e31c2513e09085545cff5708a8860b76364",
       "stock_row_sha256": "4fdf2922733c0b57f270e29115b4906a0595113a94688455aad4adf82d6b18a9",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 85,
-          "source": 0,
-          "start": 71
+        "diagnostics": "[]",
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 85,
+                "source": 0,
+                "start": 71
+              },
+              "role": "Origin"
+            },
+            {
+              "location": {
+                "end": 62,
+                "source": 0,
+                "start": 58
+              },
+              "role": "Caller"
+            },
+            {
+              "location": {
+                "end": 106,
+                "source": 0,
+                "start": 100
+              },
+              "role": "Caller"
+            }
+          ],
+          "rendered": "Type `std::slice::Iter` has no method named `sum`\n  at c17d.rn:1:72\n  called from c17d.rn:1:59\n  called from c17d.rn:1:101"
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 71, end: 85 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::slice::Iter` has no method named `sum`",
+            "kind": "MissingInstanceFunction { hash: 0xa001a74c0870db97, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xf42162e28d142851 }) }",
+            "sites": [
+              {
+                "end": 85,
+                "source": 0,
+                "start": 71
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
+        }
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 71:85, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::slice::Iter` has no method named `sum`",
+      "stock_display": "Type `std::slice::Iter` has no matching method"
     }
   ]
 }

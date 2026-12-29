@@ -44,6 +44,10 @@ fn typed_kind(
 				crate::execution::error::MovedAccess::Take => 2,
 			})?,
 		},
+		Detail::ExpectedChar { found } => K::ExpectedType {
+			expected: info(crate::execution::error::TypeName::Char)?,
+			actual: info(found)?,
+		},
 		Detail::NoLenProtocol { found } => K::MissingProtocolFunction {
 			protocol: &crate::runtime::Protocol::LEN,
 			instance: info(found)?,

@@ -207,35 +207,27 @@ fn context_only_provider() -> Context {
 	context
 }
 
+/// No value here has a type that only the context knows, so its method of the
+/// name changes nothing, also for a function that the host can call.
 #[test]
-fn context_only_native_provider_keeps_an_unknown_parameter_site_refused() {
+fn context_only_native_provider_leaves_an_unknown_parameter_site_alone() {
 	let context = context_only_provider();
 	let source = std::format!("{C18E_CONTEXT_ONLY_SOURCE} pub fn expose(){{probe}}");
-	assert_eq!(legacy_i64(&source, &context), 1);
-	let error = compile_source(&source, &context).err().unwrap();
-	assert_eq!(error.refusal, Some(Refusal::Method));
-	assert!(error.location.is_some());
-}
-
-#[test]
-fn exact_parameter_skips_an_unrelated_context_only_native_provider() {
-	// C18b3e overlay keeps the original source and its runtime value intact.
-	let context = context_only_provider();
-	assert_eq!(legacy_i64(C18E_CONTEXT_ONLY_SOURCE, &context), 1);
-	let program = compile_source(C18E_CONTEXT_ONLY_SOURCE, &context).unwrap();
-	let probe = program.function(Hash::type_hash(["probe"])).unwrap();
-	assert_eq!(program.entry_ineligible.as_slice(), &[probe]);
-	let main = program.function(Hash::type_hash(["main"])).unwrap();
-	assert!(program.entry_eligible(main));
-	let mut store = Store::new(Limits::default()).unwrap();
-	let mut executor = executor(&context);
-	let result = executor
-		.invoke(&program, &mut store, main, &[], 1000)
-		.unwrap();
-	assert_i64(&store, &result, 1);
-	store.root_release(result).unwrap();
-	assert!(executor.is_idle());
-	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	for source in [C18E_CONTEXT_ONLY_SOURCE, &source] {
+		assert_eq!(legacy_i64(source, &context), 1);
+		let program = compile_source(source, &context).unwrap();
+		assert!(program.entry_ineligible.is_empty());
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let mut store = Store::new(Limits::default()).unwrap();
+		let mut executor = executor(&context);
+		let result = executor
+			.invoke(&program, &mut store, main, &[], 1000)
+			.unwrap();
+		assert_i64(&store, &result, 1);
+		store.root_release(result).unwrap();
+		assert!(executor.is_idle());
+		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+	}
 }
 
 #[test]

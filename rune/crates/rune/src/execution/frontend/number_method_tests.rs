@@ -25,8 +25,20 @@ fn default_modules_certify_every_provider() {
 	}
 }
 
+/// Whether some call looks up its method by the type of the receiver.
+fn looks_up(source: &str, context: &Context) -> bool {
+	use crate::execution::code::{Op, INSTANCE_METHOD};
+	let program = compile(source, context).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+	(0..program.code.functions()).any(|id| {
+		let f = program.code.function(id as u32).unwrap();
+		f.instructions().iter().any(
+			|i| matches!(f.decode(*i).unwrap(), Op::Call { function, .. } if function == INSTANCE_METHOD),
+		)
+	})
+}
+
 #[test]
-fn shared_names_need_a_proven_receiver() {
+fn a_proven_receiver_needs_no_lookup() {
 	let context = Context::with_default_modules().unwrap();
 	for source in [
 		"pub fn main(){1.0.max(2.0)}",
@@ -44,7 +56,7 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){let v=[1];if false{v();}2}",
 		"pub fn main(){let v=[1];{let v=[2.0];v.push(3.0);}v[0].max(2)}",
 	] {
-		assert!(compile(source, &context).is_ok(), "{source}");
+		assert!(!looks_up(source, &context), "{source}");
 	}
 	for source in [
 		"pub fn main(x){x.max(2)}",
@@ -52,25 +64,19 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){let x=2.0;x|=1;x.max(1.0)}",
 		"pub fn main(){'a'.max('b')}",
 		"pub fn main(){1.partial_cmp(2)}",
-		"pub fn main(){1.max::<i64>(2)}",
-		"pub fn main(){1.checked_add::<i64>(2)}",
 		"pub fn main(){(if true{1}else{2.0}).max(1)}",
 		"pub fn main(){(if false{1}else{2.0}).max(1.0)}",
 		"pub fn main(){(if true{1}).max(1)}",
 		"pub fn main(){let n=if true{1}else{2};n.max(1)}",
 		"struct P{x}impl P{fn max(self,v){self.x+v}}pub fn main(){(if true{1}else{2}).max(1)}",
-		r#"pub fn main(){let v=[1];let x=v[0].max(2);(v[0])="bad";x}"#,
-		"pub fn main(){let v=[1];let x=v[0].max(2);(v[0])+=2.0;x}",
 		"pub fn main(){let v=[1];v[0].max(2);if false{v();}2}",
 		"pub fn main(){let v=[1];let v=[1,2.0];v[0].max(2)}",
 		"pub fn main(){let v=[1];let _=v.len();v[0].max(2)}",
+		"pub fn main(){1.max::<i64>(2)}",
+		"pub fn main(){1.checked_add::<i64>(2)}",
 	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
+		assert!(looks_up(source, &context), "{source}");
 	}
-	assert_eq!(
-		refusal("pub fn main(){1.max()}", &context),
-		Some(Refusal::Arity)
-	);
 	assert!(compile("pub fn main(){let f=f64::sqrt;f(1.0)}", &context).is_ok());
 
 	// The receiver proof cannot stand in for the registered pair.
@@ -82,59 +88,26 @@ fn shared_names_need_a_proven_receiver() {
 		"pub fn main(){let v=[1];v[0].max(1)}",
 		"pub fn main(){let v=[1.0];v[0].partial_cmp(2.0)}",
 		"pub fn main(){let v=[1];v[0].max(1.max())}",
-		r#"pub fn main(){let v=[1];v[{if false{let _=async {1};}0}].max(2)}"#,
 	] {
-		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
+		assert!(looks_up(source, &empty), "{source}");
 	}
-	// Once the outer call is admitted, lowering visits its operands even in
-	// an untaken arm or an unused function.
+	// A wrong count is an error of the run, also in a function that no call
+	// reaches.
 	for source in [
+		"pub fn main(){1.max()}",
 		"pub fn main(){(if true{1}else{2}).max(1.max())}",
 		"fn f(){(if true{1}else{2}).max(1.max())} pub fn main(){7}",
+		"pub fn main(){let v=[1];v[0].max(1.max())}",
 	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
+		assert!(looks_up(source, &context), "{source}");
 	}
-	assert_eq!(
-		refusal(
-			r#"pub fn main(){(if true{1}else{let _=async {1};2}).max(1)}"#,
-			&context
-		),
-		Some(Refusal::AsyncBlock)
-	);
 	// Outer group and If cost two. Thirty arms and literals cost sixty.
-	for (tail, expected) in [
-		("(1)", None),
-		("((1))", Some(Refusal::Method)),
-		("(((1)))", Some(Refusal::Method)),
-	] {
+	for (tail, expected) in [("(1)", false), ("((1))", true), ("(((1)))", true)] {
 		let middle = "else if false{1}".repeat(28);
 		let source = std::format!("pub fn main(){{(if true{{{tail}}}{middle}else{{1}}).max(1)}}");
-		assert_eq!(refusal(&source, &context), expected, "{tail}");
+		assert_eq!(looks_up(&source, &context), expected, "{tail}");
 	}
 
-	// A missing pair masks its operands. An admitted pair exposes them.
-	for source in [
-		"pub fn main(){let v=[1];v[0].max(1.max())}",
-		"fn f(){let v=[1];v[0].max(1.max())} pub fn main(){7}",
-	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
-	}
-	assert_eq!(
-		refusal(
-			r#"pub fn main(){let v=[1];v[{if false{let _=b"B";}0}].max(2)}"#,
-			&context
-		),
-		None
-	);
-	assert_eq!(
-		refusal(
-			r#"pub fn main(){let v=[1];v[{if false{let _=async {1};}0}].max(2)}"#,
-			&context
-		),
-		Some(Refusal::AsyncBlock)
-	);
-	// Grouped writes alone refuse Assignment. After a method they
-	// disqualify the proof, so the earlier Method refusal must stand.
 	for source in [
 		r#"pub fn main(){let v=[1];(v[0])="bad";}"#,
 		"pub fn main(){let v=[1];(v[0])+=2.0;}",

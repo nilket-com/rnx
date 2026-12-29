@@ -53,7 +53,9 @@ printf 'one\n1\n' >"$scratch_dir/options.csv"
 printf '1\ntrue\n' >"$scratch_dir/lines"
 compare_file script-method "$scratch_dir/options.csv"
 # Run the same input through normal fallback and directly through stock. A
-# pre-call effect on a runnable fallback is emitted exactly once.
+# pre-call effect on a runnable fallback is emitted exactly once. A name of
+# the host on a receiver that is no host value is a missing method, which the
+# engine reports itself.
 for form in other flag receiver arity factory-arity; do
     case $form in
         other) body='o.with_maintain_order(true);' ;;
@@ -65,13 +67,15 @@ for form in other flag receiver arity factory-arity; do
     printf 'pub fn main(args){println!("before");let o=polars::SortMultipleOptions::new();%sOk(())}\n' "$body" >"$file"
     reference_status=0
     (cd "$scratch_dir" && "$legacy_file_oracle" run options.rn invalid) >"$scratch_dir/want" 2>"$scratch_dir/legacy.err" || reference_status=$?
+    route='engine=legacy refusal='
+    case $form in receiver) route='engine=execution native-requested=' ;; esac
     case $form in other) test "$reference_status" = 0 && grep -Fxq before "$scratch_dir/want";; *) test "$reference_status" = 1;; esac
     for mode in off on; do
         code=0
         (cd "$scratch_dir" && "$stock" run --native="$mode" --debug-engine options.rn invalid) >"$scratch_dir/got" 2>"$scratch_dir/route" || code=$?
         test "$code" = "$reference_status"
-        grep -q '^rnx: engine=legacy refusal=' "$scratch_dir/route"
-        sed '/^rnx: engine=legacy /d' "$scratch_dir/route" >"$scratch_dir/actual.err"
+        grep -q "^rnx: $route" "$scratch_dir/route"
+        sed '/^rnx: engine=/d' "$scratch_dir/route" >"$scratch_dir/actual.err"
         cmp "$scratch_dir/want" "$scratch_dir/got"
         cmp "$scratch_dir/legacy.err" "$scratch_dir/actual.err"
         parity_case "options-$form-$mode" "$reference_status" "$code" "$scratch_dir/got" "$scratch_dir/actual.err"

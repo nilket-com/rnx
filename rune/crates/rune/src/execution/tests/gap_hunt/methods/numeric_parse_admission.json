@@ -4,6 +4,11 @@
     "record": "0505",
     "policy": "Exact live stock observation for a range receiver"
   },
+  "055": {
+    "source_sha256": "a06b669cbf7d145f865b13013bcf61bfc82f27037076a4306813e41cf172dca2",
+    "label": "refuse/registered/protocol-alias-eq",
+    "policy": "Exact-stock-admission"
+  },
   "056": {
     "source_sha256": "0dd214f616da1d349cfc4c9d1c492feba1b8b8fc50b46b202b633882c8ca2372",
     "record": "0506",

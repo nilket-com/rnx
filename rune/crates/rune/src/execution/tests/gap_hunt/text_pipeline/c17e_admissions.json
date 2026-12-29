@@ -130,6 +130,258 @@
     "fuel": 200000,
     "disposition": "Exact"
    }
+  },
+  "118": {
+   "legacy": {
+    "label": "unwrap/arity/118",
+    "source_sha256": "494ebf902e90993df3b6e6042bea7aa78c59391f2cba7adfab53994addee063e",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "8f72c9c8ce89669eb77ce3f236141b9d806bedc4a34cd34a4c974d5c82a02ea4"
+   },
+   "admitted": {
+    "label": "unwrap/arity/118",
+    "source_sha256": "494ebf902e90993df3b6e6042bea7aa78c59391f2cba7adfab53994addee063e",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "119": {
+   "legacy": {
+    "label": "unwrap/arity/119",
+    "source_sha256": "40e2a33f13099a41a017b97f91ffd2ff3122324ed6b96f5ee2372fb03449ba81",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "152ec0eff24f35874c4d3a1b9d60846c48e65ad9b4f5c5d21029bf6afce8dc7b"
+   },
+   "admitted": {
+    "label": "unwrap/arity/119",
+    "source_sha256": "40e2a33f13099a41a017b97f91ffd2ff3122324ed6b96f5ee2372fb03449ba81",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "120": {
+   "legacy": {
+    "label": "unwrap/arity/120",
+    "source_sha256": "ed35afb0a5fd8bb80b6861cff9ac4feaf08977c752fd261d06813f79a3f44035",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "43632eb50282a87c9f99982760a4adf0233e47224059b4693d5116f5a5d4de88"
+   },
+   "admitted": {
+    "label": "unwrap/arity/120",
+    "source_sha256": "ed35afb0a5fd8bb80b6861cff9ac4feaf08977c752fd261d06813f79a3f44035",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "121": {
+   "legacy": {
+    "label": "unwrap/arity/121",
+    "source_sha256": "7677b223901f7a714854d9a6b6c99a27a85ad9f3cd6cbbf5e27780bef1d81a4d",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "ac58d0717d0e6fccdb84be2b69c7068794833e5d49bab2ea42124ceb6026b26f"
+   },
+   "admitted": {
+    "label": "unwrap/arity/121",
+    "source_sha256": "7677b223901f7a714854d9a6b6c99a27a85ad9f3cd6cbbf5e27780bef1d81a4d",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "122": {
+   "legacy": {
+    "label": "unwrap/arity/122",
+    "source_sha256": "13551ec4d2c165f226a49492de99ad0bf822643e9aafe109239ec0bc7692d226",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "37a901abe8f12dbb1e7da06bf69af5dde511ec6a5c8b255dc4ffb6db7753bd20"
+   },
+   "admitted": {
+    "label": "unwrap/arity/122",
+    "source_sha256": "13551ec4d2c165f226a49492de99ad0bf822643e9aafe109239ec0bc7692d226",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "123": {
+   "legacy": {
+    "label": "unwrap/arity/123",
+    "source_sha256": "b38e1201e2fc137674684110c2689efc2b56231b699670d08402f1ed7cc1b1b0",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "12f7e342108f9a88889163b65bf80b7de87bd5ebdfcffa717dc2225224db94db"
+   },
+   "admitted": {
+    "label": "unwrap/arity/123",
+    "source_sha256": "b38e1201e2fc137674684110c2689efc2b56231b699670d08402f1ed7cc1b1b0",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "124": {
+   "legacy": {
+    "label": "unwrap/arity/124",
+    "source_sha256": "c5c42603700d4343efe180e37c82a49c7aaac4e0c78118d28ab8e6b91f48b21c",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "dd2f0c8abcffb79fe37598cc705239c78496713a795f95108c0714202ba8328a"
+   },
+   "admitted": {
+    "label": "unwrap/arity/124",
+    "source_sha256": "c5c42603700d4343efe180e37c82a49c7aaac4e0c78118d28ab8e6b91f48b21c",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "125": {
+   "legacy": {
+    "label": "unwrap/arity/125",
+    "source_sha256": "b64f70dd1947f2a5eb9e4884060e6357f5288d348e42616b55647cd03071ae57",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "feca3318ba555da121513c371a1e51f613f8fce7ff1b37c896deb6099a058b03"
+   },
+   "admitted": {
+    "label": "unwrap/arity/125",
+    "source_sha256": "b64f70dd1947f2a5eb9e4884060e6357f5288d348e42616b55647cd03071ae57",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "153": {
+   "legacy": {
+    "label": "arity/skip/153",
+    "source_sha256": "942e1ad8c2b8444fd96497afb7569db040e94ef91b8cb2c8b48800b303437a0f",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "fdfde870b9fae18dbe54dd4eec8bc6f73c6204e8db7367c52db955ce49f41375"
+   },
+   "admitted": {
+    "label": "arity/skip/153",
+    "source_sha256": "942e1ad8c2b8444fd96497afb7569db040e94ef91b8cb2c8b48800b303437a0f",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "154": {
+   "legacy": {
+    "label": "arity/skip/154",
+    "source_sha256": "e574cff17d2cc72c648a2ca2a287ddcc21eef314c7e79d9df90c09375ba46a71",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "fdeb25c52bfceb8bc94eb8f84ca2e3a8e4fd9a7894b01e5e35872fa1310ed429"
+   },
+   "admitted": {
+    "label": "arity/skip/154",
+    "source_sha256": "e574cff17d2cc72c648a2ca2a287ddcc21eef314c7e79d9df90c09375ba46a71",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "159": {
+   "legacy": {
+    "label": "arity/take/159",
+    "source_sha256": "491a188d5471ccd10f54e51506b720ab2e51fefc8b1ce4b4d26dd2dae90e6cea",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "91a3b7ab79bc1152074f80274a0fe54a77be438654652f6c7574f105e86ee297"
+   },
+   "admitted": {
+    "label": "arity/take/159",
+    "source_sha256": "491a188d5471ccd10f54e51506b720ab2e51fefc8b1ce4b4d26dd2dae90e6cea",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "160": {
+   "legacy": {
+    "label": "arity/take/160",
+    "source_sha256": "5d5124d6dcf0ac0985d2d070aea7e43acd2d12d10746f27e8f383ddbfe3f625f",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "c3362e0790d8c231a44f8020d1368dac747d040e600ac012f0ff744a5e8cc73d"
+   },
+   "admitted": {
+    "label": "arity/take/160",
+    "source_sha256": "5d5124d6dcf0ac0985d2d070aea7e43acd2d12d10746f27e8f383ddbfe3f625f",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "161": {
+   "legacy": {
+    "label": "arity/chars",
+    "source_sha256": "03ebd768c89e4201b2bd3fb2ac5d4ebbab398e71f93c9d6c7fd39b65d58741de",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "95b0faea0b33d5d6f4a206e83de80b46ed5126397bdcf84fb08631b0a84eb9d9"
+   },
+   "admitted": {
+    "label": "arity/chars",
+    "source_sha256": "03ebd768c89e4201b2bd3fb2ac5d4ebbab398e71f93c9d6c7fd39b65d58741de",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
+  },
+  "162": {
+   "legacy": {
+    "label": "arity/count",
+    "source_sha256": "a01c169e91027be603aa7a3f19aa42e14795f6f5bacba5ffccf470de76bfd973",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-arity",
+    "stock_status": "error",
+    "stock_observation_sha256": "7294cd16836b29a0246bf73484542d516fe23834801a164a0f072af376fad3bc"
+   },
+   "admitted": {
+    "label": "arity/count",
+    "source_sha256": "a01c169e91027be603aa7a3f19aa42e14795f6f5bacba5ffccf470de76bfd973",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
   }
  }
 }

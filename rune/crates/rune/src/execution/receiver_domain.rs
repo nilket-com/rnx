@@ -34,8 +34,10 @@ pub(super) const RESERVED: [Hash; 20] = [
 	crate::runtime::object::RuneValues::HASH,
 ];
 
+#[cfg(test)]
 const REPRESENTED: usize = 3;
 
+#[cfg(test)]
 pub(super) fn unreachable(receiver: Hash) -> bool {
 	RESERVED[REPRESENTED..].contains(&receiver)
 }

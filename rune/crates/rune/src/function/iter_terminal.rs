@@ -514,15 +514,6 @@ impl Closure {
 		)
 	}
 
-	/// How many arguments the call passes to its function value, if it takes one.
-	pub(crate) const fn passes(self) -> Option<u32> {
-		match self {
-			Self::Enumerate | Self::Chain | Self::Rev => None,
-			Self::Fold | Self::Reduce => Some(2),
-			_ => Some(1),
-		}
-	}
-
 	/// The function's bit in `CompileTransaction::checked_closure`.
 	pub(crate) const fn bit(self) -> u16 {
 		1 << self as u16

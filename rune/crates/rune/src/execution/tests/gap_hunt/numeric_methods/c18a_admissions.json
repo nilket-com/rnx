@@ -22,18 +22,7 @@
     "classification": "Inherited-refusal"
    },
    "admitted": {
-    "fresh": {
-     "location": {
-      "end": 132,
-      "source": 0,
-      "start": 120
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 120, end: 132 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-     "refusal": "Method",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 120:132, kind: Custom { error: \"Method\" } }) })]",
-    "classification": "Inherited-refusal"
+    "classification": "Exact"
    }
   },
   {

@@ -1,10 +1,10 @@
 {"args": 7, "forms": 10, "parts": {
-  "shadow-0": ["abs", "char_at", "checked_div", "contains", "filter_map", "is_empty", "map", "parse", "product", "saturating_add", "sqrt", "unwrap_or"],
-  "shadow-1": ["all", "checked_mul", "contains_key", "find", "is_alphabetic", "is_err", "max", "push", "saturating_mul", "split_once", "starts_with", "wrapping_abs"],
-  "shadow-2": ["any", "checked_pow", "count", "flat_map", "is_alphanumeric", "is_none", "min", "reduce", "saturating_pow", "split_str", "sum", "wrapping_add"],
-  "shadow-3": ["ceil", "checked_rem", "ends_with", "floor", "is_control", "is_ok", "next", "remove", "saturating_sub", "take", "to_digit", "wrapping_div"],
-  "shadow-4": ["chain", "checked_sub", "enumerate", "fold", "is_lowercase", "is_some", "partial_cmp", "replace", "signum", "to_i64", "to_lowercase", "wrapping_mul"],
-  "shadow-5": ["chars", "clone", "exp", "from_i64", "is_numeric", "iter", "pow", "rev", "skip", "to_string", "to_uppercase", "wrapping_pow"],
-  "shadow-6": ["checked_abs", "cmp", "expect", "get", "is_uppercase", "len", "powf", "round", "sort_by", "trim", "trim_end", "wrapping_rem"],
-  "shadow-7": ["checked_add", "collect", "filter", "insert", "is_whitespace", "ln", "powi", "saturating_abs", "split", "unwrap", "wrapping_sub"]
+  "shadow-0": ["abs", "and_then", "cbrt", "char_at", "checked_div", "contains", "exp2", "filter_map", "from_i64_vec", "intersection", "is_empty", "is_negative", "le", "map", "nth", "parse", "pop", "product", "reserve_exact", "saturating_add", "size_hint", "sqrt", "transpose", "unwrap_or"],
+  "shadow-1": ["all", "as_bytes", "checked_mul", "clamp", "contains_key", "extend", "find", "from_iter", "into_bytes", "is_alphabetic", "is_err", "is_normal", "log", "max", "nth_back", "pop_back", "push", "resize", "saturating_mul", "sort", "split_once", "starts_with", "union", "wrapping_abs"],
+  "shadow-2": ["any", "as_vec", "checked_pow", "clear", "count", "extend_str", "flat_map", "from_str", "into_iter", "is_alphanumeric", "is_none", "is_positive", "log10", "min", "of_val", "pop_front", "reduce", "resume", "saturating_pow", "split_str", "sum", "sum_if", "unwrap_or_else", "wrapping_add"],
+  "shadow-3": ["asin", "ceil", "checked_rem", "cos", "ends_with", "filled", "floor", "from_utf8", "into_vec", "is_control", "is_ok", "is_readable", "log2", "next", "ok", "push_back", "remove", "rotate_left", "saturating_sub", "take", "tan", "to_digit", "values", "wrapping_div"],
+  "shadow-4": ["atan", "chain", "checked_sub", "difference", "enumerate", "first", "fold", "from_vec", "is_exclusive", "is_lowercase", "is_some", "is_subnormal", "lt", "ok_or", "partial_cmp", "push_front", "replace", "rotate_right", "signum", "to", "to_i64", "to_lowercase", "with_capacity", "wrapping_mul"],
+  "shadow-5": ["atan2", "chars", "clone", "div_euclid", "exp", "from", "from_i64", "front", "is_finite", "is_numeric", "is_writable", "iter", "ne", "ok_or_else", "pow", "push_str", "rev", "shared", "skip", "to_degrees", "to_string", "to_uppercase", "wrapping_pow", "zip"],
+  "shadow-6": ["back", "checked_abs", "cmp", "dot", "expect", "from_bool_vec", "ge", "get", "is_infinite", "is_uppercase", "keys", "len", "new", "peek", "powf", "rem_euclid", "round", "shrink_to_fit", "sort_by", "to_radians", "trim", "trim_end", "wrapping_rem"],
+  "shadow-7": ["acos", "capacity", "checked_add", "collect", "eq", "filter", "from_f64_vec", "gt", "insert", "is_nan", "is_whitespace", "last", "ln", "next_back", "peekable", "powi", "reserve", "saturating_abs", "sin", "split", "to_vec", "unwrap", "wrapping_sub"]
 }}

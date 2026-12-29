@@ -2,9 +2,9 @@
  "rule": "O1b fresh dispositions: Exact rows equal the stock row; Intentional-fix-both rows equal the stock row observed after the O1b loop release; Intentional-D1 rows name the missing method; Inherited-kind rows keep the O1 borrow-kind difference; Inherited-refusal rows are refused before invocation and pinned",
  "summary": {
   "classifications": {
-   "Exact": 48,
+   "Exact": 49,
    "Inherited-kind": 5,
-   "Inherited-refusal": 7,
+   "Inherited-refusal": 6,
    "Intentional-D1": 8,
    "Intentional-fix-both": 12
   }
@@ -438,18 +438,7 @@
    "source_sha256": "c975e2492c4a8ce8cd87ad6471db07ff9eeec0e7797cc74d22096a2fa13ffd48",
    "stock_canonical_sha256": "f11205ad469f3ebea71c11a71716d89e85bd1c922b78394d03d27e8041c99f9c",
    "stock_fix_both": false,
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 73,
-     "source": 0,
-     "start": 52
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 52, end: 73 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 52:73, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 47,

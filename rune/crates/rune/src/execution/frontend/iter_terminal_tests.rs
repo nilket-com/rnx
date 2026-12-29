@@ -39,24 +39,18 @@ fn direct_chains_and_proved_cursors_are_admitted() {
 		"pub fn main(){[1,2].iter().skip(1).next()}",
 		"pub fn main(){let n=0;for x in [1,2].iter().take(1){n+=x;}n}",
 		"pub fn main(){let it=[1].iter();it.count()}",
+		"pub fn main(){[1].iter().count(1)}",
+		"pub fn main(){[1].iter().sum()}",
+		"pub fn main(){[1].iter().sum::<i64>(2)}",
 		"pub fn main(){let it=std::iter::range(0,3);it.sum::<i64>()}",
 		"pub fn main(){let it=std::iter::range(0,3);let n=0;for x in it{n+=x;}(n,it.next())}",
 	] {
 		assert!(compile(source, &context).is_ok(), "{source}");
 	}
-	for source in [
-		"pub fn main(){[1].iter().sum()}",
-		"use std::collections::HashSet; pub fn main(){[1].iter().collect::<HashSet>()}",
-	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
-	}
-	for source in [
-		"pub fn main(){[1].iter().count(1)}",
-		"pub fn main(){[1].iter().sum::<i64>(2)}",
-		"pub fn main(){std::iter::range(1)}",
-	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
-	}
+	let source = "use std::collections::HashSet; pub fn main(){[1].iter().collect::<HashSet>()}";
+	assert_eq!(refusal(source, &context), Some(Refusal::Method));
+	let source = "pub fn main(){std::iter::range(1)}";
+	assert_eq!(refusal(source, &context), Some(Refusal::Arity));
 	assert!(compile("pub fn main(){let f=std::iter::range;f(0,1)}", &context).is_ok());
 	// A script `next` closes the adapter `next` and `for` certificate (C14b).
 	assert_eq!(

@@ -784,29 +784,6 @@ fn proven_receiver_exclusions_keep_unmodeled_refusals() {
 }
 
 #[test]
-fn deferred_refusal_keeps_the_frozen_object_diagnostic() {
-	let source = "use c17b::tap;struct P{x}struct T(a)enum E{A,B(x)}impl T{fn len(self){99}fn is_empty(self){false}}pub fn main(){(T(1).len(),T(1).is_empty(),#{}.len(),#{}.is_empty())}pub fn c17b_reuse(){7}";
-	let mut context = Context::with_default_modules().unwrap();
-	let mut module = crate::Module::with_item(["c17b"]).unwrap();
-	module
-		.host_function("tap", |_: i64, value: i64| value)
-		.unwrap();
-	context.install(module).unwrap();
-	let mut sources = Sources::new();
-	sources
-		.insert(crate::Source::new("c17b.rn", source).unwrap())
-		.unwrap();
-	let mut diagnostics = Diagnostics::new();
-	let error = super::compile(&mut sources, &context, &mut diagnostics, 16)
-		.err()
-		.unwrap();
-	assert_eq!(error.refusal, Some(Refusal::Method));
-	assert_eq!(error.location.unwrap().start, 140);
-	assert_eq!(error.location.unwrap().end, 149);
-	assert_eq!(std::format!("{:?}", diagnostics.diagnostics()), "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 140:149, kind: Custom { error: \"Method\" } }) }), Warning(WarningDiagnostic { source_id: 0, kind: NotUsed { span: 0:13, context: None } })]");
-}
-
-#[test]
 fn deferred_refusal_paths_always_emit_the_compile_diagnostic() {
 	for source in [
 		"struct R;impl R{fn capacity(self){7}}fn make(x){x}pub fn main(){make(1).capacity()}",
@@ -833,43 +810,33 @@ fn deferred_refusal_paths_always_emit_the_compile_diagnostic() {
 
 #[test]
 fn deferred_refusals_keep_all_body_diagnostics_and_the_closure_span() {
-	let cases: Json =
-		serde_json::from_str(include_str!("../tests/gap_hunt/numeric_methods/cases.json")).unwrap();
-	let rules: Json = serde_json::from_str(include_str!(
-		"../tests/gap_hunt/numeric_methods/dispositions.json"
-	))
-	.unwrap();
-	let row = &cases[316];
-	assert_eq!(row["label"], "script/impl-partial_cmp-sort");
-	let source = row["source"].as_str().unwrap();
-	let mut context = Context::with_default_modules().unwrap();
-	let mut module = crate::Module::with_item(["c17c"]).unwrap();
-	module
-		.host_function("tap", |_: i64, value: i64| value)
-		.unwrap();
-	context.install(module).unwrap();
+	let source =
+		r#"fn g(a){a.split_str(|c|c)}pub fn main(){let f=|a|(a.split(|c|c),1);(f("a"),g("a"))}"#;
+	let context = Context::with_default_modules().unwrap();
 	let mut sources = Sources::new();
 	sources
-		.insert(crate::Source::new("c17c.rn", source).unwrap())
+		.insert(crate::Source::memory(source).unwrap())
 		.unwrap();
 	let mut diagnostics = Diagnostics::new();
 	let error = super::compile(&mut sources, &context, &mut diagnostics, 16)
 		.err()
 		.unwrap();
 	assert_eq!(error.refusal, Some(Refusal::Method));
-	assert_eq!(error.location.unwrap().start, 156);
-	assert_eq!(error.location.unwrap().end, 172);
-	assert_eq!(
-		json!(std::format!(
-			"{:?}",
-			diagnostics
-				.diagnostics()
-				.iter()
-				.filter(|d| !matches!(d, crate::diagnostics::Diagnostic::Warning(_)))
-				.collect::<std::vec::Vec<_>>()
-		)),
-		rules["rows"][316]["diagnostics"]
-	);
+	let at = error.location.unwrap();
+	assert_eq!(&source[at.start as usize..at.end as usize], "a.split(|c|c)");
+	let found = diagnostics
+		.diagnostics()
+		.iter()
+		.filter_map(|d| match d {
+			crate::diagnostics::Diagnostic::Fatal(fatal) => fatal.as_compile_error(),
+			_ => None,
+		})
+		.map(|error| {
+			assert_eq!(error.to_string(), "Method");
+			&source[error.span().range()]
+		})
+		.collect::<std::vec::Vec<_>>();
+	assert_eq!(found, ["(a.split(|c|c),1)", "a.split_str(|c|c)"]);
 }
 
 #[path = "field_receiver_tests.rs"]

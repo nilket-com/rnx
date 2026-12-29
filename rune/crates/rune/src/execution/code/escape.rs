@@ -76,8 +76,13 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 			| WrappingRem | SaturatingAdd | SaturatingSub | SaturatingMul | CheckedAbs
 			| WrappingAbs | SaturatingAbs | Signum | ToI64 | FromI64 | IsAlphabetic
 			| IsAlphanumeric | IsControl | IsLowercase | IsNumeric | IsUppercase | IsWhitespace
-			| ToDigit | Parse => false,
+			| ToDigit | Parse | Acos | Asin | Atan | Cbrt | Cos | Exp2 | Log2 | Log10 | Sin
+			| Tan | ToDegrees | ToRadians | Atan2 | DivEuclid | Log | RemEuclid | Clamp
+			| IsFinite | IsInfinite | IsNan | IsNormal | IsSubnormal | IsNegative | IsPositive => false,
 		});
+	}
+	if crate::function::library::Operation::from_id(id).is_some() {
+		return Some(false);
 	}
 	if let Some(effect) = numeric::Call::from_id(id) {
 		use numeric::Call::*;

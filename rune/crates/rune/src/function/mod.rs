@@ -356,6 +356,8 @@ pub(crate) mod held;
 pub(crate) mod iter_terminal;
 
 #[cfg(feature = "execution")]
+pub(crate) mod library;
+#[cfg(feature = "execution")]
 pub(crate) mod numeric;
 
 #[cfg(feature = "execution")]

@@ -3,6 +3,114 @@ use super::*;
 use crate::execution::error::{Detail, HostCause, IntTarget, IntValue, MovedAccess, TypeName};
 
 impl Store {
+	/// A method that all types with a comparison have, or one of `Option` and
+	/// `Result` that calls no function.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn library_method(
+		&mut self,
+		operation: crate::function::library::Operation,
+		receiver: Value,
+		argument: Value,
+	) -> Result<Value> {
+		use crate::execution::arithmetic::{self, Binary};
+		use crate::function::library::Operation as O;
+		use core::cmp::Ordering;
+		let op = match operation {
+			O::Eq => Binary::Eq,
+			O::Ne => Binary::Ne,
+			O::Lt | O::PartialCmp => Binary::Lt,
+			O::Le => Binary::Le,
+			O::Gt => Binary::Gt,
+			O::Ge => Binary::Ge,
+			O::Min | O::Max => {
+				let order = self.method_cmp(receiver, argument)?;
+				// Among equals, `min` keeps the receiver and `max` the argument.
+				let first = (order == Value::Ordering(Ordering::Greater)) == (operation == O::Max);
+				let value = if first { receiver } else { argument };
+				self.retain(value)?;
+				return Ok(value);
+			}
+			O::Ok => {
+				let (_, success, payload) = self.variant_parts(receiver)?;
+				return self.variant(Type::Option, success, payload.filter(|_| success));
+			}
+			O::OkOr => {
+				let (_, some, payload) = self.variant_parts(receiver)?;
+				let payload = if some { payload } else { Some(argument) };
+				return self.variant(Type::Result, some, payload);
+			}
+			O::Transpose => return self.transpose(receiver),
+			O::CheckOption => {
+				self.check_callback_conversion(receiver, TypeName::Option)?;
+				let (tag, some, payload) = self.variant_parts(receiver)?;
+				return self.variant(tag, some, payload);
+			}
+		};
+		let integer = |value| matches!(value, Value::I64(_) | Value::U64(_));
+		if integer(receiver) && !integer(argument) {
+			return Err(self.cmp_argument_number(argument)?);
+		}
+		// These receivers accept their own type only.
+		let own = match receiver {
+			Value::F64(_) => Some((TypeName::F64, matches!(argument, Value::F64(_)))),
+			Value::Ordering(_) => {
+				Some((TypeName::Ordering, matches!(argument, Value::Ordering(_))))
+			}
+			_ => None,
+		};
+		if let Some((expected, false)) = own {
+			return Err(self.cmp_argument_type(expected, argument)?);
+		}
+		// Unit is an empty tuple here.
+		let order = if receiver == Value::Unit && argument != Value::Unit {
+			let empty = self.literal_list(Type::Tuple, &[])?;
+			let order = self.compare_named(op, empty, argument);
+			self.release(empty)?;
+			order?
+		} else {
+			self.compare_named(op, receiver, argument)?
+		};
+		if operation == O::PartialCmp {
+			let payload = order.map(Value::Ordering);
+			return self.variant(Type::Option, payload.is_some(), payload);
+		}
+		arithmetic::compare(
+			op,
+			order == Some(Ordering::Equal),
+			order == Some(Ordering::Less),
+			order == Some(Ordering::Greater),
+		)
+	}
+
+	/// `Option.transpose`, whose payload is a `Result`.
+	fn transpose(&mut self, receiver: Value) -> Result<Value> {
+		let (_, some, payload) = self.variant_parts(receiver)?;
+		let Some(payload) = payload.filter(|_| some) else {
+			let none = self.variant(Type::Option, false, None)?;
+			let result = self.variant(Type::Result, true, Some(none));
+			self.release(none)?;
+			return result;
+		};
+		let found = self
+			.diagnostic_type(payload)
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		if found != TypeName::Result {
+			return Err(err(ErrorKind::Type).with_detail(Detail::ExpectedType {
+				expected: TypeName::Result,
+				found,
+			}));
+		}
+		let (_, success, inner) = self.variant_parts(payload)?;
+		if !success {
+			return self.variant(Type::Result, false, inner);
+		}
+		let some = self.variant(Type::Option, true, inner)?;
+		let result = self.variant(Type::Result, true, Some(some));
+		self.release(some)?;
+		result
+	}
+
 	fn cmp_argument_number(&self, value: Value) -> Result<Error> {
 		Ok(
 			err(ErrorKind::Type).with_detail(Detail::NumericArgumentNumber {

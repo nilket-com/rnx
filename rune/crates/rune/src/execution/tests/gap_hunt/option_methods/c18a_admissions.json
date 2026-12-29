@@ -151,18 +151,7 @@
     "classification": "Inherited-refusal"
    },
    "admitted": {
-    "fresh": {
-     "location": {
-      "end": 160,
-      "source": 0,
-      "start": 143
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 143, end: 160 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-     "refusal": "Method",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 143:160, kind: Custom { error: \"Method\" } }) })]",
-    "classification": "Inherited-refusal"
+    "classification": "Exact"
    }
   }
  ]

@@ -110,12 +110,28 @@ fn indexed(text: &str, loader: &mut dyn compile::SourceLoader) -> (Result<Progra
 	(result, false)
 }
 
+/// Whether some function calls the numeric intrinsic of `name` directly.
+fn proven(program: &Program, name: &str) -> bool {
+	use crate::function::numeric::{Call, Method};
+	let method = [Method::Abs, Method::Round, Method::Powf]
+		.into_iter()
+		.find(|m| m.name() == name)
+		.unwrap();
+	(0..program.code.functions()).any(|id| {
+		let f = program.code.function(id as u32).unwrap();
+		f.instructions().iter().any(|i| {
+			matches!(f.decode(*i).unwrap(), super::super::code::Op::Call { function, .. }
+				if function == Call::method(method).id())
+		})
+	})
+}
+
 #[test]
 #[cfg_attr(
 	miri,
 	ignore = "compiles source and standard Context; native CI checks indexing"
 )]
-fn script_numeric_names_close_method_admission_in_every_indexing_scope() {
+fn script_numeric_names_leave_the_method_to_the_run_in_every_indexing_scope() {
 	for name in ["abs", "round", "powf"] {
 		for source in [
 		"pub struct Foo; impl Foo { fn abs(self) { 1 } } pub fn main(){ (-2.0).abs() }",
@@ -126,14 +142,14 @@ fn script_numeric_names_close_method_admission_in_every_indexing_scope() {
 		let source = rename(source, name);
 		let (result, diagnostic) = indexed(&source, &mut NoopSourceLoader::default());
 		assert!(!diagnostic, "{source}");
-		assert_eq!(result.err().unwrap().refusal, Some(Refusal::Method), "{source}");
+		assert!(!proven(&result.unwrap(), name), "{source}");
 	}
 		let (result, diagnostic) = indexed(
 			&rename("pub fn main(){ (-2.0).abs() }", name),
 			&mut NoopSourceLoader::default(),
 		);
 		assert!(!diagnostic);
-		assert!(result.is_ok());
+		assert!(proven(&result.unwrap(), name));
 	}
 }
 
@@ -142,7 +158,7 @@ fn script_numeric_names_close_method_admission_in_every_indexing_scope() {
 	miri,
 	ignore = "compiles source and standard Context; native CI checks indexing"
 )]
-fn later_loaded_impl_closes_name_before_any_lowering() {
+fn later_loaded_impl_counts_before_any_lowering() {
 	for name in ["abs", "round", "powf"] {
 		let mut loader = Loader { loads: 0, name };
 		let (result, diagnostic) = indexed(
@@ -151,7 +167,7 @@ fn later_loaded_impl_closes_name_before_any_lowering() {
 		);
 		assert_eq!(loader.loads, 1);
 		assert!(!diagnostic);
-		assert_eq!(result.err().unwrap().refusal, Some(Refusal::Method));
+		assert!(!proven(&result.unwrap(), name));
 	}
 }
 
@@ -188,14 +204,17 @@ fn rename(source: &str, name: &str) -> std::string::String {
 
 #[test]
 fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals() {
-	let source = "struct Foo; impl Foo { fn abs(self) { 1 } } pub fn main() { (-2.0).abs() }";
+	let source = "pub fn main() { \"a b\".split(|c| true) }";
 	let (result, diagnostic) = indexed(source, &mut NoopSourceLoader::default());
 	assert!(!diagnostic);
 	let error = result.err().unwrap();
 	assert_eq!(error.kind, ErrorKind::Unsupported);
 	assert_eq!(error.refusal, Some(Refusal::Method));
 	let at = error.location.unwrap();
-	assert_eq!(&source[at.start as usize..at.end as usize], "(-2.0).abs()");
+	assert_eq!(
+		&source[at.start as usize..at.end as usize],
+		"\"a b\".split(|c| true)"
+	);
 }
 
 #[test]

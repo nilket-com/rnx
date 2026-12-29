@@ -63,6 +63,7 @@ pub enum TypeName {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinarySymbol {
 	Cmp,
+	PartialEq,
 	PartialCmp,
 	Add,
 	Sub,
@@ -764,6 +765,7 @@ impl fmt::Display for BinarySymbol {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.write_str(match self {
 			Self::Cmp => "CMP",
+			Self::PartialEq => "PARTIAL_EQ",
 			Self::PartialCmp => "PARTIAL_CMP",
 			Self::Add => "+",
 			Self::Sub => "-",

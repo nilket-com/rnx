@@ -13,6 +13,7 @@ mod async_blocks;
 mod dynamic_methods;
 mod packed_array;
 pub(super) use dynamic_methods::native_function as native_method_function;
+pub(super) use held::library_function;
 mod generators;
 pub(super) mod held;
 mod held_await;
@@ -3210,10 +3211,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let callback = (hash == name_hash)
 			.then(|| crate::function::variant::Callback::from_name(hash))
 			.flatten();
-		if let Some(method) = callback.filter(|_| self.direct_result(target)) {
-			let &[argument] = call.args else {
-				return Err(result_callbacks::refusal(method, self.location(span)));
-			};
+		if let (Some(method), &[argument]) =
+			(callback.filter(|_| self.direct_result(target)), call.args)
+		{
 			if !self.context.result_callback(method) {
 				return Err(result_callbacks::refusal(method, self.location(span)));
 			}

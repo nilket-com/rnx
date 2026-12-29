@@ -105,7 +105,6 @@ fn unproven_array_uses_fall_back_before_file_effects() {
 		"for value in a {println!(\"{}\",value);}",
 		"a.unregistered();",
 		"[a]",
-		"let _ = \"1\".parse::<u64>();",
 	] {
 		fs::write(&*path,format!("pub fn main(_){{println!(\"entered\");let a=std::num::Array::from_i64_vec([1]);println!(\"{{}}\",a[0]);{body}}}")).unwrap();
 		let stock = run(&path, None);

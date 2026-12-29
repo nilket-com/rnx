@@ -2917,7 +2917,9 @@ impl Executor {
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let (cell, function) = store.waiting_comparison()?;
-		let (Op::Binary { out, .. }, Value::Function { code: owner, id }) = (op, function) else {
+		let (Op::Binary { out, .. } | Op::Call { out, .. }, Value::Function { code: owner, id }) =
+			(op, function)
+		else {
 			return Err(invalid());
 		};
 		if owner != code.id() {

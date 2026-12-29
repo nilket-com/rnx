@@ -3,8 +3,8 @@
     "rows": 120,
     "classifications": {
       "Exact": 86,
-      "Inherited-refusal": 10,
-      "Intentional-D1": 4,
+      "Inherited-refusal": 9,
+      "Intentional-D1": 5,
       "Frontend-refusal": 10,
       "Inherited-diagnostic": 10
     },
@@ -1610,18 +1610,56 @@
       "label": "call/method-on-type-value",
       "source_sha256": "34972032b8c2e9d68b9523d81912ab933ac7d2fafce8112503c3b459b32ef5d8",
       "stock_row_sha256": "4ceb27b0f6b6fd98e961120c2d19071d421cd92a1bd0f40a74b314f59cdbeab4",
+      "classification": "Intentional-D1",
       "fresh": {
-        "location": {
-          "end": 162,
-          "source": 0,
-          "start": 155
+        "diagnostics": "[]",
+        "logical": {
+          "context": [],
+          "frames": [
+            {
+              "location": {
+                "end": 162,
+                "source": 0,
+                "start": 155
+              },
+              "role": "Origin"
+            }
+          ],
+          "rendered": "Type `std::any::Type` has no method named `new`\n  at c16h.rn:1:156"
         },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 155, end: 162 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
+        "observation": {
+          "events": [],
+          "outcome": {
+            "chain": [],
+            "class": "Type",
+            "display": "Type `std::any::Type` has no method named `new`",
+            "kind": "MissingInstanceFunction { hash: 0x1deed9ef108271f3, instance: Any(AnyTypeInfo { full_name: 0x<process-local>, hash: 0xbd7ccf79d00ee140 }) }",
+            "sites": [
+              {
+                "end": 162,
+                "source": 0,
+                "start": 155
+              }
+            ],
+            "status": "error"
+          },
+          "reuse": {
+            "graph": {
+              "nodes": [
+                [
+                  "I64",
+                  "0x1cad9186c9641c4f",
+                  "7"
+                ]
+              ],
+              "root": 0
+            },
+            "status": "value"
+          }
+        }
       },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 155:162, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "fresh_display": "Type `std::any::Type` has no method named `new`",
+      "stock_display": "Type `std::any::Type` has no matching method"
     },
     {
       "index": 106,

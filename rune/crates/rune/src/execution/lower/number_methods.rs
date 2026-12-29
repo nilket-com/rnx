@@ -108,12 +108,7 @@ impl Lower<'_, '_> {
 				if let Some(m) = Method::from_hash(hash) {
 					Pair::new(m, receiver)?;
 					return match m {
-						Method::Sqrt
-						| Method::Floor
-						| Method::Ceil
-						| Method::Exp
-						| Method::Ln
-						| Method::Powi => Some(Receiver::F64),
+						m if m.float_result() => Some(Receiver::F64),
 						Method::ToI64 => Some(Receiver::I64),
 						Method::Min
 						| Method::Max

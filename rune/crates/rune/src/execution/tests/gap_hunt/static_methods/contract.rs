@@ -188,10 +188,9 @@ fn verify_case(
 	assert_eq!(hex(stderr), hex(&stock_run.stderr), "stderr");
 }
 
-const EXPECTED_COUNTS: [(&str, u64); 5] = [
-	("Exact", 132),
-	("Inherited-refusal", 259),
-	("Intentional-D1", 4),
-	("Refused-arity", 54),
-	("Refused-shadow", 14),
+const EXPECTED_COUNTS: [(&str, u64); 4] = [
+	("Exact", 208),
+	("Inherited-refusal", 243),
+	("Intentional-D1", 6),
+	("Refused-shadow", 6),
 ];

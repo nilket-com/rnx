@@ -64,7 +64,7 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn pipeline_chars(&mut self, source: Value) -> Result<Value> {
-		if self.tag(source)? != Type::String {
+		if !self.is_string(source)? {
 			return Err(self.text_missing(source, crate::function::pipeline::Method::Chars.hash())?);
 		}
 		let end = self.text(source)?.len();

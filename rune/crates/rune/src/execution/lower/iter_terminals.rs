@@ -336,11 +336,16 @@ impl<'hir> Lower<'_, 'hir> {
 		if matches!(call.call, hir::Call::Meta { hash } if hash == RANGE) {
 			return Some(Site::Range);
 		}
+		// A wrong count is an error of the run, which the method's lookup reports.
+		let takes = |end| call.args.len() + 1 == Self::terminal_arity(end);
 		if let Some((end, target)) = self.terminal_site(call) {
-			return Some(Site::Terminal(end, target));
+			return takes(end).then_some(Site::Terminal(end, target));
 		}
 		if let Some(site) = self.held_terminal_site(call) {
-			return Some(site);
+			let (Site::Terminal(end, _) | Site::HeldAdapted(end, _)) = site else {
+				return Some(site);
+			};
+			return takes(end).then_some(site);
 		}
 		self.pipeline_site(call)
 			.map(|(target, method)| Site::Text(target, method))
@@ -636,15 +641,10 @@ impl<'hir> Lower<'_, 'hir> {
 		self.intrinsic(Intrinsic::Range, &args, out, span)
 	}
 
-	/// Check a statically known script callback's arity before lowering. A callback
-	/// selected at run time uses the native argument conversion at the call site.
-	fn function_operand(
-		&mut self,
-		id: hir::ExprId,
-		passes: u32,
-		arg: u8,
-		span: Span,
-	) -> Result<u32> {
+	/// A callback of a direct chain. One that is not written out as a script
+	/// function or a constructor goes through the native argument conversion.
+	/// The call itself checks the count.
+	fn function_operand(&mut self, id: hir::ExprId, arg: u8, span: Span) -> Result<u32> {
 		use hir::ExprKind as E;
 		let mut init = id;
 		if let E::Variable(v) = self.exprs.get(id).kind {
@@ -653,53 +653,22 @@ impl<'hir> Lower<'_, 'hir> {
 				.filter(|_| self.text_writes(v, |_| false))
 				.unwrap_or(id);
 		}
-		let at = self.location(span);
-		let (hash, captures) = match self.exprs.get(init).kind {
-			E::Fn(hash) => (hash, 0),
-			E::CallClosure(closure) => (closure.hash, closure.captures.len()),
-			E::Variable(_)
-			| E::Call(_)
-			| E::Index(_)
-			| E::FieldAccess(_)
-			| E::If(_)
-			| E::Match(_)
-			| E::Block(_)
-			| E::Group(_)
-			| E::Try(_) => {
-				let slot = self.operand(id)?;
-				return self.own_callback(slot, arg, span);
-			}
-			_ => return Err(self.refused(span, Refusal::Method)),
+		let hash = match self.exprs.get(init).kind {
+			E::Fn(hash) => Some(hash),
+			E::CallClosure(closure) => Some(closure.hash),
+			_ => None,
 		};
-		if self.context.lookup_function(hash).is_some() {
-			let slot = self.operand(id)?;
-			return self.own_callback(slot, arg, span);
+		let written = hash.is_some_and(|hash| {
+			self.context.lookup_function(hash).is_none()
+				&& self.constants.value_shape(hash).is_none_or(
+					|shape| matches!(shape.fields, crate::compile::meta::Fields::Unnamed(n) if *n > 0),
+				)
+		});
+		let slot = self.operand(id)?;
+		if written {
+			return Ok(slot);
 		}
-		let constructor = self
-			.constants
-			.value_shape(hash)
-			.map(|shape| match shape.fields {
-				crate::compile::meta::Fields::Unnamed(n) => *n,
-				_ => 0,
-			});
-		match constructor {
-			Some(0) => return Err(self.refused(span, Refusal::Method)),
-			Some(n) if n != passes as usize => return Err(self.refused(span, Refusal::Arity)),
-			Some(_) => (),
-			None => {
-				let target = match self.async_literal(self.exprs.get(init).kind) {
-					Some(_) => Resolve::Future(hash),
-					None => Resolve::Script(hash),
-				};
-				let id = (self.resolve)(target, at)?;
-				let parameters = u32::try_from(captures)
-					.ok()
-					.and_then(|c| c.checked_add(passes))
-					.ok_or_else(|| self.refused(span, Refusal::Arity))?;
-				self.transaction.require_parameters(id, parameters, at)?;
-			}
-		}
-		self.operand(id)
+		self.own_callback(slot, arg, span)
 	}
 
 	/// Whether the receiver of a `rev` over adapters is statically a source
@@ -781,20 +750,20 @@ impl<'hir> Lower<'_, 'hir> {
 					}
 				}
 				Step::Map(f) => Layer::Map {
-					function: self.function_operand(f, 1, 1, at)?,
+					function: self.function_operand(f, 1, at)?,
 					input: self.slot()?,
 				},
 				Step::Filter(f) => Layer::Filter {
-					function: self.function_operand(f, 1, 1, at)?,
+					function: self.function_operand(f, 1, at)?,
 					test: self.slot()?,
 				},
 				Step::FilterMap(f) => Layer::FilterMap {
-					function: self.function_operand(f, 1, 1, at)?,
+					function: self.function_operand(f, 1, at)?,
 					input: self.slot()?,
 					result: self.slot()?,
 				},
 				Step::FlatMap(f) => {
-					let function = self.function_operand(f, 1, 1, at)?;
+					let function = self.function_operand(f, 1, at)?;
 					let (input, result, inner) = (self.slot()?, self.slot()?, self.slot()?);
 					let active = self.literal(Value::Bool(false), at)?;
 					Layer::FlatMap {
@@ -1442,9 +1411,6 @@ impl<'hir> Lower<'_, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		if call.args.len() + 1 != Self::terminal_arity(end) {
-			return Err(self.refused(span, Refusal::Arity));
-		}
 		self.chain_proof(&chain, end, span)?;
 		let mark = self.next;
 		let setup = self.chain_setup(&chain, span)?;
@@ -1659,9 +1625,6 @@ impl<'hir> Lower<'_, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		let passes = closure
-			.passes()
-			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "consumer"))?;
 		let args = call.args;
 		if closure == Closure::Fold {
 			self.expr_into(
@@ -1674,12 +1637,8 @@ impl<'hir> Lower<'_, 'hir> {
 		let f = *args
 			.last()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "consumer callback"))?;
-		let function = self.function_operand(
-			f,
-			passes,
-			if closure == Closure::Fold { 2 } else { 1 },
-			span,
-		)?;
+		let function =
+			self.function_operand(f, if closure == Closure::Fold { 2 } else { 1 }, span)?;
 		self.consume_callback(setup, closure, element, out, function, span)
 	}
 
@@ -2069,18 +2028,21 @@ impl<'hir> Lower<'_, 'hir> {
 		(!adapters.is_empty()).then_some(Chain { source, adapters })
 	}
 
-	/// Whether `call` passes a chain written in place to `extend`.
+	/// Whether `call` passes a chain written in place to the library's `extend`.
+	/// With an `extend` of a script the chain is a value like any other.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn extends_by_chain(&self, call: &hir::ExprCall<'_>, name: Hash) -> bool {
-		name == Hash::ident("extend") && call.args.iter().any(|&id| self.placed_chain(id).is_some())
+		name == Hash::ident("extend")
+			&& !self.constants.method_script.closed(name)
+			&& call.args.iter().any(|&id| self.placed_chain(id).is_some())
 	}
 
 	/// `extend` with a chain written in place, as a method of `target` or as the
 	/// function `path`. The chain is built with the other arguments, before the
 	/// method is looked up, and drawn after the vector is held. Nothing here
-	/// passes the chain on as a value: a script's own `extend` refuses the site,
-	/// and a call with another count of arguments fails.
+	/// passes the chain on as a value, and a call with another count of
+	/// arguments fails.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn extend_by_chain(
@@ -2092,9 +2054,6 @@ impl<'hir> Lower<'_, 'hir> {
 		span: Span,
 	) -> Result<()> {
 		let name = Hash::ident("extend");
-		if self.constants.method_script.closed(name) {
-			return Err(self.refused(span, Refusal::Method));
-		}
 		let mark = self.next;
 		let mut values = Vec::try_with_capacity(call.args.len() + 1)?;
 		let mut last = None;

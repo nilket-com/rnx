@@ -48,19 +48,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 87:93, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 93,
-      "source": 0,
-      "start": 87
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 87, end: 93 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -85,19 +73,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 85:91, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 91,
-      "source": 0,
-      "start": 85
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 85, end: 91 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -122,19 +98,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:108, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 108,
-      "source": 0,
-      "start": 102
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 102, end: 108 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -159,19 +123,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 87:92, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 92,
-      "source": 0,
-      "start": 87
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 87, end: 92 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -196,19 +148,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 87:97, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 97,
-      "source": 0,
-      "start": 87
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 87, end: 97 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -233,19 +173,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 85:95, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 95,
-      "source": 0,
-      "start": 85
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 85, end: 95 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   },
   {
@@ -270,19 +198,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 102:112, kind: Custom { error: \"Method\" } }) })]"
    },
    "admitted": {
-    "classification": "Refused-arity",
-    "fresh": {
-     "kind": "Unsupported",
-     "location": {
-      "end": 112,
-      "source": 0,
-      "start": 102
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 102, end: 112 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-     "refusal": "Arity",
-     "status": "refused"
-    },
-    "diagnostics": "[]"
+    "classification": "Exact"
    }
   }
  ]

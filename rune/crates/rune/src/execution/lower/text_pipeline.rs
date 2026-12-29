@@ -18,7 +18,15 @@ impl<'hir> Lower<'_, 'hir> {
 		if self.nominal_missing_site(c) || self.static_method(target, hash, name_hash).is_some() {
 			return None;
 		}
-		self.pipeline_method(target, hash).map(|m| (target, m))
+		self.pipeline_method(target, hash)
+			.filter(|m| {
+				// The choice at run time also takes a count that no method has,
+				// and a script method of a name whose receiver is not proven.
+				c.args.len() + 1 == m.arity()
+					&& !(matches!(m, Method::Chars | Method::Unwrap)
+						&& self.constants.method_script.closed(hash))
+			})
+			.map(|m| (target, m))
 	}
 
 	#[cold]
@@ -287,9 +295,6 @@ impl<'hir> Lower<'_, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		if c.args.len() + 1 != m.arity() {
-			return Err(self.refused(span, Refusal::Arity));
-		}
 		let shape = if matches!(m, Method::Chars | Method::Unwrap) {
 			None
 		} else {

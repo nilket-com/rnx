@@ -61,6 +61,12 @@ macro_rules! methods {
 		impl Method {
 			pub(crate) const ALL: [Self; [$(stringify!($name)),*].len()] = [$(Self::$variant),*];
 
+			/// The method's bit in `CompileTransaction::checked_number`.
+			pub(crate) const fn bit(self) -> u128 {
+				const { assert!(Self::ALL.len() <= 128) };
+				1 << self as u32
+			}
+
 			#[cfg(test)]
 			pub(crate) const fn name(self) -> &'static str {
 				match self {
@@ -144,6 +150,30 @@ methods! {
 	IsWhitespace is_whitespace char;
 	ToDigit to_digit char;
 	Parse parse i64;
+	Acos acos f64;
+	Asin asin f64;
+	Atan atan f64;
+	Cbrt cbrt f64;
+	Cos cos f64;
+	Exp2 exp2 f64;
+	Log2 log2 f64;
+	Log10 log10 f64;
+	Sin sin f64;
+	Tan tan f64;
+	ToDegrees to_degrees f64;
+	ToRadians to_radians f64;
+	Atan2 atan2 f64;
+	DivEuclid div_euclid f64;
+	Log log f64;
+	RemEuclid rem_euclid f64;
+	Clamp clamp f64;
+	IsFinite is_finite f64;
+	IsInfinite is_infinite f64;
+	IsNan is_nan f64;
+	IsNormal is_normal f64;
+	IsSubnormal is_subnormal f64;
+	IsNegative is_negative i64;
+	IsPositive is_positive i64;
 }
 
 /// The intrinsic ids of a table: the first `count` entries follow `first`,
@@ -223,6 +253,65 @@ impl Method {
 		}
 	}
 
+	/// The functions of `f64` that no other receiver here has.
+	pub(crate) const fn float_only(self) -> bool {
+		matches!(
+			self,
+			Self::Acos
+				| Self::Asin
+				| Self::Atan
+				| Self::Cbrt
+				| Self::Cos
+				| Self::Exp2
+				| Self::Log2
+				| Self::Log10
+				| Self::Sin
+				| Self::Tan
+				| Self::ToDegrees
+				| Self::ToRadians
+				| Self::Atan2
+				| Self::DivEuclid
+				| Self::Log
+				| Self::RemEuclid
+				| Self::Clamp
+				| Self::IsFinite
+				| Self::IsInfinite
+				| Self::IsNan
+				| Self::IsNormal
+				| Self::IsSubnormal
+		)
+	}
+
+	/// Whether the result is an `f64` for every receiver that has the method.
+	pub(crate) const fn float_result(self) -> bool {
+		matches!(
+			self,
+			Self::Sqrt
+				| Self::Floor
+				| Self::Ceil
+				| Self::Exp
+				| Self::Ln
+				| Self::Powi
+				| Self::Acos
+				| Self::Asin
+				| Self::Atan
+				| Self::Cbrt
+				| Self::Cos
+				| Self::Exp2
+				| Self::Log2
+				| Self::Log10
+				| Self::Sin
+				| Self::Tan
+				| Self::ToDegrees
+				| Self::ToRadians
+				| Self::Atan2
+				| Self::DivEuclid
+				| Self::Log
+				| Self::RemEuclid
+				| Self::Clamp
+		)
+	}
+
 	/// Whether `receiver` provides this method in stock.
 	pub(crate) const fn provided_by(self, receiver: Receiver) -> bool {
 		use Receiver as R;
@@ -231,6 +320,8 @@ impl Method {
 				matches!(receiver, R::F64)
 			}
 			Self::PartialCmp => matches!(receiver, R::F64),
+			m if m.float_only() => matches!(receiver, R::F64),
+			Self::IsNegative | Self::IsPositive => matches!(receiver, R::I64),
 			Self::Min | Self::Max | Self::ToString => matches!(receiver, R::I64 | R::U64 | R::F64),
 			Self::CheckedAbs | Self::WrappingAbs | Self::SaturatingAbs | Self::Signum => {
 				matches!(receiver, R::I64)
@@ -294,7 +385,27 @@ impl Method {
 			| Self::IsNumeric
 			| Self::IsUppercase
 			| Self::IsWhitespace
-			| Self::Parse => 1,
+			| Self::Parse
+			| Self::Acos
+			| Self::Asin
+			| Self::Atan
+			| Self::Cbrt
+			| Self::Cos
+			| Self::Exp2
+			| Self::Log2
+			| Self::Log10
+			| Self::Sin
+			| Self::Tan
+			| Self::ToDegrees
+			| Self::ToRadians
+			| Self::IsFinite
+			| Self::IsInfinite
+			| Self::IsNan
+			| Self::IsNormal
+			| Self::IsSubnormal
+			| Self::IsNegative
+			| Self::IsPositive => 1,
+			Self::Clamp => 3,
 			_ => 2,
 		}
 	}
@@ -466,7 +577,7 @@ impl Pair {
 				(own, Some(Operand::U32))
 			}
 			Method::Powi => (own, Some(Operand::I32)),
-			m if m.arity() == 2 => (own, Some(own)),
+			m if m.arity() >= 2 => (own, Some(own)),
 			_ => (own, None),
 		}
 	}
@@ -762,7 +873,7 @@ mod tests {
 
 	#[test]
 	fn hashes_ids_and_items() {
-		assert_eq!(PAIRS.len(), 67);
+		assert_eq!(PAIRS.len(), 91);
 		for m in Method::ALL {
 			assert_eq!(m.hash(), Hash::ident(m.name()));
 			assert_eq!(Method::from_name(m.name()), Some(m));
@@ -789,7 +900,7 @@ mod tests {
 			assert_eq!(p.item(), std_item(receiver, p.method().name()));
 			assert_eq!(Pair::from_item(p.item()), Some(p));
 		}
-		assert_eq!(Pair::from_id(PAIRS[66].id() + 1), None);
+		assert_eq!(Pair::from_id(PAIRS[90].id() + 1), None);
 		for table in [&METHOD_HASHES[..], &PATH_HASHES[..]] {
 			assert!(table.windows(2).all(|w| w[0].0 < w[1].0));
 		}
@@ -798,7 +909,7 @@ mod tests {
 		const F: u32 = crate::execution::code::FIRST_INTRINSIC_ID;
 		assert_eq!(PAIRS[55].method(), Method::FromI64);
 		assert_eq!((PAIRS[55].id(), PAIRS[56].id()), (F + 0x3b, F + 0x3100));
-		assert!(PAIRS[66].id() < METHOD_IDS.rest);
+		assert!(PAIRS[90].id() < METHOD_IDS.rest);
 		assert_eq!(Pair::from_id(F + 0x3c), None);
 		assert_eq!(
 			Method::ToI64.dynamic_id(),

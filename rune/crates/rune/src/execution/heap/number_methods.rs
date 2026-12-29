@@ -60,6 +60,48 @@ fn char_is(method: Method, c: char) -> Option<bool> {
 	})
 }
 
+/// The functions of one `f64` that give an `f64`.
+#[inline(never)]
+fn float_function(method: Method, x: f64) -> Option<f64> {
+	Some(match method {
+		Method::Acos => x.acos(),
+		Method::Asin => x.asin(),
+		Method::Atan => x.atan(),
+		Method::Cbrt => x.cbrt(),
+		Method::Cos => x.cos(),
+		Method::Exp2 => x.exp2(),
+		Method::Log2 => x.log2(),
+		Method::Log10 => x.log10(),
+		Method::Sin => x.sin(),
+		Method::Tan => x.tan(),
+		Method::ToDegrees => x.to_degrees(),
+		Method::ToRadians => x.to_radians(),
+		_ => return None,
+	})
+}
+
+/// The questions about one `f64`.
+#[inline(never)]
+fn float_is(method: Method, x: f64) -> Option<bool> {
+	Some(match method {
+		Method::IsFinite => x.is_finite(),
+		Method::IsInfinite => x.is_infinite(),
+		Method::IsNan => x.is_nan(),
+		Method::IsNormal => x.is_normal(),
+		Method::IsSubnormal => x.is_subnormal(),
+		_ => return None,
+	})
+}
+
+/// `f64::clamp`, which panics in Rust for limits in the wrong order.
+#[inline(never)]
+fn clamp(x: f64, min: f64, max: f64) -> Result<Value> {
+	if min <= max {
+		return Ok(Value::F64(x.clamp(min, max)));
+	}
+	Err(err(ErrorKind::Panic).with_detail(Detail::Reduction("clamp: min > max, or either was NaN")))
+}
+
 impl Store {
 	fn number_type(&self, value: Value) -> Result<TypeName> {
 		self.diagnostic_type(value)
@@ -226,6 +268,17 @@ impl Store {
 			(M::Exp, N::F64(x), None) => Value::F64(x.exp()),
 			(M::Ln, N::F64(x), None) => Value::F64(x.ln()),
 			(M::Powi, N::F64(x), Some(N::I32(n))) => Value::F64(x.powi(n)),
+			(M::Atan2, N::F64(x), Some(N::F64(y))) => Value::F64(x.atan2(y)),
+			(M::DivEuclid, N::F64(x), Some(N::F64(y))) => Value::F64(x.div_euclid(y)),
+			(M::Log, N::F64(x), Some(N::F64(y))) => Value::F64(x.log(y)),
+			(M::RemEuclid, N::F64(x), Some(N::F64(y))) => Value::F64(x.rem_euclid(y)),
+			(M::Clamp, N::F64(x), Some(N::F64(min))) => {
+				let max = *args.get(2).ok_or_else(invalid)?;
+				let N::F64(max) = self.number_operand(max, Operand::F64, 2)? else {
+					return Err(invalid());
+				};
+				return clamp(x, min, max);
+			}
 			(M::Min, N::F64(x), Some(N::F64(y))) => Value::F64(x.min(y)),
 			(M::Max, N::F64(x), Some(N::F64(y))) => Value::F64(x.max(y)),
 			(M::Min, N::I64(x), Some(N::I64(y))) => Value::I64(Ord::min(x, y)),
@@ -282,6 +335,12 @@ impl Store {
 			(M::WrappingAbs, N::I64(x), None) => Value::I64(x.wrapping_abs()),
 			(M::SaturatingAbs, N::I64(x), None) => Value::I64(x.saturating_abs()),
 			(M::Signum, N::I64(x), None) => Value::I64(x.signum()),
+			(M::IsNegative, N::I64(x), None) => Value::Bool(x.is_negative()),
+			(M::IsPositive, N::I64(x), None) => Value::Bool(x.is_positive()),
+			(method, N::F64(x), None) => match float_function(method, x) {
+				Some(value) => Value::F64(value),
+				None => Value::Bool(float_is(method, x).ok_or_else(invalid)?),
+			},
 			(M::ToDigit, N::Char(c), Some(N::U32(radix))) => return self.char_digit(c, radix),
 			(M::ToI64, N::Char(c), None) => Value::I64(i64::from(u32::from(c))),
 			(M::FromI64, N::I64(v), None) => {

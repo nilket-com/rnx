@@ -2,8 +2,11 @@
 // program that defines a script method of that name either refuses or matches
 // stock. It reads no frozen observation.
 
-/// Names the lowering dispatches on without a script target, from each table.
-fn fast_path_names() -> Vec<&'static str> {
+/// Names the lowering dispatches on without a script target: from each table,
+/// and every method that the library registers.
+fn fast_path_names() -> Vec<String> {
+	use crate::compile::meta::{AssociatedKind, Kind};
+
 	let mut names = vec![
 		"len",
 		"clone",
@@ -54,21 +57,34 @@ fn fast_path_names() -> Vec<&'static str> {
 			.map(|m| m.name()),
 	);
 	names.extend(crate::function::iter::Name::ALL.iter().map(|n| n.as_str()));
+	let mut names: Vec<_> = names.into_iter().map(String::from).collect();
+	let context = Context::with_default_modules().unwrap();
+	names.extend(
+		context
+			.file_inventory_metas()
+			.iter()
+			.filter_map(|meta| match &meta.kind {
+				Kind::Function {
+					associated: Some(AssociatedKind::Instance(name)),
+					..
+				} => Some(name.to_string()),
+				_ => None,
+			}),
+	);
 	names.sort_unstable();
 	names.dedup();
 	names
 }
 
 /// One engine's outcome, reduced to what both engines must agree on.
-fn legacy_shadow(program: &str) -> Json {
+fn legacy_shadow(program: &str, context: &Context) -> Json {
 	let mut sources = Sources::new();
 	sources
 		.insert(Source::new("shadow.rn", program).unwrap())
 		.unwrap();
-	let context = Context::with_default_modules().unwrap();
 	let mut diagnostics = Diagnostics::new();
 	let mut vm = crate::prepare(&mut sources)
-		.with_context(&context)
+		.with_context(context)
 		.with_diagnostics(&mut diagnostics)
 		.build_vm()
 		.unwrap();
@@ -78,13 +94,12 @@ fn legacy_shadow(program: &str) -> Json {
 	}
 }
 
-fn shadow(program: &str) -> Option<Json> {
-	let context = Context::with_default_modules().unwrap();
+fn shadow(program: &str, context: &Context) -> Option<Json> {
 	let mut sources = Sources::new();
 	sources
 		.insert(Source::new("shadow.rn", program).unwrap())
 		.unwrap();
-	let built = frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 16).ok()?;
+	let built = frontend::compile(&mut sources, context, &mut Diagnostics::new(), 16).ok()?;
 	let mut store = Store::new(Limits {
 		entries: 4096,
 		bytes: 4 << 20,
@@ -133,6 +148,7 @@ fn shadow_contract(part: &str) {
 	assert_eq!(listed_names, fast_path_names(), "shadow coverage differs");
 	assert_eq!(listing["args"], ARGS.len());
 
+	let context = Context::with_default_modules().unwrap();
 	let mut outcomes = Vec::new();
 	let mut row_differences = super::ContractRows::default();
 	for name in parts[part].as_array().unwrap() {
@@ -163,11 +179,11 @@ fn shadow_contract(part: &str) {
 			assert_eq!(listing["forms"], programs.len());
 			for (form_index, program) in programs.into_iter().enumerate() {
 				let id = format!("{name}/{arg_index}/{form_index}");
-				let execution = shadow(&program);
+				let execution = shadow(&program, &context);
 				outcomes.push((id, execution.is_some()));
 				if let Some(execution) = execution {
 					row_differences.check(&program, |_diagnostic| {
-						assert_eq!(execution, legacy_shadow(&program), "{program}");
+						assert_eq!(execution, legacy_shadow(&program, &context), "{program}");
 					});
 				}
 			}

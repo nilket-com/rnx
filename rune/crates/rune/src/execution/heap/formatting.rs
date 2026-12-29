@@ -160,9 +160,9 @@ fn handle_identity(handle: crate::execution::value::Handle) -> u64 {
 
 struct Sink<'a> {
 	limits: &'a FormatLimits,
-	// Templates reserve one legacy walk level for the formatting receiver.
-	// Host result inspection retains its independently selected depth policy.
-	template: bool,
+	// The levels of a value that a script's text may walk, as in the legacy VM.
+	// Host result inspection has none and keeps its own depth policy.
+	walk: Option<usize>,
 	debug_line: bool,
 	text: Option<String>,
 	bytes: usize,
@@ -179,7 +179,7 @@ impl<'a> Sink<'a> {
 	fn new(limits: &'a FormatLimits, text: Option<String>) -> Self {
 		Self {
 			limits,
-			template: false,
+			walk: None,
 			debug_line: false,
 			text,
 			bytes: 0,
@@ -329,6 +329,9 @@ fn invalid() -> Error {
 	Error::new(ErrorKind::InvalidCode, "value formatting form")
 }
 
+/// The levels of a value that a template may walk.
+const TEMPLATE_WALK: usize = crate::runtime::MAX_VALUE_DEPTH - 1;
+
 impl Store {
 	pub(crate) fn format_value(&self, value: Value, debug: bool) -> Result<String> {
 		self.format_value_with_limits(value, debug, &FormatLimits::default())
@@ -340,7 +343,7 @@ impl Store {
 		debug: bool,
 		limits: &FormatLimits,
 	) -> Result<String> {
-		self.format_parts_bounded(core::iter::once(Ok((value, debug, None))), limits, false)
+		self.format_parts_bounded(core::iter::once(Ok((value, debug, None))), limits, None)
 	}
 
 	/// Descriptor operands are already evaluated and the iterator is repeatable.
@@ -349,7 +352,11 @@ impl Store {
 	where
 		I: Iterator<Item = Result<(Value, bool)>> + Clone,
 	{
-		self.format_parts_bounded(parts.map(|p| p.map(|(v, d)| (v, d, None))), limits, true)
+		self.format_parts_bounded(
+			parts.map(|p| p.map(|(v, d)| (v, d, None))),
+			limits,
+			Some(TEMPLATE_WALK),
+		)
 	}
 
 	pub(crate) fn format_template_specs<I>(&self, parts: I, limits: &FormatLimits) -> Result<String>
@@ -357,14 +364,21 @@ impl Store {
 		I: Iterator<Item = Result<(Value, bool, Option<crate::runtime::format::FormatSpec>)>>
 			+ Clone,
 	{
-		self.format_parts_bounded(parts, limits, true)
+		self.format_parts_bounded(parts, limits, Some(TEMPLATE_WALK))
+	}
+
+	/// The debug text of the error in a failed `unwrap` or `expect`. Without the
+	/// receiver of a template there is room for one level more.
+	pub(crate) fn format_error(&self, value: Value, limits: &FormatLimits) -> Result<String> {
+		let parts = core::iter::once(Ok((value, true, None)));
+		self.format_parts_bounded(parts, limits, Some(TEMPLATE_WALK + 1))
 	}
 
 	fn format_parts_bounded<I>(
 		&self,
 		parts: I,
 		limits: &FormatLimits,
-		template: bool,
+		walk: Option<usize>,
 	) -> Result<String>
 	where
 		I: Iterator<Item = Result<(Value, bool, Option<crate::runtime::format::FormatSpec>)>>
@@ -374,7 +388,7 @@ impl Store {
 			return Err(Error::new(ErrorKind::ClosedStore, "format value"));
 		}
 		let mut sink = Sink::new(limits, None);
-		sink.template = template;
+		sink.walk = walk;
 		for part in parts.clone() {
 			let (value, debug, spec) = part?;
 			if let Some(spec) = spec {
@@ -396,7 +410,7 @@ impl Store {
 			}
 		}
 		let size = sink.bytes;
-		if template {
+		if walk.is_some() {
 			self.admission_room(size)?;
 		}
 		let output = String::try_with_capacity(size)?;
@@ -418,7 +432,7 @@ impl Store {
 		// Actual capacity remains subject to string_owned admission, independently
 		// of the counted preflight (including allocator overgrowth).
 		sink = Sink::new(limits, Some(output));
-		sink.template = template;
+		sink.walk = walk;
 		for part in parts {
 			let (value, debug, spec) = part?;
 			if let Some(spec) = spec {
@@ -901,9 +915,8 @@ impl Store {
 		// Legacy enters the formatting receiver and then each visited value,
 		// including scalar leaves. Checking before descent also bounds cycles;
 		// repeated aliases on separate paths are not cycles and remain legal.
-		if sink.template
+		if sink.walk.is_some_and(|walk| stack.len() >= walk)
 			&& !(object_child && !matches!(value, Value::Heap(_)))
-			&& stack.len() >= crate::runtime::MAX_VALUE_DEPTH - 1
 		{
 			return Err(Error::new(ErrorKind::ValueDepth, "format value")
 				.with_detail(crate::execution::error::Detail::ValueDepth));

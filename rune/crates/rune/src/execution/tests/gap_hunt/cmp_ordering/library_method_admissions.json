@@ -1,0 +1,257 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "index": 152,
+      "label": "arity/i64/none",
+      "source_hex": "70756220666e206d61696e28297b2831292e636d7028297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "bcd8d71a19d2fdeacccad556475ff0ddcce24abcc60e39ffe868aee53a8c6987",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 23,
+        "span_hex": "2831292e636d702829"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 153,
+      "label": "arity/i64/extra",
+      "source_hex": "70756220666e206d61696e28297b2831292e636d7028312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "3d4f557f2ff0a61962550dbf28789ac303eddba3b0f98dabee97baa749cfeaa2",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 26,
+        "span_hex": "2831292e636d7028312c3229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 154,
+      "label": "arity/u64/none",
+      "source_hex": "70756220666e206d61696e28297b2831753634292e636d7028297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "6b08a01f8c73633522d9938afdbeb78ad2031f50f525386dcec1a74676174ee7",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 26,
+        "span_hex": "2831753634292e636d702829"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 155,
+      "label": "arity/u64/extra",
+      "source_hex": "70756220666e206d61696e28297b2831753634292e636d7028312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "a7b3077b030dbf7d96b113ad10af48cb19ce1312fec6a52e35e14655df1dff67",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 29,
+        "span_hex": "2831753634292e636d7028312c3229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 156,
+      "label": "arity/f64/none",
+      "source_hex": "70756220666e206d61696e28297b28312e30292e636d7028297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "2b7f26bd86d0538d4ad7de83e4681e51c12602bb3b676eaffaefe16ae04c3caa",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 25,
+        "span_hex": "28312e30292e636d702829"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 157,
+      "label": "arity/f64/extra",
+      "source_hex": "70756220666e206d61696e28297b28312e30292e636d7028312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "045532ea983cbb11954e9f33b120b2e72bd7639e08875ba7963f9fb2d6b154a8",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 28,
+        "span_hex": "28312e30292e636d7028312c3229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 158,
+      "label": "arity/string/none",
+      "source_hex": "70756220666e206d61696e28297b28227822292e636d7028297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "f7691852cec2a647a76ecff515d717ea2ec2b6e88dd17b027e5dd20464a62663",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 25,
+        "span_hex": "28227822292e636d702829"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 159,
+      "label": "arity/string/extra",
+      "source_hex": "70756220666e206d61696e28297b28227822292e636d7028312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "7257eb9c9275080a0fc9ff1f3be1922503b2920505b8c27236534a854faa8482",
+      "legacy_policy": "Retained-arity",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Arity",
+        "refusal": "Arity",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 28,
+        "span_hex": "28227822292e636d7028312c3229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 178,
+      "label": "refusal/partial-cmp",
+      "source_hex": "70756220666e206d61696e28297b312e7061727469616c5f636d702832297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "c80b9bee1877397817b0c8cafac20979512dbfe6fc10be430976f23c05069f8d",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Method",
+        "refusal": "Method",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 30,
+        "span_hex": "312e7061727469616c5f636d70283229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 207,
+      "label": "shadow/other-receiver",
+      "source_hex": "73747275637420537b787d696d706c20537b666e20636d702873656c662c72297b39397d7d70756220666e206d61696e28297b312e636d702832297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "a3a2e3f403c051b041b04472bd894c592ec384c620e3e1adcf07f81ecd2d832a",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Method",
+        "refusal": "Method",
+        "invoked": false,
+        "source": 0,
+        "start": 51,
+        "end": 59,
+        "span_hex": "312e636d70283229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 208,
+      "label": "shadow/untyped",
+      "source_hex": "73747275637420537b787d696d706c20537b666e20636d702873656c662c72297b39397d7d666e206628612c62297b612e636d702862297d70756220666e206d61696e28297b286628312c32292c6628537b783a317d2c3029297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "572dfc469a149936e0d88c1bf7214321650a985be639cd7f2088926f03832a6e",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Method",
+        "refusal": "Method",
+        "invoked": false,
+        "source": 0,
+        "start": 47,
+        "end": 55,
+        "span_hex": "612e636d70286229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 209,
+      "label": "shadow/unused-method",
+      "source_hex": "73747275637420537b787d696d706c20537b666e20636d702873656c662c72297b39397d7d70756220666e206d61696e28297b2261222e636d7028226222297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "cd917489cf546584a9dd4e47f5321e6a5358e7e26e0196682689702f4c59786e",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Method",
+        "refusal": "Method",
+        "invoked": false,
+        "source": 0,
+        "start": 51,
+        "end": 63,
+        "span_hex": "2261222e636d702822622229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    }
+  ]
+}

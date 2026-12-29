@@ -68,12 +68,33 @@ fn named_identity(instance_hash: Hash, hash: Hash, instance: &str, source: &str)
 	let name = method_candidates(source)
 		.into_iter()
 		.find(|candidate| Hash::associated_function(instance_hash, candidate.as_str()) == hash)?;
+	Some(worded(instance_hash, instance, &name))
+}
+
+/// The same for a file that ran with host values. Its failure keeps no program,
+/// but the engine has proven both names of its message in the same way.
+pub(crate) fn named_checked(
+	error: &rune::execution::error::Error,
+	message: &str,
+) -> Option<String> {
+	let rune::execution::error::Detail::MissingInstanceFunction { instance, .. } = error.detail
+	else {
+		return None;
+	};
+	let (target, name) = message
+		.strip_prefix("Type `")?
+		.strip_suffix('`')?
+		.split_once("` has no method named `")?;
+	Some(worded(instance, target, name))
+}
+
+fn worded(instance_hash: Hash, instance: &str, name: &str) -> String {
 	if instance_hash == <std::result::Result<rune::Value, rune::Value> as TypeHash>::HASH {
-		return Some(format!(
+		return format!(
 			"no method `{name}` on `{instance}` (this value is a `Result`; did you mean to unwrap it with `?` first?)"
-		));
+		);
 	}
-	Some(format!("no method `{name}` on `{instance}`"))
+	format!("no method `{name}` on `{instance}`")
 }
 
 #[cfg(test)]

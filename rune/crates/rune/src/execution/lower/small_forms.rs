@@ -38,64 +38,52 @@ impl Lower<'_, '_> {
 
 /// A normal charged loop: each predicate uses CallValue, with the existing
 /// callback frame/depth/fuel cleanup. The receiver is the iterator itself,
-/// so a later next()/any() continues at the same cursor.
+/// so a later next()/any() continues at the same cursor. The predicate is
+/// checked and taken before the first step, also when there is none.
 pub(in crate::execution) fn any_function() -> Result<Function> {
-	let mut f = Function::new(5, 2)?;
+	const CALLBACK: u32 = 5;
+	let mut f = Function::new(6, 2)?;
 	let at = code::TRANSPARENT_SORT_LOCATION;
 	let (args_start, args_len) = f.arguments(&[2])?;
-	let (ready_start, ready_len) = f.arguments(&[0])?;
-	f.push(
+	let (ready_start, ready_len) = f.arguments(&[0, 1])?;
+	for op in [
 		Op::Call {
-			out: 0,
+			out: CALLBACK,
 			function: code::ANY_READY,
 			args_start: ready_start,
 			args_len: ready_len,
 		},
-		at,
-	)?;
-	f.push(
 		Op::IterNext {
 			out: 2,
 			iterator: 0,
 			none: 8,
 		},
-		at,
-	)?;
-	f.push(
 		Op::CallValue {
 			out: 3,
-			value: 1,
+			value: CALLBACK,
 			args_start,
 			args_len,
 		},
-		at,
-	)?;
-	f.push(
 		Op::Branch {
 			condition: 3,
 			yes: 6,
 			no: 4,
 		},
-		at,
-	)?;
-	f.push(Op::Release { value: 2 }, at)?;
-	f.push(Op::Jump { target: 1 }, at)?;
-	f.push(
+		Op::Release { value: 2 },
+		Op::Jump { target: 1 },
 		Op::Literal {
 			out: 4,
 			value: Value::Bool(true),
 		},
-		at,
-	)?;
-	f.push(Op::Return { value: 4 }, at)?;
-	f.push(
+		Op::Return { value: 4 },
 		Op::Literal {
 			out: 4,
 			value: Value::Bool(false),
 		},
-		at,
-	)?;
-	f.push(Op::Return { value: 4 }, at)?;
+		Op::Return { value: 4 },
+	] {
+		f.push(op, at)?;
+	}
 	Ok(f)
 }
 

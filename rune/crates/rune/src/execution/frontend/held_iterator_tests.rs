@@ -535,3 +535,54 @@ fn every_draw_asks_for_a_step_only_beside_a_held_adapter() {
 	assert!(more > all);
 	assert_eq!(asked, more);
 }
+
+#[test]
+fn any_takes_its_function_before_the_first_step() {
+	const NUMBER: &str = "! Expected type `std::ops::Function` but found `std::i64`";
+	let context = context();
+	for (body, expected) in [
+		("let it = [].iter(); it.any(1)", NUMBER),
+		("let it = [1].iter(); it.any(1)", NUMBER),
+		(
+			"let it = [1].iter().peekable(); it.any(())",
+			"! Expected type `std::ops::Function` but found `std::tuple::Tuple`",
+		),
+		(
+			"let f = i64::max; let it = [].iter(); it.any(f); f(1, 2)",
+			"! Cannot read the value: it has been moved",
+		),
+		(
+			"let it = [1, 2].iter(); let r = it.any(|n| n == 1); (r, it.next())",
+			"(true, Some(2))",
+		),
+		(
+			"let f = |n| n > 5; let it = [1].iter(); (it.any(f), it.any(f))",
+			"(false, false)",
+		),
+	] {
+		let source = format!("pub fn main() {{ {body} }}");
+		assert_eq!(eval(&source, &context), expected, "{body}");
+	}
+}
+
+/// A struct or a variant of a script is no sequence, whatever it holds.
+#[test]
+fn a_list_equals_no_script_struct_or_variant() {
+	let context = context();
+	for (value, name) in [
+		("En::B(1)", "En::B"),
+		("En::A", "En::A"),
+		("T(1)", "T"),
+		("U", "U"),
+	] {
+		for list in ["[1]", "[]"] {
+			for form in ["==", "!="] {
+				let source = format!(
+					"enum En {{ A, B(x) }} struct T(a); struct U; pub fn main() {{ {list} {form} {value} }}"
+				);
+				let expected = format!("! Missing protocol function `INTO_ITER` for `{name}`");
+				assert_eq!(eval(&source, &context), expected, "{source}");
+			}
+		}
+	}
+}

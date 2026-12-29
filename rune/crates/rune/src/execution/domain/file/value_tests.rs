@@ -49,7 +49,11 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 	installer.install(m).unwrap();
 	let files = installer.finish().unwrap();
 	let compile = |body: &str| {
-		let source = std::format!("pub fn main(args){{{body}}}");
+		let source = std::format!(
+			"struct S{{x}} impl S{{fn probe(self,x){{x.flag(true)}}}} fn probe(x){{x.flag(true)}} {}{}pub fn main(args){{{body}}}",
+			if body.contains("made") { "fn made(){fixture::Options::new()} " } else { "" },
+			if body.contains("given") { "fn given(){let h=fixture::Options::new();yield h;} " } else { "" },
+		);
 		let mut sources = Sources::new();
 		sources
 			.insert(crate::Source::memory(source.as_str()).unwrap())
@@ -68,9 +72,21 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 		"let o=fixture::Options::new();o.flag(true,false);42",
 		"let o=fixture::Options::new();o.flag(args[0]);42",
 		"let o=fixture::Options::new();let b=true;b=42;o.flag(b);42",
-		"let o=fixture::Options::new();args[0].flag(true);42",
 	] {
 		assert!(compile(invalid).is_err(), "{invalid}");
+	}
+	// An argument of the program is no host value, so `flag` is missing there.
+	assert!(compile("let o=fixture::Options::new();args[0].flag(true);42").is_ok());
+	for way in crate::execution::domain::host_session_tests::WAYS {
+		let way = way
+			.replace("domain_host::make", "fixture::Options::new")
+			.replace(".len()", ".flag(true)");
+		let body = std::format!("let h=fixture::Options::new();let r=0;{way}r");
+		let refusal = compile(&body).err().and_then(|error| error.refusal);
+		assert!(
+			refusal.is_some_and(|r| std::format!("{r:?}").starts_with("Opaque")),
+			"{way}: {refusal:?}"
+		);
 	}
 	let run = |tail: &str, count, fuel, cancel| {
 		let before = MADE.load(SeqCst);

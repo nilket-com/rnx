@@ -904,7 +904,6 @@ file::vec_constructors_match_stock_and_release_every_reservation	rust.binding	st
 file	rust.fn	legacy_observation	legacy	1
 file	rust.fn	vec_resize_freeze_stock_oracle	stock	1
 file	rust.fn	vec_resize_stock_oracle_is_frozen	stock	1
-file::vec_resize_moved_heap_fills_refuse_before_execution	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/frontend/vector_sort_and_held.rs
 file	rust.fn	held_char_and_string_fragments_retain_the_stock_capacity	stock	1
 file::held_char_and_string_fragments_retain_the_stock_capacity	rust.binding	stock	stock	1
@@ -6628,7 +6627,6 @@ file::installed_members_and_directory_are_checked_before_any_script_effect	rust.
 @	tests/numeric_parse.rs
 file	rust.fn	string_parse_matches_stock_in_file_runs	stock	1
 file::comparisons_report_the_parse_error_at_the_failing_element	rust.binding	stock	stock	1
-file::other_string_parse_targets_keep_their_pre_effect_fallback	rust.binding	stock	stock	1
 file::run	rust.parameter	legacy	legacy	1
 file::string_parse_matches_stock_in_file_runs	rust.binding	stock	stock	1
 @	tests/packed_array.rs

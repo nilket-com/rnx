@@ -2,6 +2,7 @@ use super::*;
 use crate::execution::{
 	execute::Executor,
 	heap::{Limits, Store},
+	value::Value,
 };
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +10,12 @@ fn compile(source: &str, context: &Context) -> Result<Program> {
 	let mut sources = Sources::new();
 	sources.insert(crate::Source::memory(source)?).unwrap();
 	super::compile(&mut sources, context, &mut Diagnostics::new(), 13)
+}
+
+fn compile_file(source: &str, context: &Context) -> Result<Program> {
+	let mut sources = Sources::new();
+	sources.insert(crate::Source::memory(source)?).unwrap();
+	super::compile_file(&mut sources, context, &mut Diagnostics::new(), 13).map(|f| f.0)
 }
 
 #[test]
@@ -81,16 +88,13 @@ fn missing_arguments_and_runtime_context_preflight() {
 #[test]
 fn registered_and_script_names_refuse_before_execution() {
 	let context = Context::with_default_modules().unwrap();
-	for source in [
-		"pub fn main(){42.keys()}",
-		"pub fn main(){\"x\".parse::<bool>()}",
-	] {
-		assert_eq!(
-			compile(source, &context).err().unwrap().refusal,
-			Some(Refusal::Method),
-			"{source}"
-		);
-	}
+	assert_eq!(
+		compile("pub fn main(){42.keys()}", &context)
+			.err()
+			.unwrap()
+			.refusal,
+		Some(Refusal::Method)
+	);
 	// C18b1: a name only script impls define dispatches at run time, and an
 	// i64 receiver misses with stock's error.
 	for source in [
@@ -122,6 +126,64 @@ fn registered_and_script_names_refuse_before_execution() {
 		&context
 	)
 	.is_ok());
+}
+
+/// A receiver that is not proven never holds a host value, so the methods of
+/// a host type change nothing for it. A name of its own is missing.
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn the_methods_of_a_host_type_refuse_no_program() {
+	use crate::runtime::Protocol;
+	use crate::TypeHash;
+	use core::cmp::Ordering;
+	#[derive(crate::Any)]
+	#[rune(crate, item = ::missing_test)]
+	struct Native;
+	let mut names = library_names(&Context::with_default_modules().unwrap());
+	names.insert("unrecognized".into());
+	for held in [false, true] {
+		let mut context = Context::with_default_modules().unwrap();
+		let mut module = crate::Module::with_item(["missing_test"]).unwrap();
+		if held {
+			module.opaque_type::<Native>(|_| 0, |_, _| Ok(())).unwrap();
+		} else {
+			module.ty::<Native>().unwrap();
+		}
+		for name in &names {
+			module
+				.associated_function(&*name.clone().leak(), |_: &Native| 7i64)
+				.unwrap();
+		}
+		for protocol in [&Protocol::CMP, &Protocol::PARTIAL_CMP] {
+			module
+				.associated_function(protocol, |_: &Native, _: &Native| Ordering::Equal)
+				.unwrap();
+		}
+		context.install(module).unwrap();
+		for name in &names {
+			for arguments in ARGUMENTS {
+				let source =
+					std::format!("fn f(x) {{ x.{name}({arguments}) }} pub fn main() {{ f(42) }}");
+				let program = compile_file(&source, &context);
+				assert!(program.is_ok(), "{name}({arguments}): {:?}", program.err());
+			}
+		}
+		let program = compile("pub fn main(){42.unrecognized()}", &context).unwrap();
+		let mut store = Store::new(Limits::default()).unwrap();
+		let mut executor = Executor::new().unwrap();
+		executor
+			.set_host_runtime(Some(context.execution_runtime().unwrap()))
+			.unwrap();
+		let main = program.function(Hash::type_hash(["main"])).unwrap();
+		let failure = executor
+			.invoke(&program, &mut store, main, &[], 10000)
+			.unwrap_err();
+		let missing = failure.missing_instance_function().unwrap();
+		assert_eq!(missing.instance, i64::HASH);
+	}
 }
 
 #[test]
@@ -313,7 +375,7 @@ fn byte_receiver_contexts_and_exact_missing_slots() {
 	let empty = Context::new();
 	// Zero denotes a Method refusal, None denotes an admitted non-missing call.
 	for (call, expected) in [
-		(r#"x.is_empty()"#, [Some(2), Some(0), Some(0), Some(0)]),
+		(r#"x.is_empty()"#, [Some(2), Some(4), Some(0), Some(4)]),
 		(
 			r#"x.reserve_exact(1)"#,
 			[Some(5), Some(4), Some(5), Some(4)],
@@ -333,24 +395,24 @@ fn byte_receiver_contexts_and_exact_missing_slots() {
 		(r#"x.keys()"#, [Some(0), Some(3), Some(3), Some(3)]),
 		(r#"x.insert(0,1)"#, [Some(6), Some(6), Some(6), Some(6)]),
 		(r#"x.remove(1)"#, [Some(5), Some(5), Some(5), Some(5)]),
-		(r#"x.new()"#, [Some(0), Some(0), Some(0), Some(3)]),
+		(r#"x.new()"#, [Some(4), Some(0), Some(0), Some(3)]),
 		(
 			r#"x.with_capacity(1)"#,
-			[Some(0), Some(0), Some(0), Some(4)],
+			[Some(5), Some(0), Some(0), Some(4)],
 		),
 		(r#"x.len()"#, [Some(2), Some(2), Some(2), Some(2)]),
 		(r#"x.push(1)"#, [Some(3), Some(3), Some(3), Some(3)]),
 		(r#"x.clone()"#, [None, None, None, None]),
-		(r#"x.eq(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.ne(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.partial_cmp(1)"#, [Some(0), Some(0), Some(0), Some(0)]),
-		(r#"x.lt(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.le(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.gt(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.ge(1)"#, [Some(0), Some(0), Some(0), Some(4)]),
-		(r#"x.cmp(1)"#, [None, Some(0), Some(0), Some(0)]),
-		(r#"x.min(1)"#, [Some(0), Some(0), Some(0), Some(0)]),
-		(r#"x.max(1)"#, [Some(0), Some(0), Some(0), Some(0)]),
+		(r#"x.eq(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.ne(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.partial_cmp(1)"#, [None, Some(0), Some(0), Some(5)]),
+		(r#"x.lt(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.le(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.gt(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.ge(1)"#, [None, Some(0), Some(0), Some(4)]),
+		(r#"x.cmp(1)"#, [None, Some(0), Some(0), Some(5)]),
+		(r#"x.min(1)"#, [None, Some(0), Some(0), Some(5)]),
+		(r#"x.max(1)"#, [None, Some(0), Some(0), Some(5)]),
 	] {
 		let text = std::format!("pub fn main(x) {{ {call} }}");
 		for ((label, context), trial) in [
@@ -494,4 +556,202 @@ fn byte_targets_pin_handlers_even_for_direct_calls() {
 			.refusal,
 		Some(Refusal::CodeLimit)
 	);
+}
+
+/// One expression for each kind of receiver. Some are lowered in a way of
+/// their own when they stand directly before a method.
+const RECEIVERS: &[&str] = &[
+	"5",
+	"5u64",
+	"2.5",
+	"true",
+	"'a'",
+	"\"a b\"",
+	"b\"ab\"",
+	"(1, 2)",
+	"[3, 1]",
+	"#{a: 1}",
+	"Some(4)",
+	"None",
+	"Ok(4)",
+	"Err(5)",
+	"(1..4)",
+	"(1..=3)",
+	"(1..)",
+	"(..3)",
+	"(..=3)",
+	"(..)",
+	"1.cmp(2)",
+	"i64",
+	"(|x| x)",
+	"[3, 1].iter()",
+	"Some(4).iter()",
+	"#{a: 1}.iter()",
+	"(1..4).iter()",
+	"(1..=3).iter()",
+	"(1..).iter()",
+	"\"a b\".chars()",
+	"\"a b\".split(\" \")",
+	"[3, 1].iter().skip(1)",
+	"[3, 1].iter().take(1)",
+	"[3, 1].iter().map(|v| v)",
+	"[3, 1].iter().filter(|v| true)",
+	"[3, 1].iter().filter_map(|v| Some(v))",
+	"[3, 1].iter().flat_map(|v| [v])",
+	"[3, 1].iter().enumerate()",
+	"[3, 1].iter().chain([1])",
+	"[3, 1].iter().rev()",
+	"[3, 1].iter().peekable()",
+	"steps()",
+	"steps().iter()",
+	"steps().resume(())",
+	"later()",
+	"\"x\".parse::<i64>()",
+	"value(1)",
+];
+
+/// The names of the library's methods that the choice at run time serves.
+fn library_names(context: &Context) -> std::collections::BTreeSet<std::string::String> {
+	use crate::compile::meta::{AssociatedKind, Kind};
+	use std::string::ToString;
+	// Those without a body.
+	const LEFT_OUT: &str = "keys of_val values";
+	let names: std::collections::BTreeSet<_> = context
+		.file_inventory_metas()
+		.iter()
+		.filter_map(|meta| match &meta.kind {
+			Kind::Function {
+				associated: Some(AssociatedKind::Instance(name)),
+				parameters: Hash::EMPTY,
+				..
+			} => Some(name.as_ref().to_string()),
+			_ => None,
+		})
+		.filter(|name| LEFT_OUT.split_whitespace().all(|out| out != name))
+		.collect();
+	assert!(names.len() > 150, "{}", names.len());
+	names
+}
+
+const ARGUMENTS: [&str; 4] = ["", "\"a\"", "\"a\", 2", "\"a\", 2, 3"];
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn every_library_method_takes_every_number_of_arguments() {
+	let context = Context::with_default_modules().unwrap();
+	let program = |body: &str| {
+		std::format!(
+			"fn value(x) {{ x }} fn steps() {{ yield 1; }} async fn later() {{ 1 }} \
+			pub fn main() {{ {body} }}"
+		)
+	};
+	let mut refused = std::vec::Vec::new();
+	for name in &library_names(&context) {
+		let calls: std::vec::Vec<_> = RECEIVERS
+			.iter()
+			.flat_map(|receiver| {
+				ARGUMENTS.map(|arguments| std::format!("{receiver}.{name}({arguments});"))
+			})
+			.collect();
+		if compile_file(&program(&calls.concat()), &context).is_err() {
+			refused.extend(calls.into_iter().filter_map(|call| {
+				let error = compile_file(&program(&call), &context).err()?;
+				Some(std::format!("{call} {:?}", error.refusal))
+			}));
+		}
+	}
+	assert!(
+		refused.is_empty(),
+		"{} refused: {refused:#?}",
+		refused.len()
+	);
+}
+
+/// Compiles a file and runs its `main`. An error comes with the method missed.
+fn run(source: &str, context: &Context) -> std::result::Result<Value, (ErrorKind, Option<Hash>)> {
+	let program = compile_file(source, context).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+	let mut store = Store::new(Limits::default()).unwrap();
+	let mut executor = Executor::new().unwrap();
+	let runtime = context.execution_runtime().unwrap();
+	executor.set_host_runtime(Some(runtime)).unwrap();
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	match executor.invoke(&program, &mut store, main, &[], 10000) {
+		Ok(root) => Ok(root.value),
+		Err(failure) => {
+			let missing = failure.missing_instance_function().map(|m| m.hash);
+			Err((failure.error.kind, missing))
+		}
+	}
+}
+
+/// An `extend` of a script takes a chain written in the call as a value. The
+/// library's own on another receiver still draws it.
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn an_extend_of_a_script_takes_a_chain() {
+	let context = Context::with_default_modules().unwrap();
+	let own = |body: &str| {
+		let source = std::format!(
+			"struct Own; impl Own {{ fn extend(self, a) {{ a.sum::<i64>() }} }} \
+			fn any(v) {{ v.extend([1, 2].iter().map(|x| x)) }} pub fn main() {{ {body} }}"
+		);
+		run(&source, &context).map_err(|e| e.0)
+	};
+	let count = Err(ErrorKind::ArgumentCount);
+	assert_eq!(
+		own("Own.extend([1, 2].iter().map(|x| x))"),
+		Ok(Value::I64(3))
+	);
+	assert_eq!(own("any(Own)"), Ok(Value::I64(3)));
+	assert_eq!(own("let v = [5]; any(v); v.len()"), Ok(Value::U64(3)));
+	assert_eq!(own("Own.extend([1].iter().map(|x| x), 2)"), count);
+	assert_eq!(own("let v = []; v.extend([1].iter().map(|x| x), 2)"), count);
+}
+
+/// A function and a type value have no tag in the store.
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn a_function_and_a_type_miss_a_method() {
+	use crate::TypeHash;
+	let context = Context::with_default_modules().unwrap();
+	for name in ["next", "iter", "chars"] {
+		for (receiver, hash) in [
+			("|x| x", crate::runtime::Function::HASH),
+			("i64", crate::runtime::Type::HASH),
+		] {
+			let source =
+				std::format!("fn call(x) {{ x.{name}() }} pub fn main() {{ call({receiver}) }}");
+			let missing = Hash::associated_function(hash, Hash::ident(name));
+			assert_eq!(
+				run(&source, &context),
+				Err((ErrorKind::Type, Some(missing))),
+				"{source}"
+			);
+		}
+	}
+}
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "full default-module frontend compilation; opt in explicitly"
+)]
+fn the_type_of_a_generator_is_a_value() {
+	let context = Context::with_default_modules().unwrap();
+	for value in ["steps()", "steps().iter()", "steps().resume(())"] {
+		let source = std::format!(
+			"fn steps() {{ yield 1; }} pub fn main() {{ let t = std::any::Type::of_val({value}); \
+			t == t && t != i64 && format!(\"{{:?}}\", t).starts_with(\"Type(\") }}"
+		);
+		assert_eq!(run(&source, &context), Ok(Value::Bool(true)), "{source}");
+	}
 }

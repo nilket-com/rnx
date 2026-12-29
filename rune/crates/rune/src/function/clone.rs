@@ -44,9 +44,6 @@ impl Provider {
 				^ rt::Protocol::CLONE.hash.into_inner(),
 		)
 	}
-	pub(crate) fn unit_absent(self, items: &crate::function::methods::Instances) -> bool {
-		items.complete() && items.get(self.protocol()).is_none()
-	}
 	pub(crate) fn from_receiver(hash: Hash) -> Option<Self> {
 		Self::ALL.into_iter().find(|p| p.receiver() == hash)
 	}
@@ -134,26 +131,6 @@ mod unmarked_tests {
 		assert!(context.lookup_function(Provider::Vec.protocol()).is_some());
 		assert!(!context.vec_resize());
 		assert!(!context.clone_provider(Provider::Vec));
-	}
-}
-
-#[cfg(test)]
-mod absence_tests {
-	use super::*;
-	#[test]
-	fn clone_unit_absence_is_exact_and_fails_closed() {
-		let p = Provider::Vec;
-		let mut items = crate::function::methods::Instances::default();
-		assert!(p.unit_absent(&items));
-		let named = Hash::associated_function(p.receiver(), Hash::ident("clone"));
-		assert_ne!(named, p.protocol());
-		items.insert(named, Hash::EMPTY, 1);
-		assert!(p.unit_absent(&items));
-		items.insert(p.protocol(), Hash::EMPTY, 1);
-		assert!(!p.unit_absent(&items));
-		let mut incomplete = crate::function::methods::Instances::default();
-		incomplete.mark_incomplete();
-		assert!(!p.unit_absent(&incomplete));
 	}
 }
 

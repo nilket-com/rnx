@@ -1,4 +1,9 @@
 {
+  "111": {
+    "source_sha256": "a56897c24d8e8da6bbdd67d064a2706e010f800c4b0ec4a6ef4d7756c5dabd78",
+    "policy": "Exact original stock observation",
+    "previous_disposition": "Refused-surface"
+  },
   "119": {
     "source_sha256": "778f3bc594a08e138f1221dc5f7982aa6654d49e14c19cd66e4f557ba636603d",
     "authority": "chatd seq19017",

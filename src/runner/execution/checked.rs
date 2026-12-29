@@ -113,6 +113,8 @@ pub(crate) fn render_outcome(
 			if error.kind == ErrorKind::FuelExhausted {
 				unplaced("halted", &crate::runner::budget_message(budget));
 			} else {
+				let message = crate::method::named_checked(&error, &message)
+					.unwrap_or_else(|| message.to_string());
 				let source = error.location.and_then(|at| {
 					file.sources()
 						.iter()
@@ -260,6 +262,36 @@ mod tests {
 			.install(rune::Module::with_crate("later").unwrap())
 			.unwrap();
 		assert!(compile(&context, &modules, text).is_err());
+	}
+	#[test]
+	fn a_missing_method_has_the_words_of_a_file_without_host_values() {
+		let (context, modules) = installed();
+		let failure = |call: &str| {
+			let text = format!("pub fn main(args){{let c=fixture::read(args[0],[])?;{call}}}");
+			let FileProgram::Checked(main) = compile(&context, &modules, &text).unwrap() else {
+				panic!("file producer was not sealed")
+			};
+			let mut file = main
+				.prepare(&["once".to_owned()], StoreLimits::default(), true)
+				.unwrap();
+			let outcome = file.drive(5000, |_| true, || false).unwrap();
+			let FileOutcome::Failed { error, message, .. } = outcome else {
+				panic!("{call} did not fail")
+			};
+			file.close().unwrap();
+			crate::method::named_checked(&error, &message)
+		};
+		assert_eq!(
+			failure("args[0].width()").as_deref(),
+			Some("no method `width` on `std::string::String`")
+		);
+		assert_eq!(
+			failure("let r=Ok(1);r.missing()").as_deref(),
+			Some(
+				"no method `missing` on `std::result::Result` (this value is a `Result`; did you mean to unwrap it with `?` first?)"
+			)
+		);
+		assert_eq!(failure("1+\"a\""), None);
 	}
 	#[test]
 	fn sealed_file_cap_failure_preserves_the_read_and_drops_the_payload() {

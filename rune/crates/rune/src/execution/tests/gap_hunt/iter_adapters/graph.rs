@@ -179,7 +179,11 @@ impl Graph {
 					.collect::<Vec<_>>();
 				json!([name, hash.to_string(), ids])
 			}
-			other => panic!("unmapped execution graph node: {other:?}"),
+			// Bytes and iterators, like stock's observer: by type only.
+			_ => {
+				let hash = store.diagnostic_type(value).unwrap().builtin_hash();
+				json!(["OpaqueAny", hash.unwrap().to_string(), true, true])
+			}
 		}
 	}
 }

@@ -828,6 +828,9 @@ impl Collector {
 							super::code::NativeBody::Generated(function) => {
 								crate::alloc::Box::into_inner(function)
 							}
+							super::code::NativeBody::Library(body) => {
+								super::lower::library_function(body)?
+							}
 							super::code::NativeBody::Iterator
 							| super::code::NativeBody::OptionMethod
 							| super::code::NativeBody::ResultMap => {

@@ -56,20 +56,37 @@ fn source(call: Call) -> &'static str {
 		Call::MethodCmp => "pub fn main(){ (1).cmp(2) }",
 	}
 }
+/// The calls of `main` itself, without those of the functions it calls.
+fn calls(program: &frontend::Program) -> std::vec::Vec<u32> {
+	let id = program.function(Hash::type_hash(["main"])).unwrap();
+	let f = program.code.function(id).unwrap();
+	f.instructions()
+		.iter()
+		.filter_map(|i| match f.decode(*i).unwrap() {
+			Op::Call { function, .. } => Some(function),
+			_ => None,
+		})
+		.collect()
+}
 fn compile(cx: &Context, call: Call, expected: Option<Refusal>) {
 	let mut sources = Sources::new();
 	sources
 		.insert(Source::memory(source(call)).unwrap())
 		.unwrap();
 	let result = frontend::compile(&mut sources, cx, &mut Diagnostics::new(), 7);
-	match expected {
-		Some(reason) => assert_eq!(
+	match (expected, result.is_ok()) {
+		// Without a certificate the site is refused or chosen at run time. It
+		// never reaches the numeric intrinsic.
+		(Some(Refusal::Method), true) => {
+			assert!(!calls(&result.unwrap()).contains(&call.id()));
+		}
+		(Some(reason), _) => assert_eq!(
 			result.err().unwrap().refusal,
 			Some(reason),
 			"source {}",
 			source(call)
 		),
-		None => {
+		(None, _) => {
 			let program = result.unwrap();
 			let id = program.function(Hash::type_hash(["main"])).unwrap();
 			let f = program.code.function(id).unwrap();
@@ -299,18 +316,16 @@ fn cmp_requires_all_providers_and_unshadowed_handler_aliases() {
 	miri,
 	ignore = "compiles standard Context/source; cheap runtime helpers run under Miri"
 )]
-fn script_cmp_anywhere_in_the_unit_disables_the_intrinsic() {
+fn script_cmp_leaves_the_method_to_the_run() {
 	let cx = Context::with_default_modules().unwrap();
 	for source in [
 		"struct S{x} impl S {fn cmp(self,rhs){9}} pub fn main(){(1).cmp(2)}",
-		"pub fn unused(a,b){a.cmp(b)} struct S{x} impl S {fn cmp(self,rhs){9}} pub fn main(){7}",
+		"struct S{x} impl S {fn cmp(self,rhs){9}} pub fn main(a,b){a.cmp(b)}",
 	] {
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(source).unwrap()).unwrap();
-		let error = frontend::compile(&mut sources, &cx, &mut Diagnostics::new(), 7)
-			.err()
-			.unwrap();
-		assert_eq!(error.refusal, Some(Refusal::Method));
+		let program = frontend::compile(&mut sources, &cx, &mut Diagnostics::new(), 7).unwrap();
+		assert!(!calls(&program).contains(&Call::MethodCmp.id()), "{source}");
 	}
 	assert_eq!(INVOCATIONS.load(Ordering::SeqCst), 0);
 }

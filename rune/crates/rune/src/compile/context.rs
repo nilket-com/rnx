@@ -394,6 +394,9 @@ pub struct Context {
 	has_default_modules: bool,
 	/// Registered metadata, in the order that it was registered.
 	meta: Vec<ContextMeta>,
+	/// How many of them the default modules registered, before any other.
+	#[cfg(feature = "execution")]
+	default_meta: usize,
 	/// Item metadata in the context.
 	hash_to_meta: hash::Map<Vec<usize>>,
 	/// Store item to hash mapping.
@@ -610,6 +613,10 @@ impl Context {
 			this.install(crate::modules::vec::module()?)?;
 			this.install(crate::modules::slice::module()?)?;
 			this.has_default_modules = true;
+			#[cfg(feature = "execution")]
+			{
+				this.default_meta = this.meta.len();
+			}
 		}
 		Ok(this)
 	}
@@ -1164,7 +1171,7 @@ impl Context {
 		rows
 	}
 
-	#[cfg(feature = "file-provider-metadata")]
+	#[cfg(any(all(test, feature = "execution"), feature = "file-provider-metadata"))]
 	pub(crate) fn file_inventory_metas(&self) -> &[ContextMeta] {
 		&self.meta
 	}
@@ -1313,13 +1320,8 @@ impl Context {
 		Ok(())
 	}
 
-	#[cfg(feature = "execution")]
-	pub(crate) fn method_closed(&self, name: Hash) -> bool {
-		self.methods.closed(name)
-	}
-
 	/// Every type the context registers, by type hash.
-	#[cfg(feature = "execution")]
+	#[cfg(all(test, feature = "execution"))]
 	pub(crate) fn types(&self) -> impl Iterator<Item = Hash> + '_ {
 		self.types.keys().copied()
 	}
@@ -1415,9 +1417,16 @@ impl Context {
 		self.clone & provider.bit() != 0 && self.functions.contains_key(&provider.protocol())
 	}
 
+	/// Whether `Vec::resize` is the one of the default modules, and so is every
+	/// clone it can ask of a value for its fill.
 	#[cfg(feature = "execution")]
 	pub(crate) fn vec_resize(&self) -> bool {
-		self.vec_resize && self.functions.contains_key(&crate::function::clone::RESIZE)
+		self.vec_resize
+			&& self.functions.contains_key(&crate::function::clone::RESIZE)
+			&& crate::function::methods::RECEIVERS.iter().all(|&receiver| {
+				let clone = Hash::associated_function(receiver, &crate::runtime::Protocol::CLONE);
+				!self.functions.contains_key(&clone) || self.default_function(clone)
+			})
 	}
 
 	#[cfg(feature = "execution")]
@@ -1507,6 +1516,9 @@ impl Context {
 			_ => None,
 		}
 	}
+	/// Whether `sort` and every comparison it can ask for are those of the
+	/// default modules. An element has a type of the engine or of the program,
+	/// never one of a host, so the comparisons of a host type do not count.
 	#[cfg(feature = "execution")]
 	pub(crate) fn default_sort(&self, nominals: impl Iterator<Item = Hash>) -> bool {
 		if !self.has_default_modules {
@@ -1516,9 +1528,9 @@ impl Context {
 			return true;
 		};
 		!cert.modified(crate::execution::code::VEC_SORT)
-			&& self
-				.types()
-				.chain(crate::function::methods::RECEIVERS.iter().copied())
+			&& crate::function::methods::RECEIVERS
+				.iter()
+				.copied()
 				.chain(nominals)
 				.all(|ty| !cert.modified(Hash::associated_function(ty, &Protocol::CMP)))
 	}
@@ -1639,6 +1651,16 @@ impl Context {
 	/// not.
 	pub(crate) fn has_default_modules(&self) -> bool {
 		self.has_default_modules
+	}
+
+	/// Whether the function at `hash` is the one of the default modules, and
+	/// no other module registered anything under that name.
+	#[cfg(feature = "execution")]
+	pub(crate) fn default_function(&self, hash: Hash) -> bool {
+		self.functions.contains_key(&hash)
+			&& self.hash_to_meta.get(&hash).is_some_and(|indexes| {
+				!indexes.is_empty() && indexes.iter().all(|&index| index < self.default_meta)
+			})
 	}
 
 	/// Try to find an existing module.

@@ -95,6 +95,24 @@ impl Lower<'_, '_> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		// A wrong count is an error of the run, which the lookup reports.
+		if self
+			.constants
+			.instances
+			.parameters(method.associated)
+			.is_some_and(|count| count != call.args.len() + 1)
+		{
+			if let hir::Call::Associated { hash, .. } = call.call {
+				if self.transaction.supports_dynamic_method(
+					self.context,
+					self.constants,
+					self.pool,
+					hash,
+				) {
+					return self.call_dynamic_method(call, target, hash, out, span);
+				}
+			}
+		}
 		let at = self.location(span);
 		self.transaction
 			.static_method(self.context, method.associated)

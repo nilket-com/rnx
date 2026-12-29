@@ -522,14 +522,7 @@ pub(super) fn observe(s: &mut Store, step: u32, source: Value) {
 
 #[test]
 fn file_compiler_refuses_unproved_array_uses_before_execution() {
-	for body in [
-		"a[0]+=4;",
-		"for v in a { v; }",
-		"a.unknown()",
-		"[a]",
-		"a",
-		"let _ = \"x\".parse::<u64>();",
-	] {
+	for body in ["a[0]+=4;", "for v in a { v; }", "a.unknown()", "[a]", "a"] {
 		let text = format!("pub fn main(_){{println!(\"entered\");let a=std::num::Array::from_i64_vec([1]);{body}}}");
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(text).unwrap()).unwrap();
@@ -918,3 +911,34 @@ fn iterator_empty_collect_admission() {
 
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 mod matrix;
+
+/// As for a host value: the proofs about a call whose receiver is not proven
+/// leave out the packed array, so no program may bring one there.
+#[test]
+#[cfg_attr(miri, ignore = "compiles many programs")]
+fn a_packed_array_never_reaches_an_unproven_receiver() {
+	use crate::execution::{domain::host_session_tests::WAYS, error::Refusal};
+	const MADE: &str = "std::num::Array::from_i64_vec([1])";
+	let context = Context::with_default_modules().unwrap();
+	let compiles = |way: &str| {
+		let source = std::format!(
+			"struct S{{x}} impl S{{fn probe(self,x){{x.len()}}}} fn probe(x){{x.len()}} {}{}pub fn main(){{let h={MADE};let r=0;{}r}}",
+			if way.contains("made") { "fn made(){std::num::Array::from_i64_vec([1])} " } else { "" },
+			if way.contains("given") { "fn given(){let h=std::num::Array::from_i64_vec([1]);yield h;} " } else { "" },
+			way.replace("domain_host::make()", MADE).replace("domain_host::make", "std::num::Array::from_i64_vec"),
+		);
+		let mut sources = Sources::new();
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		frontend::compile_file(&mut sources, &context, &mut Diagnostics::new(), 1)
+			.map(|_| ())
+			.map_err(|error| error.refusal)
+	};
+	compiles("r=probe([h.len()]);").unwrap();
+	for way in WAYS {
+		let refusal = compiles(way).err().flatten();
+		assert!(
+			refusal.is_some_and(|r| r != Refusal::FrontendDiagnostic),
+			"{way}: {refusal:?}"
+		);
+	}
+}

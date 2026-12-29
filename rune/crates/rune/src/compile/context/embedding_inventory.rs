@@ -136,46 +136,13 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash]) -> Verdict {
 	if !parameters.is_empty() {
 		return refuse;
 	}
-	let yes = match r.name.as_str() {
-		"::std::i64" | "::std::u64" => in_names(
-			name,
-			"abs pow checked_abs checked_add checked_sub checked_mul checked_div checked_rem checked_pow wrapping_abs wrapping_add wrapping_sub wrapping_mul wrapping_div wrapping_rem wrapping_pow saturating_abs saturating_add saturating_sub saturating_mul saturating_pow signum to_string clone cmp min max",
-		),
-		"::std::f64" => in_names(
-			name,
-			"abs ceil exp floor ln max min partial_cmp powf powi round sqrt to_string clone cmp",
-		),
-		"::std::char" => in_names(name, "is_alphabetic is_alphanumeric is_control is_lowercase is_numeric is_uppercase is_whitespace to_digit to_i64"),
-		"::std::string::String" => in_names(
-			name,
-			"as_bytes capacity char_at chars clear clone cmp contains ends_with from_utf8 get into_bytes is_empty len push push_str replace reserve reserve_exact shrink_to_fit split split_once split_str starts_with to_lowercase to_uppercase trim trim_end",
-		),
-		"::std::vec::Vec" => in_names(name, "capacity clear clone cmp extend get insert is_empty iter len pop push remove resize sort sort_by"),
-		"::std::tuple::Tuple" => in_names(name, "clone cmp get is_empty iter len"),
-		"::std::object::Object" => in_names(
-			name,
-			"clear clone contains_key get insert is_empty iter len remove",
-		),
-		"::std::option::Option" => in_names(
-			name,
-			"clone cmp expect is_none is_some iter map take unwrap unwrap_or",
-		),
-		"::std::result::Result" => in_names(name, "and_then clone cmp expect is_err is_ok map unwrap unwrap_or"),
-		"::std::ops::Function" => name == "clone",
-		_ if r.name.contains("::ops::Range") => {
-			in_names(name, "cmp contains")
-				|| (name == "iter"
-					&& !in_names(
-						&r.name,
-						"::std::ops::RangeFull ::std::ops::RangeTo ::std::ops::RangeToInclusive",
-					))
-		}
-		_ => false,
-	};
-	if yes {
-		Verdict::Admit
-	} else {
+	// `keys` and `values` of an object are iterators without a value here.
+	if in_names(name, "keys values of_val")
+		|| in_names(&r.name, "::std::object::Keys ::std::object::Values")
+	{
 		refuse
+	} else {
+		Verdict::Admit
 	}
 }
 fn protocol_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) -> Verdict {

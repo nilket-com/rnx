@@ -201,7 +201,10 @@ impl Store {
 			Item::Pair(key, value) => return Ok(Sequence::Pair(key, value)),
 			Item::Value(Value::Unit) => return Ok(Sequence::Values(&[])),
 			Item::Value(Value::Heap(h)) => match self.compared_payload(h)? {
-				Payload::List { values, .. } => return Ok(Sequence::Values(values)),
+				Payload::List {
+					tag: Type::Vec | Type::Tuple,
+					values,
+				} => return Ok(Sequence::Values(values)),
 				Payload::Object { fields, .. } => return Ok(Sequence::Pairs(fields)),
 				Payload::Range { start, end } => return Ok(Sequence::Range(*start, *end)),
 				Payload::ValueRange { start, end } => {
@@ -233,7 +236,7 @@ impl Store {
 	pub(crate) fn compare(&mut self, op: Binary, a: Value, b: Value) -> Result<Value> {
 		let result = match self.compare_order::<false, false>(op, a, b) {
 			Ok(result) => result,
-			Err(error) => return self.compare_after_error(op, a, b, error),
+			Err(error) => return self.compare_after_error(op, a, b, 1, error),
 		};
 		arithmetic::compare(
 			op,
@@ -954,6 +957,8 @@ pub(super) struct Comparison {
 	stack: Vec<DrawTask>,
 	/// The containers that it still reads.
 	leases: Vec<Handle>,
+	/// Whether a method and not an operator started it.
+	named: bool,
 }
 
 #[derive(Debug)]
@@ -983,6 +988,7 @@ impl Store {
 		op: Binary,
 		a: Value,
 		b: Value,
+		depth: usize,
 		original: Error,
 	) -> Result<Value> {
 		use crate::execution::error::MovedAccess;
@@ -1000,6 +1006,7 @@ impl Store {
 			op,
 			a,
 			b,
+			depth,
 			#[cfg(test)]
 			&mut |_, _| {},
 		)?;
@@ -1028,6 +1035,7 @@ impl Store {
 			op,
 			stack: Vec::new(),
 			leases,
+			named: false,
 		})
 		.map_err(crate::alloc::Error::from)?;
 		let held = self.literal_list(Type::Tuple, &values)?;
@@ -1101,6 +1109,7 @@ impl Store {
 	pub(super) fn compare_on(&mut self, cell: Value) -> Result<Value> {
 		let comparison = self.comparison(cell)?;
 		let op = comparison.op;
+		let named = comparison.named;
 		let stack = core::mem::take(&mut comparison.stack);
 		let leases = core::mem::take(&mut comparison.leases);
 		self.lease(&leases, false)?;
@@ -1119,8 +1128,56 @@ impl Store {
 			Ok(order) => Ok(Value::Bool(
 				(order == Some(Ordering::Equal)) ^ matches!(op, Binary::Ne),
 			)),
-			Err(error) if error.detail == Detail::Suspended => self.take_waiting(),
+			Err(error) if error.detail == Detail::Suspended => {
+				let cell = self.take_waiting()?;
+				self.comparison(cell)?.named = named;
+				Ok(cell)
+			}
+			Err(error) if named => Err(Self::method_words(error)),
 			Err(error) => Err(error),
+		}
+	}
+
+	/// The error of a comparison that a method made, which names the protocol
+	/// and not the operator.
+	fn method_words(mut error: Error) -> Error {
+		use BinarySymbol as S;
+		if let Detail::Binary { op, .. } = &mut error.detail {
+			match op {
+				S::Eq | S::Ne => *op = S::PartialEq,
+				S::Lt | S::Le | S::Gt | S::Ge => *op = S::PartialCmp,
+				_ => (),
+			}
+		}
+		error
+	}
+
+	/// The comparison of a method: the walk of the operator `op` one level
+	/// deeper, since the receiver stands outside of it.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn compare_named(
+		&mut self,
+		op: Binary,
+		a: Value,
+		b: Value,
+	) -> Result<Option<Ordering>> {
+		match self.compare_order::<false, true>(op, a, b) {
+			Ok(order) => Ok(order),
+			Err(error) => match self.compare_after_error(op, a, b, 0, error) {
+				// Equality is all that draws from an iterator.
+				Ok(value) => {
+					Ok((value == Value::Bool(op == Binary::Eq)).then_some(Ordering::Equal))
+				}
+				Err(error) => {
+					if error.detail == Detail::Suspended {
+						if let Some(cell) = self.waiting {
+							self.comparison(cell)?.named = true;
+						}
+					}
+					Err(Self::method_words(error))
+				}
+			},
 		}
 	}
 
@@ -1435,10 +1492,15 @@ impl Store {
 		op: Binary,
 		a: Value,
 		b: Value,
+		depth: usize,
 		#[cfg(test)] observe: &mut dyn FnMut(Value, Option<Value>),
 	) -> Result<Option<Ordering>> {
 		let mut stack = Vec::<DrawTask>::new();
-		stack.try_push(DrawTask::Pair(DrawItem::Value(a), DrawItem::Value(b), 1))?;
+		stack.try_push(DrawTask::Pair(
+			DrawItem::Value(a),
+			DrawItem::Value(b),
+			depth,
+		))?;
 		self.draw_tasks(
 			op,
 			stack,
@@ -1585,6 +1647,8 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 		Type::Object => rt::Object::HASH.into_inner(),
 		Type::Future => rt::Future::HASH.into_inner(),
 		Type::Stream => rt::Stream::HASH.into_inner(),
+		Type::Generator => rt::Generator::HASH.into_inner(),
+		Type::GeneratorState => rt::GeneratorState::HASH.into_inner(),
 		Type::Option => Option::<rt::Value>::HASH.into_inner(),
 		Type::Result => core::result::Result::<rt::Value, rt::Value>::HASH.into_inner(),
 		Type::Range => rt::Range::HASH.into_inner(),
@@ -1898,8 +1962,13 @@ mod tests {
 		for (label, left, right) in cases {
 			for operation in [Binary::Eq, Binary::Ne] {
 				let borrowed = finite.compare_order::<false, false>(operation, left, right);
-				let drawing =
-					finite.compare_with_draws(operation, left, right, &mut |_, _| unreachable!());
+				let drawing = finite.compare_with_draws(
+					operation,
+					left,
+					right,
+					1,
+					&mut |_, _| unreachable!(),
+				);
 				let equal = |result: Result<Option<Ordering>>| {
 					result.map(|order| order == Some(Ordering::Equal))
 				};
@@ -2047,7 +2116,7 @@ mod tests {
 				// result of the comparison or its subsequent stack insertion.
 				let mut draws = 0;
 				let result = limit::with(memory, || {
-					store.compare_with_draws(Binary::Eq, left, right, &mut |cursor, value| {
+					store.compare_with_draws(Binary::Eq, left, right, 1, &mut |cursor, value| {
 						if (cursor == right || matches!(case, Case::Range)) && value.is_some() {
 							draws += 1;
 						}

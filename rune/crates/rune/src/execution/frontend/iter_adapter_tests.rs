@@ -31,13 +31,12 @@ fn default_modules_certify_every_adapter_and_consumer() {
 		.all(|c| !closure_provided(&empty, c)));
 	assert!(!extended_next_provided(&empty));
 
-	// Missing providers must refuse before callback arity or operand lowering.
 	for (source, expected) in [
 		("pub fn main(){let n=[1].iter();n.take(1).count()}", None),
 		("pub fn main(){let n=[1].iter();n.map(|x|x).count()}", None),
 		(
 			"pub fn main(){let n=[1].iter();n.take(1).fold(0,|x|x)}",
-			Some(Refusal::Arity),
+			None,
 		),
 		(
 			r#"pub fn main(){let n=[1].iter();n.take({if false{let _=async {1};}1}).count()}"#,
@@ -45,16 +44,12 @@ fn default_modules_certify_every_adapter_and_consumer() {
 		),
 		("pub fn main(){[1].iter().take(1).count()}", None),
 		("pub fn main(){let n=[1].iter();n.count()}", None),
-		(
-			"pub fn main(){[1].iter().take(1).fold(0,|x|x)}",
-			Some(Refusal::Arity),
-		),
+		("pub fn main(){[1].iter().take(1).fold(0,|x|x)}", None),
 		(
 			r#"pub fn main(){[1].iter().take({if false{let _=async {1};}1}).count()}"#,
 			Some(Refusal::AsyncBlock),
 		),
 	] {
-		assert_eq!(refusal(source, &empty), Some(Refusal::Method), "{source}");
 		assert_eq!(refusal(source, &context), expected, "{source}");
 	}
 
@@ -83,7 +78,7 @@ fn default_modules_certify_every_adapter_and_consumer() {
 }
 
 #[test]
-fn direct_chains_accept_stored_callbacks_and_check_known_arities() {
+fn direct_chains_accept_every_callback() {
 	let context = Context::with_default_modules().unwrap();
 	for source in [
 		"pub fn main(){[1,2,3].iter().map(|x|x*2).filter(|x|x>2).count()}",
@@ -102,16 +97,9 @@ fn direct_chains_accept_stored_callbacks_and_check_known_arities() {
 		"fn h(f){[1].iter().map(f).count()} pub fn main(){h(|x|x)}",
 		"pub fn main(){let f=|x|x;f=|x|x+1;[1].iter().map(f).count()}",
 		"pub fn main(){let o=#{f:|x|x};[1].iter().map(o.f).count()}",
-	] {
-		assert!(compile(source, &context).is_ok(), "{source}");
-	}
-	for source in [
+		// A callback that cannot take the call is an error of the run.
 		"pub fn main(){[1].iter().map(5).count()}",
 		"pub fn main(){[1].iter().map::<i64>(|x|x).count()}",
-	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Method), "{source}");
-	}
-	for source in [
 		"pub fn main(){[1].iter().map().count()}",
 		"pub fn main(){[1].iter().map(|a,b|a).count()}",
 		"fn g(a,b){a} pub fn main(){[1].iter().filter(g).count()}",
@@ -120,7 +108,7 @@ fn direct_chains_accept_stored_callbacks_and_check_known_arities() {
 		"struct T(a,b) pub fn main(){[1].iter().map(T).count()}",
 		"pub fn main(){[1].iter().fold(|a,x|a)}",
 	] {
-		assert_eq!(refusal(source, &context), Some(Refusal::Arity), "{source}");
+		assert!(compile(source, &context).is_ok(), "{source}");
 	}
 	for source in [
 		"pub fn main(f){[1].iter().any(f)}",

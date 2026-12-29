@@ -45,7 +45,7 @@ impl Executor {
 			}
 			code::RANGE_TO => store.other_range(Type::RangeTo, &values[..args.len()])?,
 			code::OBJECT_HAS_FIELD => Value::Bool(store.object_has_field(values[0], values[1])?),
-			code::ITER_METHOD => match store.tag(values[0])? {
+			code::ITER_METHOD => match receiver_tag(store, values[0], "iter")? {
 				Type::Vec
 				| Type::Tuple
 				| Type::Object
@@ -60,14 +60,13 @@ impl Executor {
 				_ => return Err(missing_iterator_method(store, values[0], "iter")?),
 			},
 			code::ANY_READY => {
-				if store.tag(values[0])? != Type::Iterator {
+				if receiver_tag(store, values[0], "any")? != Type::Iterator {
 					return Err(missing_iterator_method(store, values[0], "any")?);
 				}
-				store.retain(values[0])?;
-				values[0]
+				store.own_callback(values[1], 1)?
 			}
 			code::NEXT_METHOD => {
-				let tag = store.tag(values[0])?;
+				let tag = receiver_tag(store, values[0], "next")?;
 				if tag == Type::Stream {
 					store.stream_future(values[0], None)?
 				} else if !matches!(tag, Type::Iterator | Type::Generator) {
@@ -88,6 +87,27 @@ impl Executor {
 			base.checked_add(out as usize).ok_or_else(invalid)?,
 			result,
 		)
+	}
+}
+
+/// The tag of a receiver.
+#[inline(always)]
+fn receiver_tag(store: &Store, receiver: Value, name: &str) -> Result<Type> {
+	match store.tag(receiver) {
+		Ok(tag) => Ok(tag),
+		Err(error) => Err(without_tag(store, receiver, name, error)),
+	}
+}
+
+/// A function or a type value has no tag, so it has no method `name` either.
+#[cold]
+#[inline(never)]
+fn without_tag(store: &Store, receiver: Value, name: &str, error: Error) -> Error {
+	match receiver {
+		Value::Function { .. } | Value::Type(_) => {
+			missing_iterator_method(store, receiver, name).unwrap_or(error)
+		}
+		_ => error,
 	}
 }
 

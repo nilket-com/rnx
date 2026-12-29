@@ -36,8 +36,8 @@ fn verify_case(index: usize, case: &Json, stock: &Json, actual: &Json) {
 			.or_insert(0u64) += 1;
 	}
 	let expected_counts = std::collections::BTreeMap::from([
-		("Exact", 120),
-		("Inherited-refusal", 21),
+		("Exact", 125),
+		("Inherited-refusal", 16),
 		("Intentional-D1", 24),
 		("Policy-presentation", 1),
 	]);

@@ -121,7 +121,7 @@ impl Store {
 		};
 		if family == Family::Result {
 			let error = payload.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "variant"))?;
-			let debug = self.format_value_with_limits(error, true, limits)?;
+			let debug = self.format_error(error, limits)?;
 			if method == Method::Expect {
 				text.try_push_str(": ")?;
 			}

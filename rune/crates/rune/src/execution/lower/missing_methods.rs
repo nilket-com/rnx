@@ -40,17 +40,6 @@ impl Lower<'_, '_> {
 				.missing_nominal_method(self.context, self.constants, receiver, name, hash)
 				.map(|()| false)
 		} else {
-			// A provider-backed builder prevents an absence proof on an unknown
-			// receiver. An exact script method of the same name can still run.
-			if self.file_locals
-				&& self.context.opaque.types.keys().any(|ty| {
-					self.context
-						.host(Hash::associated_function(*ty, hash))
-						.and_then(|b| b.signature.file_method_argument())
-						== Some(crate::host::HostType::Bool)
-				}) {
-				return Err(self.refused(span, Refusal::Method));
-			}
 			let resolve = &mut *self.resolve;
 			self.transaction.missing_method(
 				self.context,

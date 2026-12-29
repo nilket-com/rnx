@@ -534,6 +534,136 @@ fn option_map() -> Result<Function> {
 	w.finish()
 }
 
+/// The function that runs `body` for a call through a value.
+#[cold]
+pub(crate) fn library_function(body: crate::function::library::Body) -> Result<Function> {
+	use super::super::code;
+	use crate::function::{library::Body as B, numeric, pipeline};
+	let operation = |op, arity| {
+		let mut w = Written::new(arity + 1, arity, 0)?;
+		w.a.emit(op)?;
+		w.a.emit(Op::Return { value: arity })?;
+		w.finish()
+	};
+	match body {
+		B::Operation(operation) => native_method_function(operation.id(), operation.arity()),
+		B::Cmp => native_method_function(code::METHOD_CMP, 2),
+		B::Len => operation(Op::Len { out: 1, value: 0 }, 1),
+		B::Push => operation(Op::Push { value: 0, new: 1 }, 2),
+		// The count of arguments is never right, and never a number.
+		B::EmptyVector => {
+			let mut w = Written::new(1, 0, 0)?;
+			w.a.emit(Op::Return { value: 0 })?;
+			w.finish()
+		}
+		B::WithCapacity => native_method_function(code::VEC_WITH_CAPACITY, 1),
+		B::Clone | B::From => operation(
+			Op::Clone {
+				out: 1,
+				value: 0,
+				mode: CloneMode::Associated,
+			},
+			1,
+		),
+		B::Iter => native_method_function(code::ITER_METHOD, 1),
+		B::Next => native_method_function(code::NEXT_METHOD, 1),
+		B::Chars => native_method_function(pipeline::Method::Chars.id(), 1),
+		B::UnwrapOr => native_method_function(pipeline::Method::Unwrap.id(), 2),
+		B::SortBy => super::sorting::merge_function(None),
+		B::Number(pair) => {
+			native_method_function(numeric::Call::direct(pair).id(), pair.method().arity())
+		}
+		B::AndThen | B::OkOrElse | B::UnwrapOrElse => variant_callback(body),
+	}
+}
+
+/// A method of `Option` or `Result` that calls the function in slot 1.
+fn variant_callback(body: crate::function::library::Body) -> Result<Function> {
+	use crate::function::{library::Body as B, library::Operation as Library, variant};
+	const FUNCTION: u32 = 1;
+	const SUCCESS: u32 = 2;
+	const T: u32 = 3;
+	const OWNED: u32 = 4;
+	const PAYLOAD: u32 = 5;
+	const RESULT: u32 = 6;
+	const YES: usize = 0;
+	const BARE: usize = 1;
+	let mut w = Written::new(7, 2, 2)?;
+	w.a.call(
+		SUCCESS,
+		variant::Operation::CheckCallback.id(),
+		&[0, FUNCTION],
+	)?;
+	w.a.lit(T, 1)?;
+	w.a.call(OWNED, super::super::code::OWN_CALLBACK, &[FUNCTION, T])?;
+	w.a.branch(SUCCESS, YES)?;
+	let payload = |w: &mut Written| {
+		w.number(T, 0)?;
+		w.a.emit(Op::TupleField {
+			out: PAYLOAD,
+			value: 0,
+			index: T,
+		})
+	};
+	let success = |w: &mut Written, success, payload| {
+		w.a.emit(Op::Variant {
+			out: RESULT,
+			tag: Type::Result,
+			success,
+			payload: Some(payload),
+		})
+	};
+	let bare = |w: &mut Written| {
+		let (args_start, args_len) = w.a.f.arguments(&[])?;
+		w.a.emit(Op::CallValue {
+			out: PAYLOAD,
+			value: OWNED,
+			args_start,
+			args_len,
+		})
+	};
+	match body {
+		B::AndThen => {
+			w.option(RESULT, None)?;
+			w.a.emit(Op::Return { value: RESULT })?;
+			w.a.label(YES);
+			payload(&mut w)?;
+			w.invoke(T, OWNED, PAYLOAD)?;
+			w.a.call(RESULT, Library::CheckOption.id(), &[T])?;
+		}
+		B::OkOrElse => {
+			bare(&mut w)?;
+			success(&mut w, false, PAYLOAD)?;
+			w.a.emit(Op::Return { value: RESULT })?;
+			w.a.label(YES);
+			payload(&mut w)?;
+			success(&mut w, true, PAYLOAD)?;
+		}
+		_ => {
+			// `None` has no payload for the function; an error is one.
+			w.a.emit(Op::Is {
+				out: T,
+				value: 0,
+				tag: Type::Option,
+				negate: false,
+			})?;
+			w.a.branch(T, BARE)?;
+			payload(&mut w)?;
+			w.invoke(RESULT, OWNED, PAYLOAD)?;
+			w.a.emit(Op::Return { value: RESULT })?;
+			w.a.label(BARE);
+			bare(&mut w)?;
+			w.a.emit(Op::Return { value: PAYLOAD })?;
+			w.a.label(YES);
+			payload(&mut w)?;
+			w.a.emit(Op::Return { value: PAYLOAD })?;
+			return w.finish();
+		}
+	}
+	w.a.emit(Op::Return { value: RESULT })?;
+	w.finish()
+}
+
 /// The rest of a comparison that waits for an adapter.
 fn finish_comparison() -> Result<Function> {
 	const ITERATOR: u32 = 1;
@@ -1045,7 +1175,8 @@ impl Lower<'_, '_> {
 		}
 		if name == Closure::Map.hash() {
 			prepared.option = Some(self.written(1, option_map()?, span)?);
-			let callback = crate::function::variant::Callback::Map;
+		}
+		if let Some(callback) = crate::function::variant::Callback::from_name(name) {
 			if self.context.result_callback(callback) {
 				let mut cx = self.callable_frame(2)?;
 				let out = cx.slot()?;
@@ -1056,7 +1187,7 @@ impl Lower<'_, '_> {
 					.locations
 					.fill(super::super::code::TRANSPARENT_SORT_LOCATION);
 				let body = cx.function;
-				prepared.result = Some(self.written(2, body, span)?);
+				prepared.result = Some(self.written(4 + callback as u64, body, span)?);
 			}
 		}
 		Ok(prepared)
@@ -1124,7 +1255,7 @@ impl Lower<'_, '_> {
 	) -> Option<bool> {
 		// Only the original site's own Method refusal may be tried again. An
 		// operand's error, an admitted native path, and generic calls stay intact.
-		if error.refusal != Some(Refusal::Method)
+		if !matches!(error.refusal, Some(Refusal::Method | Refusal::Arity))
 			|| error.location != Some(self.location(span))
 			|| *before
 				!= (
@@ -1137,7 +1268,30 @@ impl Lower<'_, '_> {
 		}
 		match self.call_held_method(call, target, hash, out, span) {
 			Ok(true) => Some(true),
-			Ok(false) => (hash != name_hash).then_some(false),
+			// No type may have the method with these type arguments.
+			Ok(false)
+				if hash != name_hash
+					&& self
+						.call_missing_method(call, target, name_hash, hash, out, span)
+						.is_ok() =>
+			{
+				Some(true)
+			}
+			Ok(false)
+				if self.transaction.supports_dynamic_method(
+					self.context,
+					self.constants,
+					self.pool,
+					hash,
+				) =>
+			{
+				if let Err(failure) = self.call_dynamic_method(call, target, hash, out, span) {
+					*error = failure;
+					return Some(false);
+				}
+				Some(true)
+			}
+			Ok(false) => None,
 			Err(failure) => {
 				*error = failure;
 				Some(false)
@@ -1158,7 +1312,10 @@ impl Lower<'_, '_> {
 		let Some(method) = Method::from_hash(hash) else {
 			return Ok(false);
 		};
-		let known = method.everywhere() && self.iterates(target, &mut 64);
+		// A wrong count is an error of the run, which the lookup reports.
+		let known = method.everywhere()
+			&& call.args.len() + 1 == Self::held_arity(method)
+			&& self.iterates(target, &mut 64);
 		if known
 			&& crate::function::held::ITERATORS
 				.into_iter()
@@ -1168,9 +1325,6 @@ impl Lower<'_, '_> {
 			let mut ids = Vec::try_with_capacity(call.args.len() + 1)?;
 			ids.try_push(target)?;
 			ids.try_extend_from_slice(call.args)?;
-			if ids.len() != Self::held_arity(method) {
-				return Err(self.refused(span, Refusal::Arity));
-			}
 			let args = self.operands(&ids)?;
 			let (args_start, args_len) = self.function.arguments(&args)?;
 			self.emit(

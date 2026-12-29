@@ -156,3 +156,39 @@ fn allocation_failures_leave_the_store_unchanged() {
 	}
 	assert!(failures > 0 && successes > 0);
 }
+
+/// The error of a failed `unwrap` is walked as the legacy VM walks it, also
+/// without a limit of the host. So a value that contains itself ends.
+#[test]
+fn the_error_of_an_unwrap_is_walked_to_sixty_four_levels() {
+	let limits = FormatLimits::permissive();
+	for (levels, prints) in [(1, true), (63, true), (64, false), (200, false)] {
+		let mut s = Store::new(Limits::default()).unwrap();
+		let mut value = Value::I64(1);
+		for _ in 0..levels {
+			let next = s.list(Type::Vec, &[value]).unwrap();
+			if let Value::Heap(_) = value {
+				s.release(value).unwrap();
+			}
+			value = next;
+		}
+		let err = s.variant(Type::Result, false, Some(value)).unwrap();
+		s.release(value).unwrap();
+		for (m, message) in [
+			(Method::Unwrap, None),
+			(Method::Expect, Some(Value::I64(2))),
+		] {
+			match s.variant_method(m, err, message, &limits) {
+				Ok(VariantOutcome::Panic(text)) => {
+					assert!(prints && text.ends_with(&"]".repeat(levels)), "{levels}");
+				}
+				Ok(_) => panic!("a value"),
+				Err(error) => {
+					assert_eq!((prints, error.kind), (false, ErrorKind::ValueDepth));
+				}
+			}
+		}
+		s.release(err).unwrap();
+		assert_eq!(s.live_entries(), 0);
+	}
+}

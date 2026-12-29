@@ -3298,152 +3298,56 @@
    "label": "method/vec-push/too-few/called",
    "source_sha256": "6eaec52fd901acce8cb55a644c678f8714b62a76b012700f6359cb771e2dcde5",
    "stock_row_sha256": "6b0cd3a3996decc84515d77c74b65a587ead72eab5faaaaaeba4146e6a324057",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 44,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 44 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:44, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 192,
    "label": "method/vec-push/too-few/unused",
    "source_sha256": "e96aae73444b7560762af8b3108074b4d880251379eec4bf86b098a9c7b6a5fa",
    "stock_row_sha256": "a441fa4a1746ae7c71f397f0a8fab73c0e59345ae98a7177610624e13155836a",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 42,
-     "source": 0,
-     "start": 34
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 34, end: 42 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 34:42, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 193,
    "label": "method/vec-push/too-few/dead-branch",
    "source_sha256": "cfddee377dbf1e7aa294a1cc55cab94809c05000856aed3c8013ce519e382127",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 59,
-     "source": 0,
-     "start": 51
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 51, end: 59 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 51:59, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 194,
    "label": "method/vec-push/too-few/uncalled-closure",
    "source_sha256": "3cd508de33ac76828884c7827c7b236bb2e9ed58b7f131f7972b8f5d3e533ba6",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 53,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 53 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 44:54, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 195,
    "label": "method/vec-push/too-many/called",
    "source_sha256": "27e46d8697ce068dd4f9fe9a95810c0142a3e9c4d6b9c0d05fc23b51128d30d9",
    "stock_row_sha256": "bc13269acd83d66ed97ecd2aba9ab0408d6fca9cc3b073bc4bd4498eb9bfe3bd",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 47,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 47 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:47, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 196,
    "label": "method/vec-push/too-many/unused",
    "source_sha256": "abafe6a83f70368eaf31ad612d435d2755423e8d0de45e2992bb9af10fce2228",
    "stock_row_sha256": "ae223f83cf5f7b6a2a57c790f9c2e1162c4d294d3ad91c7fcb1dc299424762e8",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 45,
-     "source": 0,
-     "start": 34
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 34, end: 45 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 34:45, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 197,
    "label": "method/vec-push/too-many/dead-branch",
    "source_sha256": "0d31b466162e0b3b9fd788409c4f3236a7c9137da2ba15b178a6baea38dfcdf8",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 62,
-     "source": 0,
-     "start": 51
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 51, end: 62 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 51:62, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 198,
    "label": "method/vec-push/too-many/uncalled-closure",
    "source_sha256": "29adb32039cc39053312c862f9c1b1652d335bb24e8459433a9bcca342c6a85e",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 56,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 56 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 44:57, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 199,
@@ -3457,76 +3361,28 @@
    "label": "method/vec-len/too-many/called",
    "source_sha256": "3df716fa5f08bd2a8393b93462fad55868eb0d7d82267b274a9a902d57150e32",
    "stock_row_sha256": "a19c73ad2351434222a7e018e4cfeee74962efb3dff695b188299a62627a425c",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 44,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 44 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:44, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 201,
    "label": "method/vec-len/too-many/unused",
    "source_sha256": "9771bec79bc327fcfff2071e43a83b0e1d28464a0ff2b2e0f4d41187a3294d50",
    "stock_row_sha256": "a441fa4a1746ae7c71f397f0a8fab73c0e59345ae98a7177610624e13155836a",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 42,
-     "source": 0,
-     "start": 34
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 34, end: 42 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 34:42, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 202,
    "label": "method/vec-len/too-many/dead-branch",
    "source_sha256": "7cdf8aaaab238a545b09abc8f5be70601943d1196e7890156e7788dcc7bd4c1d",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 59,
-     "source": 0,
-     "start": 51
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 51, end: 59 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 51:59, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 203,
    "label": "method/vec-len/too-many/uncalled-closure",
    "source_sha256": "cccf1efaaf67205ffab4f408bd4d9ee71856fdea0bba73f9f9447aca2232b67b",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 53,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 53 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 44:54, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 204,
@@ -3552,152 +3408,56 @@
    "label": "method/vec-get/too-few/called",
    "source_sha256": "41a35c557466302af353bd74710f085372060b01066a11e91e9ec880711bc292",
    "stock_row_sha256": "a2b3959f3c34b47764d767ebec3fd796508601ce1421a4a5709deb16635b0880",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 43,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 43 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:43, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 206,
    "label": "method/vec-get/too-few/unused",
    "source_sha256": "71d1110b7160ac670240c4d54b9af401163822c02ecad3ea91e6182bbd791904",
    "stock_row_sha256": "afe9fe5733041e1b1966002210df55a3681b0d2165cbf5c3f5652ab2e982e01c",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 41,
-     "source": 0,
-     "start": 34
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 34, end: 41 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 34:41, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 207,
    "label": "method/vec-get/too-few/dead-branch",
    "source_sha256": "aa616182b74b82b8dab9e92fffa38ae64b3d0094471f1cfcf415073ce0e75c8d",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 58,
-     "source": 0,
-     "start": 51
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 51, end: 58 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 51:58, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 208,
    "label": "method/vec-get/too-few/uncalled-closure",
    "source_sha256": "8e10d39f53c8e6633ced3ad13582f668e68a3e0edef4faf52c2620f00235894a",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 44:53, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 209,
    "label": "method/vec-get/too-many/called",
    "source_sha256": "f295c90e06a7dc8d4cd36b694b9888b393ab4474bf0b9b6824dd7e790eb1dea0",
    "stock_row_sha256": "4f46d06a7fe03c3460cb0add2e91010c815bcd577dc0ce80bd5b3203605bd8da",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 46,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 46 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:46, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 210,
    "label": "method/vec-get/too-many/unused",
    "source_sha256": "5ba1e22f44a3b74d415c82f75f585983923298b9c8c0c2da5e6b91bc60f8207c",
    "stock_row_sha256": "905600dbd51bbdf2cb9fdaf313bfd58db50c1f182b89c7bba722c4f85273dc8a",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 44,
-     "source": 0,
-     "start": 34
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 34, end: 44 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 34:44, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 211,
    "label": "method/vec-get/too-many/dead-branch",
    "source_sha256": "6462a0d8a4ab67ca0556839b1d47ec55daafc554b2e5e54e9343699f047aee06",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 61,
-     "source": 0,
-     "start": 51
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 51, end: 61 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 51:61, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 212,
    "label": "method/vec-get/too-many/uncalled-closure",
    "source_sha256": "7e4d5a54b1197b15cfa849e1360e87761b0880f751ac33b0f3542116df4e2b0b",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 55,
-     "source": 0,
-     "start": 45
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 45, end: 55 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 44:56, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 213,
@@ -3711,76 +3471,28 @@
    "label": "method/string-len/too-many/called",
    "source_sha256": "a36b5dcdecab7f48c71c3749d7aaaaa241234625ea05f085ace86e3c69d23a4e",
    "stock_row_sha256": "8d4a269a4d7b5c5be3a970b1e8c2b2273c334fb33e2104040625b293f22bd14f",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 45,
-     "source": 0,
-     "start": 37
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 37, end: 45 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 37:45, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 215,
    "label": "method/string-len/too-many/unused",
    "source_sha256": "6ce8034c5668ab11e984c86cacc6c7a2c91ae0197adafd4f0d8ebdd3e04448f2",
    "stock_row_sha256": "f3e805c871d8574f45ccaf55322f8a9d2989c7294d2ac6140e7f2b4ea54ce68f",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 43,
-     "source": 0,
-     "start": 35
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 35, end: 43 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 35:43, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 216,
    "label": "method/string-len/too-many/dead-branch",
    "source_sha256": "4e50642e61a6d7373ca260238378345f403709e116781303a13bfdbd6df5b70d",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 60,
-     "source": 0,
-     "start": 52
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 52, end: 60 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 52:60, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 217,
    "label": "method/string-len/too-many/uncalled-closure",
    "source_sha256": "6b22d01029995fa321398cceb8a7f0402ddac1815fa3e56bcc1460e8c7f568b9",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 54,
-     "source": 0,
-     "start": 46
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 46, end: 54 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 45:55, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 218,
@@ -3794,152 +3506,56 @@
    "label": "method/string-starts-with/too-few/called",
    "source_sha256": "bef0feffef72530c3737a4846d1e72589f7a4254112a7d128370a42a2f3d968d",
    "stock_row_sha256": "2445a33cd41d47f780976fa6b3a4e59617eb75d6fa03acb1deb944e29ff50e40",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 37
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 37, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 37:52, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 220,
    "label": "method/string-starts-with/too-few/unused",
    "source_sha256": "6f74929d66c8d5a892a3a1aaa2232d2286c8f4e54170abaa1a353acd320c91ab",
    "stock_row_sha256": "004202986cfa5637b25644fd24dca9d6cad275840c0513a22ad44e48e96e6e83",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 50,
-     "source": 0,
-     "start": 35
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 35, end: 50 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 35:50, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 221,
    "label": "method/string-starts-with/too-few/dead-branch",
    "source_sha256": "4fd090d86e68ac1d5fb02d65fe46365ab6be5888daa85809ca8d2699f82d2740",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 67,
-     "source": 0,
-     "start": 52
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 52, end: 67 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 52:67, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 222,
    "label": "method/string-starts-with/too-few/uncalled-closure",
    "source_sha256": "7de91f16d6ec98b6551cae63cc6a07631199bcd92de43dabc34acc78c1ed29cd",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 61,
-     "source": 0,
-     "start": 46
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 46, end: 61 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 45:62, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 223,
    "label": "method/string-starts-with/too-many/called",
    "source_sha256": "0d96ec4ef7bf158d2bac2d4e0ffa4a0fedd227d2e0a54832c586fc7b059f7619",
    "stock_row_sha256": "68925bfaef17baff2f80c69c6cb14c8ca34e76069f7fc2ed28221f9d769a76ba",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 59,
-     "source": 0,
-     "start": 37
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 37, end: 59 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 37:59, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 224,
    "label": "method/string-starts-with/too-many/unused",
    "source_sha256": "d63096a564eecd82da0ce67161db91ec63b297de6a70c4bc2485af567df4d34a",
    "stock_row_sha256": "13ff08c11da4f2caad1f0006d3f3026138f31691e969640ff9a1430026818272",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 57,
-     "source": 0,
-     "start": 35
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 35, end: 57 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 35:57, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 225,
    "label": "method/string-starts-with/too-many/dead-branch",
    "source_sha256": "577235f8c2a0ce617abcda13a70545fbc8eb39fa215c8ed7de969f9986f07f4b",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 74,
-     "source": 0,
-     "start": 52
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 52, end: 74 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 52:74, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 226,
    "label": "method/string-starts-with/too-many/uncalled-closure",
    "source_sha256": "6070e770f88abb6f94df568fc424cec131a4dc37f718c53471815ff8e31a1d12",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 68,
-     "source": 0,
-     "start": 46
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 46, end: 68 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 45:69, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 227,
@@ -3953,76 +3569,28 @@
    "label": "method/option-unwrap/too-many/called",
    "source_sha256": "c78769b8caf84fa17301c705192534f057daf8418732f9d1fc4941ec0ab67040",
    "stock_row_sha256": "7e73104facc105bffa2464c10922209df6b1488ce395f5f4e477a249fcd96c7e",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 51,
-     "source": 0,
-     "start": 40
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 40, end: 51 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 40:51, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 229,
    "label": "method/option-unwrap/too-many/unused",
    "source_sha256": "73a9361a53deb8dc07b701a262d35f6ccfefaadb58e3d4a08326c7c5b1dee33e",
    "stock_row_sha256": "a80b2a9dcbf2cb122eb359a81357b4b98804d5b40f7b2543f0d4602a742d6d46",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 49,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 49 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:49, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 230,
    "label": "method/option-unwrap/too-many/dead-branch",
    "source_sha256": "4a6af1d2d394aa4fd850e851425e3eb6e0d8a6c7c8a5c0398f0d4c73ab3056e2",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 66,
-     "source": 0,
-     "start": 55
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 55, end: 66 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 55:66, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 231,
    "label": "method/option-unwrap/too-many/uncalled-closure",
    "source_sha256": "a63f43efc8f2eb8d94f2c732fa0c0b46fe0d2d80674caac5f4af621785998013",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 60,
-     "source": 0,
-     "start": 49
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 49, end: 60 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 48:61, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 232,
@@ -4036,76 +3604,28 @@
    "label": "method/option-is-some/too-many/called",
    "source_sha256": "7ce3159e36a3263b07e0e33167038495a55df16eaf99b381e3c62caead680437",
    "stock_row_sha256": "7e239bbd301e5bd6c638960570788df697c2f7646a45ce2b059d17d4ece7af9d",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 40
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 40, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 40:52, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 234,
    "label": "method/option-is-some/too-many/unused",
    "source_sha256": "b121a225f0e8cf94df6e5e6542cb7e2dab1eba618949b9b3b5dd2a7bab03f827",
    "stock_row_sha256": "004202986cfa5637b25644fd24dca9d6cad275840c0513a22ad44e48e96e6e83",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 50,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 50 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:50, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 235,
    "label": "method/option-is-some/too-many/dead-branch",
    "source_sha256": "ce2ad551279e183662fd8c7a70e2cffe513e91f5b308d6ccbaeb19d0e2b76ac1",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 67,
-     "source": 0,
-     "start": 55
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 55, end: 67 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 55:67, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 236,
    "label": "method/option-is-some/too-many/uncalled-closure",
    "source_sha256": "6adc3ea2718e9fd514ad72aa1050a5995123d5c9c925fa33ba20d6e40fb9c127",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 61,
-     "source": 0,
-     "start": 49
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 49, end: 61 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 48:62, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 237,
@@ -4119,76 +3639,28 @@
    "label": "method/int-abs/too-many/called",
    "source_sha256": "a80b361eddc17f71576872788be7a484af23361cd486e42556f5f8898ebe86a0",
    "stock_row_sha256": "a2dea3cebdf8ee0d7289eb5a7da86aeb151b1a83563b39519e57372336b2c8c7",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 43,
-     "source": 0,
-     "start": 35
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 35, end: 43 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 35:43, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 239,
    "label": "method/int-abs/too-many/unused",
    "source_sha256": "3bff6d1972dec3027935451827be1586a03d17d3fab8aa3d063b7392c8427b3a",
    "stock_row_sha256": "afe9fe5733041e1b1966002210df55a3681b0d2165cbf5c3f5652ab2e982e01c",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 41,
-     "source": 0,
-     "start": 33
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 33, end: 41 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 33:41, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 240,
    "label": "method/int-abs/too-many/dead-branch",
    "source_sha256": "40afc146172a206bcbb62ea1f9a41ee4089fa1504007cd07191a64a83ec7021c",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 58,
-     "source": 0,
-     "start": 50
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 50, end: 58 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 50:58, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 241,
    "label": "method/int-abs/too-many/uncalled-closure",
    "source_sha256": "8b7a741d6221370d5e91076fbe1b3f4c95459407ab8744ac0a263327415b39ac",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 44
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 44, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 43:53, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 242,
@@ -4202,152 +3674,56 @@
    "label": "method/iter-map/too-few/called",
    "source_sha256": "9d36d2ee76164740cfc9f141d591b3eda275dbf7601b113620dd328f315bae50",
    "stock_row_sha256": "ab5309e535bd810fd68f479217994c4625f1eaa618ffb4503c6126de240a142c",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:52, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 244,
    "label": "method/iter-map/too-few/unused",
    "source_sha256": "d224fe86d69228ee43f8f343edf1c1ba29aad2987ad8840507bf982eb01f0f08",
    "stock_row_sha256": "010235ef7260f4d45490f892bf8dca3f98c73a0b367c423d4b1022ef4b907a0f",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 50,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 50 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:50, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 245,
    "label": "method/iter-map/too-few/dead-branch",
    "source_sha256": "ee56b89aa4bcddacc4ecd732f9ed0486630458c5ce427e718c0d1f186b48767c",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 67,
-     "source": 0,
-     "start": 53
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 53, end: 67 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 53:67, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 246,
    "label": "method/iter-map/too-few/uncalled-closure",
    "source_sha256": "b6852878ebe9448edecb1400b44b9633c463fb020e1ff30cac253b5f2bf069fd",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 61,
-     "source": 0,
-     "start": 47
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 47, end: 61 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 46:70, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 247,
    "label": "method/iter-map/too-many/called",
    "source_sha256": "2706414e6e7e31a71556b9ff736719396ba96f98b3666ba7df62b55eb6b787ea",
    "stock_row_sha256": "e0933c7c7613615cd8f7bdc770c8cc13ee6bd355c44462cb927c8e8b7c247c2e",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 58,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 58 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:58, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 248,
    "label": "method/iter-map/too-many/unused",
    "source_sha256": "bacae55be1679cedef8eab439588261264e9f8932eb00e97f11e64107d47e545",
    "stock_row_sha256": "f36af68f65996a996d8bf304d7ae8629ef5a5302425befb3d8e39e41c36e3561",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 56,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 56 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:56, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 249,
    "label": "method/iter-map/too-many/dead-branch",
    "source_sha256": "cebb3fe2f358ba77a406b6d3c26013b841a67cf8007f232eac0ec6656e80f646",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 73,
-     "source": 0,
-     "start": 53
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 53, end: 73 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 53:73, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 250,
    "label": "method/iter-map/too-many/uncalled-closure",
    "source_sha256": "5729fd25750711a2d218f3ae1dc47ae4c32aa5f801f3ee667c2826ebce85dcad",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Refused-arity",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 67,
-     "source": 0,
-     "start": 47
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 47, end: 67 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 46:76, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 251,
@@ -4361,171 +3737,63 @@
    "label": "method/iter-fold/too-few/called",
    "source_sha256": "cb55d4d8d65257792ee5a92ed557d015e781edd289c79aa374d8f61c675b14bb",
    "stock_row_sha256": "6f34b8465c9a4a3d53c9b11b1f40af1f867c23dc2f23b0617197f98aab60e241",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 54,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 54 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:54, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 253,
    "label": "method/iter-fold/too-few/unused",
    "source_sha256": "79e13ca835b5a22ac627dd1c4ea656da0a96202856e1d8d6835ced209a84f8f3",
    "stock_row_sha256": "1dff757d69574b667ba5c28a2386b4c94dd8ad70df89ddae8c60f2d17e1c7b61",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 52,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 52 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:52, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 254,
    "label": "method/iter-fold/too-few/dead-branch",
    "source_sha256": "a93bdb25412edb81f2ff29263adf16df5756e239ad9ded8faa6d056f8f2b59fd",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 69,
-     "source": 0,
-     "start": 53
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 53, end: 69 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 53:69, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 255,
    "label": "method/iter-fold/too-few/uncalled-closure",
    "source_sha256": "9b67170f930f020ea689819d1727cfb3475167d75c323a59d467dc6a0fd0061c",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 63,
-     "source": 0,
-     "start": 47
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 47, end: 63 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 46:64, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 256,
    "label": "method/iter-fold/none/called",
    "source_sha256": "4937a4b703714595959021d5cbffd66147eefb68a1d6b7edce3d347220a6a8f4",
    "stock_row_sha256": "9ca9cf254c66277445dec2ce4073ed0f5ec751be9d666f91d2abc67d2c1b0d93",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 53,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 53 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:53, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 257,
    "label": "method/iter-fold/too-many/called",
    "source_sha256": "331abbaa311b750de83e7181a1d5b21401277577f5662781c25c0eee9d89f4f0",
    "stock_row_sha256": "e10c92a4ee610ef15c22b12954eda289434da1661ad6dc4f364c632e652f07d2",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 65,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 65 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 38:65, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 258,
    "label": "method/iter-fold/too-many/unused",
    "source_sha256": "9445e0445fd5215a2a9f1dfe3c11aaca9ecd6e122649f2b319bfdf72fc82dc84",
    "stock_row_sha256": "4c6c31012cd02523f79c45beb2fafcf112281df245bf326f29a11029948ee85d",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 63,
-     "source": 0,
-     "start": 36
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 36, end: 63 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 36:63, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 259,
    "label": "method/iter-fold/too-many/dead-branch",
    "source_sha256": "cd02bed062bf372867478c3a906f73de6e8b472ecc503b61cdd86de9a7455f8a",
    "stock_row_sha256": "ea1af3c1765e89a61a137f9933cf8e6be14e716ae0c20698b19a2b30dae4d358",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 80,
-     "source": 0,
-     "start": 53
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 53, end: 80 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 53:80, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 260,
    "label": "method/iter-fold/too-many/uncalled-closure",
    "source_sha256": "5bc30394b66073b5c7f3bcebada46eacfc0a23c95eeccedc8068d9e4d079ce1a",
    "stock_row_sha256": "58c09f8fdb2e92b23316fdf8259f11b37aacd603211423d01b12f27f5a82cc04",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 74,
-     "source": 0,
-     "start": 47
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 47, end: 74 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 46:75, kind: Custom { error: \"Arity\" } }) })]"
+   "classification": "Exact"
   },
   {
    "index": 261,
@@ -6076,19 +5344,7 @@
    "label": "values/closure-in-map-wrong-params",
    "source_sha256": "72aae4657e66a777da1c7f73c6a8b6070de41ea834f9fb881c9908342642e426",
    "stock_row_sha256": "e54c2facea802d7fac2eeef18f6bb557417b8a1d0662119457d07857ea72dd6e",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 50,
-     "source": 0,
-     "start": 26
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 26, end: 50 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[]"
+   "classification": "Exact"
   },
   {
    "index": 365,
@@ -6114,38 +5370,14 @@
    "label": "values/fn-item-in-map-wrong-params",
    "source_sha256": "0c5460c312df999fe8ab0a3d1a9d9caaf4e4a188c564b6d400787150d8f6b529",
    "stock_row_sha256": "45394ea91e350d704469ae0c09bd200d0461554decdc3a8dd50b90d99e7b4d8d",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 59,
-     "source": 0,
-     "start": 40
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 40, end: 59 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[]"
+   "classification": "Exact"
   },
   {
    "index": 367,
    "label": "values/fn-item-in-map-unused",
    "source_sha256": "b419c574cf2f6ca248a4576f8dcf05ebdf9d7d458504b0d4efde62014cb18a4c",
    "stock_row_sha256": "b6b3656c94618c810068561fcdb20d22cd3a88f70319e3465324cc6b1814ae7a",
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "kind": "Unsupported",
-    "location": {
-     "end": 57,
-     "source": 0,
-     "start": 38
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 38, end: 57 }), operation: \"Arity\", refusal: Some(Arity), detail: None }",
-    "refusal": "Arity",
-    "status": "refused"
-   },
-   "diagnostics": "[]"
+   "classification": "Exact"
   },
   {
    "index": 368,
@@ -6379,10 +5611,10 @@
  "summary": {
   "rows": 385,
   "classifications": {
-   "Exact": 85,
-   "Inherited-refusal": 209,
+   "Exact": 149,
+   "Inherited-refusal": 153,
    "Intentional-D1": 2,
-   "Refused-arity": 85,
+   "Refused-arity": 77,
    "Refused-limit": 4
   },
   "status": "FROZEN",

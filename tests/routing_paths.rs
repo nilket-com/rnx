@@ -718,17 +718,17 @@ fn script_method_results_select_the_actual_returning_body() {
 		),
 		("dbg!(B.produce().next());", "execution", true),
 		("dbg!(A::new().iter().push());", "execution", true),
-		("dbg!(A.maybe(1).next());", "legacy refusal=Method", true),
+		("dbg!(A.maybe(1).next());", "execution", true),
 		(
 			"let receiver = if args.len() == 0 { A } else { B }; dbg!(receiver.make().next());",
-			"legacy refusal=Method",
+			"execution",
 			true,
 		),
-		("A.make(1).next();", "legacy refusal=Method", false),
-		("dbg!(A.recurse(2).len());", "legacy refusal=Method", true),
-		("dbg!(A.left(2).len());", "legacy refusal=Method", true),
-		("dbg!(A.maybe(2).next());", "legacy refusal=Method", false),
-		("dbg!(A.maybe(2).len());", "legacy refusal=Method", true),
+		("A.make(1).next();", "execution", false),
+		("dbg!(A.recurse(2).len());", "execution", true),
+		("dbg!(A.left(2).len());", "execution", true),
+		("dbg!(A.maybe(2).next());", "execution", false),
+		("dbg!(A.maybe(2).len());", "execution", true),
 	] {
 		fs::write(
 			root.join("main.rn"),
@@ -1627,121 +1627,116 @@ fn conditional_number_methods_match_the_file_oracle() {
 	check(
 		"mixed",
 		"pub fn main(_){(if true{1}else{2.0}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"mixed-dead",
 		"pub fn main(_){(if true{1}else if false{2u64}else{3}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"string",
 		r#"pub fn main(_){(if true{1u64}else{b"A"}).max(1u64)}"#,
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
-	check(
-		"no-else",
-		"pub fn main(_){(if true{1}).max(1)}",
-		Some("Method"),
-		None,
-	);
+	check("no-else", "pub fn main(_){(if true{1}).max(1)}", None, None);
 	check(
 		"no-tail",
 		"pub fn main(_){(if true{1}else{2;}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"pattern",
 		"pub fn main(_){(if let Some(x)=Some(1){1}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"pattern-late",
 		"pub fn main(_){(if true{1}else if let Some(x)=Some(1){2}else{3}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"label",
 		"pub fn main(_){(if true{'a: {break 'a 1;2}}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"block",
 		"pub fn main(_){(if true{{1}}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"arithmetic",
 		"pub fn main(_){(if true{1+1}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("2\n"),
 	);
 	check(
 		"variable",
 		"pub fn main(_){let n=1;(if true{n}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"nested",
 		"pub fn main(_){(if true{if true{1}else{2}}else{3}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"unsupported",
 		"pub fn main(_){(if true{1}else{2}).partial_cmp(2)}",
-		Some("Method"),
+		None,
 		Some("Some(<::std::cmp::Ordering>)\n"),
 	);
 	check(
 		"held",
 		"pub fn main(_){let n=if true{1}else{2};n.max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"mutated",
 		"pub fn main(_){let n=1;n=if true{1}else{2};n.max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"unknown",
 		"fn f(x){x.max(1)} pub fn main(_){f(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"generic",
 		"pub fn main(_){(if true{1}else{2}).max::<i64>(1)}",
-		Some("Method"),
+		None,
 		None,
 	);
 	check(
 		"arity",
 		"pub fn main(_){(if true{1}else{2}).max()}",
-		Some("Arity"),
+		None,
 		None,
 	);
 	check(
 		"shadow",
 		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){(if true{1}else{2}).max(1)}",
-		Some("Method"),
+		None,
 		Some("1\n"),
 	);
 	check(
 		"shadow-instance",
 		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){(if false{1}else{P{x:5}}).max(1)}",
-		Some("Method"),
+		None,
 		Some("6\n"),
 	);
 
@@ -1749,7 +1744,7 @@ fn conditional_number_methods_match_the_file_oracle() {
 	check(
 		"operand",
 		"pub fn main(_){(if true{1}else{2}).max(1.max())}",
-		Some("Arity"),
+		None,
 		None,
 	);
 	check(
@@ -1761,14 +1756,14 @@ fn conditional_number_methods_match_the_file_oracle() {
 	check(
 		"unused-operand",
 		"fn f(){(if true{1}else{2}).max(1.max())} pub fn main(_){7}",
-		Some("Arity"),
+		None,
 		Some("7\n"),
 	);
 
 	for (name, tail, refusal) in [
 		("walk-63", "(1)", None),
-		("walk-64", "((1))", Some("Method")),
-		("walk-65", "(((1)))", Some("Method")),
+		("walk-64", "((1))", None),
+		("walk-65", "(((1)))", None),
 	] {
 		let middle = "else if false{1}".repeat(28);
 		let source = format!("pub fn main(_){{(if true{{{tail}}}{middle}else{{1}}).max(1)}}");
@@ -2038,253 +2033,253 @@ fn indexed_number_methods_match_the_file_oracle() {
 	check(
 		"mixed",
 		"pub fn main(_){let v=[1,2.0];v[0].max(0)}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"empty",
 		"pub fn main(_){let v=[];v[0].max(1)}",
-		Some("Method"),
+		None,
 		Err(25),
 	);
 	check(
 		"changed",
 		"pub fn main(_){let v=[1];v[0]=3.0;v[0].max(2.0)}",
-		Some("Method"),
+		None,
 		Ok("3.0\n"),
 	);
 	check(
 		"late-write",
 		"pub fn main(_){let v=[1];let x=v[0].max(2);v[0]=3.0;x}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"bad-op",
 		"pub fn main(_){let v=[1];v[0]|=2;v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"other-kind",
 		"pub fn main(_){let v=[1];v[0]+=2u64;v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"group-assignment",
 		r#"pub fn main(_){let v=[1];let x=v[0].max(2);(v[0])="bad";x}"#,
-		Some("Method"),
+		Some("Assignment"),
 		Err(44),
 	);
 	check(
 		"group-compound",
 		"pub fn main(_){let v=[1];let x=v[0].max(2);(v[0])+=2.0;x}",
-		Some("Method"),
+		Some("Assignment"),
 		Err(44),
 	);
 	check(
 		"group-target",
 		"pub fn main(_){let v=[1];(v)[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"group-init",
 		"pub fn main(_){let v=([1]);v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"rebind",
 		"pub fn main(_){let v=[1];v=[3];v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"passed",
 		"fn f(x){x[0]=1.0;} pub fn main(_){let v=[1];f(v);v[0].max(2.0)}",
-		Some("Method"),
+		None,
 		Ok("2.0\n"),
 	);
 	check(
 		"push",
 		"pub fn main(_){let v=[1];v.push(2);v[1].max(1)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"alias",
 		"pub fn main(_){let v=[1];let w=v;w[0]=3.0;v[0].max(2.0)}",
-		Some("Method"),
+		None,
 		Ok("3.0\n"),
 	);
 	check(
 		"callee",
 		"pub fn main(_){let v=[1];let x=v[0].max(2);if false{v();}x}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"capture",
 		"pub fn main(_){let v=[1];let f=||{v[0]=3.0;};f();v[0].max(2.0)}",
-		Some("Method"),
+		None,
 		Ok("3.0\n"),
 	);
 	check(
 		"read-capture",
 		"pub fn main(_){let v=[1];let x=v[0].max(2);let f=||v[0];x+f()}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"async",
 		"pub fn main(_){let v=[1];let x=v[0].max(2);let f=async{v[0]};x}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"range",
 		"pub fn main(_){let v=[1];v[..].max([2])}",
-		Some("Method"),
+		None,
 		Ok("[2]\n"),
 	);
 	check(
 		"range-before",
 		"pub fn main(_){let v=[1];let w=v[..];w[0]=0;v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"pattern",
 		"pub fn main(_){let v=[1];let [a]=v;v[0].max(a)}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"template",
 		r#"pub fn main(_){let v=[1];println!("{:?}",v);v[0].max(2)}"#,
-		Some("Method"),
+		None,
 		Ok("[1]\n2\n"),
 	);
 	check(
 		"loop",
 		r#"pub fn main(_){let v=[1];for n in v{println!("{}",n);}v[0].max(2)}"#,
-		Some("Method"),
+		None,
 		Ok("1\n2\n"),
 	);
 	check(
 		"field",
 		"pub fn main(_){let v=[1];v.0=2.0;v[0].max(1.0)}",
-		Some("Method"),
+		None,
 		Ok("2.0\n"),
 	);
 	check(
 		"object-use",
 		"pub fn main(_){let v=[1];let w=#{v};w.v[0]=3.0;v[0].max(1.0)}",
-		Some("Method"),
+		None,
 		Ok("3.0\n"),
 	);
 	check(
 		"index-unknown",
 		"pub fn main(_){let v=[1];v[if true{0}else{1}].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"key-change",
 		"pub fn main(_){let v=[1];let i=0;i=0u64;v[i].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"key-write",
 		"pub fn main(_){let v=[1];v[if true{0}else{1}]=2;v[0].max(1)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"key-read",
 		"pub fn main(_){let v=[1];let a=v[if true{0}else{1}];v[0].max(a)}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"float-key",
 		"pub fn main(_){let v=[1];v[0.0].max(1)}",
-		Some("Method"),
+		None,
 		Err(26),
 	);
 	check(
 		"shadow",
 		"pub fn main(_){let v=[1];let v=[1,2.0];v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"parameter",
 		"fn f(v){v[0].max(2)} pub fn main(_){f([1])}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"nested",
 		"pub fn main(_){let v=[[1]];v[0][0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"tuple",
 		"pub fn main(_){let v=(1,2);v[0].max(3)}",
-		Some("Method"),
+		None,
 		Ok("3\n"),
 	);
 	check(
 		"object",
 		r#"pub fn main(_){let v=#{a:1};v["a"].max(2)}"#,
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"constructed",
 		"pub fn main(_){let v=Vec::new();v.push(1);v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"held",
 		"pub fn main(_){let v=[1];let a=v[0];a.max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 	check(
 		"chain",
 		"pub fn main(_){let v=[1];v[0].max(2).min(1)}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
 		"unsupported",
 		"pub fn main(_){let v=[1];v[0].partial_cmp(2)}",
-		Some("Method"),
+		None,
 		Ok("Some(<::std::cmp::Ordering>)\n"),
 	);
 	check(
 		"generic",
 		"pub fn main(_){let v=[1];v[0].max::<i64>(1)}",
-		Some("Method"),
+		None,
 		Err(26),
 	);
 	check(
 		"arity",
 		"pub fn main(_){let v=[1];v[0].max()}",
-		Some("Arity"),
+		None,
 		Err(26),
 	);
 	check(
 		"script",
 		"struct P{x}impl P{fn max(self,v){self.x+v}} pub fn main(_){let v=[1];v[0].max(2)}",
-		Some("Method"),
+		None,
 		Ok("2\n"),
 	);
 
@@ -2292,13 +2287,13 @@ fn indexed_number_methods_match_the_file_oracle() {
 	check(
 		"operand",
 		"pub fn main(_){let v=[1];v[0].max(1.max())}",
-		Some("Arity"),
+		None,
 		Err(35),
 	);
 	check(
 		"unused-operand",
 		"fn f(){let v=[1];v[0].max(1.max())} pub fn main(_){7}",
-		Some("Arity"),
+		None,
 		Ok("7\n"),
 	);
 	check(
@@ -2308,15 +2303,15 @@ fn indexed_number_methods_match_the_file_oracle() {
 		Ok("2\n"),
 	);
 
-	// The index consumes one level. The terminal literal must be below 128.
-	for (count, refusal) in [(126, None), (127, Some("Method")), (128, Some("Method"))] {
+	// A chain of names that is longer than the proof follows runs as well.
+	for count in [126, 127, 128] {
 		use std::fmt::Write;
 		let mut source = String::from("pub fn main(_){let k0=0;");
 		for i in 1..count {
 			write!(source, "let k{i}=k{};", i - 1).unwrap();
 		}
 		write!(source, "let v=[1];v[k{}].max(2)}}", count - 1).unwrap();
-		check(&format!("depth-{count}"), &source, refusal, Ok("2\n"));
+		check(&format!("depth-{count}"), &source, None, Ok("2\n"));
 	}
 }
 
@@ -2757,43 +2752,43 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"generic",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).count::<i64>()}",
-		Some("Method"),
+		None,
 		Err(45),
 	);
 	check(
 		"count-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).count(1)}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"vec-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).collect::<Vec>(1)}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"sum-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).sum::<i64>(1)}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"reduce-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).reduce()}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"fold-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).fold(0)}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"any-value",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).any(1)}",
-		Some("Method"),
+		None,
 		Err(45),
 	);
 	check(
@@ -2805,19 +2800,19 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"adapter-arity",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take().count()}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"adapter-type",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take::<i64>(1).count()}",
-		Some("Method"),
+		None,
 		Err(45),
 	);
 	check(
 		"plain-sum",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).sum()}",
-		Some("Method"),
+		None,
 		Err(45),
 	);
 	check(
@@ -2865,7 +2860,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"script-adapter",
 		"struct S;impl S{fn iter(self){self}fn take(self,x){[x].iter()}} pub fn main(_){let n=S.iter();n.take(1).count()}",
-		Some("Method"),
+		None,
 		Ok("1\n"),
 	);
 	check(
@@ -2879,19 +2874,19 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"callback",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1).fold(0,|x|x)}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"adapter-callback",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.map(|x,y|x).count()}",
-		Some("Arity"),
+		None,
 		Err(45),
 	);
 	check(
 		"operand",
 		"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take(1.max()).count()}",
-		Some("Arity"),
+		None,
 		Err(52),
 	);
 	check(
@@ -4704,7 +4699,7 @@ fn local_byte_clones_match_the_file_oracle() {
 		"clone-arity",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.clone(1)};42}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n42\n",
 		None,
 	);
@@ -5204,14 +5199,14 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-arity",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len(1)}"#,
-		Some("Method"),
+		None,
 		"once\n",
 		Some(65),
 	);
 	check(
 		"length-parameter",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf().len::<i64>()}"#,
-		Some("Method"),
+		None,
 		"once\n",
 		Some(65),
 	);
@@ -5400,7 +5395,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-method-collision",
 		r#"struct S;impl S{fn len(self){17}}fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("{}",S.len());leaf().len()}"#,
-		Some("Method"),
+		None,
 		"17\n2\n",
 		None,
 	);
@@ -6128,7 +6123,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-two",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push(x,1)};x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6136,7 +6131,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-zero",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push()};x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -6144,7 +6139,7 @@ fn byte_self_push_matches_the_file_oracle() {
 		"self-push-parameter",
 		r#"pub fn main(_){println!("once");let x=b"abc";if false{x.push::<i64>(x)};x.push(65);x.len()}"#,
 		None,
-		Some("Method"),
+		None,
 		"once\n4\n",
 		None,
 	);
@@ -9952,7 +9947,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-arity",
 		r#"pub fn main(_){println!("once");let x=b"a";x.is_empty(1)}"#,
 		None,
-		Some("Arity"),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 44: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");let x=b\"a\";x.is_empty(1)}\n                                             ^\n",
 	);
@@ -10024,7 +10019,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-direct-arity",
 		r#"pub fn main(_){println!("once");b"a".len(0)}"#,
 		None,
-		Some(r#"Method"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"a\".len(0)}\n                                  ^\n",
 	);
@@ -10272,7 +10267,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-method-arity",
 		r#"pub fn main(_){println!("once");b"abc".is_empty(1)}"#,
 		None,
-		Some(r#"Arity"#),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 33: Wrong number of arguments 2, expected 1\n  pub fn main(_){println!(\"once\");b\"abc\".is_empty(1)}\n                                  ^\n",
 	);
@@ -18800,6 +18795,7 @@ fn byte_arguments_match_the_file_oracle() {
 					| "deny-group-push"
 					| "deny-set"
 					| "deny-addset"
+					| "exception-script-push"
 			) {
 				assert_eq!(refusal, None);
 				assert_eq!(diagnostic.status.code(), Some(0));
@@ -19603,7 +19599,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"g-impl",
 			r##"struct S; impl S {fn len(self){7}} fn f(a){a.len()} pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -20335,7 +20331,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"deny-method-args",
 			r##"fn f(a){a.len(1)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			1,
 		),
 		(
@@ -20527,7 +20523,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"exception-script-push",
 			r##"struct S;impl S{fn push(self,x){42}}fn f(a){a.push(2)}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("Method"),
+			None,
 			0,
 		),
 		(
@@ -22204,7 +22200,7 @@ fn untyped_byte_names_preserve_the_file_route_and_effects() {
 		(
 			"empty-effects",
 			r#"fn f(x) { x.is_empty({println!("effect");1},{println!("second");1}) } pub fn main(_) { f(1) }"#,
-			"legacy refusal=Arity",
+			"execution ",
 			false,
 		),
 		(

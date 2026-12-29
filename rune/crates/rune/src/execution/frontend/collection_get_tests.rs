@@ -130,12 +130,11 @@ fn collection_get_evaluates_receiver_and_argument_once_in_order() {
 }
 
 #[test]
-fn collection_get_unknown_user_provider_refuses_before_effects() {
-	let context = Context::with_default_modules().unwrap();
-	let source = "struct S; impl S { fn get(self,index){7} } fn get(x){x.get(0)} pub fn main(){get(S)} pub fn expose(){get}";
-	let error = compile_source(source, &context).err().unwrap();
-	assert_eq!(error.refusal, Some(Refusal::Method));
-	assert!(error.location.is_some());
+fn collection_get_of_a_script_type_runs() {
+	both_i64(
+		"struct S; impl S { fn get(self,index){7} } fn get(x){x.get(0)} pub fn main(){get(S) + get([5]).unwrap()} pub fn expose(){get}",
+		12,
+	);
 }
 
 #[test]
@@ -247,7 +246,7 @@ fn collection_get_missing_providers_are_run_time_errors_not_refusals() {
 struct ContextOnly;
 
 #[test]
-fn collection_get_context_only_provider_defeats_totality() {
+fn collection_get_context_only_provider_changes_nothing() {
 	let mut context = Context::with_default_modules().unwrap();
 	let mut module = crate::Module::with_item(["collection_get"]).unwrap();
 	module.ty::<ContextOnly>().unwrap();
@@ -257,9 +256,7 @@ fn collection_get_context_only_provider_defeats_totality() {
 		.unwrap();
 	context.install(module).unwrap();
 	let source = "fn probe(x){x.get(0)}pub fn main(){probe([7])}pub fn expose(){probe}";
-	let error = compile_source(source, &context).err().unwrap();
-	assert_eq!(error.refusal, Some(Refusal::Method));
-	assert!(error.location.is_some());
+	assert!(compile_source(source, &context).is_ok());
 }
 
 #[test]

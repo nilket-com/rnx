@@ -56,21 +56,6 @@ impl Both {
 			.unwrap_or_else(|e| panic!("{e}"));
 		assert_eq!(execution.as_deref().unwrap_or("()"), expected);
 	}
-	/// The value of an input, where the execution engine may refuse a method
-	/// that it cannot prove.
-	fn right_or_refused(&mut self, input: &str, right: &str) {
-		let limits = crate::format::Limits::default();
-		let vm = self.vm.eval(input).unwrap_or_else(|e| panic!("{e}"));
-		let vm = crate::format::render(&vm, Some(&self.vm.fields()), &limits);
-		assert_eq!(vm, right, "{input}");
-		match self.execution.eval_rendered(input, &limits) {
-			Ok(value) => assert_eq!(value.as_deref(), Some(right), "{input}"),
-			Err(error) => assert!(
-				error.to_string().contains("method call is not available"),
-				"{input}: {error}"
-			),
-		}
-	}
 	/// The failure of an input on each engine.
 	fn fails(&mut self, input: &str) -> [String; 2] {
 		[
@@ -592,7 +577,7 @@ fn the_fields_of_a_kept_value_are_never_guessed() {
 		let mut both = files.both();
 		both.shows("mod m;", "()");
 		both.shows(setup, "()");
-		both.right_or_refused(input, right);
+		both.shows(input, right);
 	}
 }
 
@@ -627,7 +612,7 @@ fn a_kept_closure_changes_fields_that_are_never_guessed() {
 		let mut both = files.both();
 		both.shows("mod m;", "()");
 		both.shows(&setup, "()");
-		both.right_or_refused(
+		both.shows(
 			&format!("let h = m::Hold {{ v: m::B {{ x: 1 }} }}; {call}; h.v.next()"),
 			"7",
 		);
@@ -638,7 +623,7 @@ fn a_kept_closure_changes_fields_that_are_never_guessed() {
 	both.shows("let f = |h, x| { h.v = x; };", "()");
 	let input =
 		|x: &str| format!("let h = Hold {{ v: Ok(1) }}; f(h, {x}); h.v.and_then(|x| Ok(x + 1))");
-	both.right_or_refused(&input("Ok(7)"), "Ok(8)");
+	both.shows(&input("Ok(7)"), "Ok(8)");
 	both.fails(&input("Some(7)"));
 }
 
@@ -689,15 +674,12 @@ fn kept_code_never_guesses_the_fields_it_reads() {
 			last = crate::format::render(&value, Some(&both.vm.fields()), &limits);
 		}
 		assert_eq!(last, right);
-		// The execution engine refuses the code that it would have to guess.
-		let refused = inputs
-			.iter()
-			.find_map(|input| both.execution.eval(input).err())
-			.expect("a field was guessed");
-		assert!(
-			refused.to_string().contains("method call is not available"),
-			"{refused}"
-		);
+		// The execution engine chooses the method from the value it finds.
+		let mut last = None;
+		for input in inputs {
+			last = both.execution.eval_rendered(input, &limits).unwrap();
+		}
+		assert_eq!(last.as_deref(), Some(right));
 	}
 }
 
@@ -813,11 +795,10 @@ pub fn steps() { yield Step { n: 7 }; }",
 	both.shows("steps::steps().next().unwrap().n", "7");
 }
 
-/// A script method named `next` gives `kept.next()` two meanings. What a kept
-/// generator is has no proof, so the execution engine refuses the call. It
-/// never takes the script's method for it, and the value stays as it was.
+/// A script method named `next` gives `kept.next()` two meanings. The value
+/// decides: a kept generator never takes the script's method.
 #[test]
-fn a_kept_generator_is_refused_beside_a_method_of_its_name() {
+fn a_kept_generator_advances_beside_a_method_of_its_name() {
 	let files = Files::new("generator-name");
 	files.write(
 		"steps.rn",
@@ -832,17 +813,7 @@ fn a_kept_generator_is_refused_beside_a_method_of_its_name() {
 	both.shows("let kept = steps::count(5);", "()");
 	both.shows("kept.next()", "Some(0)");
 	both.shows("mod other;", "()");
-	assert!(both.vm.eval("kept.next()").is_ok());
-	let refused = both.execution.eval("kept.next()").unwrap_err().to_string();
-	assert!(
-		refused.contains("this method call is not available in an execution session"),
-		"{refused}"
-	);
-	// the refused call took nothing: 1 to 4 are left there, and 2 to 4 here
-	let rest = "let sum = 0; for n in kept { sum += n; } sum";
-	let limits = crate::format::Limits::default();
-	let sum = both.execution.eval_rendered(rest, &limits).unwrap();
-	assert_eq!(sum.as_deref(), Some("10"));
-	let sum = both.vm.eval(rest).unwrap();
-	assert_eq!(crate::format::render(&sum, None, &limits), "9");
+	both.shows("kept.next()", "Some(1)");
+	both.shows("other::Other.next()", "100");
+	both.shows("let sum = 0; for n in kept { sum += n; } sum", "9");
 }

@@ -128,7 +128,7 @@ fn verify_case(index: usize, case: &Json, stock: &Json, actual: &Json) {
 }
 
 const EXPECTED_COUNTS: [(&str, u64); 3] = [
-	("Exact", 170),
-	("Inherited-refusal", 57),
+	("Exact", 176),
+	("Inherited-refusal", 51),
 	("Intentional-D1", 15),
 ];

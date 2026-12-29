@@ -437,6 +437,7 @@ RE	source	100644	rune/crates/rune/src/function/host/owned_tree.rs
 RE	source	100644	rune/crates/rune/src/function/host/shared_producer.rs
 RE	source	100644	rune/crates/rune/src/function/iter.rs
 RE	source	100644	rune/crates/rune/src/function/iter_terminal.rs
+RE	source	100644	rune/crates/rune/src/function/library.rs
 RE	source	100644	rune/crates/rune/src/function/macros.rs
 RE	source	100644	rune/crates/rune/src/function/methods.rs
 RE	source	100644	rune/crates/rune/src/function/mod.rs

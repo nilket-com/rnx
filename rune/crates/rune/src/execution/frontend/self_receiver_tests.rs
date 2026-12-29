@@ -535,7 +535,7 @@ fn self_receiver_native_families_preserve_m3_lowering_or_match_stock() {
 		} else {
 			assert_eq!(row["M3_refusal"], "Method");
 			assert_eq!(row["M3_located"], true);
-			assert_eq!(program.entry_eligible(run), row["name"] == "map");
+			assert!(program.entry_eligible(run), "{}", row["name"]);
 		}
 		let mut store = Store::new(Limits::default()).unwrap();
 		let mut executor = Executor::new().unwrap();

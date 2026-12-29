@@ -1142,7 +1142,7 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 	},
 	CertifiedIntrinsic {
 		id: ANY_READY,
-		arity: 1,
+		arity: 2,
 	},
 	CertifiedIntrinsic {
 		id: CLOSURE_CREATE,
@@ -1420,7 +1420,7 @@ fn terminal_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 }
 
 /// The arity of a text function with an ID outside the first range.
-pub(super) fn later_text_intrinsic(id: u32) -> Option<u32> {
+pub(crate) fn later_text_intrinsic(id: u32) -> Option<u32> {
 	use crate::function::text::{
 		parse::Target, Method, HOLD_FUNCTION, SPLITS_BY_FUNCTION, SPLIT_AT_CHAR, SPLIT_OPERAND,
 	};
@@ -1456,6 +1456,9 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
 				HOLD_VECTOR => 2,
 				VEC_CAPACITY => 1,
+				id if crate::function::library::Operation::from_id(id).is_some() => {
+					crate::function::library::Operation::from_id(id)?.arity()
+				}
 				_ => match crate::function::object::Mutation::from_id(id) {
 					Some(method) => method.arity(),
 					None => match crate::function::methods::ByteMethod::from_id(id) {
@@ -1734,7 +1737,7 @@ pub(crate) struct CompileTransaction {
 	checked_pipeline: u8,
 	checked_variant: u8,
 	checked_object: u8,
-	checked_number: u64,
+	checked_number: u128,
 	checked_terminal: u16,
 	checked_closure: u16,
 	/// C17d terminals certified on the C17e iterators; bit 15 is `next`.
@@ -3946,7 +3949,7 @@ mod intrinsic_partition_tests {
 					.filter_map(|m| Some((m.dynamic_id()?, m.arity()))),
 			)
 			.collect::<std::vec::Vec<_>>();
-		assert_eq!(ids.len(), 67 + 37);
+		assert_eq!(ids.len(), 91 + 61);
 		for (i, &(id, arity)) in ids.iter().enumerate() {
 			assert!(ids[i + 1..].iter().all(|(other, _)| *other != id));
 			assert!(reserved_intrinsic_id(id) && !(FIRST_HOST..=ITER_LAST).contains(&id));
@@ -3982,7 +3985,7 @@ mod intrinsic_partition_tests {
 			);
 		}
 		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, VARIANT_SUCCESS + 1).is_none());
-		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, PAIRS[66].id() + 1).is_none());
+		assert!(certified_intrinsic(CERTIFIED_INTRINSICS, PAIRS[90].id() + 1).is_none());
 	}
 }
 

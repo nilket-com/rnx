@@ -125,6 +125,14 @@ fn run_contract(engine: &str) {
 		.as_array_mut()
 		.unwrap()
 		.extend(path_calls["rows"].as_array().unwrap().iter().cloned());
+	let library: Json =
+		serde_json::from_str(include_str!("library_method_admissions.json")).unwrap();
+	assert_eq!(library["schema"], 1);
+	assert_eq!(library["rows"].as_array().unwrap().len(), 12);
+	stale_admissions["rows"]
+		.as_array_mut()
+		.unwrap()
+		.extend(library["rows"].as_array().unwrap().iter().cloned());
 	let archived_dispositions: Json =
 		serde_json::from_str(include_str!("../../cmp_ordering_dispositions.json")).unwrap();
 	assert!(matches!(engine, "stock" | "fresh"));
@@ -362,7 +370,7 @@ fn run_contract(engine: &str) {
 				archived_dispositions[*label]["source_sha256"]
 			);
 			assert_eq!(admission["legacy_policy"], c[6]);
-			assert_eq!(admission["legacy_policy"], "Refused-surface");
+			assert!(["Refused-surface", "Retained-arity"].contains(&c[6]));
 			assert_eq!(
 				admission["legacy_fresh_refusal"],
 				archived_dispositions[*label]["fresh_expectation"]

@@ -428,14 +428,7 @@ fn length_read_does_not_restrict_subsequent_uses() {
 	] {
 		let source =
 			std::format!(r#"fn foo(v){{0}} pub fn main(){{let x=b"xy"; x.len(); {tail}}}"#);
-		if matches!(tail, "x.push()" | "x.push(1,2)" | "x.len(1)") {
-			assert_eq!(
-				compile(&source).err().unwrap().refusal,
-				Some(Refusal::Method)
-			);
-		} else {
-			compile(&source).unwrap();
-		}
+		compile(&source).unwrap();
 	}
 }
 #[test]

@@ -1,4 +1,64 @@
 {
+  "043": {
+    "source_sha256": "88989cc423fd9dcd2be87ed0882ca4e65f321772035e2d570aa49200992787d2",
+    "label": "split/arity-zero",
+    "policy": "Exact-stock-admission"
+  },
+  "044": {
+    "source_sha256": "576accf4922c221233ad72fb9c4ac56a27cb4096f444d598ed6e211d4c2b8a37",
+    "label": "split/arity-two",
+    "policy": "Exact-stock-admission"
+  },
+  "079": {
+    "source_sha256": "ace75237911365ac4a60c8b2add34e20fb58ffbbaabb785929c2eba52c6807e3",
+    "label": "replace/arity-type/79",
+    "policy": "Exact-stock-admission"
+  },
+  "080": {
+    "source_sha256": "0d9b63383928ce70bf1c5d779ca351395c0c7f5099a9a0440af20a06d91de915",
+    "label": "replace/arity-type/80",
+    "policy": "Exact-stock-admission"
+  },
+  "081": {
+    "source_sha256": "0e0cae413cbde55b51cef2b41ed0e6a653b44a4152a2b5c46ebf4adb9bd3b9d4",
+    "label": "replace/arity-type/81",
+    "policy": "Exact-stock-admission"
+  },
+  "095": {
+    "source_sha256": "39fab354ac98bcc734dce32d00baabdeea2238fc16280f5b2da5cce4089aaa73",
+    "label": "starts_with/arity-type/95",
+    "policy": "Exact-stock-admission"
+  },
+  "098": {
+    "source_sha256": "9ca8ad52da9cbf89cdf9b6808905c01143d4931631162783eef81d8b62f778d0",
+    "label": "starts_with/arity-type/98",
+    "policy": "Exact-stock-admission"
+  },
+  "109": {
+    "source_sha256": "cb5b1e6cb4585af4b9de9fd5bf1adb16a1dcfbe5e26ca68f38ba9d48b662a546",
+    "label": "ends_with/arity-type/109",
+    "policy": "Exact-stock-admission"
+  },
+  "112": {
+    "source_sha256": "13a73205414e8dfdf1a45967f913c0e5fafbf864525174396c4e9091143621bc",
+    "label": "ends_with/arity-type/112",
+    "policy": "Exact-stock-admission"
+  },
+  "123": {
+    "source_sha256": "662fa68217e14d9c3c7197c689e9e8476635c7b6ac61de322fd7d64dd1dcbac1",
+    "label": "contains/arity-type/123",
+    "policy": "Exact-stock-admission"
+  },
+  "126": {
+    "source_sha256": "61f023b99a91d3016ca060303285e317da9b0db74505b7689ddbc5f4a549611d",
+    "label": "contains/arity-type/126",
+    "policy": "Exact-stock-admission"
+  },
+  "137": {
+    "source_sha256": "372fc468885c2fa6cac85c7c4c1a9d3188db8ff9a4a092fc3a886469ef093b28",
+    "label": "trim/wrong-arity",
+    "policy": "Exact-stock-admission"
+  },
   "164": {
     "source_sha256": "7f5f1ca5cd4b5b338d8bf2191a270a63228207181a5d015db9143ca10611a612",
     "label": "cert/script-name/split",
