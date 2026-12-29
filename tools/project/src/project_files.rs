@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 fn err(e: impl std::fmt::Display) -> String {
 	e.to_string()
 }
+/// The manifest of a locked Git package. Its recorded path is relative to the
+/// checkout.
+fn git_manifest(package: &crate::schemas::GitPackage) -> PathBuf {
+	Path::new(&package.checkout).join(&package.manifest)
+}
 fn location(
 	base: &Path,
 	path: Option<&str>,
@@ -22,7 +27,7 @@ fn location(
 			if rows.next().is_some() {
 				return Err("ambiguous locked package source".into());
 			}
-			Path::new(&row.manifest)
+			git_manifest(row)
 				.parent()
 				.ok_or("missing manifest parent")?
 				.to_owned()
@@ -102,7 +107,7 @@ pub(crate) fn file_route(
 				.any(|p| p.name == n.package && p.root == resolved)
 		}) || git
 			.iter()
-			.any(|p| p.name == n.package && Path::new(&p.manifest) == resolved.join("Cargo.toml"));
+			.any(|p| p.name == n.package && git_manifest(p) == resolved.join("Cargo.toml"));
 		if !in_lock {
 			return Err(format!(
 				"project lock lacks the resolved source of {}",
@@ -156,7 +161,7 @@ impl Recipe {
 			.any(|p| p.name == "rnx" && p.root == root)
 			&& !git
 				.iter()
-				.any(|p| p.name == "rnx" && Path::new(&p.manifest) == root.join("Cargo.toml"))
+				.any(|p| p.name == "rnx" && git_manifest(p) == root.join("Cargo.toml"))
 		{
 			return Err("project lock lacks its resolved runtime".into());
 		}
@@ -200,4 +205,112 @@ pub(crate) fn features(recipe: Option<&Recipe>) -> Vec<String> {
 		features.insert(0, "project-file-bundle".into());
 	}
 	features
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::schemas::{Declaration, GitPackage};
+	const URL: &str = "file:///origin/rnx";
+	const REV: &str = "0123456789abcdef0123456789abcdef01234567";
+	struct Checkout(PathBuf);
+	impl Checkout {
+		fn create(tag: &str) -> Self {
+			let root =
+				std::env::temp_dir().join(format!("rnx-git-location-{}-{tag}", std::process::id()));
+			for dir in ["adapters/candle", "adapters/polars"] {
+				std::fs::create_dir_all(root.join(dir)).unwrap();
+			}
+			Self(root.canonicalize().unwrap())
+		}
+		fn package(&self, name: &str, manifest: &str) -> GitPackage {
+			GitPackage {
+				id: format!("git+{URL}#{name}"),
+				name: name.into(),
+				url: URL.into(),
+				revision: REV.into(),
+				checkout: self.0.to_str().unwrap().into(),
+				manifest: manifest.into(),
+			}
+		}
+		fn locate(&self, name: &str, packages: &[GitPackage]) -> Result<PathBuf, String> {
+			location(&self.0, None, Some(URL), Some(REV), name, packages)
+		}
+	}
+	impl Drop for Checkout {
+		fn drop(&mut self) {
+			std::fs::remove_dir_all(&self.0).unwrap();
+		}
+	}
+
+	/// ADR 0512: a lock records a Git manifest relative to its checkout.
+	#[test]
+	fn a_git_package_is_found_in_its_checkout_at_the_root_and_below_it() {
+		let t = Checkout::create("location");
+		let packages = [
+			t.package("rnx", "Cargo.toml"),
+			t.package("rnx-polars", "adapters/polars/Cargo.toml"),
+		];
+		assert_eq!(t.locate("rnx", &packages).unwrap(), t.0);
+		assert_eq!(
+			t.locate("rnx-polars", &packages).unwrap(),
+			t.0.join("adapters/polars")
+		);
+		assert_eq!(
+			t.locate("rnx-candle", &packages).unwrap_err(),
+			"locked package source missing"
+		);
+		let twice = [packages[0].clone(), packages[0].clone()];
+		assert_eq!(
+			t.locate("rnx", &twice).unwrap_err(),
+			"ambiguous locked package source"
+		);
+	}
+
+	#[test]
+	fn a_git_runtime_selects_the_routes_a_path_runtime_does() {
+		let t = Checkout::create("route");
+		let runtime = format!(
+			"format = 2\n[application]\nentry = \"main.rn\"\n[runtime]\ngit = \"{URL}\"\nrev = \"{REV}\"\n"
+		);
+		let pair = ["candle", "polars"].map(|name| {
+			format!(
+				"[native.{name}]\ngit = \"{URL}\"\nrev = \"{REV}\"\npackage = \"rnx-{name}\"\nbuilder = \"build\"\nhook = \"plain\"\npresentation = true\n"
+			)
+		});
+		let packages = [
+			t.package("rnx", "Cargo.toml"),
+			t.package("rnx-candle", "adapters/candle/Cargo.toml"),
+			t.package("rnx-polars", "adapters/polars/Cargo.toml"),
+		];
+		let route = |text: &str, packages: &[GitPackage]| {
+			file_route(
+				&t.0,
+				&Declaration::parse(text.as_bytes()).unwrap(),
+				packages,
+				None,
+			)
+		};
+		let image = |pair| FileRoute::Image {
+			root: t.0.clone(),
+			pair,
+		};
+		assert_eq!(route(&runtime, &packages).unwrap(), image(false));
+		let both = format!("{runtime}{}", pair.concat());
+		assert_eq!(route(&both, &packages).unwrap(), image(true));
+		// An adapter of the same name from another place is not the reviewed one.
+		let moved = [
+			packages[0].clone(),
+			packages[1].clone(),
+			t.package("rnx-polars", "adapters/candle/Cargo.toml"),
+		];
+		assert_eq!(
+			route(&both, &moved).unwrap(),
+			FileRoute::Current("native_source")
+		);
+		assert_eq!(
+			route(&format!("{runtime}{}", pair[1]), &packages).unwrap(),
+			FileRoute::Current("native_set")
+		);
+	}
 }

@@ -38,6 +38,12 @@ under `make -j6` with a pool in a fifo and counts the inner compilers.
 
 ## Results
 
+Outcome: accepted. The complete final of the signed commit passed all
+123 checks. An installed rnx builds projects with adapters from its own
+Git revision again, and `:dep polars` works.
+
+### Before the signature
+
 - The flag was tried on a crate of ten lines with a generated file, with
   Cargo 1.100.1. Without it the executable holds the path of the build
   directory twice, with it not at all. A program that prints
@@ -67,3 +73,66 @@ Both found that the test shared the user's registry without Cargo's lock,
 the second also in the first repair, which still had links into it. They
 asked for the sentences on build scripts, on locks of an earlier and a later
 tool, on panic locations and on the relative name.
+
+### Review
+
+Another instance of Claude wrote the record. Claude on nano ran it,
+found the third fault, and signed. Fable and Gemini reviewed. Gemini
+held 430f1220 for the shared registry (seq 60680). Both accepted
+41063e97 on plan 8dbc8962, Gemini in seq 60688 and Fable by message. It
+was signed with the same trees as b3de0996 on plan 369f0faf.
+
+### Controls 6 and 7
+
+Control 6 ran on 41063e97, from an rnx built in a clean clone. The
+GitHub address led to a local bare copy that has the commit, with a
+Cargo home and a project cache of its own.
+
+- `:dep polars` at a terminal restarts the session with Polars, and a
+  call into Polars answers.
+- A project with Candle and Polars from Git locks in 17 s and builds in
+  876 s from an empty cache. A CSV goes through a frame, a tensor and
+  the model and comes back as a frame of 64 x 5, on the embedded engine.
+- A `[target.x86_64-unknown-linux-gnu]` table with `rustflags` in the
+  user's configuration: the user's flag was there in all 466 samples
+  that saw a compiler of the project's build. Lock, build and run pass.
+- None of the three programs contains the path of the shared build
+  directory.
+
+Control 7 is above, under a pool of six. On the signed commit the stage
+`project-suite` also ran alone under the final's controller, with its
+pool of 14. It passed in 474 s, and in 237 samples, one every two
+seconds, there were at most 11 inner compilers (RESULT b4f03ab2).
+
+The script `image.sh` is an input of the engine image, so each cache
+builds its project engine once more after this record.
+
+### The gate and the final
+
+The gate passed all 32 per-record rows against 282f3ab5 and all 32
+cumulative rows. Every per-record row has the same count of instructions
+as before. On the whole runs, every cumulative row is at least 0.81%
+below its anchor.
+
+FINAL-v1 on the signed b3de0996 is the one complete final. It passed all
+123 checks in 4,401.3 s (RESULT 2c843c58). The stage `project-suite`
+took 1,002 s in it. It started with 189.3 GB free by its own record and
+ended with 130.2 GB. The lowest was 118.8 GB, read every 5 s; the start
+less the peak of the build is 117.0 GB.
+
+The gate of the final (RESULT 5bb48588) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT 4ba5fbfb). Before
+the start, that commit also passed the subjects, the preflight, the
+check of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 24fab795.
+
+### Follow-ups, unnumbered
+
+- In a project the engine refuses more calls on adapter values than
+  expected, for example `df.height()?`, `df.shape()`, `df.column("x")?`
+  and `sort` with options. That is as before this record.
+  `demos/candle/model.rn` does not run in a project for that reason.
+- Lesson: a script that replaces an environment variable for one caller
+  can remove it for another. The pool looked right in the first samples,
+  because most of that build runs one or two compilers.

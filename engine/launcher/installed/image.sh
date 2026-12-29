@@ -4,7 +4,8 @@ set -eu
 work=$1
 shift
 # Give the nested Cargo its own target lock and the outer build's jobserver.
-export MAKEFLAGS="${CARGO_MAKEFLAGS-}"
+# Cargo names it for a build script. The project tool passes on its caller's.
+export MAKEFLAGS="${CARGO_MAKEFLAGS-${MAKEFLAGS-}}"
 # Cargo sets enabled feature variables but child processes inherit the rest.
 unset CARGO_FEATURE_BUILTIN_CLI CARGO_FEATURE_CROSS_VERIFICATION CARGO_FEATURE_TEST_SUPPORT CARGO_FEATURE_PROJECT_SOURCES
 # Clippy owns the outer lint invocation. This command links a production cdylib.

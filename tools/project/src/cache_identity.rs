@@ -50,14 +50,16 @@ impl Build {
 /// sharing Cargo units — toolchain, target, profile, features, the canonical
 /// cache root and Cargo home, and the admitted Cargo configuration values.
 /// Package identities and per-unit features are left to Cargo's own
-/// fingerprints inside the directory.
+/// fingerprints inside the directory. The tag is 2 since the tool renames the
+/// directory in source locations (ADR 0512), so that a tool from before does
+/// not compile the same units in the same directory in another way.
 pub(crate) fn build_key(context: &Context, settings: &[String]) -> String {
 	let mut hasher = blake3::Hasher::new();
 	let mut frame = |part: &str| {
 		hasher.update(&(part.len() as u64).to_le_bytes());
 		hasher.update(part.as_bytes());
 	};
-	frame("rnx-build-key-1");
+	frame("rnx-build-key-2");
 	frame(&context.rustc);
 	frame(&context.cargo);
 	frame(&context.target);

@@ -168,7 +168,10 @@ kept, executables published from shared builds hold no reference to the
 directory and removing it breaks none of them; the tool refuses publication
 of an executable that holds the directory's path, but cannot detect a reader
 that learns the path another way, so the guarantee rests on the declaration,
-not on the scan.
+not on the scan. Code that a build script generated is compiled from the
+directory too. The tool lets the compiler write `rnx-build` for the directory in
+source locations (ADR 0512), so a panic message in such code names
+`rnx-build/release/build/...`, and a location is not a reference.
 
 
 ## Open the project's prompt
@@ -563,6 +566,12 @@ cargo test --locked --manifest-path tools/project/Cargo.toml --features test-sup
 cargo clippy --locked --manifest-path tools/project/Cargo.toml --all-targets --features test-support -- -D warnings
 python3 tools/project/scripts/notices.py --check
 ```
+
+`tests/git_runtime.rs` compiles rnx in the release profile from a Git copy of
+the working tree, which takes minutes and a few gigabytes in `TMPDIR`. The tool
+refuses `CARGO_*` variables, so `CARGO_BUILD_JOBS` does not limit it; a job
+pool in `MAKEFLAGS` does.
+`-- --skip projects_with_a_git_runtime` leaves it out.
 
 Test-support adds pause points for publication and post-build edits; they are
 absent from the ordinary executable. The assembly probe remains a test-only

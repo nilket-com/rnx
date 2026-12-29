@@ -151,10 +151,31 @@ pub(crate) fn shared_build_directory(identity: &impl Identity) -> Option<PathBuf
 		_ => None,
 	}
 }
+/// What the shared build directory is called in the source locations of an
+/// executable that was built in it.
+const SHARED_BUILD_NAME: &str = "rnx-build";
+/// Cargo settings for a build in the shared directory, for its command line.
+/// Code that a build script generated and a crate includes is compiled from
+/// that directory, and its panic locations would carry the path into every
+/// executable (ADR 0512). The compiler renames the directory there. It leaves
+/// `env!("OUT_DIR")` alone, so `references` still finds a reader. Cargo joins
+/// `rustflags` from the command line with those of the admitted
+/// configuration and puts them last.
+fn shared_build_settings(target: &str, directory: &Path) -> Result<[String; 2], String> {
+	let directory = directory.to_str().ok_or("build directory is not Unicode")?;
+	let rename = format!("--remap-path-prefix={directory}={SHARED_BUILD_NAME}");
+	Ok([
+		format!("build.build-dir={}", toml::Value::String(directory.into())),
+		format!(
+			"target.{target}.rustflags={}",
+			toml::Value::Array(vec![toml::Value::String(rename)])
+		),
+	])
+}
 /// The executable scan of decision 3: an executable published from a shared
 /// build must not hold the directory's path. It finds `env!("OUT_DIR")`
-/// readers and code generated into the directory; it cannot find a reader
-/// that learns the path at runtime, which the declaration covers.
+/// readers; it cannot find a reader that learns the path at runtime, which
+/// the declaration covers.
 fn references(executable: &Path, directory: &Path) -> Result<bool, String> {
 	let needle = directory.as_os_str().as_encoded_bytes();
 	let mut f = options().read(true).open(executable).map_err(err)?;
@@ -417,12 +438,9 @@ pub(crate) fn acquire<T>(
 				.args(["build", "--locked", "--release", "--target-dir"])
 				.arg(entry.join("target"));
 			if let Some(dir) = &shared {
-				command.arg("--config").arg(format!(
-					"build.build-dir={}",
-					toml::Value::String(
-						dir.to_str().ok_or("build directory is not Unicode")?.into()
-					)
-				));
+				for setting in shared_build_settings(&identity.context().target, dir)? {
+					command.arg("--config").arg(setting);
+				}
 			}
 			if offline {
 				command.arg("--offline");
@@ -661,6 +679,25 @@ mod shared_build_tests {
 		// The needle's first byte appearing alone does not match.
 		write(&exe, b"/////");
 		assert!(!references(&exe, &dir).unwrap());
+	}
+	/// ADR 0512: both settings are TOML that Cargo can read, for any path.
+	#[test]
+	fn the_settings_of_a_shared_build_name_the_directory_and_rename_it() {
+		for dir in ["/srv/cache/build/k", "/a b/\"c\"/d=e/build/k"] {
+			let settings =
+				shared_build_settings("x86_64-unknown-linux-gnu", Path::new(dir)).unwrap();
+			let [place, flags] = settings.map(|s| toml::from_str::<toml::Value>(&s).unwrap());
+			assert_eq!(place["build"]["build-dir"].as_str(), Some(dir));
+			assert_eq!(
+				flags["target"]["x86_64-unknown-linux-gnu"]["rustflags"]
+					.as_array()
+					.unwrap()
+					.as_slice(),
+				[toml::Value::String(format!(
+					"--remap-path-prefix={dir}=rnx-build"
+				))]
+			);
+		}
 	}
 	/// A builder's shared hold blocks an exclusive taker, and two builders
 	/// hold together; releasing the last holder frees the exclusive taker.
