@@ -48,7 +48,7 @@ pub(crate) struct Entry {
 	/// declarations are never rewritten.
 	shared_build: bool,
 }
-const ENTRIES: [Entry; 3] = [
+const ENTRIES: [Entry; 4] = [
 	Entry {
 		name: "polars",
 		package: "rnx-polars",
@@ -68,6 +68,14 @@ const ENTRIES: [Entry; 3] = [
 	Entry {
 		name: "candle",
 		package: "rnx-candle",
+		hook: Hook::Plain,
+		presentation: true,
+		shared_build: true,
+	},
+	// ADR 0513: pages and charts. Fonts are compiled in, nothing is read later
+	Entry {
+		name: "plot",
+		package: "rnx-plot",
 		hook: Hook::Plain,
 		presentation: true,
 		shared_build: true,
@@ -94,7 +102,7 @@ pub(crate) fn select(names: &[String]) -> Result<Vec<Entry>, String> {
 	let mut entries = BTreeMap::new();
 	for name in names {
 		let entry = ENTRIES.iter().find(|e| e.name == name).ok_or_else(|| {
-			format!("unknown adapter {name}; available: candle, polars, postgres")
+			format!("unknown adapter {name}; available: candle, plot, polars, postgres")
 		})?;
 		if entries.insert(entry.name, *entry).is_some() {
 			return Err(format!("duplicate adapter {name}"));
@@ -346,7 +354,9 @@ mod shared_build_tests {
 		assert!(d.native["polars"].presentation && !d.native["postgres"].presentation);
 		// record 0129
 		assert!(d.native["candle"].shared_build && d.native["candle"].presentation);
-		assert_eq!(text.matches("shared_build = true").count(), 3);
+		// ADR 0513
+		assert!(d.native["plot"].shared_build && d.native["plot"].presentation);
+		assert_eq!(text.matches("shared_build = true").count(), 4);
 		let old = format!(
 			"{GIT}\n[native.polars]\ngit = \"https://example.invalid/rnx\"\nrev = \"0123456789abcdef0123456789abcdef01234567\"\npackage = \"rnx-polars\"\nbuilder = \"build\"\nhook = \"plain\"\npresentation = true\n"
 		);

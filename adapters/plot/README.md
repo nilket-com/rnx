@@ -3,6 +3,32 @@
 ADR 0508: draws a page of rectangles, lines and text to SVG and PNG from a Rune script. It is opt-in. The
 built-in CLI does not contain it.
 
+## Get it
+
+At the prompt of an `rnx` installed from a revision with ADR 0513 or later, enter `:dep plot`. Cargo fetches and builds the adapter, then rnx restarts the
+session with `plot` available. It needs Rust, Git and native build tools, and the network the first time. The
+restart loses the bindings, so begin with it. `:dep plot polars` gives both.
+
+```text
+[1] > :dep plot
+[1] > plot::text_width("hello", "sans", 12)
+[1] Ok(28.998046875)
+```
+
+A script needs a project. With an `rnx.toml` that declares the runtime and the script as its entry:
+
+```sh
+rnx project add --manifest rnx.toml plot
+rnx project lock --manifest rnx.toml
+rnx project build --manifest rnx.toml
+rnx project run --manifest rnx.toml
+```
+
+A project with both Candle and Polars and nothing else runs its files in the embedded file engine. With `plot` beside them it runs
+them as other projects with adapters do, so adding `plot` changes which engine runs the files.
+
+## The calls
+
 - `plot::text_width(text, font, size)`: the width in page units.
 - `plot::svg(page)`: the page as a string.
 - `plot::png(page, "2x")`: the page as bytes, with two pixels to a page unit.

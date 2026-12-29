@@ -435,26 +435,44 @@ fn duplicate_framed_names_refuse() {
 	);
 }
 
-#[cfg(all(unix, feature = "test-support"))]
-#[test]
-fn nested_observations_end_after_each_call() {
-	// The test runner may inherit even harmless GIT_PAGER. Production correctly
-	// falls back for every GIT_* variable; isolate this eligibility test without
-	// mutating the process environment shared by other tests.
+/// The test runner may inherit even harmless GIT_PAGER. Production correctly
+/// falls back for every GIT_* variable; run an eligibility test again without
+/// them, not mutating the process environment shared by other tests.
+#[cfg(unix)]
+fn ran_without_git_variables(test: &str) -> bool {
 	let routing = std::env::vars_os()
 		.filter(|(k, _)| k.to_string_lossy().starts_with("GIT_"))
 		.collect::<Vec<_>>();
-	if !routing.is_empty() {
-		let mut child = Command::new(std::env::current_exe().unwrap());
-		child.args([
-			"fingerprint::tests::nested_observations_end_after_each_call",
-			"--exact",
-			"--test-threads=1",
-		]);
-		for (key, _) in routing {
-			child.env_remove(key);
-		}
-		assert!(child.status().unwrap().success());
+	if routing.is_empty() {
+		return false;
+	}
+	let mut child = Command::new(std::env::current_exe().unwrap());
+	child.args([
+		format!("fingerprint::tests::{test}").as_str(),
+		"--exact",
+		"--test-threads=1",
+	]);
+	for (key, _) in routing {
+		child.env_remove(key);
+	}
+	// A name that matches no test succeeds as well.
+	let ran = child.output().unwrap();
+	let report = String::from_utf8_lossy(&ran.stdout);
+	assert!(
+		ran.status.success()
+			&& report.contains("running 1 test\n")
+			&& report.contains("test result: ok. 1 passed; 0 failed;"),
+		"{test}: {}\n{report}{}",
+		ran.status,
+		String::from_utf8_lossy(&ran.stderr)
+	);
+	true
+}
+
+#[cfg(all(unix, feature = "test-support"))]
+#[test]
+fn nested_observations_end_after_each_call() {
+	if ran_without_git_variables("nested_observations_end_after_each_call") {
 		return;
 	}
 	let t = SandboxDir::new();
@@ -512,4 +530,64 @@ fn nested_observations_end_after_each_call() {
 			.count(),
 		6
 	);
+}
+
+/// ADR 0513: the plot adapter holds a package of its own, `core`, so three
+/// roots lie inside each other: the runtime, the adapter and its core. Both
+/// inner trees are taken from what was read for the runtime.
+#[cfg(unix)]
+#[test]
+fn a_package_inside_a_nested_package_keeps_its_own_tree() {
+	if ran_without_git_variables("a_package_inside_a_nested_package_keeps_its_own_tree") {
+		return;
+	}
+	let t = SandboxDir::new();
+	t.write("src/lib.rs", b"runtime");
+	t.write("adapters/plot/src/lib.rs", b"adapter");
+	t.write("adapters/plot/core/src/lib.rs", b"core");
+	t.write("adapters/plot/core/fonts/sans.ttf", [0, 159, 255]);
+	t.init();
+	let roots = ["", "adapters/plot", "adapters/plot/core"]
+		.map(|p| {
+			if p.is_empty() {
+				t.0.clone()
+			} else {
+				t.0.join(p)
+			}
+		})
+		.to_vec();
+	let alone = || {
+		roots
+			.iter()
+			.map(|p| native(p, &mut Allowance::default()).unwrap())
+			.collect::<Vec<_>>()
+	};
+	#[cfg(feature = "test-support")]
+	trace::take();
+	let first = many(roots.clone(), &mut Allowance::default()).unwrap();
+	#[cfg(feature = "test-support")]
+	assert_eq!(
+		trace::take()
+			.iter()
+			.filter(|e| e.get("reuse").is_some())
+			.count(),
+		2
+	);
+	assert_eq!(first, alone());
+	assert_eq!(
+		first.iter().map(|t| t.files.len()).collect::<Vec<_>>(),
+		[4, 3, 2]
+	);
+	// A change in the core is a change of every package around it.
+	t.write("adapters/plot/core/fonts/sans.ttf", [0, 159, 254]);
+	let changed = many(roots.clone(), &mut Allowance::default()).unwrap();
+	assert_eq!(changed, alone());
+	for (was, is) in first.iter().zip(&changed) {
+		assert_ne!(was.blake3, is.blake3);
+	}
+	// A change in the adapter leaves its core as it was.
+	t.write("adapters/plot/src/lib.rs", b"changed");
+	let adapter = many(roots.clone(), &mut Allowance::default()).unwrap();
+	assert_ne!(changed[1].blake3, adapter[1].blake3);
+	assert_eq!(changed[2], adapter[2]);
 }

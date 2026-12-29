@@ -214,6 +214,8 @@ $ rnx project adapters
 NAME      PACKAGE       HOOK       PATH BELOW RUNTIME
 polars    rnx-polars    plain      adapters/polars
 postgres  rnx-postgres  lifecycle  adapters/postgres
+candle    rnx-candle    plain      adapters/candle
+plot      rnx-plot      plain      adapters/plot
 ```
 
 In an existing application with a `[runtime]` path, add a name, then explicitly

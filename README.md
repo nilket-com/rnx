@@ -43,6 +43,10 @@ rnx restarts the session with Polars available, printing nothing along the way:
 [1] true
 ```
 
+An rnx built from a revision with ADR 0513 or later also knows `:dep plot`, the
+[plot adapter](https://github.com/nilket-com/rnx/blob/main/adapters/plot/README.md),
+which draws charts and pages to SVG and PNG. The revision above is older.
+
 This installs one executable. No companion program, runtime installation or
 source-checkout environment variable is needed. The first adapter build can take
 a few minutes; later sessions reuse its assembly. Restart loses bindings but
