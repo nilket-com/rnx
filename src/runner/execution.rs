@@ -532,6 +532,7 @@ mod tests {
 			for helper in [
 				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let bytes = b"x"; value }"#,
 				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let _ = std::collections::HashMap::new(); value }"#,
+				r#"pub fn work() { probe::touch(); let value = probe::once!(42); let _ = (1).to::<f64>(); value }"#,
 			] {
 				typed.store(0, Ordering::SeqCst);
 				macros.store(0, Ordering::SeqCst);

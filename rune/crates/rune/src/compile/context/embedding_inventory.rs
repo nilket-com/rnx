@@ -74,6 +74,17 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 		"::std::ops::generator::Iter" => "{let g=||{yield 1;yield 2;};g().iter()}",
 		"::std::iter::Skip" => "[1,2].iter().skip(1)",
 		"::std::iter::Take" => "[1,2].iter().take(1)",
+		"::std::collections::hash_map::HashMap" => "::std::collections::HashMap::from_iter([(1,2)])",
+		"::std::collections::hash_set::HashSet" => "::std::collections::HashSet::from_iter([1])",
+		"::std::collections::vec_deque::VecDeque" => "::std::collections::VecDeque::from_iter([1,2])",
+		"::std::collections::hash_map::Iter" => "::std::collections::HashMap::from_iter([(1,2)]).iter()",
+		"::std::collections::hash_map::Keys" => "::std::collections::HashMap::from_iter([(1,2)]).keys()",
+		"::std::collections::hash_map::Values" => "::std::collections::HashMap::from_iter([(1,2)]).values()",
+		"::std::collections::hash_set::Iter" => "::std::collections::HashSet::from_iter([1]).iter()",
+		"::std::collections::hash_set::Difference" => "::std::collections::HashSet::from_iter([1]).difference(::std::collections::HashSet::new())",
+		"::std::collections::hash_set::Intersection" => "::std::collections::HashSet::from_iter([1]).intersection(::std::collections::HashSet::new())",
+		"::std::collections::hash_set::Union" => "::std::collections::HashSet::from_iter([1]).union(::std::collections::HashSet::new())",
+		"::std::collections::vec_deque::Iter" => "::std::collections::VecDeque::from_iter([1,2]).iter()",
 		"::std::iter::Once" => "::std::iter::once(1)",
 		"::std::iter::Empty" => "::std::iter::empty()",
 		"::std::ops::ControlFlow" => "::std::ops::ControlFlow::Continue(1)",
@@ -106,7 +117,7 @@ fn iterator(r: &Receiver) -> bool {
 		|| r.name.ends_with("Iter")
 		|| in_names(
 			&r.name,
-			"::std::string::Chars ::std::string::Split ::std::object::Keys ::std::object::Values",
+			"::std::string::Chars ::std::string::Split ::std::object::Keys ::std::object::Values ::std::collections::hash_map::Keys ::std::collections::hash_map::Values ::std::collections::hash_set::Difference ::std::collections::hash_set::Intersection ::std::collections::hash_set::Union",
 		)
 }
 
@@ -117,6 +128,9 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash]) -> Verdict {
 	if iterator(r) {
 		let admitted = match (name, parameters) {
 			("collect", [target]) => [
+				crate::modules::collections::HashMap::HASH,
+				crate::modules::collections::HashSet::HASH,
+				crate::modules::collections::VecDeque::HASH,
 				crate::runtime::Vec::HASH,
 				crate::runtime::Object::HASH,
 				crate::runtime::Tuple::HASH,
@@ -258,7 +272,7 @@ fn generic(context: &Context, parameters: &[Hash]) -> String {
 fn free_policy(item: &str) -> Verdict {
 	if in_names(
 		item,
-		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::is_writable ::std::iter::range ::std::iter::once ::std::iter::empty ::std::cmp::min ::std::cmp::max ::std::ops::partial_eq ::std::ops::eq ::std::ops::partial_cmp ::std::ops::cmp ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
+		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::is_writable ::std::iter::range ::std::iter::once ::std::iter::empty ::std::cmp::min ::std::cmp::max ::std::ops::hash ::std::ops::partial_eq ::std::ops::eq ::std::ops::partial_cmp ::std::ops::cmp ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
 	) {
 		Verdict::Admit
 	} else {

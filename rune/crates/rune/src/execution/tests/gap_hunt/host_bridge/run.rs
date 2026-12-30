@@ -159,6 +159,9 @@ pub(super) fn observe(path: &Path, mode: &str) -> Observation {
 						(ErrorKind::Host, Detail::HostPanicked) => {
 							("HostPanicked", "HostPanicked", None)
 						}
+						(ErrorKind::ArgumentCount, Detail::Arity { .. }) => {
+							("BadArgumentCount", "ArgumentCount", None)
+						}
 						(ErrorKind::DivisionByZero, _) => ("DivideByZero", "DivisionByZero", None),
 						(ErrorKind::FuelExhausted, _) => ("FuelExhausted", "FuelExhausted", None),
 						(ErrorKind::Cancelled, _) => ("Cancelled", "Cancelled", None),

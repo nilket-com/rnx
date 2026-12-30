@@ -630,6 +630,7 @@ pub(crate) fn library_function(body: crate::function::library::Body) -> Result<F
 		w.finish()
 	};
 	match body {
+		B::Collection(body) => super::collections::function(body),
 		B::Operation(operation) => native_method_function(operation.id(), operation.arity()),
 		B::Cmp => native_method_function(code::METHOD_CMP, 2),
 		B::Len => operation(Op::Len { out: 1, value: 0 }, 1),

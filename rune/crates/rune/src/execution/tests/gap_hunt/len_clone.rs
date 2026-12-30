@@ -303,7 +303,7 @@ fn stock_expected(
 }
 
 #[test]
-#[ignore = "explicit execution method/clone/invalidation contract against live stock with exact coverage refusals; bounded children"]
+#[ignore = "explicit execution method/clone/invalidation contract against live stock including excess arguments; bounded children"]
 fn contract() {
 	let out = PathBuf::from(std::env::var_os("GAP_OUT").expect("new GAP_OUT required"));
 	fs::create_dir(&out).expect("new GAP_OUT required");
@@ -315,7 +315,8 @@ fn contract() {
 	let generated = cases();
 	assert_eq!(generated.len(), 310);
 	let mut labels = std::collections::BTreeSet::new();
-	let mut coverage = 0;
+	let mut extra_arguments = 0;
+	let mut store_changes = 0usize;
 	let mut presented = 0;
 	for (n, (label, source)) in generated.iter().enumerate() {
 		assert!(labels.insert(label));
@@ -325,19 +326,20 @@ fn contract() {
 		let stock = stock_expected("len_clone", label, source, &path, &scratch.0, &out, &id);
 		let mut run = launch(&path, &path, "main", "fresh", &scratch.0, &out, &id);
 		assert!(run.complete, "incomplete {label}: {}", run.record);
-		run.record = super::method_diagnostics::intentional_record_before(
+		let (record, changed) = super::method_diagnostics::project_record(
 			"len_clone",
 			label,
 			source,
 			"fresh",
 			&run.record,
 		);
+		store_changes += usize::from(changed);
 		run.record = super::source_site_diagnostics::intentional_record_before(
 			"len_clone",
 			label,
 			source,
 			"fresh",
-			&run.record,
+			&record,
 		);
 		assert_no_addresses(label, &run.record, &run.stdout, &run.stderr);
 		let actual: Vec<_> = run.record.split('\t').collect();
@@ -367,29 +369,36 @@ fn contract() {
 			assert_eq!(text, unhex(stock.record.split('\t').nth(4).unwrap()));
 			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 		}
-		let pieces: Vec<_> = label.split('/').collect();
-		let refusal = if pieces[0] == "method" {
-			if matches!(pieces[2], "len-extra" | "clone-extra")
-				&& !matches!(pieces[1], "tuple-struct" | "unit-struct")
-			{
-				Some("Some(Method)")
-			} else {
-				None
-			}
-		} else {
-			None
-		};
-		if let Some(class) = refusal {
-			assert_eq!(
-				(&actual[0], &actual[1]),
-				(&"refused", &class),
-				"coverage drift: {label}"
-			);
-			coverage += 1;
-			continue;
-		}
 		let expected: Vec<_> = stock.record.split('\t').collect();
-		if label == "method/function/clone" {
+		let extra = label
+			.strip_prefix("method/")
+			.and_then(|tail| tail.split_once('/'))
+			.and_then(|(_, method)| method.strip_suffix("-extra"));
+		if extra.is_some() {
+			extra_arguments += 1;
+		}
+		if let Some(method) = extra.filter(|_| {
+			// D1 already projected both sides of the two constructor forms.
+			!label.starts_with("method/tuple-struct/")
+				&& !label.starts_with("method/unit-struct/")
+				&& expected[1] == "Type"
+				&& unhex(expected[3]).starts_with("Missing instance function")
+		}) {
+			// The frozen stock projection records the hash. The engine names
+			// the same receiver and the method even with extra arguments.
+			let message = unhex(expected[3]);
+			let (_, ty) = message.split_once(" for ").unwrap();
+			assert_eq!(
+				(&actual[..2], actual[4]),
+				(&expected[..2], expected[4]),
+				"{label}"
+			);
+			assert_eq!(
+				unhex(actual[3]),
+				format!("Type {ty} has no method named `{method}`"),
+				"{label}"
+			);
+		} else if label == "method/function/clone" {
 			// Policy presentation: stock Debug prints its bytecode offset, new the
 			// function index (C17a). Both strings are pinned.
 			assert_eq!(&expected[..4], &["value", "", "", ""]);
@@ -415,7 +424,9 @@ fn contract() {
 			"stderr drift: {label}"
 		);
 	}
-	assert_eq!(coverage, 46);
+	std::println!("len_clone D1 execute to store rows {store_changes}");
+	assert_eq!(store_changes, 13, "D1 len operation changes");
+	assert_eq!(extra_arguments, 50);
 	assert_eq!(presented, 1);
 	super::contract_completed("fresh", generated.len());
 }

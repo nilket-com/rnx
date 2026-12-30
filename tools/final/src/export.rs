@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 8] = [
+const STEPS: [Step; 9] = [
+	Step::Sources(&COLLECTIONS),
 	Step::Sources(&LIBRARY_METHODS),
 	Step::Sources(&HELD_FUTURES),
 	Step::Sources(&SESSION_MODULES),
@@ -371,6 +372,17 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const COLLECTIONS: Sources = {
+	Sources {
+		added: &[
+			"execution/heap/collections.rs",
+			"execution/heap/collections/cursor.rs",
+			"execution/lower/collections.rs",
+			"function/collections.rs",
+		],
+		removed: &[],
+	}
+};
 const LIBRARY_METHODS: Sources = Sources {
 	added: &["function/library.rs"],
 	removed: &[],
@@ -879,7 +891,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let futures_bytes = LIBRARY_METHODS.undo(newest.as_bytes(), map[0][1])?;
+		let library_bytes = COLLECTIONS.undo(newest.as_bytes(), map[0][1])?;
+		let methods = std::str::from_utf8(&library_bytes)?;
+		let futures_bytes = LIBRARY_METHODS.undo(&library_bytes, map[0][1])?;
 		let futures = std::str::from_utf8(&futures_bytes)?;
 		let modular_bytes = HELD_FUTURES.undo(futures.as_bytes(), map[0][1])?;
 		let modular = std::str::from_utf8(&modular_bytes)?;
@@ -908,7 +922,8 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, futures, modular, embedded, published, previous, base, middle, original,
+				newest, methods, futures, modular, embedded, published, previous, base, middle,
+				original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -917,26 +932,29 @@ mod tests {
 					assert!(approve(other).is_err());
 				}
 			}
-			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) =
-				if [newest, futures, modular, embedded, published, previous].contains(&expected) {
-					(
-						IMAGE_AFTER,
-						IMAGE_BEFORE,
-						WATCHER_AFTER,
-						WATCHER_BEFORE,
-						FEATURES_AFTER,
-						FEATURES_BEFORE,
-					)
-				} else {
-					(
-						IMAGE_BEFORE,
-						IMAGE_AFTER,
-						WATCHER_BEFORE,
-						WATCHER_AFTER,
-						FEATURES_BEFORE,
-						FEATURES_AFTER,
-					)
-				};
+			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
+				newest, methods, futures, modular, embedded, published, previous,
+			]
+			.contains(&expected)
+			{
+				(
+					IMAGE_AFTER,
+					IMAGE_BEFORE,
+					WATCHER_AFTER,
+					WATCHER_BEFORE,
+					FEATURES_AFTER,
+					FEATURES_BEFORE,
+				)
+			} else {
+				(
+					IMAGE_BEFORE,
+					IMAGE_AFTER,
+					WATCHER_BEFORE,
+					WATCHER_AFTER,
+					FEATURES_BEFORE,
+					FEATURES_AFTER,
+				)
+			};
 			let reads = |path: &str| BTreeMap::from([('E', BTreeSet::from([path.to_owned()]))]);
 			coverage::check_image_read(layout, &reads(image))?;
 			assert!(coverage::check_image_read(layout, &reads(wrong_image)).is_err());
@@ -1257,7 +1275,23 @@ mod tests {
 		fs::create_dir_all(library.parent().unwrap())?;
 		fs::write(&library, [])?;
 		assert!(approve(futures).is_err());
+		only(methods)?;
+		let mut collections = Vec::new();
+		for leaf in COLLECTIONS.added {
+			let path = root.0.join(Sources::path(map[0][1], leaf));
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(&path, [])?;
+			collections.push(path);
+			assert!(approve(methods).is_err());
+		}
 		only(newest)?;
+		for path in &collections {
+			fs::remove_file(path)?;
+			assert!(approve(newest).is_err());
+			fs::write(path, [])?;
+		}
+		collections.iter().try_for_each(fs::remove_file)?;
+		only(methods)?;
 		fs::remove_file(&library)?;
 		only(futures)?;
 		waits.iter().try_for_each(fs::remove_file)?;

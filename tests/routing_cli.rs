@@ -215,6 +215,11 @@ fn cases() -> Result<Vec<Case>> {
 		("admitted-arity-error", "time::from_parts(#{})", 2_000_000),
 		(
 			"refused",
+			r#"println!("once");let _=(1).to::<f64>();42"#,
+			2_000_000,
+		),
+		(
+			"collections",
 			r#"println!("once");let _map=std::collections::HashMap::new();42"#,
 			2_000_000,
 		),
@@ -438,6 +443,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 			case.id.as_str(),
 			"control-admitted"
 				| "control-admitted-arity-error"
+				| "control-collections"
 				| "control-moved-nominal-std"
 				| "control-terminal"
 				| "control-budget-loop"

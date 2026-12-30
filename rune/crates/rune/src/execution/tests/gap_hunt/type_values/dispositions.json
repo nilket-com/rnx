@@ -2,8 +2,8 @@
   "summary": {
     "rows": 120,
     "classifications": {
-      "Exact": 88,
-      "Inherited-refusal": 7,
+      "Exact": 89,
+      "Inherited-refusal": 6,
       "Intentional-D1": 5,
       "Frontend-refusal": 10,
       "Inherited-diagnostic": 10
@@ -15,7 +15,7 @@
       "hash_order": "raw-hash ordering copied",
       "display": "hash-only Display copied",
       "method_display": "fresh names the missing method (existing D1 intentional diagnostic)",
-      "bytes_hashmap": "Bytes/HashMap type values and is Bytes stay refused"
+      "bytes_hashmap": "Bytes and HashMap type values and is Bytes compare with the legacy VM"
     }
   },
   "rows": [
@@ -129,18 +129,7 @@
       "label": "surface/hashmap",
       "source_sha256": "622cc5903a257dac082b6409e345c30e44f65ddcd63f00fd801c8cc31fc1c438",
       "stock_row_sha256": "5e9515938a71449fded4bf6affe1e8c492fbaa1c77113dcba25d647942716cbc",
-      "fresh": {
-        "location": {
-          "end": 144,
-          "source": 0,
-          "start": 119
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 119, end: 144 }), operation: \"TypeExpr\", refusal: Some(TypeExpr), detail: None }",
-        "refusal": "TypeExpr",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 119:144, kind: Custom { error: \"TypeExpr\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 16,

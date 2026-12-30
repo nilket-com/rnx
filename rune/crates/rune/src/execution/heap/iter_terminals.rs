@@ -17,7 +17,13 @@ impl Store {
 		self.moved_iterator_name(h).is_some_and(|name| {
 			matches!(
 				name,
-				T::VecIter
+				T::HashMapIter
+					| T::HashMapKeys
+					| T::HashMapValues
+					| T::Difference
+					| T::Intersection
+					| T::Union
+					| T::VecIter
 					| T::OptionIter
 					| T::CharRangeIter
 					| T::CharRangeInclusiveIter
@@ -44,6 +50,12 @@ impl Store {
 		use super::boxed_iterator::Kind;
 		let tag = self.tag(value)?;
 		if tag != Type::Iterator {
+			if matches!(tag, Type::HashMap | Type::HashSet | Type::VecDeque) {
+				let Value::Heap(h) = value else {
+					return Err(err(ErrorKind::InvalidCode));
+				};
+				return Ok(self.collection(h)?.len);
+			}
 			if tag == Type::Bytes {
 				return Ok(self.local_bytes(value)?.len());
 			}
@@ -53,6 +65,15 @@ impl Store {
 			return Err(err(ErrorKind::Type));
 		}
 		if let Value::Heap(h) = value {
+			if let Payload::OtherRangeIterator { state, .. } = self.payload(h)? {
+				if let Kind::Collection(c) = state.kind {
+					return if c.exact() {
+						Ok(c.left)
+					} else {
+						Err(err(ErrorKind::Type))
+					};
+				}
+			}
 			use boxed_iterator::Kind as K;
 			if matches!(self.payload(h)?, Payload::OtherRangeIterator { state, .. }
 				if matches!(state.kind, K::Window(_) | K::Back | K::Call(..)))
@@ -309,7 +330,7 @@ impl Store {
 	/// text is copied: its handle stays readable (stock moves it out).
 	#[cold]
 	#[inline(never)]
-	pub(crate) fn collect_insert(&mut self, object: Value, element: Value) -> Result<()> {
+	pub(super) fn collection_pair(&self, element: Value) -> Result<(Value, Value)> {
 		let pair = match element {
 			Value::Heap(h) => match self.payload(h)? {
 				Payload::List {
@@ -333,6 +354,10 @@ impl Store {
 				expected: 2,
 			}));
 		};
+		Ok((key, value))
+	}
+	pub(crate) fn collect_insert(&mut self, object: Value, element: Value) -> Result<()> {
+		let (key, value) = self.collection_pair(element)?;
 		if self.tag(key).ok() != Some(Type::String) {
 			return Err(err(ErrorKind::Type).with_detail(Detail::ExpectedType {
 				expected: TypeName::String,
@@ -385,6 +410,8 @@ impl Store {
 						err(ErrorKind::Type).with_detail(Detail::MissingHint { found: *found })
 					)
 				}
+				Kind::Collection(c) => return Ok(c.hint().0 as u64),
+				Kind::Appending => return Err(err(ErrorKind::InvalidCode)),
 				Kind::Range(cursor) if cursor.end.is_none() => return Ok(u64::MAX),
 				Kind::Range(_) => (),
 				Kind::Split(_) | Kind::Chars(_) | Kind::Hold | Kind::Comparison(_) => return Ok(0),
@@ -561,6 +588,9 @@ impl Store {
 				tag,
 				Type::Vec
 					| Type::Tuple
+					| Type::HashMap
+					| Type::HashSet
+					| Type::VecDeque
 					| Type::Object
 					| Type::Option
 					| Type::Range
@@ -626,6 +656,16 @@ impl Store {
 			},
 			Payload::OtherRangeIterator { state, .. } => {
 				let cursor = match &state.kind {
+					boxed_iterator::Kind::Collection(c) if c.name == TypeName::VecDequeIter => {
+						return Ok(Reversed::List {
+							root: Value::Heap(
+								state.source.ok_or_else(|| err(ErrorKind::InvalidCode))?,
+							),
+							index: c.next,
+							len: c.left,
+						});
+					}
+					boxed_iterator::Kind::Collection(_) => return Err(missing()?),
 					boxed_iterator::Kind::Range(cursor) => cursor,
 					boxed_iterator::Kind::Call(_, boxed_iterator::Held::GeneratorIter) => {
 						return Err(missing()?);
@@ -691,6 +731,13 @@ impl Store {
 				let offset = usize::try_from(offset).map_err(|_| invalid())?;
 				if offset >= len {
 					return Err(invalid());
+				}
+				if let Value::Heap(h) = root {
+					if let Payload::Collection(d) = self.payload(h)? {
+						let v = d.element(index + offset).ok_or_else(invalid)?;
+						self.retain(v)?;
+						return Ok(v);
+					}
 				}
 				self.get(root, index + offset)
 			}

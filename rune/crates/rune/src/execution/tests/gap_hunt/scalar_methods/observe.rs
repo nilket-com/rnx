@@ -80,6 +80,7 @@ fn observe(source: &str, mode: &str) -> (Json, Json) {
 					// plus the explicitly retained resource class. Unknown remains raw.
 					let class = match failure.error.kind {
 						ErrorKind::Type => "Type",
+						ErrorKind::ArgumentCount => "ArgumentCount",
 						ErrorKind::IntegerCoercion => "IntegerCoercion",
 						ErrorKind::Overflow => "Overflow",
 						ErrorKind::DivisionByZero => "DivisionByZero",

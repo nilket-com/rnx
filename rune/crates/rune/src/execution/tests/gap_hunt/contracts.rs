@@ -1,16 +1,36 @@
 //! One operator entry for every frozen contract, including both engine modes.
-//! Requires a new GAP_OUT and the intended GAP_EXTERNAL corpus root.
+//! Requires a new GAP_OUT. GAP_EXTERNAL can override the bundled S0 corpus.
+//! GAP_JOBS sets the maximum number of concurrent children (default 1).
 //! Run this ignored test by its exact name with --nocapture. Each subprocess
 //! retains stdout/stderr and must echo its actual engine and frozen row count.
 
 use std::{env, fs, path::PathBuf, process::Command};
 
+// Match the xtask pins even when this ignored test is invoked directly.
+// A directory with the right row count can still contain different scripts.
+fn check_s0_export(external: &std::path::Path) {
+	use sha2::{Digest, Sha256};
+	let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+		.join("../../tools/xtask/fixtures/native/EXTERNAL-EXPORT.json");
+	let pins: serde_json::Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
+	let files = pins["files"].as_object().unwrap();
+	let mut paths = std::vec::Vec::new();
+	super::discover(external, &mut paths);
+	assert_eq!(paths.len(), files.len(), "S0 script count");
+	for (name, expected) in files {
+		let path = external.join(name);
+		assert!(paths.contains(&path), "missing S0 script {name}");
+		let digest = super::hex(&Sha256::digest(fs::read(path).unwrap()));
+		assert_eq!(expected.as_str(), Some(digest.as_str()), "S0 script {name}");
+	}
+}
+
 #[test]
-#[ignore = "full frozen contracts and S0: explicit operator run, requires GAP_OUT and GAP_EXTERNAL"]
+#[ignore = "full frozen contracts and S0: explicit operator run, requires GAP_OUT"]
 fn all_frozen_contracts() {
 	let out = PathBuf::from(env::var_os("GAP_OUT").expect("new GAP_OUT required"));
-	let external = env::var_os("GAP_EXTERNAL").expect("GAP_EXTERNAL required");
-	assert!(PathBuf::from(&external).is_dir(), "GAP_EXTERNAL directory");
+	let external = super::s0_external();
+	check_s0_export(&external);
 	fs::create_dir(&out).expect("new GAP_OUT required");
 	let executable = env::current_exe().unwrap();
 	let mut completed = std::string::String::new();
@@ -120,7 +140,11 @@ fn all_frozen_contracts() {
 			367,
 		),
 	];
-	for (name, test, engine, rows) in checks {
+	let jobs = env::var("GAP_JOBS")
+		.map(|v| v.parse::<usize>().expect("positive integer GAP_JOBS"))
+		.unwrap_or(1);
+	assert!(jobs > 0, "GAP_JOBS must be positive");
+	let run = |(name, test, engine, rows): (&str, &str, &str, usize)| {
 		let full_name = std::format!("execution::tests::{test}");
 		let result = Command::new(&executable)
 			.args(["--include-ignored", "--exact", &full_name, "--nocapture"])
@@ -154,9 +178,24 @@ fn all_frozen_contracts() {
 			1,
 			"{name}: row count echo"
 		);
+	};
+	// Keep the receipt order stable even when faster checks finish first.
+	let next = std::sync::atomic::AtomicUsize::new(0);
+	std::thread::scope(|scope| {
+		for _ in 0..jobs.min(checks.len()) {
+			scope.spawn(|| {
+				while let Some(&check) =
+					checks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+				{
+					run(check);
+				}
+			});
+		}
+	});
+	for (name, ..) in checks {
 		completed.push_str(name);
 		completed.push('\n');
-		fs::write(out.join("COMPLETED"), &completed).unwrap();
 		std::println!("PASS {name}");
 	}
+	fs::write(out.join("COMPLETED"), completed).unwrap();
 }

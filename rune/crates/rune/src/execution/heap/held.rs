@@ -398,7 +398,14 @@ impl Store {
 			&& !matches!(
 				self.diagnostic_type(value),
 				None | Some(
-					Name::ObjectIter
+					Name::HashMapIter
+						| Name::HashMapKeys
+						| Name::HashMapValues
+						| Name::HashSetIter
+						| Name::Difference
+						| Name::Intersection
+						| Name::Union
+						| Name::ObjectIter
 						| Name::ObjectKeys
 						| Name::ObjectValues
 						| Name::RangeFromIter
@@ -793,6 +800,9 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Ok(false);
 		};
+		if self.moved_iterator_name(h) == Some(TypeName::VecDequeIter) {
+			return Ok(true);
+		}
 		Ok(match self.payload(h)? {
 			Payload::VectorIterator(iter) => {
 				matches!(self.payload(iter.handle)?, Payload::List { .. })
@@ -801,7 +811,8 @@ impl Store {
 			| Payload::RangeIterator { .. }
 			| Payload::ValueRangeIterator { .. } => true,
 			Payload::OtherRangeIterator { state, .. } => match &state.kind {
-				Kind::Missing(_) => false,
+				Kind::Collection(c) => c.name == TypeName::VecDequeIter,
+				Kind::Missing(_) | Kind::Appending => false,
 				Kind::Range(cursor) => cursor.end.is_some(),
 				Kind::Call(_, held) => !held.forward_only(),
 				Kind::Chars(_)
@@ -849,6 +860,7 @@ impl Store {
 				return self.plain_back(h);
 			}
 			Payload::OtherRangeIterator { state, .. } => match &mut state.kind {
+				Kind::Collection(_) => return self.collection_next(h, true),
 				Kind::Window(window) => {
 					if window.index >= window.end {
 						return Ok(None);
@@ -1027,7 +1039,9 @@ impl Store {
 		Self::walk(&state.kind, depth)?;
 		let source = state.source.map(Value::Heap);
 		match &state.kind {
-			Kind::Missing(_) => Err(missing()?),
+			Kind::Collection(c) if c.exact() => Ok(c.left),
+			Kind::Collection(_) | Kind::Missing(_) => Err(missing()?),
+			Kind::Appending => Err(invalid()),
 			Kind::Window(window) => Ok(window.end.saturating_sub(window.index)),
 			Kind::Back => self.length(source.ok_or_else(invalid)?, depth + 1),
 			Kind::Call(_, held) => {
@@ -1124,6 +1138,8 @@ impl Store {
 			Kind::Missing(found) => {
 				Err(err(ErrorKind::Type).with_detail(Detail::MissingHint { found: *found }))
 			}
+			Kind::Collection(c) => Ok(c.hint()),
+			Kind::Appending => Err(invalid()),
 			Kind::Range(cursor) if cursor.end.is_none() => Ok((usize::MAX, None)),
 			Kind::Range(_) => Ok(exact(self.promise(value)?)),
 			Kind::Window(window) => Ok(exact(window.end.saturating_sub(window.index) as u64)),
@@ -1234,7 +1250,15 @@ impl Store {
 		self.silent(value)
 			|| matches!(
 				self.diagnostic_type(value),
-				Some(Name::Filter | Name::FlatMap)
+				Some(
+					Name::Filter
+						| Name::FlatMap
+						| Name::HashMapIter
+						| Name::HashMapKeys
+						| Name::HashMapValues
+						| Name::Difference
+						| Name::Intersection
+				)
 			)
 	}
 

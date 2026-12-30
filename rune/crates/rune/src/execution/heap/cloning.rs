@@ -27,7 +27,12 @@ impl Store {
 		let tag = self.tag(value)?;
 		if matches!(
 			tag,
-			Type::Generator | Type::GeneratorState | Type::ControlFlow | Type::Stream
+			Type::Generator
+				| Type::GeneratorState
+				| Type::ControlFlow
+				| Type::Stream
+				| Type::HashMap
+				| Type::HashSet
 		) {
 			return Ok(true);
 		}
@@ -60,6 +65,10 @@ impl Store {
 			return Ok(value);
 		};
 		let payload = match self.payload(h)? {
+			Payload::Collection(d) if d.tag != Type::VecDeque => {
+				self.clone_room(start, scratch, d.bytes())?;
+				Payload::Collection(d.copy()?)
+			}
 			Payload::Bytes(bytes) => {
 				self.clone_room(start, scratch, bytes.len())?;
 				self.copy_byte_leaf(value)?

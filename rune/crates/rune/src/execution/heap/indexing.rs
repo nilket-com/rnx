@@ -399,6 +399,9 @@ impl Store {
 			return match self.numbered::<false>(value, i) {
 				Err(e) if matches!(e.detail, Detail::TupleIndexGet { .. }) => {
 					let target = self.index_type(value)?;
+					if matches!(target, TypeName::HashMap | TypeName::VecDeque) {
+						return self.collection_index(value, index, None);
+					}
 					if target == TypeName::Bytes {
 						return self.read_byte(value, i);
 					}
@@ -461,6 +464,10 @@ impl Store {
 				},
 			));
 		}
+		if matches!(self.index_tag(value)?, Some(Type::HashMap | Type::VecDeque)) {
+			return self.collection_index(value, index, None);
+		}
+
 		if self.index_tag(value)? == Some(Type::Bytes) {
 			// Heap keys enter INDEX_GET before conversion, unlike inline indices.
 			if matches!(
@@ -556,6 +563,10 @@ impl Store {
 				}
 			});
 		}
+		if matches!(self.index_tag(value)?, Some(Type::HashMap | Type::VecDeque)) {
+			return self.collection_index(value, index, Some(new)).map(|_| ());
+		}
+
 		if self.index_tag(value)? == Some(Type::Bytes) {
 			return self.write_byte(value, index, new);
 		}

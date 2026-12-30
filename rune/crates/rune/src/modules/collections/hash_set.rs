@@ -68,6 +68,11 @@ pub fn module() -> Result<Module, ContextError> {
 	m.implement_trait::<Union>(rune::item!(::std::iter::Iterator))?;
 	#[cfg(feature = "execution")]
 	m.mark_format_defaults();
+	#[cfg(feature = "execution")]
+	{
+		use crate::function::iter::marker;
+		m.iter = marker::COLLECTION | marker::ITERATOR;
+	}
 	Ok(m)
 }
 

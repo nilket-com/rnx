@@ -1580,7 +1580,6 @@ file::compare	rust.parameter	stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	raw_stock	stock	1
 file::contract_controls_reject_output_tape_and_lifecycle_drift	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/tuple_and_unit.rs
-file	rust.fn	legacy_float_hash_and_bad_format_have_compile_time_refusals	legacy	1
 file	rust.fn	nested_nan_cmp_preserves_stock_diagnostic	stock	1
 file	rust.fn	structural_cmp_depth_and_cycle_match_live_stock	stock	1
 file	rust.fn	unit_and_tuple_audit_matches_live_stock_or_declared_refusal	stock	1
@@ -1588,9 +1587,6 @@ file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	fresh
 file::admitted_receiver_method_sweep_never_refuses_at_runtime	rust.binding	stock	stock	1
 file::equivalent_error	rust.parameter	fresh	fresh	1
 file::equivalent_error	rust.parameter	stock	stock	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	fresh	fresh	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock	stock	1
-file::legacy_float_hash_and_bad_format_have_compile_time_refusals	rust.binding	stock_class	stock	1
 file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	fresh	fresh	1
 file::nested_nan_cmp_preserves_stock_diagnostic	rust.binding	stock	stock	1
 file::shared_error_class_examples_run_live_on_both_engines	rust.binding	fresh	fresh	1

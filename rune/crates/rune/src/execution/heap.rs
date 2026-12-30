@@ -14,6 +14,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 mod admission;
 mod cloning;
 mod collection_get;
+mod collections;
 mod comparison;
 mod formatting;
 mod growth;
@@ -204,6 +205,7 @@ enum Payload {
 	},
 	// Only discard and a compiler-proven local length read can use this leaf.
 	Bytes(Vec<u8>),
+	Collection(Box<collections::Data>),
 }
 
 // Child values are inert copies; this iterator never acquires ownership.
@@ -290,6 +292,7 @@ impl Payload {
 		let bytes = match self {
 			Self::Object { .. } => return self.object_bytes(),
 			Self::Host { value, .. } => Some(value.bytes),
+			Self::Collection(data) => Some(data.bytes()),
 			Self::Moved(_) => Some(0),
 			Self::HostFunction { .. } => {
 				Some(2 * size_of::<u32>() + size_of::<super::code::HostCallable>())
@@ -345,6 +348,7 @@ impl Payload {
 			Self::Record { fields, .. } | Self::Object { fields, .. } => {
 				Children::Fields(fields.iter())
 			}
+			Self::Collection(data) => Children::Values(data.values.iter()),
 			Self::List { values, .. } => Children::Values(values.iter()),
 			Self::Closure { captures, .. } => Children::Values(captures.iter()),
 			Self::ValueRange { start, end } => Children::Two(Some(*start), Some(*end)),
@@ -365,6 +369,7 @@ impl Payload {
 	fn tag(&self) -> Type {
 		match self {
 			Self::Object { .. } => Type::Object,
+			Self::Collection(data) => data.tag,
 			Self::Moved(tag) => *tag,
 			Self::String(_) => Type::String,
 			Self::Bytes(_) => Type::Bytes,
@@ -716,6 +721,7 @@ impl Store {
 				.iter()
 				.filter(|(_, value)| matches!(value, Value::Heap(_)))
 				.count(),
+			Payload::Collection(data) => data.values.iter().copied().map(Self::heap_edge).sum(),
 			Payload::List { values, .. } => values
 				.iter()
 				.filter(|value| matches!(value, Value::Heap(_)))
@@ -1000,6 +1006,10 @@ impl Store {
 	pub(crate) fn string_from(&mut self, value: Value) -> Result<Value> {
 		if self.closed {
 			return Err(err(ErrorKind::ClosedStore));
+		}
+		// The host converts the argument before borrowing its contents.
+		if !self.is_string(value)? {
+			return Err(err(ErrorKind::Type));
 		}
 		let text = self.text(value)?;
 		if text.len() > self.limits.bytes.saturating_sub(self.bytes) {
@@ -1699,6 +1709,10 @@ impl Store {
 				return Ok(value);
 			}
 			match self.payload(h)? {
+				Payload::Collection(_) => {
+					return self
+						.collection_iter(value, crate::function::collections::Operation::Iter)
+				}
 				Payload::Variant {
 					tag: Type::Option,
 					payload,

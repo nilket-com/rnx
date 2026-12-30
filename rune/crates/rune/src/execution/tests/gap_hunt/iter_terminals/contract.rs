@@ -181,8 +181,8 @@ fn verify_case(
 }
 
 const EXPECTED_COUNTS: [(&str, u64); 4] = [
-	("Exact", 527),
-	("Inherited-refusal", 23),
+	("Exact", 530),
+	("Inherited-refusal", 20),
 	("Intentional-D1", 28),
 	("Retained-fuel", 2),
 ];

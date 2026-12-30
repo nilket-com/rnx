@@ -620,9 +620,7 @@ fn expected_refusal(label: &str) -> Option<&'static str> {
 	) {
 		return None;
 	}
-	if (label.starts_with("struct/") && (label.ends_with("/p") || label.ends_with("/q")))
-		|| label == "paths/constant-tuple"
-	{
+	if label.starts_with("struct/") && (label.ends_with("/p") || label.ends_with("/q")) {
 		Some("Some(FrontendDiagnostic)")
 	} else if (label.starts_with("let/") && label != "let/unit")
 		|| label.starts_with("supplement/struct-let/")
@@ -789,10 +787,7 @@ fn contract() {
 			equal += 1;
 		}
 	}
-	assert_eq!(
-		(equal, presentation, refused, full_budget),
-		(272, 3, 10, 63)
-	);
+	assert_eq!((equal, presentation, refused, full_budget), (273, 3, 9, 63));
 	fs::write(out.join("summary.txt"),format!("{equal} exact stock parity;{presentation} source-pinned policy-presentation;{refused} declared refusals;{full_budget} full-execution-budget source checks (no numeric budget parity)\n")).unwrap();
 	contract_completed("fresh", 348);
 }

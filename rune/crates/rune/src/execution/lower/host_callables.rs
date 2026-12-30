@@ -340,6 +340,11 @@ impl Lower<'_, '_> {
 	fn host_body(&mut self, hash: Hash, span: Span) -> Result<Option<(Body, Option<TypeName>)>> {
 		use crate::function::{number, numeric, string_builder};
 		use Body::{Intrinsic, Operation};
+		if let Some(body) = crate::function::collections::constructor(self.context, hash) {
+			let f = super::collections::function(body)?;
+			let f = crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?;
+			return Ok(Some((Body::Generated(f), None)));
+		}
 		let builtin = match hash {
 			crate::hash_in!(crate, ::std::io::dbg)
 				if self.context.stdio_dbg() && self.context.formatting() =>
@@ -630,6 +635,17 @@ impl Lower<'_, '_> {
 			TypeName::Peekable,
 			TypeName::Once,
 			TypeName::Empty,
+			TypeName::HashMap,
+			TypeName::HashSet,
+			TypeName::VecDeque,
+			TypeName::HashMapIter,
+			TypeName::HashMapKeys,
+			TypeName::HashMapValues,
+			TypeName::HashSetIter,
+			TypeName::Difference,
+			TypeName::Intersection,
+			TypeName::Union,
+			TypeName::VecDequeIter,
 			TypeName::GeneratorIter,
 			TypeName::Generator,
 			TypeName::GeneratorState,
@@ -645,6 +661,8 @@ impl Lower<'_, '_> {
 						.lookup_meta_by_hash(owner)
 						.any(|m| m.item.as_deref() == Some(parent)))
 					&& (Hash::associated_function(owner, key) == hash
+						|| (name == "collect"
+							&& crate::function::collections::collect_path(owner, hash).is_some())
 						|| Terminal::ALL
 							.into_iter()
 							.any(|term| Hash::associated_function(owner, term.hash()) == hash))
@@ -658,6 +676,14 @@ impl Lower<'_, '_> {
 		let iterator = matches!(
 			ty,
 			TypeName::VecIter
+				| TypeName::HashMapIter
+				| TypeName::HashMapKeys
+				| TypeName::HashMapValues
+				| TypeName::HashSetIter
+				| TypeName::Difference
+				| TypeName::Intersection
+				| TypeName::Union
+				| TypeName::VecDequeIter
 				| TypeName::ObjectIter
 				| TypeName::ObjectKeys
 				| TypeName::ObjectValues
@@ -711,6 +737,9 @@ impl Lower<'_, '_> {
 		}
 		if iterator || adapter {
 			use crate::function::iter_terminal::{Closure, Terminal};
+			if let Some(method) = crate::function::collections::collect_path(owner, hash) {
+				return self.dispatched_body((ty, owner), method, span);
+			}
 			let end = Terminal::ALL
 				.into_iter()
 				.filter(|t| match t {

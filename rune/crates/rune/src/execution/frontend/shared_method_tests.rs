@@ -476,14 +476,17 @@ fn a_host_method_of_a_shared_name() {
 	let error = compile(source, &context).err().unwrap();
 	assert_eq!(error.refusal, Some(Refusal::Method));
 	compile("pub fn main(x) { x.clear() }", &context).unwrap();
-	// On a type that no value of the engine has: nothing changes.
+	// A deque can reach the site too.
 	let mut context = Context::with_default_modules().unwrap();
 	let mut module = Module::new();
 	module
 		.associated_function("pop", |_: &crate::modules::collections::VecDeque| 1i64)
 		.unwrap();
 	context.install(module).unwrap();
-	compile(source, &context).unwrap();
+	assert_eq!(
+		compile(source, &context).err().unwrap().refusal,
+		Some(Refusal::Method)
+	);
 }
 
 fn state(store: &Store, value: Value) -> (usize, usize, usize) {

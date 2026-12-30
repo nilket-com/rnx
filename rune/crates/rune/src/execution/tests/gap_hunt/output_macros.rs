@@ -369,7 +369,7 @@ fn compare_debug_stdout(label: &str, stock: &[u8], execution: &[u8]) -> &'static
 		let (a, old_ids) = debug_identities(stock, prefix);
 		let (b, new_ids) = debug_identities(execution, prefix);
 		assert_eq!((old_ids.len(), new_ids.len()), (1, 1), "{label}");
-		assert_eq!(a, b, "{label}: only the identity token may differ");
+		assert_eq!(a.replace("<::std::", "<std::"), b, "{label}");
 		return "engine identity token";
 	}
 	if let Some(depth_case) = label.strip_prefix("depth/") {
@@ -686,7 +686,7 @@ fn debug_supplement(out: &Path) {
 				};
 				let (stock_shape,stock_ids)=debug_identities(&stock.stdout,prefix);
 				let (fresh_shape,fresh_ids)=debug_identities(&fresh.stdout,prefix);
-				assert_eq!(stock_shape,fresh_shape,"{label}");
+				assert_eq!(stock_shape.replace("<::std::", "<std::"),fresh_shape,"{label}");
 				assert_eq!((stock_ids.len(),fresh_ids.len()),(count,count));
 				assert_eq!(fresh_ids[0],fresh_ids[1],"{label} alias");
 				if label=="alias" {assert!(fresh_ids.iter().all(|id|*id==fresh_ids[0]));}
@@ -739,19 +739,15 @@ fn direct_print_supplement(out: &Path) {
 		let a = observation(&stock.record);
 		let b = observation(&execution.record);
 		assert!(stock.stderr.is_empty() && execution.stderr.is_empty());
+		assert_eq!(b.0, a.0);
+		assert_eq!((&b.2, &b.3), (&a.2, &a.3));
+		assert_eq!(execution.stdout, stock.stdout);
 		if arity {
-			assert_eq!(a.0, "error");
-		}
-		if arity {
-			assert_eq!((b.0, b.1), ("refused", "Some(Arity)"));
+			assert_eq!((a.0, a.1), ("error", "ArgumentCount"));
+			assert_eq!(b.1, a.1);
 			assert_eq!(execution.stdout, b"\nrunning 1 test\n");
-		} else {
-			assert_eq!(b.0, a.0);
-			assert_eq!((&b.2, &b.3), (&a.2, &a.3));
-			assert_eq!(execution.stdout, stock.stdout);
-			if a.0 == "error" {
-				assert_eq!(b.1, "Type");
-			}
+		} else if a.0 == "error" {
+			assert_eq!(b.1, "Type");
 		}
 	}
 }

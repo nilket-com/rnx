@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Outcome {
 	Complete,
+	Bool(bool),
+	Absent,
+	OtherValue,
 	Exit(i32),
 	CompileError,
 	Fault {
@@ -87,8 +90,24 @@ impl Outcome {
 		input: &str,
 		fuel: usize,
 		call_offset: Option<usize>,
+		lookup: Option<&super::keys::Lookup>,
 	) -> Result<Option<&'static str>, ()> {
 		use Outcome::Fault;
+		if let Some(lookup) = lookup {
+			if *actual != lookup.miss {
+				return Err(());
+			}
+			if let Fault {
+				message,
+				offset: Some(offset),
+				cause: Cause::Other,
+			} = self
+				&& Some(*offset) == call_offset
+				&& lookup.matches_fault(message)
+			{
+				return Ok(Some("map key type"));
+			}
+		}
 		let (
 			Fault {
 				message: vm_message,

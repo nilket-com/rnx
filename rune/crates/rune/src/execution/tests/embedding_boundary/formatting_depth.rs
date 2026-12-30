@@ -13,7 +13,11 @@ fn compare_object_text(vm_text: &str, engine_text: &str) {
 	loop {
 		match (a.split_once(" object at 0x"), b.split_once(" object at 0x")) {
 			(Some((ap, ar)), Some((bp, br))) => {
-				assert_eq!(ap, bp, "legacy={vm_text} execution={engine_text}");
+				assert_eq!(
+					ap.replace("<::std::", "<std::"),
+					bp,
+					"legacy={vm_text} execution={engine_text}"
+				);
 				let (aa, at) = ar.split_once(": ").unwrap();
 				let (ba, bt) = br.split_once(": ").unwrap();
 				for address in [aa, ba] {

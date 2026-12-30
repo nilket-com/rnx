@@ -110,7 +110,7 @@ impl Store {
 		}
 	}
 
-	fn get_index(&self, value: Value) -> Result<usize> {
+	pub(super) fn get_index(&self, value: Value) -> Result<usize> {
 		super::super::execute::index_value(value).map_err(|error| {
 			if error.detail == Detail::None {
 				match self.diagnostic_type(value) {

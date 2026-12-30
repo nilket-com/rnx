@@ -4,6 +4,15 @@ use super::*;
 fn selected_primary(primary: &str) -> Option<&'static str> {
 	match primary {
 		"ExpectedNumber" => Some("ExpectedNumber"),
+		text if text.starts_with("BadArgumentCount { ") => {
+			let counts = text
+				.strip_prefix("BadArgumentCount { actual: ")?
+				.strip_suffix(" }")?;
+			let (given, expected) = counts.split_once(", expected: ")?;
+			given.parse::<usize>().ok()?;
+			expected.parse::<usize>().ok()?;
+			Some("BadArgumentCount")
+		}
 		"DivideByZero" => Some("DivideByZero"),
 		"ExpectedType" => Some("ExpectedType"),
 		"AccessError { error: AccessError { kind: NotAccessibleRef(Snapshot(M-000000)) } }" => {
@@ -76,8 +85,14 @@ fn runtime_error_semantic(record: &str) -> Option<String> {
 fn retained_unit_arity(label: &str, source_hex: &str, observation: &str, stable: &str) -> bool {
 	label == "h1/wrong/unit/7"
 		&& source_hex == hex(b"pub fn main(){h1::unit(7)}")
-		&& observation == format!("error\tArgumentCount\t{}\t{}\t", hex(b"stock runtime"),hex(b"Wrong number of arguments 1, expected 0"))
-		&& stable == "primary:BadArgumentCount { actual: 1, expected: 0 }\nchain:[]\nauxiliary:\nlocation:2:0:14:25\nframes:[]\n"
+		&& observation
+			== format!(
+				"error\tArgumentCount\t{}\t{}\t",
+				hex(b"stock runtime"),
+				hex(b"Wrong number of arguments 1, expected 0")
+			)
+		&& stable
+			== "primary:BadArgumentCount { actual: 1, expected: 0 }\nchain:[]\nauxiliary:\nlocation:2:0:14:25\nframes:[]\n"
 }
 
 #[test]
@@ -201,6 +216,8 @@ fn semantic_schema_refuses_unreviewed_payloads_and_auxiliary_chains() {
 	.is_some());
 	for bad in [
 		"Other",
+		"BadArgumentCount { actual: 1, expected: x }",
+		"BadArgumentCount { actual: -1, expected: 0 }",
 		"AccessError { unknown }",
 		"ValueToIntegerCoercionError { from: Float(1), to: \"i64\" }",
 		"ValueToIntegerCoercionError { from: Signed(1), to: \"i8\" }",
@@ -296,26 +313,32 @@ fn contract() {
 		};
 		*counts.entry(policy).or_insert(0usize) += 1;
 		match policy {
-			"compile-refusal-Arity-vs-stock-error" | "fresh-Native-refusal-no-call" => {
-				assert_eq!(actual[0], "refused", "{}", case.label);
+			"fresh-Native-refusal-no-call" => {
 				assert_eq!(
-					actual[1],
-					if policy == "compile-refusal-Arity-vs-stock-error" {
-						"Some(Arity)"
-					} else {
-						"Some(Native)"
-					},
+					(actual[0], actual[1]),
+					("refused", "Some(Native)"),
 					"{}",
 					case.label
 				);
 				assert_eq!(sides["effects"], "calls:0\n");
 			}
-			"candidate-exact"
+			// The label is frozen in cases.json. These calls now owe the live VM's runtime error.
+			"compile-refusal-Arity-vs-stock-error"
+			| "candidate-exact"
 			| "exact-float-bits"
 			| "stock-kind-map-pending"
 			| "stock-first-pending"
 			| "source-only-fuel-no-numeric-parity"
 			| "test-only-VM-error-class" => {
+				if policy == "compile-refusal-Arity-vs-stock-error" {
+					assert_eq!(
+						(stock[0], stock[1]),
+						("error", "ArgumentCount"),
+						"{}",
+						case.label
+					);
+					assert_eq!(sides["effects"], "calls:0\n");
+				}
 				if stock[0] == "compile-error" {
 					assert_eq!(actual[0], "refused");
 					assert_eq!(

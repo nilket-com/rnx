@@ -6,7 +6,7 @@ use rune::execution::{
 	execute::Executor,
 	frontend::{self, FileEntry, Program},
 	heap::{FormatLimits, Limits, Store},
-	value::Type,
+	value::{Scalar, Type},
 };
 use rune::sync::Arc;
 use rune::{Context, Diagnostics, Source, Sources, Vm};
@@ -76,7 +76,20 @@ impl Engines {
 		self.lifecycle
 			.finish(!matches!(result, execute::Outcome::Complete(_)))?;
 		Ok(match result {
-			execute::Outcome::Complete(_) => Outcome::Complete,
+			execute::Outcome::Complete(value) => {
+				if value.into_unit().is_ok() {
+					Outcome::Complete
+				} else if let Ok(b) = value.as_bool() {
+					Outcome::Bool(b)
+				} else if value
+					.borrow_ref::<Option<rune::Value>>()
+					.is_ok_and(|v| v.is_none())
+				{
+					Outcome::Absent
+				} else {
+					Outcome::OtherValue
+				}
+			}
 			execute::Outcome::Failed { error, .. } => {
 				let offset = error
 					.first_location()
@@ -124,8 +137,19 @@ impl Engines {
 		self.lifecycle.finish(result.is_err())?;
 		let outcome = match result {
 			Ok(root) => {
+				let answer = match store.root_scalar(&root).map_err(opaque_error)? {
+					Some(Scalar::Unit) => Outcome::Complete,
+					Some(Scalar::Bool(b)) => Outcome::Bool(b),
+					None if store.root_tag(&root).map_err(opaque_error)? == Type::Option
+						&& store.root_variant_parts(&root).map_err(opaque_error)?
+							== (Type::Option, false, false) =>
+					{
+						Outcome::Absent
+					}
+					_ => Outcome::OtherValue,
+				};
 				store.root_release(root).map_err(opaque_error)?;
-				Outcome::Complete
+				answer
 			}
 			Err(failure) => Outcome::execution_error(&failure, program, fuel),
 		};

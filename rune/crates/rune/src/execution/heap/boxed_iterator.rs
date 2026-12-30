@@ -33,7 +33,10 @@ pub(super) enum Kind {
 	/// A comparison that waits for the step of an adapter. The source is the
 	/// tuple of all that it holds.
 	Comparison(crate::alloc::Box<super::comparison::Comparison>),
-	/// Its source tuple retains the supplied value until the adapter dies.
+	Collection(super::collections::cursor::Cursor),
+	Appending,
+	/// Private source of an adapter called by path with a non-iterator.
+	/// Its only edge owns the supplied value until the adapter is dropped.
 	Missing(TypeName),
 }
 #[derive(Clone, Copy, Debug)]
@@ -121,7 +124,9 @@ impl State {
 	#[cold]
 	pub(super) fn diagnostic_type(&self) -> TypeName {
 		match &self.kind {
+			Kind::Collection(c) => c.name,
 			Kind::Missing(name) => *name,
+			Kind::Appending => TypeName::Function,
 			Kind::Range(state) => state.diagnostic_type(),
 			Kind::Split(state) => state.kind(),
 			Kind::Chars(_) => TypeName::Chars,
@@ -162,7 +167,8 @@ impl Store {
 		if matches!(
 			state.kind,
 			Kind::Chars(_) | Kind::Split(_) | Kind::Hold | Kind::Window(_)
-		) {
+		) || matches!(state.kind,Kind::Collection(c) if !c.pair())
+		{
 			if let Some(h) = state.source {
 				let entry = self.entry_mut(h)?;
 				entry.readers = entry
@@ -173,6 +179,14 @@ impl Store {
 			return Ok(());
 		}
 		match (&state.kind, state.source) {
+			(Kind::Appending, Some(h)) => {
+				let entry = self.entry_mut(h)?;
+				if entry.readers != sorting::EXCLUSIVE {
+					return Err(err(ErrorKind::InvalidHandle));
+				}
+				entry.readers = 0;
+				Ok(())
+			}
 			(Kind::Guard { .. }, Some(cell)) => self.step_unlock(cell),
 			(Kind::Comparison(comparison), _) => self.comparison_leases(comparison, false),
 			_ => Ok(()),

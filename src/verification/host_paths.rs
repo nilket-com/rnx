@@ -2,6 +2,7 @@
 //! filesystem and instruction allowance for every invocation.
 mod engines;
 mod inputs;
+mod keys;
 mod outcome;
 use outcome::Outcome;
 
@@ -45,11 +46,13 @@ impl Probe {
 			crate::runner::BUDGET
 		}
 	}
-	fn source(&self, args: &[String], discovery: bool) -> String {
+	fn source(&self, args: &[String], discovery: bool, lookup: Option<&keys::Lookup>) -> String {
 		let prefix = if self.awaited { "async " } else { "" };
 		let suffix = if self.awaited { ".await" } else { "" };
 		let call = format!("{}({}){suffix};", self.path, args.join(","));
-		let body = if discovery {
+		let body = if let Some(lookup) = lookup {
+			lookup.body.clone()
+		} else if discovery {
 			format!("if args.len()==999 {{{call}}}")
 		} else {
 			call
@@ -62,6 +65,7 @@ fn registry(engines: &Engines) -> Result<Vec<Probe>> {
 	let hints = crate::routing_inventory::host_path_arguments();
 	let mut rows = BTreeMap::new();
 	let mut unique = BTreeSet::new();
+	let mut missing = BTreeSet::new();
 	engines
 		.context
 		.visit_host_path_controls(|hash, mut path, owner, signature, mut awaited| {
@@ -86,7 +90,13 @@ fn registry(engines: &Engines) -> Result<Vec<Probe>> {
 					args.split(',').map(str::to_owned).collect()
 				}
 			} else {
-				inputs::arguments(method, owner.as_deref(), signature)
+				match inputs::arguments(method, owner.as_deref(), signature) {
+					Ok(args) => args,
+					Err(error) => {
+						missing.insert(format!("{path}: {error}"));
+						return;
+					}
+				}
 			};
 			assert!(
 				unique.insert(path.clone()),
@@ -106,6 +116,9 @@ fn registry(engines: &Engines) -> Result<Vec<Probe>> {
 				"duplicate installed hash {hash}"
 			);
 		});
+	if !missing.is_empty() {
+		return Err(missing.into_iter().collect::<Vec<_>>().join("\n").into());
+	}
 	if rows.is_empty() {
 		return Err("empty installed host registry".into());
 	}
@@ -178,6 +191,7 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 	let started = Instant::now();
 	let root = fs::canonicalize(root)?;
 	let mut engines = Engines::new()?;
+	keys::check_controls();
 	let kinds = inputs::kinds()?;
 	let rows = registry(&engines)?;
 	let mut positions = 0usize;
@@ -187,10 +201,10 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 	let mut compared = 0usize;
 	let mut refused = 0usize;
 	let mut failing = Vec::new();
-	let mut allowed = BTreeMap::new();
+	let mut allowed = BTreeMap::from([("map key type", 0usize)]);
 	let mut routes = Vec::new();
 	for row in &rows {
-		let discovery = row.source(&row.arguments, true);
+		let discovery = row.source(&row.arguments, true, None);
 		qualified.insert(row.hash.to_string(), row.path.as_str());
 		if engines.compile(&discovery)?.is_some()
 			&& isolated(&root, || engines.stock(&discovery, 2048))? == Outcome::Complete
@@ -215,16 +229,31 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 			if let Some(slot) = slot {
 				// The legacy VM ends its process for a radix of 0 or 1.
 				let radix = slot == 1 && row.path.ends_with("::to_digit");
+				// Exercise unlike integers with equal full hashes in a set.
+				// Different hashes let legacy equality depend on a random tag.
+				let set_input = matches!(
+					(row.path.as_str(), slot),
+					("::std::collections::hash_set::HashSet::from_iter", 0)
+						| ("::std::collections::hash_set::HashSet::extend", 1)
+				) || (slot == 0
+					&& row
+						.path
+						.ends_with("::collect::<::std::collections::hash_set::HashSet>"));
 				args[slot] = match expr {
 					"1" if radix => "10",
 					"1u64" if radix => "10u64",
+					"[2,3u64].iter()" if set_input => "[2,2u64].iter()",
 					_ => expr,
 				}
 				.to_owned();
 			}
-			let text = row.source(&args, false);
+			let lookup = keys::lookup(&row.path, slot, &args);
+			let text = row.source(&args, false, lookup.as_ref());
 			let fuel = row.fuel(&args);
 			let Some((program, mode)) = engines.compile(&text)? else {
+				if lookup.is_some() {
+					return Err(format!("mixed-key probe refused: {text}").into());
+				}
 				refused += 1;
 				continue;
 			};
@@ -245,7 +274,7 @@ fn compare_all(root: &Path, receipt: &Path) -> Result<()> {
 						engines.execution(&program, mode, native, fuel)
 					}
 				})?;
-				match stock.compare(&actual, kind, fuel, text.find(&row.path)) {
+				match stock.compare(&actual, kind, fuel, text.find(&row.path), lookup.as_ref()) {
 					Ok(None) => (),
 					Ok(Some(reason)) => *allowed.entry(reason).or_insert(0usize) += 1,
 					Err(()) => failing.push(json!({

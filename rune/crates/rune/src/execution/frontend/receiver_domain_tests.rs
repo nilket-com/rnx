@@ -261,7 +261,9 @@ fn excluded_native_payload_construction_and_constants_remain_refused() {
 			.with_diagnostics(&mut Diagnostics::new())
 			.build_vm()
 			.unwrap();
-		if [r#"pub fn main(){b"x"}"#, "pub fn main(){Bytes::new()}"].contains(&source) {
+		if source.starts_with("use std::collections::")
+			|| [r#"pub fn main(){b"x"}"#, "pub fn main(){Bytes::new()}"].contains(&source)
+		{
 			compile_source(source, &context).unwrap();
 			continue;
 		}

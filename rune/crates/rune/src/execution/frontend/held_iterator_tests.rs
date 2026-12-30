@@ -26,7 +26,7 @@ fn compile(source: &str, context: &Context) -> Program {
 
 /// The debug text of what `main` returns, or `! ` and the error, the same in
 /// both native modes. The store is empty after each run.
-fn eval(source: &str, context: &Context) -> String {
+pub(super) fn eval(source: &str, context: &Context) -> String {
 	let (text, left) = run(source, context);
 	assert_eq!(left, (0, 0), "{source}");
 	text

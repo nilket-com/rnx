@@ -99,7 +99,10 @@ const CASES: &[(&str, &str)] = &[
 	("tuple_type_name", r###"std::any::type_name_of_val((1,))"###),
 	("unit_type_of", r###"std::any::type_of_val(())"###),
 	("unit_hash_ops", r###"std::ops::hash(())"###),
-	("tuple_hash_ops", r###"std::ops::hash((1,))"###),
+	(
+		"tuple_hash_ops",
+		r###"std::ops::hash((1,)) == std::ops::hash([1])"###,
+	),
 	("unit_vec_membership", r###"[()].contains(())"###),
 	(
 		"unit_object_key_map",
@@ -153,10 +156,7 @@ const CASES: &[(&str, &str)] = &[
 ];
 
 fn accepted_refusal(name: &str, class: &str) -> bool {
-	matches!(
-		(name, class),
-		("get", "Some(Method)") | ("unit_hash_ops" | "tuple_hash_ops", "Some(Native)")
-	)
+	matches!((name, class), ("get", "Some(Method)"))
 }
 
 #[test]
@@ -180,41 +180,25 @@ fn nested_nan_cmp_preserves_stock_diagnostic() {
 }
 
 #[test]
-fn legacy_float_hash_and_bad_format_have_compile_time_refusals() {
+fn bad_format_has_a_compile_time_refusal() {
 	let root =
 		std::env::temp_dir().join(format!("rune-error-class-refusals-{}", std::process::id()));
 	fs::create_dir(&root).unwrap();
 	let _scratch = Scratch(root.clone());
-	for (name, expression, stock_class, refusal) in [
-		(
-			"float-hash",
-			"std::ops::hash(0.0 / 0.0)",
-			"stock:IllegalFloatOperation",
-			"Some(Native)",
-		),
-		(
-			"bad-hex",
-			"format!(\"{:x}\", true)",
-			"stock:IllegalFormat",
-			"Some(FormatSpec)",
-		),
-	] {
-		let source = root.join(format!("{name}.rn"));
-		fs::write(&source, format!("pub fn main() {{ {expression} }}\n")).unwrap();
-		let stock = observe(&source, "main", "stock");
-		let fresh = observe(&source, "main", "fresh");
-		assert_eq!(stock.phase, "error", "{name}");
-		assert!(
-			stock.class.starts_with(stock_class),
-			"{name}: {}",
-			stock.class
-		);
-		assert_eq!(
-			(fresh.phase.as_str(), fresh.class.as_str()),
-			("refused", refusal),
-			"{name}"
-		);
-	}
+	let source = root.join("bad-hex.rn");
+	fs::write(&source, r#"pub fn main() { format!("{:x}", true) }"#).unwrap();
+	let reference = observe(&source, "main", "stock");
+	let engine = observe(&source, "main", "fresh");
+	assert_eq!(reference.phase, "error");
+	assert!(
+		reference.class.starts_with("stock:IllegalFormat"),
+		"{}",
+		reference.class
+	);
+	assert_eq!(
+		(engine.phase.as_str(), engine.class.as_str()),
+		("refused", "Some(FormatSpec)")
+	);
 }
 
 #[test]
@@ -223,6 +207,12 @@ fn shared_error_class_examples_run_live_on_both_engines() {
 	fs::create_dir(&root).unwrap();
 	let _scratch = Scratch(root.clone());
 	for (name, expression, stock_class, fresh_class) in [
+		(
+			"float-hash",
+			"std::ops::hash(0.0 / 0.0)",
+			"stock:IllegalFloatOperation",
+			"Type",
+		),
 		(
 			"cast-target",
 			"1 as bool",
@@ -406,7 +396,7 @@ fn unit_and_tuple_audit_matches_live_stock_or_declared_refusal() {
 						"{name}"
 					);
 					assert!(
-						fresh.value.starts_with("<::std::slice::Iter object at 0x"),
+						fresh.value.starts_with("<std::slice::Iter object at 0x"),
 						"{name}"
 					);
 				} else if matches!(

@@ -70,6 +70,8 @@ impl Name {
 pub(crate) mod marker {
 	/// Registers the builtin `iter` of a representable receiver.
 	pub(crate) const ITER: u8 = 1 << 0;
+	/// Registers the builtin `iter` of a map, set or deque.
+	pub(crate) const COLLECTION: u8 = 1 << 3;
 	/// Implements `::std::iter::Iterator` for a supported iterator type (the trait handler then
 	/// installs its `next` and `any` instance functions).
 	pub(crate) const ITERATOR: u8 = 1 << 1;
@@ -201,7 +203,20 @@ impl Provider {
 
 /// Builtin iterator types whose trait-installed `next`/`any` are not providers (new's
 /// intrinsic decides their payloads) and do not close the names.
-const AUXILIARY: [Hash; 9] = [
+const COLLECTIONS: [Hash; 3] = [
+	crate::modules::collections::hash_map::HashMap::HASH,
+	crate::modules::collections::hash_set::HashSet::HASH,
+	crate::modules::collections::vec_deque::VecDeque::HASH,
+];
+const AUXILIARY: [Hash; 17] = [
+	crate::modules::collections::hash_map::Iter::HASH,
+	crate::modules::collections::hash_map::Keys::HASH,
+	crate::modules::collections::hash_map::Values::HASH,
+	crate::modules::collections::hash_set::Iter::HASH,
+	crate::modules::collections::hash_set::Difference::HASH,
+	crate::modules::collections::hash_set::Intersection::HASH,
+	crate::modules::collections::hash_set::Union::HASH,
+	crate::modules::collections::vec_deque::Iter::HASH,
 	crate::modules::string::Chars::HASH,
 	crate::modules::iter::Skip::HASH,
 	crate::modules::iter::Take::HASH,
@@ -215,7 +230,7 @@ const AUXILIARY: [Hash; 9] = [
 
 /// Receivers a new value can have at runtime. A foreign registration of a certified name on one
 /// of these would change what new owes, so it closes that name. Unrepresentable receivers
-/// (`HashMap`, generators, external types) never reach new and cannot close it.
+/// (external types) never reach new and cannot close it.
 /// The list mirrors `execution::detail::TypeName::builtin_hash` plus the C12 range
 /// identities; a new new value kind must be added here.
 pub(crate) fn representable(container: Hash) -> bool {
@@ -348,7 +363,17 @@ impl State {
 			&& self.pending & marker::ITERATOR != 0
 			&& trait_hash == Some(ITERATOR_TRAIT)
 			&& self.iterator_trait;
-		if provider.is_none() && !auxiliary && representable(container) {
+		let collection = COLLECTIONS.contains(&container);
+		let builtin_iter = collection
+			&& name == Name::Iter
+			&& plain
+			&& trait_hash.is_none()
+			&& self.pending & marker::COLLECTION != 0;
+		if provider.is_none()
+			&& !auxiliary
+			&& !builtin_iter
+			&& (collection || AUXILIARY.contains(&container) || representable(container))
+		{
 			self.closed |= name.bit();
 			self.certified &= !name.required();
 		}

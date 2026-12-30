@@ -888,6 +888,95 @@ mod tests {
 	}
 
 	#[test]
+	fn collection_interrupted_extend_keeps_prefix_and_drops_writer() {
+		let c = context();
+		for (ty, element, append) in [
+			("HashMap", "(x,x)", "a.insert(-1,7)"),
+			("HashSet", "x", "a.insert(-1)"),
+			("VecDeque", "x", "a.push_front(-1)"),
+		] {
+			for cancel in [false, true] {
+				let mut d = domain(&c);
+				let make = compile(
+					&mut d,
+					&c,
+					&std::format!("use std::collections::{ty};pub fn main(){{{ty}::new()}}"),
+				);
+				let a = call(&mut d, make, &[], 1);
+				let k = compile(
+					&mut d,
+					&c,
+					&std::format!(
+						"pub fn main(a){{a.extend((0..100000).iter().map(|x|{element}));}}"
+					),
+				);
+				let id = d.function(&k, crate::Hash::type_hash(["main"])).unwrap();
+				{
+					let mut inv = d.start(&k, id, &[&a], 1000).unwrap();
+					let status = inv.resume(
+						core::num::NonZeroUsize::new(if cancel { 500 } else { 2000 }).unwrap(),
+					);
+					let failure = match status {
+						CrossOutcome::Limited if cancel => inv.cancel(),
+						CrossOutcome::Failed(f) => f,
+						_ => panic!("expected interruption"),
+					};
+					assert_eq!(
+						failure.failure.error.kind,
+						if cancel {
+							ErrorKind::Cancelled
+						} else {
+							ErrorKind::FuelExhausted
+						}
+					);
+					assert!(failure.failure.cleanup_error.is_none());
+				}
+				let k = compile(
+					&mut d,
+					&c,
+					&std::format!(
+						"pub fn main(a){{let n=a.len();{append};n>0 && n<100000 && a.len()==n+1}}"
+					),
+				);
+				let result = call(&mut d, k, &[&a], 1);
+				assert_eq!(d.scalar(&result).unwrap(), Some(Scalar::Bool(true)));
+			}
+		}
+	}
+
+	#[test]
+	fn collection_cursor_keeps_another_program_callable() {
+		let c = context();
+		for (make, read) in [
+			("let m=HashMap::new();m.insert(1,f);m", "a[1]()"),
+			(
+				"let q=VecDeque::new();q.push_front(f);q.iter()",
+				"let f=a.next().unwrap();f()",
+			),
+		] {
+			let mut d = domain(&c);
+			let key = compile(&mut d, &c, "pub fn main(){let n=7;||n}");
+			let f = call(&mut d, key, &[], 1);
+			let key = compile(
+				&mut d,
+				&c,
+				&std::format!(
+					"use std::collections::{{HashMap,VecDeque}};pub fn main(f){{{make}}}"
+				),
+			);
+			let root = call(&mut d, key, &[&f], 1);
+			drop(f);
+			assert_eq!(d.collect_programs().unwrap().retained, 1);
+			let key = compile(&mut d, &c, &std::format!("pub fn main(a){{{read}}}"));
+			let output = call(&mut d, key, &[&root], 1);
+			assert_eq!(d.scalar(&output).unwrap(), Some(Scalar::I64(7)));
+			drop(output);
+			drop(root);
+			assert_eq!(d.collect_programs().unwrap().retained, 0);
+		}
+	}
+
+	#[test]
 	fn iterator_callback_forwarding_preserves_the_original_program() {
 		let c = context();
 		let mut d = domain(&c);

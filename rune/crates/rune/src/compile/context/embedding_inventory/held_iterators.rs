@@ -93,7 +93,7 @@ fn compare(context: &Context, source: &str, terminal: Option<&TerminalCase>) -> 
 }
 
 #[test]
-fn installed_methods_on_held_iterators_agree_or_refuse() {
+fn installed_methods_on_held_iterators_agree() {
 	let context = Context::with_default_modules().unwrap();
 	let iterator = Hash::type_hash(crate::item!(::std::iter::Iterator));
 	let owners: BTreeSet<Hash> = crate::function::methods::RECEIVERS
@@ -126,7 +126,6 @@ fn installed_methods_on_held_iterators_agree_or_refuse() {
 	];
 	let mut checked_terminal = BTreeSet::new();
 	let mut pairs = BTreeSet::new();
-	let mut totals = BTreeMap::new();
 	for &owner in &owners {
 		let mut receiver =
 			receiver(&context, owner).expect("held iterator requires a source witness");
@@ -191,6 +190,10 @@ fn installed_methods_on_held_iterators_agree_or_refuse() {
 			// result, without comparing opaque handle text or object addresses.
 			let observation=if in_names(name,"clone into_iter rev chain enumerate filter filter_map flat_map map peekable skip take") {
 				"value.next()"
+			} else if name == "collect" && matches!(parameter_types.as_slice(), [target] if [crate::modules::collections::HashSet::HASH,crate::modules::collections::HashMap::HASH].contains(target)) {
+				// The tables choose independent seeds. Compare every key or
+				// pair, keeping the order inside a key or pair intact.
+				r#"{ let rows=value.iter().map(|v|format!("{:?}",v)).collect::<Vec>(); rows.sort(); rows }"#
 			} else {"value"};
 			// A complete reduction of an open integer range has no finite
 			// success witness. Its moved receiver gives a terminating error
@@ -204,12 +207,11 @@ fn installed_methods_on_held_iterators_agree_or_refuse() {
 			};
 			let source=format!("pub fn main(){{let it={};{drop}let value={expr};format!(\"{{:?}}\",{observation})}}",receiver.source);
 			let admitted = compare(&context, &source, None);
-			*totals.entry(admitted).or_insert(0usize) += 1;
+			assert!(admitted, "installed method refused: {source}");
 			if let Some(case) = terminal.iter().find(|case| {
 				case.owner == owner
 					&& meta.hash == Hash::associated_function(owner, Hash::ident("next"))
 			}) {
-				assert!(admitted, "finite next prefix must run: {source}");
 				let edge = format!(
 					r#"pub fn main(){{let it=({}..).iter();let a=it.next();let b=it.next();format!("{{:?}}/{{:?}}",a,b)}}"#,
 					case.literal
@@ -227,12 +229,11 @@ fn installed_methods_on_held_iterators_agree_or_refuse() {
 		terminal.len(),
 		"unvisited ADR 0264 entry"
 	);
-	assert!(!owners.is_empty() && totals.contains_key(&true) && totals.contains_key(&false));
+	assert!(!owners.is_empty() && !pairs.is_empty());
 	std::eprintln!(
-		"held iterator owners={} registrations={} admitted={} refused={}",
+		"held iterator owners={} registrations={} admitted={} refused=0",
 		owners.len(),
 		pairs.len(),
-		totals[&true],
-		totals[&false]
+		pairs.len()
 	);
 }

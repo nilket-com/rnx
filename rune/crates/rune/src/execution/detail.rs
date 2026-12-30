@@ -63,6 +63,17 @@ pub enum TypeName {
 	ControlFlow,
 	Future,
 	Stream,
+	HashMap,
+	HashSet,
+	VecDeque,
+	HashMapIter,
+	HashMapKeys,
+	HashMapValues,
+	HashSetIter,
+	Difference,
+	Intersection,
+	Union,
+	VecDequeIter,
 }
 
 #[allow(missing_docs)]
@@ -477,6 +488,10 @@ pub enum Detail {
 	AllocationFailed {
 		bytes: usize,
 	},
+	Unhashable {
+		found: TypeName,
+	},
+	HashNan,
 }
 
 impl Detail {
@@ -520,6 +535,7 @@ impl TypeName {
 				| Self::CharSplit
 				| Self::FunctionSplit
 				| Self::FilterMap
+				| Self::Union
 				| Self::GeneratorIter
 		)
 	}
@@ -578,6 +594,17 @@ impl TypeName {
 			Self::Peekable => crate::modules::iter::Peekable::HASH,
 			Self::Once => crate::modules::iter::Once::HASH,
 			Self::Empty => crate::modules::iter::Empty::HASH,
+			Self::HashMap => crate::modules::collections::hash_map::HashMap::HASH,
+			Self::HashSet => crate::modules::collections::hash_set::HashSet::HASH,
+			Self::VecDeque => crate::modules::collections::vec_deque::VecDeque::HASH,
+			Self::HashMapIter => crate::modules::collections::hash_map::Iter::HASH,
+			Self::HashMapKeys => crate::modules::collections::hash_map::Keys::HASH,
+			Self::HashMapValues => crate::modules::collections::hash_map::Values::HASH,
+			Self::HashSetIter => crate::modules::collections::hash_set::Iter::HASH,
+			Self::Difference => crate::modules::collections::hash_set::Difference::HASH,
+			Self::Intersection => crate::modules::collections::hash_set::Intersection::HASH,
+			Self::Union => crate::modules::collections::hash_set::Union::HASH,
+			Self::VecDequeIter => crate::modules::collections::vec_deque::Iter::HASH,
 			Self::GeneratorIter => rt::generator::Iter::HASH,
 			Self::Generator => rt::Generator::HASH,
 			Self::GeneratorState => rt::GeneratorState::HASH,
@@ -638,6 +665,9 @@ impl TypeName {
 			Type::RangeFrom => Self::RangeFrom,
 			Type::Iterator => Self::VecIter,
 			Type::Function => Self::Function,
+			Type::HashMap => Self::HashMap,
+			Type::HashSet => Self::HashSet,
+			Type::VecDeque => Self::VecDeque,
 			Type::Generator => Self::Generator,
 			Type::GeneratorState => Self::GeneratorState,
 			Type::ControlFlow => Self::ControlFlow,
@@ -673,6 +703,14 @@ impl TypeName {
 			| Type::Peekable
 			| Type::Once
 			| Type::Empty
+			| Type::HashMapIter
+			| Type::HashMapKeys
+			| Type::HashMapValues
+			| Type::HashSetIter
+			| Type::Difference
+			| Type::Intersection
+			| Type::Union
+			| Type::VecDequeIter
 			| Type::GeneratorIter => Self::Type,
 		}
 	}
@@ -744,6 +782,17 @@ impl fmt::Display for TypeName {
 			Self::Peekable => "std::iter::Peekable",
 			Self::Once => "std::iter::Once",
 			Self::Empty => "std::iter::Empty",
+			Self::HashMap => "std::collections::hash_map::HashMap",
+			Self::HashSet => "std::collections::hash_set::HashSet",
+			Self::VecDeque => "std::collections::vec_deque::VecDeque",
+			Self::HashMapIter => "std::collections::hash_map::Iter",
+			Self::HashMapKeys => "std::collections::hash_map::Keys",
+			Self::HashMapValues => "std::collections::hash_map::Values",
+			Self::HashSetIter => "std::collections::hash_set::Iter",
+			Self::Difference => "std::collections::hash_set::Difference",
+			Self::Intersection => "std::collections::hash_set::Intersection",
+			Self::Union => "std::collections::hash_set::Union",
+			Self::VecDequeIter => "std::collections::vec_deque::Iter",
 			Self::GeneratorIter => "std::ops::generator::Iter",
 			Self::Generator => "std::ops::generator::Generator",
 			Self::GeneratorState => "std::ops::generator::GeneratorState",
@@ -988,6 +1037,10 @@ impl fmt::Display for Message<'_> {
 			AllocationFailed { bytes } => {
 				write!(f, "Failed to allocate {bytes} bytes of memory")
 			}
+			Unhashable { found } => {
+				messages::unary_unsupported(f, "HASH", messages::Operand(&found))
+			}
+			HashNan => f.write_str("Cannot perform operation on float `NaN`"),
 			ValueDepth => f.write_str("Value is nested too deeply to walk, limit is 64"),
 			ExpectedType { expected, found } => messages::expected_type(f, expected, found),
 			NumericArgumentType {

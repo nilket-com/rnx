@@ -57,6 +57,12 @@ impl Store {
 		let receiver = args[0];
 		// Native borrows the receiver before converting explicit arguments.
 		if self.text(receiver).is_err() {
+			if m == Method::Contains && self.diagnostic_type(receiver) == Some(TypeName::HashSet) {
+				return self.collection_call(
+					crate::function::collections::Operation::Contains,
+					[receiver, args[1], Value::Unit],
+				);
+			}
 			if m == Method::Contains
 				&& self
 					.diagnostic_type(receiver)

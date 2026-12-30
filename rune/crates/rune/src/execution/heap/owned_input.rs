@@ -125,7 +125,7 @@ fn description(store: &Store, value: Value, budget: &mut Budget) -> Result<Strin
 					}
 				}
 				_ => {
-					if let Some(full) = super::opaque::full_name(name) {
+					if let Some(full) = super::opaque::packet_name(name) {
 						write!(text, "{full} (an external reference)")
 					} else if matches!(name, TypeName::Struct(_)) {
 						write!(text, "{name} (an external reference)")
@@ -190,6 +190,21 @@ fn type_info(
 		TypeName::Peekable => TypeInfo::named::<crate::modules::iter::Peekable>(),
 		TypeName::Once => TypeInfo::named::<crate::modules::iter::Once>(),
 		TypeName::Empty => TypeInfo::named::<crate::modules::iter::Empty>(),
+		TypeName::HashMap => TypeInfo::any::<crate::modules::collections::hash_map::HashMap>(),
+		TypeName::HashSet => TypeInfo::any::<crate::modules::collections::hash_set::HashSet>(),
+		TypeName::VecDeque => TypeInfo::any::<crate::modules::collections::vec_deque::VecDeque>(),
+		TypeName::HashMapIter => TypeInfo::any::<crate::modules::collections::hash_map::Iter>(),
+		TypeName::HashMapKeys => TypeInfo::any::<crate::modules::collections::hash_map::Keys>(),
+		TypeName::HashMapValues => TypeInfo::any::<crate::modules::collections::hash_map::Values>(),
+		TypeName::HashSetIter => TypeInfo::any::<crate::modules::collections::hash_set::Iter>(),
+		TypeName::Difference => {
+			TypeInfo::any::<crate::modules::collections::hash_set::Difference>()
+		}
+		TypeName::Intersection => {
+			TypeInfo::any::<crate::modules::collections::hash_set::Intersection>()
+		}
+		TypeName::Union => TypeInfo::any::<crate::modules::collections::hash_set::Union>(),
+		TypeName::VecDequeIter => TypeInfo::any::<crate::modules::collections::vec_deque::Iter>(),
 		TypeName::GeneratorIter => TypeInfo::any::<rt::generator::Iter>(),
 		TypeName::Generator => TypeInfo::any::<rt::Generator>(),
 		TypeName::GeneratorState => TypeInfo::any::<rt::GeneratorState>(),

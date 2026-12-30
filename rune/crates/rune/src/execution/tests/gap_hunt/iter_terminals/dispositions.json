@@ -2,15 +2,15 @@
   "summary": {
     "rows": 580,
     "classifications": {
-      "Exact": 527,
-      "Inherited-refusal": 23,
+      "Exact": 530,
+      "Inherited-refusal": 20,
       "Intentional-D1": 28,
       "Retained-fuel": 2
     },
     "status": "FROZEN",
     "rulings": {
       "chains": "a direct chain is an iter() call or std::iter::range(a, b), any number of skip(n)/take(n) calls, and one consumer: count, sum/product::<i64|u64|f64>, collect::<Vec|Object|Tuple|String>, or next()/a for loop after at least one adapter; it is expanded into charged instructions over the existing IterNext, Binary and Branch, with adapter counts in slots",
-      "refusals": "iterators stored in variables, passed or returned keep their earlier refusal; VecDeque, HashSet and HashMap collections and function values of range stay refused at compile time",
+      "refusals": "Collecting into VecDeque, HashSet and HashMap compares with the legacy VM",
       "providers": "each consumer and adapter is certified as installed by the std Iterator trait on every iterator a chain can reach (slice, Object, Option, the nine range iterators, Skip and Take); range as the std iter module function; next and the for-loop protocol through the C14b Next certificate",
       "range": "std::iter::range(a, b) is the iterator (a..b).iter() after the stock i64 argument conversions (u64 accepted, Bad argument #0/#1); stored, it reaches only the existing for and next paths",
       "texts": "overflow (\"Numerical overflow\"), element conversion, argument conversion and tuple texts copied from stock exactly",
@@ -2850,54 +2850,21 @@
       "label": "collect/vecdeque-len",
       "source_sha256": "11b889810bbe29a4f57ffe076e2ada11cf26a38262453966c7fa5ea1b4940858",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 129,
-          "source": 0,
-          "start": 95
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 95, end: 129 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 95:129, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 404,
       "label": "collect/hashset-len",
       "source_sha256": "d31212b1d1df122d1e1d50cec516f1e69151ea58f814a320697319de75e72687",
       "stock_row_sha256": "b3e18b37ebc41eb0d02a1490f6366e5ce2eba1410dafc87ce381e6cff2f2f5b6",
-      "fresh": {
-        "location": {
-          "end": 129,
-          "source": 0,
-          "start": 94
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 94, end: 129 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 94:129, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 405,
       "label": "collect/hashmap-len",
       "source_sha256": "c3e7fe0ba603e391f7a9edb2d8f149c7c0a1afe8ebfeafb16f4e4264fdf5be49",
       "stock_row_sha256": "5c0e52d8b4e124daf7b18113b65de73c2844a15c12c7a07bf6958035738b8fce",
-      "fresh": {
-        "location": {
-          "end": 129,
-          "source": 0,
-          "start": 94
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 94, end: 129 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-        "refusal": "Method",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 94:129, kind: Custom { error: \"Method\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 406,

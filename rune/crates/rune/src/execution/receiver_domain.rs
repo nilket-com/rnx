@@ -9,9 +9,7 @@
 use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
-/// `Bytes`, the iterator of a generator, a stream, two iterators of an object
-/// a split by a function and the iterators of `empty` and `once`, then the types
-/// that no value of the engine has.
+/// Represented builtins first, then the types with no engine value.
 pub(super) const RESERVED: [Hash; 20] = [
 	crate::runtime::Bytes::HASH,
 	crate::runtime::generator::Iter::HASH,
@@ -23,7 +21,6 @@ pub(super) const RESERVED: [Hash; 20] = [
 	crate::modules::iter::Once::HASH,
 	crate::modules::collections::HashMap::HASH,
 	crate::modules::collections::HashSet::HASH,
-	crate::modules::num::array::iterator::ITER_HASH,
 	crate::modules::collections::VecDeque::HASH,
 	crate::modules::collections::hash_map::Iter::HASH,
 	crate::modules::collections::hash_map::Keys::HASH,
@@ -33,10 +30,11 @@ pub(super) const RESERVED: [Hash; 20] = [
 	crate::modules::collections::hash_set::Intersection::HASH,
 	crate::modules::collections::hash_set::Union::HASH,
 	crate::modules::collections::vec_deque::Iter::HASH,
+	crate::modules::num::array::iterator::ITER_HASH,
 ];
 
 #[cfg(test)]
-const REPRESENTED: usize = 8;
+const REPRESENTED: usize = 19;
 
 #[cfg(test)]
 pub(super) fn unreachable(receiver: Hash) -> bool {
@@ -141,6 +139,17 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 			| T::Peekable
 			| T::Once
 			| T::Empty
+			| T::HashMap
+			| T::HashSet
+			| T::VecDeque
+			| T::HashMapIter
+			| T::HashMapKeys
+			| T::HashMapValues
+			| T::HashSetIter
+			| T::Difference
+			| T::Intersection
+			| T::Union
+			| T::VecDequeIter
 			| T::GeneratorIter
 			| T::Generator
 			| T::GeneratorState
@@ -194,6 +203,17 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 		T::ObjectKeys,
 		T::ObjectValues,
 		T::Bytes,
+		T::HashMap,
+		T::HashSet,
+		T::VecDeque,
+		T::HashMapIter,
+		T::HashMapKeys,
+		T::HashMapValues,
+		T::HashSetIter,
+		T::Difference,
+		T::Intersection,
+		T::Union,
+		T::VecDequeIter,
 		T::GeneratorIter,
 		T::Generator,
 		T::GeneratorState,

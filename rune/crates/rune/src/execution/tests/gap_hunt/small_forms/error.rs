@@ -17,6 +17,21 @@ pub(super) fn type_info(
 		TypeName::Empty => TypeInfo::named::<crate::modules::iter::Empty>(),
 		TypeName::Chain => TypeInfo::named::<crate::modules::iter::Chain>(),
 		TypeName::Rev => TypeInfo::named::<crate::modules::iter::Rev>(),
+		TypeName::HashMap => TypeInfo::any::<crate::modules::collections::hash_map::HashMap>(),
+		TypeName::HashSet => TypeInfo::any::<crate::modules::collections::hash_set::HashSet>(),
+		TypeName::VecDeque => TypeInfo::any::<crate::modules::collections::vec_deque::VecDeque>(),
+		TypeName::HashMapIter => TypeInfo::any::<crate::modules::collections::hash_map::Iter>(),
+		TypeName::HashMapKeys => TypeInfo::any::<crate::modules::collections::hash_map::Keys>(),
+		TypeName::HashMapValues => TypeInfo::any::<crate::modules::collections::hash_map::Values>(),
+		TypeName::HashSetIter => TypeInfo::any::<crate::modules::collections::hash_set::Iter>(),
+		TypeName::Difference => {
+			TypeInfo::any::<crate::modules::collections::hash_set::Difference>()
+		}
+		TypeName::Intersection => {
+			TypeInfo::any::<crate::modules::collections::hash_set::Intersection>()
+		}
+		TypeName::Union => TypeInfo::any::<crate::modules::collections::hash_set::Union>(),
+		TypeName::VecDequeIter => TypeInfo::any::<crate::modules::collections::vec_deque::Iter>(),
 		TypeName::GeneratorIter => TypeInfo::any::<rt::generator::Iter>(),
 		TypeName::Generator => TypeInfo::any::<rt::Generator>(),
 		TypeName::GeneratorState => TypeInfo::any::<rt::GeneratorState>(),
@@ -184,7 +199,9 @@ pub(super) fn primary_kind(
 				to,
 			}
 		}
-		Detail::FloatComparison { lhs_bits, rhs_bits } if error.kind == ErrorKind::IllegalFloatComparison => {
+		Detail::FloatComparison { lhs_bits, rhs_bits }
+			if error.kind == ErrorKind::IllegalFloatComparison =>
+		{
 			K::IllegalFloatComparison {
 				lhs: f64::from_bits(lhs_bits),
 				rhs: f64::from_bits(rhs_bits),
@@ -201,10 +218,12 @@ pub(super) fn primary_kind(
 				actual: hash_info(actual, program)?,
 			}
 		}
-		Detail::Arity { given, expected } if error.kind == ErrorKind::ArgumentCount => K::BadArgumentCount {
-			actual: given as usize,
-			expected: expected as usize,
-		},
+		Detail::Arity { given, expected } if error.kind == ErrorKind::ArgumentCount => {
+			K::BadArgumentCount {
+				actual: given as usize,
+				expected: expected as usize,
+			}
+		}
 		Detail::SharedArgument { readers, .. } => K::AccessError {
 			error: stock::AccessError::shared_for_test(readers),
 		},
@@ -234,6 +253,12 @@ pub(super) fn primary_kind(
 			};
 			K::AccessError {
 				error: stock::AccessError::exclusive_for_test(mode)?,
+			}
+		}
+		Detail::Unhashable { found } if error.kind == ErrorKind::Type => {
+			K::UnsupportedUnaryOperation {
+				op: crate::runtime::Protocol::HASH.name,
+				operand: type_info(found, program)?,
 			}
 		}
 		Detail::Unary { op, operand } if error.kind == ErrorKind::Type => {

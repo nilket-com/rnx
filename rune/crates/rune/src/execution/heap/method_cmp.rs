@@ -60,6 +60,7 @@ impl Store {
 				let order = self.compare_words::<false>(Binary::Eq, receiver, argument)?;
 				return Ok(Value::Bool(order == Some(Ordering::Equal)));
 			}
+			O::HashValue => return self.protocol_hash(receiver).map(Value::U64),
 			O::PairEq => return self.protocol_eq(receiver, argument).map(Value::Bool),
 			O::PairPartialCmp => {
 				let order = self.compare_words::<false>(Binary::Lt, receiver, argument)?;
@@ -262,6 +263,7 @@ impl Store {
 					}
 					TypeName::Unit
 					| TypeName::Tuple
+					| TypeName::VecDeque
 					| TypeName::Vec
 					| TypeName::Option
 					| TypeName::Result

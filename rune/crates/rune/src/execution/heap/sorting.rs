@@ -177,6 +177,12 @@ impl Store {
 				found,
 			})
 		};
+		if matches!(
+			target,
+			TypeName::HashMap | TypeName::HashSet | TypeName::VecDeque
+		) {
+			return self.hold_collection(receiver);
+		}
 		if target != TypeName::Vec {
 			let Value::U64(adapter) = found else {
 				return Err(wrong(0, TypeName::Vec, target));
@@ -199,6 +205,19 @@ impl Store {
 	/// Appends to the vector of a hold, as `push` does. Nothing else that comes
 	/// here has the operation.
 	pub(super) fn push_held(&mut self, receiver: Value, value: Value) -> Result<()> {
+		if let Value::Heap(h) = receiver {
+			// Inspect the private append guard without reading a moved
+			// receiver that has no push method.
+			if let Some(Payload::OtherRangeIterator { state, .. }) = self.entry(h)?.payload.as_ref()
+			{
+				if matches!(state.kind, boxed_iterator::Kind::Appending) {
+					return self.append_collection(
+						state.source.ok_or_else(|| err(ErrorKind::InvalidCode))?,
+						value,
+					);
+				}
+			}
+		}
 		let Some(state) = self.held_state(receiver) else {
 			return Err(Error::new(ErrorKind::Type, "execute"));
 		};

@@ -46,9 +46,9 @@ impl Store {
 	}
 }
 
-// The opaque fallback uses full item spelling, including :: inside generic
-// arguments. Diagnostic TypeName Display intentionally omits those prefixes.
-pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
+// External references in owned host packets retain their wire spelling.
+// Debug output uses TypeName directly, including for nested generics.
+pub(super) fn packet_name(name: TypeName) -> Option<&'static str> {
 	Some(match name {
 		TypeName::Struct(n)
 			if super::super::nominal::hash_copy(n)
@@ -93,6 +93,17 @@ pub(super) fn full_name(name: TypeName) -> Option<&'static str> {
 		TypeName::Peekable => "std::iter::Peekable",
 		TypeName::Once => "std::iter::Once",
 		TypeName::Empty => "std::iter::Empty",
+		TypeName::HashMap => "std::collections::hash_map::HashMap",
+		TypeName::HashSet => "std::collections::hash_set::HashSet",
+		TypeName::VecDeque => "std::collections::vec_deque::VecDeque",
+		TypeName::HashMapIter => "std::collections::hash_map::Iter",
+		TypeName::HashMapKeys => "std::collections::hash_map::Keys",
+		TypeName::HashMapValues => "std::collections::hash_map::Values",
+		TypeName::HashSetIter => "std::collections::hash_set::Iter",
+		TypeName::Difference => "std::collections::hash_set::Difference",
+		TypeName::Intersection => "std::collections::hash_set::Intersection",
+		TypeName::Union => "std::collections::hash_set::Union",
+		TypeName::VecDequeIter => "std::collections::vec_deque::Iter",
 		TypeName::GeneratorIter => "std::ops::generator::Iter",
 		_ => return None,
 	})

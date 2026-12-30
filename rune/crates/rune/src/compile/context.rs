@@ -469,8 +469,6 @@ pub struct Context {
 	#[cfg(feature = "execution")]
 	number: crate::function::number::State,
 	#[cfg(feature = "execution")]
-	methods: crate::function::methods::State,
-	#[cfg(feature = "execution")]
 	pub(crate) byte_providers: crate::function::methods::ByteProviders,
 	/// Handlers for realizing traits.
 	traits: hash::Map<Option<TraitHandler>>,
@@ -2198,10 +2196,6 @@ impl Context {
 			{
 				self.byte_providers.close(base);
 			}
-		} else if matches!(&assoc.name.kind, meta::AssociatedKind::Instance(_))
-			&& matches!(&assoc.kind, ModuleAssociatedKind::Function(_))
-		{
-			self.methods.associated(assoc.container, base);
 		}
 		#[cfg(feature = "execution")]
 		if matches!(&assoc.name.kind, meta::AssociatedKind::Instance(n) if n.as_ref() == "sort_by")

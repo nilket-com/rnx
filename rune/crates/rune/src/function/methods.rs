@@ -3,49 +3,86 @@ use crate::runtime as rt;
 use crate::{hash, Hash, TypeHash};
 
 const ASSOCIATED: u64 = 0x5ea7_7ffb_cdf5_f302;
+const BYTES: u64 = rt::Bytes::HASH.into_inner();
 
-macro_rules! receivers {
-	($($name:ident: $ty:ty),* $(,)?) => {
-		$(const $name: u64 = <$ty>::HASH.into_inner();)*
-		pub(crate) const RECEIVERS: &[Hash] = &[$(<$ty>::HASH,)*];
-		fn represented(receiver: Hash) -> bool {
-			matches!(receiver.into_inner(), $($name)|*)
-		}
-	};
-}
-receivers! {
-	TUPLE: rt::OwnedTuple, BOOL: bool, I64: i64, U64: u64, F64: f64, CHAR: char,
-	ORDERING: core::cmp::Ordering, STRING: crate::alloc::String, VEC: rt::Vec,
-	OBJECT: rt::Object, OPTION: Option<rt::Value>, RESULT: Result<rt::Value, rt::Value>,
-	FUNCTION: rt::Function, TYPE: rt::Type, RANGE: rt::Range, FROM: rt::RangeFrom,
-	FULL: rt::RangeFull, INCLUSIVE: rt::RangeInclusive, TO_INCLUSIVE: rt::RangeToInclusive,
-	TO: rt::RangeTo, VEC_ITER: rt::slice::Iter, OBJECT_ITER: rt::object::RuneIter,
-	OBJECT_KEYS: rt::object::RuneIterKeys, OBJECT_VALUES: rt::object::RuneValues,
-	OPTION_ITER: crate::modules::option::Iter,
-	SIGNED_ITER: rt::range::RangeIter<i64>, UNSIGNED_ITER: rt::range::RangeIter<u64>,
-	CHAR_ITER: rt::range::RangeIter<char>,
-	SIGNED_INCLUSIVE_ITER: rt::range_inclusive::RangeInclusiveIter<i64>,
-	UNSIGNED_INCLUSIVE_ITER: rt::range_inclusive::RangeInclusiveIter<u64>,
-	CHAR_INCLUSIVE_ITER: rt::range_inclusive::RangeInclusiveIter<char>,
-	SIGNED_FROM_ITER: rt::range_from::RangeFromIter<i64>,
-	UNSIGNED_FROM_ITER: rt::range_from::RangeFromIter<u64>,
-	CHAR_FROM_ITER: rt::range_from::RangeFromIter<char>,
- CHARS: crate::modules::string::Chars, SKIP:crate::modules::iter::Skip, TAKE:crate::modules::iter::Take,
-	MAP: crate::modules::iter::Map, FILTER: crate::modules::iter::Filter,
-	FILTER_MAP: crate::modules::iter::FilterMap, FLAT_MAP: crate::modules::iter::FlatMap,
-	ENUMERATE: crate::modules::iter::Enumerate, CHAIN: crate::modules::iter::Chain,
-	REV: crate::modules::iter::Rev, PEEKABLE: crate::modules::iter::Peekable,
- SPLIT_STRING: crate::modules::string::Split<crate::alloc::String>,
- SPLIT_CHAR: crate::modules::string::Split<char>,
-	SPLIT_FUNCTION: crate::modules::string::Split<rt::Function>,
- BYTES: rt::Bytes,
-	GENERATOR: rt::Generator, GENERATOR_ITER: rt::generator::Iter,
-	ONCE: crate::modules::iter::Once, EMPTY: crate::modules::iter::Empty,
-	CONTROL_FLOW: rt::ControlFlow, GENERATOR_STATE: rt::GeneratorState, FUTURE: rt::Future, STREAM: rt::Stream,
-	PARSE_INT_ERROR: core::num::ParseIntError, PARSE_FLOAT_ERROR: core::num::ParseFloatError,
-	PARSE_CHAR_ERROR: core::char::ParseCharError, UTF8_ERROR: crate::alloc::string::FromUtf8Error,
-}
+/// Builtin receiver types checked when a call needs a method proof.
+pub(crate) const RECEIVERS: &[Hash] = &[
+	rt::OwnedTuple::HASH,
+	bool::HASH,
+	i64::HASH,
+	u64::HASH,
+	f64::HASH,
+	char::HASH,
+	core::cmp::Ordering::HASH,
+	crate::alloc::String::HASH,
+	rt::Vec::HASH,
+	rt::Object::HASH,
+	<Option<rt::Value>>::HASH,
+	<Result<rt::Value, rt::Value>>::HASH,
+	rt::Function::HASH,
+	rt::Type::HASH,
+	rt::Range::HASH,
+	rt::RangeFrom::HASH,
+	rt::RangeFull::HASH,
+	rt::RangeInclusive::HASH,
+	rt::RangeToInclusive::HASH,
+	rt::RangeTo::HASH,
+	rt::slice::Iter::HASH,
+	rt::object::RuneIter::HASH,
+	rt::object::RuneIterKeys::HASH,
+	rt::object::RuneValues::HASH,
+	crate::modules::option::Iter::HASH,
+	<rt::range::RangeIter<i64>>::HASH,
+	<rt::range::RangeIter<u64>>::HASH,
+	<rt::range::RangeIter<char>>::HASH,
+	<rt::range_inclusive::RangeInclusiveIter<i64>>::HASH,
+	<rt::range_inclusive::RangeInclusiveIter<u64>>::HASH,
+	<rt::range_inclusive::RangeInclusiveIter<char>>::HASH,
+	<rt::range_from::RangeFromIter<i64>>::HASH,
+	<rt::range_from::RangeFromIter<u64>>::HASH,
+	<rt::range_from::RangeFromIter<char>>::HASH,
+	crate::modules::string::Chars::HASH,
+	crate::modules::iter::Skip::HASH,
+	crate::modules::iter::Take::HASH,
+	crate::modules::iter::Map::HASH,
+	crate::modules::iter::Filter::HASH,
+	crate::modules::iter::FilterMap::HASH,
+	crate::modules::iter::FlatMap::HASH,
+	crate::modules::iter::Enumerate::HASH,
+	crate::modules::iter::Chain::HASH,
+	crate::modules::iter::Rev::HASH,
+	crate::modules::iter::Peekable::HASH,
+	<crate::modules::string::Split<crate::alloc::String>>::HASH,
+	<crate::modules::string::Split<char>>::HASH,
+	<crate::modules::string::Split<rt::Function>>::HASH,
+	rt::Bytes::HASH,
+	crate::modules::collections::hash_map::HashMap::HASH,
+	crate::modules::collections::hash_set::HashSet::HASH,
+	crate::modules::collections::vec_deque::VecDeque::HASH,
+	crate::modules::collections::hash_map::Iter::HASH,
+	crate::modules::collections::hash_map::Keys::HASH,
+	crate::modules::collections::hash_map::Values::HASH,
+	crate::modules::collections::hash_set::Iter::HASH,
+	crate::modules::collections::hash_set::Difference::HASH,
+	crate::modules::collections::hash_set::Intersection::HASH,
+	crate::modules::collections::hash_set::Union::HASH,
+	crate::modules::collections::vec_deque::Iter::HASH,
+	rt::Generator::HASH,
+	rt::generator::Iter::HASH,
+	crate::modules::iter::Once::HASH,
+	crate::modules::iter::Empty::HASH,
+	rt::ControlFlow::HASH,
+	rt::GeneratorState::HASH,
+	rt::Future::HASH,
+	rt::Stream::HASH,
+	core::num::ParseIntError::HASH,
+	core::num::ParseFloatError::HASH,
+	core::char::ParseCharError::HASH,
+	crate::alloc::string::FromUtf8Error::HASH,
+];
 
+/// Names declared by the program. Native methods are checked against
+/// the installed functions at their associated hashes.
 #[derive(Default)]
 pub(crate) struct State {
 	names: hash::Map<()>,
@@ -62,14 +99,6 @@ impl State {
 	}
 	pub(crate) fn closed(&self, name: Hash) -> bool {
 		self.all || self.names.contains_key(&name)
-	}
-	/// `base` is the associated hash already computed by stock, before parameters.
-	pub(crate) fn associated(&mut self, receiver: Hash, base: Hash) {
-		if represented(receiver) {
-			self.close(Hash::new(
-				base.into_inner() ^ receiver.into_inner() ^ ASSOCIATED,
-			));
-		}
 	}
 }
 
@@ -909,18 +938,19 @@ mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 61);
-		for receiver in RECEIVERS {
-			assert!(represented(*receiver));
-			for name in ["unrecognized", "parse", "next_back"] {
-				let hash = Hash::ident(name);
-				let mut state = State::default();
-				state.associated(*receiver, Hash::associated_function(*receiver, hash));
-				assert!(state.closed(hash));
-				assert!(!state.closed(Hash::ident("another")));
-				state.close_all();
-				assert!(state.closed(Hash::ident("another")));
-			}
+		assert_eq!(RECEIVERS.len(), 72);
+		for (i, receiver) in RECEIVERS.iter().enumerate() {
+			assert!(!RECEIVERS[..i].contains(receiver));
+		}
+		for name in ["unrecognized", "parse", "next_back"] {
+			let hash = Hash::ident(name);
+			let mut state = State::default();
+			assert!(!state.closed(hash));
+			state.close(hash);
+			assert!(state.closed(hash));
+			assert!(!state.closed(Hash::ident("another")));
+			state.close_all();
+			assert!(state.closed(Hash::ident("another")));
 		}
 	}
 }

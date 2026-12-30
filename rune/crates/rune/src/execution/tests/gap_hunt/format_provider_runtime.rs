@@ -287,9 +287,8 @@ fn s7a_sources_are_pinned() {
 	}
 }
 
-// Only the named opaque Debug divergence permits a variable address. Every byte
-// outside those address fields, including nested generic type spelling, is exact.
-// The live stock observation supplies the matching non-address text.
+// Compare every byte except the object address and the leading separators
+// on legacy library names, including names inside generic arguments.
 fn opaque_text_parts(text: &str) -> Vec<&str> {
 	let mut rest = text;
 	let mut parts = Vec::new();
@@ -329,7 +328,7 @@ fn assert_stock_observation(row: &Json, actual: &Json, expected: &Json) {
 			assert!(row["policy"].as_str().unwrap().contains("opaque Debug"));
 			assert_eq!(
 				opaque_text_parts(&after),
-				opaque_text_parts(&before),
+				opaque_text_parts(&before.replace("<::std::", "<std::")),
 				"{}",
 				row["name"]
 			);

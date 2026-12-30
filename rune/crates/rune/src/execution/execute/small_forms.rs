@@ -48,6 +48,9 @@ impl Executor {
 			code::ITER_METHOD => match receiver_tag(store, values[0], "iter")? {
 				Type::Vec
 				| Type::Tuple
+				| Type::HashMap
+				| Type::HashSet
+				| Type::VecDeque
 				| Type::Object
 				| Type::Option
 				| Type::Range

@@ -16,7 +16,8 @@ const UNUSED: &str =
 	include_str!("../../../tools/verify/fixtures/census/module-tree/refused-leaf.rn");
 const WILDCARD: &str =
 	include_str!("../../../tools/verify/fixtures/census/module-tree/wildcard-leaf.rn");
-const CASES: [&str; 3] = ["nested", "unused-local", "refused-leaf"];
+const CONVERSION: &str = "pub fn value() {\n\tlet _ = (1).to::<f64>();\n\t42\n}\n";
+const CASES: [&str; 4] = ["nested", "unused-local", "collection", "refused-leaf"];
 
 struct Tree(BTreeMap<PathBuf, &'static str>);
 
@@ -84,10 +85,15 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 			"c33f309ac5cc244d77534cb3118d93e736cb280ccb9c5b04ebc47e93db1b88c5",
 			None,
 		),
-		"refused-leaf" => (
+		"collection" => (
 			WILDCARD,
 			"8a32fc8a65a40893eaf9bfe8b13e074837f2d9e24b7901ba8f452c472a7f0d8b",
-			Some(Refusal::Native),
+			None,
+		),
+		"refused-leaf" => (
+			CONVERSION,
+			"d8b950819eeb21e25d4c31e3bafecd1ef2dc425677daeeff57ebe2bec03ff391",
+			Some(Refusal::Method),
 		),
 		_ => return Err("unknown module-tree census case".into()),
 	};
@@ -157,9 +163,9 @@ pub(in crate::verification) fn child(case: &str) -> CensusResult<Value> {
 				.ok_or("module refusal source is absent")?;
 			if source.path() != Some(prefix.join("pkg/leaf.rn").as_path())
 				|| leaf.get(location.start as usize..location.end as usize)
-					!= Some("std::collections::HashMap::new()")
+					!= Some("(1).to::<f64>()")
 			{
-				return Err("module refusal must point to the hash map in the leaf".into());
+				return Err("module refusal must point to the conversion in the leaf".into());
 			}
 		}
 		(result, _) => {

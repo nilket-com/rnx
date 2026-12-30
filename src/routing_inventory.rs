@@ -1097,7 +1097,18 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Peekable
 			| Type::Once
 			| Type::Empty
+			| Type::HashMapIter
+			| Type::HashMapKeys
+			| Type::HashMapValues
+			| Type::HashSetIter
+			| Type::Difference
+			| Type::Intersection
+			| Type::Union
+			| Type::VecDequeIter
 			| Type::GeneratorIter => "iterator type value",
+			Type::HashMap => "HashMap",
+			Type::HashSet => "HashSet",
+			Type::VecDeque => "VecDeque",
 			Type::Generator => "generator",
 			Type::Future => "call that an await runs",
 			Type::Stream => "stream",

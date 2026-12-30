@@ -4,7 +4,7 @@ use crate::runtime as rt;
 use crate::{Context, Hash, TypeHash};
 
 /// The hash of a method's name, from its hash at a type that has it.
-const fn name(associated: Hash, receiver: Hash) -> Hash {
+pub(super) const fn name(associated: Hash, receiver: Hash) -> Hash {
 	Hash::new(associated.into_inner() ^ receiver.into_inner() ^ 0x5ea7_7ffb_cdf5_f302)
 }
 
@@ -32,10 +32,11 @@ macro_rules! operations {
 			PairMin,
 			PairMax,
 			Writable,
+			HashValue,
 		}
 
 		impl Operation {
-			pub(crate) const ALL: [Self; [$(stringify!($name)),*].len() + 8] = [
+			pub(crate) const ALL: [Self; [$(stringify!($name)),*].len() + 9] = [
 				$(Self::$variant,)*
 				Self::CheckOption,
 				Self::PairPartialEq,
@@ -45,6 +46,7 @@ macro_rules! operations {
 				Self::PairMin,
 				Self::PairMax,
 				Self::Writable,
+				Self::HashValue,
 			];
 
 			pub(super) fn method(hash: Hash) -> Option<Self> {
@@ -61,7 +63,7 @@ macro_rules! operations {
 			pub(crate) const fn arity(self) -> u32 {
 				match self {
 					$(Self::$variant => $arity,)*
-					Self::CheckOption | Self::Writable => 1,
+					Self::CheckOption | Self::Writable | Self::HashValue => 1,
 					Self::PairPartialEq
 					| Self::PairEq
 					| Self::PairPartialCmp
@@ -106,6 +108,7 @@ impl Operation {
 	/// The operation of a function of the library, by its path.
 	pub(crate) fn function(hash: Hash) -> Option<Self> {
 		Some(match hash {
+			crate::hash_in!(crate, ::std::ops::hash) => Self::HashValue,
 			crate::hash_in!(crate, ::std::ops::partial_eq) => Self::PairPartialEq,
 			crate::hash_in!(crate, ::std::ops::eq) => Self::PairEq,
 			crate::hash_in!(crate, ::std::ops::partial_cmp) => Self::PairPartialCmp,
@@ -127,6 +130,7 @@ impl Operation {
 /// How the engine runs a method of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Body {
+	Collection(super::collections::Body),
 	Operation(Operation),
 	Cmp,
 	Len,
@@ -175,6 +179,9 @@ pub(crate) fn body(context: &Context, receiver: Hash, name: Hash) -> Option<Body
 	}
 	if !context.default_function(Hash::associated_function(receiver, name)) {
 		return None;
+	}
+	if let Some(body) = super::collections::method(context, receiver, name) {
+		return Some(Body::Collection(body));
 	}
 	let operation = Operation::method(name);
 	// A module can give a basic type an order of its own.

@@ -512,6 +512,9 @@ impl Store {
 			super::boxed_iterator::Kind::Missing(found) => {
 				return Err(err(ErrorKind::Type).with_detail(Detail::MissingNext { found: *found }))
 			}
+			super::boxed_iterator::Kind::Collection(_) => {
+				return self.collection_next(handle, false)
+			}
 			super::boxed_iterator::Kind::Range(_) => (),
 			super::boxed_iterator::Kind::Chars(_) => return self.chars_next(handle),
 			super::boxed_iterator::Kind::Split(_) => return self.split_next(handle),

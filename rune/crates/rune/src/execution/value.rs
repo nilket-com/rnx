@@ -158,6 +158,28 @@ pub enum Type {
 	Future,
 	/// `std::stream::Stream`.
 	Stream,
+	/// `std::collections::hash_map::HashMap`.
+	HashMap,
+	/// `std::collections::hash_set::HashSet`.
+	HashSet,
+	/// `std::collections::vec_deque::VecDeque`.
+	VecDeque,
+	/// `std::collections::hash_map::Iter`.
+	HashMapIter,
+	/// `std::collections::hash_map::Keys`.
+	HashMapKeys,
+	/// `std::collections::hash_map::Values`.
+	HashMapValues,
+	/// `std::collections::hash_set::Iter`.
+	HashSetIter,
+	/// `std::collections::hash_set::Difference`.
+	Difference,
+	/// `std::collections::hash_set::Intersection`.
+	Intersection,
+	/// `std::collections::hash_set::Union`.
+	Union,
+	/// `std::collections::vec_deque::Iter`.
+	VecDequeIter,
 }
 
 impl Type {
@@ -195,6 +217,14 @@ impl Type {
 			N::Peekable => Self::Peekable,
 			N::Once => Self::Once,
 			N::Empty => Self::Empty,
+			N::HashMapIter => Self::HashMapIter,
+			N::HashMapKeys => Self::HashMapKeys,
+			N::HashMapValues => Self::HashMapValues,
+			N::HashSetIter => Self::HashSetIter,
+			N::Difference => Self::Difference,
+			N::Intersection => Self::Intersection,
+			N::Union => Self::Union,
+			N::VecDequeIter => Self::VecDequeIter,
 			N::GeneratorIter => Self::GeneratorIter,
 			_ => return None,
 		})
@@ -203,7 +233,7 @@ impl Type {
 	/// The type value of the iterator that `hash` names.
 	#[cold]
 	pub(crate) fn iterator_of_hash(hash: crate::Hash) -> Option<Self> {
-		const ALL: [Type; 31] = [
+		const ALL: [Type; 39] = [
 			Type::VecIter,
 			Type::ObjectIter,
 			Type::ObjectKeys,
@@ -234,6 +264,14 @@ impl Type {
 			Type::Peekable,
 			Type::Once,
 			Type::Empty,
+			Type::HashMapIter,
+			Type::HashMapKeys,
+			Type::HashMapValues,
+			Type::HashSetIter,
+			Type::Difference,
+			Type::Intersection,
+			Type::Union,
+			Type::VecDequeIter,
 			Type::GeneratorIter,
 		];
 		ALL.into_iter().find(|tag| {
@@ -276,6 +314,14 @@ impl Type {
 			Self::Peekable => N::Peekable,
 			Self::Once => N::Once,
 			Self::Empty => N::Empty,
+			Self::HashMapIter => N::HashMapIter,
+			Self::HashMapKeys => N::HashMapKeys,
+			Self::HashMapValues => N::HashMapValues,
+			Self::HashSetIter => N::HashSetIter,
+			Self::Difference => N::Difference,
+			Self::Intersection => N::Intersection,
+			Self::Union => N::Union,
+			Self::VecDequeIter => N::VecDequeIter,
 			Self::GeneratorIter => N::GeneratorIter,
 			_ => return None,
 		})

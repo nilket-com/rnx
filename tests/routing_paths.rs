@@ -228,8 +228,15 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		"pub fn value(){let _=std::collections::HashMap::new();42}",
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=Native");
+	verify(&root, &[], "rnx: engine=execution ");
 	check_sources("wildcard");
+	fs::write(
+		root.join("helper.rn"),
+		"pub fn value(){let _=(1).to::<f64>();42}",
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=Method");
+	check_sources("conversion");
 	fs::write(
 		root.join("helper.rn"),
 		r#"pub fn value(){let x=b"abc";x.clone();42}"#,
@@ -1749,7 +1756,7 @@ fn conditional_number_methods_match_the_file_oracle() {
 	check(
 		"dead-operand",
 		r#"pub fn main(_){(if true{1}else{let _=std::collections::HashMap::new();2}).max(1)}"#,
-		Some("Native"),
+		None,
 		Some("1\n"),
 	);
 	check(
@@ -2298,7 +2305,7 @@ fn indexed_number_methods_match_the_file_oracle() {
 	check(
 		"index-body",
 		r#"pub fn main(_){let v=[1];v[{if false{let _=std::collections::HashMap::new();}0}].max(2)}"#,
-		Some("Native"),
+		None,
 		Ok("2\n"),
 	);
 
@@ -2891,7 +2898,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 	check(
 		"byte",
 		r#"pub fn main(_){let v=[1,2,3];let n=v.iter();n.take({if false{let _=std::collections::HashMap::new();}1}).count()}"#,
-		Some("Native"),
+		None,
 		Ok("1\n"),
 	);
 
@@ -17034,7 +17041,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"hash-valid",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;std::ops::hash(y)==std::ops::hash(x)}"##,
 		None,
-		Some("Native"),
+		None,
 		0,
 	);
 	check(
@@ -20594,13 +20601,13 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"exception-unrelated",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f(b"a");std::collections::HashMap::new();42}"##,
-			Some("Native"),
+			None,
 			0,
 		),
 		(
 			"exception-mirror",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f([10]);std::collections::HashMap::new();42}"##,
-			Some("Native"),
+			None,
 			0,
 		),
 	] {
@@ -21357,7 +21364,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"more-hash",
 			r##"pub fn main(_){let x=b"ab";(std::ops::hash(x)==std::ops::hash(x),x)}"##,
-			Some("Native"),
+			None,
 			0,
 		),
 		(

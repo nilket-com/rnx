@@ -320,7 +320,7 @@ pub(crate) fn takes_any_iterator(context: &crate::Context, receiver: Hash, path:
 }
 
 /// The iterators that the engine can hold.
-pub(crate) const ITERATORS: [Hash; 31] = {
+pub(crate) const ITERATORS: [Hash; 39] = {
 	use crate::modules::{option, string};
 	use crate::runtime::{object, range, range_from, range_inclusive, slice};
 	[
@@ -354,6 +354,14 @@ pub(crate) const ITERATORS: [Hash; 31] = {
 		std_iter::Peekable::HASH,
 		std_iter::Once::HASH,
 		std_iter::Empty::HASH,
+		crate::modules::collections::hash_map::Iter::HASH,
+		crate::modules::collections::hash_map::Keys::HASH,
+		crate::modules::collections::hash_map::Values::HASH,
+		crate::modules::collections::hash_set::Iter::HASH,
+		crate::modules::collections::hash_set::Difference::HASH,
+		crate::modules::collections::hash_set::Intersection::HASH,
+		crate::modules::collections::hash_set::Union::HASH,
+		crate::modules::collections::vec_deque::Iter::HASH,
 		crate::runtime::generator::Iter::HASH,
 	]
 };

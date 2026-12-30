@@ -18,6 +18,7 @@ enum Item<'a> {
 
 #[derive(Clone, Copy)]
 enum Sequence<'a> {
+	Deque(&'a super::collections::Data),
 	Values(&'a [Value]),
 	Fields(&'a [(String, Value)]),
 	Pairs(&'a [(String, Value)]),
@@ -32,6 +33,7 @@ impl<'a> Sequence<'a> {
 	fn get(self, n: u64) -> Option<Item<'a>> {
 		let index = usize::try_from(n).ok();
 		Some(match self {
+			Self::Deque(d) => Item::Value(d.element(index?)?),
 			Self::Values(v) => Item::Value(*v.get(index?)?),
 			Self::Fields(v) => Item::Value(v.get(index?)?.1),
 			Self::Pairs(v) => {
@@ -75,6 +77,12 @@ impl<'a> Sequence<'a> {
 enum Task<'a> {
 	Pair(Item<'a>, Item<'a>, usize),
 	Sequence(Sequence<'a>, Sequence<'a>, u64, usize),
+	Table(
+		&'a super::collections::Data,
+		&'a super::collections::Data,
+		usize,
+		usize,
+	),
 	Object(&'a [(String, Value)], &'a Payload, usize, usize),
 }
 
@@ -186,6 +194,9 @@ impl Store {
 			Item::Pair(key, value) if tag == Type::Tuple => Some(Sequence::Pair(key, value)),
 			Item::Value(Value::Unit) if tag == Type::Tuple => Some(Sequence::Values(&[])),
 			Item::Value(Value::Heap(h)) => match self.compared_payload(h)? {
+				Payload::Collection(d) if d.tag == Type::VecDeque && tag == d.tag => {
+					Some(Sequence::Deque(d))
+				}
 				Payload::List {
 					tag: actual,
 					values,
@@ -205,6 +216,7 @@ impl Store {
 					tag: Type::Vec | Type::Tuple,
 					values,
 				} => return Ok(Sequence::Values(values)),
+				Payload::Collection(d) if d.tag == Type::VecDeque => return Ok(Sequence::Deque(d)),
 				Payload::Object { fields, .. } => return Ok(Sequence::Pairs(fields)),
 				Payload::Range { start, end } => return Ok(Sequence::Range(*start, *end)),
 				Payload::ValueRange { start, end } => {
@@ -279,7 +291,11 @@ impl Store {
 	/// The function `std::ops::eq`, which compares each part with the total
 	/// equality of its type.
 	pub(super) fn protocol_eq(&self, a: Value, b: Value) -> Result<bool> {
-		let order = self.compare_order::<true, false>(Binary::Eq, a, b)?;
+		self.protocol_eq_at(a, b, 0)
+	}
+
+	pub(super) fn protocol_eq_at(&self, a: Value, b: Value, parent_depth: usize) -> Result<bool> {
+		let order = self.compare_order_at::<true, false>(Binary::Eq, a, b, parent_depth)?;
 		Ok(order == Some(Ordering::Equal))
 	}
 
@@ -299,11 +315,12 @@ impl Store {
 		let equality = matches!(op, Binary::Eq | Binary::Ne);
 		let compares = match lhs {
 			T::Struct(_) => matches!(rhs, T::Struct(_)),
-			T::Object | T::ControlFlow | T::GeneratorState => equality,
+			T::Object | T::ControlFlow | T::GeneratorState | T::HashMap | T::HashSet => equality,
 			T::String
 			| T::Bytes
 			| T::Tuple
 			| T::Vec
+			| T::VecDeque
 			| T::Option
 			| T::Result
 			| T::Range
@@ -324,10 +341,13 @@ impl Store {
 		if matches!(lhs, T::Struct(_)) || self.protocol_borrow::<false>(a, None).is_err() {
 			return unread;
 		}
-		if equality && matches!(lhs, T::Vec | T::Tuple) {
+		if equality && matches!(lhs, T::Vec | T::VecDeque | T::Tuple) {
 			let iterates = matches!(
 				rhs,
 				T::Vec
+					| T::VecDeque
+					| T::HashMap
+					| T::HashSet
 					| T::Tuple
 					| T::Unit
 					| T::Object
@@ -448,6 +468,7 @@ impl Store {
 				lhs,
 				TypeName::Bytes
 					| TypeName::Tuple
+					| TypeName::VecDeque
 					| TypeName::Vec
 					| TypeName::Result
 					| TypeName::Option
@@ -464,7 +485,11 @@ impl Store {
 			}
 			_ if matches!(
 				lhs,
-				TypeName::Object | TypeName::ControlFlow | TypeName::GeneratorState
+				TypeName::Object
+					| TypeName::ControlFlow
+					| TypeName::GeneratorState
+					| TypeName::HashMap
+					| TypeName::HashSet
 			) && op == BinarySymbol::TotalEq =>
 			{
 				self.protocol_arguments::<false>(a, b, lhs, rhs)?;
@@ -484,6 +509,16 @@ impl Store {
 		a: Value,
 		b: Value,
 	) -> Result<Option<Ordering>> {
+		self.compare_order_at::<TOTAL, NAMED>(op, a, b, 0)
+	}
+
+	fn compare_order_at<const TOTAL: bool, const NAMED: bool>(
+		&self,
+		op: Binary,
+		a: Value,
+		b: Value,
+		parent_depth: usize,
+	) -> Result<Option<Ordering>> {
 		let equality = matches!(op, Binary::Eq | Binary::Ne);
 		let total = if equality {
 			BinarySymbol::TotalEq
@@ -491,13 +526,24 @@ impl Store {
 			BinarySymbol::Cmp
 		};
 		let mut stack = Vec::new();
-		let mut first = Some(Task::Pair(Item::Value(a), Item::Value(b), 1));
+		let mut first = Some(Task::Pair(Item::Value(a), Item::Value(b), parent_depth + 1));
 		let mut result = Some(Ordering::Equal);
 		while let Some(task) = first.take().or_else(|| stack.pop()) {
 			let decided = match task {
 				Task::Sequence(a, b, index, depth) => match (a.get(index), b.get(index)) {
 					(Some(a_child), Some(b_child)) => {
 						stack.try_push(Task::Sequence(a, b, index + 1, depth))?;
+						// An inline pair needs no handle lookup or nested walk.
+						// At the depth boundary defer to the normal diagnostic.
+						if depth < 64 {
+							if let (Item::Value(Value::I64(lhs)), Item::Value(Value::I64(rhs))) =
+								(a_child, b_child)
+							{
+								if lhs == rhs {
+									continue;
+								}
+							}
+						}
 						stack.try_push(Task::Pair(a_child, b_child, depth + 1))?;
 						None
 					}
@@ -505,6 +551,26 @@ impl Store {
 					(None, Some(_)) => Some(Some(Ordering::Less)),
 					(Some(_), None) => Some(Some(Ordering::Greater)),
 				},
+				Task::Table(a, b, index, depth) => {
+					if let Some(i) = a.bucket(index) {
+						let (key, value) = a.pair(i);
+						if let Some(j) = self.lookup_at(b, key, depth - usize::from(NAMED))? {
+							stack.try_push(Task::Table(a, b, i + 1, depth))?;
+							if a.tag == Type::HashMap {
+								stack.try_push(Task::Pair(
+									Item::Value(value),
+									Item::Value(b.pair(j).1),
+									depth + 1,
+								))?;
+							}
+							None
+						} else {
+							Some(Some(Ordering::Less))
+						}
+					} else {
+						None
+					}
+				}
 				Task::Object(a, b, index, depth) => {
 					if let Some((key, value)) = a.get(index) {
 						if let Some(at) = b.key_position(key)? {
@@ -598,6 +664,24 @@ impl Store {
 							depth,
 						))?;
 						None
+					} else if matches!(lhs, TypeName::HashSet | TypeName::HashMap) {
+						if !equality {
+							return Err(self.unsupported_pair(op, a, b));
+						}
+						if lhs != rhs {
+							return Err(self.expected_pair(lhs, b));
+						}
+						let (Item::Value(Value::Heap(l)), Item::Value(Value::Heap(r))) = (a, b)
+						else {
+							return Err(error(ErrorKind::InvalidCode));
+						};
+						let (left, right) = (self.collection(l)?, self.collection(r)?);
+						if left.len == right.len {
+							stack.try_push(Task::Table(left, right, 0, depth))?;
+							None
+						} else {
+							Some(Some(Ordering::Less))
+						}
 					} else if lhs == TypeName::Bytes {
 						let Item::Value(left) = a else {
 							return Err(error(ErrorKind::InvalidCode));
@@ -623,7 +707,9 @@ impl Store {
 						Some(Some(left.cmp(right)))
 					} else if let Some(left) = self.list_view(
 						a,
-						if lhs == TypeName::Vec {
+						if lhs == TypeName::VecDeque {
+							Type::VecDeque
+						} else if lhs == TypeName::Vec {
 							Type::Vec
 						} else {
 							Type::Tuple
@@ -640,7 +726,9 @@ impl Store {
 							let right = if equality && !TOTAL {
 								self.iterable_view(b)?
 							} else {
-								let tag = if lhs == TypeName::Vec {
+								let tag = if lhs == TypeName::VecDeque {
+									Type::VecDeque
+								} else if lhs == TypeName::Vec {
 									Type::Vec
 								} else {
 									Type::Tuple
@@ -894,7 +982,8 @@ impl DrawTask {
 			DrawItem::FieldPair(owner, _, value) => [Some(Value::Heap(owner)), Some(value)],
 		};
 		let sequence = |sequence: &DrawSequence, index: u64| match *sequence {
-			DrawSequence::Values(h)
+			DrawSequence::Deque(h)
+			| DrawSequence::Values(h)
 			| DrawSequence::Fields(h)
 			| DrawSequence::Pairs(h)
 			| DrawSequence::Inside(h) => [Some(Value::Heap(h)), None],
@@ -923,7 +1012,8 @@ impl DrawTask {
 	/// The containers that the task is inside of.
 	fn owners(&self) -> [Option<Handle>; 2] {
 		let sequence = |sequence: &DrawSequence| match *sequence {
-			DrawSequence::Values(h)
+			DrawSequence::Deque(h)
+			| DrawSequence::Values(h)
 			| DrawSequence::Fields(h)
 			| DrawSequence::Pairs(h)
 			| DrawSequence::Inside(h)
@@ -965,6 +1055,7 @@ impl DrawItem {
 
 #[derive(Clone, Copy, Debug)]
 enum DrawSequence {
+	Deque(Handle),
 	Values(Handle),
 	Fields(Handle),
 	Pairs(Handle),
@@ -980,6 +1071,7 @@ enum DrawSequence {
 impl DrawSequence {
 	fn from_view(item: DrawItem, view: Sequence<'_>) -> Result<Self> {
 		Ok(match view {
+			Sequence::Deque(_) => Self::Deque(item.owner()?),
 			Sequence::Values(v) if matches!(item, DrawItem::Value(Value::Unit)) && v.is_empty() => {
 				Self::One(None)
 			}
@@ -1007,6 +1099,7 @@ impl DrawSequence {
 			Item::Pair(_, value) => DrawItem::FieldPair(owner, at, value),
 		};
 		let view = match self {
+			Self::Deque(owner) => Sequence::Deque(store.collection(owner)?),
 			Self::Values(owner) => Sequence::Values(store.draw_list_values(owner)?),
 			Self::Fields(owner) => {
 				Sequence::Fields(store.compared_payload(owner)?.record_fields()?)
@@ -1365,6 +1458,25 @@ impl Store {
 				});
 			}
 			DrawTask::Object(a, b, index, depth) => {
+				if let Payload::Collection(table) = self.compared_payload(a)? {
+					let Some(i) = table.bucket(index) else {
+						return Ok(None);
+					};
+					let (key, v) = table.pair(i);
+					let other = self.collection(b)?;
+					let Some(j) = self.lookup_at(other, key, depth)? else {
+						return Ok(Some(Some(Ordering::Less)));
+					};
+					stack.try_push(DrawTask::Object(a, b, i + 1, depth))?;
+					if table.tag == Type::HashMap {
+						stack.try_push(DrawTask::Pair(
+							DrawItem::Value(v),
+							DrawItem::Value(other.pair(j).1),
+							depth + 1,
+						))?;
+					}
+					return Ok(None);
+				}
 				let fields = self.compared_payload(a)?.record_fields()?;
 				let other = self.compared_payload(b)?;
 				let Some((key, value)) = fields.get(index) else {
@@ -1393,7 +1505,7 @@ impl Store {
 			Ok(lhs) => lhs,
 			Err(e) => return Err(self.unread_pair(op, a, right.borrow(self)?, e)),
 		};
-		if matches!(lhs, TypeName::Vec | TypeName::Tuple) {
+		if matches!(lhs, TypeName::Vec | TypeName::VecDeque | TypeName::Tuple) {
 			if let (Item::Value(Value::Heap(left)), DrawItem::Value(cursor)) = (a, right) {
 				if self.sequence_draw_candidate(cursor)? {
 					stack.try_push(DrawTask::StartDraw {
@@ -1458,7 +1570,9 @@ impl Store {
 				.ok_or_else(|| self.expected_pair(TypeName::String, b))?;
 			return Ok(Some(Some(left.cmp(right))));
 		}
-		let list_type = if lhs == TypeName::Vec {
+		let list_type = if lhs == TypeName::VecDeque {
+			Type::VecDeque
+		} else if lhs == TypeName::Vec {
 			Type::Vec
 		} else {
 			Type::Tuple
@@ -1478,6 +1592,20 @@ impl Store {
 		}
 		if let Item::Value(Value::Heap(owner)) = a {
 			let decision = match self.compared_payload(owner)? {
+				Payload::Collection(table) => {
+					if lhs != rhs {
+						return Err(self.expected_pair(lhs, b));
+					}
+					let Item::Value(Value::Heap(other)) = b else {
+						return Err(self.expected_pair(lhs, b));
+					};
+					if table.len == self.collection(other)?.len {
+						stack.try_push(DrawTask::Object(owner, other, 0, depth))?;
+						return Ok(None);
+					}
+					Ordering::Less
+				}
+
 				Payload::List { .. } | Payload::Record { .. } => {
 					return Err(self.unsupported_pair(op, a, b))
 				}
@@ -1572,6 +1700,7 @@ impl Store {
 			return Ok(false);
 		};
 		Ok(match self.entry(handle)?.payload.as_ref() {
+			Some(Payload::Collection(d)) => d.tag != Type::VecDeque,
 			Some(Payload::OtherRange(shape)) => {
 				matches!(shape.tag, Type::RangeFrom | Type::RangeInclusive)
 			}
@@ -1653,7 +1782,10 @@ impl Store {
 						index,
 						depth,
 					} => {
-						let a = self.draw_list_values(left)?.get(index).copied();
+						let a = match self.compared_payload(left)? {
+							Payload::Collection(d) => d.element(index),
+							_ => self.draw_list_values(left)?.get(index).copied(),
+						};
 						// No borrowed view survives the advance. If pushing a
 						// child fails after a draw, its release task stays pending.
 						stack.try_reserve(1)?;
@@ -1753,6 +1885,9 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 		Type::Ordering => core::cmp::Ordering::HASH.into_inner(),
 		Type::String => String::HASH.into_inner(),
 		Type::Bytes => rt::Bytes::HASH.into_inner(),
+		Type::HashMap => crate::modules::collections::hash_map::HashMap::HASH.into_inner(),
+		Type::HashSet => crate::modules::collections::hash_set::HashSet::HASH.into_inner(),
+		Type::VecDeque => crate::modules::collections::vec_deque::VecDeque::HASH.into_inner(),
 		Type::Vec => crate::runtime::Vec::HASH.into_inner(),
 		Type::Tuple => crate::runtime::OwnedTuple::HASH.into_inner(),
 		Type::Function => crate::runtime::Function::HASH.into_inner(),

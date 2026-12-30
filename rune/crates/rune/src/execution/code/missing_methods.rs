@@ -476,6 +476,9 @@ impl CompileTransaction {
 	) -> Result<()> {
 		for receiver in receivers(q, p) {
 			if receiver == crate::alloc::String::HASH
+				|| (ranges
+					&& receiver == crate::modules::collections::HashSet::HASH
+					&& c.default_function(Hash::associated_function(receiver, name)))
 				|| (ranges && crate::function::text::range(receiver))
 			{
 				continue;
@@ -582,6 +585,16 @@ impl CompileTransaction {
 		}
 		for receiver in receivers(q, p) {
 			if receiver == BYTES && m == crate::function::object::Method::IsEmpty {
+				continue;
+			}
+			// These two direct operations also handle hash tables. Require
+			// the default provider before skipping the absence check.
+			use crate::function::object::Method;
+			use crate::modules::collections::{HashMap, HashSet};
+			if (receiver == HashMap::HASH && matches!(m, Method::IsEmpty | Method::ContainsKey)
+				|| receiver == HashSet::HASH && m == Method::IsEmpty)
+				&& c.default_function(Hash::associated_function(receiver, m.hash()))
+			{
 				continue;
 			}
 			if m.provider(receiver).is_some() {
@@ -779,7 +792,21 @@ impl CompileTransaction {
 				{
 					self.byte_producer(context, false)?;
 				}
-				let id = resolve(hash, Some(native))?;
+				// The certified Object adapter handles both receivers. Share its
+				// code, keeping each handler pinned under its own method hash.
+				let contains = crate::function::object::Method::ContainsKey;
+				let id = if receiver == crate::modules::collections::HashMap::HASH
+					&& name == contains.hash()
+					&& context.object_method(contains)
+					&& context.default_function(hash)
+				{
+					resolve(
+						Hash::associated_function(crate::runtime::Object::HASH, name),
+						Some(NativeBody::Intrinsic(contains.id(), contains.arity())),
+					)?
+				} else {
+					resolve(hash, Some(native))?
+				};
 				self.builder
 					.record_method(hash, id, Some(handler.clone()))?;
 				continue;

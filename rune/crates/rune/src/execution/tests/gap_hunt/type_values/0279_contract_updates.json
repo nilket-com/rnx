@@ -48,19 +48,7 @@
     "classification": "Inherited-refusal"
    },
    "admitted": {
-    "stock_row_sha256": "3b7547b1c13d7802e9ecbd6385d1cca47c21e7986a3e28fb64b08322410fda2f",
-    "fresh": {
-     "location": {
-      "end": 157,
-      "source": 0,
-      "start": 125
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 125, end: 157 }), operation: \"Native\", refusal: Some(Native), detail: None }",
-     "refusal": "Native",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 125:157, kind: HostNotEnrolled { item: ::std::collections::hash_map::HashMap::new } }) })]",
-    "classification": "Inherited-refusal"
+    "classification": "Exact"
    }
   }
  ]

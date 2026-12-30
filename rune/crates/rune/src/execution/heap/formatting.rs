@@ -126,6 +126,12 @@ struct DebugChild {
 }
 
 enum Frame<'a> {
+	Collection {
+		data: &'a super::collections::Data,
+		next: usize,
+		value: bool,
+		child: Option<DebugChild>,
+	},
 	List {
 		values: &'a [Value],
 		next: usize,
@@ -673,20 +679,21 @@ impl Store {
 					}
 					match self.start_value(value, debug, sink, &mut stack, object_child) {
 						Ok(next) => current = next.map(|value| (value, true, false)),
-						// Rust Debug catches a failed child at the nearest Object.
+						// Rust Debug catches failed children of sets and objects.
 						// Host-selected resource failures keep propagating.
 						Err(error)
 							if error.kind == ErrorKind::ValueDepth
-								|| sink.debug_line && error.kind == ErrorKind::AccessConflict =>
+								|| error.kind == ErrorKind::AccessConflict =>
 						{
 							let catch = stack.iter().rposition(|frame| {
 								matches!(
 									frame,
-									Frame::Record {
-										sorted: true,
-										child: Some(_),
-										..
-									}
+									Frame::Collection { child: Some(_), .. }
+										| Frame::Record {
+											sorted: true,
+											child: Some(_),
+											..
+										}
 								)
 							});
 							let Some(index) = catch else {
@@ -705,8 +712,11 @@ impl Store {
 										.ok_or_else(accounting)?;
 								}
 							}
-							let Frame::Record { child, .. } = &mut stack[index] else {
-								unreachable!()
+							let child = match &mut stack[index] {
+								Frame::Record { child, .. } | Frame::Collection { child, .. } => {
+									child
+								}
+								_ => unreachable!(),
 							};
 							let checkpoint = child.take().ok_or_else(accounting)?;
 							sink.bytes = checkpoint.bytes;
@@ -715,7 +725,7 @@ impl Store {
 							if let Some(text) = &mut sink.text {
 								text.truncate(checkpoint.bytes);
 							}
-							if sink.debug_line {
+							if error.kind == ErrorKind::AccessConflict {
 								self.debug_failure_marker(checkpoint.value, sink, error)?;
 							} else {
 								self.object_depth_marker(checkpoint.value, sink)?;
@@ -727,6 +737,50 @@ impl Store {
 				}
 				let Some(frame) = stack.last_mut() else { break };
 				match frame {
+					Frame::Collection {
+						data,
+						next,
+						value,
+						child,
+					} => {
+						if data.tag == Type::VecDeque {
+							if let Some(v) = data.element(*next) {
+								if *next != 0 {
+									sink.push(", ")?;
+								}
+								*next += 1;
+								current = Some((v, true, false));
+								continue;
+							}
+							sink.push("]")?;
+						} else if *value {
+							sink.push(": ")?;
+							*value = false;
+							current = Some((data.pair(*next - 1).1, true, false));
+							continue;
+						} else if let Some(i) = data.bucket(*next) {
+							if *next != 0 {
+								sink.push(", ")?;
+							}
+							*next = i + 1;
+							*value = data.tag == Type::HashMap;
+							let key = data.pair(i).0;
+							// HashSet formats each key through Rust Debug. HashMap
+							// instead propagates a failure of either operand.
+							if !*value {
+								*child = Some(DebugChild {
+									value: key,
+									bytes: sink.bytes,
+									pending_nodes: sink.pending_nodes,
+									pending_bytes: sink.pending_bytes,
+								});
+							}
+							current = Some((key, true, !*value));
+							continue;
+						} else {
+							sink.push("}")?;
+						}
+					}
 					Frame::List {
 						values,
 						next,
@@ -833,7 +887,7 @@ impl Store {
 			value,
 			sink,
 			format_args!(
-				"Value is nested too deeply to walk, limit is {}",
+				": Value is nested too deeply to walk, limit is {}",
 				crate::runtime::MAX_VALUE_DEPTH
 			),
 		)
@@ -845,52 +899,37 @@ impl Store {
 			Detail::Moved { .. } => self.object_marker(
 				value,
 				sink,
-				format_args!("Cannot read the value: it has been moved"),
+				format_args!(": Cannot read the value: it has been moved"),
 			),
 			Detail::ReadExclusive => self.object_marker(
 				value,
 				sink,
-				format_args!("Cannot read the value: it is being written"),
+				format_args!(": Cannot read the value: it is being written"),
 			),
 			_ => Err(error),
 		}
 	}
 
+	/// TypeName is the single spelling for live and moved markers, including
+	/// the arguments of generic types. Only the address depends on the sink.
 	fn object_marker(
 		&self,
 		value: Value,
 		sink: &mut Sink<'_>,
-		reason: fmt::Arguments<'_>,
+		suffix: fmt::Arguments<'_>,
 	) -> Result<()> {
-		use crate::execution::error::TypeName;
 		let Value::Heap(handle) = value else {
 			return Err(invalid());
 		};
 		let name = self.diagnostic_type(value).ok_or_else(invalid)?;
-		let mut nominal = [0; 256];
-		let full = if let TypeName::Struct(n) = name {
-			let len = super::super::nominal::name_copy(n, &mut nominal).ok_or_else(invalid)?;
-			core::str::from_utf8(&nominal[..len]).map_err(|_| invalid())?
-		} else {
-			match name {
-				TypeName::String => "::std::string::String",
-				TypeName::Vec => "::std::vec::Vec",
-				TypeName::Tuple => "::std::tuple::Tuple",
-				TypeName::Object => "::std::object::Object",
-				TypeName::Option => "::std::option::Option",
-				TypeName::Result => "::std::result::Result",
-				TypeName::Function => "::std::ops::Function",
-				other => super::opaque::full_name(other).ok_or_else(invalid)?,
-			}
-		};
 		if sink.debug_line {
 			return sink.formatted(format_args!(
-				"<{full} object at 0x{:x}: {reason}>",
+				"<{name} object at 0x{:x}{suffix}>",
 				handle_identity(handle)
 			));
 		}
 		sink.formatted(format_args!(
-			"<{full} object at {:p}: {reason}>",
+			"<{name} object at {:p}{suffix}>",
 			self.entry(handle)?
 		))
 	}
@@ -942,20 +981,7 @@ impl Store {
 				if !debug {
 					return Err(self.no_display(value));
 				}
-				let name = self
-					.diagnostic_type(value)
-					.and_then(super::opaque::full_name)
-					.ok_or_else(invalid)?;
-				// Named Intentional divergence: the address is new's own object
-				// identity. Keep legacy's full text and nested generic spelling.
-				if sink.debug_line {
-					sink.formatted(format_args!(
-						"<{name} object at 0x{:x}>",
-						handle_identity(h)
-					))?;
-				} else {
-					sink.formatted(format_args!("<{name} object at {:p}>", entry))?;
-				}
+				self.object_marker(value, sink, format_args!(""))?;
 				return Ok(None);
 			}
 		}
@@ -965,6 +991,9 @@ impl Store {
 				if matches!(
 					self.entry(h)?.tag()?,
 					Type::Bytes
+						| Type::HashMap
+						| Type::HashSet
+						| Type::VecDeque
 						| Type::Vec
 						| Type::Tuple
 						| Type::Object
@@ -1012,12 +1041,8 @@ impl Store {
 						format_parse_error(error, debug, sink)?;
 					} else if !debug {
 						return Err(self.no_display(value));
-					} else if sink.debug_line {
-						let identity = handle_identity(handle);
-						sink.formatted(format_args!("<{UTF8_ERROR} object at 0x{identity:x}>"))?;
 					} else {
-						let entry = self.entry(handle)?;
-						sink.formatted(format_args!("<{UTF8_ERROR} object at {entry:p}>"))?;
+						self.object_marker(value, sink, format_args!(""))?;
 					}
 				}
 				Payload::Bytes(bytes) if debug || sink.debug_line => {
@@ -1052,6 +1077,21 @@ impl Store {
 						}
 						_ => return Err(invalid()),
 					}
+				}
+				Payload::Collection(data) => {
+					if !debug {
+						return Err(self.no_display(value));
+					}
+					sink.push(if data.tag == Type::VecDeque { "[" } else { "{" })?;
+					sink.frame(
+						stack,
+						Frame::Collection {
+							data,
+							next: 0,
+							value: false,
+							child: None,
+						},
+					)?;
 				}
 				Payload::List { tag, values } if debug => {
 					let (open, close) = match tag {
@@ -1390,6 +1430,24 @@ mod tests {
 	}
 
 	#[test]
+	fn moved_vector_field_has_one_diagnostic_spelling() {
+		let mut store = store();
+		let v = store.list(Type::Vec, &[Value::I64(1)]).unwrap();
+		let object = store.record(Type::Object, &[("a", v)]).unwrap();
+		store.invalidate(v).unwrap();
+		for text in [
+			store.debug_line(object, &FormatLimits::default()).unwrap(),
+			store.format_value(object, true).unwrap(),
+		] {
+			assert!(text.starts_with(r#"{"a": <std::vec::Vec object at 0x"#));
+			assert!(text.ends_with(": Cannot read the value: it has been moved>}"));
+		}
+		store.release(object).unwrap();
+		store.release(v).unwrap();
+		assert_eq!(store.live_entries(), 0);
+	}
+
+	#[test]
 	fn local_pending_preflights_and_scratch_limits_precede_only_later_errors() {
 		for invalid in [false, true] {
 			for over in [false, true] {
@@ -1416,16 +1474,18 @@ mod tests {
 				}
 				let before = state(&store);
 				let (result, stats) = pass(&store, object, &FormatLimits::default());
-				assert_eq!(
-					result.unwrap_err().kind,
-					if over {
-						ErrorKind::FormatLimit
-					} else if invalid {
-						ErrorKind::InvalidHandle
-					} else {
-						ErrorKind::AccessConflict
-					}
-				);
+				if over {
+					assert_eq!(result.unwrap_err().kind, ErrorKind::FormatLimit);
+				} else if invalid {
+					assert_eq!(result.unwrap_err().kind, ErrorKind::InvalidHandle);
+				} else {
+					// Object Debug catches a moved child. A stale handle or
+					// an exhausted output budget must still escape the renderer.
+					result.unwrap();
+					let text = store.format_value(object, true).unwrap();
+					assert!(text.contains("Cannot read the value: it has been moved"));
+					assert!(text.ends_with(r#", "z": ()}"#));
+				}
 				assert_eq!(stats.sort_allocations, usize::from(!over));
 				assert_eq!(state(&store), before);
 			}

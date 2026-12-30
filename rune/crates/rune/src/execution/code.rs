@@ -1356,6 +1356,23 @@ const CERTIFIED_INTRINSICS: &[CertifiedIntrinsic] = &[
 pub(crate) const ANY_TYPE_OF: u32 = 0x8000_007c;
 pub(crate) const ANY_TYPE_NAME: u32 = 0x8000_007d;
 
+// Fixed calls, including the shared collection adapters, need their
+// certificate on every invocation. Index the same definitions once at
+// compile time. A hole still goes through the other provider families.
+const FIXED_COUNT: usize = (FIRST_HOST - FIRST_INTRINSIC_ID) as usize;
+static FIXED_ARITIES: [Option<u32>; FIXED_COUNT] = {
+	let mut arities = [None; FIXED_COUNT];
+	let mut i = 0;
+	while i < CERTIFIED_INTRINSICS.len() {
+		let entry = CERTIFIED_INTRINSICS[i];
+		let index = (entry.id - FIRST_INTRINSIC_ID) as usize;
+		assert!(arities[index].is_none());
+		arities[index] = Some(entry.arity);
+		i += 1;
+	}
+	arities
+};
+
 /// The debug handler consumes the complete, bounds-checked argument slice.
 fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 	if id == DEBUG_LINES {
@@ -1364,7 +1381,10 @@ fn call_certificate(id: u32) -> Option<CertifiedIntrinsic> {
 			arity: u32::MAX,
 		});
 	}
-	certified_intrinsic(CERTIFIED_INTRINSICS, id)
+	if let Some(&Some(arity)) = FIXED_ARITIES.get(id.wrapping_sub(FIRST_INTRINSIC_ID) as usize) {
+		return Some(CertifiedIntrinsic { id, arity });
+	}
+	certified_intrinsic(&[], id)
 }
 
 impl CertifiedIntrinsic {
@@ -1456,6 +1476,9 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
 				HOLD_VECTOR => 2,
 				VEC_CAPACITY => 1,
+				id if crate::function::collections::Operation::from_id(id).is_some() => {
+					crate::function::collections::Operation::from_id(id)?.arity()
+				}
 				id if crate::function::library::Operation::from_id(id).is_some() => {
 					crate::function::library::Operation::from_id(id)?.arity()
 				}
@@ -3798,6 +3821,21 @@ impl Function {
 #[cfg(test)]
 mod intrinsic_partition_tests {
 	use super::*;
+	#[test]
+	fn collection_certificate_index_preserves_slots_and_holes() {
+		for id in FIRST_INTRINSIC_ID..FIRST_HOST {
+			let expected = if id == DEBUG_LINES {
+				Some(u32::MAX)
+			} else {
+				certified_intrinsic(CERTIFIED_INTRINSICS, id).map(|entry| entry.arity)
+			};
+			assert_eq!(
+				call_certificate(id).map(|entry| (entry.id, entry.arity)),
+				expected.map(|arity| (id, arity))
+			);
+		}
+	}
+
 	#[test]
 	fn iterator_steps_share_no_id_with_other_intrinsics() {
 		use crate::function::{iter_terminal, number, numeric, object, string_builder, variant};

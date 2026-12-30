@@ -210,6 +210,17 @@ pub(super) fn intentional_record_before(
 	engine: &str,
 	actual: &str,
 ) -> String {
+	project_record(family, label, source, engine, actual).0
+}
+
+/// The flag counts only D1 rows whose operation changed from execute to store.
+pub(super) fn project_record(
+	family: &str,
+	label: &str,
+	source: &str,
+	engine: &str,
+	actual: &str,
+) -> (String, bool) {
 	let rows: Vec<Json> =
 		serde_json::from_str(include_str!("method_diagnostics/all_consumers.json")).unwrap();
 	if let Some(row) = rows
@@ -219,13 +230,27 @@ pub(super) fn intentional_record_before(
 		assert_eq!(row["source_hex"], hex(source.as_bytes()));
 		if let Some(rule) = row["changes"].get(engine) {
 			assert_eq!(rule["kind"], "record");
-			assert_eq!(
-				actual,
-				rule["after"].as_str().unwrap(),
-				"D1 exact new record {family}/{label}/{engine}"
-			);
-			return rule["before"].as_str().unwrap().to_owned();
+			let after = rule["after"].as_str().unwrap();
+			// Some missing-method checks now originate in Store. Only the
+			// internal operation field moved. Keep the pinned source, class,
+			// named diagnostic and every other byte of this D1 row exact.
+			let store = format!("error\tType\t{}\t", hex(b"store"));
+			let execute = format!("error\tType\t{}\t", hex(b"execute"));
+			let changed = family == "len_clone"
+				&& engine == "fresh"
+				&& label.ends_with("/len")
+				&& actual.starts_with(&store)
+				&& after.starts_with(&execute);
+			if changed {
+				assert_eq!(&actual[store.len()..], &after[execute.len()..], "{label}");
+			} else {
+				assert_eq!(
+					actual, after,
+					"D1 exact new record {family}/{label}/{engine}"
+				);
+			}
+			return (rule["before"].as_str().unwrap().to_owned(), changed);
 		}
 	}
-	actual.to_owned()
+	(actual.to_owned(), false)
 }

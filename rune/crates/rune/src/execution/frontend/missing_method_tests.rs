@@ -280,6 +280,17 @@ fn every_builtin_identity_is_a_proven_receiver() {
 		T::Chars,
 		T::Skip,
 		T::Take,
+		T::HashMap,
+		T::HashSet,
+		T::VecDeque,
+		T::HashMapIter,
+		T::HashMapKeys,
+		T::HashMapValues,
+		T::HashSetIter,
+		T::Difference,
+		T::Intersection,
+		T::Union,
+		T::VecDequeIter,
 		T::ObjectIter,
 		T::ObjectKeys,
 		T::ObjectValues,
@@ -327,6 +338,17 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::Chars
 			| T::Skip
 			| T::Take
+			| T::HashMap
+			| T::HashSet
+			| T::VecDeque
+			| T::HashMapIter
+			| T::HashMapKeys
+			| T::HashMapValues
+			| T::HashSetIter
+			| T::Difference
+			| T::Intersection
+			| T::Union
+			| T::VecDequeIter
 			| T::ObjectIter
 			| T::ObjectKeys
 			| T::ObjectValues

@@ -8,6 +8,7 @@ impl Payload {
 		let mut index = 0;
 		core::iter::from_fn(move || {
 			let value = match self {
+				Self::Collection(d) => d.values.get(index).copied(),
 				Self::Moved(_) => None,
 				Self::OtherRange(shape) => {
 					[shape.start, shape.end].into_iter().flatten().nth(index)
@@ -64,6 +65,7 @@ fn variant(payload: &Payload) -> &'static str {
 		Payload::SortGuard(_) => "SortGuard",
 		Payload::Moved(_) => "Moved",
 		Payload::String(_) => "String",
+		Payload::Collection(_) => "Collection",
 		Payload::Bytes(_) => "Bytes",
 		Payload::Variant { .. } => "Variant",
 		Payload::Range { .. } => "Range",
@@ -93,7 +95,12 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 	let descriptor =
 		crate::function::host::opaque::Descriptor::new::<NativeLeaf>(|_| 0, Some(|_, _| Ok(())))
 			.unwrap();
+	let mut data = collections::Data::allocate(Type::VecDeque, 3, usize::MAX).unwrap();
+	data.values[0] = heap;
+	data.values[1] = heap;
+	data.len = 2;
 	let mut cases = std::vec![
+		Payload::Collection(Box::try_new(data).unwrap()),
 		Payload::Host {
 			tag: Type::Host(super::super::value::Nominal(0)),
 			value: Box::try_new(host_value::HostValue::inert(descriptor, 0)).unwrap()
@@ -252,7 +259,7 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 		}
 		s.edges = 0;
 	}
-	assert_eq!(seen.len(), 18);
+	assert_eq!(seen.len(), 19);
 	assert_eq!(
 		(size_of::<Payload>(), size_of::<Entry>(), size_of::<Slot>()),
 		(40, 72, 80)

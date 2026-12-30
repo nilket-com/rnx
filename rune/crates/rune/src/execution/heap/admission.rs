@@ -92,6 +92,7 @@ impl Payload {
 			Self::Record { fields, .. } | Self::Object { fields, .. } => {
 				AdmissionChildren::Fields(fields.iter())
 			}
+			Self::Collection(d) => AdmissionChildren::Values(d.values.iter()),
 			Self::List { values, .. } => AdmissionChildren::Values(values.iter()),
 			Self::Closure { captures, .. } => AdmissionChildren::Values(captures.iter()),
 			Self::SortGuard(state) => AdmissionChildren::ParentValues(
@@ -109,7 +110,9 @@ impl Payload {
 					| boxed_iterator::Kind::Chars(_)
 					| boxed_iterator::Kind::Skip(_)
 					| boxed_iterator::Kind::Take(_)
+					| boxed_iterator::Kind::Collection(_)
 					| boxed_iterator::Kind::Missing(_)
+					| boxed_iterator::Kind::Appending
 					| boxed_iterator::Kind::Hold
 					| boxed_iterator::Kind::Window(_)
 					| boxed_iterator::Kind::Back

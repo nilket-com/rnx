@@ -10,6 +10,7 @@
 
 mod array_iter;
 mod async_blocks;
+mod collections;
 mod dynamic_methods;
 mod packed_array;
 pub(super) use dynamic_methods::native_function as native_method_function;
@@ -3489,6 +3490,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if let Some(method) = crate::function::number::Method::from_hash(name_hash) {
 			return self.call_number_method(call, target, method, hash != name_hash, out, span);
 		}
+		if name_hash == Hash::ident("collect")
+			&& crate::function::collections::collect(hash).is_some()
+		{
+			return self.call_dynamic_method(call, target, hash, out, span);
+		}
 		if name_hash == Hash::ident("collect") {
 			return self.call_text_collect(call, target, hash, out, span);
 		}
@@ -3815,6 +3821,9 @@ fn type_tag(hash: Hash) -> Option<Type> {
 	} else if hash == <core::result::Result<crate::runtime::Value, crate::runtime::Value> as crate::TypeHash>::HASH { Type::Result
 	} else if hash == crate::runtime::Object::HASH { Type::Object
 	} else if hash == crate::runtime::Generator::HASH { Type::Generator
+	} else if hash == crate::modules::collections::hash_map::HashMap::HASH { Type::HashMap
+	} else if hash == crate::modules::collections::hash_set::HashSet::HASH { Type::HashSet
+	} else if hash == crate::modules::collections::vec_deque::VecDeque::HASH { Type::VecDeque
 	} else if hash == crate::runtime::GeneratorState::HASH { Type::GeneratorState
 	} else if hash == crate::runtime::ControlFlow::HASH { Type::ControlFlow
 	} else if hash == crate::runtime::Future::HASH { Type::Future

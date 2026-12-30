@@ -11,7 +11,8 @@ fn has_address(text: &str) -> bool {
 			&& text.as_bytes()[i + 2..]
 				.iter()
 				.take_while(|b| b.is_ascii_hexdigit())
-				.count() >= 9
+				.count()
+				>= 9
 	})
 }
 fn check_display(source: &str, text: &str) {
@@ -151,16 +152,6 @@ fn contract() {
 		assert_eq!(audit["payload_bytes"], 0);
 		assert_ne!(e["outcome"]["class"], "UNMAPPED");
 		let category = match policy {
-			"Retained-arity" => {
-				assert_eq!(expected["class"], "ArgumentCount");
-				assert_eq!(e["outcome"]["status"], "refused");
-				assert_eq!(e["outcome"]["refusal"], "Some(Arity)");
-				assert_eq!(audit["invoked"], false);
-				assert!(audit["call_chain"].as_array().unwrap().is_empty());
-				assert_eq!(stdout, b"\nrunning 1 test\n");
-				assert!(stderr.is_empty());
-				"Retained-arity"
-			}
 			"Refused-sibling" => {
 				// C17c admits these sibling methods; each is stock-exact.
 				assert_eq!(audit["invoked"], true);
@@ -176,7 +167,10 @@ fn contract() {
 				assert_eq!(hex(stderr), hex(&stock.stderr), "stderr {label}");
 				"Admitted-sibling"
 			}
-			"Exact" => {
+			"Exact" | "Retained-arity" => {
+				if policy == "Retained-arity" {
+					assert_eq!(expected["class"], "ArgumentCount", "{label}");
+				}
 				assert_eq!(audit["invoked"], true);
 				let got = project(source, &e["outcome"]);
 				fs::write(
@@ -214,9 +208,8 @@ fn contract() {
 	assert_eq!(
 		policies,
 		std::collections::BTreeMap::from([
-			("Exact", 179),
+			("Exact", 190),
 			("Retained-frame", 1),
-			("Retained-arity", 11),
 			("Admitted-sibling", 8),
 		])
 	);

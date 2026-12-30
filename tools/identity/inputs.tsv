@@ -322,6 +322,8 @@ RE	source	100644	rune/crates/rune/src/execution/heap/admission.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/boxed_iterator.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/cloning.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/collection_get.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/collections.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/collections/cursor.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/comparison.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/formatting.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/growth.rs
@@ -366,6 +368,7 @@ RE	source	100644	rune/crates/rune/src/execution/hir_walk.rs
 RE	source	100644	rune/crates/rune/src/execution/lower.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/array_iter.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/async_blocks.rs
+RE	source	100644	rune/crates/rune/src/execution/lower/collections.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/dynamic_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/generators.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/held.rs
@@ -427,6 +430,7 @@ RE	source	100644	rune/crates/rune/src/fmt/format.rs
 RE	source	100644	rune/crates/rune/src/fmt/mod.rs
 RE	source	100644	rune/crates/rune/src/fmt/output.rs
 RE	source	100644	rune/crates/rune/src/function/clone.rs
+RE	source	100644	rune/crates/rune/src/function/collections.rs
 RE	source	100644	rune/crates/rune/src/function/formatting.rs
 RE	source	100644	rune/crates/rune/src/function/held.rs
 RE	source	100644	rune/crates/rune/src/function/host.rs

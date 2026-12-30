@@ -60,6 +60,11 @@ pub fn module() -> Result<Module, ContextError> {
 
 	#[cfg(feature = "execution")]
 	m.mark_format_defaults();
+	#[cfg(feature = "execution")]
+	{
+		use crate::function::iter::marker;
+		m.iter = marker::COLLECTION | marker::ITERATOR;
+	}
 	Ok(m)
 }
 

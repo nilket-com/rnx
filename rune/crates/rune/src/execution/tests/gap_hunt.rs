@@ -1,5 +1,5 @@
 //! S0: local differential inventory, never an automatic routing or semantics change.
-//! Run `gap_hunt::corpus` with --ignored --exact, GAP_EXTERNAL and GAP_OUT set.
+//! Run `gap_hunt::corpus` with --ignored --exact, a new GAP_OUT. GAP_EXTERNAL overrides the bundled corpus.
 //! Every subject/frontend runs in a separate child: 2M fuel, 10 seconds, 128KiB
 //! per output stream. Corpus roles are fixed in gap_corpus.tsv; external roles
 //! are inventoried explicitly at runtime. Missing host modules are coverage gaps.
@@ -836,15 +836,24 @@ fn matrix() -> Vec<(String, String)> {
 	rows
 }
 
+fn s0_external() -> PathBuf {
+	std::env::var_os("GAP_EXTERNAL")
+		.map(PathBuf::from)
+		.unwrap_or_else(|| {
+			Path::new(env!("CARGO_MANIFEST_DIR"))
+				.join("../../tools/xtask/corpus/0185-s7b2-rnx-current16/repo")
+		})
+}
+
 #[test]
-#[ignore = "S0 explicit local corpus run; requires GAP_EXTERNAL and new GAP_OUT"]
+#[ignore = "S0 explicit local corpus run; requires new GAP_OUT"]
 fn corpus() {
 	let root = Path::new(env!("CARGO_MANIFEST_DIR"))
 		.parent()
 		.unwrap()
 		.parent()
 		.unwrap();
-	let external = PathBuf::from(std::env::var_os("GAP_EXTERNAL").expect("GAP_EXTERNAL required"));
+	let external = s0_external();
 	let out = PathBuf::from(std::env::var_os("GAP_OUT").expect("GAP_OUT required"));
 	fs::create_dir(&out).expect("GAP_OUT must be new");
 	let scratch = Scratch(std::env::temp_dir().join(format!("rune-gap-{}", std::process::id())));

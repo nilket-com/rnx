@@ -109,6 +109,18 @@ impl Store {
 			Value::Heap(h) => Some(self.entry(h)?.tag()?),
 			_ => receiver.primitive_type(),
 		};
+		if matches!(tag, Some(Type::HashMap | Type::HashSet)) && method == Method::IsEmpty {
+			return self.collection_call(
+				crate::function::collections::Operation::IsEmpty,
+				[receiver, Value::Unit, Value::Unit],
+			);
+		}
+		if tag == Some(Type::HashMap) && method == Method::ContainsKey {
+			return self.collection_call(
+				crate::function::collections::Operation::Contains,
+				[receiver, args[1], Value::Unit],
+			);
+		}
 		if tag == Some(Type::Bytes) && method == Method::IsEmpty {
 			self.argument(receiver, 0, MovedAccess::Read)?;
 			return Ok(Value::Bool(self.local_bytes(receiver)?.is_empty()));

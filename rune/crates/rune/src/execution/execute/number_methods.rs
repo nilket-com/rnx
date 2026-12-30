@@ -45,6 +45,10 @@ impl Executor {
 					if super::super::code::held_intrinsic(id).is_some() {
 						return self.text_call(store, function, base, out, id, start, count);
 					}
+					if let Some(operation) = crate::function::collections::Operation::from_id(id) {
+						return self
+							.collection_call(store, function, base, out, operation, start, count);
+					}
 					return self.byte_method_call(store, function, base, out, id, start, count);
 				}
 			},
@@ -91,6 +95,42 @@ impl Executor {
 }
 
 impl Executor {
+	/// A method of the library for any receiver that has it.
+	#[cold]
+	#[inline(never)]
+	#[allow(clippy::too_many_arguments)]
+	fn collection_call(
+		&mut self,
+		store: &mut Store,
+		function: &super::super::code::Function,
+		base: usize,
+		out: u32,
+		operation: crate::function::collections::Operation,
+		start: u32,
+		count: u32,
+	) -> Result<()> {
+		let invalid = || error(ErrorKind::InvalidCode);
+		if count != operation.arity() || out >= function.slots {
+			return Err(invalid());
+		}
+		let end = start.checked_add(count).ok_or_else(invalid)?;
+		let args = function
+			.args
+			.get(start as usize..end as usize)
+			.ok_or_else(invalid)?;
+		let mut values = [Value::Unit; 3];
+		for (value, &slot) in values.iter_mut().zip(args) {
+			if slot >= function.slots {
+				return Err(invalid());
+			}
+			*value = *self
+				.slots
+				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
+				.ok_or_else(invalid)?;
+		}
+		let result = store.collection_call(operation, values)?;
+		self.put(store, base + out as usize, result)
+	}
 	/// A method of the library for any receiver that has it.
 	#[cold]
 	#[inline(never)]
