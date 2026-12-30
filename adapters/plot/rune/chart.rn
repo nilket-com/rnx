@@ -18,6 +18,7 @@ impl Part {
 		self.set("label", text)
 	}
 
+	// also radar: the numbers at the center and at the rim
 	fn bounds(self, low, high) {
 		self.set("bounds", [low, high])
 	}
@@ -51,7 +52,8 @@ impl Part {
 		self.set("font_size", size)
 	}
 
-	// line, bar, scatter: one color for each value of this column
+	// line, fill_between, area, bar, box, violin, scatter, bubble: one color for each name in this
+	// column
 	fn series(self, field) {
 		self.set("series", field)
 	}
@@ -66,14 +68,34 @@ impl Part {
 		self.set("bin_width", width)
 	}
 
-	// bar, box: the part of its slot that it fills
+	// hexbin: from the center of a hexagon to a corner, 10 page units by default
+	fn radius(self, units) {
+		self.set("radius", units)
+	}
+
+	// heatmap: colors on both sides of white, which stands for zero
+	fn diverging(self) {
+		self.set("diverging", true)
+	}
+
+	// heatmap: the same around another number between the values
+	fn diverging_at(self, number) {
+		self.set("diverging_at", number)
+	}
+
+	// bar, box, violin: the part of its slot that it fills
 	fn bar_width(self, fraction) {
 		self.set("bar_width", fraction)
 	}
 
-	// bar, box: the part of its band that a category leaves free
+	// bar, box, violin: the part of its band that a category leaves free
 	fn category_gap(self, fraction) {
 		self.set("category_gap", fraction)
+	}
+
+	// bar: start at the number in this column, and not at zero
+	fn from(self, field) {
+		self.set("from", field)
 	}
 
 	// bar: stack the series of each category, outward from zero
@@ -81,17 +103,62 @@ impl Part {
 		self.set("stacked", true)
 	}
 
-	// stacked bar: show each nonnegative value as a share of its category
+	// stacked bar, pie, funnel: the value of each part, or its share, where it fits
+	fn inside(self, digits) {
+		self.set("inside", digits)
+	}
+
+	// stacked bar, area: show each nonnegative value as a share of its
+	// category or its x, and in a pie or a funnel with
+	// inside() the shares
 	fn percent(self) {
 		self.set("percent", true)
 	}
 
-	// bar: its value or stack total, with this many significant digits
+	// fill_between: a line at the numbers of this column, inside the area
+	fn middle(self, field) {
+		self.set("middle", field)
+	}
+
+	// waterfall: the bars with these names show the total, from zero
+	fn totals(self, names) {
+		self.set("totals", names)
+	}
+
+	// bar: its value or stack total, with this many significant digits.
+	// waterfall: its change or total
 	fn labels(self, digits) {
 		self.set("labels", digits)
 	}
 
-	// scatter: a factor of a radius of 3 page units. line: points of this size
+	// scatter, bubble: the names in this column stand beside the points
+	fn names(self, field) {
+		self.set("names", field)
+	}
+
+	// scatter, bubble: a straight line through the points of each series
+	fn trend(self) {
+		self.set("trend", true)
+	}
+
+	// line, scatter, bar: an error bar that goes this far to both sides
+	fn error(self, field) {
+		self.set("error", field)
+	}
+
+	// line, scatter, bar: an error bar from the number in one column to that in
+	// another
+	fn error_between(self, low, high) {
+		self.set("error_low", low).set("error_high", high)
+	}
+
+	// scatter, bubble: the numbers in this column give the colors
+	fn color(self, field) {
+		self.set("color", field)
+	}
+
+	// scatter: a factor of a radius of 3 page units. line: points of this size.
+	// bubble: a factor of a radius from 2 to 30
 	fn point_size(self, factor) {
 		self.set("point_size", factor)
 	}
@@ -156,8 +223,76 @@ pub fn box(x, y) {
 	Part { fields: #{ kind: "box", x, y } }
 }
 
+// how closely the numbers of each category lie, and their median
+pub fn violin(x, y) {
+	Part { fields: #{ kind: "violin", x, y } }
+}
+
 pub fn scatter(x, y) {
 	Part { fields: #{ kind: "scatter", x, y } }
+}
+
+// the area between two columns of numbers, such as a range around a line
+pub fn fill_between(x, lower, upper) {
+	Part { fields: #{ kind: "fill_between", x, lower, upper } }
+}
+
+// the area from zero to a column, or each series on the one before it
+pub fn area(x, y) {
+	Part { fields: #{ kind: "area", x, y } }
+}
+
+// the parts of a total: a column of names and one of numbers
+pub fn pie(names, values) {
+	Part { fields: #{ kind: "pie", x: names, y: values } }
+}
+
+// what is left from stage to stage: names, and numbers that do not grow
+pub fn funnel(names, values) {
+	Part { fields: #{ kind: "funnel", x: names, y: values } }
+}
+
+// how much of its own maximum each number reaches, as half rings
+pub fn dial(names, values, maxima) {
+	Part { fields: #{ kind: "dial", x: names, y: values, maximum: maxima } }
+}
+
+// each row as a shape around a center, with an axis for each column
+pub fn radar(columns) {
+	Part { fields: #{ kind: "radar", columns } }
+}
+
+// each row as a line across upright axes, one for each column
+pub fn parallel(columns) {
+	Part { fields: #{ kind: "parallel", columns } }
+}
+
+// four prices for each x: a hollow body rises from open to close, and a
+// filled one falls
+pub fn candlestick(x, open, high, low, close) {
+	Part { fields: #{ kind: "candlestick", x, open, high, low, close } }
+}
+
+// the changes of a total: each bar starts where the one before it ends
+pub fn waterfall(x, y) {
+	Part { fields: #{ kind: "waterfall", x, y } }
+}
+
+// circles whose size shows the numbers of a third column
+pub fn bubble(x, y, size) {
+	Part { fields: #{ kind: "bubble", x, y, size } }
+}
+
+// how many points lie in each hexagon of a grid. `palette` gives the colors
+// from 0 to the largest count
+pub fn hexbin(x, y) {
+	Part { fields: #{ kind: "hexbin", x, y } }
+}
+
+// a cell for each pair of names in two columns, colored by the number in a
+// third. `palette` gives the colors from the lowest to the highest value
+pub fn heatmap(x, y, value) {
+	Part { fields: #{ kind: "heatmap", x, y, value } }
 }
 
 // a dashed line at a value of the x axis; `.label(text)` names it
@@ -292,7 +427,19 @@ pub fn facets(area, columns, data, field, figure) {
 			ordered = true;
 			series = part.names;
 		}
-		if part.contains_key("x") {
+		if part.kind == "hexbin" || part.kind == "heatmap" || part.kind == "bubble" {
+			return Err(format!("facets: a {} has a scale of its own in each chart", part.kind));
+		}
+		if part.kind == "waterfall" {
+			return Err("facets: a waterfall has a legend of its own in each chart");
+		}
+		if part.kind == "scatter" && part.contains_key("color") {
+			return Err("facets: a scatter with colors has a scale of its own in each chart");
+		}
+		if part.kind == "parallel" || (part.kind == "radar" && !part.contains_key("bounds")) {
+			return Err(format!("facets: a {} has ranges of its own in each chart", part.kind));
+		}
+		if part.contains_key("x") || part.kind == "radar" {
 			marks.push(part);
 		}
 		parts.push(part);
@@ -304,13 +451,24 @@ pub fn facets(area, columns, data, field, figure) {
 	let found = [];
 	let horizontal = marks.len() > 1 && names_on_y(marks, data);
 	for mark in marks {
-		if let Some(column) = mark.get("series") {
+		// the names of these are series
+		let bare = mark.kind == "pie" || mark.kind == "funnel" || mark.kind == "dial";
+		let field = if bare { Some(mark.x) } else { mark.get("series") };
+		if let Some(column) = field {
 			if !(column is String) || !data.contains_key(column) {
 				return Err("facets: series must name a column");
 			}
 			collect_series(first, found, mark, data[column], column)?;
 		} else if marks.len() > 1 {
-			let own = if horizontal || mark.kind == "histogram" { mark.x } else { mark.y };
+			let own = if mark.kind == "fill_between" {
+				mark.get("middle").unwrap_or(mark.upper)
+			} else if mark.kind == "candlestick" {
+				mark.close
+			} else if horizontal || mark.kind == "histogram" {
+				mark.x
+			} else {
+				mark.y
+			};
 			collect_series(first, found, mark, [own], own)?;
 		}
 	}

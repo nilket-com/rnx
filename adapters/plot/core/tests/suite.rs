@@ -251,6 +251,18 @@ fn a_clip_holds_the_marks_and_nothing_else() {
 			x: "x".into(),
 			y: "y".into(),
 			series: None,
+			value: None,
+			size: None,
+			error: None,
+			from: None,
+			totals: Vec::new(),
+			lower: None,
+			middle: None,
+			body: None,
+			names: None,
+			trend: false,
+			columns: Vec::new(),
+			maximum: None,
 		};
 		Item::Chart(Box::new(Chart {
 			x: 0.0,

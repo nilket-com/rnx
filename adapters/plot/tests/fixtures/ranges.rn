@@ -1,0 +1,56 @@
+mod chart;
+mod page;
+use chart::{bar, figure, line, place, sheet, x_axis, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		month: ["Jan", "Feb", "Mar", "Apr"],
+		coldest: [-8.5, -6.0, (), 3.0],
+		warmest: [4.0, 7.5, 13.0, 19.0],
+		task: ["plan", "build", "test", "ship"],
+		begin: [1, 4, 9, 12],
+		finish: [4, 10, 13, 14],
+		before: [120.0, 3000.0, 45.0, 800.0],
+		after: [900.0, 700.0, 60.0, 20.0],
+		kind: ["a", "a", "b", "b"],
+	};
+	let bars = bar("month", "warmest").from("coldest");
+	let plain = [#{ kind: "bar", x: "month", y: "warmest", from: "coldest" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([bars])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([
+			bars.labels(3).bar_width(0.5),
+			y_axis().label("lowest to highest temperature"),
+		])),
+		place(656, 16, 608, 388, data, figure([
+			bar("finish", "task").from("begin").bar_width(0.6),
+			x_axis().label("day"),
+		])),
+		place(1296, 16, 608, 388, data, figure([
+			bar("task", "after").from("before").labels(3).bar_width(0.4),
+			y_axis().log(),
+		])),
+	]);
+	fs::write("ranges.svg", plot::svg(p)?)?;
+	fs::write("ranges.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].from", data, figure([bar("month", "warmest").from("task")]));
+	reject("figure[0].from", data, figure([bar("month", "warmest").from("nothing")]));
+	reject("figure[0].from", data, figure([bars.series("kind").stacked()]));
+	reject("figure[0].from", data, figure([line("begin", "warmest").from("coldest")]));
+	reject("data.coldest[0]", data, figure([bars, y_axis().log()]));
+	Ok(())
+}

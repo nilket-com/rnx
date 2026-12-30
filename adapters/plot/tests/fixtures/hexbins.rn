@@ -1,0 +1,46 @@
+mod chart;
+mod page;
+use chart::{facets, figure, hexbin, legend, line, palette, place, sheet, x_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		x: [0, 0, 0, 1, 2, 2, (), 1],
+		y: [0, 0, 0, 1, 2, 1, 1, None],
+		g: ["a", "a", "a", "a", "b", "b", "b", "b"],
+	};
+	let h = hexbin("x", "y");
+	let plain = [#{ kind: "hexbin", x: "x", y: "y", radius: 10 }];
+	println!("{}", plot::svg(sheet(640, 360, "#ffffff", data, figure([h])))? ==
+		plot::svg(sheet(640, 360, "#ffffff", data, plain))?);
+	let blues = palette(["#cde2fb", "#0d366b"]);
+	let p = page::page(1280, 360, "#191919", [
+		place(0, 0, 640, 360, data, figure([h])),
+		place(640, 0, 640, 360, data, figure([h.radius(25), blues, legend().hide()])),
+	]);
+	fs::write("hexbins.svg", plot::svg(p)?)?;
+	fs::write("hexbins.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].x", data, figure([hexbin("g", "y")]));
+	reject("figure[0].radius", data, figure([h.radius(0)]));
+	reject("figure[0].labels", data, figure([h.labels(3)]));
+	reject("figure[0].series", data, figure([h.series("g")]));
+	reject("figure[1].scale", data, figure([h, x_axis().log()]));
+	reject("figure[0]", data, figure([h, line("x", "y")]));
+	reject("figure[1].only", data, figure([h, legend().only()]));
+	if facets([0, 0, 640, 360], 2, data, "g", figure([h])).is_ok() {
+		println!("expected an error of facets");
+	}
+	Ok(())
+}

@@ -1,0 +1,49 @@
+mod chart;
+mod page;
+use chart::{facets, figure, heatmap, legend, line, palette, place, sheet, x_axis, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		region: ["north", "north", "south", "south", "west"],
+		quarter: ["Q1", "Q2", "Q1", "Q2", "Q2"],
+		margin: [-20, 10.5, 60, (), 0],
+	};
+	let h = heatmap("region", "quarter", "margin");
+	let plain = [#{ kind: "heatmap", x: "region", y: "quarter", value: "margin" }];
+	println!("{}", plot::svg(sheet(640, 360, "#ffffff", data, figure([h])))? ==
+		plot::svg(sheet(640, 360, "#ffffff", data, plain))?);
+	let p = page::page(1280, 360, "#ffffff", [
+		place(0, 0, 640, 360, data, figure([h])),
+		place(640, 0, 640, 360, data, figure([h.diverging(), legend().hide()])),
+	]);
+	fs::write("heatmaps.svg", plot::svg(p)?)?;
+	fs::write("heatmaps.png", plot::png(p, "1x")?)?;
+
+	let twice = #{ region: ["a", "a"], quarter: ["b", "b"], margin: [1, 1] };
+	reject("data.region[1]", twice, figure([h]));
+	reject("figure[0].x", data, figure([heatmap("margin", "quarter", "margin")]));
+	reject("figure[0].value", data, figure([heatmap("region", "quarter", "region")]));
+	reject("figure[0].diverging_at", data, figure([h.diverging_at(60)]));
+	reject("figure[0].diverging_at", data, figure([h.diverging().diverging_at(5)]));
+	reject("figure[0].series", data, figure([h.series("region")]));
+	reject("figure[1].bounds", data, figure([h, y_axis().bounds(0, 1)]));
+	reject("figure[1].colors", data, figure([h, palette(["#ffffff"])]));
+	reject("figure[0]", data, figure([h, line("region", "margin")]));
+	reject("figure[1].only", data, figure([h, legend().only()]));
+	if facets([0, 0, 640, 360], 2, data, "region", figure([h, x_axis().hide()])).is_ok() {
+		println!("expected an error of facets");
+	}
+	Ok(())
+}

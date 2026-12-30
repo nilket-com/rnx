@@ -7,6 +7,7 @@ fn example(up: bool, percent: bool, values: [f64; 5]) -> Chart {
 	chart(
 		Kind::Bar {
 			stacked: true,
+			inside: None,
 			percent,
 			bar_width: 0.8,
 			category_gap: 0.0,
@@ -158,4 +159,104 @@ fn one_visible_slot_still_costs_all_category_series_pairs() {
 	budget.slots = 6;
 	assert_eq!(plan(&at, &parts, &mut budget).unwrap().slots, 1);
 	assert_eq!(budget.slots, 0);
+}
+
+/// The texts inside the bars: where they are, and their color.
+fn inside(shapes: &[Shape]) -> Vec<(f64, f64, String, Color)> {
+	let bars = rects(shapes);
+	let of = |s: &Shape| match s {
+		Shape::Text(t) => {
+			let holds = |r: &Rect| {
+				(r.x..r.x + r.width).contains(&t.x) && (r.y..r.y + r.height).contains(&t.y)
+			};
+			bars.iter()
+				.any(holds)
+				.then(|| (t.x, t.y, t.text.clone(), t.fill))
+		}
+		_ => None,
+	};
+	shapes.iter().filter_map(of).collect()
+}
+
+#[test]
+fn a_segment_holds_its_own_value() {
+	for up in [true, false] {
+		for percent in [false, true] {
+			let values = if percent {
+				[3., 2., 5., 0.02, 4.98]
+			} else {
+				[3., -2., 4., 0.02, 1.]
+			};
+			let mut c = example(up, percent, values);
+			let Part::Mark(mark) = &mut c.figure[0] else {
+				unreachable!("a mark")
+			};
+			let Kind::Bar {
+				inside: digits,
+				labels,
+				..
+			} = &mut mark.kind
+			else {
+				unreachable!("a bar")
+			};
+			(*digits, *labels) = (Some(2), None);
+			let shapes = whole(&c).unwrap();
+			let got = inside(&shapes);
+			let texts: Vec<_> = got.iter().map(|t| t.2.as_str()).collect();
+			// the segment of 0.02 has no room
+			let want: &[&str] = if percent {
+				&["30", "20", "50", "100"]
+			} else {
+				&["3", "-2", "4", "1"]
+			};
+			assert_eq!(texts, want, "{up}");
+			// after the three swatches of the legend
+			let bars = &rects(&shapes)[3..];
+			for ((x, y, _, ink), i) in got.iter().zip(0..) {
+				near(*x, bars[i].x + bars[i].width / 2.0);
+				near(*y, bars[i].y + bars[i].height / 2.0 + MIDDLE * TICK);
+				assert_eq!(*ink, Theme::on(bars[i].fill.unwrap()).ink);
+			}
+		}
+	}
+	let mut c = example(true, false, [1.; 5]);
+	if let Part::Mark(mark) = &mut c.figure[0] {
+		mark.kind = Kind::Bar {
+			stacked: false,
+			inside: Some(3),
+			percent: false,
+			bar_width: 0.8,
+			category_gap: 0.0,
+			labels: None,
+		};
+	}
+	assert_eq!(path(&c), "items[0].figure[0].inside");
+}
+
+#[test]
+fn a_series_of_the_names_gives_colors_only() {
+	let data = || vec![strs("x", &["a", "b", "c"]), nums("y", &[1.0, 2.0, 3.0])];
+	let plain = rects(&marks(&chart(BARS, None, data()), SQUARE).unwrap());
+	let colored = rects(&marks(&chart(BARS, Some("x"), data()), SQUARE).unwrap());
+	assert_eq!(colored.len(), 3);
+	for (i, (a, b)) in plain.iter().zip(&colored).enumerate() {
+		assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+		assert_eq!(b.fill, Some(ON_LIGHT[i]));
+	}
+	// a script can still set the order of the colors
+	let mut c = chart(BARS, Some("x"), data());
+	let order = ["c", "b", "a"].map(String::from).to_vec();
+	c.figure.push(Part::SeriesOrder(order));
+	let ordered = rects(&marks(&c, SQUARE).unwrap());
+	assert_eq!(ordered[0].fill, Some(ON_LIGHT[2]));
+	assert_eq!(
+		(ordered[0].x, ordered[0].width),
+		(plain[0].x, plain[0].width)
+	);
+	// beside other bars, each series has its slot as before
+	let mut c = chart(BARS, Some("x"), data());
+	c.data.push(nums("z", &[1.0; 3]));
+	also(&mut c, BARS, "x", "z", None);
+	let four = rects(&marks(&c, SQUARE).unwrap());
+	near(four[0].width, plain[0].width / 4.0);
 }

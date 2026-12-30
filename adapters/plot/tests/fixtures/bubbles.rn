@@ -1,0 +1,51 @@
+mod chart;
+mod page;
+use chart::{bubble, facets, figure, line, palette, place, scatter, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		income: [2.0, 9.5, 14.0, 21.0, 33.0],
+		life: [61, 70, 72, 79, 82],
+		people: [220, 1400, 85, 330, ()],
+		growth: [2.4, 0.4, -0.3, 0.9, 0.1],
+		region: ["south", "east", "south", "west", "west"],
+	};
+	let b = bubble("income", "life", "people");
+	let plain = [#{ kind: "bubble", x: "income", y: "life", size: "people", point_size: 1 }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([b])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([b.color("growth")])),
+		place(656, 16, 608, 388, data, figure([scatter("income", "life").color("growth").point_size(3)])),
+		place(1296, 16, 608, 388, data, figure([b.series("region").point_size(0.75)])),
+	]);
+	fs::write("bubbles.svg", plot::svg(p)?)?;
+	fs::write("bubbles.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].size", data, figure([bubble("income", "life", "region")]));
+	reject("figure[0].color", data, figure([b.color("region")]));
+	reject("figure[0].series", data, figure([b.color("growth").series("region")]));
+	reject("figure[0].stroke_width", data, figure([b.stroke_width(2)]));
+	reject("figure[0].point_size", data, figure([b.point_size(9)]));
+	reject("figure[0]", data, figure([b.color("growth"), line("income", "life")]));
+	reject("figure[1]", data, figure([b, b]));
+	reject("figure[1].colors", data, figure([b.color("growth"), palette(["#ffffff"])]));
+	for mark in [b, scatter("income", "life").color("growth")] {
+		if facets([0, 0, 640, 420], 2, data, "region", figure([mark])).is_ok() {
+			println!("expected an error of facets");
+		}
+	}
+	Ok(())
+}

@@ -1,6 +1,6 @@
 //! SVG output. Each glyph is defined once and placed with `use`.
 use crate::font::{Face, Fonts};
-use crate::layout::{Shape, layout};
+use crate::layout::{AREA, BUBBLE, Shape, layout};
 use crate::{
 	Circle, Color, Error, Gradient, Item, Line, MAX_OUTPUT_BYTES, Page, Rect, Stroke, Text,
 };
@@ -284,14 +284,27 @@ impl Document<'_> {
 				num(*y),
 				num(*r)
 			)),
-			Shape::Polygon(points, fill) => {
+			Shape::Bubble(x, y, r, color) => {
+				let (fill, edge, width) = BUBBLE;
+				self.out.push(&format!(
+					"<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{color}\" fill-opacity=\"{fill}\" stroke=\"{color}\" stroke-width=\"{width}\" stroke-opacity=\"{edge}\"/>\n",
+					num(*x),
+					num(*y),
+					num(*r)
+				))
+			}
+			Shape::Polygon(points, fill) | Shape::Area(points, fill) => {
 				self.out.push("<path d=\"")?;
 				for (i, (x, y)) in points.iter().enumerate() {
 					let command = if i == 0 { 'M' } else { 'L' };
 					self.out
 						.push(&format!("{command}{} {}", num(*x), num(*y)))?;
 				}
-				self.out.push(&format!("Z\" fill=\"{fill}\"/>\n"))
+				let seen = match shape {
+					Shape::Area(..) => format!(" fill-opacity=\"{AREA}\""),
+					_ => String::new(),
+				};
+				self.out.push(&format!("Z\" fill=\"{fill}\"{seen}/>\n"))
 			}
 			Shape::Clip(r) => {
 				let id = self.clips;

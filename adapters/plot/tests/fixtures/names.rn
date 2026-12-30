@@ -1,0 +1,45 @@
+mod chart;
+mod page;
+use chart::{bar, bubble, figure, line, place, scatter, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		rain: [16.0, 763.0, 25.0, 1168.0, 1528.0, 602.0],
+		heat: [19.2, 7.0, 22.1, 12.9, 16.3, 10.8],
+		people: [10.0, 0.7, 10.2, 8.3, 14.0, 9.0],
+		city: ["Lima", "Oslo", "Cairo", "New York", "Tokyo", ()],
+		coast: ["yes", "yes", "no", "yes", "yes", "no"],
+	};
+	let points = scatter("rain", "heat").names("city").trend();
+	let plain = [#{ kind: "scatter", x: "rain", y: "heat", names: "city", trend: true }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([points])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([points])),
+		place(656, 16, 608, 388, data, figure([scatter("rain", "heat").series("coast").trend()])),
+		place(1296, 16, 608, 388, data, figure([
+			bubble("rain", "heat", "people").names("city").point_size(0.8),
+		])),
+	]);
+	fs::write("names.svg", plot::svg(p)?)?;
+	fs::write("names.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].names", data, figure([points.names("rain")]));
+	reject("figure[0].names", data, figure([points.names("nothing")]));
+	reject("figure[0].trend", data, figure([scatter("coast", "heat").trend()]));
+	reject("figure[0].trend", data, figure([line("rain", "heat").trend()]));
+	reject("figure[0].names", data, figure([bar("coast", "heat").names("city")]));
+	Ok(())
+}

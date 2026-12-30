@@ -2,7 +2,10 @@
 //! in both signs. No case may panic, or take longer than its time.
 use crate::scale::{Domain, Step};
 use crate::stats::{Bins, MAX_BINS};
-use crate::{Axis, Chart, Color, Column, Item, Kind, MAX_TICKS, Mark, Page, Part, Scale, Values};
+use crate::{
+	Axis, Chart, Color, Column, Item, Kind, MAX_TICKS, Mark, Middle, Page, Part, Reach, Scale,
+	Values,
+};
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, mpsc};
@@ -180,7 +183,15 @@ fn ticks_of_every_size() {
 	only(&kinds, &["ticks", "gives more than 1000 ticks"]);
 }
 
-fn figure(kind: Kind, log: bool, [a, b]: [f64; 2]) -> Chart {
+/// What a mark has beside its two columns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Extra {
+	Nothing,
+	Errors,
+	From,
+	Trend,
+}
+fn figure(kind: Kind, log: bool, extra: Extra, [a, b]: [f64; 2]) -> Chart {
 	let numbers = |name: &str, list: &[f64]| Column {
 		name: name.into(),
 		values: Values::Numbers(list.iter().map(|v| Some(*v)).collect()),
@@ -191,24 +202,82 @@ fn figure(kind: Kind, log: bool, [a, b]: [f64; 2]) -> Chart {
 	};
 	// one bar for each category
 	let bar = matches!(kind, Kind::Bar { .. });
-	let data = match kind {
-		Kind::Bar { .. } => vec![
+	let mut data = match kind {
+		Kind::Bar { .. } | Kind::Waterfall { .. } => vec![
 			Column {
 				name: "x".into(),
 				values: Values::Strings(["a", "b"].map(|v| Some(v.into())).to_vec()),
 			},
 			numbers("y", &[a, b]),
 		],
-		Kind::Box { .. } => vec![names, numbers("y", &[a, b, b, a])],
+		Kind::Heatmap { .. } => {
+			let upper = Column {
+				name: "y".into(),
+				values: Values::Strings(["c", "d", "c", "d"].map(|v| Some(v.into())).to_vec()),
+			};
+			vec![names, upper, numbers("v", &[a, b, b, a])]
+		}
+		Kind::Box { .. } | Kind::Violin { .. } => vec![names, numbers("y", &[a, b, b, a])],
+		Kind::Bubble { .. } => vec![
+			numbers("x", &[1.0, 2.0, 3.0, 4.0]),
+			numbers("y", &[a, a, b, b]),
+			numbers("v", &[b, a, a, b]),
+		],
+		Kind::Area { .. } => vec![
+			numbers("x", &[a.min(b), a.max(b)]),
+			numbers("y", &[a.abs(), b.abs()]),
+		],
+		Kind::Radar { .. } | Kind::Parallel => vec![
+			numbers("x", &[a, b]),
+			numbers("y", &[b, a]),
+			numbers("z", &[a, a]),
+		],
+		Kind::Dial { .. } => vec![
+			Column {
+				name: "x".into(),
+				values: Values::Strings(["a", "b"].map(|v| Some(v.into())).to_vec()),
+			},
+			numbers("y", &[a.abs().min(b.abs()), b.abs()]),
+			numbers("m", &[a.abs().max(b.abs()), b.abs()]),
+		],
+		Kind::Pie { .. } | Kind::Funnel { .. } => vec![
+			Column {
+				name: "x".into(),
+				values: Values::Strings(["a", "b"].map(|v| Some(v.into())).to_vec()),
+			},
+			numbers("y", &[a.abs().max(b.abs()), a.abs().min(b.abs())]),
+		],
+		Kind::Candle => vec![
+			numbers("x", &[a.min(b), a.max(b)]),
+			numbers("y", &[a.max(b), a.max(b)]),
+			numbers("v", &[a.min(b), a.min(b)]),
+			numbers("o", &[a, b]),
+			numbers("c", &[b, b]),
+		],
+		Kind::Band => vec![
+			numbers("x", &[a.min(b), a.max(b)]),
+			numbers("y", &[a.max(b), a.max(b)]),
+			numbers("v", &[a.min(b), a.max(b)]),
+		],
 		_ => vec![numbers("x", &[a, a, b, b]), numbers("y", &[b, a, a, b])],
 	};
+	let colored = matches!(kind, Kind::Heatmap { .. } | Kind::Bubble { .. });
+	if extra == Extra::From {
+		data.push(numbers("from", &[b, a]));
+	}
+	if extra == Extra::Errors {
+		let rows = data[0].values.len();
+		data.push(numbers("low", &vec![a.min(b); rows]));
+		data.push(numbers("high", &vec![a.max(b); rows]));
+	}
 	let scale = if log { Scale::Log } else { Scale::Linear };
 	let axis = Axis {
-		scale: Some(scale),
-		bounds: (bar && log).then_some((a, b)),
+		scale: (!matches!(kind, Kind::Heatmap { .. })).then_some(scale),
+		bounds: (bar && log && extra != Extra::From).then_some((a, b)),
 		..Axis::default()
 	};
-	Chart {
+	let wide = matches!(kind, Kind::Radar { .. } | Kind::Parallel);
+	let mut chart = Chart {
 		x: 0.0,
 		y: 0.0,
 		width: 500.0,
@@ -220,10 +289,35 @@ fn figure(kind: Kind, log: bool, [a, b]: [f64; 2]) -> Chart {
 				x: "x".into(),
 				y: "y".into(),
 				series: None,
+				value: colored.then(|| "v".into()),
+				size: matches!(kind, Kind::Bubble { .. }).then(|| "v".into()),
+				error: (extra == Extra::Errors)
+					.then(|| Reach::Between("low".into(), "high".into())),
+				from: (extra == Extra::From).then(|| "from".into()),
+				totals: Vec::new(),
+				lower: matches!(kind, Kind::Band | Kind::Candle).then(|| "v".into()),
+				middle: matches!(kind, Kind::Band).then(|| "y".into()),
+				body: matches!(kind, Kind::Candle).then(|| ("o".into(), "c".into())),
+				names: None,
+				trend: extra == Extra::Trend,
+				columns: if wide {
+					["x", "y", "z"].map(String::from).to_vec()
+				} else {
+					Vec::new()
+				},
+				maximum: matches!(kind, Kind::Dial { .. }).then(|| "m".into()),
 			}),
 			Part::YAxis(axis),
 		],
+	};
+	let round = matches!(
+		kind,
+		Kind::Pie { .. } | Kind::Funnel { .. } | Kind::Dial { .. }
+	);
+	if wide || round {
+		chart.figure.truncate(1);
 	}
+	chart
 }
 
 #[test]
@@ -233,6 +327,63 @@ fn charts_of_every_size() {
 		for (kind, scales) in [
 			(Kind::Histogram { bin_width: None }, &[false][..]),
 			(Kind::Scatter { point_size: 2.0 }, &[false, true]),
+			(Kind::Hexbin { radius: 10.0 }, &[false]),
+			(Kind::Band, &[false, true]),
+			(Kind::Candle, &[false, true]),
+			(Kind::Area { percent: false }, &[false]),
+			(Kind::Parallel, &[false]),
+			(
+				Kind::Dial {
+					inside: Some(3),
+					percent: true,
+				},
+				&[false],
+			),
+			(Kind::Radar { bounds: None }, &[false]),
+			(
+				Kind::Radar {
+					bounds: Some((pair[0].min(pair[1]), pair[0].max(pair[1]))),
+				},
+				&[false],
+			),
+			(
+				Kind::Funnel {
+					inside: Some(3),
+					percent: true,
+				},
+				&[false],
+			),
+			(
+				Kind::Pie {
+					inside: Some(3),
+					percent: false,
+				},
+				&[false],
+			),
+			(
+				Kind::Pie {
+					inside: Some(3),
+					percent: true,
+				},
+				&[false],
+			),
+			(Kind::Area { percent: true }, &[false]),
+			(Kind::Bubble { point_size: 1.0 }, &[false, true]),
+			(Kind::Heatmap { middle: None }, &[false]),
+			(
+				Kind::Waterfall {
+					bar_width: 0.9,
+					category_gap: 0.0,
+					labels: Some(3),
+				},
+				&[false],
+			),
+			(
+				Kind::Heatmap {
+					middle: Some(Middle::Zero),
+				},
+				&[false],
+			),
 			(
 				Kind::Box {
 					bar_width: 0.6,
@@ -241,8 +392,16 @@ fn charts_of_every_size() {
 				&[false, true],
 			),
 			(
+				Kind::Violin {
+					bar_width: 0.8,
+					category_gap: 0.0,
+				},
+				&[false],
+			),
+			(
 				Kind::Bar {
 					stacked: false,
+					inside: None,
 					percent: false,
 					bar_width: 0.9,
 					category_gap: 0.0,
@@ -251,17 +410,26 @@ fn charts_of_every_size() {
 				&[false, true],
 			),
 		] {
-			cases.extend(scales.iter().map(|log| (kind, *log, pair)));
+			cases.extend(scales.iter().map(|log| (kind, *log, Extra::Nothing, pair)));
+			if matches!(kind, Kind::Scatter { .. } | Kind::Bar { .. }) {
+				cases.extend(scales.iter().map(|log| (kind, *log, Extra::Errors, pair)));
+			}
+			if matches!(kind, Kind::Scatter { .. }) {
+				cases.extend(scales.iter().map(|log| (kind, *log, Extra::Trend, pair)));
+			}
+			if matches!(kind, Kind::Bar { .. }) {
+				cases.extend(scales.iter().map(|log| (kind, *log, Extra::From, pair)));
+			}
 		}
 	}
-	let kinds = timed(cases, |(kind, log, pair)| {
+	let kinds = timed(cases, |(kind, log, extra, pair)| {
 		let white = Color::parse("#ffffff").unwrap();
 		let page = Page {
 			width: 500.0,
 			height: 300.0,
 			background: white,
 			fonts: vec![],
-			items: vec![Item::Chart(Box::new(figure(*kind, *log, *pair)))],
+			items: vec![Item::Chart(Box::new(figure(*kind, *log, *extra, *pair)))],
 		};
 		let finite = |text: &str| {
 			!["inf", "NaN", "nan"].iter().any(|w| {

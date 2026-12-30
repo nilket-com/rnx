@@ -1,6 +1,6 @@
 //! PNG output, from the same page and the same glyph outlines.
 use crate::font::{Face, Fonts};
-use crate::layout::{Shape, layout};
+use crate::layout::{AREA, BUBBLE, Shape, layout};
 use crate::{
 	Circle, Color, Error, Gradient, Item, Line, MAX_OUTPUT_BYTES, MAX_PIXELS, Page, Rect, Stroke,
 	Text,
@@ -269,7 +269,18 @@ impl Canvas<'_> {
 					self.fill(&path, *fill);
 				}
 			}
-			Shape::Polygon(points, fill) => {
+			Shape::Bubble(x, y, r, color) => {
+				let (fill, edge, width) = BUBBLE;
+				if let Some(path) = PathBuilder::from_circle(*x as f32, *y as f32, *r as f32) {
+					let color = *color;
+					self.opacity = fill;
+					self.fill(&path, color);
+					self.opacity = edge;
+					self.stroke(&path, Stroke { color, width }, LineJoin::Miter);
+					self.opacity = 1.0;
+				}
+			}
+			Shape::Polygon(points, color) | Shape::Area(points, color) => {
 				let mut b = PathBuilder::new();
 				for (i, (x, y)) in points.iter().enumerate() {
 					if i == 0 {
@@ -280,7 +291,11 @@ impl Canvas<'_> {
 				}
 				b.close();
 				if let Some(path) = b.finish() {
-					self.fill(&path, *fill);
+					if matches!(shape, Shape::Area(..)) {
+						self.opacity = AREA;
+					}
+					self.fill(&path, *color);
+					self.opacity = 1.0;
 				}
 			}
 			Shape::Clip(r) => {

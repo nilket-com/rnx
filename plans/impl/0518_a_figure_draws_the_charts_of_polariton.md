@@ -58,4 +58,42 @@ whole run of `rnx-plot`, with the reading of the columns:
   which 0.10 s make the list of names.
 - The test of ADR 0508 with a million points passes.
 
-Not run yet: the gate, and Control 8 on the first machine.
+On the first machine, on the signed commit unless the text names the
+candidate:
+
+- The six stages of the final for the chart package pass. They hold 186
+  tests.
+- Control 7, on the candidate 30bbd548: with release builds of the base
+  and of the candidate, the 11 fixtures give the same bytes in all 37
+  files and texts.
+- Control 8, on the candidate, with a release build on a quiet machine,
+  three runs of each. A hexbin of a million rows takes 0.13 to 0.14 s as
+  SVG and 0.15 s as PNG. Four violins of a million rows in all take 0.41
+  to 0.43 s in either format, of which less than 0.10 s read the columns
+  and make the names. The peak of the memory is 111 MiB for the hexbin
+  and 285 MiB for the violins. Both SVG files are the same bytes as on
+  the second machine.
+- The engine and `rnx` are those of ADR 0517, because nothing outside
+  `adapters/plot` changes. Their suites were run by the final only.
+
+Fable accepted the plan and the candidate 30bbd548 on the second
+machine, and Gemini on the first (seq 61506). It was signed as 59665a60
+on plan 0a573cf6, with the same trees.
+
+### The gate and the final
+
+The gate passed all 32 per-record rows and all 32 cumulative rows. Per
+record every count is that of ADR 0517. Every cumulative row is at least
+0.92% below its anchor.
+
+FINAL-v1 on the signed 59665a60 is the one complete final. It passed all
+123 checks in 4,420.0 s (RESULT a19f6d28). It started with 193.5 GB free
+by its own record and ended with 134.3 GB. The lowest was 122.5 GB, read
+every 5 s; the start less the peak of the build, 72.8 GB, is 120.7 GB.
+
+The gate of the final (RESULT 82339001) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT fad0e28e). Before
+the start, that commit also passed the subjects, the preflight, the
+check of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 24fab795.

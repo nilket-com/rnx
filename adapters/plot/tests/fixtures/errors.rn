@@ -1,0 +1,50 @@
+mod chart;
+mod page;
+use chart::{bar, figure, line, place, scatter, sheet, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		month: ["Jan", "Jan", "Feb", "Feb", "Mar", "Mar"],
+		team: ["red", "blue", "red", "blue", "red", "blue"],
+		speed: [12.0, 9.5, 14.0, 11.0, 15.5, 16.0],
+		spread: [1.5, 0.8, 2.0, (), 1.0, 2.5],
+		day: [1, 1, 2, 2, 3, 3],
+		low: [11.0, 9.0, 13.0, 10.0, 15.0, 13.0],
+		high: [14.5, 10.0, 17.0, 11.5, 16.0, 17.0],
+	};
+	let bars = bar("month", "speed").series("team").error("spread");
+	let plain = [#{ kind: "bar", x: "month", y: "speed", series: "team", error: "spread" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([bars])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([bars.labels(3).category_gap(0.2)])),
+		place(656, 16, 608, 388, data, figure([
+			line("day", "speed").series("team").point_size(1).error("spread"),
+		])),
+		place(1296, 16, 608, 388, data, figure([scatter("speed", "month").error_between("low", "high")])),
+	]);
+	fs::write("errors.svg", plot::svg(p)?)?;
+	fs::write("errors.png", plot::png(p, "1x")?)?;
+
+	let points = scatter("day", "speed");
+	reject("figure[0].error", data, figure([points.error("team")]));
+	reject("figure[0].error", data, figure([points.error("nothing")]));
+	reject("figure[0].error", data, figure([points.error("spread").error_between("low", "high")]));
+	reject("figure[0].error_high", data, [#{ kind: "scatter", x: "day", y: "speed", error_low: "low" }]);
+	reject("figure[0].error", data, figure([bars.stacked()]));
+	reject("figure[0].error", data, figure([chart::box("month", "speed").error("spread")]));
+	reject("data.speed[0]", data, figure([points.error("speed"), y_axis().log()]));
+	Ok(())
+}

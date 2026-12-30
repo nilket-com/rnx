@@ -1,0 +1,43 @@
+mod chart;
+mod page;
+use chart::{bar, box, figure, place, sheet};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		year: ["2024", "2024", "2024", "2025", "2025", "2025"],
+		part: ["rent", "food", "fun", "rent", "food", "fun"],
+		cost: [820.0, 410.5, 13.5, 860.0, 455.0, 190.0],
+	};
+	let teams = #{ team: ["red", "blue", "green"], speed: [12.0, 9.5, 14.0] };
+	let stack = bar("year", "cost").series("part").stacked().inside(3);
+	let plain = [#{ kind: "bar", x: "year", y: "cost", series: "part", stacked: true, inside: 3 }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([stack])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([stack.labels(4)])),
+		place(656, 16, 608, 388, data, figure([
+			bar("cost", "year").series("part").stacked().percent().inside(2),
+		])),
+		place(1296, 16, 608, 388, teams, figure([bar("team", "speed").series("team").labels(3)])),
+	]);
+	fs::write("values.svg", plot::svg(p)?)?;
+	fs::write("values.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].inside", data, figure([stack.inside(0)]));
+	reject("figure[0].inside", data, figure([stack.inside(18)]));
+	reject("figure[0].inside", teams, figure([bar("team", "speed").inside(3)]));
+	reject("figure[0].inside", data, figure([box("year", "cost").inside(3)]));
+	Ok(())
+}

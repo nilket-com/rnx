@@ -59,6 +59,15 @@ pub struct Axis {
 	pub hide_labels: bool,
 }
 
+/// The value in the middle of the colors of a heatmap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Middle {
+	/// Zero if it lies between the values, and halfway between them otherwise.
+	Zero,
+	/// This number, which must lie between the values.
+	At(f64),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
 	/// A factor of a stroke of 2 page units, 1 by default.
@@ -73,17 +82,87 @@ pub enum Kind {
 		category_gap: f64,
 		/// Significant digits of the value at the end of a bar.
 		labels: Option<u32>,
+		/// Significant digits of the value of each segment of a stack, or of
+		/// its share, inside the segment where it fits.
+		inside: Option<u32>,
 		/// Series share one slot, with a separate total on each side of zero.
 		stacked: bool,
 		/// Nonnegative shares of each category. Requires stacking.
 		percent: bool,
 	},
+	/// Changes of a running total, each a bar from the total before it to the
+	/// one after it. Fractions of a slot and of a band, 0.9 and 0 by default.
+	Waterfall {
+		bar_width: f64,
+		category_gap: f64,
+		/// Significant digits of the change, or of the total, at each bar.
+		labels: Option<u32>,
+	},
+	/// The area between two numbers at each x, which increase in a series.
+	/// `y` is the column of the upper one.
+	Band,
+	/// The numbers of each series on those of the series before it, from
+	/// zero. The rows may have any order.
+	Area {
+		/// Shares of the total at each x.
+		percent: bool,
+	},
+	/// The parts of a total, from the names on x and the numbers on y. A
+	/// figure with a pie has no other mark and no axes.
+	Pie {
+		/// Significant digits of the value or the share in each slice.
+		inside: Option<u32>,
+		/// Write shares in the slices. Requires `inside`.
+		percent: bool,
+	},
+	/// Each row as a closed line around a center, with an axis for each of the
+	/// columns. `x` and `y` are not read. A figure with a radar has no other
+	/// mark and no axes.
+	Radar {
+		/// The numbers at the center and at the rim. Without them each column
+		/// has a range of its own.
+		bounds: Option<(f64, f64)>,
+	},
+	/// Each row as a line across upright axes, one for each of the columns.
+	/// `x` and `y` are not read. It has the figure for itself too.
+	Parallel,
+	/// What is left of the first number from stage to stage, from the names
+	/// on x and the numbers on y. It has no axes either.
+	Funnel {
+		/// Significant digits of the value or the share of each stage.
+		inside: Option<u32>,
+		/// Write shares of the first stage. Requires `inside`.
+		percent: bool,
+	},
+	/// The part of its own maximum that each number reaches, from the names on
+	/// x and the numbers on y. It has no axes either.
+	Dial {
+		/// Significant digits of the value or the share of each ring.
+		inside: Option<u32>,
+		/// Write shares of the maximum. Requires `inside`.
+		percent: bool,
+	},
+	/// The opening, highest, lowest and closing price at each x, which
+	/// increases. `y` is the column of the highest one.
+	Candle,
 	/// Counts of the numbers on x. Its `y` is no column but the label.
 	Histogram { bin_width: Option<f64> },
 	/// Fractions of a slot and of a band, 0.6 and 0 by default.
 	Box { bar_width: f64, category_gap: f64 },
+	/// Fractions of a slot and of a band, 0.8 and 0 by default.
+	Violin { bar_width: f64, category_gap: f64 },
+	/// Counts of points in hexagons of this radius in page units, 10 by
+	/// default. It is the only mark of its figure.
+	Hexbin { radius: f64 },
+	/// A cell for each pair of names, colored by the value of its row. It is
+	/// the only mark of its figure. The colors go from the lowest to the
+	/// highest value, and over the middle if there is one.
+	Heatmap { middle: Option<Middle> },
 	/// A factor of a radius of 3 page units, 1 by default.
 	Scatter { point_size: f64 },
+	/// Circles that show the numbers of a column by their size. A factor of a
+	/// radius from 2 to 30 page units, 1 by default.
+	Bubble { point_size: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +185,49 @@ pub struct Mark {
 	pub x: String,
 	pub y: String,
 	pub series: Option<String>,
+	/// The column of numbers that the colors show. A heatmap needs one, and a
+	/// scatter and a bubble can have one. Such a mark is the only one of its
+	/// figure.
+	pub value: Option<String>,
+	/// The column that the size of a bubble shows. Other marks have none.
+	pub size: Option<String>,
+	/// The error bars of a line, a scatter or a bar without a stack. Other
+	/// marks have none.
+	pub error: Option<Reach>,
+	/// The column of the numbers where bars start, in the place of zero. A
+	/// stack has none, nor have other marks.
+	pub from: Option<String>,
+	/// The names where a waterfall shows its total in the place of a change.
+	/// Other marks have none.
+	pub totals: Vec<String>,
+	/// The column of the lower number of a band or the lowest of a candle,
+	/// which both need, and of a line in a band. Other marks have none.
+	pub lower: Option<String>,
+	pub middle: Option<String>,
+	/// The columns where the body of a candle opens and closes. Only a candle
+	/// has them, and it needs them.
+	pub body: Option<(String, String)>,
+	/// The column of the names that stand beside points. Only a scatter and a
+	/// bubble have them, and at most 500.
+	pub names: Option<String>,
+	/// A straight line through the points of each series. Only a scatter and
+	/// a bubble have it.
+	pub trend: bool,
+	/// The columns of a radar, from 3 to 12, or of parallel axes, from 2 to
+	/// 12. Other marks have none.
+	pub columns: Vec<String>,
+	/// The column of the numbers where the rings of a dial are full. Only a
+	/// dial has it, and it needs it.
+	pub maximum: Option<String>,
+}
+
+/// The columns of the error bars of a mark.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reach {
+	/// How far they go to both sides of the value.
+	By(String),
+	/// Where they end, on the axis of the value.
+	Between(String, String),
 }
 
 /// A line across the plot at a value of an axis.
@@ -117,6 +239,8 @@ pub struct Rule {
 	pub label: Option<String>,
 }
 
+// a figure has few parts, so the size of a mark does not matter
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
 	Title(Title),

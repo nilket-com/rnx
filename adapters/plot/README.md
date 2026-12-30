@@ -120,7 +120,7 @@ cargo run --release --locked -- run script.rn
 
 ## Charts
 
-`rune/chart.rn` has words for lines, bars, points, histograms and boxes. Put it beside a script and declare `mod chart;`.
+`rune/chart.rn` has words for lines, bars, points, bubbles, histograms, boxes, violins, hexagonal bins and heatmaps. Put it beside a script and declare `mod chart;`.
 
 ```rust
 mod chart;
@@ -147,11 +147,22 @@ pub fn main(_args) {
 | --- | --- |
 | `title(text)` | `.font_size(6 to 96)` |
 | `x_axis()`, `y_axis()` | `.label(text)`, `.bounds(low, high)`, `.tick_step(step)`, `.log()`, `.hide()`, `.hide_labels()` |
-| `line(x, y)` | `.series(field)`, `.stroke_width(0.25 to 8)`, `.point_size(0.25 to 8)` |
-| `bar(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)`, `.stacked()`, `.percent()` |
-| `scatter(x, y)` | `.series(field)`, `.point_size(0.25 to 8)` |
+| `line(x, y)` | `.series(field)`, `.stroke_width(0.25 to 8)`, `.point_size(0.25 to 8)`, error bars |
+| `fill_between(x, lower, upper)` | `.middle(field)`, `.series(field)` |
+| `area(x, y)` | `.series(field)`, `.percent()` |
+| `pie(names, values)`, `funnel(names, values)`, `dial(names, values, maxima)` | `.inside(digits)`, `.percent()` |
+| `radar(columns)` | `.series(field)`, `.bounds(low, high)` |
+| `parallel(columns)` | `.series(field)` |
+| `candlestick(x, open, high, low, close)` | |
+| `bar(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)`, `.from(field)`, `.stacked()`, `.percent()`, `.inside(digits)`, error bars |
+| `waterfall(x, y)` | `.totals(names)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)` |
+| `scatter(x, y)` | `.series(field)` or `.color(field)`, `.point_size(0.25 to 8)`, `.names(field)`, `.trend()`, error bars |
+| `bubble(x, y, size)` | `.series(field)` or `.color(field)`, `.point_size(0.25 to 8)`, `.names(field)`, `.trend()` |
 | `histogram(x)` | `.bin_width(width)` |
 | `box(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)` |
+| `violin(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)` |
+| `hexbin(x, y)` | `.radius(1 to 10000)` |
+| `heatmap(x, y, value)` | `.diverging()`, `.diverging_at(number)` |
 | `x_rule(value)`, `y_rule(value)` | `.label(text)` |
 | `palette(colors)` | |
 | `legend()` | `.hide()`, `.only()` |
@@ -163,8 +174,71 @@ pub fn main(_args) {
 - `place(x, y, width, height, data, figure)` is a chart as one item of a page. `sheet` is a page with one chart.
 - `data` is an object of columns of equal length. A column holds numbers or strings. `()` and `None` are missing:
   a line breaks, and a point or a bar is left out. NaN, infinities and a missing category or series are errors.
+- `fill_between` colors the area between two columns, such as a range around a line, and other marks are seen through it.
+  `.middle(field)` adds a line inside the area. In each series x increases from row to row, `lower` is at most `upper`,
+  and the middle lies between them. A row without one of its numbers leaves a gap. Give the line and the area the same
+  `.series(field)`, and they have the same color.
+- `area` fills from zero to y. With `.series(field)` each series lies on the one before it, in the order of
+  `series_order`, and `.percent()` shows their shares. The rows can have any order, but only one for each x and series.
+  y must not be negative. A series without a number at an x counts as zero there, and an x without any leaves a gap.
+- `pie` shows the parts of a total, one for each row and at most 8, clockwise from the right. The legend has their
+  names. `.inside(3)` writes the value in each slice that has room for it, and `.inside(3).percent()` its share. Each
+  name needs one number that is not negative. A pie is the only mark of its figure and has no axes.
+- `funnel` shows what is left from stage to stage, at most 8, from the top. The widths are parts of the first number, and
+  no number is above the one before it. `.inside(3)` writes the values and `.inside(3).percent()` the parts of the first
+  one, beside a stage that is too narrow. For the rest it is like a pie.
+- `dial` shows how much of its own maximum each number reaches, as at most 8 half rings with the first one outside. A
+  number may not be above its maximum. Values stand below the left ends of the rings, and are left out where a ring is
+  too narrow.
+- `radar(["speed", "range", "price"])` draws each row as a shape around a center, with 3 to 12 columns. Each column has a
+  range of its own, which stands below its name: its smallest number lies 0.22 of the way to the rim and its largest
+  one 0.88. `.bounds(0, 10)` gives all columns one scale from the center to the rim, with its numbers on the rings.
+- `parallel(columns)` draws each row as a line across 2 to 12 upright axes. Each goes from the smallest number of its
+  column to the largest one, and both stand at its ends.
+- In these two a row without one of its numbers is not drawn, and they are the only mark of their figure.
+- A candle has a wick from `low` to `high` and a body between `open` and `close`: hollow where the number rises, filled
+  where it falls, and a line where both are the same. x increases from row to row, and can be numbers or names such as
+  dates. A row without one of its numbers has no candle. Lines, such as an average, go into the same figure.
 - A bar has strings on one axis and numbers on the other. Numbers on x make it horizontal. Bars start at zero.
   Two rows for one bar are an error, so sum or average them first.
+- `bar(x, y).from(field)` starts each bar at the number in another column, such as the lowest temperature of a month or
+  the first day of a task. Either end can be the larger one, and `.labels(digits)` writes the value of the bar and not
+  its start. The axis need not hold zero, and a logarithmic one needs no bounds. A row without a start is left out.
+- A waterfall shows how a total comes about. Each value is a change, and its bar starts where the one before it ends.
+  `.totals(["Profit"])` names the rows that show the total from zero. Their value is missing, `()`, since the chart adds
+  it up. Only the first row can be a total with a value, which is what the rows after it start from. Rises, falls and
+  totals have a color each, in this order in `palette`. `.labels(digits)` writes a change with its sign. Each name is
+  there once. A change that is missing leaves its place empty and the total as it is. `increase`, `decrease` and `total`
+  are series like any other: beside a mark that has series, they take the next colors, and `series_order` must name them.
+- Error bars go with a line, a scatter and a bar without a stack. `.error(field)` names a column with the distance to both
+  sides of the value, and `.error_between(low, high)` two columns with the ends themselves, which must lie around the
+  value. They follow the axis of the values, and a row without them has none. The chart does not know what they are, a
+  standard error or a range, so say it in the title or the axis label.
+- A bubble is a point whose size shows a third number. Its radius goes in equal steps from 2 to 30 page units, from the
+  lowest to the highest value of `size`, and `.point_size` is a factor of that. Other circles are seen through
+  them. They are painted in the order of their rows, and with series one series after the other. A key beside the plot
+  shows three sizes and grows with `.point_size`, so a large factor needs a large chart or a hidden legend. A figure has
+  at most one bubble mark.
+- `.color(field)` colors the points of a scatter or a bubble by the numbers of a column, with a key. Such a mark is the
+  only one of its figure, and `palette(colors)` gives it 2 to 8 other colors. A row without a size or a color is left out.
+- `.names(field)` writes the names of a column beside the points of a scatter or a bubble, for at most 500 rows. A name
+  that would leave the plot or cover another name or named point is left out, and earlier rows go first. Leave the
+  names of the other points missing, `()`, to name only the points that matter.
+- `.trend()` draws the straight line of least squares through the points of each series, from its first to its last x.
+  Points outside the bounds count too. On a logarithmic axis the line is fitted to the logarithms.
+- A violin has strings on one axis and numbers on the other, as a box has. It is wide where many values lie, and it ends at
+  the lowest and the highest value of its group. All violins of a chart share one scale, so their widths can be compared.
+  The line is the median. A group whose values are all equal is that line only. A violin needs a linear axis.
+- A hexbin counts the points in each hexagon of a grid, for more points than a scatter can show. Both columns hold numbers,
+  and it is the only mark of its figure. `.radius` is in page units, 10 by default. `palette(colors)` gives 2 to 8 colors
+  from 0 to the largest count, and `legend().hide()` leaves out the key. Points outside the bounds are not counted.
+  Hexagons at the edge of the plot are cut there.
+- A heatmap has strings on both axes and a cell for each row, with the first row of names at the top. Two rows for one
+  cell are an error, so sum or average them first. A cell without a value stays empty, as does one without a row. It is
+  the only mark of its figure. The colors go from the lowest to the highest value, and a key shows both.
+  `.diverging()` puts white at zero, with blue below and red above it, if there are values on both sides.
+  `.diverging_at(number)` does so at another number. Each side has half of the colors, so read them against the key.
+  `palette(colors)` gives 2 to 8 other colors. A long axis of names needs `.hide()` or a larger chart.
 - `.log()` makes an axis of numbers logarithmic. Its values must be positive: zero is an error, and `()` leaves a gap.
   It chooses its own ticks. Bars on it need `.bounds(low, high)` and start at the low bound. That bound decides how
   long the bars look, so name it in the axis label.
@@ -175,6 +249,10 @@ pub fn main(_args) {
 - A column can be packed `f64` values: `f64_le(fs::read_bytes("speed.bin")?)`, or `f64_le_masked` with a bit per row.
 
 - `.stacked()` puts the series of a category on one bar, and `.stacked().percent()` shows their shares.
+  `.inside(digits)` writes the value or the share of each segment inside it, and leaves it out where it does not fit. A
+  share has no percent sign here, since the axis says what it is.
+- `bar("team", "speed").series("team")` gives each bar a color of its own. The bars keep their full width, as boxes and
+  violins do, since each name has one series only. This works for up to eight names.
 - `facets([x, y, width, height], columns, data, field, figure)?` gives page items: one chart for each name in the
   column `field`, with the same series colors in all of them and one legend above. Each chart has its own range
   unless the figure sets `.bounds`.

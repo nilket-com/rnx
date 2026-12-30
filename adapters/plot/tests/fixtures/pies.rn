@@ -1,0 +1,65 @@
+mod chart;
+mod page;
+use chart::{facets, figure, legend, line, pie, place, sheet, title, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		source: ["wind", "coal", "sun", "water", "other"],
+		power: [35.0, 22.5, 18.0, 7.0, 2.5],
+		less: [1.0, 2.0, -3.0, 4.0, 5.0],
+		gap: [1.0, (), 3.0, 4.0, 5.0],
+		zero: [0.0, 0.0, 0.0, 0.0, 0.0],
+		twice: ["wind", "coal", "wind", "water", "other"],
+	};
+	let sources = pie("source", "power");
+	let plain = [#{ kind: "pie", x: "source", y: "power" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([sources])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let two = #{
+		town: ["Bern", "Bern", "Graz", "Graz", "Graz"],
+		way: ["foot", "car", "car", "foot", "bus"],
+		trips: [40, 60, 50, 20, 30],
+	};
+	let items = [
+		place(16, 16, 448, 388, data, figure([sources.inside(3)])),
+		place(496, 16, 448, 388, data, figure([
+			title("Shares"),
+			sources.inside(3).percent(),
+			chart::series_order(["sun", "wind", "water", "coal", "other"]),
+		])),
+		place(976, 16, 208, 388, #{ a: ["all"], b: [7.0] }, figure([pie("a", "b").inside(1)])),
+	];
+	for item in facets([1216, 16, 688, 388], 2, two, "town", figure([
+		pie("way", "trips").inside(2),
+	]))? {
+		items.push(item);
+	}
+	let p = page::page(1920, 420, "#ffffff", items);
+	fs::write("pies.svg", plot::svg(p)?)?;
+	fs::write("pies.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].x", data, figure([pie("power", "power")]));
+	reject("figure[0].y", data, figure([pie("source", "source")]));
+	reject("figure[0].percent", data, figure([sources.percent()]));
+	reject("figure[0].inside", data, figure([sources.inside(0)]));
+	reject("figure[0].series", data, figure([sources.series("source")]));
+	reject("figure[1]", data, figure([sources, y_axis().label("power")]));
+	reject("figure[0]", data, figure([sources, line("source", "power")]));
+	reject("data.less[2]", data, figure([pie("source", "less")]));
+	reject("data.gap[1]", data, figure([pie("source", "gap")]));
+	reject("data.zero", data, figure([pie("source", "zero")]));
+	reject("data.twice[2]", data, figure([pie("twice", "power")]));
+	Ok(())
+}

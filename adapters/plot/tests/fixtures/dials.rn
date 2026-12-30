@@ -1,0 +1,57 @@
+mod chart;
+mod page;
+use chart::{dial, facets, figure, line, place, sheet, x_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		disk: ["root", "home", "backup"],
+		used: [36.0, 410.0, 0.0],
+		size: [50.0, 1000.0, 2000.0],
+	};
+	let disks = dial("disk", "used", "size").inside(3);
+	let plain = [#{ kind: "dial", x: "disk", y: "used", maximum: "size", inside: 3 }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([disks])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let one = #{ part: ["done"], n: [18], all: [25] };
+	let two = #{
+		team: ["red", "red", "blue", "blue"],
+		goal: ["calls", "sales", "calls", "sales"],
+		n: [80, 12, 45, 19],
+		all: [100, 20, 90, 20],
+	};
+	let items = [
+		place(16, 16, 380, 268, data, figure([disks])),
+		place(426, 16, 380, 268, one, figure([dial("part", "n", "all").inside(3).percent()])),
+	];
+	for item in facets([836, 16, 588, 268], 2, two, "team", figure([
+		dial("goal", "n", "all").inside(3).percent(),
+	]))? {
+		items.push(item);
+	}
+	let p = page::page(1440, 300, "#ffffff", items);
+	fs::write("dials.svg", plot::svg(p)?)?;
+	fs::write("dials.png", plot::png(p, "1x")?)?;
+
+	let bad = |used, size| #{ disk: ["root", "home"], used, size };
+	reject("data.used[1]", bad([1, 7], [5, 6]), figure([disks]));
+	reject("data.used[0]", bad([-1, 5], [5, 6]), figure([disks]));
+	reject("data.size[1]", bad([1, 0], [5, 0]), figure([disks]));
+	reject("data.size[0]", bad([1, 0], [None, 1]), figure([disks]));
+	reject("figure[0].maximum", data, figure([dial("disk", "used", "disk")]));
+	reject("figure[0].percent", data, figure([dial("disk", "used", "size").percent()]));
+	reject("figure[1]", data, figure([disks, x_axis().label("disk")]));
+	reject("figure[0]", data, figure([disks, line("used", "size")]));
+	Ok(())
+}

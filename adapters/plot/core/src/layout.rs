@@ -1,15 +1,19 @@
 //! ADR 0508: turn a chart into shapes that both outputs draw.
+mod dial;
+mod funnel;
 mod marks;
+mod pie;
 mod plan;
+mod wide;
 
 use crate::font::{Face, Fonts};
-use crate::scale::{Domain, LogTicks, Step, Tick, ends};
+use crate::scale::{Domain, LogTicks, Step, Tick, ends, ln_ratio, significant};
 use crate::{
 	Anchor, Axis, Chart, Color, Error, Kind, Line, MAX_SERIES, MAX_SHAPES, MAX_SLOTS,
-	MAX_TEXT_BYTES, Rect, Stroke, Text, Title,
+	MAX_TEXT_BYTES, Mark, Rect, Stroke, Text, Title,
 };
-use marks::{Draw, Inner, marker};
-use plan::{Along, Marks, Names, Parts, Paths, Plan, parts, plan, step};
+use marks::{Draw, Inner, Named, marker, ramp};
+use plan::{Along, Cells, Layer, Marks, Names, Parts, Paths, Plan, Shown, parts, plan, step};
 
 /// What a chart is drawn with. Scripts reach the last three through a chart
 /// only.
@@ -21,10 +25,25 @@ pub(crate) enum Shape {
 	/// `None` breaks the line. A point between two breaks draws nothing.
 	Path(Vec<Option<(f64, f64)>>, Stroke),
 	Circle(f64, f64, f64, Color),
+	/// A circle that others are seen through, with an edge of its color.
+	Bubble(f64, f64, f64, Color),
+	/// A polygon that others are seen through.
+	Area(Vec<(f64, f64)>, Color),
 	Polygon(Vec<(f64, f64)>, Color),
 	/// Shapes up to `Unclip` are drawn inside this rectangle only.
 	Clip(Rect),
 	Unclip,
+}
+
+/// The opacity of a bubble and of its edge, and the width of the edge, as in
+/// Polariton.
+pub(crate) const BUBBLE: (f64, f64, f64) = (0.7, 0.9, 1.0);
+/// The opacity of a band.
+pub(crate) const AREA: f64 = 0.3;
+/// The radius of a bubble at a place from 0 to 1 between the least and the
+/// largest value, as in Polariton.
+fn radius(part: f64) -> f64 {
+	2.0 + 28.0 * part
 }
 
 /// What the charts of a page may still use.
@@ -100,6 +119,17 @@ const ON_DARK: [Color; MAX_SERIES] = [
 	color(0x9887ef),
 	color(0xeb6263),
 ];
+/// The colors of counts, from 0 to the largest, and of values: the ramp
+/// `Viridis` of Polariton.
+static VIRIDIS: [Color; 5] = [
+	color(0x440154),
+	color(0x3b528b),
+	color(0x21918d),
+	color(0x5ec962),
+	color(0xfde725),
+];
+/// The colors around a middle: the ramp `BlueWhiteRed` of Polariton.
+static BLUE_WHITE_RED: [Color; 3] = [color(0x053075), color(0xffffff), color(0xb30326)];
 impl Theme {
 	fn on(background: Color) -> Self {
 		let linear = |v: u8| {
@@ -330,7 +360,8 @@ pub(crate) fn layout(
 			values.extend(bars.iter().filter_map(|bar| {
 				let text = bar.label.clone()?;
 				Some(Value {
-					value: bar.value,
+					up: bar.up,
+					end: bar.end(),
 					width: measure.digits(&text),
 					text,
 				})
@@ -392,8 +423,12 @@ pub(crate) fn layout(
 			let half = SWATCH / 2.0;
 			let center = left + swatch / 2.0;
 			write.out.push(match series.kind {
-				Kind::Line { .. } => line(left, middle, left + swatch, middle, color, 2.0),
-				Kind::Scatter { .. } => marker(shape.unwrap_or(0), center, middle, 4.0, color),
+				Kind::Line { .. } | Kind::Parallel => {
+					line(left, middle, left + swatch, middle, color, 2.0)
+				}
+				Kind::Scatter { .. } | Kind::Bubble { .. } => {
+					marker(shape.unwrap_or(0), center, middle, 4.0, color)
+				}
 				_ => Shape::Rect(Rect {
 					x: left,
 					y: middle - half,
@@ -432,19 +467,68 @@ pub(crate) fn layout(
 		}
 		return Ok(write.out);
 	}
+	match plan.layers.first().map(|layer| &layer.marks) {
+		Some(Marks::Slices(slices)) => {
+			pie::draw(&mut write, &measure, slices, colors, background, top)?;
+			return Ok(write.out);
+		}
+		Some(Marks::Stages(stages)) => {
+			let ink = theme.ink;
+			funnel::draw(&mut write, &measure, stages, colors, [background, ink], top)?;
+			return Ok(write.out);
+		}
+		Some(Marks::Rings(rings)) => {
+			dial::draw(&mut write, &measure, rings, colors, &theme, top)?;
+			return Ok(write.out);
+		}
+		Some(Marks::Rows(rows)) => {
+			let look = wide::Look {
+				theme: &theme,
+				colors,
+				focus: &plan.focus,
+			};
+			let round = matches!(plan.layers[0].mark.kind, Kind::Radar { .. });
+			let draw = if round { wide::radar } else { wide::parallel };
+			draw(&mut write, &measure, rows, &look, top)?;
+			return Ok(write.out);
+		}
+		_ => {}
+	}
 	// a label is the name of the column if all marks agree on it
 	let label = |axis: usize| {
 		if let Some((k, Axis { label: Some(l), .. })) = parts.axes[axis] {
 			return (at.part(k, "label"), l.clone());
 		}
-		let mut names = parts.marks.iter().map(|(_, m)| match (axis, m.kind) {
-			(_, Kind::Bar { percent: true, .. }) if axis == usize::from(plan.upright()) => {
-				"share (%)"
-			}
-			(0, _) => m.x.as_str(),
-			(_, Kind::Histogram { .. }) => "count",
-			_ => m.y.as_str(),
-		});
+		// a band goes with the name of the marks beside it
+		let is_band = |m: &Mark| matches!(m.kind, Kind::Band);
+		let all = parts.marks.iter().all(|m| is_band(m.1));
+		let voices = parts
+			.marks
+			.iter()
+			.filter(|m| all || axis == 0 || !is_band(m.1));
+		let between: Vec<String> = voices
+			.clone()
+			.map(|(_, m)| match (&m.lower, &m.middle) {
+				(_, Some(middle)) => middle.clone(),
+				(Some(low), _) if let Some((open, close)) = &m.body => {
+					format!("{open} / {} / {low} / {close}", m.y)
+				}
+				(Some(lower), _) => format!("{lower} / {}", m.y),
+				_ => String::new(),
+			})
+			.collect();
+		let mut names = voices
+			.zip(&between)
+			.map(|((_, m), between)| match (axis, m.kind) {
+				(_, Kind::Bar { percent: true, .. }) if axis == usize::from(plan.upright()) => {
+					"share (%)"
+				}
+				(0, _) => m.x.as_str(),
+				(_, Kind::Area { percent: true }) => "share (%)",
+				(_, Kind::Histogram { .. }) => "count",
+				(_, Kind::Band | Kind::Candle) => between.as_str(),
+				_ => m.y.as_str(),
+			});
 		let first = names.next().unwrap_or_default();
 		let agreed = if names.all(|name| name == first) {
 			first
@@ -556,7 +640,16 @@ pub(crate) fn layout(
 	}
 	let widest = y_marks.iter().map(|m| m.width).fold(0.0, f64::max);
 	let labels = if widest > 0.0 { widest + GAP } else { 0.0 };
-	let below = |marks: &[Label]| margins(marks, chart.width, labels);
+	// the keys of sizes and colors stand beside the plot
+	let sizes = Sizes::fit(&at, &parts, &plan, &measure, height)?;
+	let used = sizes.as_ref().map_or(0.0, |sizes| sizes.high + KEY_GAP);
+	let key = Key::fit(&at, &parts, &plan, &measure, height - used)?;
+	let beside = f64::max(
+		sizes.as_ref().map_or(0.0, |sizes| sizes.width),
+		key.as_ref().map_or(0.0, |key| key.width),
+	);
+	let total = chart.width - beside;
+	let below = |marks: &[Label]| margins(marks, total, labels);
 	let along_x = |plan: &Plan| -> Result<(Vec<Label>, (f64, f64)), Error> {
 		match &plan.x {
 			_ if x_hidden => Ok((Vec::new(), (labels, 0.0))),
@@ -571,9 +664,16 @@ pub(crate) fn layout(
 			Along::Names(names) => {
 				let marks = categories(names)?;
 				let sides = below(&marks).ok_or_else(|| {
+					// without numbers on y, there are no bars to turn
+					let other = match &plan.y {
+						Along::Numbers(_) => "horizontal bars",
+						Along::Names(_) => "a hidden axis",
+					};
 					Error::new(
 						at.item("width"),
-						"the categories do not fit side by side; use a larger width, shorter names or horizontal bars",
+						format!(
+							"the categories do not fit side by side; use a larger width, shorter names or {other}"
+						),
 					)
 				})?;
 				Ok((marks, sides))
@@ -599,7 +699,7 @@ pub(crate) fn layout(
 		(l, r) = (labels, 0.0);
 	}
 	let left = (chart.x + l).ceil();
-	let right = (chart.x + chart.width - r).floor();
+	let right = (chart.x + total - r).floor();
 	let width = right - left;
 	if width < MIN_PLOT {
 		let need = chart.width + MIN_PLOT - width;
@@ -696,11 +796,22 @@ pub(crate) fn layout(
 		inner,
 		colors,
 		paper: inside.paper,
+		ink: inside.ink,
 		out: Vec::new(),
 		labeled: Vec::new(),
+		filled: Vec::new(),
+		named: Vec::new(),
+		most: 0,
 	};
 	draw.draw(&mut write.budget.shapes)?;
-	let Draw { out, labeled, .. } = draw;
+	let Draw {
+		out,
+		labeled,
+		filled,
+		named,
+		most,
+		..
+	} = draw;
 	write.out.extend(out);
 	let labels = value_labels(&at, &plan, parts.axes, &values, &labeled, inner)?;
 	let rules = rules(
@@ -722,13 +833,41 @@ pub(crate) fn layout(
 	for (x, y, anchor, text) in labels {
 		write.text(x, y, text, Face::Sans, TICK, inside.ink, anchor)?;
 	}
+	for (r, text, color) in &filled {
+		// a value that does not fit is left out, since most stacks have some
+		if measure.digits(text) + 4.0 > r.width || 0.73 * TICK + 4.0 > r.height {
+			continue;
+		}
+		spend(&mut write.budget.shapes, 1, &at)?;
+		let base = r.y + r.height / 2.0 + MIDDLE * TICK;
+		let ink = Theme::on(*color).ink;
+		let middle = r.x + r.width / 2.0;
+		write.text(middle, base, text, Face::Sans, TICK, ink, Anchor::Middle)?;
+	}
+	names(&mut write, &measure, named, inner, inside.ink)?;
 	for (x, y, text, anchor) in rule_labels {
 		write.text(x, y, text, Face::Sans, TICK, inside.quiet, anchor)?;
 	}
+	let aside = chart.x + chart.width - beside + KEY_GAP;
+	if let Some(sizes) = &sizes {
+		sizes.draw(&mut write, (aside, top), &theme)?;
+	}
+	// without a point in the plot there is nothing to read from a key
+	if let Some(key) = &key {
+		let counts = [(1.0, most.to_string()), (0.0, "0".to_string())];
+		let numbers = match key.numbers.as_slice() {
+			[] if most == 0 => None,
+			[] => Some(counts.as_slice()),
+			numbers => Some(numbers),
+		};
+		if let Some(numbers) = numbers {
+			key.draw(&mut write, (aside, top + used), numbers, colors, &theme)?;
+		}
+	}
 	// where the bars start, or the bottom of the plot
-	let has = |what: fn(&Marks) -> bool| plan.layers.iter().any(|l| what(&l.marks));
-	let bars = has(|m| matches!(m, Marks::Bars(_)));
-	let bins = has(|m| matches!(m, Marks::Bins(..)));
+	let has = |what: fn(&Layer) -> bool| plan.layers.iter().any(what);
+	let bars = has(|l| matches!(l.marks, Marks::Bars(_)) && l.mark.from.is_none());
+	let bins = has(|l| matches!(l.marks, Marks::Bins(..)));
 	// between the edges of the plot it is on the panel
 	let axis = |v: f64, edges: [f64; 2]| {
 		if edges.contains(&v) {
@@ -751,6 +890,254 @@ pub(crate) fn layout(
 	Ok(write.out)
 }
 
+/// Between the plot and the key of its colors.
+const KEY_GAP: f64 = 16.0;
+const KEY_BAR: f64 = 15.0;
+/// Between the bar of the key and its numbers.
+const KEY_TEXT: f64 = 5.0;
+const KEY_HIGH: f64 = 145.0;
+const KEY_STRIPS: usize = 50;
+
+/// What the sizes of the bubbles mean: the least and the largest one, and one
+/// halfway between them.
+struct Sizes<'a> {
+	/// With the gap before it.
+	width: f64,
+	high: f64,
+	title: &'a str,
+	/// A radius and its number.
+	samples: Vec<(f64, String)>,
+}
+impl<'a> Sizes<'a> {
+	/// Between two circles.
+	const GAP: f64 = 4.0;
+	/// The height of a sample, which has room for its number.
+	fn row(radius: f64) -> f64 {
+		TICK_ROW.max(2.0 * radius) + Self::GAP
+	}
+	/// The key beside a plot of this height, if there are bubbles.
+	fn fit(
+		at: &Paths<'a>,
+		parts: &Parts,
+		plan: &Plan<'a>,
+		measure: &Measure,
+		height: f64,
+	) -> Result<Option<Self>, Error> {
+		let layers = plan.layers.iter().zip(&parts.marks);
+		let found = layers.filter_map(|(layer, (k, _))| match (layer.mark.kind, &layer.marks) {
+			(Kind::Bubble { point_size }, Marks::Points { rows, size, .. })
+				if parts.legend && rows.iter().any(|p| p.1.is_some()) =>
+			{
+				Some((*k, layer.mark, point_size, size.as_ref()?.span))
+			}
+			_ => None,
+		});
+		let Some((k, mark, factor, span)) = { found }.next() else {
+			return Ok(None);
+		};
+		let places: &[f64] = if span.differ() {
+			&[0.0, 0.5, 1.0]
+		} else {
+			&[0.0]
+		};
+		let numbers = places
+			.iter()
+			.map(|part| span.low + (span.high - span.low) * part);
+		let texts = apart(&numbers.collect::<Vec<_>>());
+		let widest = texts.iter().map(|t| measure.digits(t)).fold(0.0, f64::max);
+		let radii = places.iter().map(|part| factor * radius(*part));
+		let samples: Vec<(f64, String)> = radii.zip(texts).collect();
+		let high = TICK_ROW + samples.iter().map(|s| Self::row(s.0)).sum::<f64>();
+		if high > height {
+			let need = at.chart.height + high - height;
+			return Err(Error::new(
+				at.item("height"),
+				format!(
+					"leaves no room for the key of the sizes; it needs {}, or a hidden legend",
+					need.ceil()
+				),
+			));
+		}
+		let title = mark.size.as_deref().unwrap_or_default();
+		let title_width = measure.width(|| at.part(k, "size"), title, Face::Sans, TICK)?;
+		let largest = samples.iter().map(|s| s.0).fold(0.0, f64::max);
+		Ok(Some(Self {
+			width: KEY_GAP + title_width.max(2.0 * largest + KEY_TEXT + widest),
+			high,
+			title,
+			samples,
+		}))
+	}
+	fn draw(
+		&self,
+		write: &mut Writer,
+		(left, top): (f64, f64),
+		theme: &Theme,
+	) -> Result<(), Error> {
+		// the title, and a circle and a number for each sample
+		let shapes = 1 + 2 * self.samples.len();
+		spend(&mut write.budget.shapes, shapes, write.at)?;
+		let mut text = |x: f64, y: f64, text: &str| {
+			write.text(x, y, text, Face::Sans, TICK, theme.quiet, Anchor::Start)
+		};
+		let largest = self.samples.iter().map(|s| s.0).fold(0.0, f64::max);
+		text(left, top + 0.73 * TICK, self.title)?;
+		let mut y = top + TICK_ROW;
+		let mut circles = Vec::with_capacity(self.samples.len());
+		for (radius, number) in &self.samples {
+			let middle = y + (Self::row(*radius) - Self::GAP) / 2.0;
+			circles.push(Shape::Bubble(left + largest, middle, *radius, theme.quiet));
+			let beside = left + 2.0 * largest + KEY_TEXT;
+			text(beside, middle + MIDDLE * TICK, number)?;
+			y += Self::row(*radius);
+		}
+		write.out.extend(circles);
+		Ok(())
+	}
+}
+
+/// What the colors of a mark mean, if they show numbers.
+struct Key<'a> {
+	/// With the gap before it.
+	width: f64,
+	bar: f64,
+	title: &'a str,
+	/// Places on the ramp, from 0 to 1, and their numbers. There are none for
+	/// a hexbin: its largest count is known when the plot has its size, and
+	/// the size depends on the key. So its key has room for the number of all
+	/// points.
+	numbers: Vec<(f64, String)>,
+}
+impl<'a> Key<'a> {
+	/// The key beside a plot of this height, if its colors need one.
+	fn fit(
+		at: &Paths<'a>,
+		parts: &Parts,
+		plan: &Plan<'a>,
+		measure: &Measure,
+		height: f64,
+	) -> Result<Option<Self>, Error> {
+		if !parts.legend {
+			return Ok(None);
+		}
+		// one of these is the only mark of its figure
+		let Layer { mark, marks } = &plan.layers[0];
+		let (title, path, numbers, widest) = match (mark.kind, marks) {
+			(Kind::Hexbin { .. }, Marks::Points { rows, .. }) => {
+				let points = rows.iter().filter(|p| p.1.is_some()).count();
+				if points == 0 {
+					return Ok(None);
+				}
+				let digit = ('0'..='9')
+					.map(|d| measure.digits(&d.to_string()))
+					.fold(0.0, f64::max);
+				let widest = digit * points.to_string().len() as f64;
+				("count", String::new(), Vec::new(), widest)
+			}
+			(
+				kind,
+				Marks::Cells(Cells { span, .. })
+				| Marks::Points {
+					color: Some(Shown { span, .. }),
+					..
+				},
+			) if span.differ() => {
+				let mut values = vec![(1.0, span.high), (0.0, span.low)];
+				values.extend(span.middle.map(|v| (0.5, v)));
+				let texts = apart(&values.iter().map(|v| v.1).collect::<Vec<_>>());
+				let widest = texts.iter().map(|t| measure.digits(t)).fold(0.0, f64::max);
+				let numbers = values.iter().map(|v| v.0).zip(texts).collect();
+				let title = mark.value.as_deref().unwrap_or_default();
+				let field = if matches!(kind, Kind::Heatmap { .. }) {
+					"value"
+				} else {
+					"color"
+				};
+				(title, at.part(parts.marks[0].0, field), numbers, widest)
+			}
+			_ => return Ok(None),
+		};
+		let bar = (height - TICK_ROW).min(KEY_HIGH);
+		// each number has a line of its own
+		let least = numbers.len().max(2) as f64 * TICK_ROW;
+		if bar < least {
+			let need = at.chart.height + TICK_ROW + least - height;
+			return Err(Error::new(
+				at.item("height"),
+				format!(
+					"leaves no room for the key of the colors; it needs {}, or a hidden legend",
+					need.ceil()
+				),
+			));
+		}
+		let title_width = measure.width(|| path, title, Face::Sans, TICK)?;
+		Ok(Some(Self {
+			width: KEY_GAP + title_width.max(KEY_BAR + KEY_TEXT + widest),
+			bar,
+			title,
+			numbers,
+		}))
+	}
+	fn draw(
+		&self,
+		write: &mut Writer,
+		(left, top): (f64, f64),
+		numbers: &[(f64, String)],
+		colors: &[Color],
+		theme: &Theme,
+	) -> Result<(), Error> {
+		// the strips, a frame, the title and the numbers
+		let shapes = KEY_STRIPS + 2 + numbers.len();
+		spend(&mut write.budget.shapes, shapes, write.at)?;
+		let bar = Rect {
+			x: left,
+			y: top + TICK_ROW,
+			width: KEY_BAR,
+			height: self.bar,
+			radius: 0.0,
+			fill: None,
+			stroke: None,
+		};
+		for i in 0..KEY_STRIPS {
+			// each covers the rest of the bar, so that there are no seams
+			let down = self.bar * i as f64 / KEY_STRIPS as f64;
+			let part = 1.0 - i as f64 / (KEY_STRIPS - 1) as f64;
+			write.out.push(Shape::Rect(Rect {
+				y: bar.y + down,
+				height: self.bar - down,
+				fill: Some(ramp(colors, part)),
+				..bar
+			}));
+		}
+		write.out.push(Shape::Rect(Rect {
+			stroke: Some(Stroke {
+				color: theme.axis,
+				width: 1.0,
+			}),
+			..bar
+		}));
+		let mut text = |x: f64, y: f64, text: &str| {
+			write.text(x, y, text, Face::Sans, TICK, theme.quiet, Anchor::Start)
+		};
+		text(left, top + 0.73 * TICK, self.title)?;
+		for (part, number) in numbers {
+			// digits end at the top of the bar, at its bottom, or between them
+			let y = bar.y + self.bar * (1.0 - part) + 0.73 * TICK * part;
+			text(left + KEY_BAR + KEY_TEXT, y, number)?;
+		}
+		Ok(())
+	}
+}
+/// Numbers with three digits, or with as many as they need to differ.
+fn apart(values: &[f64]) -> Vec<String> {
+	let write = |digits: usize| -> Vec<String> {
+		let texts = values.iter().map(|v| significant(*v, digits));
+		texts.collect()
+	};
+	let differ = |texts: &Vec<String>| (1..texts.len()).all(|i| !texts[..i].contains(&texts[i]));
+	(3..17).map(write).find(differ).unwrap_or_else(|| write(17))
+}
+
 /// Between the end of a bar and its value.
 const VALUE_GAP: f64 = 5.0;
 /// The room that a value needs above or below a bar.
@@ -758,7 +1145,10 @@ const VALUE_HIGH: f64 = 4.0 + TICK;
 
 /// The value of a bar as it is written, and its width.
 struct Value {
-	value: f64,
+	/// Whether it stands beyond the end of larger numbers.
+	up: bool,
+	/// Where the bar ends, or its error bar beyond it.
+	end: f64,
 	text: String,
 	width: f64,
 }
@@ -790,14 +1180,22 @@ fn room(
 			}
 			// of the range up to the value, so that no product overflows
 			let part = need / left;
-			if v.value >= 0.0 {
-				grown.high = grown.high.max(v.value + (v.value - grown.low) * part);
+			if grown.log {
+				// the same, for the logarithms
+				let beyond = |v: f64, other: f64| v * (ln_ratio(v, other) * part).exp();
+				if v.up {
+					grown.high = grown.high.max(beyond(v.end, grown.low));
+				} else {
+					grown.low = grown.low.min(beyond(v.end, grown.high));
+				}
+			} else if v.up {
+				grown.high = grown.high.max(v.end + (v.end - grown.low) * part);
 			} else {
-				grown.low = grown.low.min(v.value + (v.value - grown.high) * part);
+				grown.low = grown.low.min(v.end + (v.end - grown.high) * part);
 			}
 		}
 	}
-	if grown.span().is_finite() {
+	if grown.span().is_finite() && !(grown.log && grown.low <= 0.0) {
 		Ok(grown)
 	} else {
 		Err(Error::new(
@@ -829,7 +1227,7 @@ fn value_labels<'a>(
 		let (label, area) = if upright {
 			let x = r.x + r.width / 2.0;
 			// digits reach 0.73 of the size above the baseline
-			let (top, bottom) = if v.value >= 0.0 {
+			let (top, bottom) = if v.up {
 				(r.y - 4.0 - 0.73 * TICK, r.y - 4.0)
 			} else {
 				let end = r.y + r.height;
@@ -842,7 +1240,7 @@ fn value_labels<'a>(
 			)
 		} else {
 			let y = r.y + r.height / 2.0;
-			let (left, x, anchor) = if v.value >= 0.0 {
+			let (left, x, anchor) = if v.up {
 				let x = r.x + r.width + VALUE_GAP;
 				(x, x, Anchor::Start)
 			} else {
@@ -919,6 +1317,63 @@ fn value_labels<'a>(
 	}
 	Ok(labels)
 }
+
+/// ADR 0518 I. Each name stands right of its point, or else left, above or
+/// below it, where it is in the plot and meets no name before it and no other
+/// point with a name. One without such a place is left out.
+fn names(
+	write: &mut Writer,
+	measure: &Measure,
+	points: Vec<Named>,
+	inner: Inner,
+	ink: Color,
+) -> Result<(), Error> {
+	let plot = [
+		inner.left,
+		inner.top,
+		inner.left + inner.width,
+		inner.top + inner.height,
+	];
+	let disc = |p: &Named| [p.at.0 - p.r, p.at.1 - p.r, p.at.0 + p.r, p.at.1 + p.r];
+	let discs: Vec<Area> = points.iter().map(disc).collect();
+	let mut taken: Vec<Area> = Vec::with_capacity(points.len());
+	for (i, p) in points.iter().enumerate() {
+		let width = measure.width(|| p.path.clone(), &p.text, Face::Sans, TICK)?;
+		let ((x, y), away) = (p.at, p.r + NAME_GAP);
+		let half = width / 2.0;
+		// digits reach 0.73 of the size above the baseline, and some letters
+		// 0.24 below it
+		let (above, below) = (0.73 * TICK, 0.24 * TICK);
+		let middle = y + MIDDLE * TICK;
+		let places = [
+			(x + away, middle),
+			(x - away - width, middle),
+			(x - half, y - away - below),
+			(x - half, y + away + above),
+		];
+		let free = places.into_iter().find_map(|(left, base)| {
+			let area = [left, base - above, left + width, base + below];
+			let within = area[0] >= plot[0]
+				&& area[1] >= plot[1]
+				&& area[2] <= plot[2]
+				&& area[3] <= plot[3];
+			let others = discs.iter().enumerate().filter(|(j, _)| *j != i);
+			let clear = !taken
+				.iter()
+				.chain(others.map(|o| o.1))
+				.any(|a| meet(area, *a));
+			(within && clear).then_some((left, base, area))
+		});
+		if let Some((left, base, area)) = free {
+			spend(&mut write.budget.shapes, 1, write.at)?;
+			write.text(left, base, &p.text, Face::Sans, TICK, ink, Anchor::Start)?;
+			taken.push(area);
+		}
+	}
+	Ok(())
+}
+/// Between a point and its name.
+const NAME_GAP: f64 = 4.0;
 
 const DASH: f64 = 6.0;
 const SPACE: f64 = 4.0;
@@ -1004,11 +1459,14 @@ fn palette<'a>(
 	series: usize,
 ) -> Result<&'a [Color], Error> {
 	let Some((k, colors)) = parts.palette else {
-		return Ok(&theme.series);
+		return Ok(parts.ramp.unwrap_or(&theme.series));
 	};
 	let wrong = |message| Err(Error::new(at.part(k, "colors"), message));
 	if !(1..=MAX_SERIES).contains(&colors.len()) {
 		return wrong(format!("must have 1 to {MAX_SERIES} colors"));
+	}
+	if parts.ramp.is_some() && colors.len() < 2 {
+		return wrong("must have at least 2 colors, from the lowest to the highest".into());
 	}
 	if colors.len() < series {
 		return wrong(format!("has {} colors for {series} series", colors.len()));

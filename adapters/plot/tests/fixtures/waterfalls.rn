@@ -1,0 +1,50 @@
+mod chart;
+mod page;
+use chart::{bar, facets, figure, place, sheet, waterfall, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let year = #{
+		step: ["2025", "Sales", "Costs", "Gross", "Tax", "2026"],
+		money: [60.0, 12.0, -41.0, (), -6.5, ()],
+	};
+	let regions = #{
+		region: ["north", "east", "south", "west"],
+		change: [5.0, -9.0, (), 7.0],
+		twice: ["a", "b", "a", "c"],
+	};
+	let steps = waterfall("step", "money").totals(["2025", "Gross", "2026"]);
+	let plain = [#{ kind: "waterfall", x: "step", y: "money", totals: ["2025", "Gross", "2026"] }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", year, figure([steps])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", year, plain))?);
+	let p = page::page(1280, 420, "#ffffff", [
+		place(16, 16, 608, 388, year, figure([steps.labels(3).bar_width(0.7)])),
+		place(656, 16, 608, 388, regions, figure([waterfall("change", "region").labels(2)])),
+	]);
+	fs::write("waterfalls.svg", plot::svg(p)?)?;
+	fs::write("waterfalls.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].totals[0]", year, figure([waterfall("step", "money").totals(["2030"])]));
+	reject("data.money[1]", year, figure([waterfall("step", "money").totals(["Sales"])]));
+	reject("data.twice[2]", regions, figure([waterfall("twice", "change")]));
+	reject("figure[1].scale", year, figure([steps, y_axis().log()]));
+	reject("figure[1].bounds", year, figure([steps, y_axis().bounds(10, 90)]));
+	reject("figure[0].series", year, figure([steps.series("step")]));
+	reject("figure[0].totals", year, figure([bar("step", "money").totals(["Tax"])]));
+	reject("figure[1]", year, figure([steps, bar("step", "money")]));
+	if facets([0, 0, 640, 420], 2, regions, "region", figure([waterfall("twice", "change")])).is_ok() {
+		println!("expected an error of facets");
+	}
+	Ok(())
+}

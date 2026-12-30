@@ -1,6 +1,21 @@
 //! ADR 0508, Controls 1 to 4, for the core.
+mod area;
+mod band;
+mod bubble;
+mod candles;
+mod dial;
+mod error_bars;
+mod funnel;
+mod heatmap;
+mod hexbin;
 mod order;
+mod pie;
+mod point_names;
+mod range_bars;
 mod stack;
+mod violin;
+mod waterfall;
+mod wide;
 use super::*;
 use crate::{Column, Item, Legend, Mark, Page, Part, Rule, Scale, Values};
 
@@ -17,6 +32,7 @@ const LINE: Kind = Kind::Line {
 const SCATTER: Kind = Kind::Scatter { point_size: 1.0 };
 const BAR: Kind = Kind::Bar {
 	stacked: false,
+	inside: None,
 	percent: false,
 	bar_width: 0.9,
 	category_gap: 0.0,
@@ -53,6 +69,18 @@ fn chart(kind: Kind, series: Option<&str>, data: Vec<Column>) -> Chart {
 			x: "x".into(),
 			y: "y".into(),
 			series: series.map(Into::into),
+			value: None,
+			size: None,
+			error: None,
+			from: None,
+			totals: Vec::new(),
+			lower: None,
+			middle: None,
+			body: None,
+			names: None,
+			trend: false,
+			columns: Vec::new(),
+			maximum: None,
 		})],
 	}
 }
@@ -66,8 +94,12 @@ fn marks(chart: &Chart, inner: Inner) -> Result<Vec<Shape>, Error> {
 		inner,
 		colors: &ON_LIGHT,
 		paper: color(0xffffff),
+		ink: color(0x191919),
 		out: Vec::new(),
 		labeled: Vec::new(),
+		filled: Vec::new(),
+		named: Vec::new(),
+		most: 0,
 	};
 	draw.draw(&mut { crate::MAX_SHAPES })?;
 	Ok(draw.out)
@@ -469,6 +501,7 @@ fn errors_of_bars_and_series_name_their_place() {
 	] {
 		let kind = Kind::Bar {
 			stacked: false,
+			inside: None,
 			percent: false,
 			bar_width: w,
 			category_gap: g,
@@ -878,6 +911,7 @@ fn log_axes_refuse_what_they_cannot_draw() {
 fn labeled(upright: bool, values: &[f64], bounds: Option<(f64, f64)>) -> Chart {
 	let kind = Kind::Bar {
 		stacked: false,
+		inside: None,
 		percent: false,
 		bar_width: 0.9,
 		category_gap: 0.0,
@@ -983,6 +1017,7 @@ fn values_make_room_or_fail() {
 		};
 		mark.kind = Kind::Bar {
 			stacked: false,
+			inside: None,
 			percent: false,
 			bar_width: 0.9,
 			category_gap: 0.0,
@@ -1254,11 +1289,24 @@ fn also(chart: &mut Chart, kind: Kind, x: &str, y: &str, series: Option<&str>) {
 		x: x.into(),
 		y: y.into(),
 		series: series.map(Into::into),
+		value: None,
+		size: None,
+		error: None,
+		from: None,
+		totals: Vec::new(),
+		lower: None,
+		middle: None,
+		body: None,
+		names: None,
+		trend: false,
+		columns: Vec::new(),
+		maximum: None,
 	}));
 }
 const DOTS: Kind = Kind::Scatter { point_size: 1.0 };
 const BARS: Kind = Kind::Bar {
 	stacked: false,
+	inside: None,
 	percent: false,
 	bar_width: 1.0,
 	category_gap: 0.0,
@@ -1632,6 +1680,7 @@ fn shares_have_a_label_of_their_own() {
 		category_gap: 0.0,
 		labels: None,
 		stacked: true,
+		inside: None,
 		percent: true,
 	};
 	let names = ["a", "a", "b", "b"];
@@ -1655,6 +1704,7 @@ fn what_lies_on_a_panel_can_be_read_there() {
 		category_gap: 0.0,
 		labels: Some(2),
 		stacked: false,
+		inside: None,
 		percent: false,
 	};
 	let mut c = chart(
@@ -1687,6 +1737,7 @@ fn what_lies_on_a_panel_can_be_read_there() {
 fn values_of_very_large_bars_fit() {
 	let labeled = Kind::Bar {
 		stacked: false,
+		inside: None,
 		percent: false,
 		bar_width: 0.9,
 		category_gap: 0.0,

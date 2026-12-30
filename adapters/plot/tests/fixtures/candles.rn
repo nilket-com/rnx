@@ -1,0 +1,74 @@
+mod chart;
+mod page;
+use chart::{candlestick, figure, line, place, sheet, x_axis, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		day: [1, 2, 3, 4, 5, 8, 9, 10],
+		date: ["3 Mar", "4 Mar", "5 Mar", "6 Mar", "7 Mar", "10 Mar", "11 Mar", "12 Mar"],
+		open: [20.0, 21.5, 23.0, 22.1, 24.0, 24.0, 22.4, 23.6],
+		high: [22.0, 23.4, 23.8, 24.6, 25.1, 24.5, 24.0, 26.0],
+		low: [19.2, 21.0, 21.7, 22.0, 23.1, 21.9, 22.0, 23.2],
+		close: [21.5, 23.0, 22.1, 24.0, 24.0, 22.4, 23.6, 23.4],
+		average: [21.5, 22.2, 22.2, 22.6, 22.9, 23.1, 23.2, 23.5],
+	};
+	let days = candlestick("day", "open", "high", "low", "close");
+	let plain = [#{ kind: "candlestick", x: "day", open: "open", high: "high", low: "low", close: "close" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([days])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+
+	let many = #{ t: [], o: [], h: [], l: [], c: [] };
+	let price = 100.0;
+	let seed = 7;
+	for t in 0..90 {
+		let next = [0, 0, 0];
+		for i in 0..3 {
+			seed = (seed * 1103 + 12345) % 65536;
+			next[i] = seed % 100;
+		}
+		let close = price + (next[0] - 48) as f64 / 20.0;
+		many.t.push(t);
+		many.o.push(price);
+		many.c.push(close);
+		many.h.push(price.max(close) + next[1] as f64 / 60.0);
+		many.l.push(price.min(close) - next[2] as f64 / 60.0);
+		price = close;
+	}
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([days, y_axis().label("price")])),
+		place(656, 16, 608, 388, data, figure([
+			candlestick("date", "open", "high", "low", "close"),
+			line("date", "average"),
+			y_axis().label("price"),
+		])),
+		place(1296, 16, 608, 388, many, figure([
+			candlestick("t", "o", "h", "l", "c"),
+			x_axis().label("day"),
+		])),
+	]);
+	fs::write("candles.svg", plot::svg(p)?)?;
+	fs::write("candles.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].open", data, figure([candlestick("day", "date", "high", "low", "close")]));
+	reject("figure[0].high", data, figure([candlestick("day", "open", "date", "low", "close")]));
+	reject("figure[0].low", data, figure([candlestick("day", "open", "high", "none", "close")]));
+	reject("figure[0].series", data, figure([days.series("date")]));
+	reject("figure[1]", data, figure([days, days]));
+	reject("figure[1].scale", data, figure([days, x_axis().log()]));
+	reject("data.low[0]", data, figure([candlestick("day", "open", "low", "low", "close")]));
+	reject("data.high[0]", data, figure([candlestick("day", "open", "high", "high", "close")]));
+	reject("data.close[2]", data, figure([candlestick("close", "open", "high", "low", "close")]));
+	Ok(())
+}

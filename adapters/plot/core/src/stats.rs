@@ -1,4 +1,5 @@
-//! ADR 0508: bins of a histogram and the five numbers of a box.
+//! ADR 0508: bins of a histogram and the five numbers of a box. ADR 0518 A: the
+//! density of a violin.
 use crate::scale::{Domain, Step};
 
 /// At most this many bins if a script sets their width.
@@ -56,6 +57,97 @@ impl Summary {
 			outliers: values,
 		})
 	}
+}
+
+/// Beyond this many bandwidths a value adds less than one part in 10^17.
+const REACH: f64 = 9.0;
+/// At least and at most this many places on a curve, besides the median.
+const PLACES: (usize, usize) = (128, 1_024);
+
+/// How closely the values of a group lie at each place in their range.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Density {
+	pub median: f64,
+	/// The density at the median, or 0 if there is no curve.
+	pub at_median: f64,
+	/// Places from the lowest value to the highest, with the density there.
+	/// Empty if all values are equal.
+	pub curve: Vec<(f64, f64)>,
+}
+impl Density {
+	/// `None` if there are no values. `unit` is the largest magnitude in all
+	/// groups of a figure. Densities are for this unit, so that very
+	/// large and very small values do not leave the range of `f64`.
+	pub fn new(mut values: Vec<f64>, unit: f64) -> Option<Self> {
+		values.sort_by(f64::total_cmp);
+		let (low, high) = (*values.first()?, *values.last()?);
+		let median = quantile(&values, 0.5);
+		let flat = Self {
+			median,
+			at_median: 0.0,
+			curve: Vec::new(),
+		};
+		if low == high {
+			return Some(flat);
+		}
+		let scaled: Vec<f64> = values.iter().map(|v| v / unit).collect();
+		let n = scaled.len() as f64;
+		let width = 0.9 * spread(&scaled) * n.powf(-0.2);
+		if width < f64::MIN_POSITIVE {
+			// next to the other groups these values are equal
+			return Some(flat);
+		}
+		let factor = 1.0 / ((2.0 * std::f64::consts::PI).sqrt() * n * width);
+		let density = |place: f64| {
+			let from = scaled.partition_point(|v| *v < place - REACH * width);
+			let to = scaled.partition_point(|v| *v <= place + REACH * width);
+			let sum = scaled[from..to].iter().map(|v| {
+				let z = (place - v) / width;
+				(-0.5 * z * z).exp()
+			});
+			factor * sum.sum::<f64>()
+		};
+		// two places to a bandwidth, so that no peak falls between them
+		let steps = 2.0 * (high / unit - low / unit) / width;
+		let last = (steps.ceil() as usize).clamp(PLACES.0 - 1, PLACES.1 - 1);
+		let mut places: Vec<f64> = (0..=last)
+			.map(|i| {
+				let t = i as f64 / last as f64;
+				(low * (1.0 - t) + high * t).clamp(low, high)
+			})
+			.collect();
+		// the line of the median ends on the curve
+		places.insert(places.partition_point(|p| *p < median), median);
+		Some(Self {
+			median,
+			at_median: density(median / unit),
+			curve: places.into_iter().map(|p| (p, density(p / unit))).collect(),
+		})
+	}
+	pub fn peak(&self) -> f64 {
+		self.curve.iter().map(|p| p.1).fold(0.0, f64::max)
+	}
+}
+/// The standard deviation of a normal distribution with the quartiles of
+/// these values, or with their outer tenths if the quartiles are equal. If
+/// those are equal too, the standard deviation of the values.
+fn spread(sorted: &[f64]) -> f64 {
+	for (part, normal) in [(0.25, 1.349), (0.1, 2.563)] {
+		let between = quantile(sorted, 1.0 - part) - quantile(sorted, part);
+		if between > 0.0 {
+			return between / normal;
+		}
+	}
+	// in parts of the range, since the square of a small number can be 0
+	let (low, n) = (sorted[0], sorted.len() as f64);
+	let range = sorted[sorted.len() - 1] - low;
+	if range <= 0.0 {
+		return 0.0;
+	}
+	let parts = || sorted.iter().map(|v| (v - low) / range);
+	let mean = parts().sum::<f64>() / n;
+	let square = parts().map(|p| (p - mean) * (p - mean)).sum::<f64>() / n;
+	range * square.sqrt()
 }
 
 /// Neighboring bins: one more edge than counts.

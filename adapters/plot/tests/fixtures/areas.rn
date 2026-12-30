@@ -1,0 +1,61 @@
+mod chart;
+mod page;
+use chart::{area, figure, line, place, sheet, x_axis, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{ year: [], power: [], source: [] };
+	for (source, list) in [
+		("coal", [40.0, 41.0, 37.0, 33.0, 28.0, 20.0, 15.0, 11.0]),
+		("wind", [4.0, 6.0, 9.0, 12.0, 17.0, 22.0, 25.0, 31.0]),
+		("sun", [0.0, 0.5, 1.5, 4.0, 6.5, 9.0, 14.0, 21.0]),
+	] {
+		// the last year comes first: the rows may have any order
+		for i in 0..8 {
+			data.year.push(2017 - i);
+			data.power.push(list[7 - i]);
+			data.source.push(source);
+		}
+	}
+	let sources = area("year", "power").series("source");
+	let plain = [#{ kind: "area", x: "year", y: "power", series: "source" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([sources])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let tide = #{
+		hour: [0, 1, 2, 3, 4, 5, 6, 7],
+		level: [1.0, 2.6, 3.9, (), 3.1, 1.8, 0.7, 0.4],
+		mean: [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+		sign: [1.0, -1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+		same: [0, 1, 1, 3, 4, 5, 6, 7],
+	};
+	let p = page::page(1920, 420, "#ffffff", [
+		place(16, 16, 608, 388, data, figure([sources])),
+		place(656, 16, 608, 388, data, figure([
+			sources.percent(),
+			chart::series_order(["sun", "wind", "coal"]),
+		])),
+		place(1296, 16, 608, 388, tide, figure([area("hour", "level"), line("hour", "mean")])),
+	]);
+	fs::write("areas.svg", plot::svg(p)?)?;
+	fs::write("areas.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].y", data, figure([area("year", "source")]));
+	reject("figure[1].scale", tide, figure([area("hour", "level"), y_axis().log()]));
+	reject("figure[1].bounds", tide, figure([area("hour", "level"), y_axis().bounds(1, 5)]));
+	reject("data.sign[1]", tide, figure([area("hour", "sign")]));
+	reject("data.same[2]", tide, figure([area("same", "mean")]));
+	reject("figure[0].stacked", tide, figure([area("hour", "mean").stacked()]));
+	reject("data.hour[0]", tide, figure([area("hour", "mean"), x_axis().log()]));
+	Ok(())
+}

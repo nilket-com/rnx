@@ -183,6 +183,231 @@ fn distributions(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) 
 	(svg, take(dir, "distributions.png"))
 }
 
+fn violins(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/violins.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "violins.svg");
+	let marks = clipped_marks(std::str::from_utf8(&svg).unwrap());
+	assert_eq!(marks.len(), 2);
+	// an area and an edge for each group with a spread, and every median
+	assert_eq!(marks[0].matches("<path ").count(), 4);
+	assert_eq!(marks[0].matches("<line ").count(), 3);
+	assert_eq!(marks[1].matches("<path ").count(), 6);
+	assert_eq!(marks[1].matches("<line ").count(), 4);
+	(svg, take(dir, "violins.png"))
+}
+
+fn hexbins(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/hexbins.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "hexbins.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// the area and the edge of four hexagons, and one key with a frame
+	for marks in clipped_marks(xml) {
+		assert_eq!(marks.matches("<path ").count(), 8);
+	}
+	assert_eq!(xml.matches("aria-label=\"count\"").count(), 1);
+	assert!(xml.contains("aria-label=\"3\"") && xml.contains("#fde725"));
+	assert_eq!(xml.matches("fill=\"#0d366b\"").count(), 1);
+	(svg, take(dir, "hexbins.png"))
+}
+
+fn heatmaps(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/heatmaps.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "heatmaps.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// four of six cells have a value
+	for marks in clipped_marks(xml) {
+		assert_eq!(marks.matches("<rect ").count(), 4);
+	}
+	assert_eq!(xml.matches("aria-label=\"margin\"").count(), 1);
+	assert!(xml.contains("aria-label=\"-20\"") && xml.contains("aria-label=\"60\""));
+	assert!(xml.contains("#fde725") && xml.contains("#053075"));
+	(svg, take(dir, "heatmaps.png"))
+}
+
+fn bubbles(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/bubbles.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "bubbles.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// four of five rows have all their numbers
+	let circles = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("<circle ").count())
+		.collect::<Vec<_>>();
+	assert_eq!(circles, [4, 5, 4]);
+	assert_eq!(xml.matches("aria-label=\"people\"").count(), 2);
+	assert_eq!(xml.matches("aria-label=\"growth\"").count(), 2);
+	assert!(xml.contains("fill-opacity=\"0.7\"") && xml.contains("#fde725"));
+	(svg, take(dir, "bubbles.png"))
+}
+
+fn error_bars(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/errors.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "errors.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// one row of six has no error, and a line is a path too
+	let paths = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("<path ").count())
+		.collect::<Vec<_>>();
+	assert_eq!(paths, [5, 7, 6]);
+	(svg, take(dir, "errors.png"))
+}
+
+fn range_bars(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/ranges.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "ranges.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// one of the four months has no lowest temperature
+	let bars = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("<rect ").count())
+		.collect::<Vec<_>>();
+	assert_eq!(bars, [3, 4, 4]);
+	(svg, take(dir, "ranges.png"))
+}
+
+fn waterfalls(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/waterfalls.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "waterfalls.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// six bars, and one of the four changes of the other chart is missing
+	let bars = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("<rect ").count())
+		.collect::<Vec<_>>();
+	assert_eq!(bars, [6, 3]);
+	assert_eq!(xml.matches("aria-label=\"increase\"").count(), 2);
+	assert_eq!(xml.matches("aria-label=\"total\"").count(), 1);
+	for change in ["-41", "+12", "+5", "-9", "+7"] {
+		assert!(
+			xml.contains(&format!("aria-label=\"{change}\"")),
+			"{change}"
+		);
+	}
+	(svg, take(dir, "waterfalls.png"))
+}
+
+fn values(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/values.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "values.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	let count = |text: &str| xml.matches(&format!("aria-label=\"{text}\"")).count();
+	// a segment of 13.5 is too thin for its value, and 1 % too narrow
+	assert_eq!([count("820"), count("410"), count("13.5")], [1, 1, 0]);
+	assert_eq!([count("66"), count("33"), count("1.1")], [1, 1, 0]);
+	(svg, take(dir, "values.png"))
+}
+
+fn point_names(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/names.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "names.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	let count = |text: &str| xml.matches(&format!("aria-label=\"{text}\"")).count();
+	// one city has no name in the data
+	assert_eq!([count("Lima"), count("Oslo"), count("Cairo")], [2, 2, 2]);
+	// a line for each of the two series, and one through all points
+	let lines = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("<line ").count())
+		.collect::<Vec<_>>();
+	assert_eq!(lines, [1, 2, 0]);
+	(svg, take(dir, "names.png"))
+}
+
+fn bands(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/bands.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "bands.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// one area, one for each of two series, and two around a gap
+	let areas = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("fill-opacity=\"0.3\"").count())
+		.collect::<Vec<_>>();
+	assert_eq!(areas, [1, 2, 2]);
+	(svg, take(dir, "bands.png"))
+}
+
+fn candles(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/candles.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "candles.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// the days that rise are hollow
+	let hollow = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("fill=\"none\" stroke").count())
+		.collect::<Vec<_>>();
+	assert_eq!(hollow[0], 4, "{hollow:?}");
+	(svg, take(dir, "candles.png"))
+}
+
+fn areas(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/areas.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "areas.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// three series, their shares, and one series in two pieces
+	let areas = clipped_marks(xml)
+		.iter()
+		.map(|marks| marks.matches("Z\"").count())
+		.collect::<Vec<_>>();
+	assert_eq!(areas, [3, 3, 2]);
+	(svg, take(dir, "areas.png"))
+}
+
+fn pies(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/pies.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "pies.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// five, five and one, and two and three in the facets
+	assert_eq!(xml.matches("Z\" fill").count(), 16);
+	assert!(xml.contains("aria-label=\"41.2%\""));
+	(svg, take(dir, "pies.png"))
+}
+
+fn funnels(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/funnels.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "funnels.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	assert_eq!(xml.matches("Z\" fill").count(), 14);
+	assert!(xml.contains("aria-label=\"0.75%\""));
+	(svg, take(dir, "funnels.png"))
+}
+
+fn dials(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/dials.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "dials.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// a track for each of 8 rings, and a part of 7
+	assert_eq!(xml.matches("Z\" fill").count(), 15);
+	assert!(xml.contains("aria-label=\"72%\""));
+	(svg, take(dir, "dials.png"))
+}
+
+fn wide(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/wide.rn"));
+	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
+	let svg = take(dir, "wide.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	// three rows, three rows, and one in each of two facets
+	assert_eq!(xml.matches("fill-opacity=\"0.3\"").count(), 8);
+	assert!(xml.contains("aria-label=\"160 to 250\""));
+	(svg, take(dir, "wide.png"))
+}
+
 fn layers(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	let out = script(binary, dir, engine, include_str!("fixtures/layers.rn"));
 	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
@@ -437,6 +662,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	check("packed", packed);
 	check("style", style);
 	check("distributions", distributions);
+	check("violins", violins);
+	check("hexbins", hexbins);
+	check("heatmaps", heatmaps);
+	check("bubbles", bubbles);
+	check("errors", error_bars);
+	check("ranges", range_bars);
+	check("waterfalls", waterfalls);
+	check("values", values);
+	check("names", point_names);
+	check("bands", bands);
+	check("candles", candles);
+	check("areas", areas);
+	check("pies", pies);
+	check("funnels", funnels);
+	check("wide", wide);
+	check("dials", dials);
 	check("layers", layers);
 	fs::write(
 		dir.join("stack.bin"),

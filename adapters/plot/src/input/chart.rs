@@ -2,8 +2,8 @@
 use super::{Budget, Fields, Input, Result, Source, TreeKind, TypeHash, Value, Vector, charge};
 use rnx::rune::alloc::String as RuneString;
 use rnx_plot_core::{
-	Axis, Chart, Color, Column, Kind, Legend, MAX_CELLS, MAX_COLUMNS, MAX_DATA_BYTES, MAX_PARTS,
-	MAX_SERIES, Mark, Part, Rule, Scale, Title, Values,
+	Axis, Chart, Color, Column, Kind, Legend, MAX_ACROSS, MAX_CELLS, MAX_COLUMNS, MAX_DATA_BYTES,
+	MAX_PARTS, MAX_SERIES, Mark, Middle, Part, Reach, Rule, Scale, Title, Values,
 };
 
 impl Fields<'_> {
@@ -122,10 +122,15 @@ impl Fields<'_> {
 
 	fn names(&self, budget: &mut Budget) -> Result<Vec<String>> {
 		self.only(&["kind", "names"])?;
-		let path = self.path("names");
-		self.required("names")?.vector(&path, |names| {
-			if names.len() > MAX_SERIES {
-				return Err(format!("{path}: at most {MAX_SERIES} names"));
+		self.list("names", MAX_SERIES, budget)
+	}
+
+	/// Names, but not more than `most`.
+	fn list(&self, key: &str, most: usize, budget: &mut Budget) -> Result<Vec<String>> {
+		let path = self.path(key);
+		self.required(key)?.vector(&path, |names| {
+			if names.len() > most {
+				return Err(format!("{path}: at most {most} names"));
 			}
 			let mut out = Vec::with_capacity(names.len());
 			for i in 0..names.len() {
@@ -213,31 +218,147 @@ impl Fields<'_> {
 				}
 				_ => self.mark_kind(kind)?,
 			};
-			Ok(Part::Mark(Mark {
+			let mut optional = |key: &str| self.get(key).map(|_| string(key)).transpose();
+			let error = match (
+				optional("error")?,
+				optional("error_low")?,
+				optional("error_high")?,
+			) {
+				(None, None, None) => None,
+				(Some(by), None, None) => Some(Reach::By(by)),
+				(None, Some(low), Some(high)) => Some(Reach::Between(low, high)),
+				(Some(_), ..) => {
+					let path = self.path("error");
+					return Err(format!("{path}: cannot go with error_low or error_high"));
+				}
+				(None, low, _) => {
+					let missing = if low.is_none() {
+						"error_low"
+					} else {
+						"error_high"
+					};
+					return Err(format!("{}: is missing", self.path(missing)));
+				}
+			};
+			let from = optional("from")?;
+			let names = optional("names")?;
+			let middle = optional("middle")?;
+			let lower = match mark {
+				Kind::Band => Some(string("lower")?),
+				Kind::Candle => Some(string("low")?),
+				_ => None,
+			};
+			let body = match mark {
+				Kind::Candle => Some((string("open")?, string("close")?)),
+				_ => None,
+			};
+			let wide = matches!(mark, Kind::Radar { .. } | Kind::Parallel);
+			let mut mark = Mark {
 				kind: mark,
-				x: string("x")?,
-				y: if matches!(mark, Kind::Histogram { .. }) {
-					String::new()
+				error,
+				from,
+				totals: Vec::new(),
+				lower,
+				middle,
+				body,
+				names,
+				trend: self.flag("trend")?,
+				columns: Vec::new(),
+				maximum: if matches!(mark, Kind::Dial { .. }) {
+					Some(string("maximum")?)
 				} else {
-					string("y")?
+					None
+				},
+				x: if wide { String::new() } else { string("x")? },
+				y: match mark {
+					Kind::Histogram { .. } | Kind::Radar { .. } | Kind::Parallel => String::new(),
+					Kind::Band => string("upper")?,
+					Kind::Candle => string("high")?,
+					_ => string("y")?,
 				},
 				series: self.get("series").map(|_| string("series")).transpose()?,
-			}))
+				value: match mark {
+					Kind::Heatmap { .. } => Some(string("value")?),
+					_ => self.get("color").map(|_| string("color")).transpose()?,
+				},
+				size: if matches!(mark, Kind::Bubble { .. }) {
+					Some(string("size")?)
+				} else {
+					None
+				},
+			};
+			if self.get("totals").is_some() {
+				mark.totals = self.list("totals", MAX_SERIES, budget)?;
+			}
+			if wide {
+				mark.columns = self.list("columns", MAX_ACROSS, budget)?;
+			}
+			Ok(Part::Mark(mark))
 		})
+	}
+
+	/// The significant digits of the values at bars.
+	fn digits(&self, key: &str) -> Result<Option<u32>> {
+		self.get(key)
+			.map(|v| {
+				v.scalar(&self.path(key), "a nonnegative whole number", |v| {
+					let n = Input::numeric(v)?;
+					(n == f64::from(n as u32)).then_some(n as u32)
+				})
+			})
+			.transpose()
 	}
 
 	fn mark_kind(&self, kind: &str) -> Result<Kind> {
 		Ok(match kind {
 			"line" => {
-				self.only(&["kind", "x", "y", "series", "stroke_width", "point_size"])?;
+				self.only(&[
+					"kind",
+					"x",
+					"y",
+					"series",
+					"stroke_width",
+					"point_size",
+					"error",
+					"error_low",
+					"error_high",
+				])?;
 				Kind::Line {
 					stroke_width: self.default_number("stroke_width", 1.0)?,
 					point_size: self.optional_number("point_size")?,
 				}
 			}
 			"scatter" => {
-				self.only(&["kind", "x", "y", "series", "point_size"])?;
+				self.only(&[
+					"kind",
+					"x",
+					"y",
+					"series",
+					"color",
+					"point_size",
+					"names",
+					"trend",
+					"error",
+					"error_low",
+					"error_high",
+				])?;
 				Kind::Scatter {
+					point_size: self.default_number("point_size", 1.0)?,
+				}
+			}
+			"bubble" => {
+				self.only(&[
+					"kind",
+					"x",
+					"y",
+					"size",
+					"series",
+					"color",
+					"point_size",
+					"names",
+					"trend",
+				])?;
+				Kind::Bubble {
 					point_size: self.default_number("point_size", 1.0)?,
 				}
 			}
@@ -254,6 +375,97 @@ impl Fields<'_> {
 					category_gap: self.default_number("category_gap", 0.0)?,
 				}
 			}
+			"hexbin" => {
+				self.only(&["kind", "x", "y", "series", "radius"])?;
+				Kind::Hexbin {
+					radius: self.default_number("radius", 10.0)?,
+				}
+			}
+			"heatmap" => {
+				self.only(&["kind", "x", "y", "value", "diverging", "diverging_at"])?;
+				let zero = self.flag("diverging")?;
+				let at = self.optional_number("diverging_at")?;
+				if zero && at.is_some() {
+					return Err(format!(
+						"{}: does not go with diverging",
+						self.path("diverging_at")
+					));
+				}
+				Kind::Heatmap {
+					middle: at.map(Middle::At).or(zero.then_some(Middle::Zero)),
+				}
+			}
+			"fill_between" => {
+				self.only(&["kind", "x", "lower", "upper", "middle", "series"])?;
+				Kind::Band
+			}
+			"area" => {
+				self.only(&["kind", "x", "y", "series", "percent"])?;
+				Kind::Area {
+					percent: self.flag("percent")?,
+				}
+			}
+			"pie" => {
+				self.only(&["kind", "x", "y", "inside", "percent"])?;
+				Kind::Pie {
+					inside: self.digits("inside")?,
+					percent: self.flag("percent")?,
+				}
+			}
+			"funnel" => {
+				self.only(&["kind", "x", "y", "inside", "percent"])?;
+				Kind::Funnel {
+					inside: self.digits("inside")?,
+					percent: self.flag("percent")?,
+				}
+			}
+			"dial" => {
+				self.only(&["kind", "x", "y", "maximum", "inside", "percent"])?;
+				Kind::Dial {
+					inside: self.digits("inside")?,
+					percent: self.flag("percent")?,
+				}
+			}
+			"radar" => {
+				self.only(&["kind", "columns", "series", "bounds"])?;
+				Kind::Radar {
+					bounds: self
+						.get("bounds")
+						.map(|v| v.bounds(&self.path("bounds")))
+						.transpose()?,
+				}
+			}
+			"parallel" => {
+				self.only(&["kind", "columns", "series"])?;
+				Kind::Parallel
+			}
+			"candlestick" => {
+				self.only(&["kind", "x", "open", "high", "low", "close"])?;
+				Kind::Candle
+			}
+			"waterfall" => {
+				self.only(&[
+					"kind",
+					"x",
+					"y",
+					"totals",
+					"bar_width",
+					"category_gap",
+					"labels",
+				])?;
+				Kind::Waterfall {
+					bar_width: self.default_number("bar_width", 0.9)?,
+					category_gap: self.default_number("category_gap", 0.0)?,
+					labels: self.digits("labels")?,
+				}
+			}
+			"violin" => {
+				self.only(&["kind", "x", "y", "series", "bar_width", "category_gap"])?;
+				Kind::Violin {
+					bar_width: self.default_number("bar_width", 0.8)?,
+					category_gap: self.default_number("category_gap", 0.0)?,
+				}
+			}
 			"bar" => {
 				self.only(&[
 					"kind",
@@ -263,28 +475,26 @@ impl Fields<'_> {
 					"bar_width",
 					"category_gap",
 					"labels",
+					"inside",
 					"stacked",
 					"percent",
+					"from",
+					"error",
+					"error_low",
+					"error_high",
 				])?;
 				Kind::Bar {
 					stacked: self.flag("stacked")?,
 					percent: self.flag("percent")?,
 					bar_width: self.default_number("bar_width", 0.9)?,
 					category_gap: self.default_number("category_gap", 0.0)?,
-					labels: self
-						.get("labels")
-						.map(|v| {
-							v.scalar(&self.path("labels"), "a nonnegative whole number", |v| {
-								let n = Input::numeric(v)?;
-								(n == f64::from(n as u32)).then_some(n as u32)
-							})
-						})
-						.transpose()?,
+					labels: self.digits("labels")?,
+					inside: self.digits("inside")?,
 				}
 			}
 			_ => {
 				return Err(format!(
-					"{}.kind: expected title, x_axis, y_axis, x_rule, y_rule, palette, markers, panel, focus, series_order, legend, line, bar, scatter, histogram or box",
+					"{}.kind: expected title, x_axis, y_axis, x_rule, y_rule, palette, markers, panel, focus, series_order, legend, line, fill_between, area, candlestick, pie, funnel, dial, radar, parallel, bar, waterfall, scatter, bubble, histogram, box, violin, hexbin or heatmap",
 					self.path
 				));
 			}

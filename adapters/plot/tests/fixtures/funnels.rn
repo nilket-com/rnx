@@ -1,0 +1,52 @@
+mod chart;
+mod page;
+use chart::{facets, figure, funnel, line, place, sheet, x_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		stage: ["visit", "look", "basket", "pay", "again"],
+		people: [12000, 7400, 2100, 640, 90],
+		up: [5, 4, 3, 6, 1],
+		none: [0, 0, 0, 0, 0],
+	};
+	let stages = funnel("stage", "people");
+	let plain = [#{ kind: "funnel", x: "stage", y: "people" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([stages])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let two = #{
+		shop: ["web", "web", "town", "town"],
+		step: ["enter", "buy", "enter", "buy"],
+		count: [900, 80, 400, 220],
+	};
+	let items = [
+		place(16, 16, 608, 388, data, figure([stages.inside(3)])),
+		place(656, 16, 608, 388, data, figure([stages.inside(3).percent()])),
+	];
+	for item in facets([1296, 16, 608, 388], 2, two, "shop", figure([
+		funnel("step", "count").inside(2),
+	]))? {
+		items.push(item);
+	}
+	let p = page::page(1920, 420, "#ffffff", items);
+	fs::write("funnels.svg", plot::svg(p)?)?;
+	fs::write("funnels.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].percent", data, figure([stages.percent()]));
+	reject("figure[1]", data, figure([stages, x_axis().label("people")]));
+	reject("figure[0]", data, figure([stages, line("stage", "people")]));
+	reject("data.up[3]", data, figure([funnel("stage", "up")]));
+	reject("data.none[0]", data, figure([funnel("stage", "none")]));
+	Ok(())
+}

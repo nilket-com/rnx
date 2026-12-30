@@ -1,0 +1,83 @@
+mod chart;
+mod page;
+use chart::{facets, figure, line, parallel, place, radar, sheet, x_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		car: ["small", "large", "sport"],
+		speed: [160, 190, 250],
+		range: [420.0, 610.0, 480.0],
+		seats: [4, 7, 2],
+		price: [18000, 41000, 72000],
+		trunk: [240, 700, 110],
+	};
+	let columns = ["speed", "range", "seats", "price", "trunk"];
+	let cars = radar(columns).series("car");
+	let plain = [#{ kind: "radar", columns, series: "car" }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", data, figure([cars])))? ==
+		plot::svg(sheet(640, 420, "#ffffff", data, plain))?);
+	let marks = #{
+		who: ["Ada", "Ben", "Cleo"],
+		math: [9, 5, 7],
+		music: [4, 8, 6],
+		sport: [6, 7, 3],
+		art: [7, 6, 9],
+	};
+	let school = radar(["math", "music", "sport", "art"]).series("who").bounds(0, 10);
+	let many = #{ kind: [], a: [], b: [], c: [], d: [] };
+	let seed = 3;
+	for i in 0..60 {
+		let next = [0.0, 0.0, 0.0];
+		for j in 0..3 {
+			seed = (seed * 1103 + 12345) % 65536;
+			next[j] = (seed % 1000) as f64 / 1000.0;
+		}
+		let first = i % 2 == 0;
+		many.kind.push(if first { "first" } else { "second" });
+		many.a.push(if first { 2.0 } else { 6.0 } + next[0]);
+		many.b.push(if first { 90.0 } else { 40.0 } + 30.0 * next[1]);
+		many.c.push(next[2] / 100.0);
+		many.d.push(if first { 1000.0 } else { 1500.0 } + 900.0 * next[0]);
+	}
+	let items = [
+		place(16, 16, 448, 388, data, figure([cars])),
+		place(496, 16, 448, 388, marks, figure([school])),
+		place(976, 16, 448, 388, many, figure([parallel(["a", "b", "c", "d"]).series("kind")])),
+	];
+	let two = #{
+		who: ["Ada", "Ben"],
+		math: [9, 5],
+		music: [4, 8],
+		sport: [6, 7],
+	};
+	for item in facets([1456, 16, 448, 388], 2, two, "who", figure([
+		radar(["math", "music", "sport"]).bounds(0, 10),
+	]))? {
+		items.push(item);
+	}
+	let p = page::page(1920, 420, "#ffffff", items);
+	fs::write("wide.svg", plot::svg(p)?)?;
+	fs::write("wide.png", plot::png(p, "1x")?)?;
+
+	reject("figure[0].columns", data, figure([radar(["speed", "range"])]));
+	reject("figure[0].columns", data, figure([parallel(["speed"])]));
+	reject("figure[0].columns", data, figure([parallel(["speed", "car"])]));
+	reject("figure[0].columns", data, figure([parallel(["speed", "speed"])]));
+	reject("figure[0].bounds", data, figure([cars.bounds(3, 1)]));
+	reject("data.speed[0]", data, figure([cars.bounds(200, 1000)]));
+	reject("figure[1]", data, figure([cars, x_axis().label("car")]));
+	reject("figure[0]", data, figure([cars, line("speed", "range")]));
+	Ok(())
+}

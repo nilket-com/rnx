@@ -120,3 +120,78 @@ fn every_value_is_in_one_bin() {
 		assert_eq!(bins.counts.iter().sum::<usize>(), n);
 	}
 }
+
+/// The values of a group, and densities at some of its places.
+type Case<'a> = (&'a [f64], &'a [(f64, f64)]);
+
+/// The formula of Toron's `exec/density.rs` at ket 7cdf5e6d, with exact
+/// quantiles, as Python computes it. Toron gives the last group no curve.
+#[test]
+fn densities_equal_those_of_the_formula() {
+	let mut last = vec![2.0; 12];
+	last.push(9.0);
+	let cases: [Case; 3] = [
+		(
+			&[4.0, 1.0, 3.0, 2.0, 10.0],
+			&[
+				(1.0, 0.1412358215409152),
+				(3.0, 0.18890334413801108),
+				(10.0, 0.08250371581754709),
+			],
+		),
+		(
+			&[2.0, 9.0, 2.0, 1.0, 2.0, 2.0],
+			&[
+				(1.0, 0.2289957779365432),
+				(2.0, 0.3112680829065174),
+				(9.0, 0.06773843691492373),
+			],
+		),
+		(
+			&last,
+			&[(2.0, 0.3663943853179707), (9.0, 0.03053286545382827)],
+		),
+	];
+	for (values, want) in cases {
+		for unit in [1.0, 10.0, 1e300] {
+			let got = Density::new(values.to_vec(), unit).unwrap();
+			assert!(got.curve.windows(2).all(|p| p[0].0 <= p[1].0));
+			let places = got.curve.iter().map(|p| p.0);
+			assert_eq!(places.clone().next(), want.first().map(|p| p.0));
+			assert_eq!(places.clone().next_back(), want.last().map(|p| p.0));
+			assert!(places.clone().any(|p| p == got.median));
+			for (place, density) in want {
+				let found = got.curve.iter().find(|p| p.0 == *place).unwrap().1;
+				assert!((found / unit / density - 1.0).abs() < 1e-9, "{found:e}");
+			}
+		}
+	}
+}
+
+#[test]
+fn a_density_is_there_for_every_group_with_a_spread() {
+	assert_eq!(Density::new(vec![], 1.0), None);
+	for v in [0.0, 5.0, -f64::MAX, f64::from_bits(1)] {
+		for n in 1..4 {
+			let got = Density::new(vec![v; n], v.abs()).unwrap();
+			assert_eq!((got.median, got.curve.len()), (v, 0));
+		}
+	}
+	// values that are equal beside those of another group
+	for unit in [1.0, 1e10] {
+		let got = Density::new(vec![1e-320, 2e-320], unit).unwrap();
+		assert_eq!((got.at_median, got.curve.len()), (0.0, 0));
+	}
+	for values in [
+		vec![-f64::MAX, f64::MAX],
+		vec![0.0, f64::from_bits(1)],
+		vec![1.0, 1.0f64.next_up()],
+		vec![0.0, 1.0, 1e9],
+	] {
+		let unit = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
+		let got = Density::new(values.clone(), unit).unwrap();
+		assert!((129..=1025).contains(&got.curve.len()), "{values:?}");
+		assert!(got.curve.iter().all(|p| p.0.is_finite() && p.1.is_finite()));
+		assert!(got.at_median > 0.0 && got.at_median <= got.peak());
+	}
+}

@@ -1,0 +1,40 @@
+mod chart;
+mod page;
+use chart::{figure, place, sheet, violin, y_axis};
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 360, "#ffffff", data, parts)) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let data = #{
+		x: ["B", "B", "B", "B", "B", "A", "A", "A", "A", "A", "C", "D"],
+		y: [1, 2, 3, 4, 10, 10, 20, 30, 40, 100, None, 50],
+		s: ["first", "first", "first", "next", "next", "next", "next", "next", "next", "next", "next", "next"],
+	};
+	let v = violin("x", "y");
+	let plain = [#{ kind: "violin", x: "x", y: "y", bar_width: 0.8, category_gap: 0 }];
+	println!("{}", plot::svg(sheet(640, 360, "#ffffff", data, figure([v])))? ==
+		plot::svg(sheet(640, 360, "#ffffff", data, plain))?);
+	let p = page::page(1280, 360, "#ffffff", [
+		place(0, 0, 640, 360, data, figure([v])),
+		place(640, 0, 640, 360, data, figure([violin("y", "x").series("s").bar_width(0.9).category_gap(0.1)])),
+	]);
+	fs::write("violins.svg", plot::svg(p)?)?;
+	fs::write("violins.png", plot::png(p, "1x")?)?;
+
+	reject("figure[1].scale", data, figure([v, y_axis().log()]));
+	reject("figure[0].x", data, figure([violin("y", "y")]));
+	reject("figure[0].bar_width", data, figure([v.bar_width(0)]));
+	reject("figure[0].labels", data, figure([v.labels(3)]));
+	reject("figure[0].series", data, figure([v.series("y")]));
+	Ok(())
+}

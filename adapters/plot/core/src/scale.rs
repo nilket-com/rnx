@@ -18,7 +18,7 @@ pub(crate) struct Domain {
 }
 /// The natural logarithm of `a / b`, exact enough for close numbers and
 /// without a quotient that overflows for distant ones.
-fn ln_ratio(a: f64, b: f64) -> f64 {
+pub(crate) fn ln_ratio(a: f64, b: f64) -> f64 {
 	let change = (a - b) / b;
 	if change.abs() < 0.5 {
 		change.ln_1p()

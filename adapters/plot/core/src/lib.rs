@@ -14,7 +14,9 @@ mod svg;
 #[cfg(test)]
 mod sweep;
 
-pub use chart::{Axis, Chart, Column, Kind, Legend, Mark, Part, Rule, Scale, Title, Values};
+pub use chart::{
+	Axis, Chart, Column, Kind, Legend, Mark, Middle, Part, Reach, Rule, Scale, Title, Values,
+};
 pub use font::{Face, Font, text_width};
 pub use raster::{parse_scale, png};
 pub use svg::svg;
@@ -56,6 +58,8 @@ pub const MAX_SHAPES: usize = 1 << 20;
 pub const MAX_TICKS: usize = 1_000;
 /// At most this many categories times series on a page.
 pub const MAX_SLOTS: usize = 100_000;
+/// At most this many columns in a radar or in parallel columns.
+pub const MAX_ACROSS: usize = 12;
 /// A chart has this many series colors, and at most this many series.
 pub const MAX_SERIES: usize = 8;
 
