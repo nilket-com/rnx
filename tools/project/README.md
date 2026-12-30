@@ -8,7 +8,7 @@ For first use, install one binary and open its session:
 
 ```sh
 cargo install --git https://github.com/nilket-com/rnx \
-  --rev 7ae886305aea33312a061cbafbebbb49ff8bc8c4 rnx --locked
+  --rev 67e7b5f4f361812847510c33ed8918050f9f7569 rnx --locked
 rnx
 ```
 

@@ -102,6 +102,35 @@ struct Blob {
 	executable: bool,
 	len: u64,
 }
+/// One batch costs two Git commands, and each is a process to start and to
+/// wait for. So a batch holds as many files as these limits allow: the bytes
+/// that are in memory at once, and the names on one command line, each with
+/// its end and its pointer.
+const BATCH_BYTES: u64 = 8 * 1024 * 1024;
+const BATCH_NAMES: usize = 64 * 1024;
+const NAME_EXTRA: usize = 16;
+/// Splits the rows in their order. A row above a limit is a batch alone.
+fn batches(rows: &[Blob]) -> Vec<&[Blob]> {
+	let mut result = Vec::new();
+	let mut start = 0;
+	let (mut bytes, mut names) = (0u64, 0usize);
+	for (i, row) in rows.iter().enumerate() {
+		if i > start
+			&& (bytes.saturating_add(row.len) > BATCH_BYTES
+				|| names + row.name.len() + NAME_EXTRA > BATCH_NAMES)
+		{
+			result.push(&rows[start..i]);
+			start = i;
+			(bytes, names) = (0, 0);
+		}
+		bytes = bytes.saturating_add(row.len);
+		names += row.name.len() + NAME_EXTRA;
+	}
+	if start < rows.len() {
+		result.push(&rows[start..]);
+	}
+	result
+}
 fn read_regular(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 	let mut o = fs::OpenOptions::new();
 	o.read(true);
@@ -265,7 +294,7 @@ fn verify_root(
 	// Batch raw-object reads authenticate the referenced objects too. Comparing
 	// their bytes directly with no-follow file reads avoids filters and does not
 	// mistake an unchanged object name for proof that its stored bytes are sound.
-	for chunk in rows.chunks(64) {
+	for chunk in batches(&rows) {
 		let names = chunk
 			.iter()
 			.map(|r| format!("{}\n", r.oid))
@@ -460,4 +489,125 @@ pub(crate) fn replay(
 		full,
 		if full { &[] } else { &native.external },
 	)
+}
+
+#[cfg(test)]
+mod batch_tests {
+	use super::*;
+	struct Made(PathBuf);
+	impl Made {
+		fn create() -> Self {
+			let root = std::env::temp_dir().join(format!("rnx-git-batches-{}", std::process::id()));
+			fs::create_dir(&root).unwrap();
+			Self(root.canonicalize().unwrap())
+		}
+	}
+	impl Drop for Made {
+		fn drop(&mut self) {
+			fs::remove_dir_all(&self.0).unwrap();
+		}
+	}
+	fn row(name: String, len: u64) -> Blob {
+		Blob {
+			name,
+			oid: String::new(),
+			executable: false,
+			len,
+		}
+	}
+	fn sizes(rows: &[Blob]) -> Vec<usize> {
+		let found = batches(rows);
+		let names: Vec<_> = found
+			.iter()
+			.flat_map(|b| b.iter().map(|r| &r.name))
+			.collect();
+		assert_eq!(names, rows.iter().map(|r| &r.name).collect::<Vec<_>>());
+		found.iter().map(|b| b.len()).collect()
+	}
+	#[test]
+	fn batches_hold_every_row_once_within_both_limits() {
+		assert!(sizes(&[]).is_empty());
+		let small: Vec<_> = (0..1000).map(|i| row(format!("f{i}"), 100)).collect();
+		assert_eq!(sizes(&small), [1000]);
+		let half = BATCH_BYTES / 2;
+		let rows = [half, half, 1, BATCH_BYTES + 1, 1, BATCH_BYTES, 0]
+			.iter()
+			.enumerate()
+			.map(|(i, len)| row(format!("f{i}"), *len))
+			.collect::<Vec<_>>();
+		assert_eq!(sizes(&rows), [2, 1, 1, 1, 2]);
+		let long = |i: usize| {
+			row(
+				format!("{i}{}", "n".repeat(BATCH_NAMES / 2 - NAME_EXTRA - 1)),
+				0,
+			)
+		};
+		assert_eq!(sizes(&[long(1), long(2), long(3)]), [2, 1]);
+	}
+	/// Three batches. A file that is changed, longer, shorter, missing or of
+	/// another mode is refused in each of them, and so is an extra file. An
+	/// object changed like its file has only its name against it.
+	#[cfg(unix)]
+	#[test]
+	fn every_difference_is_found_in_every_batch() {
+		use std::os::unix::fs::PermissionsExt;
+		let made = Made::create();
+		let root = made.0.clone();
+		let run = |args: &[&str]| {
+			let mut c = command(&root);
+			c.args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"]);
+			c.args(["-c", "commit.gpgsign=false"]).args(args);
+			text(&commands::run_bounded(c).unwrap())
+				.unwrap()
+				.trim()
+				.to_owned()
+		};
+		run(&["init", "-q"]);
+		let names = ["a", "b", "c", "d", "e"];
+		let content = |name: &str| name.repeat(BATCH_BYTES as usize / 2).into_bytes();
+		let object = |id: &str| root.join(".git/objects").join(&id[..2]).join(&id[2..]);
+		for name in names {
+			fs::write(root.join(name), content(name)).unwrap();
+		}
+		run(&["add", "."]);
+		run(&["commit", "-q", "-m", "five files"]);
+		let revision = run(&["rev-parse", "HEAD"]);
+		let check = || verify_root(&root, &revision, &mut fingerprint::Allowance::default());
+		check().unwrap();
+		for name in names {
+			let path = root.join(name);
+			let content = content(name);
+			let differs = format!("raw Git blob differs: {name}");
+			let mut changed = content.clone();
+			*changed.last_mut().unwrap() = b'x';
+			fs::write(&path, &changed).unwrap();
+			assert_eq!(check().unwrap_err(), differs);
+			let kept = object(&run(&["rev-parse", &format!("HEAD:{name}")]));
+			let original = fs::read(&kept).unwrap();
+			let other = object(&run(&["hash-object", "-w", "--no-filters", name]));
+			fs::remove_file(&kept).unwrap();
+			fs::copy(&other, &kept).unwrap();
+			assert_eq!(check().unwrap_err(), "raw Git object identity differs");
+			fs::remove_file(&kept).unwrap();
+			fs::write(&kept, &original).unwrap();
+			changed.push(b'x');
+			for other in [&changed[..], &content[1..]] {
+				fs::write(&path, other).unwrap();
+				assert_eq!(check().unwrap_err(), "missing, corrupt or changed Git blob");
+			}
+			fs::remove_file(&path).unwrap();
+			check().unwrap_err();
+			fs::write(&path, &content).unwrap();
+			check().unwrap();
+			let mode = fs::metadata(&path).unwrap().permissions();
+			fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+			assert_eq!(check().unwrap_err(), "Git source executable mode differs");
+			fs::set_permissions(&path, mode).unwrap();
+			let extra = root.join(format!("{name}-extra"));
+			fs::write(&extra, b"x").unwrap();
+			assert_eq!(check().unwrap_err(), "untracked Git source");
+			fs::remove_file(&extra).unwrap();
+		}
+		check().unwrap();
+	}
 }

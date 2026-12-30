@@ -30,7 +30,7 @@ are required:
 
 ```sh
 cargo install --git https://github.com/nilket-com/rnx \
-  --rev 7ae886305aea33312a061cbafbebbb49ff8bc8c4 rnx --locked
+  --rev 67e7b5f4f361812847510c33ed8918050f9f7569 rnx --locked
 rnx
 ```
 
@@ -43,9 +43,10 @@ rnx restarts the session with Polars available, printing nothing along the way:
 [1] true
 ```
 
-An rnx built from a revision with ADR 0513 or later also knows `:dep plot`, the
+It also knows `:dep plot`, the
 [plot adapter](https://github.com/nilket-com/rnx/blob/main/adapters/plot/README.md),
-which draws charts and pages to SVG and PNG. The revision above is older.
+which draws charts and pages to SVG and PNG. An rnx from a revision before ADR
+0513 does not have it.
 
 This installs one executable. No companion program, runtime installation or
 source-checkout environment variable is needed. The first adapter build can take
