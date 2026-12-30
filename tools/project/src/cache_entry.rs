@@ -112,7 +112,7 @@ fn regular(f: &File, path: &Path) -> Result<(), String> {
 	}
 	Ok(())
 }
-fn exists(path: &Path) -> Result<bool, String> {
+pub(crate) fn exists(path: &Path) -> Result<bool, String> {
 	match fs::symlink_metadata(path) {
 		Ok(_) => Ok(true),
 		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -222,7 +222,7 @@ fn lock(path: &Path) -> Result<File, String> {
 		}
 	}
 }
-fn read_managed(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read_managed(path: &Path) -> Result<Vec<u8>, String> {
 	let file = options()
 		.read(true)
 		.open(path)
@@ -298,6 +298,10 @@ fn validate(identity: &impl Identity, stage: &Path, project: &Path) -> Result<()
 	storage::guard(&identity.context().cache_root, stage, project)?;
 	environment(identity)?;
 	identity.revalidate(stage)?;
+	compiler(identity, stage)
+}
+/// The compiler and the Cargo of the identity are those that run here.
+pub(crate) fn compiler(identity: &impl Identity, stage: &Path) -> Result<(), String> {
 	let c = identity.context();
 	let rustc = version("rustc", "-Vv", stage)?;
 	let cargo = version("cargo", "-V", stage)?;
@@ -335,6 +339,26 @@ pub(crate) fn ready(identity: &impl Identity) -> Result<(PathBuf, String), Strin
 		.map_err(|e| format!("cache ready {}: {e}; run build", path.display()))?;
 	let (artifact, digest) = decode_ready(&bytes, identity, &path)?;
 	Ok((entry.join(artifact), digest))
+}
+/// The identity and the Cargo lock that a published entry was built from. Its
+/// readiness, and whether the identity still holds, are the caller's checks.
+pub(crate) fn published(
+	root: &Path,
+	key: &str,
+) -> Result<(crate::new_identity::Identity, Vec<u8>), String> {
+	let entry = root.join("entries").join(key);
+	for p in [root.join("entries"), entry.clone(), entry.join("assembly")] {
+		storage::private_directory(&p)?;
+	}
+	let ready: Ready =
+		serde_json::from_slice(&read_managed(&entry.join("ready.json"))?).map_err(err)?;
+	let identity = crate::new_identity::Identity::decode(ready.identity.as_bytes())?;
+	if identity.key() != key || identity.context().cache_root != root {
+		return Err("cache entry holds another identity".into());
+	}
+	let cargo_lock = read_managed(&entry.join("assembly/Cargo.lock"))?;
+	identity.check_lock(&cargo_lock)?;
+	Ok((identity, cargo_lock))
 }
 fn decode_ready(
 	bytes: &[u8],

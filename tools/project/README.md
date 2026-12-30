@@ -8,7 +8,7 @@ For first use, install one binary and open its session:
 
 ```sh
 cargo install --git https://github.com/nilket-com/rnx \
-  --rev 67e7b5f4f361812847510c33ed8918050f9f7569 rnx --locked
+  --rev 5311f57778f435e1f6be55d606decaac8de30c31 rnx --locked
 rnx
 ```
 
@@ -592,10 +592,17 @@ Cargo's go to `<project>/.rnx/dep.log` — first line the reopen command for a
 scratch project, then the output up to a size limit with a marker naming
 what was left out, then on failure the error and the recovery commands — and
 a failure prints the error, the last lines of that output and the log's
-path. The log is replaced by the next preparation of the same project, is
-created only once Cargo is about to run, and is not an input to any
-identity. Already-installed names are a no-op (silent under `:dep`). Use
-`:dep --offline polars` to forbid source downloads. This is a restart with
+path. The log is replaced by the next preparation of the same project and is
+not an input to any identity. Already-installed names are a no-op (silent
+under `:dep`). Use `:dep --offline polars` to forbid source downloads. The
+built-in CLI remembers a request of a new session that worked: `remembered/`
+in the cache root names the entry that these declarations led to. A later
+session of the same rnx, Rust and Cargo settings then passes the checks of
+opening a project and starts neither a resolution nor a build. Anything else,
+such as a removed entry or a changed program, takes the ordinary way. A crate
+whose version the runtime's `Cargo.lock` does not fix keeps the version of the
+first request. Delete the directory to resolve again (ADR 0519). This is a
+restart with
 binding loss, not dynamic loading; saved history is reloaded but never
 replayed.
 

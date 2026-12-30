@@ -647,19 +647,38 @@ pub(super) fn serve(args: Vec<OsString>) -> Result<(), String> {
 			protocol::trace("tool-author");
 			fault("dep-author")?;
 			p.add(&fresh.entries)?;
-			phase = "resolve";
-			announce("resolve", &mut capture);
-			#[cfg(feature = "test-support")]
-			protocol::trace("tool-resolve");
-			fault("dep-resolve")?;
-			p.lock(fresh.offline)?;
-			phase = "build/attach";
-			announce("build/attach", &mut capture);
-			#[cfg(feature = "test-support")]
-			protocol::trace("tool-build");
-			fault("dep-build")?;
-			p.build(fresh.offline)?;
-			let (checked, digest, bytes, replacement) = p.prepared_session()?;
+			// ADR 0519: only a new scratch project with a runtime from Git. A
+			// project of the user locks and builds every time.
+			let memory = fresh.scratch && fresh.git.is_some();
+			let recalled = if memory {
+				p.recall().unwrap_or_else(|e| {
+					eprintln!("not remembered: {e}");
+					None
+				})
+			} else {
+				None
+			};
+			commands::check()?;
+			let resolved = recalled.is_none();
+			let (checked, digest, bytes, replacement) = if let Some(prepared) = recalled {
+				phase = "remembered";
+				announce("remembered", &mut capture);
+				prepared
+			} else {
+				phase = "resolve";
+				announce("resolve", &mut capture);
+				#[cfg(feature = "test-support")]
+				protocol::trace("tool-resolve");
+				fault("dep-resolve")?;
+				p.lock(fresh.offline)?;
+				phase = "build/attach";
+				announce("build/attach", &mut capture);
+				#[cfg(feature = "test-support")]
+				protocol::trace("tool-build");
+				fault("dep-build")?;
+				p.build(fresh.offline)?;
+				p.prepared_session(true)?
+			};
 			checked.recheck()?;
 			phase = "startup check";
 			announce("startup check", &mut capture);
@@ -671,7 +690,8 @@ pub(super) fn serve(args: Vec<OsString>) -> Result<(), String> {
 				fresh.engine,
 			)?;
 			commands::check()?;
-			let (again, again_digest, again_bytes, again_association) = p.prepared_session()?;
+			let (again, again_digest, again_bytes, again_association) =
+				p.prepared_session(resolved)?;
 			if bytes != again_bytes
 				|| digest != again_digest
 				|| replacement != again_association
@@ -683,6 +703,12 @@ pub(super) fn serve(args: Vec<OsString>) -> Result<(), String> {
 
 			let stamp = protocol::stamp(checked.path())?;
 			checked.recheck()?;
+			if memory
+				&& resolved
+				&& let Err(e) = p.remember()
+			{
+				eprintln!("not remembered: {e}");
+			}
 			let mut ready =
 				protocol::Fields::from([(1, text(checked.path())?), (2, replacement), (3, stamp)]);
 			if let Some(engine) = fresh.engine {
@@ -738,11 +764,14 @@ pub(super) fn serve(_: Vec<OsString>) -> Result<(), String> {
 	Err("dependency transitions require Unix supervision".into())
 }
 
+/// The program with its digest, the lock and the association of the session.
+pub(super) type Prepared = (artifact::Checked, String, Vec<u8>, String);
 impl Project {
-	fn prepared_session(&self) -> Result<(artifact::Checked, String, Vec<u8>, String), String> {
+	/// `full` reads the Git sources again, which opening a project does not.
+	pub(super) fn prepared_session(&self, full: bool) -> Result<Prepared, String> {
 		if self.new_lock()? {
 			let (lock, bytes) = self.read_git_lock()?;
-			self.git_verify_inputs(&lock, true)?;
+			self.git_verify_inputs(&lock, full)?;
 			let (checked, digest) = self.git_checked_artifact(&lock, &bytes, false, true)?;
 			let association = git_association(self, &lock, &checked, &digest)?;
 			Ok((checked, digest, bytes, association))

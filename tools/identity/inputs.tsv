@@ -811,6 +811,7 @@ R	source	100644	tools/project/src/workflow/add.rs
 R	source	100644	tools/project/src/workflow/git_sources.rs
 R	source	100644	tools/project/src/workflow/image_package.rs
 R	source	100644	tools/project/src/workflow/quiet.rs
+R	source	100644	tools/project/src/workflow/remembered.rs
 R	source	100644	tools/project/src/workflow/shared.rs
 R	source	100644	tools/project/src/workflow/startup.rs
 R	source	100644	tools/project/src/workflow/transition.rs

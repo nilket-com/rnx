@@ -4,6 +4,8 @@ mod git_sources;
 mod image_package;
 #[cfg(unix)]
 mod quiet;
+#[cfg(unix)]
+mod remembered;
 mod shared;
 mod startup;
 mod transition;

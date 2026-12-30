@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 10] = [
+	Step::Sources(&REMEMBERED),
 	Step::Sources(&COLLECTIONS),
 	Step::Sources(&LIBRARY_METHODS),
 	Step::Sources(&HELD_FUTURES),
@@ -364,7 +365,8 @@ fn undo_files(data: &[u8], moves: &[(&str, &str)]) -> Result<Vec<u8>> {
 	Ok(out)
 }
 
-/// Files below the source root of the engine, or with `src/` below that of rnx.
+/// Files below the source root of the engine, or with `src/` or `tools/` below
+/// that of rnx.
 /// The execution directory had another name once.
 #[derive(PartialEq)]
 struct Sources {
@@ -372,6 +374,10 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const REMEMBERED: Sources = Sources {
+	added: &["tools/project/src/workflow/remembered.rs"],
+	removed: &[],
+};
 const COLLECTIONS: Sources = {
 	Sources {
 		added: &[
@@ -419,7 +425,7 @@ impl Sources {
 	fn path(core: &str, leaf: &str) -> String {
 		match leaf.strip_prefix("execution/") {
 			Some(leaf) => core_path(core, leaf),
-			None if leaf.starts_with("src/") => leaf.to_owned(),
+			None if leaf.starts_with("src/") || leaf.starts_with("tools/") => leaf.to_owned(),
 			None => format!("{}/{leaf}", crate::module_paths::REPO),
 		}
 	}
@@ -447,7 +453,15 @@ impl Sources {
 	}
 
 	fn undo(&self, data: &[u8], core: &str) -> Result<Vec<u8>> {
-		let row = |leaf: &&str| format!("RE\tsource\t100644\t{}\n", Self::path(core, leaf));
+		let row = |leaf: &&str| {
+			// the installed image does not hold the project tool
+			let roles = if leaf.starts_with("tools/") {
+				"R"
+			} else {
+				"RE"
+			};
+			format!("{roles}\tsource\t100644\t{}\n", Self::path(core, leaf))
+		};
 		let mut manifest = String::from_utf8(data.to_vec())?;
 		for row in self.added.iter().map(row) {
 			ensure!(manifest.matches(&row).count() == 1, "missing source row");
@@ -891,7 +905,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let library_bytes = COLLECTIONS.undo(newest.as_bytes(), map[0][1])?;
+		let collected_bytes = REMEMBERED.undo(newest.as_bytes(), map[0][1])?;
+		let collected = std::str::from_utf8(&collected_bytes)?;
+		let library_bytes = COLLECTIONS.undo(&collected_bytes, map[0][1])?;
 		let methods = std::str::from_utf8(&library_bytes)?;
 		let futures_bytes = LIBRARY_METHODS.undo(&library_bytes, map[0][1])?;
 		let futures = std::str::from_utf8(&futures_bytes)?;
@@ -922,8 +938,8 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, methods, futures, modular, embedded, published, previous, base, middle,
-				original,
+				newest, collected, methods, futures, modular, embedded, published, previous, base,
+				middle, original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -933,7 +949,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
-				newest, methods, futures, modular, embedded, published, previous,
+				newest, collected, methods, futures, modular, embedded, published, previous,
 			]
 			.contains(&expected)
 			{
@@ -1284,12 +1300,19 @@ mod tests {
 			collections.push(path);
 			assert!(approve(methods).is_err());
 		}
-		only(newest)?;
+		only(collected)?;
 		for path in &collections {
 			fs::remove_file(path)?;
-			assert!(approve(newest).is_err());
+			assert!(approve(collected).is_err());
 			fs::write(path, [])?;
 		}
+		let remembered = root.0.join(REMEMBERED.added[0]);
+		fs::create_dir_all(remembered.parent().unwrap())?;
+		fs::write(&remembered, [])?;
+		assert!(approve(collected).is_err());
+		only(newest)?;
+		fs::remove_file(&remembered)?;
+		only(collected)?;
 		collections.iter().try_for_each(fs::remove_file)?;
 		only(methods)?;
 		fs::remove_file(&library)?;

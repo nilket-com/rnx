@@ -3,13 +3,25 @@
 //! repository of its own, which a `file:///` URL names, so the test sees the
 //! working tree and fetches no rnx from the network. It compiles rnx in the
 //! release profile and needs a few minutes and gigabytes.
+//!
+//! ADR 0519: the same sandbox answers `:dep` requests, and a request that
+//! worked is remembered.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 use std::{
-	collections::BTreeSet,
+	collections::{BTreeMap, BTreeSet},
+	ffi::OsStr,
 	fs,
-	os::unix::fs::DirBuilderExt,
+	io::{Read, Write},
+	os::{
+		fd::AsRawFd,
+		unix::{
+			fs::{DirBuilderExt, PermissionsExt},
+			net::UnixStream,
+			process::CommandExt,
+		},
+	},
 	path::{Path, PathBuf},
-	process::{Command, Output},
+	process::{Command, Output, Stdio},
 };
 
 struct Sandbox {
@@ -102,12 +114,14 @@ impl Sandbox {
 		let lock = fs::File::open(user.join(".package-cache")).unwrap();
 		lock.lock_shared().unwrap();
 		let copied = output(
+			// what a link names is copied, so that no link leaves the sandbox
 			Command::new("cp")
-				.arg("-R")
+				.arg("-RL")
 				.arg(user.join("registry/index"))
 				.arg(own.join("index")),
 		);
 		assert!(copied.status.success(), "{}", both(&copied));
+		never_withdrawn(&own.join("index"));
 		for index in fs::read_dir(user.join("registry/cache")).unwrap() {
 			let index = index.unwrap();
 			let to = own.join("cache").join(index.file_name());
@@ -183,10 +197,12 @@ impl Sandbox {
 	/// is read when the test runs: a final runs this suite from copies and
 	/// gives the build directory to other stages meanwhile.
 	fn tool(&self, args: &[&str]) -> Output {
-		let mut command = Command::new(
-			std::env::var_os("CARGO_BIN_EXE_rnx-project")
-				.expect("run this through cargo test, or set CARGO_BIN_EXE_rnx-project"),
-		);
+		let program = std::env::var_os("CARGO_BIN_EXE_rnx-project")
+			.expect("run this through cargo test, or set CARGO_BIN_EXE_rnx-project");
+		output(self.clean(&program).args(args))
+	}
+	fn clean(&self, program: &OsStr) -> Command {
+		let mut command = Command::new(program);
 		for (name, _) in std::env::vars_os() {
 			let text = name.to_string_lossy();
 			if (text.starts_with("CARGO") || text.starts_with("RUST") || text.starts_with("RNX_"))
@@ -200,8 +216,97 @@ impl Sandbox {
 			.env("CARGO_HOME", self.root.join("cargo"))
 			.env("RNX_PROJECT_CACHE", self.root.join("cache"))
 			.env("XDG_CACHE_HOME", self.root.join("images"))
-			.args(args);
-		output(&mut command)
+			.env("XDG_STATE_HOME", self.root.join("state"));
+		command
+	}
+
+	/// A `:dep --offline postgres` of a new session. The other side is this
+	/// test program as `the_built_in_tool`, since the coordinates that a
+	/// built-in CLI carries are an argument of the library.
+	fn dep(&self, path: Option<&Path>) -> Reply {
+		let (mut ours, theirs) = UnixStream::pair().unwrap();
+		let fd = theirs.as_raw_fd();
+		let mut command = self.clean(std::env::current_exe().unwrap().as_os_str());
+		command
+			.args(["--exact", "the_built_in_tool", "--nocapture"])
+			.env("RNX_INTERNAL_DEP_FD", fd.to_string())
+			.env(
+				"RNX_TEST_RUNTIME",
+				format!("file://{}", self.root.join("origin").display()),
+			)
+			.env("RNX_TEST_REVISION", &self.revision)
+			.stdin(Stdio::null())
+			.stdout(Stdio::null())
+			.stderr(Stdio::piped());
+		if let Some(path) = path {
+			command.env("PATH", path);
+		}
+		unsafe {
+			command.pre_exec(move || {
+				if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+					return Err(std::io::Error::last_os_error());
+				}
+				Ok(())
+			});
+		}
+		let child = command.spawn().unwrap();
+		drop(theirs);
+		let request = [
+			(1, "postgres"),
+			(2, ""),
+			(3, "/unused"),
+			(4, ""),
+			(5, "offline"),
+			(8, "execution"),
+		];
+		send(&mut ours, 1, &request.map(|(k, v)| (k, v.to_owned())));
+		let (kind, description) = receive(&mut ours);
+		assert_eq!(kind, 2, "{description:?}");
+		send(
+			&mut ours,
+			4,
+			&[(1, description[&1].clone()), (2, "execution".into())],
+		);
+		ours.shutdown(std::net::Shutdown::Write).unwrap();
+		// Read to the end first: the answer waits in the socket meanwhile.
+		let o = child.wait_with_output().unwrap();
+		let (kind, fields) = receive(&mut ours);
+		Reply {
+			kind,
+			fields,
+			base: Path::new(&description[&3]).parent().unwrap().to_owned(),
+			messages: String::from_utf8(o.stderr).unwrap(),
+		}
+	}
+
+	/// A search path on which Git is refused, and Cargo and rustc but for
+	/// their versions. `compiler` is a line that rustc adds to its own.
+	fn only_versions(&self, name: &str, compiler: &str) -> PathBuf {
+		let directory = self.root.join(name);
+		fs::create_dir(&directory).unwrap();
+		for (program, version) in [("git", "none"), ("cargo", "-V"), ("rustc", "-Vv")] {
+			let found = output(Command::new("sh").args(["-c", "command -v \"$0\"", program]));
+			assert!(found.status.success(), "{program}: {}", both(&found));
+			let real = String::from_utf8(found.stdout).unwrap();
+			let more = if program == "rustc" { compiler } else { "" };
+			let file = directory.join(program);
+			fs::write(
+				&file,
+				format!(
+					"#!/bin/sh\n[ \"$*\" = \"{version}\" ] || {{ echo \"refused: {program} $*\" >&2; exit 1; }}\n'{}' \"$@\" || exit 1\n{more}\n",
+					real.trim()
+				),
+			)
+			.unwrap();
+			fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+		}
+		directory
+	}
+	fn record(&self) -> PathBuf {
+		let mut found = fs::read_dir(self.root.join("cache/remembered")).unwrap();
+		let record = found.next().unwrap().unwrap().path();
+		assert!(found.next().is_none(), "one record and nothing beside it");
+		record
 	}
 
 	/// A project that pins the versions of `lock`, a file of the repository.
@@ -241,6 +346,135 @@ impl Sandbox {
 			.map(|e| e.unwrap().path())
 			.collect()
 	}
+}
+
+/// A version of the lock files can be withdrawn later. A new resolve refuses
+/// it, and offline there is no other one. So the marks go from a copy of the
+/// index, where each entry keeps its length. It must not follow a link, since
+/// that could lead to the index of the user.
+fn never_withdrawn(path: &Path) {
+	let kind = fs::symlink_metadata(path).unwrap().file_type();
+	assert!(!kind.is_symlink(), "{} is a link", path.display());
+	if kind.is_dir() {
+		for entry in fs::read_dir(path).unwrap() {
+			never_withdrawn(&entry.unwrap().path());
+		}
+		return;
+	}
+	let (mark, none) = (br#""yanked":true"#, br#""yanked":null"#);
+	let mut bytes = fs::read(path).unwrap();
+	let mut at = 0;
+	let mut found = false;
+	while let Some(next) = bytes[at..].iter().position(|b| *b == mark[0]) {
+		at += next;
+		if bytes[at..].starts_with(mark) {
+			bytes[at..at + mark.len()].copy_from_slice(none);
+			found = true;
+		}
+		at += 1;
+	}
+	if found {
+		fs::write(path, bytes).unwrap();
+	}
+}
+
+struct Reply {
+	kind: u8,
+	fields: BTreeMap<u8, String>,
+	base: PathBuf,
+	messages: String,
+}
+impl Reply {
+	/// The request led to a program, by one of the two ways.
+	fn worked(&self, remembered: bool) {
+		assert_eq!(self.kind, 5, "{:?}\n{}", self.fields, self.messages);
+		for (phase, expected) in [
+			("remembered", remembered),
+			("resolve", !remembered),
+			("build/attach", !remembered),
+			("startup check", true),
+		] {
+			assert_eq!(
+				self.messages
+					.contains(&format!("dependency phase: {phase}\n")),
+				expected,
+				"{phase}: {}",
+				self.messages
+			);
+		}
+	}
+	/// The record was refused for this reason, and the ordinary way began.
+	fn missed(&self, reason: &str) {
+		assert!(
+			self.messages.contains("not remembered: "),
+			"{}",
+			self.messages
+		);
+		assert!(self.messages.contains(reason), "{}", self.messages);
+		assert!(
+			self.messages.contains("dependency phase: resolve\n"),
+			"{}",
+			self.messages
+		);
+	}
+	/// The lock without what belongs to the place of the project.
+	fn lock(&self) -> serde_json::Value {
+		let mut lock: serde_json::Value =
+			serde_json::from_slice(&fs::read(self.base.join("rnx.lock")).unwrap()).unwrap();
+		lock.as_object_mut().unwrap().remove("sources").unwrap();
+		lock["inputs"]
+			.as_object_mut()
+			.unwrap()
+			.remove("source")
+			.unwrap();
+		lock
+	}
+}
+/// One message of the private protocol, `src/dep_wire.rs`.
+fn send(socket: &mut UnixStream, kind: u8, fields: &[(u8, String)]) {
+	let mut body = vec![1, kind];
+	for (tag, text) in fields {
+		body.push(*tag);
+		body.extend((text.len() as u32).to_be_bytes());
+		body.extend(text.as_bytes());
+	}
+	socket
+		.write_all(&(body.len() as u32).to_be_bytes())
+		.unwrap();
+	socket.write_all(&body).unwrap();
+}
+fn receive(socket: &mut UnixStream) -> (u8, BTreeMap<u8, String>) {
+	let length = |bytes: &[u8]| u32::from_be_bytes(bytes.try_into().unwrap()) as usize;
+	let mut head = [0; 4];
+	socket.read_exact(&mut head).unwrap();
+	let mut body = vec![0; length(&head)];
+	socket.read_exact(&mut body).unwrap();
+	let mut fields = BTreeMap::new();
+	let mut rest = &body[2..];
+	while !rest.is_empty() {
+		let end = 5 + length(&rest[1..5]);
+		fields.insert(rest[0], String::from_utf8(rest[5..end].to_vec()).unwrap());
+		rest = &rest[end..];
+	}
+	(body[1], fields)
+}
+/// Not a test by itself: `Sandbox::dep` starts it with a socket.
+#[test]
+fn the_built_in_tool() {
+	let Ok(url) = std::env::var("RNX_TEST_RUNTIME") else {
+		return;
+	};
+	let revision = std::env::var("RNX_TEST_REVISION").unwrap();
+	rnx_project::dispatch_builtin(
+		vec![],
+		rnx_project::Coordinates {
+			url: url.leak(),
+			revision: revision.leak(),
+			state: "acquired",
+			source_hint: "",
+		},
+	)
+	.unwrap();
 }
 
 struct Project<'a> {
@@ -338,10 +572,75 @@ fn projects_with_a_git_runtime_build_in_the_shared_directory_and_run() {
 	assert!(!planted.base.join(".rnx/receipt.json").exists());
 	assert!(!planted.command("run", &[]).status.success());
 
+	requests_are_remembered(&t);
+
 	// What was published does not need the directory.
 	fs::remove_dir_all(t.root.join("cache/build")).unwrap();
 	bare.runs();
 	adapter.runs();
 	// Kept for a look when an assertion above fails.
 	fs::remove_dir_all(&t.root).unwrap();
+}
+
+/// ADR 0519, Controls 2 to 6. The first request resolves offline, from the
+/// crates that the sandbox has.
+fn requests_are_remembered(t: &Sandbox) {
+	// a request with a network may have fetched a mark again
+	never_withdrawn(&t.root.join("cargo/registry/index"));
+	let first = t.dep(None);
+	first.worked(false);
+	let record = fs::read(t.record()).unwrap();
+
+	// No Git, no network, and of Cargo and rustc only their versions.
+	let quick = t.only_versions("quick", "");
+	let second = t.dep(Some(&quick));
+	second.worked(true);
+	assert_ne!(first.base, second.base);
+	assert_eq!(first.fields[&1], second.fields[&1]);
+	assert_eq!(first.fields[&3], second.fields[&3]);
+	assert_eq!(first.lock(), second.lock());
+	let cargo = |reply: &Reply| fs::read(reply.base.join("rnx.Cargo.lock")).unwrap();
+	assert_eq!(cargo(&first), cargo(&second));
+	// It is a project like any other, also for the full check.
+	for reply in [&first, &second] {
+		let project = Project {
+			sandbox: t,
+			base: reply.base.clone(),
+		};
+		project.passes("run", &["--verify"]);
+	}
+
+	// A record that is no use is a miss, and the request writes a good one.
+	let absent = format!(r#"{{"format":1,"key":"{}"}}"#, "0".repeat(64));
+	for bad in [&record[..record.len() / 2], absent.as_bytes()] {
+		fs::write(t.record(), bad).unwrap();
+		let reply = t.dep(None);
+		reply.missed("");
+		reply.worked(false);
+		assert_eq!(fs::read(t.record()).unwrap(), record);
+	}
+
+	// Another compiler is a miss. The ordinary way ends at the refused Cargo.
+	let other = t.only_versions("other", "echo 'another line'");
+	let reply = t.dep(Some(&other));
+	reply.missed("assembly compiler identity changed");
+	assert_eq!(reply.kind, 8);
+
+	// So is a program that changed and kept its size and its time.
+	let program = Path::new(&first.fields[&1]);
+	let good = fs::read(program).unwrap();
+	let modified = fs::metadata(program).unwrap().modified().unwrap();
+	let mut bad = good.clone();
+	*bad.last_mut().unwrap() ^= 1;
+	let write = |bytes: &[u8]| {
+		fs::write(program, bytes).unwrap();
+		let file = fs::File::options().write(true).open(program).unwrap();
+		file.set_modified(modified).unwrap();
+	};
+	write(&bad);
+	let reply = t.dep(Some(&quick));
+	reply.missed("hash mismatch");
+	assert_eq!(reply.kind, 8);
+	write(&good);
+	t.dep(Some(&quick)).worked(true);
 }

@@ -397,7 +397,15 @@ pub(super) fn run(mut a: Args) -> Result<()> {
 		for n in names(&root, &mut budget)? {
 			if !matches!(
 				n.to_str(),
-				Some("entries" | "removing" | "locks" | "install.lock" | "current.json" | "build")
+				Some(
+					"entries"
+						| "removing"
+						| "locks"
+						| "install.lock"
+						| "current.json"
+						| "build"
+						| "remembered"
+				)
 			) {
 				budget.reserve(n.len() as u64 + 128)?;
 				unknown.push(format!("{n:?}"));
