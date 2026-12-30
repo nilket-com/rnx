@@ -382,6 +382,24 @@
     "fuel": 200000,
     "disposition": "Exact"
    }
+  },
+  "144": {
+   "legacy": {
+    "label": "refused/144",
+    "source_sha256": "2b003374818de7f76ce733adc8cc9e7ce3b667a2ccc03a867e691c5f9095e266",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Refused-surface",
+    "stock_status": "value",
+    "stock_observation_sha256": "b720820ed9029acad7fb7918bd24b0b146c7f7ef8df44e43f1c58ce7ae48f669"
+   },
+   "admitted": {
+    "label": "refused/144",
+    "source_sha256": "2b003374818de7f76ce733adc8cc9e7ce3b667a2ccc03a867e691c5f9095e266",
+    "fixture": "default",
+    "fuel": 200000,
+    "disposition": "Exact"
+   }
   }
  }
 }

@@ -7,6 +7,8 @@ use crate::function::text::Method;
 pub(super) enum Pattern {
 	String(String),
 	Char(char),
+	/// The step of a held adapter calls the function.
+	Function,
 }
 #[derive(Debug)]
 pub(super) struct Split {
@@ -27,6 +29,7 @@ impl Split {
 		match self.pattern {
 			Pattern::String(_) => TypeName::StringSplit,
 			Pattern::Char(_) => TypeName::CharSplit,
+			Pattern::Function => TypeName::FunctionSplit,
 		}
 	}
 }
@@ -78,7 +81,12 @@ impl Store {
 				return Err(
 					err(ErrorKind::Type).with_detail(Detail::NumericArgumentType {
 						cause: HostCause::ExpectedType,
-						arg: i as u8,
+						// These two count the delimiter without the receiver.
+						arg: if matches!(m, Method::Split | Method::SplitOnce) {
+							0
+						} else {
+							i as u8
+						},
 						expected: TypeName::String,
 						found,
 					}),
@@ -242,17 +250,13 @@ impl Store {
 		}))
 	}
 
-	/// Whether `split_once` has to call a function. Reports what is wrong with
-	/// the receiver or the delimiter.
+	/// Whether a split has to call a function. The method of the store reports
+	/// what is wrong with the receiver or the delimiter.
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn splits_by_function(&mut self, receiver: Value, by: Value) -> Result<Value> {
-		if self.text(receiver).is_err() {
-			return Err(self.no_text_receiver(receiver, Method::SplitOnce.hash())?);
-		}
-		Ok(Value::Bool(
-			self.diagnostic_type(by) == Some(TypeName::Function),
-		))
+		let function = self.diagnostic_type(by) == Some(TypeName::Function);
+		Ok(Value::Bool(function && self.text(receiver).is_ok()))
 	}
 
 	/// The two sides of the character that the `Chars` iterator gave last.
@@ -318,6 +322,19 @@ impl Store {
 	#[cold]
 	#[inline(never)]
 	fn text_split(&mut self, source: Value, delimiter: Value) -> Result<Value> {
+		let pattern = if let Value::Char(c) = delimiter {
+			Pattern::Char(c)
+		} else {
+			let text = self.text(delimiter)?;
+			if text.len() > self.limits.bytes.saturating_sub(self.bytes) {
+				return Err(err(ErrorKind::StoreCapacity));
+			}
+			Pattern::String(String::try_from(text)?)
+		};
+		self.split_cursor(source, pattern)
+	}
+
+	fn split_cursor(&mut self, source: Value, pattern: Pattern) -> Result<Value> {
 		let Value::Heap(h) = source else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -327,10 +344,9 @@ impl Store {
 			.checked_add(1)
 			.filter(|n| *n != sorting::EXCLUSIVE)
 			.ok_or_else(|| err(ErrorKind::Overflow))?;
-		let len = if matches!(delimiter, Value::Char(_)) {
-			0
-		} else {
-			self.text(delimiter)?.len()
+		let len = match &pattern {
+			Pattern::String(s) => s.len(),
+			_ => 0,
 		};
 		if size_of::<super::boxed_iterator::State>()
 			.saturating_add(size_of::<Split>())
@@ -339,11 +355,6 @@ impl Store {
 		{
 			return Err(err(ErrorKind::StoreCapacity));
 		}
-		let pattern = if let Value::Char(c) = delimiter {
-			Pattern::Char(c)
-		} else {
-			Pattern::String(String::try_from(self.text(delimiter)?)?)
-		};
 		let state = Box::try_new(Split {
 			pattern,
 			from: 0,
@@ -428,6 +439,7 @@ impl Store {
 								.ok_or_else(|| err(ErrorKind::InvalidCode))?;
 							(x == *c, x.len_utf8())
 						}
+						Pattern::Function => return Err(err(ErrorKind::InvalidCode)),
 					};
 					if yes {
 						let a = from;
@@ -472,8 +484,18 @@ impl Store {
 		};
 		state.from = from;
 		state.to = to;
-		let released = if finish { boxed.source.take() } else { None };
-		if let Some(source) = released {
+		if finish {
+			self.split_end(h)?;
+		}
+		Ok(Some(result))
+	}
+
+	/// The cursor of a split is done with its string.
+	fn split_end(&mut self, h: Handle) -> Result<()> {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		if let Some(source) = state.source.take() {
 			self.edges = self
 				.edges
 				.checked_sub(1)
@@ -485,7 +507,79 @@ impl Store {
 				.ok_or_else(|| err(ErrorKind::InvalidCode))?;
 			self.release(Value::Heap(source))?;
 		}
-		Ok(Some(result))
+		Ok(())
+	}
+
+	/// The cursor over a string that a function splits.
+	pub(super) fn splitter(&mut self, source: Value) -> Result<Value> {
+		self.split_cursor(source, Pattern::Function)
+	}
+
+	/// The rest of the string behind a cursor, with what is before it since the
+	/// last piece. None after the last piece.
+	fn split_rest(&self, cursor: Value) -> Result<Option<(&str, &str)>> {
+		let invalid = || err(ErrorKind::InvalidCode);
+		let Value::Heap(h) = cursor else {
+			return Err(invalid());
+		};
+		let Payload::OtherRangeIterator { state, .. } = self.payload(h)? else {
+			return Err(invalid());
+		};
+		let super::boxed_iterator::Kind::Split(at) = &state.kind else {
+			return Err(invalid());
+		};
+		let Some(source) = state.source else {
+			return Ok(None);
+		};
+		let text = self.text(Value::Heap(source))?;
+		let piece = text.get(at.from..at.to).ok_or_else(invalid)?;
+		Ok(Some((piece, text.get(at.to..).ok_or_else(invalid)?)))
+	}
+
+	fn split_position(&mut self, cursor: Value) -> Result<&mut Split> {
+		let invalid = || err(ErrorKind::InvalidCode);
+		let Value::Heap(h) = cursor else {
+			return Err(invalid());
+		};
+		match self.mutable(h)? {
+			Payload::OtherRangeIterator { state, .. } => match &mut state.kind {
+				super::boxed_iterator::Kind::Split(at) => Ok(at),
+				_ => Err(invalid()),
+			},
+			_ => Err(invalid()),
+		}
+	}
+
+	pub(super) fn split_char(&mut self, cursor: Value) -> Result<Value> {
+		let rest = self.split_rest(cursor)?;
+		let next = rest.and_then(|(_, rest)| rest.chars().next());
+		Ok(next.map_or(Value::Unit, Value::Char))
+	}
+
+	pub(super) fn split_pass(&mut self, cursor: Value) -> Result<Value> {
+		if let Value::Char(c) = self.split_char(cursor)? {
+			self.split_position(cursor)?.to += c.len_utf8();
+		}
+		Ok(Value::Unit)
+	}
+
+	pub(super) fn split_piece(&mut self, cursor: Value) -> Result<Value> {
+		let Some((piece, rest)) = self.split_rest(cursor)? else {
+			return Ok(Value::Unit);
+		};
+		let last = rest.is_empty();
+		if piece.len() > self.limits.bytes.saturating_sub(self.bytes) {
+			return Err(err(ErrorKind::StoreCapacity));
+		}
+		let piece = String::try_from(piece)?;
+		let piece = self.string_owned(piece)?;
+		self.split_pass(cursor)?;
+		let at = self.split_position(cursor)?;
+		at.from = at.to;
+		if let (true, Value::Heap(h)) = (last, cursor) {
+			self.split_end(h)?;
+		}
+		Ok(piece)
 	}
 }
 

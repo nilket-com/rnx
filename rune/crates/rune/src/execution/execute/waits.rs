@@ -186,7 +186,7 @@ impl Executor {
 		value: Value,
 		context: Option<rt::VmErrorKind>,
 	) -> Result<()> {
-		if store.tag(value)? == Type::Future {
+		if store.tag(value).ok() == Some(Type::Future) {
 			return Ok(());
 		}
 		let found = store.host_diagnostic_type(value)?;
@@ -201,7 +201,7 @@ impl Executor {
 	#[cold]
 	#[inline(never)]
 	pub(super) fn awaited(&mut self, store: &mut Store, value: Value, out: usize) -> Result<()> {
-		if store.tag(value)? != Type::Future {
+		if store.tag(value).ok() != Some(Type::Future) {
 			let found = store.diagnostic_type(value).ok_or_else(invalid)?;
 			return Err(error(ErrorKind::Type).with_detail(Detail::MissingIntoFuture { found }));
 		}

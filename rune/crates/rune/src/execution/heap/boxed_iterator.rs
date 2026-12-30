@@ -20,6 +20,10 @@ pub(super) enum Kind {
 	Window(Window),
 	/// A view of the source from its back.
 	Back,
+	/// The one element of `once`: the source is an option until it is drawn.
+	Once,
+	/// The iterator of `empty`.
+	Empty,
 	/// A held adapter. The source is the tuple of its parts, see `heap::held`.
 	Call(Step, Held),
 	/// The lock of a held adapter while its step runs.
@@ -29,6 +33,8 @@ pub(super) enum Kind {
 	/// A comparison that waits for the step of an adapter. The source is the
 	/// tuple of all that it holds.
 	Comparison(crate::alloc::Box<super::comparison::Comparison>),
+	/// Its source tuple retains the supplied value until the adapter dies.
+	Missing(TypeName),
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Window {
@@ -55,9 +61,11 @@ pub(super) enum Held {
 	/// Its parts are those of a generator, whose body can wait, and the step that
 	/// has started: see `heap::streams`.
 	Stream,
+	/// A split by a function. Its source is the cursor.
+	Split,
 }
 impl Held {
-	const ALL: [(Self, TypeName); 13] = [
+	const ALL: [(Self, TypeName); 14] = [
 		(Self::Map, TypeName::Map),
 		(Self::Filter, TypeName::Filter),
 		(Self::FilterMap, TypeName::FilterMap),
@@ -71,7 +79,15 @@ impl Held {
 		(Self::Generator, TypeName::Generator),
 		(Self::Future, TypeName::Future),
 		(Self::Stream, TypeName::Stream),
+		(Self::Split, TypeName::FunctionSplit),
 	];
+	/// Whether the iterator can only be drawn from its front.
+	pub(super) fn forward_only(self) -> bool {
+		matches!(
+			self,
+			Self::GeneratorIter | Self::Generator | Self::Future | Self::Stream | Self::Split
+		)
+	}
 	pub(super) fn new(kind: u64) -> Option<Self> {
 		Self::ALL.get(usize::try_from(kind).ok()?).map(|(h, _)| *h)
 	}
@@ -105,6 +121,7 @@ impl State {
 	#[cold]
 	pub(super) fn diagnostic_type(&self) -> TypeName {
 		match &self.kind {
+			Kind::Missing(name) => *name,
 			Kind::Range(state) => state.diagnostic_type(),
 			Kind::Split(state) => state.kind(),
 			Kind::Chars(_) => TypeName::Chars,
@@ -113,6 +130,8 @@ impl State {
 			Kind::Hold | Kind::Guard { .. } | Kind::Comparison(_) => TypeName::Function,
 			Kind::Window(_) => TypeName::VecIter,
 			Kind::Back => TypeName::Rev,
+			Kind::Once => TypeName::Once,
+			Kind::Empty => TypeName::Empty,
 			Kind::Call(_, held) => held.type_name(),
 		}
 	}
@@ -167,6 +186,6 @@ mod tests {
 	fn boxed_layout_charges_the_common_source_prefix() {
 		assert_eq!(size_of::<State>(), 56);
 		assert_eq!(size_of::<ranges::RangeCursor>(), 40);
-		assert_eq!(size_of::<text_methods::Split>(), 40);
+		assert_eq!(size_of::<text_methods::Split>(), 48);
 	}
 }

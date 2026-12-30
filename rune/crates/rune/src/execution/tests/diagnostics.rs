@@ -804,15 +804,15 @@ fn range_operators_compare_bounds_in_source_order() {
 )]
 fn range_comparison_failures_keep_the_expression_span() {
 	let context = Context::with_default_modules().unwrap();
-	for (setup, expression, moved_wrong_type) in [
-		("", "(1..=2) == (1..)", false),
-		("", "(..2) != false", false),
-		("", "(1..=true) < (1..=1)", false),
-		("let m=[1]; let x=1..=m; drop(m);", "x == (1..=[1])", false),
-		("let x=(..); drop(x);", "(..) == x", false),
-		("let x=(..); for _ in 0..64 { x=[x]; }", "x == x", false),
-		("let x=1..=2; for _ in 0..63 { x=[x]; }", "x == x", false),
-		("let y=[1]; drop(y);", "(1..=2) == y", true),
+	for (setup, expression) in [
+		("", "(1..=2) == (1..)"),
+		("", "(..2) != false"),
+		("", "(1..=true) < (1..=1)"),
+		("let m=[1]; let x=1..=m; drop(m);", "x == (1..=[1])"),
+		("let x=(..); drop(x);", "(..) == x"),
+		("let x=(..); for _ in 0..64 { x=[x]; }", "x == x"),
+		("let x=1..=2; for _ in 0..63 { x=[x]; }", "x == x"),
+		("let y=[1]; drop(y);", "(1..=2) == y"),
 	] {
 		let text = std::format!("pub fn target() {{ {setup} {expression} }}");
 		let (mut vm, program) = compile(&context, &text);
@@ -829,16 +829,6 @@ fn range_comparison_failures_keep_the_expression_span() {
 		let start = text.rfind(expression).unwrap();
 		assert_eq!(span, start..start + expression.len(), "{text}");
 		let message = error.into_kind().to_string();
-		// Like an exclusive range, the engine borrows the right operand before comparing types.
-		let expected = if moved_wrong_type {
-			assert_eq!(
-				message,
-				"Expected type `std::ops::RangeInclusive` but found `std::vec::Vec`"
-			);
-			"Cannot read the value: it has been moved"
-		} else {
-			&message
-		};
 		let entry = program.function(Hash::type_hash(["target"])).unwrap();
 		for native in [false, true] {
 			let mut store = Store::new(Limits::default()).unwrap();
@@ -849,7 +839,7 @@ fn range_comparison_failures_keep_the_expression_span() {
 				.unwrap_err();
 			assert_eq!(
 				failure.error.message(&program).to_string(),
-				expected,
+				message,
 				"{text}"
 			);
 			let location = failure.error.location.unwrap();

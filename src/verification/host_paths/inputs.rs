@@ -69,6 +69,12 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 			"RangeFromIter" => "(1..).iter()",
 			"UnsignedRangeFromIter" => "(1u64..).iter()",
 			"CharRangeFromIter" => "('a'..).iter()",
+			"FunctionSplit" => "\"a b\".split(|c|c==' ')",
+			"ObjectKeys" => "#{a:1}.keys()",
+			"ObjectValues" => "#{a:1}.values()",
+			"Once" => "std::iter::once(1)",
+			"Empty" => "std::iter::empty()",
+			"ControlFlow" => "std::ops::ControlFlow::Continue(1)",
 			_ => return Err(format!("no host-path witness for heap kind {name}").into()),
 		};
 		kinds.insert(name, expr);
@@ -120,8 +126,23 @@ pub(super) fn sample(ty: &str) -> &'static str {
 		"::std::object::Iter" => "#{a:1}.iter()",
 		"::std::option::Iter" => "Some(1).iter()",
 		"::std::slice::Iter" => "[1,2].iter()",
+		"::std::iter::Map" => "[1,2].iter().map(|x|x)",
+		"::std::iter::Filter" => "[1,2].iter().filter(|x|true)",
+		"::std::iter::FilterMap" => "[1,2].iter().filter_map(|x|Some(x))",
+		"::std::iter::FlatMap" => "[1,2].iter().flat_map(|x|[x])",
+		"::std::iter::Enumerate" => "[1,2].iter().enumerate()",
+		"::std::iter::Chain" => "[1,2].iter().chain([3])",
+		"::std::iter::Rev" => "[1,2].iter().rev()",
+		"::std::iter::Peekable" => "[1,2].iter().peekable()",
+		"::std::ops::generator::Iter" => "{let g=||{yield 1;}; g().iter()}",
 		"::std::iter::Skip" => "\"ab\".chars().skip(1)",
 		"::std::iter::Take" => "\"ab\".chars().take(1)",
+		"::std::object::Keys" => "#{a:1}.keys()",
+		"::std::object::Values" => "#{a:1}.values()",
+		"::std::iter::Once" => "std::iter::once(1)",
+		"::std::iter::Empty" => "std::iter::empty()",
+		"::std::ops::ControlFlow" => "std::ops::ControlFlow::Continue(1)",
+		"::std::string::Split::<::std::ops::Function>" => "\"a b\".split(|c|c==' ')",
 		"::std::string::Split::<::std::char>" => "\"a b\".split(' ')",
 		ty if ty.starts_with("::std::string::Split::<") => "\"a b\".split(\" \")",
 		"::std::ops::RangeIter::<::std::i64>" => "(1..3).iter()",
@@ -167,10 +188,7 @@ pub(super) fn arguments(
 		None => vec![],
 	};
 	if owner.is_some_and(|name| {
-		name.contains("Iter")
-			|| name.contains("::Split")
-			|| name.ends_with("::Skip")
-			|| name.ends_with("::Take")
+		name.contains("Iter") || name.contains("::Split") || name.starts_with("::std::iter::")
 	}) && let Some(first) = args.first_mut()
 	{
 		*first = receiver;
@@ -182,6 +200,9 @@ pub(super) fn arguments(
 			"all" => *last = "|x|false",
 			"reduce" | "fold" => *last = "|a,b|a+b",
 			"sort_by" => *last = "|a,b|a.cmp(b)",
+			"filter_map" => *last = "|x|Some(x)",
+			"flat_map" => *last = "|x|[x]",
+			"chain" => *last = "[3]",
 			"map" | "for_each" => *last = "|x|x",
 			"and_then" if owner == Some("::std::result::Result") => *last = "|x|Ok(x)",
 			"and_then" => *last = "|x|Some(x)",

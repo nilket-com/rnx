@@ -260,7 +260,7 @@ impl Executor {
 				start,
 				len,
 				target.parameters,
-				callable.receiver,
+				callable,
 			)?;
 		}
 		let capture_count =

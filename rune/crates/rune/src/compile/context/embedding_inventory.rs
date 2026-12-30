@@ -54,6 +54,8 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 			// Three concrete native instantiations share one item name.
 			if ty.type_parameters == Hash::parameters([char::HASH]) {
 				"\"a b\".split(' ')"
+			} else if ty.type_parameters == Hash::parameters([crate::runtime::Function::HASH]) {
+				"\"a b\".split(|c|c==' ')"
 			} else {
 				"\"a b\".split(\" \")"
 			}
@@ -72,6 +74,9 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 		"::std::ops::generator::Iter" => "{let g=||{yield 1;yield 2;};g().iter()}",
 		"::std::iter::Skip" => "[1,2].iter().skip(1)",
 		"::std::iter::Take" => "[1,2].iter().take(1)",
+		"::std::iter::Once" => "::std::iter::once(1)",
+		"::std::iter::Empty" => "::std::iter::empty()",
+		"::std::ops::ControlFlow" => "::std::ops::ControlFlow::Continue(1)",
 		_ => return None,
 	};
 	let mut source = source.to_owned();
@@ -99,7 +104,10 @@ fn in_names(name: &str, names: &str) -> bool {
 fn iterator(r: &Receiver) -> bool {
 	r.name.starts_with("::std::iter::")
 		|| r.name.ends_with("Iter")
-		|| in_names(&r.name, "::std::string::Chars ::std::string::Split")
+		|| in_names(
+			&r.name,
+			"::std::string::Chars ::std::string::Split ::std::object::Keys ::std::object::Values",
+		)
 }
 
 // These are reviewed capability rules, independent of the compiler observation below.
@@ -136,10 +144,7 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash]) -> Verdict {
 	if !parameters.is_empty() {
 		return refuse;
 	}
-	// `keys` and `values` of an object are iterators without a value here.
-	if in_names(name, "keys values of_val")
-		|| in_names(&r.name, "::std::object::Keys ::std::object::Values")
-	{
+	if name == "of_val" {
 		refuse
 	} else {
 		Verdict::Admit
@@ -253,7 +258,7 @@ fn generic(context: &Context, parameters: &[Hash]) -> String {
 fn free_policy(item: &str) -> Verdict {
 	if in_names(
 		item,
-		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::iter::range ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
+		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::is_writable ::std::iter::range ::std::iter::once ::std::iter::empty ::std::cmp::min ::std::cmp::max ::std::ops::partial_eq ::std::ops::eq ::std::ops::partial_cmp ::std::ops::cmp ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
 	) {
 		Verdict::Admit
 	} else {
@@ -296,6 +301,9 @@ fn expression(
 				"IS_VARIANT" => match r.name.as_str() {
 					"::std::option::Option" => format!("match {target} {{Some(v)=>v,None=>0}}"),
 					"::std::result::Result" => format!("match {target} {{Ok(v)=>v,Err(v)=>v}}"),
+					"::std::ops::ControlFlow" => format!(
+						"match {target} {{::std::ops::ControlFlow::Continue(v)=>v,::std::ops::ControlFlow::Break(v)=>v}}"
+					),
 					"::std::cmp::Ordering" => format!(
 						"match {target} {{::std::cmp::Ordering::Less=>-1,::std::cmp::Ordering::Equal=>0,::std::cmp::Ordering::Greater=>1}}"
 					),
@@ -504,14 +512,9 @@ fn constructors_and_macros_have_live_closed_policies() {
 						format!("{item}({})", arguments(&context, sig, None, "").join(","))
 					}
 				});
-				let expected = if item.contains("ControlFlow::") {
-					Verdict::Refuse(Refusal::Native)
-				} else {
-					Verdict::Admit
-				};
 				assert_eq!(
 					observe(&context, &format!("pub fn main(){{{expr}}}")),
-					expected,
+					Verdict::Admit,
 					"{item}"
 				);
 			}

@@ -654,6 +654,13 @@ impl<'a> Processor<'a> {
 			return Ok(());
 		};
 		#[cfg(feature = "execution")]
+		if idx.q.inner.collecting {
+			idx.q
+				.inner
+				.parameters
+				.try_insert(idx.q.pool.item_type_hash(item_meta.item), args.len())?;
+		}
+		#[cfg(feature = "execution")]
 		if idx.q.inner.collecting && matches!(call, crate::runtime::Call::Async) {
 			idx.q
 				.inner

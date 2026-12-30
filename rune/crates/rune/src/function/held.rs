@@ -88,11 +88,34 @@ pub(crate) enum Operation {
 	/// What `next` or `resume` gives, of the guard, of what `select` gave for the
 	/// step, and whether it is `resume`.
 	StreamDone,
+	/// The cursor over a string that a function splits.
+	Splitter,
+	/// The copy of that function which the split keeps.
+	Splits,
+	/// The character that the function sees next, or Unit after the last one.
+	SplitChar,
+	/// Goes past that character.
+	SplitPass,
+	/// The piece before that character, which it goes past, or the last piece.
+	/// Unit if there has been a last one.
+	SplitPiece,
+	/// The two cases of `ControlFlow`, of their value.
+	Continue,
+	Break,
+	/// The iterators of `std::iter::once` and `std::iter::empty`.
+	Once,
+	Empty,
+	/// An adapter by path may keep any value, including one without NEXT.
+	AdapterSource,
+	/// The path to rev needs NEXT_BACK only when the result is drawn.
+	ReversePath,
+	/// The default size_hint by path does not inspect its argument.
+	DefaultHint,
 }
 
 impl Operation {
 	pub(crate) const FIRST: u32 = 0x8000_3220;
-	const ALL: [Self; 38] = [
+	const ALL: [Self; 50] = [
 		Self::Adapter,
 		Self::Rev,
 		Self::Wanted,
@@ -131,6 +154,18 @@ impl Operation {
 		Self::Resumed,
 		Self::StreamStep,
 		Self::StreamDone,
+		Self::Splitter,
+		Self::Splits,
+		Self::SplitChar,
+		Self::SplitPass,
+		Self::SplitPiece,
+		Self::Continue,
+		Self::Break,
+		Self::Once,
+		Self::Empty,
+		Self::AdapterSource,
+		Self::ReversePath,
+		Self::DefaultHint,
 	];
 
 	pub(crate) const fn id(self) -> u32 {
@@ -143,11 +178,24 @@ impl Operation {
 			.copied()
 	}
 
+	/// The type that the operation makes a value of, and which of its two cases.
+	pub(crate) const fn case(self) -> Option<(crate::execution::value::Type, bool)> {
+		use crate::execution::value::Type;
+		Some(match self {
+			Self::Yielded => (Type::GeneratorState, true),
+			Self::Complete => (Type::GeneratorState, false),
+			Self::Continue => (Type::ControlFlow, true),
+			Self::Break => (Type::ControlFlow, false),
+			_ => return None,
+		})
+	}
+
 	/// Operand count. The largest number stands for any count.
 	pub(crate) const fn arity(self) -> u32 {
 		match self {
 			Self::Suspend | Self::Restore | Self::Select => u32::MAX,
 			Self::Put | Self::StreamDone => 3,
+			Self::Empty => 0,
 			Self::Adapter
 			| Self::Side
 			| Self::Keep
@@ -245,13 +293,41 @@ impl Method {
 	}
 }
 
+/// Whether `path` names a method of `receiver` that only wraps its iterator.
+/// The library's own does not look at the type of the iterator.
+#[cold]
+pub(crate) fn takes_any_iterator(context: &crate::Context, receiver: Hash, path: Hash) -> bool {
+	ITERATORS.contains(&receiver)
+		&& Method::NAMED.iter().any(|(method, name)| {
+			let wraps = matches!(
+				method,
+				Method::Map
+					| Method::Filter
+					| Method::FilterMap
+					| Method::FlatMap
+					| Method::Enumerate
+					| Method::Chain
+					| Method::Skip
+					| Method::Take
+					| Method::Peekable
+					| Method::Rev
+					| Method::IntoIter
+			);
+			wraps
+				&& Hash::associated_function(receiver, Hash::ident(name)) == path
+				&& provided(context, receiver, Hash::ident(name))
+		})
+}
+
 /// The iterators that the engine can hold.
-pub(crate) const ITERATORS: [Hash; 26] = {
+pub(crate) const ITERATORS: [Hash; 31] = {
 	use crate::modules::{option, string};
 	use crate::runtime::{object, range, range_from, range_inclusive, slice};
 	[
 		slice::Iter::HASH,
 		object::RuneIter::HASH,
+		object::RuneIterKeys::HASH,
+		object::RuneValues::HASH,
 		option::Iter::HASH,
 		range::RangeIter::<i64>::HASH,
 		range::RangeIter::<u64>::HASH,
@@ -265,6 +341,7 @@ pub(crate) const ITERATORS: [Hash; 26] = {
 		string::Chars::HASH,
 		string::Split::<crate::alloc::String>::HASH,
 		string::Split::<char>::HASH,
+		string::Split::<crate::runtime::Function>::HASH,
 		std_iter::Skip::HASH,
 		std_iter::Take::HASH,
 		std_iter::Map::HASH,
@@ -275,6 +352,8 @@ pub(crate) const ITERATORS: [Hash; 26] = {
 		std_iter::Chain::HASH,
 		std_iter::Rev::HASH,
 		std_iter::Peekable::HASH,
+		std_iter::Once::HASH,
+		std_iter::Empty::HASH,
 		crate::runtime::generator::Iter::HASH,
 	]
 };

@@ -56,12 +56,34 @@ fn size(n: usize) -> Value {
 }
 
 impl Store {
+	/// The iterator trait's adapter functions can wrap a receiver
+	/// without NEXT. Retain the value, even if it is a moved handle.
+	fn adapter_source(&mut self, value: Value) -> Result<Value> {
+		if matches!(value, Value::Heap(_)) && self.tag(value)? == Type::Iterator {
+			self.retain(value)?;
+			return Ok(value);
+		}
+		let name = self.diagnostic_type(value).ok_or_else(invalid)?;
+		let tuple = self.list(Type::Tuple, &[value])?;
+		let source = self.pipeline_admit(tuple, Kind::Missing(name), 0, false);
+		self.release(tuple)?;
+		source
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn held_operation(&mut self, op: Operation, values: [Value; 3]) -> Result<Value> {
 		let [a, b, c] = values;
 		let side = || Side::new(b).ok_or_else(invalid);
 		match op {
+			Operation::AdapterSource => self.adapter_source(a),
+			Operation::ReversePath => {
+				let source = self.adapter_source(a)?;
+				let view = self.pipeline_admit(source, Kind::Back, 0, false);
+				self.release(source)?;
+				view
+			}
+			Operation::DefaultHint => self.hint_pair(0, None),
 			Operation::Adapter => self.held_adapter(a, b),
 			Operation::Rev => self.held_rev(a),
 			Operation::Wanted => Ok(Value::Bool(self.step_wanted(a))),
@@ -93,11 +115,35 @@ impl Store {
 				let yielded = self.generator_goes_on(a)?;
 				self.variant(Type::GeneratorState, yielded, Some(b))
 			}
-			Operation::Yielded => self.variant(Type::GeneratorState, true, Some(a)),
-			Operation::Complete => self.variant(Type::GeneratorState, false, Some(a)),
+			Operation::Yielded | Operation::Complete | Operation::Continue | Operation::Break => {
+				let (tag, success) = op.case().ok_or_else(invalid)?;
+				self.variant(tag, success, Some(a))
+			}
+			Operation::Once => {
+				let element = self.variant(Type::Option, true, Some(a))?;
+				let once = self.pipeline_admit(element, Kind::Once, 0, false);
+				self.release(element)?;
+				once
+			}
+			Operation::Empty => {
+				let state = crate::alloc::Box::try_new(State {
+					source: None,
+					kind: Kind::Empty,
+				})
+				.map_err(crate::alloc::Error::from)?;
+				self.admit(Payload::boxed(state))
+			}
 			Operation::Resumed => self.stream_future(a, Some(b)),
 			Operation::StreamStep => self.stream_step(a, b),
 			Operation::StreamDone => self.stream_done(a, b, c),
+			Operation::Splitter => self.splitter(a),
+			Operation::Splits => {
+				self.argument(a, 1, MovedAccess::Read)?;
+				self.clone_value(a)
+			}
+			Operation::SplitChar => self.split_char(a),
+			Operation::SplitPass => self.split_pass(a),
+			Operation::SplitPiece => self.split_piece(a),
 			Operation::Suspend
 			| Operation::Restore
 			| Operation::Awaited
@@ -295,9 +341,11 @@ impl Store {
 		self.list(Type::Tuple, &copy)
 	}
 
-	/// The iterator of a vector moves only if it has an element at the count.
+	/// The iterator of a vector moves only if it has an element at the count. One
+	/// that was moved away fails at the draw.
 	fn stays(&self, iterator: Value, count: Value) -> Result<Value> {
-		let vector = self.diagnostic_type(iterator) == Some(TypeName::VecIter);
+		let vector = self.diagnostic_type(iterator) == Some(TypeName::VecIter)
+			&& self.is_readable(iterator)?;
 		let (true, Value::U64(count)) = (vector, count) else {
 			return Ok(Value::Bool(false));
 		};
@@ -328,11 +376,50 @@ impl Store {
 	}
 
 	/// `rev`: a view of `source` from its back.
+	/// The first draw finds out that the iterator has moved.
 	fn held_rev(&mut self, source: Value) -> Result<Value> {
-		if !self.double_ended(source)? {
+		if !self.moved_reversible(source) && !self.double_ended(source)? {
 			return Err(self.text_missing(source, crate::Hash::ident("rev"))?);
 		}
 		self.pipeline_admit(source, Kind::Back, 0, false)
+	}
+
+	/// Whether `value` has moved and was an iterator that can be read from its
+	/// back.
+	fn moved_reversible(&self, value: Value) -> bool {
+		use super::super::error::TypeName as Name;
+		let Value::Heap(h) = value else {
+			return false;
+		};
+		let moved = self
+			.entry(h)
+			.is_ok_and(|e| matches!(e.payload, Some(Payload::Moved(Type::Iterator))));
+		moved
+			&& !matches!(
+				self.diagnostic_type(value),
+				None | Some(
+					Name::ObjectIter
+						| Name::ObjectKeys
+						| Name::ObjectValues
+						| Name::RangeFromIter
+						| Name::UnsignedRangeFromIter
+						| Name::CharRangeFromIter
+						| Name::StringSplit
+						| Name::CharSplit
+						| Name::FunctionSplit
+						| Name::GeneratorIter
+				)
+			)
+	}
+
+	/// A draw from the back of a source that has only a front.
+	#[cold]
+	#[inline(never)]
+	fn no_back(&self, source: Handle) -> Error {
+		self.diagnostic_type(Value::Heap(source))
+			.map_or_else(invalid, |found| {
+				err(ErrorKind::Type).with_detail(Detail::MissingNextBack { found, nth: false })
+			})
 	}
 
 	/// The iterator that a draw from `value` reaches, and whether from its back.
@@ -349,6 +436,9 @@ impl Store {
 			h = state.source.ok_or_else(invalid)?;
 			back = !back;
 			payload = self.payload(h).map_err(|error| match error.detail {
+				Detail::Moved { .. } if back && !self.moved_reversible(Value::Heap(h)) => {
+					self.no_back(h)
+				}
 				// A draw writes to what the view shows.
 				Detail::Moved { .. } => error.with_detail(Detail::Moved {
 					access: MovedAccess::Write,
@@ -680,6 +770,9 @@ impl Store {
 			}
 			Step::End => Ok(None),
 			Step::Idle | Step::Wanted { .. } => {
+				if back && held.forward_only() {
+					return Err(self.no_back(h));
+				}
 				// The source of a fused adapter ends once.
 				if matches!(held, Held::Map | Held::FilterMap) {
 					let source = self.tuple_get(parts, SOURCE)?;
@@ -708,21 +801,34 @@ impl Store {
 			| Payload::RangeIterator { .. }
 			| Payload::ValueRangeIterator { .. } => true,
 			Payload::OtherRangeIterator { state, .. } => match &state.kind {
+				Kind::Missing(_) => false,
 				Kind::Range(cursor) => cursor.end.is_some(),
-				Kind::Call(
-					_,
-					Held::GeneratorIter | Held::Generator | Held::Future | Held::Stream,
-				) => false,
+				Kind::Call(_, held) => !held.forward_only(),
 				Kind::Chars(_)
+				| Kind::Once
+				| Kind::Empty
 				| Kind::Window(_)
 				| Kind::Back
-				| Kind::Call(..)
 				| Kind::Skip(_)
 				| Kind::Take(_) => true,
 				Kind::Split(_) | Kind::Hold | Kind::Guard { .. } | Kind::Comparison(_) => false,
 			},
 			_ => false,
 		})
+	}
+
+	/// The element of `once`, or nothing.
+	pub(super) fn once_next(&mut self, h: Handle) -> Result<Option<Value>> {
+		let Payload::OtherRangeIterator { state, .. } = self.mutable(h)? else {
+			return Err(invalid());
+		};
+		let Some(source) = state.source.take().map(Value::Heap) else {
+			return Ok(None);
+		};
+		self.edges = self.edges.checked_sub(1).ok_or_else(invalid)?;
+		let element = self.tuple_get(source, 0);
+		self.release(source)?;
+		element.map(Some)
 	}
 
 	/// The last element of an iterator that is no adapter.
@@ -752,6 +858,7 @@ impl Store {
 					return self.get(Value::Heap(list), index).map(Some);
 				}
 				Kind::Chars(_) => return self.chars_back(h),
+				Kind::Once | Kind::Empty => return self.once_next(h),
 				// Both need the length of their source first. No text has one,
 				// but for a `take` that has ended.
 				Kind::Take(adapter) if adapter.remaining == 0 => return Ok(None),
@@ -920,6 +1027,7 @@ impl Store {
 		Self::walk(&state.kind, depth)?;
 		let source = state.source.map(Value::Heap);
 		match &state.kind {
+			Kind::Missing(_) => Err(missing()?),
 			Kind::Window(window) => Ok(window.end.saturating_sub(window.index)),
 			Kind::Back => self.length(source.ok_or_else(invalid)?, depth + 1),
 			Kind::Call(_, held) => {
@@ -939,7 +1047,8 @@ impl Store {
 					| Held::GeneratorIter
 					| Held::Generator
 					| Held::Future
-					| Held::Stream => Err(missing()?),
+					| Held::Stream
+					| Held::Split => Err(missing()?),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(of(part(SOURCE)?)?.saturating_add(of(part(STATE)?)?)),
 					Held::Skip => Ok(of(part(SOURCE)?)?.saturating_sub(count()?)),
@@ -964,7 +1073,7 @@ impl Store {
 					Detail::None => Err(missing()?),
 					_ => Err(error),
 				}),
-			Kind::Chars(_) | Kind::Split(_) => Err(missing()?),
+			Kind::Chars(_) | Kind::Split(_) | Kind::Once | Kind::Empty => Err(missing()?),
 			Kind::Hold | Kind::Guard { .. } | Kind::Comparison(_) => Err(invalid()),
 		}
 	}
@@ -994,7 +1103,7 @@ impl Store {
 			Some(Payload::OtherRangeIterator { state, .. })
 				if matches!(
 					state.kind,
-					Kind::Call(_, Held::FilterMap | Held::GeneratorIter)
+					Kind::Call(_, Held::FilterMap | Held::GeneratorIter | Held::Split)
 				) =>
 			{
 				Self::walk(&state.kind, depth)?;
@@ -1012,10 +1121,14 @@ impl Store {
 		Self::walk(&state.kind, depth)?;
 		let source = state.source.map(Value::Heap);
 		match &state.kind {
+			Kind::Missing(found) => {
+				Err(err(ErrorKind::Type).with_detail(Detail::MissingHint { found: *found }))
+			}
 			Kind::Range(cursor) if cursor.end.is_none() => Ok((usize::MAX, None)),
 			Kind::Range(_) => Ok(exact(self.promise(value)?)),
 			Kind::Window(window) => Ok(exact(window.end.saturating_sub(window.index) as u64)),
 			Kind::Chars(_) | Kind::Split(_) => Ok((0, None)),
+			Kind::Once | Kind::Empty => Ok(exact(u64::from(source.is_some()))),
 			Kind::Skip(a) => {
 				let (low, high) = self.hint(source.ok_or_else(invalid)?, depth + 1)?;
 				let n = a.remaining;
@@ -1049,7 +1162,8 @@ impl Store {
 					| Held::GeneratorIter
 					| Held::Generator
 					| Held::Future
-					| Held::Stream => Err(invalid()),
+					| Held::Stream
+					| Held::Split => Err(invalid()),
 					Held::Filter => Ok((0, of(part(SOURCE)?)?.1)),
 					Held::Map | Held::Enumerate => of(part(SOURCE)?),
 					Held::Chain => Ok(add(of(part(SOURCE)?)?, of(part(STATE)?)?)),
@@ -1088,6 +1202,9 @@ impl Store {
 			return Err(self.text_missing(value, crate::Hash::ident("size_hint"))?);
 		}
 		let (low, high) = self.hint(value, 0)?;
+		self.hint_pair(low, high)
+	}
+	fn hint_pair(&mut self, low: usize, high: Option<usize>) -> Result<Value> {
 		let high = self.variant(Type::Option, high.is_some(), high.map(size))?;
 		let pair = self.list(Type::Tuple, &[size(low), high]);
 		self.release(high)?;
@@ -1100,7 +1217,9 @@ impl Store {
 			Err(error)
 				if matches!(
 					error.detail,
-					Detail::ExclusiveArgument { .. } | Detail::Moved { .. }
+					Detail::ExclusiveArgument { .. }
+						| Detail::Moved { .. }
+						| Detail::MissingHint { .. }
 				) =>
 			{
 				Err(error)
@@ -1122,17 +1241,8 @@ impl Store {
 	/// Whether a dropped iterator is of a type without a `size_hint` of its own,
 	/// which never looks at it.
 	fn silent(&self, value: Value) -> bool {
-		use super::super::error::TypeName as Name;
-		matches!(
-			self.diagnostic_type(value),
-			Some(
-				Name::Chars
-					| Name::StringSplit
-					| Name::CharSplit
-					| Name::FilterMap
-					| Name::GeneratorIter
-			)
-		)
+		self.diagnostic_type(value)
+			.is_some_and(TypeName::default_size_hint)
 	}
 
 	/// Fails for an adapter below `DEPTH` others. Other iterators do not count.
@@ -1165,7 +1275,11 @@ impl Store {
 					Kind::Window(_)
 						| Kind::Call(
 							_,
-							Held::Filter | Held::FilterMap | Held::FlatMap | Held::GeneratorIter
+							Held::Filter
+								| Held::FilterMap
+								| Held::FlatMap
+								| Held::GeneratorIter
+								| Held::Split
 						)
 				) {
 					return Err(err(ErrorKind::Type));

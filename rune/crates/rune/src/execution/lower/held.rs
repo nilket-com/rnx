@@ -18,6 +18,8 @@ const FUTURE: u64 = 11;
 
 /// The number of a stream among them.
 const STREAM: u64 = 12;
+/// The number of a split by a function among them.
+const SPLIT: u64 = 13;
 
 /// The sides of `Store::step_side`.
 const SOURCE: u64 = 0;
@@ -291,6 +293,88 @@ fn step(method: Method) -> Result<Function> {
 	w.a.label(END);
 	w.held(DONE, Operation::End, &[GUARD])?;
 	w.a.emit(Op::Return { value: DONE })?;
+	w.finish()
+}
+
+/// The step function of a split by a function: the next piece.
+fn split_step() -> Result<Function> {
+	const GUARD: u32 = 1;
+	const SIDE: u32 = 2;
+	const CURSOR: u32 = 3;
+	const FUNCTION: u32 = 4;
+	const X: u32 = 5;
+	const T: u32 = 6;
+	const AGAIN: usize = 0;
+	const PIECE: usize = 1;
+	const END: usize = 2;
+	let mut w = Written::new(7, 1, 3)?;
+	w.held(GUARD, Operation::Begin, &[0])?;
+	w.number(SIDE, SOURCE)?;
+	w.held(CURSOR, Operation::Side, &[GUARD, SIDE])?;
+	w.held(FUNCTION, Operation::Function, &[GUARD])?;
+	w.a.label(AGAIN);
+	w.held(X, Operation::SplitChar, &[CURSOR])?;
+	w.is_unit(T, X)?;
+	w.a.branch(T, PIECE)?;
+	w.invoke(T, FUNCTION, X)?;
+	w.a.branch(T, PIECE)?;
+	w.held(T, Operation::SplitPass, &[CURSOR])?;
+	w.a.jump(AGAIN)?;
+	w.a.label(PIECE);
+	w.held(X, Operation::SplitPiece, &[CURSOR])?;
+	w.is_unit(T, X)?;
+	w.a.branch(T, END)?;
+	w.held(X, Operation::Ready, &[GUARD, X])?;
+	w.a.emit(Op::Return { value: X })?;
+	w.a.label(END);
+	w.held(X, Operation::End, &[GUARD])?;
+	w.a.emit(Op::Return { value: X })?;
+	w.finish()
+}
+
+/// `split` of the string in slot 0 by the string, the character or the function
+/// in slot 1.
+fn split(method: crate::function::text::Method, step: u32, finish: u32) -> Result<Function> {
+	const DELIMITER: u32 = 1;
+	const CURSOR: u32 = 2;
+	const STEP: u32 = 3;
+	const UNIT: u32 = 4;
+	const FUNCTION: u32 = 5;
+	const FINISH: u32 = 6;
+	const OUT: u32 = 7;
+	const CALLS: usize = 0;
+	let mut w = Written::new(8, 2, 1)?;
+	w.a.call(
+		OUT,
+		crate::function::text::SPLITS_BY_FUNCTION,
+		&[0, DELIMITER],
+	)?;
+	w.a.branch(OUT, CALLS)?;
+	w.a.call(OUT, method.id(), &[0, DELIMITER])?;
+	w.a.emit(Op::Return { value: OUT })?;
+	w.a.label(CALLS);
+	w.held(FUNCTION, Operation::Splits, &[DELIMITER])?;
+	w.held(CURSOR, Operation::Splitter, &[0])?;
+	w.a.emit(Op::Literal {
+		out: UNIT,
+		value: Value::Unit,
+	})?;
+	for (out, id) in [(STEP, step), (FINISH, finish)] {
+		w.a.emit(Op::Literal {
+			out,
+			value: Value::Function { code: 0, id },
+		})?;
+	}
+	let (args_start, args_len) = w.a.f.arguments(&[CURSOR, STEP, UNIT, FUNCTION, FINISH])?;
+	w.a.emit(Op::List {
+		out: OUT,
+		tag: Type::Tuple,
+		args_start,
+		args_len,
+	})?;
+	w.number(STEP, SPLIT)?;
+	w.held(OUT, Operation::Adapter, &[OUT, STEP])?;
+	w.a.emit(Op::Return { value: OUT })?;
 	w.finish()
 }
 
@@ -575,6 +659,18 @@ pub(crate) fn library_function(body: crate::function::library::Body) -> Result<F
 		}
 		B::AndThen | B::OkOrElse | B::UnwrapOrElse => variant_callback(body),
 	}
+}
+
+/// An operation on two values whose first one is converted by `conversion`.
+pub(super) fn converted(
+	conversion: u32,
+	operation: crate::function::library::Operation,
+) -> Result<Function> {
+	let mut w = Written::new(4, 2, 0)?;
+	w.a.call(2, conversion, &[0])?;
+	w.a.call(3, operation.id(), &[2, 1])?;
+	w.a.emit(Op::Return { value: 3 })?;
+	w.finish()
 }
 
 /// A method of `Option` or `Result` that calls the function in slot 1.
@@ -912,10 +1008,11 @@ pub(in crate::execution) enum Beside {
 
 impl Beside {
 	pub(in crate::execution) fn key(&self) -> Hash {
-		Hash::new(match self {
-			Self::Step => WRITTEN ^ 4,
-			Self::Finish => WRITTEN,
-		})
+		match self {
+			Self::Step => Own::GeneratorStep,
+			Self::Finish => Own::Finish,
+		}
+		.hash()
 	}
 
 	pub(in crate::execution) fn function(&self) -> Result<Function> {
@@ -1029,11 +1126,32 @@ pub(in crate::execution) fn wait_one(task: u32) -> Result<Function> {
 	w.finish()
 }
 
+/// The functions that a program has at most once, whatever its methods.
+#[derive(Clone, Copy)]
+pub(in crate::execution) enum Own {
+	Finish,
+	OptionMap,
+	OptionTake,
+	GeneratorStep,
+	Join,
+	WaitTask,
+	WaitOne,
+	StreamWaits,
+	ResultMap,
+	ResultAndThen,
+}
+
+impl Own {
+	pub(in crate::execution) const fn hash(self) -> Hash {
+		Hash::new(WRITTEN ^ self as u64)
+	}
+}
+
 /// The keys of the functions that `join` and `select` need.
-pub(in crate::execution) const JOIN: Hash = Hash::new(WRITTEN ^ 5);
-pub(in crate::execution) const WAIT_TASK: Hash = Hash::new(WRITTEN ^ 6);
-pub(in crate::execution) const WAIT_ONE: Hash = Hash::new(WRITTEN ^ 7);
-pub(in crate::execution) const STREAM_WAITS: Hash = Hash::new(WRITTEN ^ 8);
+pub(in crate::execution) const JOIN: Hash = Own::Join.hash();
+pub(in crate::execution) const WAIT_TASK: Hash = Own::WaitTask.hash();
+pub(in crate::execution) const WAIT_ONE: Hash = Own::WaitOne.hash();
+pub(in crate::execution) const STREAM_WAITS: Hash = Own::StreamWaits.hash();
 
 /// A host function that waits, as a value.
 pub(super) fn host_starter(arguments: u32, host: u32, maker: u32) -> Result<Function> {
@@ -1047,6 +1165,21 @@ pub(super) fn host_starter(arguments: u32, host: u32, maker: u32) -> Result<Func
 	w.a.call(future, maker, &[started])?;
 	w.a.emit(Op::Return { value: future })?;
 	w.finish()
+}
+
+/// A path to an adapter takes an arbitrary value. Test its protocols
+/// when the adapter needs them, even when the value is a scalar.
+pub(super) fn wrap(arity: u32, target: u32) -> Result<Function> {
+	if !matches!(arity, 1 | 2) {
+		return Err(Error::new(ErrorKind::InvalidCode, "iterator adapter arity"));
+	}
+	let mut a = Assembler::new(arity + 2, arity, 0)?;
+	let source = Operation::AdapterSource;
+	a.call(arity, source.id(), &[0])?;
+	let args = [arity, 1];
+	a.call(arity + 1, target, &args[..arity as usize])?;
+	a.emit(Op::Return { value: arity + 1 })?;
+	a.finish()
 }
 
 /// Calls a function of the program with the same arguments.
@@ -1079,14 +1212,31 @@ pub(super) struct Prepared {
 	pub(super) result: Option<u32>,
 }
 
-/// The operation that makes the state of a generator which `hash` names.
+/// The operation that makes the state of a generator or the control flow which
+/// `hash` names.
 #[cold]
 pub(super) fn generator_state(hash: Hash) -> Option<Operation> {
-	if hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded) {
-		return Some(Operation::Yielded);
-	}
-	(hash == crate::hash_in!(crate, ::std::ops::generator::GeneratorState::Complete))
-		.then_some(Operation::Complete)
+	use crate::hash_in;
+	[
+		(
+			hash_in!(crate, ::std::ops::generator::GeneratorState::Yielded),
+			Operation::Yielded,
+		),
+		(
+			hash_in!(crate, ::std::ops::generator::GeneratorState::Complete),
+			Operation::Complete,
+		),
+		(
+			hash_in!(crate, ::std::ops::ControlFlow::Continue),
+			Operation::Continue,
+		),
+		(
+			hash_in!(crate, ::std::ops::ControlFlow::Break),
+			Operation::Break,
+		),
+	]
+	.into_iter()
+	.find_map(|(name, operation)| (name == hash).then_some(operation))
 }
 
 impl Lower<'_, '_> {
@@ -1119,16 +1269,38 @@ impl Lower<'_, '_> {
 		Ok(())
 	}
 
+	fn own(&mut self, own: Own, f: Function, span: Span) -> Result<u32> {
+		self.generated(own.hash(), f, span)
+	}
+
 	fn written(&mut self, key: u64, f: Function, span: Span) -> Result<u32> {
+		self.generated(Hash::new(WRITTEN ^ key), f, span)
+	}
+
+	fn generated(&mut self, hash: Hash, f: Function, span: Span) -> Result<u32> {
 		let at = self.location(span);
 		let body = crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?;
 		(self.resolve)(
 			Resolve::NativeMethod {
-				hash: Hash::new(WRITTEN ^ key),
+				hash,
 				body: NativeBody::Generated(body),
 			},
 			at,
 		)
+	}
+
+	/// The function that is `split` of a string by anything.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn split_function(
+		&mut self,
+		method: crate::function::text::Method,
+		span: Span,
+	) -> Result<u32> {
+		let key = method.hash().into_inner();
+		let step = self.written(!key, split_step()?, span)?;
+		let finish = self.own(Own::Finish, finish_comparison()?, span)?;
+		self.written(key, split(method, step, finish)?, span)
 	}
 
 	/// The function that is `method` of any iterator.
@@ -1156,7 +1328,7 @@ impl Lower<'_, '_> {
 			}
 			_ => {
 				let step = self.written(!key, step(method)?, span)?;
-				let finish = self.written(0, finish_comparison()?, span)?;
+				let finish = self.own(Own::Finish, finish_comparison()?, span)?;
 				adapter(method, step, finish)?
 			}
 		};
@@ -1165,18 +1337,19 @@ impl Lower<'_, '_> {
 
 	/// The functions for the receivers that have `name`, each once.
 	pub(super) fn prepare(&mut self, name: Hash, span: Span) -> Result<Prepared> {
+		use crate::function::variant::Callback;
 		let mut prepared = Prepared::default();
 		if let Some(method) = Method::from_hash(name) {
 			prepared.iterator = Some(self.iterator_function(method, name, span)?);
 		}
 		if name == Terminal::Take.hash() {
 			let take = native_method_function(Operation::OptionTake.id(), 1)?;
-			prepared.option = Some(self.written(3, take, span)?);
+			prepared.option = Some(self.own(Own::OptionTake, take, span)?);
 		}
 		if name == Closure::Map.hash() {
-			prepared.option = Some(self.written(1, option_map()?, span)?);
+			prepared.option = Some(self.own(Own::OptionMap, option_map()?, span)?);
 		}
-		if let Some(callback) = crate::function::variant::Callback::from_name(name) {
+		if let Some(callback) = Callback::from_name(name) {
 			if self.context.result_callback(callback) {
 				let mut cx = self.callable_frame(2)?;
 				let out = cx.slot()?;
@@ -1187,7 +1360,11 @@ impl Lower<'_, '_> {
 					.locations
 					.fill(super::super::code::TRANSPARENT_SORT_LOCATION);
 				let body = cx.function;
-				prepared.result = Some(self.written(4 + callback as u64, body, span)?);
+				let own = match callback {
+					Callback::Map => Own::ResultMap,
+					Callback::AndThen => Own::ResultAndThen,
+				};
+				prepared.result = Some(self.own(own, body, span)?);
 			}
 		}
 		Ok(prepared)

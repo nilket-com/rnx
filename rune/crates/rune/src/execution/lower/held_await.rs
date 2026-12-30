@@ -166,6 +166,9 @@ impl<'hir> Lower<'_, 'hir> {
 		};
 		let target = match call.call {
 			hir::Call::Meta { hash } if self.constants.async_functions.contains(&hash) => {
+				if self.miscounted(hash, call.args.len()) {
+					return Ok(false);
+				}
 				Resolve::Script(hash)
 			}
 			hir::Call::Expr { expr } => {

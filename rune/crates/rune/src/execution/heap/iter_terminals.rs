@@ -8,6 +8,36 @@ use crate::function::iter_terminal::Number;
 use crate::TypeHash;
 
 impl Store {
+	/// Whether `value` has moved and was an iterator whose type has no `len`.
+	fn moved_without_len(&self, value: Value) -> bool {
+		use TypeName as T;
+		let Value::Heap(h) = value else {
+			return false;
+		};
+		self.moved_iterator_name(h).is_some_and(|name| {
+			matches!(
+				name,
+				T::VecIter
+					| T::OptionIter
+					| T::CharRangeIter
+					| T::CharRangeInclusiveIter
+					| T::RangeFromIter
+					| T::UnsignedRangeFromIter
+					| T::CharRangeFromIter
+					| T::StringSplit
+					| T::CharSplit
+					| T::FunctionSplit
+					| T::Chars
+					| T::Filter
+					| T::FilterMap
+					| T::FlatMap
+					| T::GeneratorIter
+					| T::Once
+					| T::Empty
+			)
+		})
+	}
+
 	/// Called when the ordinary container length method does not apply.
 	#[cold]
 	pub(crate) fn iterator_method_len(&self, mut value: Value) -> Result<usize> {
@@ -17,6 +47,9 @@ impl Store {
 			if tag == Type::Bytes {
 				return Ok(self.local_bytes(value)?.len());
 			}
+			return Err(err(ErrorKind::Type));
+		}
+		if self.moved_without_len(value) {
 			return Err(err(ErrorKind::Type));
 		}
 		if let Value::Heap(h) = value {
@@ -51,7 +84,10 @@ impl Store {
 				let child = self.terminal_type(value)?;
 				if matches!(
 					child,
-					TypeName::Chars | TypeName::CharSplit | TypeName::StringSplit
+					TypeName::Chars
+						| TypeName::CharSplit
+						| TypeName::FunctionSplit
+						| TypeName::StringSplit
 				) {
 					return Err(
 						err(ErrorKind::Type).with_detail(Detail::NoLenProtocol { found: child })
@@ -65,6 +101,8 @@ impl Store {
 				TypeName::RangeInclusiveIter,
 				TypeName::UnsignedRangeInclusiveIter,
 				TypeName::ObjectIter,
+				TypeName::ObjectKeys,
+				TypeName::ObjectValues,
 			]
 			.iter()
 			.any(|t| t.builtin_hash() == Some(hash))
@@ -342,9 +380,15 @@ impl Store {
 				None => Ok(0),
 			};
 			match &state.kind {
+				Kind::Missing(found) => {
+					return Err(
+						err(ErrorKind::Type).with_detail(Detail::MissingHint { found: *found })
+					)
+				}
 				Kind::Range(cursor) if cursor.end.is_none() => return Ok(u64::MAX),
 				Kind::Range(_) => (),
 				Kind::Split(_) | Kind::Chars(_) | Kind::Hold | Kind::Comparison(_) => return Ok(0),
+				Kind::Once | Kind::Empty => return Ok(u64::from(state.source.is_some())),
 				Kind::Window(_) | Kind::Back | Kind::Guard { .. } | Kind::Call(..) => {
 					return self.held_promise(iterator);
 				}

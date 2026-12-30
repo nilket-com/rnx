@@ -1099,6 +1099,25 @@ fn awaiting_a_sync_value_keeps_the_stock_failure_after_one_effect() {
 	);
 	assert_eq!((stock.code, stock.stdout.as_str()), (Some(1), "once\n"));
 	assert!(stock.stderr.contains("INTO_FUTURE"));
+	for body in [
+		"(|x| x).await",
+		"i64.await",
+		"value.await",
+		"std::future::join([value]).await",
+		"std::future::join([i64]).await",
+		"std::future::join(value).await",
+		"select { x = value => x }",
+	] {
+		let source =
+			format!("fn value() {{ 7 }} pub async fn main(_) {{ println!(\"once\"); {body} }}");
+		let reference = runs_on_the_engine_like_the_oracle("wrong-target.rn", &source);
+		assert_eq!(
+			(reference.code, reference.stdout.as_str()),
+			(Some(1), "once\n"),
+			"{body}: {}",
+			reference.stderr
+		);
+	}
 }
 
 #[test]

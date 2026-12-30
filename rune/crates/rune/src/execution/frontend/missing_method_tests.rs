@@ -86,20 +86,19 @@ fn missing_arguments_and_runtime_context_preflight() {
 }
 
 #[test]
-fn registered_and_script_names_refuse_before_execution() {
+fn registered_and_script_names_are_looked_up_at_run_time() {
 	let context = Context::with_default_modules().unwrap();
-	assert_eq!(
-		compile("pub fn main(){42.keys()}", &context)
-			.err()
-			.unwrap()
-			.refusal,
-		Some(Refusal::Method)
-	);
-	// C18b1: a name only script impls define dispatches at run time, and an
-	// i64 receiver misses with stock's error.
-	for source in [
-		"struct Local; impl Local{fn unrecognized(self){23}} pub fn main(){42.unrecognized()}",
-		"mod hidden{pub struct Local; impl Local{fn unrecognized(self){23}}} pub fn main(){42.unrecognized()}",
+	// A name that some type has is looked up at run time, and `i64` has neither.
+	for (source, name) in [
+		("pub fn main(){42.keys()}", "keys"),
+		(
+			"struct Local; impl Local{fn unrecognized(self){23}} pub fn main(){42.unrecognized()}",
+			"unrecognized",
+		),
+		(
+			"mod hidden{pub struct Local; impl Local{fn unrecognized(self){23}}} pub fn main(){42.unrecognized()}",
+			"unrecognized",
+		),
 	] {
 		use crate::TypeHash;
 		let program = compile(source, &context).unwrap();
@@ -117,7 +116,7 @@ fn registered_and_script_names_refuse_before_execution() {
 		let missing = failure.missing_instance_function().unwrap();
 		assert_eq!(
 			missing.hash,
-			Hash::associated_function(i64::HASH, Hash::ident("unrecognized"))
+			Hash::associated_function(i64::HASH, Hash::ident(name))
 		);
 		assert!(executor.is_idle());
 	}
@@ -277,10 +276,13 @@ fn every_builtin_identity_is_a_proven_receiver() {
 		T::OptionIter,
 		T::StringSplit,
 		T::CharSplit,
+		T::FunctionSplit,
 		T::Chars,
 		T::Skip,
 		T::Take,
 		T::ObjectIter,
+		T::ObjectKeys,
+		T::ObjectValues,
 		T::Future,
 		T::Stream,
 	];
@@ -321,10 +323,13 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::OptionIter
 			| T::StringSplit
 			| T::CharSplit
+			| T::FunctionSplit
 			| T::Chars
 			| T::Skip
 			| T::Take
 			| T::ObjectIter
+			| T::ObjectKeys
+			| T::ObjectValues
 			| T::Future
 			| T::Stream => (),
 			T::Map
@@ -333,11 +338,14 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::FlatMap
 			| T::Enumerate
 			| T::Peekable
+			| T::Once
+			| T::Empty
 			| T::Chain
 			| T::Rev
 			| T::GeneratorIter
 			| T::Generator
 			| T::GeneratorState
+			| T::ControlFlow
 			| T::Struct(_) => unreachable!(),
 		}
 		let hash = name.builtin_hash().unwrap();
@@ -392,7 +400,7 @@ fn byte_receiver_contexts_and_exact_missing_slots() {
 		(r#"x.capacity()"#, [Some(4), Some(4), Some(4), Some(4)]),
 		(r#"x.pop()"#, [Some(4), Some(4), Some(4), Some(4)]),
 		(r#"x.extend([1])"#, [Some(6), Some(6), Some(6), Some(6)]),
-		(r#"x.keys()"#, [Some(0), Some(3), Some(3), Some(3)]),
+		(r#"x.keys()"#, [Some(4), Some(3), Some(3), Some(3)]),
 		(r#"x.insert(0,1)"#, [Some(6), Some(6), Some(6), Some(6)]),
 		(r#"x.remove(1)"#, [Some(5), Some(5), Some(5), Some(5)]),
 		(r#"x.new()"#, [Some(4), Some(0), Some(0), Some(3)]),
@@ -543,15 +551,15 @@ fn byte_targets_pin_handlers_even_for_direct_calls() {
 	}
 	let program = compile("pub fn main(x){(x.first(),x.first())}", &context).unwrap();
 	assert_eq!(program.code.functions(), 2);
-	let mut entries = Vec::new();
-	for i in 0..65_535 {
-		entries.try_push((Hash::new(i), None, None)).unwrap();
+	let mut entries = super::Entries::default();
+	for i in 1..65_536 {
+		super::reserve(&mut entries, Hash::new(i)).unwrap();
 	}
 	let key = Hash::associated_function(crate::runtime::Bytes::HASH, Hash::ident("first"));
 	assert_eq!(super::reserve(&mut entries, key).unwrap(), 65_535);
 	assert_eq!(super::reserve(&mut entries, key).unwrap(), 65_535);
 	assert_eq!(
-		super::reserve(&mut entries, Hash::new(65_536))
+		super::reserve(&mut entries, Hash::new(65_537))
 			.unwrap_err()
 			.refusal,
 		Some(Refusal::CodeLimit)

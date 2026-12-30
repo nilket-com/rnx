@@ -1,6 +1,6 @@
-//! S4: a statically resolved call with the wrong argument count and a
-//! program over a execution capacity are located refusals, never
-//! `InvalidCode` from code validation.
+//! A call with the wrong argument count fails when it runs. A program over an
+//! execution capacity is a located refusal, never `InvalidCode` from code
+//! validation.
 use super::*;
 use crate::execution::code::{Builder, Op};
 use crate::execution::error::Refusal;
@@ -19,39 +19,91 @@ fn refused<'a>(source: &'a str, context: &Context) -> (Refusal, &'a str) {
 	(refusal, &source[at.start as usize..at.end as usize])
 }
 
+/// The value of `main` without arguments, or the message and the source text of
+/// its error, the same in both native modes.
+fn outcome(source: &str, context: &Context) -> std::string::String {
+	use crate::execution::execute::Executor;
+	use crate::execution::heap::{Limits, Store};
+	let program = compile(source, context).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+	let main = program.function(Hash::type_hash(["main"])).unwrap();
+	let [plain, native] = [false, true].map(|native| {
+		let mut store = Store::new(Limits::default()).unwrap();
+		let mut executor = Executor::new().unwrap();
+		executor.set_native_enabled(native);
+		let text = match executor.run_values(&program.code, &mut store, main, &[], 10_000) {
+			Ok(value) => {
+				let text =
+					std::string::ToString::to_string(&store.format_value(value, true).unwrap());
+				store.release(value).unwrap();
+				text
+			}
+			Err(failure) => {
+				let at = failure.error.location.expect("a located error");
+				let call = &source[at.start as usize..at.end as usize];
+				std::format!("{} at {call}", failure.error.message(&program))
+			}
+		};
+		assert_eq!(store.live_entries(), 0, "{source}");
+		text
+	});
+	assert_eq!(plain, native, "{source}");
+	plain
+}
+
+/// A call with a wrong count fails when it runs, after its arguments, and not
+/// at all if it never runs.
 #[test]
-fn wrong_arity_script_calls_refuse_at_the_call() {
+fn a_wrong_count_fails_when_the_call_runs() {
 	let context = Context::with_default_modules().unwrap();
-	for (source, call) in [
-		("fn f(a,b){a+b} pub fn main(){f(1)}", "f(1)"),
-		("fn f(a,b){a+b} pub fn main(){f(1,2,3)}", "f(1,2,3)"),
-		("fn f(a,b){a+b} fn unused(){f(1)} pub fn main(){7}", "f(1)"),
-		("pub fn main(){f(1)} fn f(a,b){a+b}", "f(1)"),
-		("fn z(){5} pub fn main(a){if a{z(1)}else{0}}", "z(1)"),
+	let wrong = |given, expected, call| {
+		std::format!("Wrong number of arguments {given}, expected {expected} at {call}")
+	};
+	for (source, expected) in [
+		("fn f(a,b){a+b} pub fn main(){f(1)}", wrong(1, 2, "f(1)")),
 		(
-			"mod m{pub fn f(a){a}} pub fn main(){let k=||m::f();7}",
-			"m::f()",
+			"fn f(a,b){a+b} pub fn main(){f(1,2,3)}",
+			wrong(3, 2, "f(1,2,3)"),
 		),
 		(
-			"struct M; impl M{fn v(self,a,b){a==b}} fn unused(m){M::v(m,1)} pub fn main(a,b){true}",
-			"M::v(m,1)",
+			"fn f(a,b){a+b} fn unused(){f(1)} pub fn main(){7}",
+			"7".into(),
+		),
+		("pub fn main(){f(1)} fn f(a,b){a+b}", wrong(1, 2, "f(1)")),
+		("fn z(){5} pub fn main(){if false{z(1)}else{0}}", "0".into()),
+		(
+			"fn z(){5} pub fn main(){if true{z(1)}else{0}}",
+			wrong(1, 0, "z(1)"),
+		),
+		(
+			"mod m{pub fn f(a){a}} pub fn main(){let k=||m::f();7}",
+			"7".into(),
+		),
+		(
+			"mod m{pub fn f(a){a}} pub fn main(){let k=||m::f();k()}",
+			wrong(0, 1, "m::f()"),
+		),
+		(
+			"struct M; impl M{fn v(self,a,b){a==b}} pub fn main(){M::v(M,1)}",
+			wrong(2, 3, "M::v(M,1)"),
 		),
 		(
 			"fn r(n){if n==0{0}else{r(n-1,1)}} pub fn main(){r(2)}",
-			"r(n-1,1)",
+			wrong(2, 1, "r(n-1,1)"),
 		),
-		("fn a(){b(1)} fn b(){1} pub fn main(){b();a()}", "b(1)"),
+		(
+			"fn f(a){a} pub fn main(){f(1,[][0])}",
+			"Index out of bounds, the length is `0` but the index is `0` at [][0]".into(),
+		),
+		(
+			"pub fn main(){std::iter::range(1)}",
+			wrong(1, 2, "std::iter::range(1)"),
+		),
 	] {
-		assert_eq!(
-			refused(source, &context),
-			(Refusal::Arity, call),
-			"{source}"
-		);
+		assert_eq!(outcome(source, &context), expected, "{source}");
 	}
 	for source in [
 		"fn f(a,b){a+b} pub fn main(){f(1,2)}",
 		"fn r(n){if n==0{0}else{r(n-1)}} pub fn main(){r(2)}",
-		// A function value's count is checked when the call runs.
 		"fn f(a,b){a+b} pub fn main(){let h=f;h(1)}",
 	] {
 		assert!(compile(source, &context).is_ok(), "{source}");

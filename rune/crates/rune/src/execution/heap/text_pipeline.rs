@@ -98,8 +98,13 @@ impl Store {
 		let Value::Heap(h) = source else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
-		if !matches!(self.payload(h)?,Payload::OtherRangeIterator { state: s, .. } if s.is_split())
-		{
+		// An adapter of a moved iterator fails when it draws.
+		let of_text = match self.payload(h) {
+			Ok(Payload::OtherRangeIterator { state, .. }) => state.is_split(),
+			Ok(_) => false,
+			Err(_) => self.moved_iterator_name(h).is_some(),
+		};
+		if !of_text {
 			return Err(err(ErrorKind::InvalidCode));
 		}
 		let state = Box::try_new(Adapter { remaining: n }).map_err(crate::alloc::Error::from)?;
@@ -192,19 +197,23 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Err(self.text_missing(value, crate::function::pipeline::Method::Unwrap.hash())?);
 		};
-		let selected = match self.payload(h)? {
-			Payload::Variant {
+		let selected = match self.payload(h) {
+			Err(unread) => {
+				let method = crate::function::pipeline::Method::Unwrap.hash();
+				return Err(self.unread_variant(unread, value, method, |_| true)?);
+			}
+			Ok(Payload::Variant {
 				tag: Type::Option | Type::Result,
 				success,
 				payload,
-			} => {
+			}) => {
 				if *success {
 					payload.ok_or_else(|| err(ErrorKind::InvalidCode))?
 				} else {
 					default
 				}
 			}
-			_ => {
+			Ok(_) => {
 				return Err(
 					self.text_missing(value, crate::function::pipeline::Method::Unwrap.hash())?
 				)

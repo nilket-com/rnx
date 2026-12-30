@@ -50,7 +50,7 @@ pub(crate) const VEC_SORT: Hash = crate::hash_in!(crate, ::std::vec::Vec.sort);
 
 /// A native provider the core already implements, with its receiver included.
 /// Other providers keep the whole dynamic site refused before execution.
-fn native_method(
+pub(crate) fn native_method(
 	context: &Context,
 	receiver: Hash,
 	name: Hash,
@@ -880,9 +880,6 @@ mod tests {
 	/// Methods of types that a value can have, without a body here. A call of
 	/// such a name is refused wherever the receiver's type is not proven.
 	const WITHOUT_BODY: &[(&str, &str)] = &[
-		// The iterators over a map of the library have no value here.
-		("std::object::Object", "keys"),
-		("std::object::Object", "values"),
 		// It takes any value and gives its type.
 		("std::any::Type", "of_val"),
 	];
@@ -893,7 +890,6 @@ mod tests {
 		"std::fmt::Format",
 		"std::mem::Snapshot",
 		"std::num::Array",
-		"std::ops::ControlFlow",
 		"std::test::Bencher",
 	];
 

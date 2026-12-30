@@ -556,7 +556,7 @@ fn a_script_method_of_the_name_runs_beside_the_native_one() {
 }
 
 #[test]
-fn a_split_by_its_path_needs_a_known_delimiter() {
+fn a_split_by_its_path_takes_any_delimiter() {
 	let context = context();
 	for name in ["split", "split_str"] {
 		for source in [
@@ -577,11 +577,24 @@ fn a_split_by_its_path_needs_a_known_delimiter() {
 			"! Expected type `std::string::String` but found `std::i64`"
 		);
 		for source in [
-			format!("fn f(d) {{ \"a,b\".{name}(d) }} pub fn main() {{ f(\",\") }}"),
-			format!("fn f(d) {{ String::{name}(\"a,b\", d) }} pub fn main() {{ f(\",\") }}"),
-			format!("pub fn main() {{ let g = String::{name}; g(\"a,b\", \",\") }}"),
+			format!("fn f(d) {{ \"a,b\".{name}(d) }}"),
+			format!("fn f(d) {{ String::{name}(\"a,b\", d) }}"),
+			format!("fn f(d) {{ let g = String::{name}; g(\"a,b\", d) }}"),
 		] {
-			assert!(compile(&source, &context).is_err(), "{source}");
+			for (delimiter, expected) in [
+				("\",\"", "[\"a\", \"b\"]"),
+				("','", "[\"a\", \"b\"]"),
+				("|c| c == ','", "[\"a\", \"b\"]"),
+				("|c| 1", "! Expected type `std::bool` but found `std::i64`"),
+				(
+					"()",
+					"! Expected type `std::string::String` but found `std::tuple::Tuple`",
+				),
+			] {
+				let source =
+					format!("{source} pub fn main() {{ f({delimiter}).collect::<Vec>() }}");
+				assert_eq!(eval(&source, &context), expected, "{source}");
+			}
 		}
 	}
 }

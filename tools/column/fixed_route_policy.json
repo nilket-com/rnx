@@ -5,6 +5,30 @@
     {
       "selector": {
         "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "method",
+        "receiver": "Executor",
+        "name": "fixed_intrinsic"
+      },
+      "baseline": "17c3cb991a920a566d08f1e5cb34f2fad168918a",
+      "old_sha256": "0ca65b399939c0d08fd06361971d4b6e9cc9c3d260d3687faf715dc583a5243b",
+      "new_sha256": "cdd03cca5a4b99fc0af94d17305012c86aa38377145fa685cb3c11ad93bcd191",
+      "adr": "plans/adr/0516_every_library_call_runs_by_its_path.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
+        "kind": "fn",
+        "receiver": "",
+        "name": "enrich_error"
+      },
+      "baseline": "17c3cb991a920a566d08f1e5cb34f2fad168918a",
+      "old_sha256": "05c44ec4b9bb2ce9cde263061668496a2d5fc5f949298840dbc4a663ec98c164",
+      "new_sha256": "19b96b7e02f89f52bd4a43f4b3d938e1433ba6a1d258e7ec80d8ee38677d2d13",
+      "adr": "plans/adr/0516_every_library_call_runs_by_its_path.md"
+    },
+    {
+      "selector": {
+        "file": "rune/crates/rune/src/experimental_core/execute.rs",
         "kind": "struct",
         "receiver": "",
         "name": "Executor"

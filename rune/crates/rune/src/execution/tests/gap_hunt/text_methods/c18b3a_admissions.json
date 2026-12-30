@@ -1,4 +1,54 @@
 {
+  "029": {
+    "source_sha256": "2878b13493c88393efb72867e85be1796560effe5d220f511bcb278ec50d1e78",
+    "label": "split/effect-order",
+    "policy": "Exact-stock-admission"
+  },
+  "034": {
+    "source_sha256": "78add645e71314d6c5a9006c087a1eca81e7df2f1c5490054d5bdf388eaa782c",
+    "label": "split/alias-binding",
+    "policy": "Exact-stock-admission"
+  },
+  "035": {
+    "source_sha256": "d340a88df1417e9f89f18f6f06d7e623d5c79e84e5000a701e66a2f350c0ca25",
+    "label": "split/joined-binding",
+    "policy": "Exact-stock-admission"
+  },
+  "036": {
+    "source_sha256": "6227a446d1203eebf0943f5363134ea33ad7470f2aa164c27acfbd6ad3488ca4",
+    "label": "split/computed-binding",
+    "policy": "Exact-stock-admission"
+  },
+  "037": {
+    "source_sha256": "c42fea65bec6163996f13bfbdb2ec4785c4d113d5c541028a2f98d24fd5463de",
+    "label": "split/type-changing-binding",
+    "policy": "Exact-stock-admission"
+  },
+  "038": {
+    "source_sha256": "41b0ee3d7f1ae7fc780fb712f0f6fdbf2da2688698614cc55831fc2586a56b6e",
+    "label": "split/mixed-join",
+    "policy": "Exact-stock-admission"
+  },
+  "039": {
+    "source_sha256": "56a556514f39a1edc52348fb017fbe0a99377aa8c9c9e468f6da91e866971276",
+    "label": "split/capture-derived",
+    "policy": "Exact-stock-admission"
+  },
+  "040": {
+    "source_sha256": "22572c67ed967f32420aeb939fca711957335863cdc1ed95681a1c8a00f34505",
+    "label": "split/parameter-delimiter",
+    "policy": "Exact-stock-admission"
+  },
+  "041": {
+    "source_sha256": "033a08e211bdcff39a8aeda13024f70b984503df5e6f1a76342e57c73b7391d1",
+    "label": "split/function-delimiter",
+    "policy": "Exact-stock-admission"
+  },
+  "042": {
+    "source_sha256": "cd90514c8418860edff9eab8cc3e305cedfcd69fdc7c10d567e3357201a78b47",
+    "label": "split/capturing-delimiter",
+    "policy": "Exact-stock-admission"
+  },
   "043": {
     "source_sha256": "88989cc423fd9dcd2be87ed0882ca4e65f321772035e2d570aa49200992787d2",
     "label": "split/arity-zero",
@@ -7,6 +57,76 @@
   "044": {
     "source_sha256": "576accf4922c221233ad72fb9c4ac56a27cb4096f444d598ed6e211d4c2b8a37",
     "label": "split/arity-two",
+    "policy": "Exact-stock-admission"
+  },
+  "045": {
+    "source_sha256": "caa07df0dda858fefff4925ba981f12c12f974cbe19a3fb23f0e7b355fedd407",
+    "label": "split/receiver-changes-delimiter",
+    "policy": "Exact-stock-admission"
+  },
+  "046": {
+    "source_sha256": "524059920f3927ffe4f7c03c9db37db9dcd73a07b0c9da351334f94238465da7",
+    "label": "split/nested-write",
+    "policy": "Exact-stock-admission"
+  },
+  "047": {
+    "source_sha256": "1da71bbaf4ca6a2590a09e216a65b43e2909e6cc0a593e1da32dafd49164e939",
+    "label": "split/delimiter-block",
+    "policy": "Exact-stock-admission"
+  },
+  "049": {
+    "source_sha256": "8604d6394bec0f069887febd2e3bf1943765e8eacf89dea5d16200c01eaa9637",
+    "label": "split/wrong-delimiter/49",
+    "policy": "Exact-stock-admission"
+  },
+  "050": {
+    "source_sha256": "282b8f53e61f0e93a3bedf119014fdcabab2edb9191e1393268443c0cf1fe169",
+    "label": "split/wrong-delimiter/50",
+    "policy": "Exact-stock-admission"
+  },
+  "051": {
+    "source_sha256": "a188e991539cff17117365bc13687cb2bfe1021397eb50dc7baf0b67bb6b591e",
+    "label": "split/wrong-delimiter/51",
+    "policy": "Exact-stock-admission"
+  },
+  "052": {
+    "source_sha256": "c60904176307762bdb28e76b5abeb8a3804f1c3dd088d6ba81ccaf12f1f44de0",
+    "label": "split/wrong-delimiter/52",
+    "policy": "Exact-stock-admission"
+  },
+  "053": {
+    "source_sha256": "398c4216a8e688d40127e794c4e13c6b8ed84ac22c089c872e401690d25d4700",
+    "label": "split/wrong-delimiter/53",
+    "policy": "Exact-stock-admission"
+  },
+  "054": {
+    "source_sha256": "0ed9fa84e7981510515dbce015ce40444cc7e41b2f694bf10e242f26f86c4b26",
+    "label": "split/wrong-delimiter/54",
+    "policy": "Exact-stock-admission"
+  },
+  "055": {
+    "source_sha256": "2697bca0c954a8aa393248e82dd02e44c3189d3045b7c89b3cdfc4f0222f966c",
+    "label": "split/wrong-delimiter/55",
+    "policy": "Exact-stock-admission"
+  },
+  "056": {
+    "source_sha256": "4c27982b0626508e4d45d782fd236df7a8cfe1d311f13440de99d760360660c7",
+    "label": "split/wrong-delimiter/56",
+    "policy": "Exact-stock-admission"
+  },
+  "057": {
+    "source_sha256": "a88804156112a63c25aee70858f8dcbe6cd3280df2a87c0b9a23687b2a89267d",
+    "label": "split/wrong-delimiter/57",
+    "policy": "Exact-stock-admission"
+  },
+  "058": {
+    "source_sha256": "961db03d773ffd79fbe22d6967e28abab61261bf54f7b081e4db7631ce4dbeb6",
+    "label": "split/wrong-delimiter/58",
+    "policy": "Exact-stock-admission"
+  },
+  "059": {
+    "source_sha256": "64ec6af1f73e38c0b3bcf864a1016c0291d71d741e1ff646b8392a67bfe73978",
+    "label": "split/wrong-delimiter/59",
     "policy": "Exact-stock-admission"
   },
   "079": {

@@ -350,8 +350,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 						span,
 					)?;
 					self.pattern_require(condition, ok, misses, span)?;
-				} else if let Some(state) = held::generator_state(variant_hash) {
-					self.pattern_is(value, Type::GeneratorState, misses, span)?;
+				} else if let Some((tag, case)) =
+					held::generator_state(variant_hash).and_then(|state| state.case())
+				{
+					self.pattern_is(value, tag, misses, span)?;
 					let condition = self.slot()?;
 					let (args_start, args_len) = self.function.arguments(&[value])?;
 					self.emit(
@@ -363,8 +365,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 						},
 						span,
 					)?;
-					let yielded = state == crate::function::held::Operation::Yielded;
-					self.pattern_require(condition, yielded, misses, span)?;
+					self.pattern_require(condition, case, misses, span)?;
 				} else {
 					if variant_hash != Hash::EMPTY {
 						let shape = self

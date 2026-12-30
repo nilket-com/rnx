@@ -1054,7 +1054,8 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Object
 			| Type::Option
 			| Type::Result
-			| Type::GeneratorState => "builtin payload",
+			| Type::GeneratorState
+			| Type::ControlFlow => "builtin payload",
 			Type::Struct(_) => "script nominal",
 			Type::Host(_) => "enrolled opaque value in a checked execution session",
 			Type::Range
@@ -1068,6 +1069,8 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			Type::Bytes => "shared byte string in the execution store",
 			Type::VecIter
 			| Type::ObjectIter
+			| Type::ObjectKeys
+			| Type::ObjectValues
 			| Type::OptionIter
 			| Type::RangeIter
 			| Type::UnsignedRangeIter
@@ -1080,6 +1083,7 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::CharRangeInclusiveIter
 			| Type::StringSplit
 			| Type::CharSplit
+			| Type::FunctionSplit
 			| Type::Chars
 			| Type::Skip
 			| Type::Take
@@ -1091,6 +1095,8 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Chain
 			| Type::Rev
 			| Type::Peekable
+			| Type::Once
+			| Type::Empty
 			| Type::GeneratorIter => "iterator type value",
 			Type::Generator => "generator",
 			Type::Future => "call that an await runs",

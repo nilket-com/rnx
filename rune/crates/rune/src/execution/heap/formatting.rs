@@ -974,6 +974,7 @@ impl Store {
 						| Type::Function
 						| Type::Generator
 						| Type::GeneratorState
+						| Type::ControlFlow
 						| Type::Stream
 				) {
 					return Err(self.no_display(value));
@@ -1200,6 +1201,8 @@ impl Store {
 						(Type::Result, false) => "Err",
 						(Type::GeneratorState, true) => "Yielded",
 						(Type::GeneratorState, false) => "Complete",
+						(Type::ControlFlow, true) => "Continue",
+						(Type::ControlFlow, false) => "Break",
 						_ => return Err(invalid()),
 					};
 					sink.push(name)?;
@@ -1215,7 +1218,7 @@ impl Store {
 				}
 				| Payload::Object { .. }
 				| Payload::Variant {
-					tag: Type::Option | Type::Result | Type::GeneratorState,
+					tag: Type::Option | Type::Result | Type::GeneratorState | Type::ControlFlow,
 					..
 				} if !debug => return Err(self.no_display(value)),
 				_ => return Err(invalid()),

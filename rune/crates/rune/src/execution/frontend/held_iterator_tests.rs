@@ -586,3 +586,111 @@ fn a_list_equals_no_script_struct_or_variant() {
 		}
 	}
 }
+
+#[test]
+fn wrapping_paths_wait_for_a_protocol_before_checking_the_source() {
+	let ctx = Context::with_default_modules().unwrap();
+	for (body, expected) in [
+		(
+			"let f=std::iter::Map::map; let x=f(1,|v|v); drop(x); 42",
+			"42",
+		),
+		(
+			"let v=[1];drop(v);let x=std::iter::Map::map(v,|v|v);drop(x);42",
+			"42",
+		),
+		(
+			"let x=std::iter::Peekable::rev([1].iter().filter(|v|true));drop(x);42",
+			"42",
+		),
+		("let i=std::slice::Iter::enumerate(i64);drop(i);42", "42"),
+		("let i=std::iter::Map::map(|x|x,|x|x);drop(i);42", "42"),
+		("std::iter::FilterMap::size_hint(1)", "(0, None)"),
+		(
+			"let v=[1];drop(v);let f=std::iter::FilterMap::size_hint;f(v)",
+			"(0, None)",
+		),
+		(
+			"let x=std::iter::Map::map([1,2].iter(),|v|v+1);x.collect::<Vec>()",
+			"[2, 3]",
+		),
+	] {
+		assert_eq!(
+			eval(&format!("pub fn main(){{{body}}}"), &ctx),
+			expected,
+			"{body}"
+		);
+	}
+	for moved in ["", "drop(v);"] {
+		let source = format!("fn g(){{yield 1;}} pub fn main(){{let v=g().iter();{moved}let i=std::slice::Iter::rev(v);i.next()}}");
+		let text = eval(&source, &ctx);
+		assert!(
+			text.starts_with("! ")
+				&& text.contains("NEXT_BACK")
+				&& text.contains("generator::Iter"),
+			"{source} gave {text}"
+		);
+	}
+	for (draw, protocol) in [
+		("i.next()", "NEXT"),
+		("i.count()", "NEXT"),
+		("for v in i { v; }", "NEXT"),
+		("i.size_hint()", "SIZE_HINT"),
+		("i.collect::<Vec>()", "SIZE_HINT"),
+	] {
+		let source = format!("pub fn main(){{let i=std::iter::Map::map(1,|v|v);{draw}}}");
+		let text = eval(&source, &ctx);
+		assert!(
+			text.starts_with("! ") && text.contains(protocol) && text.contains("i64"),
+			"{source} gave {text}"
+		);
+	}
+}
+
+#[test]
+fn a_generator_below_an_adapter_has_no_back() {
+	let ctx = Context::with_default_modules().unwrap();
+	for draw in [
+		"g().iter().map(|x| x).rev().next()",
+		"g().iter().map(|x| x).next_back()",
+		"g().iter().filter(|x| true).map(|x| x).rev().collect::<Vec>()",
+		"[1].iter().chain(g().iter()).rev().next()",
+		"{ let v = g().iter(); drop(v); std::slice::Iter::rev(v).next() }",
+	] {
+		let source = format!("fn g() {{ yield 1; yield 2; }} pub fn main() {{ {draw} }}");
+		let text = eval(&source, &ctx);
+		assert!(
+			text.starts_with("! ")
+				&& text.contains("NEXT_BACK")
+				&& text.contains("generator::Iter"),
+			"{source} gave {text}"
+		);
+	}
+	let twice = "fn g() { yield 1; yield 2; } pub fn main() { \
+		std::iter::Rev::rev(std::slice::Iter::rev(g().iter())).collect::<Vec>() }";
+	assert_eq!(eval(twice, &ctx), "[1, 2]");
+}
+
+#[test]
+fn a_named_generator_is_mapped_by_a_path() {
+	let ctx = Context::with_default_modules().unwrap();
+	for map in [
+		"std::iter::Map::map",
+		"std::slice::Iter::map",
+		"std::ops::generator::Iter::map",
+	] {
+		for (draw, expected) in [
+			("collect::<Vec>()", "[2, 3]"),
+			("next()", "Some(2)"),
+			("map(|x| x * 2).collect::<Vec>()", "[4, 6]"),
+		] {
+			let source = format!(
+				"fn g() {{ yield 1; yield 2; }} pub fn main() {{ {map}(g().iter(), |x| x + 1).{draw} }}"
+			);
+			assert_eq!(eval(&source, &ctx), expected, "{source}");
+		}
+	}
+	let both = "fn g() { yield 1; } fn m(x, f) { x.map(f) } pub fn main() { \
+		let a = std::iter::Map::map(g().iter(), |x| x + 1).next(); (a, m(Ok(1), |x| x + 1), g().next()) }";
+	assert_eq!(eval(both, &ctx), "(Some(2), Ok(2), Some(1))");
+}

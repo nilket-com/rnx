@@ -23,19 +23,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 78:102, kind: Custom { error: \"Native\" } }) })]"
    },
    "admitted": {
-    "stock_canonical_sha256": "786c12dfcb4aa59f35f37031d1cd9639bf04aba09ce8e086ca57e9698c3c3df6",
-    "classification": "Inherited-refusal",
-    "fresh": {
-     "location": {
-      "end": 102,
-      "source": 0,
-      "start": 78
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 78, end: 102 }), operation: \"Native\", refusal: Some(Native), detail: None }",
-     "refusal": "Native",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 78:102, kind: HostNotEnrolled { item: ::std::object::Object::with_capacity } }) })]"
+    "classification": "Exact"
    }
   },
   {
@@ -60,19 +48,7 @@
     "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 78:91, kind: Custom { error: \"Native\" } }) })]"
    },
    "admitted": {
-    "stock_canonical_sha256": "aa82512360cfbd0fb3b45a730a9bbfcb4cbaf97cb6155799fac502143b050a3e",
-    "classification": "Inherited-refusal",
-    "fresh": {
-     "location": {
-      "end": 91,
-      "source": 0,
-      "start": 78
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 78, end: 91 }), operation: \"Native\", refusal: Some(Native), detail: None }",
-     "refusal": "Native",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 78:91, kind: HostNotEnrolled { item: ::std::object::Object::new } }) })]"
+    "classification": "Exact"
    }
   }
  ]

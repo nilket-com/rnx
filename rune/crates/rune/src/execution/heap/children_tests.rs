@@ -104,7 +104,7 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 			descriptor: crate::execution::code::HostCallable {
 				identity: 3,
 				receiver: None,
-				variadic_debug: false
+				variadic_debug: false,
 			}
 		},
 		Payload::Moved(Type::Vec),
@@ -114,7 +114,8 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 		Payload::RangeIterator { next: 1, end: 2 },
 		Payload::VectorIterator(Iter {
 			handle: h,
-			index: 2
+			index: 2,
+			part: Part::Pair
 		}),
 		// This synthetic variant witnesses that traversal remains empty;
 		// actual ValueRangeIterator bounds are scalar snapshots, not edges.

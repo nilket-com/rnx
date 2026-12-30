@@ -111,7 +111,7 @@ impl Store {
 					}
 					self.get(root, index)?
 				}
-				_ => return self.object_iterator_next(h, parent, index),
+				_ => return self.object_iterator_next(h, parent),
 			};
 			let Payload::VectorIterator(iter) = self.mutable(h)? else {
 				return Err(err(ErrorKind::Type));
@@ -126,12 +126,11 @@ impl Store {
 
 	#[cold]
 	#[inline(never)]
-	fn object_iterator_next(
-		&mut self,
-		iterator: Handle,
-		parent: Handle,
-		index: usize,
-	) -> Result<Option<Value>> {
+	fn object_iterator_next(&mut self, iterator: Handle, parent: Handle) -> Result<Option<Value>> {
+		let Payload::VectorIterator(iter) = self.payload(iterator)? else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		let (index, part) = (iter.index, iter.part);
 		let Payload::Object { fields, .. } = self.payload(parent)? else {
 			return Err(err(ErrorKind::InvalidCode));
 		};
@@ -142,11 +141,20 @@ impl Store {
 			.get(index)
 			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
 		let child = *child;
+		if part == Part::Value {
+			self.retain(child)?;
+			self.step_iterator(iterator)?;
+			return Ok(Some(child));
+		}
 		if key.len() > self.limits.bytes.saturating_sub(self.bytes) {
 			return Err(err(ErrorKind::StoreCapacity));
 		}
 		let copy = String::try_from(key.as_str())?;
 		let key = self.admit(Payload::String(copy))?;
+		if part == Part::Key {
+			self.step_iterator(iterator)?;
+			return Ok(Some(key));
+		}
 		let pair = self.list(Type::Tuple, &[key, child]);
 		let released = self.release(key);
 		let value = match pair {
@@ -162,11 +170,16 @@ impl Store {
 				return Err(e);
 			}
 		};
+		self.step_iterator(iterator)?;
+		Ok(Some(value))
+	}
+
+	fn step_iterator(&mut self, iterator: Handle) -> Result<()> {
 		let Payload::VectorIterator(iter) = self.mutable(iterator)? else {
 			return Err(err(ErrorKind::Type));
 		};
 		iter.index += 1;
-		Ok(Some(value))
+		Ok(())
 	}
 
 	#[cold]

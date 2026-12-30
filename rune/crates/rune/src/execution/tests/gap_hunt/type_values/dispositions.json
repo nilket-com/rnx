@@ -2,8 +2,8 @@
   "summary": {
     "rows": 120,
     "classifications": {
-      "Exact": 86,
-      "Inherited-refusal": 9,
+      "Exact": 88,
+      "Inherited-refusal": 7,
       "Intentional-D1": 5,
       "Frontend-refusal": 10,
       "Inherited-diagnostic": 10
@@ -115,18 +115,7 @@
       "label": "surface/bytes",
       "source_sha256": "1ebf35accc86daad879993bea34bae0cc3af5352c092220db638567ebd42166b",
       "stock_row_sha256": "9aadcaf7a1da91a072429bf3e320cd329a7052a9cbe62967a5dd4b0167cbdb1b",
-      "fresh": {
-        "location": {
-          "end": 136,
-          "source": 0,
-          "start": 119
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 119, end: 136 }), operation: \"TypeExpr\", refusal: Some(TypeExpr), detail: None }",
-        "refusal": "TypeExpr",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 119:136, kind: Custom { error: \"TypeExpr\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 14,
@@ -464,18 +453,7 @@
       "label": "is/bytes",
       "source_sha256": "c176ee71e9ada1ac357e29748bee3459a5398f6be5a2ed4048c7bed0ef6ff806",
       "stock_row_sha256": "bb687c45f50b8530136002f3814afe74d87ce682ecb8ffaad551e14a3a0a1335",
-      "fresh": {
-        "location": {
-          "end": 144,
-          "source": 0,
-          "start": 119
-        },
-        "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 119, end: 144 }), operation: \"TypeExpr\", refusal: Some(TypeExpr), detail: None }",
-        "refusal": "TypeExpr",
-        "status": "refused"
-      },
-      "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 119:144, kind: Custom { error: \"TypeExpr\" } }) })]",
-      "classification": "Inherited-refusal"
+      "classification": "Exact"
     },
     {
       "index": 49,

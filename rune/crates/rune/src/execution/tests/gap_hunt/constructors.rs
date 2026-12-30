@@ -481,9 +481,12 @@ fn type_observation_registry_controls() {
 		N::Type,
 		N::VecIter,
 		N::ObjectIter,
+		N::ObjectKeys,
+		N::ObjectValues,
 		N::OptionIter,
 		N::StringSplit,
 		N::CharSplit,
+		N::FunctionSplit,
 		N::Chars,
 		N::Skip,
 		N::Take,
@@ -509,15 +512,15 @@ fn type_observation_registry_controls() {
 }
 
 #[test]
-fn nominal_missing_method_proof_rejects_unclosed_receiver_sets() {
+fn a_method_without_a_receiver_type_is_admitted() {
 	let context = Context::with_default_modules().unwrap();
 	for (source, admitted) in [
 		(
 			"struct T(a);pub fn main(){let t=T(7);let u=t;u.keys()}",
 			true,
 		),
-		("struct T(a);pub fn main(){let t=T(7);t=[];t.keys()}", false),
-		("struct T(a);pub fn main(t){t.keys()}", false),
+		("struct T(a);pub fn main(){let t=T(7);t=[];t.keys()}", true),
+		("struct T(a);pub fn main(t){t.keys()}", true),
 		(
 			"struct T(a);impl T{fn keys(self){true}}pub fn main(){T(7).keys()}",
 			true,

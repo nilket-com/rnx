@@ -23,19 +23,7 @@
     "classification": "Inherited-refusal"
    },
    "admitted": {
-    "stock_row_sha256": "eaa6ff2f92f11686ec14c1e28fc83560c837bb25bcef69a9cdf3d6c250caaa90",
-    "fresh": {
-     "location": {
-      "end": 137,
-      "source": 0,
-      "start": 119
-     },
-     "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 119, end: 137 }), operation: \"Native\", refusal: Some(Native), detail: None }",
-     "refusal": "Native",
-     "status": "refused"
-    },
-    "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 119:137, kind: HostNotEnrolled { item: ::std::cmp::max } }) })]",
-    "classification": "Inherited-refusal"
+    "classification": "Exact"
    }
   },
   {

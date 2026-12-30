@@ -128,7 +128,7 @@ fn run_contract(engine: &str) {
 	let library: Json =
 		serde_json::from_str(include_str!("library_method_admissions.json")).unwrap();
 	assert_eq!(library["schema"], 1);
-	assert_eq!(library["rows"].as_array().unwrap().len(), 12);
+	assert_eq!(library["rows"].as_array().unwrap().len(), 14);
 	stale_admissions["rows"]
 		.as_array_mut()
 		.unwrap()

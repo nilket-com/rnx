@@ -41,7 +41,7 @@ fn indexed(text: &str, loader: &mut dyn compile::SourceLoader) -> (Result<Progra
 		file_entry: None,
 		file_reexport: None,
 		revision: 7,
-		entries: Vec::new(),
+		entries: super::Entries::default(),
 		transaction: CompileTransaction::default(),
 		sort_helper: None,
 		any_helper: None,
@@ -204,7 +204,7 @@ fn rename(source: &str, name: &str) -> std::string::String {
 
 #[test]
 fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals() {
-	let source = "pub fn main() { \"a b\".split(|c| true) }";
+	let source = "pub fn main() { \"a b\".of_val(|c| true) }";
 	let (result, diagnostic) = indexed(source, &mut NoopSourceLoader::default());
 	assert!(!diagnostic);
 	let error = result.err().unwrap();
@@ -213,7 +213,7 @@ fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals()
 	let at = error.location.unwrap();
 	assert_eq!(
 		&source[at.start as usize..at.end as usize],
-		"\"a b\".split(|c| true)"
+		"\"a b\".of_val(|c| true)"
 	);
 }
 
@@ -226,7 +226,7 @@ fn invalid_break_marker_belongs_only_to_its_error() {
 		file_entry: None,
 		file_reexport: None,
 		revision: 7,
-		entries: Vec::new(),
+		entries: super::Entries::default(),
 		transaction: CompileTransaction::default(),
 		sort_helper: None,
 		any_helper: None,

@@ -90,6 +90,10 @@ pub enum Type {
 	VecIter,
 	/// The iterator type `ObjectIter`, only ever held by a type value.
 	ObjectIter,
+	/// `std::object::Keys`, only ever held by a type value.
+	ObjectKeys,
+	/// `std::object::Values`, only ever held by a type value.
+	ObjectValues,
 	/// The iterator type `OptionIter`, only ever held by a type value.
 	OptionIter,
 	/// The iterator type `RangeIter`, only ever held by a type value.
@@ -114,6 +118,8 @@ pub enum Type {
 	StringSplit,
 	/// The iterator type `CharSplit`, only ever held by a type value.
 	CharSplit,
+	/// A split by a function, only ever held by a type value.
+	FunctionSplit,
 	/// The iterator type `Chars`, only ever held by a type value.
 	Chars,
 	/// The iterator type `Skip`, only ever held by a type value.
@@ -142,6 +148,12 @@ pub enum Type {
 	Generator,
 	/// `std::ops::generator::GeneratorState`.
 	GeneratorState,
+	/// `std::ops::ControlFlow`.
+	ControlFlow,
+	/// `std::iter::Once`, only ever held by a type value.
+	Once,
+	/// `std::iter::Empty`, only ever held by a type value.
+	Empty,
 	/// `std::future::Future`.
 	Future,
 	/// `std::stream::Stream`.
@@ -155,6 +167,8 @@ impl Type {
 		Some(match name {
 			N::VecIter => Self::VecIter,
 			N::ObjectIter => Self::ObjectIter,
+			N::ObjectKeys => Self::ObjectKeys,
+			N::ObjectValues => Self::ObjectValues,
 			N::OptionIter => Self::OptionIter,
 			N::RangeIter => Self::RangeIter,
 			N::UnsignedRangeIter => Self::UnsignedRangeIter,
@@ -167,6 +181,7 @@ impl Type {
 			N::CharRangeInclusiveIter => Self::CharRangeInclusiveIter,
 			N::StringSplit => Self::StringSplit,
 			N::CharSplit => Self::CharSplit,
+			N::FunctionSplit => Self::FunctionSplit,
 			N::Chars => Self::Chars,
 			N::Skip => Self::Skip,
 			N::Take => Self::Take,
@@ -178,8 +193,52 @@ impl Type {
 			N::Chain => Self::Chain,
 			N::Rev => Self::Rev,
 			N::Peekable => Self::Peekable,
+			N::Once => Self::Once,
+			N::Empty => Self::Empty,
 			N::GeneratorIter => Self::GeneratorIter,
 			_ => return None,
+		})
+	}
+
+	/// The type value of the iterator that `hash` names.
+	#[cold]
+	pub(crate) fn iterator_of_hash(hash: crate::Hash) -> Option<Self> {
+		const ALL: [Type; 31] = [
+			Type::VecIter,
+			Type::ObjectIter,
+			Type::ObjectKeys,
+			Type::ObjectValues,
+			Type::OptionIter,
+			Type::RangeIter,
+			Type::UnsignedRangeIter,
+			Type::CharRangeIter,
+			Type::RangeFromIter,
+			Type::UnsignedRangeFromIter,
+			Type::CharRangeFromIter,
+			Type::RangeInclusiveIter,
+			Type::UnsignedRangeInclusiveIter,
+			Type::CharRangeInclusiveIter,
+			Type::StringSplit,
+			Type::CharSplit,
+			Type::FunctionSplit,
+			Type::Chars,
+			Type::Skip,
+			Type::Take,
+			Type::Map,
+			Type::Filter,
+			Type::FilterMap,
+			Type::FlatMap,
+			Type::Enumerate,
+			Type::Chain,
+			Type::Rev,
+			Type::Peekable,
+			Type::Once,
+			Type::Empty,
+			Type::GeneratorIter,
+		];
+		ALL.into_iter().find(|tag| {
+			tag.iterator_name()
+				.is_some_and(|name| name.builtin_hash() == Some(hash))
 		})
 	}
 
@@ -189,6 +248,8 @@ impl Type {
 		Some(match self {
 			Self::VecIter => N::VecIter,
 			Self::ObjectIter => N::ObjectIter,
+			Self::ObjectKeys => N::ObjectKeys,
+			Self::ObjectValues => N::ObjectValues,
 			Self::OptionIter => N::OptionIter,
 			Self::RangeIter => N::RangeIter,
 			Self::UnsignedRangeIter => N::UnsignedRangeIter,
@@ -201,6 +262,7 @@ impl Type {
 			Self::CharRangeInclusiveIter => N::CharRangeInclusiveIter,
 			Self::StringSplit => N::StringSplit,
 			Self::CharSplit => N::CharSplit,
+			Self::FunctionSplit => N::FunctionSplit,
 			Self::Chars => N::Chars,
 			Self::Skip => N::Skip,
 			Self::Take => N::Take,
@@ -212,6 +274,8 @@ impl Type {
 			Self::Chain => N::Chain,
 			Self::Rev => N::Rev,
 			Self::Peekable => N::Peekable,
+			Self::Once => N::Once,
+			Self::Empty => N::Empty,
 			Self::GeneratorIter => N::GeneratorIter,
 			_ => return None,
 		})

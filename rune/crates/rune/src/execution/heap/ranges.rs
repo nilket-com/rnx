@@ -498,6 +498,7 @@ impl Store {
 			Kind::Skip(_) | Kind::Take(_) => self.text_adapter_next(handle),
 			Kind::Call(..) | Kind::Back => self.held_next(handle),
 			Kind::Window(_) => self.window_next(handle),
+			Kind::Once | Kind::Empty => self.once_next(handle),
 			_ => Err(err(ErrorKind::InvalidCode)),
 		}
 	}
@@ -508,6 +509,9 @@ impl Store {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		match &state.kind {
+			super::boxed_iterator::Kind::Missing(found) => {
+				return Err(err(ErrorKind::Type).with_detail(Detail::MissingNext { found: *found }))
+			}
 			super::boxed_iterator::Kind::Range(_) => (),
 			super::boxed_iterator::Kind::Chars(_) => return self.chars_next(handle),
 			super::boxed_iterator::Kind::Split(_) => return self.split_next(handle),

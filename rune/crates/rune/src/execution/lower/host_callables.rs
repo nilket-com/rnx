@@ -16,6 +16,39 @@ pub(crate) enum Body {
 	Debug,
 }
 
+/// An empty object. Its capacity, if it is given one, is checked as the one of a
+/// vector.
+fn object_constructor(arity: u32) -> Result<Function> {
+	let at = code::TRANSPARENT_SORT_LOCATION;
+	let mut f = Function::new(arity + 1, arity)?;
+	if arity != 0 {
+		let (args_start, args_len) = f.arguments(&[0])?;
+		let function = code::VEC_WITH_CAPACITY;
+		f.push(
+			Op::Call {
+				out: arity,
+				function,
+				args_start,
+				args_len,
+			},
+			at,
+		)?;
+		f.push(Op::Release { value: arity }, at)?;
+	}
+	let (args_start, args_len) = f.arguments(&[])?;
+	f.push(
+		Op::Record {
+			out: arity,
+			tag: Type::Object,
+			args_start,
+			args_len,
+		},
+		at,
+	)?;
+	f.push(Op::Return { value: arity }, at)?;
+	Ok(f)
+}
+
 impl Body {
 	pub(in crate::execution) fn function(self) -> Result<Function> {
 		let at = code::TRANSPARENT_SORT_LOCATION;
@@ -163,8 +196,28 @@ impl Lower<'_, '_> {
 				return Ok(true);
 			}
 		}
+		if let Some(operation) = self.library_function(hash) {
+			if operation.arity() as usize == call.args.len() {
+				// The callable binds the program to this registration.
+				self.host_callable(hash, span)?;
+				let args = self.operands(call.args)?;
+				let (args_start, args_len) = self.function.arguments(&args)?;
+				self.emit(
+					Op::Call {
+						out,
+						function: operation.id(),
+						args_start,
+						args_len,
+					},
+					span,
+				)?;
+				return Ok(true);
+			}
+		}
 		if let Some(method) = crate::function::text::Method::split_path(hash) {
-			return self.call_split_path(call, method, out, span);
+			if self.call_split_path(call, method, out, span)? {
+				return Ok(true);
+			}
 		}
 		let value = self.slot()?;
 		if !self.host_value(hash, value, span)? {
@@ -182,6 +235,12 @@ impl Lower<'_, '_> {
 			span,
 		)?;
 		Ok(true)
+	}
+
+	/// The operation of a function that is still the library's own.
+	fn library_function(&self, hash: Hash) -> Option<crate::function::library::Operation> {
+		crate::function::library::Operation::function(hash)
+			.filter(|_| self.context.default_function(hash))
 	}
 
 	/// Binds the program to the registration of `function` under `hash`, so that
@@ -237,7 +296,12 @@ impl Lower<'_, '_> {
 				let descriptor = code::HostCallable {
 					identity,
 					variadic_debug: matches!(body, Body::Debug),
-					receiver,
+					// Only certified wrapping paths defer the protocol check.
+					receiver: receiver.filter(|ty| {
+						!ty.builtin_hash().is_some_and(|owner| {
+							crate::function::held::takes_any_iterator(self.context, owner, hash)
+						})
+					}),
 				};
 				let at = self.location(span);
 				let id = (self.resolve)(Resolve::HostCallable(body), at)?;
@@ -338,6 +402,16 @@ impl Lower<'_, '_> {
 					1,
 				))
 			}
+			_ if hash == crate::hash_in!(crate, ::std::iter::once)
+				&& self.context.default_function(hash) =>
+			{
+				Some(Intrinsic(crate::function::held::Operation::Once.id(), 1))
+			}
+			_ if hash == crate::hash_in!(crate, ::std::iter::empty)
+				&& self.context.default_function(hash) =>
+			{
+				Some(Intrinsic(crate::function::held::Operation::Empty.id(), 0))
+			}
 			_ if self.context.has_default_modules() && held::generator_state(hash).is_some() => {
 				held::generator_state(hash).map(|state| Intrinsic(state.id(), 1))
 			}
@@ -352,6 +426,10 @@ impl Lower<'_, '_> {
 						| crate::hash_in!(crate, ::std::panic)
 				);
 			return Ok(Some((body, string_arg.then_some(TypeName::String))));
+		}
+		if let Some(operation) = self.library_function(hash) {
+			let body = Intrinsic(operation.id(), operation.arity());
+			return Ok(Some((body, None)));
 		}
 		if let Some(function) = crate::function::methods::ByteFunction::named(hash) {
 			let (id, arity) = function.intrinsic();
@@ -520,6 +598,8 @@ impl Lower<'_, '_> {
 			TypeName::Result,
 			TypeName::VecIter,
 			TypeName::ObjectIter,
+			TypeName::ObjectKeys,
+			TypeName::ObjectValues,
 			TypeName::OptionIter,
 			TypeName::RangeIter,
 			TypeName::UnsignedRangeIter,
@@ -533,9 +613,28 @@ impl Lower<'_, '_> {
 			TypeName::Chars,
 			TypeName::StringSplit,
 			TypeName::CharSplit,
+			TypeName::FunctionSplit,
 			TypeName::I64,
 			TypeName::U64,
 			TypeName::F64,
+			TypeName::Bytes,
+			TypeName::Skip,
+			TypeName::Take,
+			TypeName::Map,
+			TypeName::Filter,
+			TypeName::FilterMap,
+			TypeName::FlatMap,
+			TypeName::Enumerate,
+			TypeName::Chain,
+			TypeName::Rev,
+			TypeName::Peekable,
+			TypeName::Once,
+			TypeName::Empty,
+			TypeName::GeneratorIter,
+			TypeName::Generator,
+			TypeName::GeneratorState,
+			TypeName::ControlFlow,
+			TypeName::Stream,
 		]
 		.into_iter()
 		.find(|t| {
@@ -560,6 +659,8 @@ impl Lower<'_, '_> {
 			ty,
 			TypeName::VecIter
 				| TypeName::ObjectIter
+				| TypeName::ObjectKeys
+				| TypeName::ObjectValues
 				| TypeName::OptionIter
 				| TypeName::RangeIter
 				| TypeName::UnsignedRangeIter
@@ -572,19 +673,59 @@ impl Lower<'_, '_> {
 				| TypeName::CharRangeFromIter
 				| TypeName::Chars
 				| TypeName::CharSplit
+				| TypeName::FunctionSplit
 				| TypeName::StringSplit
 		);
-		if iterator {
+		let adapter = matches!(
+			ty,
+			TypeName::Skip
+				| TypeName::Take
+				| TypeName::Map
+				| TypeName::Filter
+				| TypeName::FilterMap
+				| TypeName::FlatMap
+				| TypeName::Enumerate
+				| TypeName::Chain
+				| TypeName::Rev
+				| TypeName::Peekable
+				| TypeName::Once
+				| TypeName::Empty
+				| TypeName::GeneratorIter
+		);
+		// The library's own `into_iter` gives back whatever it gets.
+		if name == "into_iter"
+			&& crate::function::held::takes_any_iterator(self.context, owner, hash)
+		{
+			return Ok(Some((
+				Body::Operation(Op::Copy { out: 1, value: 0 }, 1),
+				None,
+			)));
+		}
+		if ty.default_size_hint() && name == "size_hint" && self.context.default_function(hash) {
+			let op = crate::function::held::Operation::DefaultHint;
+			return Ok(Some((Body::Intrinsic(op.id(), op.arity()), None)));
+		}
+		if name == "rev" && crate::function::held::takes_any_iterator(self.context, owner, hash) {
+			let op = crate::function::held::Operation::ReversePath;
+			return Ok(Some((Body::Intrinsic(op.id(), op.arity()), None)));
+		}
+		if iterator || adapter {
 			use crate::function::iter_terminal::{Closure, Terminal};
 			let end = Terminal::ALL
 				.into_iter()
-				.filter(|t| !matches!(t, Terminal::Skip | Terminal::Take))
+				.filter(|t| match t {
+					Terminal::Collect(_) | Terminal::Sum(_) | Terminal::Product(_) => true,
+					Terminal::Skip | Terminal::Take => false,
+					_ => iterator,
+				})
 				.find(|t| Hash::associated_function(owner, t.hash()) == hash)
 				.map(iter_terminals::End::Terminal)
 				.or_else(|| {
 					Closure::from_hash(key)
 						.filter(|c| {
-							!c.adapter() && Hash::associated_function(owner, c.hash()) == hash
+							iterator
+								&& !c.adapter()
+								&& Hash::associated_function(owner, c.hash()) == hash
 						})
 						.map(iter_terminals::End::Closure)
 				});
@@ -767,8 +908,20 @@ impl Lower<'_, '_> {
 					} else {
 						Body::Intrinsic(m.id(), m.arity())
 					}
+				} else if ty == TypeName::Object && matches!(name, "new" | "with_capacity") {
+					// Functions of the type, which have no receiver.
+					if !self.context.default_function(hash) {
+						return Ok(None);
+					}
+					let body = object_constructor(u32::from(name != "new"))?;
+					return Ok(Some((
+						Body::Generated(
+							crate::alloc::Box::try_new(body).map_err(crate::alloc::Error::from)?,
+						),
+						None,
+					)));
 				} else {
-					return Ok(None);
+					return self.dispatched_body((ty, owner), key, span);
 				}
 			}
 		};
@@ -786,6 +939,96 @@ impl Lower<'_, '_> {
 }
 
 impl<'hir> Lower<'_, 'hir> {
+	/// The body that a method call runs for this receiver, behind a function
+	/// of its own: the check of the receiver belongs to the path alone.
+	#[cold]
+	#[inline(never)]
+	fn dispatched_body(
+		&mut self,
+		(ty, owner): (TypeName, Hash),
+		name: Hash,
+		span: Span,
+	) -> Result<Option<(Body, Option<TypeName>)>> {
+		use crate::function::held::Method;
+		use code::NativeBody as N;
+		let nominals = self
+			.constants
+			.items
+			.keys()
+			.map(|id| self.pool.item_type_hash(*id));
+		let Some(native) =
+			code::native_method(self.context, owner, name, self.file_locals, nominals)
+		else {
+			return Ok(None);
+		};
+		let split = crate::function::text::Method::from_hash(name).filter(|m| m.splits());
+		let (arity, target) = match native {
+			N::Intrinsic(_, arity) if split.is_some() => match split {
+				Some(method) => (arity, Some(self.split_function(method, span)?)),
+				None => return Ok(None),
+			},
+			N::Iterator => {
+				let arity = match Method::from_hash(name) {
+					Some(
+						Method::Map
+						| Method::Filter
+						| Method::FilterMap
+						| Method::FlatMap
+						| Method::Chain
+						| Method::Skip
+						| Method::Take
+						| Method::Nth
+						| Method::NthBack
+						| Method::Resume,
+					) => 2,
+					Some(Method::Consumer(hash)) => match iter_terminals::End::from_hash(hash) {
+						Some(iter_terminals::End::Terminal(t)) => t.arity() as u32,
+						Some(iter_terminals::End::Closure(c)) => c.arity() as u32,
+						_ => 1,
+					},
+					_ => 1,
+				};
+				(arity, self.prepare(name, span)?.iterator)
+			}
+			N::OptionMethod => {
+				let map = name == crate::function::iter_terminal::Closure::Map.hash();
+				(1 + u32::from(map), self.prepare(name, span)?.option)
+			}
+			N::ResultMap => (2, self.prepare(name, span)?.result),
+			N::Library(body) => {
+				use crate::function::{iter_terminal::Intrinsic as I, library::Body as B};
+				let conversion = match (ty, body) {
+					(TypeName::I64, B::Operation(operation)) => Some((I::CloneI64, operation)),
+					(TypeName::U64, B::Operation(operation)) => Some((I::CloneU64, operation)),
+					_ => None,
+				};
+				// The library takes an integer of any width and converts it.
+				let (function, ty) = match conversion {
+					Some((conversion, operation)) => {
+						(held::converted(conversion.id(), operation)?, None)
+					}
+					None => (super::library_function(body)?, Some(ty)),
+				};
+				let function =
+					crate::alloc::Box::try_new(function).map_err(crate::alloc::Error::from)?;
+				return Ok(Some((Body::Generated(function), ty)));
+			}
+			N::Intrinsic(id, arity) => return Ok(Some((Body::Intrinsic(id, arity), Some(ty)))),
+			N::Sort | N::Extend | N::SplitOnce | N::Generated(_) => return Ok(None),
+		};
+		let Some(target) = target else {
+			return Ok(None);
+		};
+		let path = Hash::associated_function(owner, name);
+		let function = if crate::function::held::takes_any_iterator(self.context, owner, path) {
+			held::wrap(arity, target)?
+		} else {
+			held::call_through(arity, target)?
+		};
+		let function = crate::alloc::Box::try_new(function).map_err(crate::alloc::Error::from)?;
+		Ok(Some((Body::Generated(function), Some(ty))))
+	}
+
 	pub(super) fn callable_frame(&mut self, arity: u32) -> Result<Lower<'_, 'hir>> {
 		let mut cx = Lower {
 			closures: &[],

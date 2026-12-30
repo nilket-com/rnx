@@ -276,6 +276,79 @@ impl Store {
 			.ok_or_else(|| error(ErrorKind::InvalidCode))
 	}
 
+	/// The function `std::ops::eq`, which compares each part with the total
+	/// equality of its type.
+	pub(super) fn protocol_eq(&self, a: Value, b: Value) -> Result<bool> {
+		let order = self.compare_order::<true, false>(Binary::Eq, a, b)?;
+		Ok(order == Some(Ordering::Equal))
+	}
+
+	/// The error of a pair in which a value cannot be read. Its types come
+	/// first: only a type that has the comparison reads its values, the left
+	/// one before it looks at the type of the right one.
+	#[cold]
+	#[inline(never)]
+	fn unread_pair(&self, op: Binary, a: Item<'_>, b: Item<'_>, unread: Error) -> Error {
+		use TypeName as T;
+		if !matches!(unread.detail, Detail::Moved { .. } | Detail::ReadExclusive) {
+			return unread;
+		}
+		let (Ok(lhs), Ok(rhs)) = (self.protocol_type(a), self.protocol_type(b)) else {
+			return unread;
+		};
+		let equality = matches!(op, Binary::Eq | Binary::Ne);
+		let compares = match lhs {
+			T::Struct(_) => matches!(rhs, T::Struct(_)),
+			T::Object | T::ControlFlow | T::GeneratorState => equality,
+			T::String
+			| T::Bytes
+			| T::Tuple
+			| T::Vec
+			| T::Option
+			| T::Result
+			| T::Range
+			| T::RangeFrom
+			| T::RangeFull
+			| T::RangeTo
+			| T::RangeToInclusive
+			| T::RangeInclusive => true,
+			_ => false,
+		};
+		if !compares {
+			return error(ErrorKind::Type).with_detail(Detail::Binary {
+				op: BinarySymbol::from_op(op, false),
+				lhs,
+				rhs,
+			});
+		}
+		if matches!(lhs, T::Struct(_)) || self.protocol_borrow::<false>(a, None).is_err() {
+			return unread;
+		}
+		if equality && matches!(lhs, T::Vec | T::Tuple) {
+			let iterates = matches!(
+				rhs,
+				T::Vec
+					| T::Tuple
+					| T::Unit
+					| T::Object
+					| T::Option
+					| T::Range
+					| T::RangeFrom
+					| T::RangeInclusive
+					| T::Generator
+			) || rhs
+				.builtin_hash()
+				.is_some_and(|hash| crate::function::held::ITERATORS.contains(&hash));
+			if !iterates {
+				return error(ErrorKind::Type).with_detail(Detail::MissingIntoIter { found: rhs });
+			}
+			return unread;
+		}
+		Self::protocol_argument_type(lhs, rhs)
+			.err()
+			.unwrap_or(unread)
+	}
+
 	// Stock selects CMP from the type before it borrows a native receiver.
 	// Failed dispatch can therefore name a moved or exclusively held value.
 	fn protocol_type(&self, item: Item<'_>) -> Result<TypeName> {
@@ -340,6 +413,7 @@ impl Store {
 	/// CMP resume the borrowed structural walk; other receivers have no provider.
 	fn protocol_leaf(
 		&self,
+		op: BinarySymbol,
 		a: Item<'_>,
 		b: Item<'_>,
 		lhs: TypeName,
@@ -388,13 +462,17 @@ impl Store {
 				self.protocol_arguments::<false>(a, b, lhs, rhs)?;
 				return Ok(None);
 			}
+			_ if matches!(
+				lhs,
+				TypeName::Object | TypeName::ControlFlow | TypeName::GeneratorState
+			) && op == BinarySymbol::TotalEq =>
+			{
+				self.protocol_arguments::<false>(a, b, lhs, rhs)?;
+				return Ok(None);
+			}
 			_ if matches!(lhs, TypeName::Struct(_)) && lhs == rhs => return Ok(None),
 			_ => {
-				return Err(error(ErrorKind::Type).with_detail(Detail::Binary {
-					op: BinarySymbol::Cmp,
-					lhs,
-					rhs,
-				}));
+				return Err(error(ErrorKind::Type).with_detail(Detail::Binary { op, lhs, rhs }));
 			}
 		};
 		Ok(Some(order))
@@ -407,6 +485,11 @@ impl Store {
 		b: Value,
 	) -> Result<Option<Ordering>> {
 		let equality = matches!(op, Binary::Eq | Binary::Ne);
+		let total = if equality {
+			BinarySymbol::TotalEq
+		} else {
+			BinarySymbol::Cmp
+		};
 		let mut stack = Vec::new();
 		let mut first = Some(Task::Pair(Item::Value(a), Item::Value(b), 1));
 		let mut result = Some(Ordering::Equal);
@@ -449,13 +532,14 @@ impl Store {
 					let (lhs, rhs) = if TOTAL {
 						(self.protocol_type(a)?, self.protocol_type(b)?)
 					} else {
-						let lhs = self.item_type(a)?;
+						let unread = |e| self.unread_pair(op, a, b, e);
+						let lhs = self.item_type(a).map_err(unread)?;
 						// A Bytes protocol checks its second argument's type before
 						// borrowing that argument. Preserve the other walks' order.
 						let rhs = if lhs == TypeName::Bytes {
 							self.protocol_type(b)?
 						} else {
-							self.item_type(b)?
+							self.item_type(b).map_err(unread)?
 						};
 						(lhs, rhs)
 					};
@@ -469,7 +553,7 @@ impl Store {
 							self.protocol_arguments::<true>(a, b, receiver, rhs)?;
 							None
 						} else {
-							self.protocol_leaf(a, b, lhs, rhs)?
+							self.protocol_leaf(total, a, b, lhs, rhs)?
 						};
 						if let Some(order) = order {
 							if order != Ordering::Equal {
@@ -503,7 +587,7 @@ impl Store {
 						&& lhs == rhs
 					{
 						let symbol = if TOTAL {
-							BinarySymbol::Cmp
+							total
 						} else {
 							BinarySymbol::from_op(op, false)
 						};
@@ -553,7 +637,7 @@ impl Store {
 								return Err(self.unsupported_pair(op, a, b));
 							}
 						} else {
-							let right = if equality {
+							let right = if equality && !TOTAL {
 								self.iterable_view(b)?
 							} else {
 								let tag = if lhs == TypeName::Vec {
@@ -564,8 +648,17 @@ impl Store {
 								self.list_view(b, tag)?
 									.ok_or_else(|| self.expected_pair(lhs, b))?
 							};
-							stack.try_push(Task::Sequence(left, right, 0, depth))?;
-							None
+							// The total equality looks at the lengths first.
+							let unequal = match (left, right) {
+								(Sequence::Values(x), Sequence::Values(y)) => x.len() != y.len(),
+								_ => false,
+							};
+							if TOTAL && equality && unequal {
+								Some(Some(Ordering::Less))
+							} else {
+								stack.try_push(Task::Sequence(left, right, 0, depth))?;
+								None
+							}
 						}
 					} else if let Item::Value(Value::Heap(h)) = a {
 						match self.compared_payload(h)? {
@@ -645,7 +738,9 @@ impl Store {
 								success,
 								payload,
 							} => {
-								if *tag == Type::GeneratorState && !equality {
+								if matches!(tag, Type::GeneratorState | Type::ControlFlow)
+									&& !equality
+								{
 									return Err(self.unsupported_pair(op, a, b));
 								}
 								let other = match b {
@@ -1162,9 +1257,22 @@ impl Store {
 		a: Value,
 		b: Value,
 	) -> Result<Option<Ordering>> {
-		match self.compare_order::<false, true>(op, a, b) {
+		self.compare_words::<true>(op, a, b)
+	}
+
+	/// The comparison `op` whose errors name the protocol, of a method or of a
+	/// function of the library.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn compare_words<const NAMED: bool>(
+		&mut self,
+		op: Binary,
+		a: Value,
+		b: Value,
+	) -> Result<Option<Ordering>> {
+		match self.compare_order::<false, NAMED>(op, a, b) {
 			Ok(order) => Ok(order),
-			Err(error) => match self.compare_after_error(op, a, b, 0, error) {
+			Err(error) => match self.compare_after_error(op, a, b, usize::from(!NAMED), error) {
 				// Equality is all that draws from an iterator.
 				Ok(value) => {
 					Ok((value == Value::Bool(op == Binary::Eq)).then_some(Ordering::Equal))
@@ -1281,7 +1389,10 @@ impl Store {
 			return Err(error(ErrorKind::ValueDepth).with_detail(Detail::ValueDepth));
 		}
 		let a = left.borrow(self)?;
-		let lhs = self.item_type(a)?;
+		let lhs = match self.item_type(a) {
+			Ok(lhs) => lhs,
+			Err(e) => return Err(self.unread_pair(op, a, right.borrow(self)?, e)),
+		};
 		if matches!(lhs, TypeName::Vec | TypeName::Tuple) {
 			if let (Item::Value(Value::Heap(left)), DrawItem::Value(cursor)) = (a, right) {
 				if self.sequence_draw_candidate(cursor)? {
@@ -1298,7 +1409,8 @@ impl Store {
 		let rhs = if lhs == TypeName::Bytes {
 			self.protocol_type(b)?
 		} else {
-			self.item_type(b)?
+			self.item_type(b)
+				.map_err(|e| self.unread_pair(op, a, b, e))?
 		};
 		let mut sequence = |left, right| -> Result<Option<Option<Ordering>>> {
 			stack.try_push(DrawTask::Sequence(left, right, 0, depth))?;
@@ -1649,6 +1761,7 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 		Type::Stream => rt::Stream::HASH.into_inner(),
 		Type::Generator => rt::Generator::HASH.into_inner(),
 		Type::GeneratorState => rt::GeneratorState::HASH.into_inner(),
+		Type::ControlFlow => rt::ControlFlow::HASH.into_inner(),
 		Type::Option => Option::<rt::Value>::HASH.into_inner(),
 		Type::Result => core::result::Result::<rt::Value, rt::Value>::HASH.into_inner(),
 		Type::Range => rt::Range::HASH.into_inner(),

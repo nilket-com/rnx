@@ -41,11 +41,40 @@ impl Store {
 				return self.variant(Type::Result, some, payload);
 			}
 			O::Transpose => return self.transpose(receiver),
+			O::Keys | O::Values => {
+				let part = if operation == O::Keys {
+					super::Part::Key
+				} else {
+					super::Part::Value
+				};
+				return self
+					.object_part(receiver, part)
+					.map_err(|e| self.held_receiver(e));
+			}
 			O::CheckOption => {
 				self.check_callback_conversion(receiver, TypeName::Option)?;
 				let (tag, some, payload) = self.variant_parts(receiver)?;
 				return self.variant(tag, some, payload);
 			}
+			O::PairPartialEq => {
+				let order = self.compare_words::<false>(Binary::Eq, receiver, argument)?;
+				return Ok(Value::Bool(order == Some(Ordering::Equal)));
+			}
+			O::PairEq => return self.protocol_eq(receiver, argument).map(Value::Bool),
+			O::PairPartialCmp => {
+				let order = self.compare_words::<false>(Binary::Lt, receiver, argument)?;
+				let payload = order.map(Value::Ordering);
+				return self.variant(Type::Option, payload.is_some(), payload);
+			}
+			O::PairCmp => return self.protocol_cmp(receiver, argument).map(Value::Ordering),
+			O::PairMin | O::PairMax => {
+				let greater = self.protocol_cmp(receiver, argument)? == Ordering::Greater;
+				let first = greater == (operation == O::PairMax);
+				let value = if first { receiver } else { argument };
+				self.retain(value)?;
+				return Ok(value);
+			}
+			O::Writable => return self.is_writable(receiver).map(Value::Bool),
 		};
 		let integer = |value| matches!(value, Value::I64(_) | Value::U64(_));
 		if integer(receiver) && !integer(argument) {

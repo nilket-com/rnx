@@ -13,11 +13,14 @@ pub(super) fn type_info(
 		TypeName::FlatMap => TypeInfo::named::<crate::modules::iter::FlatMap>(),
 		TypeName::Enumerate => TypeInfo::named::<crate::modules::iter::Enumerate>(),
 		TypeName::Peekable => TypeInfo::named::<crate::modules::iter::Peekable>(),
+		TypeName::Once => TypeInfo::named::<crate::modules::iter::Once>(),
+		TypeName::Empty => TypeInfo::named::<crate::modules::iter::Empty>(),
 		TypeName::Chain => TypeInfo::named::<crate::modules::iter::Chain>(),
 		TypeName::Rev => TypeInfo::named::<crate::modules::iter::Rev>(),
 		TypeName::GeneratorIter => TypeInfo::any::<rt::generator::Iter>(),
 		TypeName::Generator => TypeInfo::any::<rt::Generator>(),
 		TypeName::GeneratorState => TypeInfo::any::<rt::GeneratorState>(),
+		TypeName::ControlFlow => TypeInfo::any::<rt::ControlFlow>(),
 		TypeName::Future => TypeInfo::any::<rt::Future>(),
 		TypeName::Stream => TypeInfo::any::<rt::Stream>(),
 		TypeName::Unit | TypeName::Tuple => TypeInfo::named::<rt::OwnedTuple>(),
@@ -39,11 +42,14 @@ pub(super) fn type_info(
 		TypeName::Range => TypeInfo::named::<rt::Range>(),
 		TypeName::VecIter => TypeInfo::named::<rt::slice::Iter>(),
 		TypeName::ObjectIter => TypeInfo::named::<rt::object::RuneIter>(),
+		TypeName::ObjectKeys => TypeInfo::named::<rt::object::RuneIterKeys>(),
+		TypeName::ObjectValues => TypeInfo::named::<rt::object::RuneValues>(),
 		TypeName::OptionIter => TypeInfo::named::<crate::modules::option::Iter>(),
 		TypeName::StringSplit => {
 			TypeInfo::named::<crate::modules::string::Split<crate::alloc::String>>()
 		}
 		TypeName::CharSplit => TypeInfo::named::<crate::modules::string::Split<char>>(),
+		TypeName::FunctionSplit => TypeInfo::named::<crate::modules::string::Split<rt::Function>>(),
 		TypeName::RangeIter => TypeInfo::named::<rt::range::RangeIter<i64>>(),
 		TypeName::UnsignedRangeIter => TypeInfo::named::<rt::range::RangeIter<u64>>(),
 		TypeName::CharRangeIter => TypeInfo::named::<rt::range::RangeIter<char>>(),
@@ -419,6 +425,8 @@ fn iterator_type_info_projection_matches_actual_builtin_hashes() {
 	for name in [
 		TypeName::VecIter,
 		TypeName::ObjectIter,
+		TypeName::ObjectKeys,
+		TypeName::ObjectValues,
 		TypeName::OptionIter,
 		TypeName::RangeIter,
 		TypeName::UnsignedRangeIter,

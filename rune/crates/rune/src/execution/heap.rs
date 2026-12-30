@@ -460,6 +460,16 @@ struct Slot {
 pub(crate) struct Iter {
 	handle: Handle,
 	index: usize,
+	/// What a step over an object gives.
+	part: Part,
+}
+
+/// The part of a field that an iterator over an object gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+	Pair,
+	Key,
+	Value,
 }
 
 /// A bounded heap for one runtime (not `Send`), with a process-unique identity.
@@ -1202,7 +1212,11 @@ impl Store {
 			| Type::RangeTo => return self.other_range_field(handle, key),
 			_ => return Err(err(ErrorKind::Type)),
 		}
-		match self.payload(handle)? {
+		let payload = match self.payload(handle) {
+			Ok(payload) => payload,
+			Err(error) => return Err(self.field_unread(handle, false, error)),
+		};
+		match payload {
 			Payload::Record { fields, .. } => {
 				let value = fields
 					.iter()
@@ -1228,7 +1242,9 @@ impl Store {
 		if !matches!(self.entry(handle)?.tag()?, Type::Object | Type::Struct(_)) {
 			return Err(err(ErrorKind::Type));
 		}
-		self.mutable(handle)?;
+		if let Err(error) = self.mutable(handle) {
+			return Err(self.field_unread(handle, true, error));
+		}
 		match self.payload(handle)? {
 			Payload::Record { tag, fields } => {
 				let old = fields
@@ -1393,7 +1409,11 @@ impl Store {
 			Some(Payload::Moved(Type::Iterator)) => self.moved_iterator_name(h)?,
 			Some(Payload::Moved(tag)) => TypeName::from_type(*tag),
 			Some(Payload::VectorIterator(iter)) => match self.payload(iter.handle).ok()?.tag() {
-				Type::Object => TypeName::ObjectIter,
+				Type::Object => match iter.part {
+					Part::Pair => TypeName::ObjectIter,
+					Part::Key => TypeName::ObjectKeys,
+					Part::Value => TypeName::ObjectValues,
+				},
 				_ => TypeName::VecIter,
 			},
 			Some(Payload::OptionIterator { .. }) => TypeName::OptionIter,
@@ -1594,8 +1614,10 @@ impl Store {
 		success: bool,
 		payload: Option<Value>,
 	) -> Result<Value> {
-		if !matches!(tag, Type::Option | Type::Result | Type::GeneratorState)
-			|| tag != Type::Option && payload.is_none()
+		if !matches!(
+			tag,
+			Type::Option | Type::Result | Type::GeneratorState | Type::ControlFlow
+		) || tag != Type::Option && payload.is_none()
 			|| tag == Type::Option && success != payload.is_some()
 		{
 			return Err(err(ErrorKind::Type));
@@ -1630,7 +1652,7 @@ impl Store {
 				tag,
 				success,
 				payload,
-			} if *tag != Type::GeneratorState => Ok((*tag, *success, *payload)),
+			} if matches!(tag, Type::Option | Type::Result) => Ok((*tag, *success, *payload)),
 			_ => Err(err(ErrorKind::Type)),
 		}
 	}
@@ -1705,7 +1727,28 @@ impl Store {
 
 		// Admission acquires the retained root and shared lease together only
 		// after every capacity and metadata check; no temporary lease escapes.
-		self.admit(Payload::VectorIterator(Iter { handle, index: 0 }))
+		self.admit(Payload::VectorIterator(Iter {
+			handle,
+			index: 0,
+			part: Part::Pair,
+		}))
+	}
+
+	/// `keys` or `values` of an object.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn object_part(&mut self, object: Value, part: Part) -> Result<Value> {
+		let Value::Heap(handle) = object else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		if self.payload(handle)?.tag() != Type::Object {
+			return Err(err(ErrorKind::InvalidCode));
+		}
+		self.admit(Payload::VectorIterator(Iter {
+			handle,
+			index: 0,
+			part,
+		}))
 	}
 
 	/// `().iter()`: stock's slice iterator over the empty tuple. `for` over
@@ -1748,6 +1791,7 @@ impl Store {
 		Ok(Iter {
 			handle: h,
 			index: 0,
+			part: Part::Pair,
 		})
 	}
 

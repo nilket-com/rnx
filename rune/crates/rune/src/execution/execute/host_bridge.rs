@@ -172,6 +172,8 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::Iterator
 		| Type::VecIter
 		| Type::ObjectIter
+		| Type::ObjectKeys
+		| Type::ObjectValues
 		| Type::OptionIter
 		| Type::RangeIter
 		| Type::UnsignedRangeIter
@@ -184,6 +186,7 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::CharRangeInclusiveIter
 		| Type::StringSplit
 		| Type::CharSplit
+		| Type::FunctionSplit
 		| Type::Chars
 		| Type::Skip
 		| Type::Take
@@ -195,9 +198,12 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::Chain
 		| Type::Rev
 		| Type::Peekable
+		| Type::Once
+		| Type::Empty
 		| Type::GeneratorIter
 		| Type::Generator
 		| Type::GeneratorState
+		| Type::ControlFlow
 		| Type::Future
 		| Type::Stream
 		| Type::Function

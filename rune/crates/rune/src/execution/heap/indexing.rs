@@ -85,15 +85,23 @@ impl Store {
 		}))
 	}
 	pub(crate) fn tuple_get(&mut self, value: Value, index: usize) -> Result<Value> {
-		let old = match value {
+		self.numbered::<true>(value, index)
+	}
+	/// A `ControlFlow` has its value as a field, not at an index.
+	fn numbered<const FIELD: bool>(&mut self, value: Value, index: usize) -> Result<Value> {
+		let found = match value {
 			Value::Unit => return Err(self.missing_integer(value, index)?),
 			Value::Heap(h) => {
 				match self.entry(h)?.tag()? {
+					Type::ControlFlow if !FIELD || index != 0 => {
+						return Err(self.tuple_get_error(value, index)?)
+					}
 					Type::Vec
 					| Type::Tuple
 					| Type::Option
 					| Type::Result
 					| Type::GeneratorState
+					| Type::ControlFlow
 					| Type::String => (),
 					Type::Struct(_) => return self.tuple_struct_get(value, h, index),
 					_ => return Err(self.tuple_get_error(value, index)?),
@@ -105,8 +113,11 @@ impl Store {
 							length: values.len(),
 						})
 					})?,
-					Payload::Variant { payload, .. } => match (index, payload) {
-						(0, Some(old)) => *old,
+					Payload::Variant { tag, payload, .. } => match (index, payload) {
+						(0, Some(found)) => *found,
+						_ if *tag == Type::ControlFlow => {
+							return Err(self.tuple_get_error(value, index)?)
+						}
 						_ => return Err(self.missing_integer(value, index)?),
 					},
 					Payload::Record {
@@ -118,8 +129,8 @@ impl Store {
 			}
 			_ => return Err(self.tuple_get_error(value, index)?),
 		};
-		self.retain(old)?;
-		Ok(old)
+		self.retain(found)?;
+		Ok(found)
 	}
 
 	#[cold]
@@ -173,16 +184,27 @@ impl Store {
 		let Value::Heap(h) = value else {
 			return Err(self.tuple_get_error(value, index)?);
 		};
-		self.mutable(h)?;
+		if let Err(error) = self.mutable(h) {
+			return Err(self.numbered_unread(value, h, index, error));
+		}
 		let old = match self.payload(h)? {
-			Payload::List { values, .. } => *values.get(index).ok_or_else(|| {
-				err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange {
-					index,
-					length: values.len(),
-				})
-			})?,
-			Payload::Variant { payload, .. } => match (index, payload) {
-				(0, Some(old)) => *old,
+			Payload::List { tag, values } => match values.get(index) {
+				Some(found) => *found,
+				None if matches!(tag, Type::Struct(_)) => {
+					return Err(self.missing_integer(value, index)?)
+				}
+				None => {
+					return Err(
+						err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange {
+							index,
+							length: values.len(),
+						}),
+					)
+				}
+			},
+			Payload::Variant { tag, payload, .. } => match (index, payload) {
+				_ if *tag == Type::ControlFlow => return Err(self.tuple_get_error(value, index)?),
+				(0, Some(found)) => *found,
 				_ => return Err(self.missing_integer(value, index)?),
 			},
 			Payload::Record {
@@ -194,6 +216,51 @@ impl Store {
 		self.retain(old)?;
 		Ok(old)
 	}
+	/// A type without the numbered field says so before its value is found to
+	/// have moved.
+	#[cold]
+	#[inline(never)]
+	fn numbered_unread(
+		&mut self,
+		value: Value,
+		handle: super::Handle,
+		index: usize,
+		error: Error,
+	) -> Error {
+		if self.payload(handle).is_ok() {
+			return error;
+		}
+		if matches!(self.tag(value), Ok(Type::String | Type::ControlFlow)) {
+			return self.tuple_get_error(value, index).unwrap_or(error);
+		}
+		match self.numbered::<true>(value, index) {
+			Err(missing) if missing.kind != ErrorKind::AccessConflict => missing,
+			_ => error,
+		}
+	}
+
+	/// The same for a named field of a struct that has none. The kinds are those
+	/// of a live value.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn field_unread(&self, handle: super::Handle, write: bool, error: Error) -> Error {
+		use super::super::nominal::{shape_copy, Shape};
+		let tag = self.entry(handle).and_then(|entry| entry.tag());
+		match tag {
+			Ok(Type::Struct(nominal))
+				if error.kind == ErrorKind::AccessConflict
+					&& matches!(shape_copy(nominal), Some(Shape::Empty | Shape::Tuple(_))) =>
+			{
+				err(if write {
+					ErrorKind::IndexOutOfBounds
+				} else {
+					ErrorKind::Type
+				})
+			}
+			_ => error,
+		}
+	}
+
 	pub(crate) fn tuple_set(&mut self, value: Value, index: usize, new: Value) -> Result<()> {
 		match self.tuple_write(value, index, new) {
 			Ok(()) => Ok(()),
@@ -201,11 +268,18 @@ impl Store {
 		}
 	}
 
-	/// A future has no fields, also one that has moved.
+	/// Whether the type has fields to write is checked before the value is found
+	/// to have moved.
 	#[cold]
 	#[inline(never)]
 	fn tuple_set_error(&self, value: Value, error: Error) -> Result<Error> {
-		if self.tag(value)? != Type::Future {
+		use super::super::nominal::{shape_copy, Shape};
+		let fields = match self.index_tag(value)? {
+			Some(Type::Vec | Type::Tuple | Type::Option | Type::Result) => true,
+			Some(Type::Struct(nominal)) => matches!(shape_copy(nominal), Some(Shape::Tuple(_))),
+			_ => false,
+		};
+		if fields {
 			return Ok(error);
 		}
 		Ok(unsupported(value).with_detail(Detail::TupleIndexSet {
@@ -322,7 +396,7 @@ impl Store {
 					e
 				}
 			})?;
-			return match self.tuple_get(value, i) {
+			return match self.numbered::<false>(value, i) {
 				Err(e) if matches!(e.detail, Detail::TupleIndexGet { .. }) => {
 					let target = self.index_type(value)?;
 					if target == TypeName::Bytes {

@@ -49,8 +49,6 @@ fn direct_chains_and_proved_cursors_are_admitted() {
 	}
 	let source = "use std::collections::HashSet; pub fn main(){[1].iter().collect::<HashSet>()}";
 	assert_eq!(refusal(source, &context), Some(Refusal::Method));
-	let source = "pub fn main(){std::iter::range(1)}";
-	assert_eq!(refusal(source, &context), Some(Refusal::Arity));
 	assert!(compile("pub fn main(){let f=std::iter::range;f(0,1)}", &context).is_ok());
 	// A script `next` closes the adapter `next` and `for` certificate (C14b).
 	assert_eq!(

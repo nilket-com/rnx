@@ -219,3 +219,27 @@ fn a_failed_allocation_ends_the_program_and_releases_the_stacks() {
 		assert!(refused > 10, "{body}: {refused}");
 	}
 }
+
+/// The functions that a program needs once, such as those of `join`, `select`
+/// and of a result's methods, are not taken for one another.
+#[test]
+fn the_functions_of_a_program_are_told_apart() {
+	let context = context();
+	let method = "let r = (|x, f| x.and_then(f))(Ok(1), |x| Ok(x + 1)); assert!(r == Ok(2));";
+	let mapped = "let r = (|x, f| x.map(f))(Ok(1), |x| x + 1); assert!(r == Ok(2));";
+	let join = "let j = std::future::join([w(1, 3), w(2, 4)]).await; assert!(j == [3, 4]);";
+	let select = "let s = select { x = w(1, 5) => x, }; assert!(s == 5);";
+	let stream = "let c = count(2); assert!(c.next().await == Some(0));";
+	let parts = [method, mapped, join, select, stream];
+	for a in parts {
+		for b in parts {
+			let body = std::format!("{{ {a} }} {{ {b} }}");
+			let program = compile(&context, &body);
+			assert_eq!(
+				whole(&mut executor(&context, false), &program),
+				None,
+				"{body}"
+			);
+		}
+	}
+}

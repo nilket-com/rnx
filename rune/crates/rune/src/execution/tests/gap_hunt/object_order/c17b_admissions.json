@@ -502,18 +502,7 @@
         "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 82:97, kind: Custom { error: \"Method\" } }) })]"
       },
       "admitted": {
-        "classification": "Inherited-refusal",
-        "fresh": {
-          "location": {
-            "end": 158,
-            "source": 0,
-            "start": 150
-          },
-          "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 150, end: 158 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-          "refusal": "Method",
-          "status": "refused"
-        },
-        "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 150:158, kind: Custom { error: \"Method\" } }) })]"
+        "classification": "Exact"
       }
     },
     {

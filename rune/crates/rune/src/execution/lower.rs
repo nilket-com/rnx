@@ -1770,8 +1770,8 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
-	/// Type paths that are values but not `is`/`as` targets: a named variant,
-	/// `std::any::Type` and the `std::ops` range types.
+	/// Type paths that are values but not `as` targets: a named variant,
+	/// `std::any::Type`, the `std::ops` range types and the types of iterators.
 	///
 	/// Stock keys a named-variant path such as `E::D` by the variant hash,
 	/// which no value reports: a variant value's type is its enum. It
@@ -1787,7 +1787,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				.metatype(span)
 				.map(|nominal| Some(Type::Struct(nominal)));
 		}
-		if let Some(tag) = range_type_tag(hash) {
+		if let Some(tag) = range_type_tag(hash).or_else(|| Type::iterator_of_hash(hash)) {
 			return Ok(Some(tag));
 		}
 		let Some(shape) = self.constants.variant_shape(hash) else {
@@ -1814,21 +1814,29 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.map_err(|e| e.at(self.location(span)))
 	}
 
-	/// `x is std::any::Type`. The hot `Is` arm answers false for every type
-	/// value, so this lowers to `Type::of_val(x) == std::any::Type`.
+	/// `x is T` for `std::any::Type`, the type of every type value, and for the
+	/// types of iterators. The hot `Is` arm knows neither, so this lowers to
+	/// `Type::of_val(x) == T`.
 	#[cold]
 	#[inline(never)]
-	fn is_metatype(&mut self, binary: &hir::ExprBinary, out: u32, span: Span) -> Result<()> {
+	fn is_exactly(
+		&mut self,
+		binary: &hir::ExprBinary,
+		tags: [Type; 2],
+		out: u32,
+		span: Span,
+	) -> Result<()> {
 		let value = self.operand(binary.lhs)?;
-		let meta = self.slot()?;
-		let nominal = self.metatype(span)?;
-		self.emit(
-			Op::Literal {
-				out: meta,
-				value: Value::Type(Type::Struct(nominal)),
-			},
-			span,
-		)?;
+		let [meta, wanted] = [self.slot()?, self.slot()?];
+		for (out, tag) in [meta, wanted].into_iter().zip(tags) {
+			self.emit(
+				Op::Literal {
+					out,
+					value: Value::Type(tag),
+				},
+				span,
+			)?;
+		}
 		let of = self.slot()?;
 		let (args_start, args_len) = self.function.arguments(&[value, meta])?;
 		self.emit(
@@ -1850,7 +1858,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				out,
 				op,
 				lhs: of,
-				rhs: meta,
+				rhs: wanted,
 			},
 			span,
 		)?;
@@ -1873,6 +1881,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if future && !self.holds_futures() {
 			return self.refuse_script_await(hash, Refusal::FutureValue, expr.span);
 		}
+		self.item_value(hash, future, out, span)
+	}
+
+	/// The value of a function or of a constructor of the program or the library.
+	fn item_value(&mut self, hash: Hash, future: bool, out: u32, span: Span) -> Result<()> {
 		let at = self.location(span);
 		let resolve = match self.constants.struct_shape(hash) {
 			_ if future => Resolve::Future(hash),
@@ -2425,17 +2438,25 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.pop_to(mark, span)?;
 				return Ok(());
 			}
-			let Some(tag) = self.type_tag(hash, span)? else {
-				if !matches!(binary.op, BinOp::As(..))
-					&& hash == crate::hash_in!(crate, ::std::any::Type)
-				{
-					return self.is_metatype(binary, out, span);
+			let cast = matches!(binary.op, BinOp::As(..));
+			let tag = match self.type_tag(hash, span)? {
+				Some(tag) => tag,
+				// Every type that is no number fails in the same way.
+				None if cast => Type::Unit,
+				None => {
+					let meta = Type::Struct(self.metatype(span)?);
+					let tag = if hash == crate::hash_in!(crate, ::std::any::Type) {
+						Some(meta)
+					} else {
+						Type::iterator_of_hash(hash)
+					};
+					let tag = tag.ok_or_else(|| self.refused(span, Refusal::TypeExpr))?;
+					return self.is_exactly(binary, [meta, tag], out, span);
 				}
-				return Err(self.refused(span, Refusal::TypeExpr));
 			};
 			let value = self.operand(binary.lhs)?;
 
-			if matches!(binary.op, BinOp::As(..)) {
+			if cast {
 				self.emit(Op::Cast { out, value, tag }, span)?;
 			} else {
 				self.emit(
@@ -2605,6 +2626,45 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			&& self.holds_futures()
 	}
 
+	/// Whether a call of `hash` with `count` arguments is an error of the run.
+	fn miscounted(&self, hash: Hash, count: usize) -> bool {
+		self.constants
+			.parameters
+			.get(&hash)
+			.is_some_and(|&parameters| parameters != count)
+	}
+
+	/// Calls a function of the program through its value, which checks the count
+	/// after the arguments have run.
+	#[cold]
+	#[inline(never)]
+	fn call_miscounted(
+		&mut self,
+		hash: Hash,
+		args: &[hir::ExprId],
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let args = self.operands(args)?;
+		let value = self.slot()?;
+		let future = self.constants.async_functions.contains(&hash);
+		if future && !self.holds_futures() {
+			return Err(self.refused(span, Refusal::Arity));
+		}
+		self.item_value(hash, future, value, span)?;
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		self.emit(
+			Op::CallValue {
+				out,
+				value,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
 	/// Calls a function of the program. The call of an async function runs its
 	/// body, so only an await of the call may name the body itself.
 	#[inline(never)]
@@ -2699,6 +2759,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Err(self.refused(span, Refusal::Await));
 		};
 		if self.constants.async_functions.contains(&hash) {
+			if self.miscounted(hash, call.args.len()) {
+				return self.call_miscounted(hash, call.args, out, span);
+			}
 			return self.call_script(Resolve::Script(hash), call.args, out, span);
 		}
 		if self.is_join(hash) || !self.context.host_requires_await(hash) {
@@ -2724,7 +2787,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.host(hash)
 			.ok_or_else(|| self.refused(span, Refusal::Native))?;
 		if call.args.len() != usize::from(binding.signature.arity) {
-			return Err(self.refused(span, Refusal::Arity));
+			return self.host_count_error(call, out, span);
 		}
 		let id = self
 			.transaction
@@ -2786,17 +2849,24 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	) -> Result<()> {
 		if self.context.host_is_wait_adapter(hash) {
 			if self.holds_futures() {
+				let host = self.context.host(hash);
+				if host.is_some_and(|h| usize::from(h.signature.arity) != call.args.len()) {
+					return self.host_count_error(call, out, span);
+				}
 				return self.host_future(hash, call.args, out, span);
 			}
 			return self.refuse_async_host(hash, Refusal::AwaitRequired, span);
 		}
 		if self.is_join(hash) {
 			if call.args.len() != 1 {
-				return Err(self.refused(span, Refusal::Arity));
+				return self.host_count_error(call, out, span);
 			}
 			return self.call_script(Resolve::Join, call.args, out, span);
 		}
 		if self.holds_futures() {
+			if self.miscounted(hash, call.args.len()) {
+				return self.call_miscounted(hash, call.args, out, span);
+			}
 			return self.call_script(Resolve::Future(hash), call.args, out, span);
 		}
 		self.refuse_script_await(hash, Refusal::AwaitRequired, span)
@@ -3629,9 +3699,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			N::Type,
 			N::VecIter,
 			N::ObjectIter,
+			N::ObjectKeys,
+			N::ObjectValues,
 			N::OptionIter,
 			N::StringSplit,
 			N::CharSplit,
+			N::FunctionSplit,
 			N::Chars,
 			N::Skip,
 			N::Take,
@@ -3742,10 +3815,11 @@ fn type_tag(hash: Hash) -> Option<Type> {
 	} else if hash == <core::result::Result<crate::runtime::Value, crate::runtime::Value> as crate::TypeHash>::HASH { Type::Result
 	} else if hash == crate::runtime::Object::HASH { Type::Object
 	} else if hash == crate::runtime::Generator::HASH { Type::Generator
-	} else if hash == crate::runtime::generator::Iter::HASH { Type::GeneratorIter
 	} else if hash == crate::runtime::GeneratorState::HASH { Type::GeneratorState
+	} else if hash == crate::runtime::ControlFlow::HASH { Type::ControlFlow
 	} else if hash == crate::runtime::Future::HASH { Type::Future
 	} else if hash == crate::runtime::Stream::HASH { Type::Stream
+	} else if hash == crate::runtime::Bytes::HASH { Type::Bytes
 	} else if hash == crate::runtime::Function::HASH {
 		Type::Function
 	} else {
@@ -3910,6 +3984,9 @@ impl Lower<'_, '_> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if self.miscounted(hash, call.args.len()) {
+			return self.call_miscounted(hash, call.args, out, span);
+		}
 		let at = self.location(span);
 		let function = (self.resolve)(Resolve::Script(hash), at).map_err(|e| e.at(at))?;
 		let args = self.operands(call.args)?;

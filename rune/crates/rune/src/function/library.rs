@@ -24,11 +24,28 @@ macro_rules! operations {
 		pub(crate) enum Operation {
 			$($variant,)*
 			CheckOption,
+			/// The library's functions, whose names no receiver leads to.
+			PairPartialEq,
+			PairEq,
+			PairPartialCmp,
+			PairCmp,
+			PairMin,
+			PairMax,
+			Writable,
 		}
 
 		impl Operation {
-			pub(crate) const ALL: [Self; [$(stringify!($name)),*].len() + 1] =
-				[$(Self::$variant,)* Self::CheckOption];
+			pub(crate) const ALL: [Self; [$(stringify!($name)),*].len() + 8] = [
+				$(Self::$variant,)*
+				Self::CheckOption,
+				Self::PairPartialEq,
+				Self::PairEq,
+				Self::PairPartialCmp,
+				Self::PairCmp,
+				Self::PairMin,
+				Self::PairMax,
+				Self::Writable,
+			];
 
 			pub(super) fn method(hash: Hash) -> Option<Self> {
 				$(
@@ -44,7 +61,13 @@ macro_rules! operations {
 			pub(crate) const fn arity(self) -> u32 {
 				match self {
 					$(Self::$variant => $arity,)*
-					Self::CheckOption => 1,
+					Self::CheckOption | Self::Writable => 1,
+					Self::PairPartialEq
+					| Self::PairEq
+					| Self::PairPartialCmp
+					| Self::PairCmp
+					| Self::PairMin
+					| Self::PairMax => 2,
 				}
 			}
 		}
@@ -67,6 +90,8 @@ mod table {
 		Ok ok 1;
 		OkOr ok_or 2;
 		Transpose transpose 1;
+		Keys keys 1;
+		Values values 1;
 	}
 }
 pub(crate) use table::Operation;
@@ -76,6 +101,20 @@ impl Operation {
 
 	pub(crate) const fn id(self) -> u32 {
 		Self::FIRST + self as u32
+	}
+
+	/// The operation of a function of the library, by its path.
+	pub(crate) fn function(hash: Hash) -> Option<Self> {
+		Some(match hash {
+			crate::hash_in!(crate, ::std::ops::partial_eq) => Self::PairPartialEq,
+			crate::hash_in!(crate, ::std::ops::eq) => Self::PairEq,
+			crate::hash_in!(crate, ::std::ops::partial_cmp) => Self::PairPartialCmp,
+			crate::hash_in!(crate, ::std::ops::cmp) => Self::PairCmp,
+			crate::hash_in!(crate, ::std::cmp::min) => Self::PairMin,
+			crate::hash_in!(crate, ::std::cmp::max) => Self::PairMax,
+			crate::hash_in!(crate, ::std::is_writable) => Self::Writable,
+			_ => return None,
+		})
 	}
 
 	pub(crate) fn from_id(id: u32) -> Option<Self> {
@@ -144,6 +183,12 @@ pub(crate) fn body(context: &Context, receiver: Hash, name: Hash) -> Option<Body
 	{
 		return None;
 	}
+	// A collection has methods of these names as well.
+	if matches!(operation, Some(Operation::Keys | Operation::Values))
+		&& receiver != rt::Object::HASH
+	{
+		return None;
+	}
 	if let Some(operation) = operation {
 		return Some(Body::Operation(operation));
 	}
@@ -194,7 +239,10 @@ mod tests {
 			assert_eq!(operation.id(), Operation::FIRST + at as u32);
 			assert_eq!(Operation::from_id(operation.id()), Some(operation));
 		}
-		assert_eq!(Operation::from_id(Operation::CheckOption.id() + 1), None);
+		assert_eq!(
+			Operation::from_id(Operation::FIRST + Operation::ALL.len() as u32),
+			None
+		);
 		assert_eq!(Operation::from_id(Operation::FIRST - 1), None);
 		for (name, operation) in [
 			("eq", Operation::Eq),

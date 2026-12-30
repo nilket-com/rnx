@@ -936,8 +936,7 @@ file::impl Store::replace_tuple_place	rust.parameter	new	new	1
 file::impl Store::replace_tuple_place	rust.parameter	old	old	1
 file::impl Store::set_key	rust.binding	old	old	1
 file::impl Store::set_key	rust.parameter	new	new	1
-file::impl Store::tuple_get	rust.binding	old	old	2
-file::impl Store::tuple_get_mut	rust.binding	old	old	2
+file::impl Store::tuple_get_mut	rust.binding	old	old	1
 file::impl Store::tuple_set	rust.parameter	new	new	1
 file::impl Store::tuple_set_mut	rust.binding	old	old	2
 file::impl Store::tuple_set_mut	rust.parameter	new	new	1

@@ -1,7 +1,7 @@
 //! C17a Option and Result methods over owned variant payloads.
 use super::{FormatLimits, Payload, Store};
 use crate::alloc::{Box, String};
-use crate::execution::error::{Error, ErrorKind, Result};
+use crate::execution::error::{Error, ErrorKind, Result, TypeName};
 use crate::execution::value::{Type, Value};
 use crate::function::variant::{Family, Method};
 
@@ -26,6 +26,15 @@ impl Store {
 			return Ok(!self.utf8_error_taken(h)?);
 		}
 		Ok(entry.readers != super::sorting::EXCLUSIVE && !matches!(payload, Payload::Moved(_)))
+	}
+
+	/// Whether nothing reads or holds `value`, which has not moved.
+	pub(crate) fn is_writable(&self, value: Value) -> Result<bool> {
+		let free = match value {
+			Value::Heap(h) => self.entry(h)?.readers == 0,
+			_ => true,
+		};
+		Ok(free && self.is_readable(value)?)
 	}
 
 	/// Check the conversion at the native callback boundary without invalidating aliases.
@@ -64,6 +73,28 @@ impl Store {
 
 	/// Runs `method` on an evaluated receiver. `message` is the `expect` argument.
 	/// Unwrapping retains and returns the payload handle itself, never a copy.
+	/// The error of a method of a variant on a receiver that cannot be read: a
+	/// type without the method is named first.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn unread_variant(
+		&self,
+		unread: Error,
+		receiver: Value,
+		method: crate::Hash,
+		has_method: impl Fn(Family) -> bool,
+	) -> Result<Error> {
+		let family = match self.diagnostic_type(receiver) {
+			Some(TypeName::Option) => Some(Family::Option),
+			Some(TypeName::Result) => Some(Family::Result),
+			_ => None,
+		};
+		if family.is_some_and(has_method) {
+			Ok(unread)
+		} else {
+			self.text_missing(receiver, method)
+		}
+	}
 	#[cold]
 	#[inline(never)]
 	pub(crate) fn variant_method(
@@ -74,17 +105,26 @@ impl Store {
 		limits: &FormatLimits,
 	) -> Result<VariantOutcome> {
 		let parts = match receiver {
-			Value::Heap(h) => match self.payload(h)? {
-				Payload::Variant {
+			Value::Heap(h) => match self.payload(h) {
+				Ok(Payload::Variant {
 					tag,
 					success,
 					payload,
-				} => match tag {
+				}) => match tag {
 					Type::Option => Some((Family::Option, *success, *payload)),
 					Type::Result => Some((Family::Result, *success, *payload)),
 					_ => None,
 				},
-				_ => None,
+				Ok(_) => None,
+				Err(unread) => {
+					let has_method = |family| method.provided_by(family);
+					return Err(self.unread_variant(
+						unread,
+						receiver,
+						method.hash(),
+						has_method,
+					)?);
+				}
 			},
 			_ => None,
 		};

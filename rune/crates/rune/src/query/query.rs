@@ -59,6 +59,9 @@ pub(crate) struct QueryInner<'arena> {
 	pub(crate) collecting: bool,
 	#[cfg(feature = "execution")]
 	pub(crate) async_functions: HashSet<Hash>,
+	/// How many parameters each function of the program takes.
+	#[cfg(feature = "execution")]
+	pub(crate) parameters: crate::hash::Map<usize>,
 	#[cfg(feature = "execution")]
 	pub(crate) generators: crate::hash::Map<(usize, crate::runtime::Call)>,
 	#[cfg(feature = "execution")]

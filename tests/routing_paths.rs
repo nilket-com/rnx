@@ -478,14 +478,13 @@ fn match_receiver_runs_each_effect_once_on_its_selected_route() {
 		("execution", "m", "x.m()"),
 		("execution", "capacity", "through(x)"),
 		("execution", "capacity", "make().capacity()"),
-		("legacy refusal=Method", "keys", "through(x)"),
+		("execution", "keys", "through(x)"),
 	] {
 		let root = scratch("match-receiver");
 		for (v, hit) in [(1, true), (2, false)] {
 			let pick = format!("match {v} {{1=>S{{}}}}");
 			let (helper, init) = match caller {
-				// An object can reach the call too, and the engine has no `keys`
-				// for one.
+				// An object can reach the call too.
 				"through(x)" => (
 					format!("fn through(x){{x.{method}()}} fn other(){{through(#{{}})}}"),
 					pick,
@@ -3807,14 +3806,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		(
 			"resize",
 			"pub fn main(_){let v=[1];let r=Vec::resize(v,2,0);(r,v)}",
-			Some("Native"),
+			None,
 			"((), [1, 0])\n",
 			None,
 		),
 		(
 			"resize-token",
 			"pub fn main(_){let f=Vec::resize;std::is_readable(f)}",
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		),
@@ -3837,14 +3836,14 @@ fn qualified_vec_mutations_match_the_file_oracle() {
 		check(
 			&format!("trait-{method}-call"),
 			&format!("pub fn main(_){{let v=[2,1];let b=Vec::{method}(v,[3]);b}}"),
-			Some("Native"),
+			None,
 			stdout,
 			None,
 		);
 		check(
 			&format!("trait-{method}-token"),
 			&format!("pub fn main(_){{let f=Vec::{method};std::is_readable(f)}}"),
-			Some("Native"),
+			None,
 			"true\n",
 			None,
 		);
@@ -5430,7 +5429,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-arity-receiver",
 		r#"fn leaf(){let x=b"ab";x.clone()}pub fn main(_){println!("once");leaf(1).len()}"#,
-		Some("Arity"),
+		None,
 		"once\n",
 		Some(65),
 	);
@@ -5458,7 +5457,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-wrong-helper",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn relay(){leaf(4)}pub fn main(_){println!("once");relay().len()}"#,
-		Some("Arity"),
+		None,
 		"once\n",
 		Some(44),
 	);
@@ -5507,7 +5506,7 @@ fn forwarded_byte_lengths_match_the_file_oracle() {
 	check(
 		"length-mixed-arity",
 		r#"fn leaf(){let x=b"ab";x.clone()}fn f(a){1}pub fn main(_){if false{f()};leaf().len()}"#,
-		Some("Arity"),
+		None,
 		"2\n",
 		None,
 	);
@@ -7204,7 +7203,7 @@ fn byte_match_returns_follow_the_file_oracle() {
 		"byte-match-wrong-arity",
 		r#"fn leaf(){let x=b"abc";match x {b"abc"=>42,_=>x}}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some("Arity"),
+		None,
 		"once\n",
 		Some(82),
 	);
@@ -8025,7 +8024,7 @@ fn direct_byte_returns_match_the_file_oracle() {
 		"direct-wrong-arity",
 		r#"fn leaf(){let x=b"abc";x}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some("Arity"),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 58: Wrong number of arguments 1, expected 0\n  fn leaf(){let x=b\"abc\";x}pub fn main(_){println!(\"once\");leaf(4)}\n                                                           ^\n",
 	);
@@ -9109,7 +9108,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-wrong-arity",
 		r#"fn leaf(){b"abc"}pub fn main(_){println!("once");leaf(4)}"#,
 		None,
-		Some("Arity"),
+		None,
 		"once\n",
 		"runtime error at $ROOT/main.rn, line 1, column 50: Wrong number of arguments 1, expected 0\n  fn leaf(){b\"abc\"}pub fn main(_){println!(\"once\");leaf(4)}\n                                                   ^\n",
 	);
@@ -20415,7 +20414,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"main-second-arg",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");f(b"a",1)}"##,
-			Some("Arity"),
+			None,
 			1,
 		),
 		(

@@ -129,9 +129,6 @@ impl Lower<'_, '_> {
 		if c.args.len() + 1 != m.arity() as usize {
 			return Err(self.refused(span, Refusal::Arity));
 		}
-		if m.splits() && self.delimiter(c.args[0]).is_none() && !self.nonstring(target, 0) {
-			return Err(self.refused(span, Refusal::Method));
-		}
 		self.transaction
 			.text_method(self.context, self.constants, self.pool, m)
 			.map_err(|e| e.at(self.location(span)))?;
@@ -141,18 +138,21 @@ impl Lower<'_, '_> {
 			ids.try_push(*i)?;
 		}
 		// Only a function as the delimiter needs the frame that calls it.
-		let function = if m == Method::SplitOnce && self.delimiter(c.args[0]).is_none() {
-			let at = self.location(span);
-			(self.resolve)(
-				Resolve::NativeMethod {
-					hash: Hash::associated_function(crate::alloc::String::HASH, m.hash()),
-					body: super::super::code::NativeBody::SplitOnce,
-				},
-				at,
-			)?
-		} else {
-			m.id()
-		};
+		let function =
+			if m.splits() && self.delimiter(c.args[0]).is_none() && !self.nonstring(target, 0) {
+				self.split_function(m, span)?
+			} else if m == Method::SplitOnce && self.delimiter(c.args[0]).is_none() {
+				let at = self.location(span);
+				(self.resolve)(
+					Resolve::NativeMethod {
+						hash: Hash::associated_function(crate::alloc::String::HASH, m.hash()),
+						body: super::super::code::NativeBody::SplitOnce,
+					},
+					at,
+				)?
+			} else {
+				m.id()
+			};
 		let operands = self.operands(&ids)?;
 		let (args_start, args_len) = self.function.arguments(&operands)?;
 		self.emit(

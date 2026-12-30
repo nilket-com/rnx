@@ -260,16 +260,6 @@ fn contract() {
 						assert_eq!(actual["refusal"], "FrontendDiagnostic", "{label}");
 					}
 					assert_eq!(audit["invoked"], false);
-				} else if matches!(label, "calling/arity-zero" | "calling/arity-two") {
-					if label == "calling/arity-zero" {
-						assert_eq!(i, 96);
-					}
-					// S4: a statically resolved call with the wrong count is a located
-					// Arity refusal, so stock runs the program and raises its error.
-					assert_eq!(actual["status"], "refused", "{label}");
-					assert_eq!(actual["refusal"], "Arity", "{label}");
-					assert!(actual["location"].is_object(), "{label}");
-					assert_eq!(audit["invoked"], false);
 				} else if case["policy"] == "Retain-refusal" {
 					assert_eq!(actual["status"], "refused", "{label}");
 					assert_eq!(actual["refusal"], "Pattern", "{label}");

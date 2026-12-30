@@ -39,10 +39,13 @@ pub enum TypeName {
 	OptionIter,
 	StringSplit,
 	CharSplit,
+	FunctionSplit,
 	Chars,
 	Skip,
 	Take,
 	ObjectIter,
+	ObjectKeys,
+	ObjectValues,
 	Bytes,
 	Map,
 	Filter,
@@ -52,9 +55,12 @@ pub enum TypeName {
 	Chain,
 	Rev,
 	Peekable,
+	Once,
+	Empty,
 	GeneratorIter,
 	Generator,
 	GeneratorState,
+	ControlFlow,
 	Future,
 	Stream,
 }
@@ -63,6 +69,7 @@ pub enum TypeName {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinarySymbol {
 	Cmp,
+	TotalEq,
 	PartialEq,
 	PartialCmp,
 	Add,
@@ -215,6 +222,10 @@ pub enum Detail {
 	},
 	/// An await of a value that is no future.
 	MissingIntoFuture {
+		found: TypeName,
+	},
+	/// An adapter asked its source for a size hint.
+	MissingHint {
 		found: TypeName,
 	},
 	/// A reduction tried NEXT on a value without the protocol.
@@ -500,6 +511,19 @@ use crate::runtime::messages;
 use core::fmt;
 
 impl TypeName {
+	/// The library default returns (0, None) without accessing the receiver.
+	pub(crate) fn default_size_hint(self) -> bool {
+		matches!(
+			self,
+			Self::Chars
+				| Self::StringSplit
+				| Self::CharSplit
+				| Self::FunctionSplit
+				| Self::FilterMap
+				| Self::GeneratorIter
+		)
+	}
+
 	/// Exact stock builtin type identity. Nominal identities are resolved only
 	/// on a failing protocol path through the C2 interner.
 	pub(crate) fn builtin_hash(self) -> Option<crate::Hash> {
@@ -535,9 +559,12 @@ impl TypeName {
 			Self::RangeInclusive => rt::RangeInclusive::HASH,
 			Self::VecIter => rt::slice::Iter::HASH,
 			Self::ObjectIter => rt::object::RuneIter::HASH,
+			Self::ObjectKeys => rt::object::RuneIterKeys::HASH,
+			Self::ObjectValues => rt::object::RuneValues::HASH,
 			Self::OptionIter => crate::modules::option::Iter::HASH,
 			Self::StringSplit => crate::modules::string::Split::<crate::alloc::String>::HASH,
 			Self::CharSplit => crate::modules::string::Split::<char>::HASH,
+			Self::FunctionSplit => crate::modules::string::Split::<crate::runtime::Function>::HASH,
 			Self::Chars => crate::modules::string::Chars::HASH,
 			Self::Skip => crate::modules::iter::Skip::HASH,
 			Self::Take => crate::modules::iter::Take::HASH,
@@ -549,9 +576,12 @@ impl TypeName {
 			Self::Chain => crate::modules::iter::Chain::HASH,
 			Self::Rev => crate::modules::iter::Rev::HASH,
 			Self::Peekable => crate::modules::iter::Peekable::HASH,
+			Self::Once => crate::modules::iter::Once::HASH,
+			Self::Empty => crate::modules::iter::Empty::HASH,
 			Self::GeneratorIter => rt::generator::Iter::HASH,
 			Self::Generator => rt::Generator::HASH,
 			Self::GeneratorState => rt::GeneratorState::HASH,
+			Self::ControlFlow => rt::ControlFlow::HASH,
 			Self::Future => rt::Future::HASH,
 			Self::Stream => rt::Stream::HASH,
 			Self::RangeIter => rt::range::RangeIter::<i64>::HASH,
@@ -610,10 +640,13 @@ impl TypeName {
 			Type::Function => Self::Function,
 			Type::Generator => Self::Generator,
 			Type::GeneratorState => Self::GeneratorState,
+			Type::ControlFlow => Self::ControlFlow,
 			Type::Future => Self::Future,
 			Type::Stream => Self::Stream,
 			Type::VecIter
 			| Type::ObjectIter
+			| Type::ObjectKeys
+			| Type::ObjectValues
 			| Type::OptionIter
 			| Type::RangeIter
 			| Type::UnsignedRangeIter
@@ -626,6 +659,7 @@ impl TypeName {
 			| Type::CharRangeInclusiveIter
 			| Type::StringSplit
 			| Type::CharSplit
+			| Type::FunctionSplit
 			| Type::Chars
 			| Type::Skip
 			| Type::Take
@@ -637,6 +671,8 @@ impl TypeName {
 			| Type::Chain
 			| Type::Rev
 			| Type::Peekable
+			| Type::Once
+			| Type::Empty
 			| Type::GeneratorIter => Self::Type,
 		}
 	}
@@ -689,9 +725,12 @@ impl fmt::Display for TypeName {
 			Self::RangeInclusive => "std::ops::RangeInclusive",
 			Self::VecIter => "std::slice::Iter",
 			Self::ObjectIter => "std::object::Iter",
+			Self::ObjectKeys => "std::object::Keys",
+			Self::ObjectValues => "std::object::Values",
 			Self::OptionIter => "std::option::Iter",
 			Self::StringSplit => "std::string::Split<std::string::String>",
 			Self::CharSplit => "std::string::Split<std::char>",
+			Self::FunctionSplit => "std::string::Split<std::ops::Function>",
 			Self::Chars => "std::string::Chars",
 			Self::Skip => "std::iter::Skip",
 			Self::Take => "std::iter::Take",
@@ -703,9 +742,12 @@ impl fmt::Display for TypeName {
 			Self::Chain => "std::iter::Chain",
 			Self::Rev => "std::iter::Rev",
 			Self::Peekable => "std::iter::Peekable",
+			Self::Once => "std::iter::Once",
+			Self::Empty => "std::iter::Empty",
 			Self::GeneratorIter => "std::ops::generator::Iter",
 			Self::Generator => "std::ops::generator::Generator",
 			Self::GeneratorState => "std::ops::generator::GeneratorState",
+			Self::ControlFlow => "std::ops::ControlFlow",
 			Self::Future => "std::future::Future",
 			Self::Stream => "std::stream::Stream",
 			Self::RangeIter => "std::ops::RangeIter<std::i64>",
@@ -765,6 +807,7 @@ impl fmt::Display for BinarySymbol {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		f.write_str(match self {
 			Self::Cmp => "CMP",
+			Self::TotalEq => "EQ",
 			Self::PartialEq => "PARTIAL_EQ",
 			Self::PartialCmp => "PARTIAL_CMP",
 			Self::Add => "+",
@@ -955,6 +998,9 @@ impl fmt::Display for Message<'_> {
 			MissingIntoFuture { found } => {
 				write!(f, "Missing protocol function `INTO_FUTURE` for `{found}`")
 			}
+			MissingHint { found } => {
+				write!(f, "Missing protocol function `SIZE_HINT` for `{found}`")
+			}
 			MissingNext { found } => write!(f, "Missing protocol function `NEXT` for `{found}`"),
 			MissingIntoIter { found } => {
 				write!(f, "Missing protocol function `INTO_ITER` for `{found}`")
@@ -1092,14 +1138,12 @@ impl fmt::Display for Message<'_> {
 				write!(f, "Missing protocol function `CLONE` for `{found}`")
 			}
 			ForeignFunction => f.write_str("Function value belongs to another program"),
+			// The target is at fault only if the value is a number.
 			Cast {
-				found,
-				to_numeric: true,
-			} => messages::cast_source(f, found),
-			Cast {
-				found,
+				found: found @ (TypeName::I64 | TypeName::U64 | TypeName::F64),
 				to_numeric: false,
 			} => messages::cast_target(f, found),
+			Cast { found, .. } => messages::cast_source(f, found),
 			MissingInstanceFunction {
 				target,
 				hash,
@@ -1432,6 +1476,8 @@ mod iteration_hash_tests {
 		for name in [
 			VecIter,
 			ObjectIter,
+			ObjectKeys,
+			ObjectValues,
 			OptionIter,
 			RangeIter,
 			UnsignedRangeIter,
@@ -1444,6 +1490,7 @@ mod iteration_hash_tests {
 			CharRangeInclusiveIter,
 			StringSplit,
 			CharSplit,
+			FunctionSplit,
 			Chars,
 			Skip,
 			Take,
@@ -1455,6 +1502,8 @@ mod iteration_hash_tests {
 			Chain,
 			Rev,
 			Peekable,
+			Once,
+			Empty,
 		] {
 			let tag = Tag::of_iterator(name).unwrap();
 			assert_eq!(tag.iterator_name(), Some(name));

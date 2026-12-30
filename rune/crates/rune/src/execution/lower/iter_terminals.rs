@@ -635,7 +635,7 @@ impl<'hir> Lower<'_, 'hir> {
 			.iter_range(self.context)
 			.map_err(|e| e.at(self.location(span)))?;
 		if call.args.len() != 2 {
-			return Err(self.refused(span, Refusal::Arity));
+			return self.host_count_error(call, out, span);
 		}
 		let args = self.operands(call.args)?;
 		self.intrinsic(Intrinsic::Range, &args, out, span)

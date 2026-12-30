@@ -25,7 +25,10 @@ pub(super) fn frame_size_for_test() -> usize {
 impl Store {
 	pub(crate) fn option_iterator_receiver(&self, value: Value) -> Result<bool> {
 		let tag = self.tag(value)?;
-		if matches!(tag, Type::Generator | Type::GeneratorState | Type::Stream) {
+		if matches!(
+			tag,
+			Type::Generator | Type::GeneratorState | Type::ControlFlow | Type::Stream
+		) {
 			return Ok(true);
 		}
 		Ok(tag == Type::Iterator
@@ -56,10 +59,6 @@ impl Store {
 			self.retain(value)?;
 			return Ok(value);
 		};
-		if matches!(self.payload(h)?, Payload::Closure { .. }) {
-			self.retain(value)?;
-			return Ok(value);
-		}
 		let payload = match self.payload(h)? {
 			Payload::Bytes(bytes) => {
 				self.clone_room(start, scratch, bytes.len())?;
@@ -74,6 +73,32 @@ impl Store {
 				function,
 				descriptor,
 			},
+			// The copy shares what the function captured, and outlives the original.
+			Payload::Closure {
+				code,
+				function,
+				captures,
+			} => {
+				let (code, function) = (*code, *function);
+				self.clone_room(
+					start,
+					scratch,
+					captures
+						.len()
+						.checked_mul(size_of::<Value>())
+						.ok_or_else(|| err(ErrorKind::StoreCapacity))?,
+				)?;
+				let mut copy = Vec::try_with_capacity(captures.len())?;
+				for &v in captures {
+					copy.push_within_capacity(v)
+						.map_err(|_| err(ErrorKind::InvalidCode))?;
+				}
+				Payload::Closure {
+					code,
+					function,
+					captures: copy,
+				}
+			}
 			Payload::OptionIterator { payload } => Payload::OptionIterator { payload: *payload },
 			Payload::String(text) => {
 				self.clone_room(start, scratch, text.len())?;
@@ -144,7 +169,7 @@ impl Store {
 			}
 			// Unlike an option, a copy of a state shares its value.
 			&Payload::Variant {
-				tag: tag @ Type::GeneratorState,
+				tag: tag @ (Type::GeneratorState | Type::ControlFlow),
 				success,
 				payload,
 			} => {

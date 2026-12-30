@@ -4,9 +4,9 @@
   "classifications": {
    "Exact": 49,
    "Inherited-kind": 5,
-   "Inherited-refusal": 6,
+   "Inherited-refusal": 4,
    "Intentional-D1": 8,
-   "Intentional-fix-both": 12
+   "Intentional-fix-both": 14
   }
  },
  "rows": [
@@ -658,18 +658,7 @@
    "source_sha256": "1d1fed3f399554051f5cb1aa4670f61778f0ab2284c7509811ef5b728462df71",
    "stock_canonical_sha256": "3cf69cddb578a7bcf5ab03a9a42098ad7e029df174e583ca0e60dba9e87c3936",
    "stock_fix_both": true,
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 82,
-     "source": 0,
-     "start": 74
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 74, end: 82 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 74:82, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Intentional-fix-both"
   },
   {
    "index": 73,
@@ -677,18 +666,7 @@
    "source_sha256": "b92d08c8e1b1ac1525b956f98822fb4795032300ed2dd0a486f6959819bbf440",
    "stock_canonical_sha256": "3cf69cddb578a7bcf5ab03a9a42098ad7e029df174e583ca0e60dba9e87c3936",
    "stock_fix_both": true,
-   "classification": "Inherited-refusal",
-   "fresh": {
-    "location": {
-     "end": 84,
-     "source": 0,
-     "start": 74
-    },
-    "raw": "Error { kind: Unsupported, location: Some(Location { source: 0, revision: 16, start: 74, end: 84 }), operation: \"Method\", refusal: Some(Method), detail: None }",
-    "refusal": "Method",
-    "status": "refused"
-   },
-   "diagnostics": "[Fatal(FatalDiagnostic { source_id: 0, kind: CompileError(Error { span: 74:84, kind: Custom { error: \"Method\" } }) })]"
+   "classification": "Intentional-fix-both"
   },
   {
    "index": 74,

@@ -1910,7 +1910,40 @@ pub(crate) mod host_session_tests {
 		"r=h==[1];",
 		"r=[1]==h;",
 		"r=[1].eq(h);",
+		"match [h]{[x]=>{r=x.len();}_=>{}}",
+		"match (h,1){(x,1)=>{r=x.len();}_=>{}}",
+		"let [x]=[h];r=x.len();",
+		"if let [x,..]=[h,1]{r=x.len();}",
+		"if let #{a:x}=#{a:h}{r=x.len();}",
+		"let s=S{x:h};match s{S{x}=>{r=x.len();}_=>{}}",
+		"for (k,x) in #{a:h}{r=x.len();}",
+		"let g=(||{yield h;})();r=g.next().unwrap().len();",
+		"for x in (||{yield h;})(){r=x.len();}",
+		"let g=(||{let x=yield 1;yield x.len();})();g.next();r=g.resume(h);",
+		"r=async{h}.await.len();",
+		"let f=async||h;r=f().await.len();",
+		"let f=async|x|x.len();r=f(h).await;",
+		"r=probe(h,1);",
+		"r=Vec::len(h);",
+		"let f=Vec::len;r=f(h);",
+		"let v=[];Vec::push(v,h);r=v[0].len();",
+		"r=[h].iter().map(Vec::len).next().unwrap();",
+		"r=Option::unwrap(Some(h)).len();",
+		"r=std::iter::once(h).next().unwrap().len();",
+		"r=std::cmp::max(h,[1]).len();",
+		"r=std::ops::eq(h,[1]);",
+		"r=std::clone::clone(h).len();",
+		"r=#{a:h}.values().next().unwrap().len();",
+		"r=\"a\".split(h).count();",
 	];
+	/// What stands before `fn main` for a way that waits.
+	pub(crate) fn waits(way: &str) -> &'static str {
+		if way.contains(".await") {
+			"async "
+		} else {
+			""
+		}
+	}
 	/// The proofs about a call whose receiver is not proven leave out host
 	/// types. So no program may bring a host value to one: each way that a
 	/// value can take is refused, whatever methods the host type has.
@@ -1932,8 +1965,8 @@ pub(crate) mod host_session_tests {
 					if way.contains("given") { "fn given(){let h=domain_host::make();yield h;} " } else { "" },
 				);
 				(
-					std::format!("{helpers}pub fn main(s){{let h=domain_host::make();let r={{let r=0;{way}r}};(#{{}},r)}}"),
-					std::format!("{helpers}pub fn main(s){{let h=s[\"h\"];let r={{let r=0;{way}r}};(#{{}},r)}}"),
+					std::format!("{helpers}pub {}fn main(s){{let h=domain_host::make();let r={{let r=0;{way}r}};(#{{}},r)}}", waits(way)),
+					std::format!("{helpers}pub {}fn main(s){{let h=s[\"h\"];let r={{let r=0;{way}r}};(#{{}},r)}}", waits(way)),
 				)
 			};
 			let host = make(&mut d, &c);

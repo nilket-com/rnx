@@ -195,7 +195,11 @@ impl Store {
 		let Value::Heap(handle) = value else {
 			return Err(invalid());
 		};
-		let guard = self.admit(Payload::VectorIterator(Iter { handle, index: 0 }))?;
+		let guard = self.admit(Payload::VectorIterator(Iter {
+			handle,
+			index: 0,
+			part: Part::Pair,
+		}))?;
 		self.wait_list(guard, count, gives, [task, Value::Unit])
 	}
 

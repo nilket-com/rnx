@@ -191,6 +191,48 @@
       "stderr_hex": ""
     },
     {
+      "index": 187,
+      "label": "refusal/cmp-function",
+      "source_hex": "70756220666e206d61696e28297b6c657420663d7374643a3a6f70733a3a636d703b6628312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "305389a83d3cffe25d8da14ab32e6ad141d206b45964a0d6f5f3882cd8490e72",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Native",
+        "refusal": "Native",
+        "invoked": false,
+        "source": 0,
+        "start": 20,
+        "end": 33,
+        "span_hex": "7374643a3a6f70733a3a636d70"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
+      "index": 204,
+      "label": "refusal/direct-ops-cmp",
+      "source_hex": "70756220666e206d61696e28297b7374643a3a6f70733a3a636d7028312c32297d0a70756220666e2063395f726575736528297b377d",
+      "source_sha256": "6543a714aa46d70cfea436c8e356ea653e614a9dc20d320a0decb118a805254a",
+      "legacy_policy": "Refused-surface",
+      "legacy_fresh_refusal": {
+        "status": "refused",
+        "kind": "Unsupported",
+        "operation": "Native",
+        "refusal": "Native",
+        "invoked": false,
+        "source": 0,
+        "start": 14,
+        "end": 32,
+        "span_hex": "7374643a3a6f70733a3a636d7028312c3229"
+      },
+      "disposition": "Exact",
+      "stdout_hex": "0a72756e6e696e67203120746573740a",
+      "stderr_hex": ""
+    },
+    {
       "index": 207,
       "label": "shadow/other-receiver",
       "source_hex": "73747275637420537b787d696d706c20537b666e20636d702873656c662c72297b39397d7d70756220666e206d61696e28297b312e636d702832297d0a70756220666e2063395f726575736528297b377d",

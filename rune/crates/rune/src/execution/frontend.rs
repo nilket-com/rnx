@@ -180,7 +180,7 @@ pub(crate) struct Collector {
 	file_entry: Option<FileEntry>,
 	file_reexport: Option<Hash>,
 	revision: u64,
-	entries: Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: Entries,
 	transaction: CompileTransaction,
 	sort_helper: Option<u32>,
 	any_helper: Option<u32>,
@@ -1089,7 +1089,7 @@ impl Collector {
 		}
 		let mut functions = Vec::new();
 		let mut written = Vec::try_with_capacity(self.entries.len())?;
-		for (_, function, _) in &mut self.entries {
+		for (_, function, _) in &mut self.entries.list {
 			if let Some(function) = function {
 				written.try_push(function)?;
 			}
@@ -1098,7 +1098,7 @@ impl Collector {
 		super::lower::held::answer_steps(&mut written, self.opaque_session.is_some())?;
 		drop(written);
 
-		for (hash, function, location) in self.entries {
+		for (hash, function, location) in self.entries.list {
 			let function = function.ok_or_else(|| {
 				let mut error = Error::refused(Refusal::UnresolvedFunction);
 				error.location = location;
@@ -1125,12 +1125,31 @@ impl Collector {
 	}
 }
 
-fn reserve(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
-	hash: Hash,
-) -> Result<u32> {
-	if let Some(id) = entries.iter().position(|(h, _, _)| *h == hash) {
-		return Ok(id as u32);
+/// The functions of a program, in the order of their numbers.
+#[derive(Default)]
+struct Entries {
+	list: Vec<(Hash, Option<Function>, Option<Location>)>,
+	/// The number of each function that has a name.
+	ids: crate::hash::Map<u32>,
+}
+
+impl core::ops::Deref for Entries {
+	type Target = Vec<(Hash, Option<Function>, Option<Location>)>;
+
+	fn deref(&self) -> &Self::Target {
+		&self.list
+	}
+}
+
+impl core::ops::DerefMut for Entries {
+	fn deref_mut(&mut self) -> &mut Self::Target {
+		&mut self.list
+	}
+}
+
+fn reserve(entries: &mut Entries, hash: Hash) -> Result<u32> {
+	if let Some(&id) = entries.ids.get(&hash) {
+		return Ok(id);
 	}
 
 	if entries.len() >= 65_536 {
@@ -1139,6 +1158,7 @@ fn reserve(
 
 	let id = entries.len() as u32;
 	entries.try_push((hash, None, None))?;
+	entries.ids.try_insert(hash, id)?;
 	Ok(id)
 }
 
@@ -1159,7 +1179,7 @@ enum Makes {
 
 /// Adds a function that no source names, or room for one.
 fn add(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: &mut Entries,
 	helpers: &mut crate::hash::Map<u32>,
 	key: Hash,
 	function: Option<Function>,
@@ -1177,7 +1197,7 @@ fn add(
 #[cold]
 #[inline(never)]
 fn generator(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: &mut Entries,
 	helpers: &mut crate::hash::Map<u32>,
 	makers: &mut Vec<Maker>,
 	hash: Hash,
@@ -1208,7 +1228,7 @@ fn generator(
 #[cold]
 #[inline(never)]
 fn stream(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: &mut Entries,
 	helpers: &mut crate::hash::Map<u32>,
 	makers: &mut Vec<Maker>,
 	hash: Hash,
@@ -1245,7 +1265,7 @@ fn stream(
 #[cold]
 #[inline(never)]
 fn future(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: &mut Entries,
 	helpers: &mut crate::hash::Map<u32>,
 	makers: &mut Vec<Maker>,
 	hash: Hash,
@@ -1266,7 +1286,7 @@ fn future(
 
 /// The function that makes the futures of a host function.
 fn host_future(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
+	entries: &mut Entries,
 	helpers: &mut crate::hash::Map<u32>,
 	host: u32,
 ) -> Result<u32> {
@@ -1281,10 +1301,7 @@ fn host_future(
 	add(entries, helpers, key, Some(function))
 }
 
-fn wait_task(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
-	helpers: &mut crate::hash::Map<u32>,
-) -> Result<u32> {
+fn wait_task(entries: &mut Entries, helpers: &mut crate::hash::Map<u32>) -> Result<u32> {
 	use super::lower::held::{wait_task, WAIT_TASK};
 	match helpers.get(&WAIT_TASK) {
 		Some(&id) => Ok(id),
@@ -1292,10 +1309,7 @@ fn wait_task(
 	}
 }
 
-fn wait_one(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
-	helpers: &mut crate::hash::Map<u32>,
-) -> Result<u32> {
+fn wait_one(entries: &mut Entries, helpers: &mut crate::hash::Map<u32>) -> Result<u32> {
 	use super::lower::held::{wait_one, WAIT_ONE};
 	if let Some(&id) = helpers.get(&WAIT_ONE) {
 		return Ok(id);
@@ -1305,10 +1319,7 @@ fn wait_one(
 }
 
 /// The function that makes the futures of `join`.
-fn join(
-	entries: &mut Vec<(Hash, Option<Function>, Option<Location>)>,
-	helpers: &mut crate::hash::Map<u32>,
-) -> Result<u32> {
+fn join(entries: &mut Entries, helpers: &mut crate::hash::Map<u32>) -> Result<u32> {
 	use super::lower::held::{join_body, JOIN};
 	if let Some(&id) = helpers.get(&JOIN) {
 		return Ok(id);
@@ -1567,7 +1578,7 @@ pub(super) fn compile_with_entry(
 		file_entry,
 		file_reexport: None,
 		revision,
-		entries: Vec::new(),
+		entries: Entries::default(),
 		transaction,
 		sort_helper: None,
 		any_helper: None,

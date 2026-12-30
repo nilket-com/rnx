@@ -15,7 +15,7 @@ mod literal_bytes;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
 mod missing_methods;
 use missing_methods::MethodEntry;
-pub(crate) use missing_methods::{NativeBody, VEC_SORT};
+pub(crate) use missing_methods::{native_method, NativeBody, VEC_SORT};
 
 const MAX_CODE_BYTES: usize = 16 << 20;
 pub const MAX_GAP: usize = 256;
@@ -2217,7 +2217,7 @@ fn validate_operands(
 						return Err(invalid());
 					}
 					Value::Type(Type::Iterator) => return Err(invalid()),
-					Value::Type(tag) if tag.iterator_name().is_some() => return Err(invalid()),
+					Value::Type(tag) if tag.iterator_name().is_some() => (),
 					Value::Type(tag) if !valid(tag) => return Err(invalid()),
 					_ => (),
 				}
@@ -3102,7 +3102,8 @@ mod predecode_tests {
 
 	#[test]
 	fn cached_tokens_float_bits_and_charge_flags_match_and_mismatch_is_detected() {
-		for tag in [Type::Iterator, Type::VecIter] {
+		// `Iterator` stands for any iterator, and no value has it as its type.
+		for (tag, named) in [(Type::Iterator, false), (Type::VecIter, true)] {
 			let mut f = Function::new(1, 0).unwrap();
 			f.push(
 				Op::Literal {
@@ -3115,7 +3116,7 @@ mod predecode_tests {
 			f.push(Op::Return { value: 0 }, location()).unwrap();
 			let mut builder = Builder::default();
 			builder.push(f).unwrap();
-			assert!(builder.finish().is_err());
+			assert_eq!(builder.finish().is_ok(), named);
 		}
 		let mut f = Function::new(1, 0).unwrap();
 		for value in [

@@ -917,15 +917,19 @@ mod matrix;
 #[test]
 #[cfg_attr(miri, ignore = "compiles many programs")]
 fn a_packed_array_never_reaches_an_unproven_receiver() {
-	use crate::execution::{domain::host_session_tests::WAYS, error::Refusal};
+	use crate::execution::{
+		domain::host_session_tests::{waits, WAYS},
+		error::Refusal,
+	};
 	const MADE: &str = "std::num::Array::from_i64_vec([1])";
 	let context = Context::with_default_modules().unwrap();
-	let compiles = |way: &str| {
+	let compiles = |way: &str, made: &str| {
 		let source = std::format!(
-			"struct S{{x}} impl S{{fn probe(self,x){{x.len()}}}} fn probe(x){{x.len()}} {}{}pub fn main(){{let h={MADE};let r=0;{}r}}",
-			if way.contains("made") { "fn made(){std::num::Array::from_i64_vec([1])} " } else { "" },
-			if way.contains("given") { "fn given(){let h=std::num::Array::from_i64_vec([1]);yield h;} " } else { "" },
-			way.replace("domain_host::make()", MADE).replace("domain_host::make", "std::num::Array::from_i64_vec"),
+			"struct S{{x}} impl S{{fn probe(self,x){{x.len()}}}} fn probe(x){{x.len()}} {}{}pub {}fn main(){{let h={made};let r=0;{}r}}",
+			if way.contains("made") { std::format!("fn made(){{{made}}} ") } else { "".into() },
+			if way.contains("given") { std::format!("fn given(){{let h={made};yield h;}} ") } else { "".into() },
+			waits(way),
+			way.replace("domain_host::make()", made).replace("domain_host::make", made.split('(').next().unwrap()),
 		);
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(source).unwrap()).unwrap();
@@ -933,9 +937,11 @@ fn a_packed_array_never_reaches_an_unproven_receiver() {
 			.map(|_| ())
 			.map_err(|error| error.refusal)
 	};
-	compiles("r=probe([h.len()]);").unwrap();
+	compiles("r=probe([h.len()]);", MADE).unwrap();
 	for way in WAYS {
-		let refusal = compiles(way).err().flatten();
+		// The way itself is no obstacle: another value takes it.
+		assert_eq!(compiles(way, "Vec::new()"), Ok(()), "{way}");
+		let refusal = compiles(way, MADE).err().flatten();
 		assert!(
 			refusal.is_some_and(|r| r != Refusal::FrontendDiagnostic),
 			"{way}: {refusal:?}"

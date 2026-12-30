@@ -293,12 +293,12 @@ mod tests {
 	fn a_refused_form_is_named_with_its_line_and_a_short_quote() {
 		for (source, expected) in [
 			(
-				"let a=1;\n\"Red\"\n\t.trim()\n\t.split(1);",
-				"cannot run config at line 2: this method call cannot be used in a config yet: `\"Red\" .trim() .split(1)`; using the default settings",
+				"let a=1;\n(1)\n\t.abs()\n\t.to::<f64>();",
+				"cannot run config at line 2: this method call cannot be used in a config yet: `(1) .abs() .to::<f64>()`; using the default settings",
 			),
 			(
-				"\"0123456789012345678901234567890123456789012345678901234567890123456789\".split(1)",
-				"cannot run config at line 1: this method call cannot be used in a config yet: `…01234567890123456789012345678901234567890123456789\".split(1)`; using the default settings",
+				"(1+2+3+4+5+6+7+8+9+10+11+12+13+14+15+16+17+18+19+20+21+22+23+24+25).to::<f64>()",
+				"cannot run config at line 1: this method call cannot be used in a config yet: `…10+11+12+13+14+15+16+17+18+19+20+21+22+23+24+25).to::<f64>()`; using the default settings",
 			),
 			(
 				"let q=1; q = 2; 1 += 2;",

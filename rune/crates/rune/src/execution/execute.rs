@@ -1528,17 +1528,17 @@ impl Executor {
 			return self.put(store, destination, Value::Bool(success));
 		}
 		{
-			let text = store.text(value).map_err(|mut e| {
-				if e.kind == ErrorKind::Type && e.detail == Detail::None {
-					if let Some(found) = store.diagnostic_type(value) {
-						e = e.with_detail(Detail::ExpectedType {
+			let text = store
+				.text(value)
+				.map_err(|e| match store.diagnostic_type(value) {
+					Some(found) if found != TypeName::String => {
+						Error::new(ErrorKind::Type, e.operation).with_detail(Detail::ExpectedType {
 							expected: TypeName::String,
 							found,
-						});
+						})
 					}
-				}
-				e
-			})?;
+					_ => e,
+				})?;
 			#[cfg(test)]
 			let captured = match self.test_output.as_mut() {
 				Some(buffer) => {
@@ -2609,7 +2609,7 @@ impl Executor {
 		start: u32,
 		len: u32,
 		expected: u32,
-		receiver: Option<TypeName>,
+		callable: &super::code::HostCallable,
 	) -> Result<()> {
 		if len != expected {
 			return Err(error(ErrorKind::ArgumentCount).with_detail(Detail::Arity {
@@ -2617,7 +2617,7 @@ impl Executor {
 				expected,
 			}));
 		}
-		if let Some(expected) = receiver {
+		if let Some(expected) = callable.receiver {
 			let invalid = || error(ErrorKind::InvalidCode);
 			let slot = *function.args.get(start as usize).ok_or_else(invalid)?;
 			let index = base.checked_add(slot as usize).ok_or_else(invalid)?;
@@ -3159,6 +3159,46 @@ fn guarded_operand(
 	true
 }
 
+/// Whether `op` fails on the type of a moved operand, which it checks before
+/// it reads the operand.
+#[cold]
+#[inline(never)]
+fn untyped_operand(store: &Store, op: &Op, base: usize, slots: &[Value]) -> bool {
+	let ty = |slot: u32| {
+		let value = slots.get(base.checked_add(slot as usize)?)?;
+		store.diagnostic_type(*value)
+	};
+	match *op {
+		Op::Panic { value } | Op::Print { value } | Op::StringFrom { value, .. } => {
+			ty(value).is_some_and(|found| found != TypeName::String)
+		}
+		Op::TupleField { value, .. } => ty(value) == Some(TypeName::String),
+		// `+=` writes to a text on the left before it looks at the right side.
+		Op::AssignBinary {
+			op: arithmetic::Binary::Add,
+			lhs,
+			..
+		} if ty(lhs) == Some(TypeName::String)
+			&& slots
+				.get(base + lhs as usize)
+				.is_some_and(|text| store.text(*text).is_err()) =>
+		{
+			false
+		}
+		Op::CallValue { value, .. } => ty(value).is_some_and(|found| found != TypeName::Function),
+		Op::Try { value, .. } => {
+			ty(value).is_some_and(|found| !matches!(found, TypeName::Option | TypeName::Result))
+		}
+		Op::Binary { op, lhs, rhs, .. } | Op::AssignBinary { op, lhs, rhs, .. } => {
+			use arithmetic::Binary as B;
+			let compares = matches!(op, B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge);
+			let texts = (ty(lhs), ty(rhs)) == (Some(TypeName::String), Some(TypeName::String));
+			!compares && !(op == B::Add && texts)
+		}
+		_ => false,
+	}
+}
+
 /// Whether the call draws from an iterator that may be a held adapter.
 fn held_operation(op: &Op) -> bool {
 	matches!(op, Op::Call { function, .. } if *function == code::NEXT_METHOD
@@ -3238,6 +3278,20 @@ fn enrich_error(
 				rhs,
 			};
 			return error;
+		}
+	}
+	if matches!(error.detail, Detail::Moved { .. }) && untyped_operand(store, op, base, slots) {
+		error = Error::new(ErrorKind::Type, error.operation);
+	}
+	// A text on the left is read before the type of the right side is checked.
+	if let (Op::Binary { op, lhs, .. }, ErrorKind::Type) = (op, error.kind) {
+		let lhs = slots.get(base + *lhs as usize);
+		if let (arithmetic::Binary::Add, Some(&value @ Value::Heap(_))) = (op, lhs) {
+			if store.diagnostic_type(value) == Some(TypeName::String) {
+				if let Err(unread) = store.text(value) {
+					return unread;
+				}
+			}
 		}
 	}
 	if error.detail != Detail::None

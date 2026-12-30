@@ -88,13 +88,16 @@ fn verify_case(
 	}
 	assert_eq!(audit["cleanup_error"], false);
 	let classification = rule["classification"].as_str().unwrap();
-	let refused = !matches!(classification, "Exact" | "Intentional-D1");
+	let refused = !matches!(
+		classification,
+		"Exact" | "Intentional-D1" | "Intentional-count"
+	);
 	assert_eq!(audit["invoked"], !refused);
 	assert_eq!(audit["reuse_used_fallback"], refused);
 	match rule.get("stock_defect") {
 		None => (),
 		Some(defect) => {
-			assert_eq!(classification, "Refused-arity");
+			assert_eq!(classification, "Intentional-count");
 			assert!(STOCK_DEFECTS.contains(&defect.as_str().unwrap()));
 		}
 	}
@@ -133,6 +136,23 @@ fn verify_case(
 		assert_eq!(f["events"], s["events"]);
 		assert_eq!(f["reuse"], s["reuse"]);
 		assert_eq!(execution["diagnostics"], expected["diagnostics"]);
+	} else if classification == "Intentional-count" {
+		// Stock runs on with a wrong count when it has already assembled the
+		// function. The engine reports the counts that the caller wrote.
+		let (given, wanted) = (&rule["counts"][0], &rule["counts"][1]);
+		let outcome = &actual["observation"]["outcome"];
+		assert_eq!(outcome["status"], "error");
+		assert_eq!(outcome["class"], "ArgumentCount");
+		assert_eq!(
+			outcome["kind"],
+			format!("BadArgumentCount {{ actual: {given}, expected: {wanted} }}")
+		);
+		assert_ne!(stock["observation"]["outcome"]["class"], "ArgumentCount");
+		assert!(rule.get("stock_defect").is_some());
+		assert_eq!(
+			actual["observation"]["reuse"],
+			stock["observation"]["reuse"]
+		);
 	} else {
 		// A located, classified refusal: the program runs on stock instead.
 		let outcome = &actual["observation"]["outcome"];
@@ -142,7 +162,6 @@ fn verify_case(
 		assert!(outcome["location"].is_object());
 		let refusal = outcome["refusal"].as_str().unwrap();
 		match classification {
-			"Refused-arity" => assert_eq!(refusal, "Arity"),
 			"Refused-limit" => assert_eq!(refusal, "CodeLimit"),
 			"Inherited-refusal" => assert_ne!(refusal, "CodeLimit"),
 			_ => panic!("unknown S4 disposition"),
@@ -167,9 +186,9 @@ fn verify_case(
 }
 
 const EXPECTED_COUNTS: [(&str, u64); 5] = [
-	("Exact", 149),
-	("Inherited-refusal", 153),
+	("Exact", 227),
+	("Inherited-refusal", 144),
+	("Intentional-count", 8),
 	("Intentional-D1", 2),
-	("Refused-arity", 77),
 	("Refused-limit", 4),
 ];

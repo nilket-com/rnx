@@ -20,6 +20,7 @@ receivers! {
 	FUNCTION: rt::Function, TYPE: rt::Type, RANGE: rt::Range, FROM: rt::RangeFrom,
 	FULL: rt::RangeFull, INCLUSIVE: rt::RangeInclusive, TO_INCLUSIVE: rt::RangeToInclusive,
 	TO: rt::RangeTo, VEC_ITER: rt::slice::Iter, OBJECT_ITER: rt::object::RuneIter,
+	OBJECT_KEYS: rt::object::RuneIterKeys, OBJECT_VALUES: rt::object::RuneValues,
 	OPTION_ITER: crate::modules::option::Iter,
 	SIGNED_ITER: rt::range::RangeIter<i64>, UNSIGNED_ITER: rt::range::RangeIter<u64>,
 	CHAR_ITER: rt::range::RangeIter<char>,
@@ -36,9 +37,11 @@ receivers! {
 	REV: crate::modules::iter::Rev, PEEKABLE: crate::modules::iter::Peekable,
  SPLIT_STRING: crate::modules::string::Split<crate::alloc::String>,
  SPLIT_CHAR: crate::modules::string::Split<char>,
+	SPLIT_FUNCTION: crate::modules::string::Split<rt::Function>,
  BYTES: rt::Bytes,
 	GENERATOR: rt::Generator, GENERATOR_ITER: rt::generator::Iter,
-	GENERATOR_STATE: rt::GeneratorState, FUTURE: rt::Future, STREAM: rt::Stream,
+	ONCE: crate::modules::iter::Once, EMPTY: crate::modules::iter::Empty,
+	CONTROL_FLOW: rt::ControlFlow, GENERATOR_STATE: rt::GeneratorState, FUTURE: rt::Future, STREAM: rt::Stream,
 	PARSE_INT_ERROR: core::num::ParseIntError, PARSE_FLOAT_ERROR: core::num::ParseFloatError,
 	PARSE_CHAR_ERROR: core::char::ParseCharError, UTF8_ERROR: crate::alloc::string::FromUtf8Error,
 }
@@ -906,7 +909,7 @@ mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 55);
+		assert_eq!(RECEIVERS.len(), 61);
 		for receiver in RECEIVERS {
 			assert!(represented(*receiver));
 			for name in ["unrecognized", "parse", "next_back"] {

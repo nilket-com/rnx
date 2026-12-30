@@ -48,11 +48,12 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 	let mut installer = Installer::new(&mut context);
 	installer.install(m).unwrap();
 	let files = installer.finish().unwrap();
-	let compile = |body: &str| {
+	let compile_with = |body: &str, value: &str| {
 		let source = std::format!(
-			"struct S{{x}} impl S{{fn probe(self,x){{x.flag(true)}}}} fn probe(x){{x.flag(true)}} {}{}pub fn main(args){{{body}}}",
-			if body.contains("made") { "fn made(){fixture::Options::new()} " } else { "" },
-			if body.contains("given") { "fn given(){let h=fixture::Options::new();yield h;} " } else { "" },
+			"struct S{{x}} impl S{{fn probe(self,x){{x.flag(true)}}}} fn probe(x){{x.flag(true)}} {}{}pub {}fn main(args){{{body}}}",
+			if body.contains("made") { std::format!("fn made(){{{value}}} ") } else { std::string::String::new() },
+			if body.contains("given") { std::format!("fn given(){{let h={value};yield h;}} ") } else { std::string::String::new() },
+			crate::execution::domain::host_session_tests::waits(body),
 		);
 		let mut sources = Sources::new();
 		sources
@@ -66,6 +67,7 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 			&mut crate::compile::NoopSourceLoader::default(),
 		)
 	};
+	let compile = |body: &str| compile_with(body, "fixture::Options::new()");
 	for invalid in [
 		"fixture::Options::new(1);42",
 		"let o=fixture::Options::new();o.flag();42",
@@ -87,6 +89,8 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 			refusal.is_some_and(|r| std::format!("{r:?}").starts_with("Opaque")),
 			"{way}: {refusal:?}"
 		);
+		let ordinary = compile_with(&body.replace("fixture::Options::new", "made"), "1");
+		assert!(ordinary.is_ok(), "{way}: {:?}", ordinary.err());
 	}
 	let run = |tail: &str, count, fuel, cancel| {
 		let before = MADE.load(SeqCst);
