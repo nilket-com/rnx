@@ -203,7 +203,8 @@ impl Provider {
 
 /// Builtin iterator types whose trait-installed `next`/`any` are not providers (new's
 /// intrinsic decides their payloads) and do not close the names.
-const COLLECTIONS: [Hash; 3] = [
+const COLLECTIONS: [Hash; 4] = [
+	crate::packed_array::Array::HASH,
 	crate::modules::collections::hash_map::HashMap::HASH,
 	crate::modules::collections::hash_set::HashSet::HASH,
 	crate::modules::collections::vec_deque::VecDeque::HASH,

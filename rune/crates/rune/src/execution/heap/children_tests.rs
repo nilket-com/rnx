@@ -8,6 +8,8 @@ impl Payload {
 		let mut index = 0;
 		core::iter::from_fn(move || {
 			let value = match self {
+				Self::Snapshot(_) => None,
+				Self::Packed { parts, .. } => parts.get(index).copied(),
 				Self::Collection(d) => d.values.get(index).copied(),
 				Self::Moved(_) => None,
 				Self::OtherRange(shape) => {
@@ -65,6 +67,8 @@ fn variant(payload: &Payload) -> &'static str {
 		Payload::SortGuard(_) => "SortGuard",
 		Payload::Moved(_) => "Moved",
 		Payload::String(_) => "String",
+		Payload::Snapshot(_) => "Snapshot",
+		Payload::Packed { .. } => "Packed",
 		Payload::Collection(_) => "Collection",
 		Payload::Bytes(_) => "Bytes",
 		Payload::Variant { .. } => "Variant",
@@ -100,6 +104,11 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 	data.values[1] = heap;
 	data.len = 2;
 	let mut cases = std::vec![
+		Payload::Snapshot(crate::runtime::Snapshot::from_engine(1, false, false)),
+		Payload::Packed {
+			parts: values(&[heap, Value::Unit, heap]),
+			visit: None
+		},
 		Payload::Collection(Box::try_new(data).unwrap()),
 		Payload::Host {
 			tag: Type::Host(super::super::value::Nominal(0)),
@@ -259,7 +268,7 @@ fn every_payload_preserves_reference_sequence_edges_and_exhaustion() {
 		}
 		s.edges = 0;
 	}
-	assert_eq!(seen.len(), 19);
+	assert_eq!(seen.len(), 21);
 	assert_eq!(
 		(size_of::<Payload>(), size_of::<Entry>(), size_of::<Slot>()),
 		(40, 72, 80)

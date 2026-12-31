@@ -975,6 +975,8 @@ impl Store {
 					| Type::RangeToInclusive
 					| Type::RangeFull
 					| Type::Iterator
+					| Type::Array
+					| Type::ArrayIter
 					| Type::Future
 			) {
 				// Opaque protocols select by retained type, even after explicit drop.
@@ -1029,6 +1031,13 @@ impl Store {
 				sink.push(c.encode_utf8(&mut bytes))?;
 			}
 			Value::Heap(handle) => match self.payload(handle)? {
+				Payload::Snapshot(state) => {
+					if debug {
+						sink.formatted(format_args!("{state:?}"))?;
+					} else {
+						sink.formatted(format_args!("{state}"))?;
+					}
+				}
 				Payload::HostFunction { descriptor, .. } if debug => {
 					let identity = descriptor.identity;
 					sink.formatted(format_args!("native function (0x{identity:x})"))?;

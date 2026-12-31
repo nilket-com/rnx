@@ -349,6 +349,7 @@ RE	source	100644	rune/crates/rune/src/execution/heap/owned_input.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/owned_output.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/packed_array.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/packed_array/sum_if.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/packed_values.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/parse_number.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/programs.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/ranges.rs
@@ -379,6 +380,7 @@ RE	source	100644	rune/crates/rune/src/execution/lower/missing_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/number_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/object_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/packed_array.rs
+RE	source	100644	rune/crates/rune/src/execution/lower/packed_values.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/parse_number.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/patterns.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/result_callbacks.rs
@@ -448,6 +450,7 @@ RE	source	100644	rune/crates/rune/src/function/mod.rs
 RE	source	100644	rune/crates/rune/src/function/number.rs
 RE	source	100644	rune/crates/rune/src/function/numeric.rs
 RE	source	100644	rune/crates/rune/src/function/object.rs
+RE	source	100644	rune/crates/rune/src/function/packed.rs
 RE	source	100644	rune/crates/rune/src/function/pipeline.rs
 RE	source	100644	rune/crates/rune/src/function/string_builder.rs
 RE	source	100644	rune/crates/rune/src/function/text.rs

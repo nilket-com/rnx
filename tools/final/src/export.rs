@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 10] = [
+const STEPS: [Step; 11] = [
+	Step::Sources(&PACKED_VALUES),
 	Step::Sources(&REMEMBERED),
 	Step::Sources(&COLLECTIONS),
 	Step::Sources(&LIBRARY_METHODS),
@@ -374,6 +375,14 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const PACKED_VALUES: Sources = Sources {
+	added: &[
+		"execution/heap/packed_values.rs",
+		"execution/lower/packed_values.rs",
+		"function/packed.rs",
+	],
+	removed: &[],
+};
 const REMEMBERED: Sources = Sources {
 	added: &["tools/project/src/workflow/remembered.rs"],
 	removed: &[],
@@ -905,7 +914,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let collected_bytes = REMEMBERED.undo(newest.as_bytes(), map[0][1])?;
+		let prior_bytes = PACKED_VALUES.undo(newest.as_bytes(), map[0][1])?;
+		let prior = std::str::from_utf8(&prior_bytes)?;
+		let collected_bytes = REMEMBERED.undo(&prior_bytes, map[0][1])?;
 		let collected = std::str::from_utf8(&collected_bytes)?;
 		let library_bytes = COLLECTIONS.undo(&collected_bytes, map[0][1])?;
 		let methods = std::str::from_utf8(&library_bytes)?;
@@ -938,8 +949,8 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, collected, methods, futures, modular, embedded, published, previous, base,
-				middle, original,
+				newest, prior, collected, methods, futures, modular, embedded, published, previous,
+				base, middle, original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -949,7 +960,7 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
-				newest, collected, methods, futures, modular, embedded, published, previous,
+				newest, prior, collected, methods, futures, modular, embedded, published, previous,
 			]
 			.contains(&expected)
 			{
@@ -1310,7 +1321,23 @@ mod tests {
 		fs::create_dir_all(remembered.parent().unwrap())?;
 		fs::write(&remembered, [])?;
 		assert!(approve(collected).is_err());
+		only(prior)?;
+		let mut packed = Vec::new();
+		for leaf in PACKED_VALUES.added {
+			let path = root.0.join(Sources::path(map[0][1], leaf));
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(&path, [])?;
+			packed.push(path);
+			assert!(approve(prior).is_err());
+		}
 		only(newest)?;
+		for path in &packed {
+			fs::remove_file(path)?;
+			assert!(approve(newest).is_err());
+			fs::write(path, [])?;
+		}
+		packed.iter().try_for_each(fs::remove_file)?;
+		only(prior)?;
 		fs::remove_file(&remembered)?;
 		only(collected)?;
 		collections.iter().try_for_each(fs::remove_file)?;

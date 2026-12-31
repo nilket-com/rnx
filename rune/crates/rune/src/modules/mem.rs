@@ -28,7 +28,7 @@ pub fn module() -> Result<Module, ContextError> {
 
 #[derive(Any)]
 #[rune(item = ::std::mem)]
-struct Snapshot {
+pub(crate) struct Snapshot {
 	inner: runtime::Snapshot,
 }
 

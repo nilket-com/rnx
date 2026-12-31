@@ -114,6 +114,10 @@ pub(crate) fn collect_path(receiver: Hash, path: Hash) -> Option<Hash> {
 	collect(name).map(|_| name)
 }
 
+const VECTOR_PARAMETERS: Hash = Hash::parameters([crate::runtime::Vec::HASH]);
+const FROM_VECTOR: Hash = crate::hash_in!(crate, ::std::collections::vec_deque::VecDeque.from)
+	.with_function_parameters(VECTOR_PARAMETERS);
+
 #[cold]
 pub(super) fn method(context: &Context, receiver: Hash, name: Hash) -> Option<Body> {
 	if let Some(op) = collect(name) {
@@ -124,6 +128,10 @@ pub(super) fn method(context: &Context, receiver: Hash, name: Hash) -> Option<Bo
 	}
 	if ![HashMap::HASH, HashSet::HASH, VecDeque::HASH].contains(&receiver) {
 		return None;
+	}
+	if receiver == VecDeque::HASH && name == super::library::name(FROM_VECTOR, receiver) {
+		// The receiver occupies argument zero, which must be a vector.
+		return Some(Call(FromVector));
 	}
 	ENTRIES
 		.iter()
@@ -136,12 +144,10 @@ pub(crate) fn constructor(context: &Context, hash: Hash) -> Option<Body> {
 	if !context.default_function(hash) {
 		return None;
 	}
-	let params = Hash::parameters([crate::runtime::Vec::HASH]);
-	let from = crate::hash_in!(crate, ::std::collections::vec_deque::VecDeque.from);
-	if hash == from.with_function_parameters(params)
+	if hash == FROM_VECTOR
 		|| hash
 			== crate::hash_in!(crate, ::std::collections::vec_deque::VecDeque::from)
-				.with_function_parameters(params)
+				.with_function_parameters(VECTOR_PARAMETERS)
 	{
 		return Some(Call(FromVector));
 	}

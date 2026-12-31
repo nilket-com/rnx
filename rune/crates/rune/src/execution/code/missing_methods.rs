@@ -233,8 +233,8 @@ impl Builder {
 /// Every type that the value of an unproven receiver can have: those of the
 /// engine and those of the program. The items of the source are more than its
 /// types, which only makes a proof stricter. No other type of the context
-/// counts. A host value or a packed array is known wherever it is, and a
-/// program that passes one on, stores it or captures it is refused.
+/// counts. Packed arrays participate in the receiver proof. Only opaque
+/// host values stay confined to the checked file and session operations.
 fn receivers<'a, 'q>(
 	query: &'a crate::query::QueryInner<'q>,
 	pool: &'a crate::compile::Pool,
@@ -906,19 +906,10 @@ mod tests {
 
 	/// Methods of types that a value can have, without a body here. A call of
 	/// such a name is refused wherever the receiver's type is not proven.
-	const WITHOUT_BODY: &[(&str, &str)] = &[
-		// It takes any value and gives its type.
-		("std::any::Type", "of_val"),
-	];
+	const WITHOUT_BODY: &[(&str, &str)] = &[];
 
-	/// Types of the library whose methods no dynamic call finds: the packed
-	/// array has other instructions, and no value here has another of them.
-	const NOT_CALLED: &[&str] = &[
-		"std::fmt::Format",
-		"std::mem::Snapshot",
-		"std::num::Array",
-		"std::test::Bencher",
-	];
+	/// Library types that still have no ordinary engine value.
+	const NOT_CALLED: &[&str] = &["std::fmt::Format", "std::test::Bencher"];
 
 	/// A method that the library gains fails here until it has a body or is
 	/// named above. So does a name above that has one.

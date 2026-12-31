@@ -288,12 +288,14 @@ pub(crate) enum Intrinsic {
 	PromiseWindow,
 	/// An empty Vec with the room that a promise gives.
 	Reserved,
+	/// The receiver of an adapter that takes it, which may be moved.
+	OwnSource,
 }
 
 impl Intrinsic {
 	const FIRST_ID: u32 = crate::execution::code::FIRST_INTRINSIC_ID + 0xd0;
 
-	pub(crate) const ALL: [Self; 24] = [
+	pub(crate) const ALL: [Self; 25] = [
 		Self::AdapterCount,
 		Self::Range,
 		Self::Seed(Number::I64),
@@ -318,6 +320,7 @@ impl Intrinsic {
 		Self::PromiseChain,
 		Self::PromiseWindow,
 		Self::Reserved,
+		Self::OwnSource,
 	];
 
 	const fn index(self) -> u32 {
@@ -344,6 +347,7 @@ impl Intrinsic {
 			Self::PromiseChain => 21,
 			Self::PromiseWindow => 22,
 			Self::Reserved => 23,
+			Self::OwnSource => 24,
 		}
 	}
 
@@ -371,7 +375,8 @@ impl Intrinsic {
 			| Self::RequireNext
 			| Self::CloneI64
 			| Self::CloneU64
-			| Self::Reserved => 1,
+			| Self::Reserved
+			| Self::OwnSource => 1,
 			_ => 2,
 		}
 	}

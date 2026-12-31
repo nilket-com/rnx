@@ -118,25 +118,6 @@ fn source(body: &str) -> String {
 	format!("fn pass(it){{it}} fn bump(a){{a + 1.0}} pub fn main(mark){{let x=std::num::Array::from_f64_vec([1.0,2.0]);let y=std::num::Array::filled(2,3.0);let empty=std::num::Array::filled(0,0.0);{body}}}")
 }
 
-fn refused(text: &str) {
-	#[cfg(feature = "execution")]
-	{
-		let mut sources = Sources::new();
-		sources.insert(Source::memory(text).unwrap()).unwrap();
-		let Err(e) = crate::execution::frontend::compile_file(
-			&mut sources,
-			&Context::with_default_modules().unwrap(),
-			&mut crate::Diagnostics::new(),
-			1,
-		) else {
-			panic!("admitted {text}")
-		};
-		assert!(e.refusal.is_some(), "{text}: {e:?}");
-	}
-	#[cfg(not(feature = "execution"))]
-	let _ = text;
-}
-
 fn check(body: &str, expected: Result<f64, &str>, trace: &[f64]) {
 	let text = source(body);
 	let mark = Value::new(List::new()).unwrap();
@@ -160,22 +141,12 @@ fn check(body: &str, expected: Result<f64, &str>, trace: &[f64]) {
 	);
 
 	#[cfg(feature = "execution")]
-	if include_str!("routes.tsv")
-		.lines()
-		.chain(include_str!("guards.tsv").lines())
-		.any(|l| l.rsplit_once('\t').unwrap().1 == body)
 	{
 		use crate::execution::{
 			execute::Executor,
 			frontend,
 			heap::{Limits, Store},
 			value::{Scalar, Type},
-		};
-		let text = if body.ends_with(".collect()") {
-			refused(&text);
-			source(&format!("{body}.len()"))
-		} else {
-			text.clone()
 		};
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(&text).unwrap()).unwrap();
@@ -215,9 +186,7 @@ fn check(body: &str, expected: Result<f64, &str>, trace: &[f64]) {
 			}
 			store.root_release(arg).unwrap();
 		}
-		return;
 	}
-	refused(&text);
 }
 
 #[test]
@@ -370,7 +339,18 @@ fn direct_and_nested_calls() {
 	] {
 		let result = stock(text).call(["main"], ((),)).unwrap();
 		assert_eq!(result.type_hash(), ArrayIter::HASH);
-		refused(text);
+		#[cfg(feature = "execution")]
+		{
+			let mut sources = Sources::new();
+			sources.insert(Source::memory(text).unwrap()).unwrap();
+			crate::execution::frontend::compile_file(
+				&mut sources,
+				&Context::with_default_modules().unwrap(),
+				&mut crate::Diagnostics::new(),
+				1,
+			)
+			.unwrap_or_else(|e| panic!("{text} {e:?}"));
+		}
 	}
 }
 

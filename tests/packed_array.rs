@@ -98,28 +98,37 @@ fn array_indices_fail_like_vector_indices_on_each_engine() {
 }
 
 #[test]
-fn unproven_array_uses_fall_back_before_file_effects() {
+fn array_uses_preserve_effects_on_the_selected_engine() {
 	let path = scratch::Scratch::temp_file("packed-fallback", "main.rn");
 	for body in [
 		"a[0]+=3;",
 		"for value in a {println!(\"{}\",value);}",
 		"a.unregistered();",
-		"[a]",
+		"let v=[a];println!(\"{}\",v[0][0]);",
 	] {
 		fs::write(&*path,format!("pub fn main(_){{println!(\"entered\");let a=std::num::Array::from_i64_vec([1]);println!(\"{{}}\",a[0]);{body}}}")).unwrap();
-		let stock = run(&path, None);
+		let forced = run(&path, None);
 		for flag in ["--native=off", "--native=on"] {
 			let got = run(&path, Some(flag));
 			let (route, diagnostic) = got
 				.stderr
 				.split_at(got.stderr.iter().position(|&b| b == b'\n').unwrap() + 1);
-			assert!(route.starts_with(b"rnx: engine=legacy refusal="), "{got:?}");
+			assert!(route.starts_with(b"rnx: engine=execution "), "{got:?}");
+			let diagnostic: String = std::str::from_utf8(diagnostic)
+				.unwrap()
+				.split_inclusive('\n')
+				.filter(|line| !line.starts_with("rnx: result="))
+				.collect();
 			assert_eq!(
-				(got.status.code(), got.stdout.as_slice(), diagnostic),
 				(
-					stock.status.code(),
-					stock.stdout.as_slice(),
-					stock.stderr.as_slice()
+					got.status.code(),
+					got.stdout.as_slice(),
+					diagnostic.as_bytes()
+				),
+				(
+					forced.status.code(),
+					forced.stdout.as_slice(),
+					forced.stderr.as_slice()
 				)
 			);
 		}
@@ -152,23 +161,49 @@ fn packing_reports_the_invalid_argument_or_element() {
 	}
 }
 
-fn compare_write_routes(path: &Path, code: i32, stdout: &str) -> String {
-	let legacy = run(path, None);
-	assert_eq!(legacy.status.code(), Some(code), "{legacy:?}");
-	assert_eq!(legacy.stdout, stdout.as_bytes());
+fn compare_file_routes(path: &Path, code: i32, stdout: &str) -> String {
+	let forced = run(path, None);
+	assert_eq!(forced.status.code(), Some(code), "{forced:?}");
+	assert_eq!(forced.stdout, stdout.as_bytes());
 	for mode in ["--native=on", "--native=off"] {
 		let checked = run(path, Some(mode));
 		assert_eq!(checked.status.code(), Some(code), "{checked:?}");
-		assert_eq!(checked.stdout, legacy.stdout);
+		assert_eq!(checked.stdout, forced.stdout);
 		let err = String::from_utf8(checked.stderr).unwrap();
 		assert!(err.starts_with("rnx: engine=execution "), "{err}");
 		let diagnostic: String = err
 			.split_inclusive('\n')
 			.filter(|line| !line.starts_with("rnx: "))
 			.collect();
-		assert_eq!(diagnostic.as_bytes(), legacy.stderr, "{err}");
+		assert_eq!(diagnostic.as_bytes(), forced.stderr, "{err}");
 	}
-	String::from_utf8(legacy.stderr).unwrap()
+	String::from_utf8(forced.stderr).unwrap()
+}
+
+#[test]
+fn parameterized_numeric_and_deque_calls_match_the_file_oracle() {
+	let path = scratch::Scratch::temp_file("generic-conversions", "main.rn");
+	for (body, code, stdout) in [
+		("(42).to::<f64>() as i64", 0, "42\n"),
+		("float(42u64) as i64", 0, "42\n"),
+		("let f=f64::to::<i64>; f(42.5)", 0, "42\n"),
+		("i64::to::<f64>([])", 1, ""),
+		("let v=[]; drop(v); u64::to::<f64>(v)", 1, ""),
+		("let f=f64::to::<i64>; f()", 1, ""),
+		("std::collections::VecDeque::new().from::<Vec>()", 1, ""),
+		(
+			"std::collections::VecDeque::from::<Vec>([]).len()",
+			0,
+			"0\n",
+		),
+	] {
+		fs::write(
+			&*path,
+			format!("fn float(x){{x.to::<f64>()}} pub fn main(_){{{body}}}"),
+		)
+		.unwrap();
+		compare_file_routes(&path, code, stdout);
+	}
 }
 
 #[test]
@@ -196,7 +231,7 @@ pub fn main(_) {{
 			)
 			.unwrap();
 			let count = if len.starts_with('[') { "2" } else { len };
-			compare_write_routes(&path, 0, &format!("{count} {count} {count}\n"));
+			compare_file_routes(&path, 0, &format!("{count} {count} {count}\n"));
 		}
 	}
 }
@@ -228,7 +263,7 @@ fn filled_array_diagnostics_match_and_precede_allocation() {
 			),
 		)
 		.unwrap();
-		let error = compare_write_routes(&path, 1, "");
+		let error = compare_file_routes(&path, 1, "");
 		assert!(error.contains(diagnostic), "{len}, {value}: {error}");
 	}
 	fs::write(
@@ -243,7 +278,7 @@ fn filled_array_diagnostics_match_and_precede_allocation() {
 "#,
 	)
 	.unwrap();
-	compare_write_routes(&path, 0, "3 2 7 8\n");
+	compare_file_routes(&path, 0, "3 2 7 8\n");
 }
 
 #[test]
@@ -284,7 +319,7 @@ pub fn main(_) {
 "#,
 	)
 	.unwrap();
-	compare_write_routes(
+	compare_file_routes(
 		&path,
 		0,
 		"1 50 50 70 200 100\n1.0 3.0 9.0 27.0\n3.0 9.0 27.0 81.0\nfalse true\n-0.0 0.0\n",
@@ -321,21 +356,22 @@ fn store_diagnostics_agree_and_follow_operand_and_validation_order() {
 		} else {
 			""
 		};
-		let error = compare_write_routes(&path, 1, expected_out);
+		let error = compare_file_routes(&path, 1, expected_out);
 		assert!(error.contains(message), "{store}: {error}");
 	}
 	fs::write(&*path, "pub fn main(_) {let a=std::num::Array::from_i64_vec([]);while false {a[-1]=true;}println!(\"{}\",a.len());}").unwrap();
-	compare_write_routes(&path, 0, "0\n");
+	compare_file_routes(&path, 0, "0\n");
 }
 
 #[test]
 fn legacy_fallback_and_forced_legacy_keep_the_visible_store_prefix() {
 	let path = scratch::Scratch::temp_file("packed-write-fuel", "main.rn");
-	// Storing an Array in a vector is an unrelated confinement refusal. Printing through
-	// the alias immediately after each store witnesses the completed prefix.
+	// A constant call runs at compile time even in an untaken branch.
+	// An empty print forces fallback without changing the store prefix.
 	fs::write(
 		&*path,
 		r#"
+const fn deferred(){std::io::print("");7}
 pub fn main(_) {
 	let a=std::num::Array::from_i64_vec([1,2,3,4]);
 	let b=a;
@@ -346,6 +382,7 @@ pub fn main(_) {
 		j+=1;
 	}
 	let _keep=[a];
+	if false {deferred();}
 }
 "#,
 	)
@@ -432,7 +469,7 @@ pub fn main(_) {{
 			),
 		)
 		.unwrap();
-		let diagnostic = compare_write_routes(&path, status, output);
+		let diagnostic = compare_file_routes(&path, status, output);
 		if status != 0 {
 			assert!(diagnostic.contains("Index out of bounds"), "{diagnostic}");
 		}
@@ -442,26 +479,19 @@ pub fn main(_) {{
 #[test]
 fn reduction_diagnostics_preserve_effects_and_the_receiver_check() {
 	let path = scratch::Scratch::temp_file("packed-reduction", "main.rn");
-	for (receiver, call, reason, fallback) in [
-		("1", "sum()", "Array.sum requires an f64 receiver", false),
-		("true", "dot(1)", "Array.dot requires an f64 receiver", true),
-		(
-			"1.0",
-			"dot(1)",
-			"Array.dot requires an Array argument",
-			true,
-		),
+	for (receiver, call, reason) in [
+		("1", "sum()", "Array.sum requires an f64 receiver"),
+		("true", "dot(1)", "Array.dot requires an f64 receiver"),
+		("1.0", "dot(1)", "Array.dot requires an Array argument"),
 		(
 			"1.0",
 			"dot(std::num::Array::filled(3,true))",
 			"Array.dot requires an f64 argument",
-			false,
 		),
 		(
 			"1.0",
 			"dot(std::num::Array::filled(3,1.0))",
 			"Array.dot requires equal lengths",
-			false,
 		),
 	] {
 		fs::write(&*path,format!(r#"pub fn main(_){{let x=std::num::Array::filled(4,{receiver});println!("before");x.{call};println!("after");}}"#)).unwrap();
@@ -472,11 +502,7 @@ fn reduction_diagnostics_preserve_effects_and_the_receiver_check() {
 			let diagnostic = String::from_utf8(result.stderr).unwrap();
 			assert!(diagnostic.contains(reason), "{diagnostic}");
 			if mode.is_some() {
-				let route = if fallback {
-					"rnx: engine=legacy refusal="
-				} else {
-					"rnx: engine=execution "
-				};
+				let route = "rnx: engine=execution ";
 				assert!(diagnostic.starts_with(route), "{diagnostic}");
 			}
 		}

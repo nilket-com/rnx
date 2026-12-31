@@ -235,8 +235,16 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 		"pub fn value(){let _=(1).to::<f64>();42}",
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=Method");
+	verify(&root, &[], "rnx: engine=execution ");
 	check_sources("conversion");
+	fs::write(
+		root.join("helper.rn"),
+		r#"const fn deferred(){std::io::print("");7}
+pub fn value(){if false {deferred();}42}"#,
+	)
+	.unwrap();
+	verify(&root, &[], "rnx: engine=legacy refusal=ConstCall");
+	check_sources("constant-call");
 	fs::write(
 		root.join("helper.rn"),
 		r#"pub fn value(){let x=b"abc";x.clone();42}"#,
@@ -17933,19 +17941,19 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"negative-array",
 			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);x[0]={x=std::num::Array::from_i64_vec([3]);9};x[0]}"##,
-			Some("Variable"),
+			None,
 			0,
 		),
 		(
 			"negative-array-gr",
 			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);(x)[0]={x=std::num::Array::from_i64_vec([3]);9};x[0]}"##,
-			Some("Variable"),
+			None,
 			0,
 		),
 		(
 			"negative-array-add",
 			r##"pub fn main(_){println!("once");let x=std::num::Array::from_i64_vec([1]);let k=0;(x)[(k)]+=9;x[0]}"##,
-			Some("Variable"),
+			None,
 			0,
 		),
 		(
@@ -18370,7 +18378,7 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"extra-array-refused-read-N-main",
 			r##"pub fn main(_){let x=std::num::Array::from_i64_vec([1]);X[{x=std::num::Array::from_i64_vec([3]);0}]}"##,
-			Some("Variable"),
+			None,
 			0,
 		),
 		(

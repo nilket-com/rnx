@@ -24,8 +24,16 @@ fn binding(p: &hir::Pat<'_>) -> Option<hir::Variable> {
 	Some(*variable)
 }
 
+/// `root.iter()`, then an optional zip, then the maps from last to first.
+struct Chain {
+	id: hir::ExprId,
+	root: hir::ExprId,
+	maps: Vec<hir::ExprId>,
+	right: Option<hir::ExprId>,
+}
+
 impl<'hir> Lower<'_, 'hir> {
-	fn plain(&self, mut id: hir::ExprId) -> hir::Expr<'hir> {
+	pub(super) fn plain(&self, mut id: hir::ExprId) -> hir::Expr<'hir> {
 		loop {
 			let e = *self.exprs.get(id);
 			if let E::Group(inner) = e.kind {
@@ -66,15 +74,84 @@ impl<'hir> Lower<'_, 'hir> {
 		let Some((root, _)) = self.adapter(id, "iter", 0) else {
 			return false;
 		};
+		self.packed_source(root, depth)
+	}
+
+	fn packed_source(&self, root: hir::ExprId, depth: usize) -> bool {
 		match self.plain(root).kind {
 			E::Variable(v) => self.array_bindings.iter().any(|(var, _)| *var == v),
 			E::Call(c) => match c.call {
-				hir::Call::Meta { hash } => packed_array::constructor(hash).is_some(),
+				hir::Call::Meta { hash } => packed_array::constructor(hash).is_some_and(|op| {
+					c.args.len()
+						== if op == super::super::code::FILLED_ARRAY {
+							2
+						} else {
+							1
+						}
+				}),
 				_ => self.iter_root(c, true, depth + 1),
 			},
 			_ => false,
 		}
 	}
+
+	fn packed_chain(&self, call: &hir::ExprCall<'_>, collect: bool) -> Option<Chain> {
+		let mut id = method(call, if collect { "collect" } else { "sum" }, 0)?;
+		let mut maps = Vec::new();
+		while let Some((next, c)) = self.adapter(id, "map", 1) {
+			maps.try_push(c.args[0]).ok()?;
+			id = next
+		}
+		let right = self.adapter(id, "zip", 1).map(|(next, c)| {
+			id = next;
+			c.args[0]
+		});
+		let (root, _) = self.adapter(id, "iter", 0)?;
+		Some(Chain {
+			id,
+			root,
+			maps,
+			right,
+		})
+	}
+
+	/// Plan the stages of a chain, or give `None` where they or the right
+	/// input need the ordinary calls. Nothing has been emitted at this point.
+	fn plan_chain(
+		&self,
+		chain: &Chain,
+		collect: bool,
+		span: Span,
+		pending: &mut Vec<(hir::Variable, Span, bool, bool)>,
+	) -> Result<Option<Site>> {
+		if let Some(right) = chain.right {
+			let value = self.adapter(right, "iter", 0).map_or(right, |p| p.0);
+			if chain.maps.is_empty() || !self.packed_source(value, 0) || !self.fused(value)? {
+				return Ok(None);
+			}
+		}
+		match self.plan_stages(&chain.maps, collect, chain.right.is_some(), span, pending) {
+			Ok(site) => Ok(Some(site)),
+			Err(e) if e.refusal == Some(Refusal::CallClosure) => Ok(None),
+			Err(e) => Err(e),
+		}
+	}
+
+	/// Whether every collected chain inside a proven source can be fused.
+	fn fused(&self, source: hir::ExprId) -> Result<bool> {
+		let expr = self.plain(source);
+		let E::Call(call) = expr.kind else {
+			return Ok(true);
+		};
+		let Some(chain) = self.packed_chain(call, true) else {
+			return Ok(true);
+		};
+		Ok(self
+			.plan_chain(&chain, true, expr.span, &mut Vec::new())?
+			.is_some()
+			&& self.fused(chain.root)?)
+	}
+
 	#[inline(never)]
 	pub(super) fn iter_call(
 		&mut self,
@@ -87,22 +164,18 @@ impl<'hir> Lower<'_, 'hir> {
 			return Ok(false);
 		}
 		let bad = || Error::refused(Refusal::CallClosure);
-		let mut id = method(call, if collect { "collect" } else { "sum" }, 0).ok_or_else(bad)?;
-		let mut maps = Vec::new();
-		while let Some((next, c)) = self.adapter(id, "map", 1) {
-			maps.try_push(c.args[0])?;
-			id = next
-		}
-		let right = self.adapter(id, "zip", 1).map(|(next, c)| {
-			id = next;
-			c.args[0]
-		});
-		if right.is_some() && maps.is_empty() {
-			return Err(self.refused(span, Refusal::CallClosure));
-		}
-		let (root, _) = self.adapter(id, "iter", 0).ok_or_else(bad)?;
+		let chain = self.packed_chain(call, collect).ok_or_else(bad)?;
+		let mut pending = Vec::new();
+		let Some(mut site) = self.plan_chain(&chain, collect, span, &mut pending)? else {
+			return Ok(false);
+		};
+		let Chain {
+			id, root, right, ..
+		} = chain;
 		let mark = self.next;
-		let left = self.array_operand(root)?.ok_or_else(bad)?;
+		let Some(left) = self.array_operand(root)? else {
+			return Ok(false);
+		};
 		let guard = self.slot()?;
 		self.emit_array_call(ITER_KIND, &[left], guard, self.plain(id).span)?;
 		let mut args = Vec::new();
@@ -118,11 +191,57 @@ impl<'hir> Lower<'_, 'hir> {
 			self.emit_array_call(ITER_ZIP, &[left, rhs], guard, span)?;
 			args.try_push(rhs)?;
 		}
+		for (v, at, take, first) in pending {
+			let src = self.variable(v, at)?;
+			let slot = self.slot()?;
+			if take {
+				self.emit_array_call(super::super::code::CAPTURE_TAKE, &[src], slot, at)?;
+				self.moved.try_push((v, at))?;
+			} else {
+				self.emit(
+					Op::Copy {
+						out: slot,
+						value: src,
+					},
+					at,
+				)?;
+			}
+			if first {
+				args.try_push(slot)?;
+			}
+		}
+		let (args_start, args_len) = self.function.arguments(&args)?;
+		site.start = args_start;
+		site.pc = self.emit(
+			Op::Call {
+				out,
+				function: ITER_FIRST + args_len - 1,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		self.function.charge_instruction(site.pc)?;
+		self.function.iter_sites.try_push(site)?;
+		self.pop_to(mark, span)?;
+		Ok(true)
+	}
+	// Validate every stage before emitting any operand, capture or move.
+	// Other closures use the ordinary consuming iterator methods.
+	fn plan_stages(
+		&self,
+		maps: &[hir::ExprId],
+		collect: bool,
+		zip: bool,
+		span: Span,
+		pending: &mut Vec<(hir::Variable, Span, bool, bool)>,
+	) -> Result<Site> {
+		let bad = || Error::refused(Refusal::CallClosure);
 		let mut site = Site {
 			start: 0,
 			pc: 0,
 			collect,
-			zip: right.is_some(),
+			zip,
 			captures: 0,
 			ops: 0,
 			nodes: Vec::new(),
@@ -166,53 +285,27 @@ impl<'hir> Lower<'_, 'hir> {
 				(binding(&p.pat).ok_or_else(bad)?, None)
 			};
 			for &v in closure.captures {
-				let src = self.variable(v, e.span)?;
-				self.check_iter_capture(v, span)?;
-				let slot = self.slot()?;
-				if take {
-					self.emit_array_call(super::super::code::CAPTURE_TAKE, &[src], slot, e.span)?;
-					self.moved.try_push((v, e.span))?;
-				} else {
-					self.emit(
-						Op::Copy {
-							out: slot,
-							value: src,
-						},
-						e.span,
-					)?;
+				if !self.iter_capture_allowed(v, span) {
+					return Err(bad());
 				}
+				pending.try_push((v, e.span, take, !captures.contains(&v)))?;
 				if !captures.contains(&v) {
 					if captures.len() == 8 {
 						return Err(bad());
 					}
 					captures.try_push(v)?;
-					args.try_push(slot)?;
 				}
 			}
 			let result = self.stage_expr(&mut site, closure.body, params, input, &captures, 0)?;
 			input = site.nodes.len() as u8;
 			site.nodes
-				.try_push((Node::Stage(result), self.location(e.span)))?;
+				.try_push((Node::Stage(result), self.location(span)))?;
 		}
 		site.captures = captures.len();
-		let (args_start, args_len) = self.function.arguments(&args)?;
-		site.start = args_start;
-		site.pc = self.emit(
-			Op::Call {
-				out,
-				function: ITER_FIRST + args_len - 1,
-				args_start,
-				args_len,
-			},
-			span,
-		)?;
-		self.function.charge_instruction(site.pc)?;
-		self.function.iter_sites.try_push(site)?;
-		self.pop_to(mark, span)?;
-		Ok(true)
+		Ok(site)
 	}
-	fn check_iter_capture(&self, v: hir::Variable, span: Span) -> Result<()> {
-		let bad = || Error::refused(Refusal::CallClosure);
+
+	fn iter_capture_allowed(&self, v: hir::Variable, span: Span) -> bool {
 		let start = self
 			.exprs
 			.expressions()
@@ -224,7 +317,7 @@ impl<'hir> Lower<'_, 'hir> {
 			.map(|e| e.span.start)
 			.min()
 			.unwrap_or(span.start);
-		if self.exprs.expressions().any(|expr| {
+		!self.exprs.expressions().any(|expr| {
 			if expr.span.start < start {
 				return false;
 			}
@@ -234,11 +327,7 @@ impl<'hir> Lower<'_, 'hir> {
 				_ => return false,
 			};
 			matches!(self.plain(lhs).kind,E::Variable(w) if w==v)
-		}) {
-			return Err(bad());
-		}
-
-		Ok(())
+		})
 	}
 
 	#[inline(never)]
@@ -257,81 +346,88 @@ impl<'hir> Lower<'_, 'hir> {
 		if !self.file_locals || !self.context.has_default_modules() || self.depth >= 128 {
 			return Ok(false);
 		}
-		let mark = self.next;
-		let Some(left) = self.array_operand(root)? else {
+		if !self.packed_source(root, 0) {
 			return Ok(false);
-		};
-		let bad = || Error::refused(Refusal::CallClosure);
-		let guard = self.slot()?;
-		self.emit_array_call(ITER_KIND, &[left], guard, self.plain(id).span)?;
+		}
 		let e = self.plain(call.args[0]);
 		let (hash, take) = match e.kind {
 			E::Fn(h) => (h, false),
 			E::CallClosure(c) => (c.hash, c.do_move),
-			_ => return Err(bad()),
+			_ => return Ok(false),
 		};
-		let cl = self
-			.closures
-			.iter()
-			.find(|(h, _)| *h == hash)
-			.ok_or_else(bad)?
-			.1;
+		let Some((_, cl)) = self.closures.iter().find(|(h, _)| *h == hash) else {
+			return Ok(false);
+		};
 		let [hir::FnArg::Pat(p)] = cl.args else {
-			return Err(bad());
+			return Ok(false);
 		};
-		let param = binding(&p.pat).ok_or_else(bad)?;
+		let Some(param) = binding(&p.pat) else {
+			return Ok(false);
+		};
 		let body = self.plain(cl.body);
 		let E::Binary(expr) = body.kind else {
-			return Err(bad());
+			return Ok(false);
 		};
 		if expr.op.is_assign() {
-			return Err(bad());
+			return Ok(false);
 		}
-		let op = binary_op(expr.op)
-			.filter(|o| {
-				matches!(
-					o,
-					Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge | Binary::Eq | Binary::Ne
-				)
-			})
-			.ok_or_else(bad)?;
+		let Some(op) = binary_op(expr.op).filter(|o| {
+			matches!(
+				o,
+				Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge | Binary::Eq | Binary::Ne
+			)
+		}) else {
+			return Ok(false);
+		};
 		let (a, b) = (self.plain(expr.lhs), self.plain(expr.rhs));
 		let (other, l, r) = match (a.kind, b.kind) {
 			(E::Variable(v), _) if v == param => (b, 0, 1),
 			(_, E::Variable(v)) if v == param => (a, 1, 0),
-			_ => return Err(bad()),
+			_ => return Ok(false),
 		};
-		let mut args = Vec::new();
-		args.try_push(left)?;
+		let mut capture = None;
 		let threshold = match other.kind {
 			E::Lit(hir::Lit::Float(x)) if cl.captures.is_empty() => Node::Constant(x),
 			E::Unary(u) if matches!(u.op, UnOp::Neg(..)) && cl.captures.is_empty() => {
 				let E::Lit(hir::Lit::Float(x)) = self.plain(u.expr).kind else {
-					return Err(bad());
+					return Ok(false);
 				};
 				Node::Constant(-x)
 			}
 			E::Variable(v) if v != param && cl.captures == [v] => {
-				self.check_iter_capture(v, span)?;
-				let src = self.variable(v, e.span)?;
-				let slot = self.slot()?;
-				if take {
-					self.emit_array_call(super::super::code::CAPTURE_TAKE, &[src], slot, e.span)?;
-					self.moved.try_push((v, e.span))?;
-				} else {
-					self.emit(
-						Op::Copy {
-							out: slot,
-							value: src,
-						},
-						e.span,
-					)?;
+				if !self.iter_capture_allowed(v, span) {
+					return Ok(false);
 				}
-				args.try_push(slot)?;
+				capture = Some((v, e.span, take));
 				Node::Capture(0)
 			}
-			_ => return Err(bad()),
+			_ => return Ok(false),
 		};
+		let mark = self.next;
+		let Some(left) = self.array_operand(root)? else {
+			return Ok(false);
+		};
+		let guard = self.slot()?;
+		self.emit_array_call(ITER_KIND, &[left], guard, self.plain(id).span)?;
+		let mut args = Vec::new();
+		args.try_push(left)?;
+		if let Some((v, at, take)) = capture {
+			let src = self.variable(v, at)?;
+			let slot = self.slot()?;
+			if take {
+				self.emit_array_call(super::super::code::CAPTURE_TAKE, &[src], slot, at)?;
+				self.moved.try_push((v, at))?;
+			} else {
+				self.emit(
+					Op::Copy {
+						out: slot,
+						value: src,
+					},
+					at,
+				)?;
+			}
+			args.try_push(slot)?;
+		}
 		let mut nodes = Vec::new();
 		nodes.try_push((Node::X, self.location(span)))?;
 		nodes.try_push((threshold, self.location(other.span)))?;

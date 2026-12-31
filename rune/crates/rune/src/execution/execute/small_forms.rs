@@ -58,6 +58,10 @@ impl Executor {
 				| Type::RangeFrom => store
 					.iterator(values[0])
 					.map_err(|e| store.held_receiver(e))?,
+				Type::Array => store.packed_call(
+					crate::function::packed::Operation::Iter,
+					[values[0], Value::Unit, Value::Unit],
+				)?,
 				Type::Unit => store.unit_iterator()?,
 				Type::Generator => store.generator_iterator(values[0])?,
 				_ => return Err(missing_iterator_method(store, values[0], "iter")?),

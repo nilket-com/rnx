@@ -54,6 +54,21 @@ impl Step {
 		}
 	}
 
+	/// The name of this adapter's method.
+	fn method(self) -> Hash {
+		Hash::ident(match self {
+			Self::Skip(_) => "skip",
+			Self::Take(_) => "take",
+			Self::Map(_) => "map",
+			Self::Filter(_) => "filter",
+			Self::FilterMap(_) => "filter_map",
+			Self::FlatMap(_) => "flat_map",
+			Self::Enumerate => "enumerate",
+			Self::Chain(_) => "chain",
+			Self::Rev => "rev",
+		})
+	}
+
 	/// Whether this is a C17e adapter rather than a C17d `skip`/`take`.
 	fn closure(self) -> bool {
 		!matches!(self, Self::Skip(_) | Self::Take(_))
@@ -180,6 +195,9 @@ struct Setup {
 	zero: u32,
 	one: u32,
 	condition: u32,
+	/// Whether the source may be the iterator of a packed array, which the
+	/// consumer has still to exclude.
+	packed: bool,
 }
 
 /// A jump to the chain's exhaustion target, patched once it is known.
@@ -198,8 +216,11 @@ impl<'hir> Lower<'_, 'hir> {
 		self.direct(&chain).then_some(chain)
 	}
 
-	pub(super) fn is_chain(&self, id: hir::ExprId) -> bool {
-		self.chain(id).is_some()
+	// An iter() source can produce ArrayIter, whose consuming map has
+	// a different contract from the general iterator adapter.
+	pub(super) fn definite_iterator_chain(&self, id: hir::ExprId) -> bool {
+		self.chain(id)
+			.is_some_and(|chain| !matches!(chain.source, Source::Iter(_)))
 	}
 
 	/// Whether a loop can be the whole chain. Its adapters are held otherwise.
@@ -644,7 +665,14 @@ impl<'hir> Lower<'_, 'hir> {
 	/// A callback of a direct chain. One that is not written out as a script
 	/// function or a constructor goes through the native argument conversion.
 	/// The call itself checks the count.
-	fn function_operand(&mut self, id: hir::ExprId, arg: u8, span: Span) -> Result<u32> {
+	/// `lacks` is the check of a source that may be a packed iterator.
+	fn function_operand(
+		&mut self,
+		id: hir::ExprId,
+		arg: u8,
+		lacks: Option<(u32, Option<Hash>)>,
+		span: Span,
+	) -> Result<u32> {
 		use hir::ExprKind as E;
 		let mut init = id;
 		if let E::Variable(v) = self.exprs.get(id).kind {
@@ -665,6 +693,9 @@ impl<'hir> Lower<'_, 'hir> {
 				)
 		});
 		let slot = self.operand(id)?;
+		if let Some((node, method)) = lacks {
+			self.check_packed(node, method, span)?;
+		}
 		if written {
 			return Ok(slot);
 		}
@@ -707,6 +738,91 @@ impl<'hir> Lower<'_, 'hir> {
 		false
 	}
 
+	/// Whether the iterator `id` may come from a packed array. A source is
+	/// excluded only where it is written out or bound to one that is.
+	fn packed_iterator(&self, id: hir::ExprId, depth: usize) -> bool {
+		use hir::ExprKind as E;
+		if depth >= DEPTH {
+			return true;
+		}
+		match self.exprs.get(id).kind {
+			E::Group(inner) => self.packed_iterator(inner, depth + 1),
+			E::Variable(v) => self.packed_binding(v, |id| self.packed_iterator(id, depth + 1)),
+			E::Call(call) => match call.call {
+				hir::Call::Associated { target, hash, .. } if hash == Name::Iter.hash() => {
+					self.packed_receiver(target, depth + 1)
+				}
+				hir::Call::Meta { hash } if hash == RANGE => false,
+				hir::Call::Associated { .. } | hir::Call::Meta { .. } => {
+					self.pipeline_shape(id, 0).is_none()
+				}
+				_ => true,
+			},
+			_ => true,
+		}
+	}
+
+	fn packed_receiver(&self, id: hir::ExprId, depth: usize) -> bool {
+		use hir::ExprKind as E;
+		if depth >= DEPTH {
+			return true;
+		}
+		match self.exprs.get(id).kind {
+			E::Group(inner) => self.packed_receiver(inner, depth + 1),
+			E::Variable(v) => self.packed_binding(v, |id| self.packed_receiver(id, depth + 1)),
+			E::Vec(_) | E::Tuple(_) | E::Object(_) | E::Range(_) | E::Lit(_) | E::Template(_) => {
+				false
+			}
+			_ => true,
+		}
+	}
+
+	fn packed_binding(&self, v: hir::Variable, packed: impl Fn(hir::ExprId) -> bool) -> bool {
+		self.text_init(v).is_none_or(&packed) || !self.text_writes(v, |id| !packed(id))
+	}
+
+	/// The iterator of a packed array has only the `map` of the adapters and no
+	/// consumer of a direct chain. The first method that it lacks fails here,
+	/// once its arguments are there. Without a method, only a moved one fails.
+	#[cold]
+	#[inline(never)]
+	fn check_packed(&mut self, node: u32, method: Option<Hash>, span: Span) -> Result<()> {
+		let pc = self.packed_branch(node, span)?;
+		let out = self.slot()?;
+		match method {
+			Some(method) => self.emit_missing(&[node], method, false, out, span)?,
+			None => self.intrinsic(Intrinsic::OwnSource, &[node], out, span)?,
+		}
+		self.patch_packed(pc)
+	}
+
+	/// The code that follows runs only for the iterator of a packed array.
+	fn packed_branch(&mut self, node: u32, span: Span) -> Result<(u32, u32)> {
+		let condition = self.slot()?;
+		self.emit(
+			Op::Is {
+				out: condition,
+				value: node,
+				tag: Type::ArrayIter,
+				negate: false,
+			},
+			span,
+		)?;
+		Ok((self.branch(condition, span)?, condition))
+	}
+
+	fn patch_packed(&mut self, (pc, condition): (u32, u32)) -> Result<()> {
+		let no = self.pc();
+		self.function.patch(
+			pc,
+			Op::Branch {
+				condition,
+				yes: pc + 1,
+				no,
+			},
+		)
+	}
+
 	/// Evaluates the source, then each adapter's operands in source order.
 	fn chain_setup(&mut self, chain: &Chain, span: Span) -> Result<Setup> {
 		let node = match chain.source {
@@ -730,6 +846,11 @@ impl<'hir> Lower<'_, 'hir> {
 			zero: 0,
 			one: 0,
 			condition: 0,
+			packed: false,
+		};
+		setup.packed = match chain.source {
+			Source::Iter(id) | Source::Held(id) => self.packed_iterator(id, 0),
+			Source::Range(_) | Source::Text(_) => false,
 		};
 		// A C17d chain keeps its slot order: these follow the counts.
 		let closures = chain.closures();
@@ -738,9 +859,21 @@ impl<'hir> Lower<'_, 'hir> {
 		}
 		for adapter in &chain.adapters {
 			let at = adapter.span;
+			// `map` is the one adapter that an array's iterator has. It takes a
+			// receiver, which only a binding can have moved.
+			let lacks = match adapter.step {
+				Step::Map(_) => (setup.packed
+					&& setup.layers.is_empty()
+					&& matches!(chain.source, Source::Held(_)))
+				.then_some((node, None)),
+				step => core::mem::take(&mut setup.packed).then(|| (node, Some(step.method()))),
+			};
 			let layer = match adapter.step {
 				Step::Skip(n) | Step::Take(n) => {
 					let value = self.operand(n)?;
+					if let Some((node, method)) = lacks {
+						self.check_packed(node, method, at)?;
+					}
 					let count = self.slot()?;
 					self.intrinsic(Intrinsic::AdapterCount, &[value], count, at)?;
 					if let Step::Take(_) = adapter.step {
@@ -750,20 +883,20 @@ impl<'hir> Lower<'_, 'hir> {
 					}
 				}
 				Step::Map(f) => Layer::Map {
-					function: self.function_operand(f, 1, at)?,
+					function: self.function_operand(f, 1, lacks, at)?,
 					input: self.slot()?,
 				},
 				Step::Filter(f) => Layer::Filter {
-					function: self.function_operand(f, 1, at)?,
+					function: self.function_operand(f, 1, lacks, at)?,
 					test: self.slot()?,
 				},
 				Step::FilterMap(f) => Layer::FilterMap {
-					function: self.function_operand(f, 1, at)?,
+					function: self.function_operand(f, 1, lacks, at)?,
 					input: self.slot()?,
 					result: self.slot()?,
 				},
 				Step::FlatMap(f) => {
-					let function = self.function_operand(f, 1, at)?;
+					let function = self.function_operand(f, 1, lacks, at)?;
 					let (input, result, inner) = (self.slot()?, self.slot()?, self.slot()?);
 					let active = self.literal(Value::Bool(false), at)?;
 					Layer::FlatMap {
@@ -774,10 +907,15 @@ impl<'hir> Lower<'_, 'hir> {
 						active,
 					}
 				}
-				Step::Enumerate => Layer::Enumerate {
-					count: self.literal(Value::U64(0), at)?,
-					input: self.slot()?,
-				},
+				Step::Enumerate => {
+					if let Some((node, method)) = lacks {
+						self.check_packed(node, method, at)?;
+					}
+					Layer::Enumerate {
+						count: self.literal(Value::U64(0), at)?,
+						input: self.slot()?,
+					}
+				}
 				Step::Chain(b) => {
 					// An iterator argument is a passed iterator; stock converts any
 					// other value when `chain` is called.
@@ -785,12 +923,18 @@ impl<'hir> Lower<'_, 'hir> {
 						return Err(self.refused(at, Refusal::Method));
 					}
 					let value = self.operand(b)?;
+					if let Some((node, method)) = lacks {
+						self.check_packed(node, method, at)?;
+					}
 					let second = self.slot()?;
 					self.intrinsic(Intrinsic::IntoIter, &[value], second, at)?;
 					let first = self.literal(Value::Bool(true), at)?;
 					Layer::Chain { second, first }
 				}
 				Step::Rev => {
+					if let Some((node, method)) = lacks {
+						self.check_packed(node, method, at)?;
+					}
 					self.reverse(chain, &mut setup, at)?;
 					continue;
 				}
@@ -1414,6 +1558,13 @@ impl<'hir> Lower<'_, 'hir> {
 		self.chain_proof(&chain, end, span)?;
 		let mark = self.next;
 		let setup = self.chain_setup(&chain, span)?;
+		// A consumer with arguments evaluates them first.
+		if setup.packed && !matches!(end, End::Closure(_)) {
+			let hir::Call::Associated { hash, .. } = call.call else {
+				return Err(Error::new(ErrorKind::InvalidCode, "chain consumer"));
+			};
+			self.check_packed(setup.node, Some(hash), span)?;
+		}
 		self.terminal_body(
 			&setup,
 			end,
@@ -1457,6 +1608,7 @@ impl<'hir> Lower<'_, 'hir> {
 			zero: 0,
 			one: 0,
 			condition: 0,
+			packed: false,
 		};
 		cx.shared_slots(&mut setup, span)?;
 		cx.terminal_body(&setup, end, true, None, out, span)?;
@@ -1637,8 +1789,12 @@ impl<'hir> Lower<'_, 'hir> {
 		let f = *args
 			.last()
 			.ok_or_else(|| Error::new(ErrorKind::InvalidCode, "consumer callback"))?;
-		let function =
-			self.function_operand(f, if closure == Closure::Fold { 2 } else { 1 }, span)?;
+		let lacks = match call.call {
+			hir::Call::Associated { hash, .. } if setup.packed => Some((setup.node, Some(hash))),
+			_ => None,
+		};
+		let arg = if closure == Closure::Fold { 2 } else { 1 };
+		let function = self.function_operand(f, arg, lacks, span)?;
 		self.consume_callback(setup, closure, element, out, function, span)
 	}
 
@@ -2042,7 +2198,8 @@ impl<'hir> Lower<'_, 'hir> {
 	/// function `path`. The chain is built with the other arguments, before the
 	/// method is looked up, and drawn after the vector is held. Nothing here
 	/// passes the chain on as a value, and a call with another count of
-	/// arguments fails.
+	/// arguments fails. The iterator of a packed array goes to the ordinary
+	/// function, which rejects it.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn extend_by_chain(
@@ -2077,12 +2234,17 @@ impl<'hir> Lower<'_, 'hir> {
 			Some(path) => {
 				self.host_callable(path, span)?
 					.ok_or_else(|| self.refused(span, Refusal::Method))?;
-				Value::Unit
+				Value::Bool(true)
 			}
 			None => {
 				self.shared_method_everywhere(name, span)?;
 				let token = self.slot()?;
 				self.emit_missing(&values, name, false, token, span)?;
+				if setup.packed {
+					let pc = self.packed_branch(setup.node, span)?;
+					self.call_value(out, token, &values, span)?;
+					self.patch_packed(pc)?;
+				}
 				let index = TypeName::ADAPTERS.iter().position(|&t| t == found);
 				Value::U64(index.unwrap_or_default() as u64)
 			}
@@ -2099,6 +2261,13 @@ impl<'hir> Lower<'_, 'hir> {
 			},
 			span,
 		)?;
+		if setup.packed && path.is_some() {
+			// The function converts its second argument here.
+			let pc = self.packed_branch(setup.node, span)?;
+			let out = self.slot()?;
+			self.intrinsic(Intrinsic::IntoIter, &[setup.node], out, span)?;
+			self.patch_packed(pc)?;
+		}
 		let element = self.slot()?;
 		self.chain_loop(&setup, element, span, &mut |cx| {
 			let push = Op::Push {
@@ -2188,6 +2357,20 @@ impl<'hir> Lower<'_, 'hir> {
 		let vars = self.variables.len();
 		let mark = self.next;
 		let setup = self.chain_setup(&chain, span)?;
+		if setup.packed {
+			// The loop reports that it cannot iterate.
+			let at = self.exprs.get(for_.iter).span;
+			let pc = self.packed_branch(setup.node, at)?;
+			let out = self.slot()?;
+			self.emit(
+				Op::IterStart {
+					out,
+					value: setup.node,
+				},
+				at,
+			)?;
+			self.patch_packed(pc)?;
+		}
 		let binding = self.slot()?;
 		let destructure = !matches!(
 			for_.binding.pat.kind,

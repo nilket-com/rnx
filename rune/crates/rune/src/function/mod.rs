@@ -361,6 +361,8 @@ pub(crate) mod collections;
 pub(crate) mod library;
 #[cfg(feature = "execution")]
 pub(crate) mod numeric;
+#[cfg(feature = "execution")]
+pub(crate) mod packed;
 
 #[cfg(feature = "execution")]
 pub(crate) mod clone;

@@ -56,6 +56,9 @@ pub(crate) const RECEIVERS: &[Hash] = &[
 	<crate::modules::string::Split<char>>::HASH,
 	<crate::modules::string::Split<rt::Function>>::HASH,
 	rt::Bytes::HASH,
+	crate::packed_array::Array::HASH,
+	crate::modules::num::array::iterator::ArrayIter::HASH,
+	crate::modules::mem::Snapshot::HASH,
 	crate::modules::collections::hash_map::HashMap::HASH,
 	crate::modules::collections::hash_set::HashSet::HASH,
 	crate::modules::collections::vec_deque::VecDeque::HASH,
@@ -938,7 +941,14 @@ mod tests {
 	use super::*;
 	#[test]
 	fn identity_and_fail_closed() {
-		assert_eq!(RECEIVERS.len(), 72);
+		assert_eq!(RECEIVERS.len(), 75);
+		for hash in [
+			crate::packed_array::Array::HASH,
+			crate::modules::num::array::iterator::ArrayIter::HASH,
+			crate::modules::mem::Snapshot::HASH,
+		] {
+			assert!(RECEIVERS.contains(&hash));
+		}
 		for (i, receiver) in RECEIVERS.iter().enumerate() {
 			assert!(!RECEIVERS[..i].contains(receiver));
 		}

@@ -86,6 +86,10 @@ impl Executor {
 				Value::U64(number(b)?.saturating_sub(number(a)?).saturating_add(1))
 			}
 			Intrinsic::Reserved => store.vec_with_promise(a)?,
+			Intrinsic::OwnSource => {
+				store.own_source(a)?;
+				Value::Unit
+			}
 		};
 		self.put(
 			store,

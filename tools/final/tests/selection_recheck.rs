@@ -287,8 +287,17 @@ fn cargo_toml_change_runs_graph_exactly_twice() {
 			"#!/bin/sh\nfor arg in \"$@\"; do\n\tif [ \"$arg\" = \"archive\" ]; then\n\t\tprintf \x27%s\\n\x27 \"$*\" >> \"${ARCHIVE_LOG_ENV}\"\n\t\tbreak\n\tfi\ndone\nexec {} \"$@\"\n",
 			shell_quote(&real_git.to_string_lossy())
 		);
-		std::fs::write(&git_wrapper, script).unwrap();
-		std::fs::set_permissions(&git_wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+		// A process of its own writes the program. If this one held it open
+		// for writing, a child that another test forks could inherit the
+		// descriptor, and the start would fail with "Text file busy".
+		let text = wrapper_dir.0.join("git.sh");
+		std::fs::write(&text, script).unwrap();
+		let installed = std::process::Command::new("install")
+			.args(["-m", "755"])
+			.args([&text, &git_wrapper])
+			.status()
+			.unwrap();
+		assert!(installed.success());
 
 		let shimmed_path = format!("{}:{}", wrapper_dir.0.display(), orig_path);
 		let output = std::process::Command::new(std::env::current_exe().unwrap())

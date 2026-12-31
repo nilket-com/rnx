@@ -810,9 +810,13 @@ fn deferred_refusal_paths_always_emit_the_compile_diagnostic() {
 
 #[test]
 fn deferred_refusals_keep_all_body_diagnostics_and_the_closure_span() {
-	let source =
-		r#"fn g(a){a.of_val(1)}pub fn main(){let f=|a|(a.of_val(|c|c),1);(f("a"),g("a"))}"#;
-	let context = Context::with_default_modules().unwrap();
+	let source = r#"fn g(a){a.uncertified_probe(1)}pub fn main(){let f=|a|(a.uncertified_probe(|c|c),1);(f("a"),g("a"))}"#;
+	let mut context = Context::with_default_modules().unwrap();
+	let mut module = crate::Module::new();
+	module
+		.associated_function("uncertified_probe", |_: i64| 1i64)
+		.unwrap();
+	context.install(module).unwrap();
 	let mut sources = Sources::new();
 	sources
 		.insert(crate::Source::memory(source).unwrap())
@@ -825,7 +829,7 @@ fn deferred_refusals_keep_all_body_diagnostics_and_the_closure_span() {
 	let at = error.location.unwrap();
 	assert_eq!(
 		&source[at.start as usize..at.end as usize],
-		"a.of_val(|c|c)"
+		"a.uncertified_probe(|c|c)"
 	);
 	let found = diagnostics
 		.diagnostics()
@@ -839,7 +843,10 @@ fn deferred_refusals_keep_all_body_diagnostics_and_the_closure_span() {
 			&source[error.span().range()]
 		})
 		.collect::<std::vec::Vec<_>>();
-	assert_eq!(found, ["(a.of_val(|c|c),1)", "a.of_val(1)"]);
+	assert_eq!(
+		found,
+		["(a.uncertified_probe(|c|c),1)", "a.uncertified_probe(1)"]
+	);
 }
 
 #[path = "field_receiver_tests.rs"]

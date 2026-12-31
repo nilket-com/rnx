@@ -202,3 +202,36 @@ pub(super) fn evaluate(source: &str, native: bool) -> Result<(Settings, Vec<Stri
 		.map_err(|error| format!("{}: {:?}", error.operation, error.kind))?;
 	result
 }
+
+#[test]
+fn method_warnings_keep_the_end_of_a_long_call() {
+	use rune::execution::error::{Location, Refusal};
+	let refusal = Refusal::Method;
+	for (call, quote) in [
+		("(1)\n\t.abs()\n\t.to::<f64>()", "(1) .abs() .to::<f64>()"),
+		(
+			"(1+2+3+4+5+6+7+8+9+10+11+12+13+14+15+16+17+18+19+20+21+22+23+24+25).to::<f64>()",
+			"…10+11+12+13+14+15+16+17+18+19+20+21+22+23+24+25).to::<f64>()",
+		),
+	] {
+		// Test the warning independently of which methods are still refused.
+		let prefix = "let a=1;\n";
+		let start = (OPENING.len() + prefix.len()) as u32;
+		let location = Location {
+			start,
+			end: start + call.len() as u32,
+			..Location::default()
+		};
+		assert_eq!(
+			unsupported(
+				&format!("{prefix}{call};"),
+				crate::session::domain_session::refused_construct(refusal),
+				refusal,
+				Some(location)
+			),
+			format!(
+				"cannot run config at line 2: this method call cannot be used in a config yet: `{quote}`; using the default settings"
+			),
+		);
+	}
+}

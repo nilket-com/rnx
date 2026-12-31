@@ -19,7 +19,7 @@ pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
 /// Each operation consumes the iterator. Only sum, sum_if and collect run its stages.
 #[derive(crate::Any)]
 #[rune(item = ::std::num, dismantle)]
-struct ArrayIter {
+pub(crate) struct ArrayIter {
 	left: Shared<Array>,
 	right: Option<Shared<Array>>,
 	stages: Vec<Function>,
@@ -35,11 +35,11 @@ impl crate::runtime::Dismantle for ArrayIter {
 }
 
 pub(crate) const RECEIVER: &str = "Array.iter requires an f64 receiver";
-const PLAIN: &str = "ArrayIter.zip requires an unmapped, unzipped receiver";
-const OTHER: &str = "ArrayIter.zip requires an Array or an unmapped, unzipped ArrayIter";
+pub(crate) const PLAIN: &str = "ArrayIter.zip requires an unmapped, unzipped receiver";
+pub(crate) const OTHER: &str = "ArrayIter.zip requires an Array or an unmapped, unzipped ArrayIter";
 pub(crate) const ARGUMENT: &str = "ArrayIter.zip requires an f64 argument";
 pub(crate) const LENGTH: &str = "ArrayIter.zip requires equal lengths";
-const PAIR: &str = "ArrayIter.zip requires a map before sum or collect";
+pub(crate) const PAIR: &str = "ArrayIter.zip requires a map before sum or collect";
 pub(crate) const RESULT: &str = "ArrayIter.map must return an f64";
 
 /// Keep a shared handle. Changes to the array remain visible until the terminal runs.

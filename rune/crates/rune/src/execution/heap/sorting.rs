@@ -177,10 +177,12 @@ impl Store {
 				found,
 			})
 		};
-		if matches!(
-			target,
-			TypeName::HashMap | TypeName::HashSet | TypeName::VecDeque
-		) {
+		// `Vec::extend` by its path takes no other collection.
+		if !matches!(found, Value::Bool(_))
+			&& matches!(
+				target,
+				TypeName::HashMap | TypeName::HashSet | TypeName::VecDeque
+			) {
 			return self.hold_collection(receiver);
 		}
 		if target != TypeName::Vec {

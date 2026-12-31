@@ -63,6 +63,9 @@ pub enum TypeName {
 	ControlFlow,
 	Future,
 	Stream,
+	Array,
+	ArrayIter,
+	Snapshot,
 	HashMap,
 	HashSet,
 	VecDeque,
@@ -223,6 +226,10 @@ pub enum Detail {
 		found: TypeName,
 	},
 	ValueDepth,
+	ExpectedAny {
+		found: TypeName,
+		arg: u8,
+	},
 	ExpectedType {
 		expected: TypeName,
 		found: TypeName,
@@ -498,6 +505,7 @@ impl Detail {
 	/// Native argument index retained by a scalar builtin or certified host conversion failure.
 	pub fn numeric_argument(self) -> Option<(HostCause, u8)> {
 		match self {
+			Self::ExpectedAny { arg, .. } => Some((HostCause::Other, arg)),
 			Self::NumericArgumentType { cause, arg, .. }
 			| Self::NumericArgumentNumber { cause, arg, .. }
 			| Self::NumericArgumentCoerce { cause, arg, .. } => Some((cause, arg)),
@@ -594,6 +602,9 @@ impl TypeName {
 			Self::Peekable => crate::modules::iter::Peekable::HASH,
 			Self::Once => crate::modules::iter::Once::HASH,
 			Self::Empty => crate::modules::iter::Empty::HASH,
+			Self::Array => crate::packed_array::Array::HASH,
+			Self::ArrayIter => crate::modules::num::array::iterator::ArrayIter::HASH,
+			Self::Snapshot => crate::modules::mem::Snapshot::HASH,
 			Self::HashMap => crate::modules::collections::hash_map::HashMap::HASH,
 			Self::HashSet => crate::modules::collections::hash_set::HashSet::HASH,
 			Self::VecDeque => crate::modules::collections::vec_deque::VecDeque::HASH,
@@ -665,6 +676,9 @@ impl TypeName {
 			Type::RangeFrom => Self::RangeFrom,
 			Type::Iterator => Self::VecIter,
 			Type::Function => Self::Function,
+			Type::Array => Self::Array,
+			Type::ArrayIter => Self::ArrayIter,
+			Type::Snapshot => Self::Snapshot,
 			Type::HashMap => Self::HashMap,
 			Type::HashSet => Self::HashSet,
 			Type::VecDeque => Self::VecDeque,
@@ -782,6 +796,9 @@ impl fmt::Display for TypeName {
 			Self::Peekable => "std::iter::Peekable",
 			Self::Once => "std::iter::Once",
 			Self::Empty => "std::iter::Empty",
+			Self::Array => "std::num::Array",
+			Self::ArrayIter => "std::num::ArrayIter",
+			Self::Snapshot => "std::mem::Snapshot",
 			Self::HashMap => "std::collections::hash_map::HashMap",
 			Self::HashSet => "std::collections::hash_set::HashSet",
 			Self::VecDeque => "std::collections::vec_deque::VecDeque",
@@ -1042,6 +1059,7 @@ impl fmt::Display for Message<'_> {
 			}
 			HashNan => f.write_str("Cannot perform operation on float `NaN`"),
 			ValueDepth => f.write_str("Value is nested too deeply to walk, limit is 64"),
+			ExpectedAny { found, .. } => write!(f, "Expected `Any` type, but found `{found}`"),
 			ExpectedType { expected, found } => messages::expected_type(f, expected, found),
 			NumericArgumentType {
 				expected, found, ..

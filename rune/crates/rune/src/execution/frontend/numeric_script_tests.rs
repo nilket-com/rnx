@@ -30,7 +30,14 @@ impl compile::SourceLoader for Loader {
 }
 
 fn indexed(text: &str, loader: &mut dyn compile::SourceLoader) -> (Result<Program>, bool) {
-	let context = Context::with_default_modules().unwrap();
+	indexed_in(text, loader, Context::with_default_modules().unwrap())
+}
+
+fn indexed_in(
+	text: &str,
+	loader: &mut dyn compile::SourceLoader,
+	context: Context,
+) -> (Result<Program>, bool) {
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(text).unwrap()).unwrap();
 	let mut diagnostics = Diagnostics::new();
@@ -204,8 +211,14 @@ fn rename(source: &str, name: &str) -> std::string::String {
 
 #[test]
 fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals() {
-	let source = "pub fn main() { \"a b\".of_val(|c| true) }";
-	let (result, diagnostic) = indexed(source, &mut NoopSourceLoader::default());
+	let source = "pub fn main() { \"a b\".uncertified_probe(|c| true) }";
+	let mut context = Context::with_default_modules().unwrap();
+	let mut module = crate::Module::new();
+	module
+		.associated_function("uncertified_probe", |_: i64| 1i64)
+		.unwrap();
+	context.install(module).unwrap();
+	let (result, diagnostic) = indexed_in(source, &mut NoopSourceLoader::default(), context);
 	assert!(!diagnostic);
 	let error = result.err().unwrap();
 	assert_eq!(error.kind, ErrorKind::Unsupported);
@@ -213,7 +226,7 @@ fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals()
 	let at = error.location.unwrap();
 	assert_eq!(
 		&source[at.start as usize..at.end as usize],
-		"\"a b\".of_val(|c| true)"
+		"\"a b\".uncertified_probe(|c| true)"
 	);
 }
 

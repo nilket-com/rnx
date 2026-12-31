@@ -10,7 +10,7 @@ use super::error::{Error, Refusal, Result};
 use crate::{Hash, TypeHash};
 
 /// Represented builtins first, then the types with no engine value.
-pub(super) const RESERVED: [Hash; 20] = [
+pub(super) const RESERVED: [Hash; 22] = [
 	crate::runtime::Bytes::HASH,
 	crate::runtime::generator::Iter::HASH,
 	crate::runtime::Stream::HASH,
@@ -30,11 +30,13 @@ pub(super) const RESERVED: [Hash; 20] = [
 	crate::modules::collections::hash_set::Intersection::HASH,
 	crate::modules::collections::hash_set::Union::HASH,
 	crate::modules::collections::vec_deque::Iter::HASH,
+	crate::packed_array::Array::HASH,
+	crate::modules::mem::Snapshot::HASH,
 	crate::modules::num::array::iterator::ITER_HASH,
 ];
 
 #[cfg(test)]
-const REPRESENTED: usize = 19;
+const REPRESENTED: usize = RESERVED.len();
 
 #[cfg(test)]
 pub(super) fn unreachable(receiver: Hash) -> bool {
@@ -139,6 +141,9 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 			| T::Peekable
 			| T::Once
 			| T::Empty
+			| T::Array
+			| T::ArrayIter
+			| T::Snapshot
 			| T::HashMap
 			| T::HashSet
 			| T::VecDeque
@@ -203,6 +208,9 @@ fn collection_get_universe_covers_every_diagnostic_receiver_kind() {
 		T::ObjectKeys,
 		T::ObjectValues,
 		T::Bytes,
+		T::Array,
+		T::ArrayIter,
+		T::Snapshot,
 		T::HashMap,
 		T::HashSet,
 		T::VecDeque,

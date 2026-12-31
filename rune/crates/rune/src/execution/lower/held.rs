@@ -630,6 +630,7 @@ pub(crate) fn library_function(body: crate::function::library::Body) -> Result<F
 		w.finish()
 	};
 	match body {
+		B::Packed(body) => super::packed_values::function(body),
 		B::Collection(body) => super::collections::function(body),
 		B::Operation(operation) => native_method_function(operation.id(), operation.arity()),
 		B::Cmp => native_method_function(code::METHOD_CMP, 2),
@@ -1396,7 +1397,7 @@ impl Lower<'_, '_> {
 				all
 			}
 			E::Call(call) => {
-				if self.is_chain(id) {
+				if self.definite_iterator_chain(id) {
 					return true;
 				}
 				let hir::Call::Associated {

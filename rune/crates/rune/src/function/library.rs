@@ -130,6 +130,7 @@ impl Operation {
 /// How the engine runs a method of the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Body {
+	Packed(super::packed::Body),
 	Collection(super::collections::Body),
 	Operation(Operation),
 	Cmp,
@@ -179,6 +180,9 @@ pub(crate) fn body(context: &Context, receiver: Hash, name: Hash) -> Option<Body
 	}
 	if !context.default_function(Hash::associated_function(receiver, name)) {
 		return None;
+	}
+	if let Some(body) = super::packed::method(context, receiver, name) {
+		return Some(Body::Packed(body));
 	}
 	if let Some(body) = super::collections::method(context, receiver, name) {
 		return Some(Body::Collection(body));

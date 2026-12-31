@@ -340,6 +340,13 @@ impl Lower<'_, '_> {
 	fn host_body(&mut self, hash: Hash, span: Span) -> Result<Option<(Body, Option<TypeName>)>> {
 		use crate::function::{number, numeric, string_builder};
 		use Body::{Intrinsic, Operation};
+		if let Some(body) = crate::function::packed::free(self.context, hash) {
+			let f = super::packed_values::function(body)?;
+			return Ok(Some((
+				Body::Generated(crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?),
+				None,
+			)));
+		}
 		if let Some(body) = crate::function::collections::constructor(self.context, hash) {
 			let f = super::collections::function(body)?;
 			let f = crate::alloc::Box::try_new(f).map_err(crate::alloc::Error::from)?;
@@ -635,6 +642,9 @@ impl Lower<'_, '_> {
 			TypeName::Peekable,
 			TypeName::Once,
 			TypeName::Empty,
+			TypeName::Array,
+			TypeName::ArrayIter,
+			TypeName::Snapshot,
 			TypeName::HashMap,
 			TypeName::HashSet,
 			TypeName::VecDeque,
@@ -1035,6 +1045,17 @@ impl<'hir> Lower<'_, 'hir> {
 				let (function, ty) = match conversion {
 					Some((conversion, operation)) => {
 						(held::converted(conversion.id(), operation)?, None)
+					}
+					// Array::iter converts Shared<Array>. Its body must distinguish
+					// a missing Any representation from a wrong native type.
+					None if matches!(
+						body,
+						B::Packed(crate::function::packed::Body::Call(
+							crate::function::packed::Operation::Iter
+						))
+					) =>
+					{
+						(super::library_function(body)?, None)
 					}
 					None => (super::library_function(body)?, Some(ty)),
 				};

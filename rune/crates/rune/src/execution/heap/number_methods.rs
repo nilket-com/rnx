@@ -135,6 +135,17 @@ impl Store {
 		Err(self.operand_type(value, expected, arg)?)
 	}
 
+	/// The path accepts any value that converts to the registered source
+	/// type, including an in-range integer with the other sign.
+	pub(super) fn convert_number(&self, value: Value, source: Operand) -> Result<Value> {
+		Ok(match self.number_operand(value, source, 0)? {
+			Number::I64(n) => Value::F64(n as f64),
+			Number::U64(n) => Value::F64(n as f64),
+			Number::F64(n) => Value::I64(n as i64),
+			_ => return Err(err(ErrorKind::InvalidCode)),
+		})
+	}
+
 	fn integer_operand(&self, value: Value, arg: u8) -> Result<IntValue> {
 		let Some(int) = IntValue::of(value) else {
 			return Err(

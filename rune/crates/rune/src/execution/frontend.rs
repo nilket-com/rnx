@@ -1752,6 +1752,8 @@ mod collection_tests;
 #[cfg(test)]
 mod held_iterator_tests;
 #[cfg(test)]
+mod packed_value_tests;
+#[cfg(test)]
 mod text_function_tests;
 
 #[cfg(test)]

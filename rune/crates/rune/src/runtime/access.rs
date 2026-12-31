@@ -119,6 +119,15 @@ enum AccessErrorKind {
 #[repr(transparent)]
 pub(crate) struct Snapshot(usize);
 
+#[cfg(feature = "execution")]
+impl Snapshot {
+	/// Copy the access state without acquiring a lease on the source.
+	pub(crate) fn from_engine(shared: u32, exclusive: bool, moved: bool) -> Self {
+		let flags = if exclusive { EXCLUSIVE } else { 0 } | if moved { MOVED } else { 0 };
+		Self(flags | shared as usize)
+	}
+}
+
 impl Snapshot {
 	fn is_moved(&self) -> bool {
 		self.0 & MOVED != 0

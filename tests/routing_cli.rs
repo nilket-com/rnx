@@ -210,11 +210,19 @@ fn cases() -> Result<Vec<Case>> {
 		clock: "",
 		budget: 2_000_000,
 	});
+	cases.push(Case {
+		id: "control-refused".into(),
+		source: r#"const fn deferred(){std::io::print("");7}pub fn main(args){if false {deferred();}println!("once");42}"#.into(),
+		callable: true,
+		adaptation: "control".into(),
+		clock: "",
+		budget: 2_000_000,
+	});
 	for (name, body, budget) in [
 		("admitted", "let a=[];a.push(a);a", 2_000_000),
 		("admitted-arity-error", "time::from_parts(#{})", 2_000_000),
 		(
-			"refused",
+			"conversion",
 			r#"println!("once");let _=(1).to::<f64>();42"#,
 			2_000_000,
 		),
@@ -443,6 +451,7 @@ fn compare(case: &Case, dir: &Path, cache: &Path, native: bool) -> Result<Value>
 			case.id.as_str(),
 			"control-admitted"
 				| "control-admitted-arity-error"
+				| "control-conversion"
 				| "control-collections"
 				| "control-moved-nominal-std"
 				| "control-terminal"

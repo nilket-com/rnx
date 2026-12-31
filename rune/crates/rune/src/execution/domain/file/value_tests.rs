@@ -68,6 +68,18 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 		)
 	};
 	let compile = |body: &str| compile_with(body, "fixture::Options::new()");
+	// A secondary closure is lowered with the expression arena of
+	// main. Its scan also sees the file-only factory outside the closure.
+	let local = "let h=fixture::Options::new();let a=std::num::Array::filled(2,1.0);";
+	assert!(compile(&std::format!("{local}let x=1;drop(h);a.sum() as i64+x")).is_ok());
+	let refusal = compile(&std::format!("{local}let f=||1;drop(h);a.sum() as i64+f()"))
+		.err()
+		.unwrap();
+	assert_eq!(
+		refusal.refusal,
+		Some(crate::execution::error::Refusal::OpaqueEntry)
+	);
+	assert_eq!(MADE.load(SeqCst), 0);
 	for invalid in [
 		"fixture::Options::new(1);42",
 		"let o=fixture::Options::new();o.flag();42",
@@ -124,6 +136,26 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 		assert_eq!(DROPPED.load(SeqCst), MADE.load(SeqCst), "{tail}");
 		outcome
 	};
+	use crate::execution::heap::packed_array::probes;
+	probes::take();
+	let sum = r#"
+		let a=[std::num::Array::filled(2,3.0)];
+		if a[0].sum()!=6.0 {panic!("wrong sum");}
+		drop(active);
+		Ok(())
+	"#;
+	assert!(matches!(run(sum, 2, 10000, false), FileOutcome::Complete));
+	assert_eq!(probes::take(), (1, 1));
+	let before = MADE.load(SeqCst);
+	let refusal = compile("let h=fixture::Options::new();std::num::Array::sum(h)")
+		.err()
+		.unwrap();
+	assert_eq!(
+		refusal.refusal,
+		Some(crate::execution::error::Refusal::OpaqueArgument)
+	);
+	assert_eq!(MADE.load(SeqCst), before);
+	assert_eq!(probes::take(), (0, 0));
 	for tail in [
 		"drop(o);if active.read()!=1 {panic!(\"builder\");} drop(active);Ok(())",
 		"drop(active);if o.read()!=0 {panic!(\"receiver\");} drop(o);Ok(())",

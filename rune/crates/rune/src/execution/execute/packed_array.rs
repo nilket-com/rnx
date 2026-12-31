@@ -102,6 +102,11 @@ impl Executor {
 				let eligible = !self.canceled;
 				#[cfg(test)]
 				let eligible = eligible && !CANCEL_AT_CHARGE.with(|c| c.get().is_some());
+				#[cfg(test)]
+				if function.is_transparent_sort() {
+					use crate::execution::heap::packed_array::probes::CHECKED;
+					CHECKED.set(CHECKED.get() + 1);
+				}
 				store.reduce_array(id, values, fuel, eligible)?
 			}
 			_ => store.array_operation(id, values)?,

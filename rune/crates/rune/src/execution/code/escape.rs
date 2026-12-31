@@ -81,6 +81,9 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 			| IsFinite | IsInfinite | IsNan | IsNormal | IsSubnormal | IsNegative | IsPositive => false,
 		});
 	}
+	if crate::function::packed::Operation::from_id(id).is_some() {
+		return Some(false);
+	}
 	if crate::function::collections::Operation::from_id(id).is_some() {
 		return Some(false);
 	}
@@ -133,6 +136,7 @@ fn intrinsic_may_escape(id: u32) -> Option<bool> {
 			| PromiseSkip
 			| PromiseChain
 			| PromiseWindow
+			| OwnSource
 			| Reserved => false,
 		});
 	}

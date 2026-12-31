@@ -208,27 +208,29 @@ fn fuel_and_cancellation_release_an_incomplete_fill() {
 		}
 	}
 	let fuel = completed.expect("fill must finish in the fuel sweep");
-	let mut run = executor
-		.prepare(&p, &mut store, f, &[])
-		.unwrap()
-		.start_sliced(fuel)
-		.unwrap();
-	let mut chunk_boundaries = 0;
-	while chunk_boundaries < 2 {
-		assert!(matches!(
-			run.resume(NonZeroUsize::MIN),
-			SliceOutcome::Limited
-		));
-		chunk_boundaries += usize::from(run.before_call(FILL_CHUNK));
+	for cut in 1..=len.div_ceil(FILL_ELEMENTS) {
+		let mut run = executor
+			.prepare(&p, &mut store, f, &[])
+			.unwrap()
+			.start_sliced(fuel)
+			.unwrap();
+		let mut chunk_boundaries = 0;
+		while chunk_boundaries < cut {
+			assert!(matches!(
+				run.resume(NonZeroUsize::MIN),
+				SliceOutcome::Limited
+			));
+			chunk_boundaries += usize::from(run.before_call(FILL_CHUNK));
+		}
+		let left = run.remaining_work();
+		let error = run.cancel();
+		assert_eq!(error.error.kind, ErrorKind::Cancelled);
+		assert_eq!(error.remaining_work, Some(left));
+		assert!(error.cleanup_error.is_none());
+		drop(run);
+		assert_eq!((store.live_entries(), store.payload_bytes()), (1, charge));
+		assert_eq!(store.get(ambient, 0).unwrap(), Value::Bool(false));
 	}
-	let left = run.remaining_work();
-	let error = run.cancel();
-	assert_eq!(error.error.kind, ErrorKind::Cancelled);
-	assert_eq!(error.remaining_work, Some(left));
-	assert!(error.cleanup_error.is_none());
-	drop(run);
-	assert_eq!((store.live_entries(), store.payload_bytes()), (1, charge));
-	assert_eq!(store.get(ambient, 0).unwrap(), Value::Bool(false));
 	store.release(ambient).unwrap();
 	assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
 }
@@ -457,62 +459,69 @@ fn cancel_in_each_conversion_releases_partial_destination() {
 	let p = program("pub fn main(src){let a=std::num::Array::from_i64_vec(src);a.to_vec().len()}");
 	let f = p.function(Hash::type_hash(["main"])).unwrap();
 	// The observer keeps a caller-owned reference to the exact conversion source.
-	for step in [PACK_CHUNK, UNPACK_CHUNK] {
-		let mut s = Store::new(Limits::default()).unwrap();
-		let src = s.list(Type::Vec, &std::vec![Value::I64(1);257]).unwrap();
-		let root = s.export(src);
-		let mut executor = Executor::new().unwrap();
-		let args = [&root];
-		let mut run = executor
-			.prepare(&p, &mut s, f, &args)
-			.unwrap()
-			.start_sliced(10000)
-			.unwrap();
-		OBSERVE.with_borrow_mut(|v| *v = Some((step, None)));
-		loop {
-			assert!(matches!(
-				run.resume(NonZeroUsize::MIN),
-				SliceOutcome::Limited
-			));
-			if OBSERVE.with_borrow(|v| v.as_ref().unwrap().1.is_some()) {
-				break;
+	// There are four partial destinations before the last element.
+	for skip in 0..4 {
+		for step in [PACK_CHUNK, UNPACK_CHUNK] {
+			let mut s = Store::new(Limits::default()).unwrap();
+			let src = s.list(Type::Vec, &std::vec![Value::I64(1);257]).unwrap();
+			let root = s.export(src);
+			let mut executor = Executor::new().unwrap();
+			let args = [&root];
+			let mut run = executor
+				.prepare(&p, &mut s, f, &args)
+				.unwrap()
+				.start_sliced(10000)
+				.unwrap();
+			OBSERVE.with_borrow_mut(|v| *v = Some((step, skip, None)));
+			loop {
+				assert!(matches!(
+					run.resume(NonZeroUsize::MIN),
+					SliceOutcome::Limited
+				));
+				if OBSERVE.with_borrow(|v| v.as_ref().unwrap().2.is_some()) {
+					break;
+				}
 			}
+			assert_eq!(run.cancel().error.kind, ErrorKind::Cancelled);
+			drop(run);
+			let (_, _, Some(held)) = OBSERVE.take().unwrap() else {
+				unreachable!()
+			};
+			let value = s.import(&held).unwrap();
+			if step == PACK_CHUNK {
+				assert_eq!(s.live_entries(), 1);
+				assert_eq!(s.payload_bytes(), 257 * size_of::<Value>());
+				assert_eq!(s.get(value, 256).unwrap(), Value::I64(1));
+			} else {
+				assert_eq!(s.live_entries(), 2);
+				assert_eq!(
+					s.payload_bytes(),
+					257 * (size_of::<Value>() + 8) + host_value::HostValue::array_overhead()
+				);
+				assert_eq!(
+					s.array_operation(ARRAY_INDEX, &[value, Value::I64(256)])
+						.unwrap(),
+					Value::I64(1)
+				);
+			}
+			s.root_release(held).unwrap();
+			s.root_release(root).unwrap();
+			assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
 		}
-		assert_eq!(run.cancel().error.kind, ErrorKind::Cancelled);
-		drop(run);
-		let (_, Some(held)) = OBSERVE.take().unwrap() else {
-			unreachable!()
-		};
-		let value = s.import(&held).unwrap();
-		if step == PACK_CHUNK {
-			assert_eq!(s.live_entries(), 1);
-			assert_eq!(s.payload_bytes(), 257 * size_of::<Value>());
-			assert_eq!(s.get(value, 256).unwrap(), Value::I64(1));
-		} else {
-			assert_eq!(s.live_entries(), 2);
-			assert_eq!(
-				s.payload_bytes(),
-				257 * (size_of::<Value>() + 8) + host_value::HostValue::array_overhead()
-			);
-			assert_eq!(
-				s.array_operation(ARRAY_INDEX, &[value, Value::I64(256)])
-					.unwrap(),
-				Value::I64(1)
-			);
-		}
-		s.root_release(held).unwrap();
-		s.root_release(root).unwrap();
-		assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
 	}
 }
 
 std::thread_local! {
-	static OBSERVE: core::cell::RefCell<Option<(u32, Option<crate::execution::value::Root>)>> = const { core::cell::RefCell::new(None) };
+	static OBSERVE: core::cell::RefCell<Option<(u32, usize, Option<crate::execution::value::Root>)>> = const { core::cell::RefCell::new(None) };
 }
 pub(super) fn observe(s: &mut Store, step: u32, source: Value) {
 	OBSERVE.with_borrow_mut(|v| {
-		if let Some((expected, held)) = v {
+		if let Some((expected, skip, held)) = v {
 			if *expected != step || held.is_some() {
+				return;
+			}
+			if *skip > 0 {
+				*skip -= 1;
 				return;
 			}
 			*held = Some(s.root_retain(&s.export(source)).unwrap());
@@ -521,21 +530,31 @@ pub(super) fn observe(s: &mut Store, step: u32, source: Value) {
 }
 
 #[test]
-fn file_compiler_refuses_unproved_array_uses_before_execution() {
-	for body in ["a[0]+=4;", "for v in a { v; }", "a.unknown()", "[a]", "a"] {
-		let text = format!("pub fn main(_){{println!(\"entered\");let a=std::num::Array::from_i64_vec([1]);{body}}}");
+fn compound_array_assignments_update_the_visible_owner() {
+	let ctx = Context::with_default_modules().unwrap();
+	for (operation, expected) in [("+=", 5), ("*=", 4)] {
+		let source = format!("pub fn main(_){{let a=std::num::Array::from_i64_vec([1]);let alias=a;a[0]{operation}4;alias[0]}}");
 		let mut sources = Sources::new();
-		sources.insert(Source::memory(text).unwrap()).unwrap();
-		let context = Context::with_default_modules().unwrap();
-		let result = frontend::compile_file(&mut sources, &context, &mut Diagnostics::new(), 1);
-		let Err(error) = result else {
-			::core::panic!("admitted {body}");
-		};
-		assert!(error.refusal.is_some(), "{body}: {error:?}");
-		assert!(
-			error.location.unwrap().start >= 63,
-			"refused ahead of the array use: {body}: {error:?}"
-		);
+		sources.insert(Source::memory(source).unwrap()).unwrap();
+		let (p, _) =
+			frontend::compile_file(&mut sources, &ctx, &mut Diagnostics::new(), 1).unwrap();
+		let main = p.function(Hash::type_hash(["main"])).unwrap();
+		for native in [false, true] {
+			let mut store = Store::new(Limits::default()).unwrap();
+			let mut executor = Executor::new().unwrap();
+			executor.set_native_enabled(native);
+			let arg = store.root_unit();
+			let result = executor
+				.invoke(&p, &mut store, main, &[&arg], 10000)
+				.unwrap();
+			assert_eq!(
+				store.root_scalar(&result).unwrap(),
+				Some(crate::execution::value::Scalar::I64(expected))
+			);
+			store.root_release(result).unwrap();
+			store.root_release(arg).unwrap();
+			assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
+		}
 	}
 }
 
@@ -912,15 +931,12 @@ fn iterator_empty_collect_admission() {
 #[cfg(all(feature = "native-code", target_arch = "x86_64", target_os = "linux"))]
 mod matrix;
 
-/// As for a host value: the proofs about a call whose receiver is not proven
-/// leave out the packed array, so no program may bring one there.
+/// The same routes that confine opaque host values now admit an array.
+/// Runtime dispatch still decides which operations the value supports.
 #[test]
 #[cfg_attr(miri, ignore = "compiles many programs")]
-fn a_packed_array_never_reaches_an_unproven_receiver() {
-	use crate::execution::{
-		domain::host_session_tests::{waits, WAYS},
-		error::Refusal,
-	};
+fn packed_arrays_reach_unproven_receivers() {
+	use crate::execution::domain::host_session_tests::{waits, WAYS};
 	const MADE: &str = "std::num::Array::from_i64_vec([1])";
 	let context = Context::with_default_modules().unwrap();
 	let compiles = |way: &str, made: &str| {
@@ -941,10 +957,55 @@ fn a_packed_array_never_reaches_an_unproven_receiver() {
 	for way in WAYS {
 		// The way itself is no obstacle: another value takes it.
 		assert_eq!(compiles(way, "Vec::new()"), Ok(()), "{way}");
-		let refusal = compiles(way, MADE).err().flatten();
-		assert!(
-			refusal.is_some_and(|r| r != Refusal::FrontendDiagnostic),
-			"{way}: {refusal:?}"
+		assert_eq!(compiles(way, MADE), Ok(()), "{way}");
+	}
+}
+
+#[cfg(feature = "native-code")]
+#[test]
+fn recycled_packed_owner_and_repeated_writer_are_rejected() {
+	let mut s = Store::new(Limits::default()).unwrap();
+	let make = |s: &mut Store| {
+		let a = s.reserve_array(Kind::F64, 1, 8).unwrap();
+		s.array_operation(FILL_CHUNK, &[Value::I64(1), Value::F64(7.0), a])
+			.unwrap();
+		a
+	};
+	let stale = make(&mut s);
+	s.release(stale).unwrap();
+	let live = make(&mut s);
+	assert_eq!(handle(stale).unwrap().slot, handle(live).unwrap().slot);
+	assert_ne!(
+		handle(stale).unwrap().generation,
+		handle(live).unwrap().generation
+	);
+	assert_eq!(
+		s.array_set(stale, Value::I64(0), Value::F64(4.0))
+			.unwrap_err()
+			.kind,
+		ErrorKind::InvalidHandle
+	);
+	assert!(s.fill_packed_f64([stale], 1).is_none());
+	let other = make(&mut s);
+	let alias = s.root_retain(&s.export(live)).unwrap();
+	let again = s.import(&alias).unwrap();
+	assert!(s.fill_packed_f64([live, other, again], 1).is_none());
+	for a in [live, other] {
+		same(
+			s.array_operation(ARRAY_INDEX, &[a, Value::I64(0)]).unwrap(),
+			Value::F64(7.0),
 		);
 	}
+	let [a, b] = s.fill_packed_f64([live, other], 1).unwrap();
+	a[0] = 2.0;
+	b[0] = 3.0;
+	same(
+		s.array_operation(ARRAY_INDEX, &[again, Value::I64(0)])
+			.unwrap(),
+		Value::F64(2.0),
+	);
+	s.root_release(alias).unwrap();
+	s.release(live).unwrap();
+	s.release(other).unwrap();
+	assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
 }

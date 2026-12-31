@@ -14,7 +14,7 @@ fn stock(text: &str) -> Vm {
 		.unwrap()
 }
 
-fn fixture(id: u32) -> Code {
+fn reduction_builder(id: u32) -> Builder {
 	let args: &[u32] = if id == ARRAY_SUM { &[0] } else { &[0, 1] };
 	let mut f = Function::new(3, args.len() as u32).unwrap();
 	let (args_start, args_len) = f.arguments(args).unwrap();
@@ -37,7 +37,20 @@ fn fixture(id: u32) -> Code {
 	f.push(Op::Return { value: 2 }, at).unwrap();
 	let mut b = Builder::default();
 	b.push(f).unwrap();
-	b.finish_packed_control().unwrap()
+	b
+}
+
+fn fixture(id: u32) -> Code {
+	reduction_builder(id).finish_packed_control().unwrap()
+}
+
+#[test]
+fn ordinary_builder_cannot_seal_a_packed_call() {
+	for id in [ARRAY_SUM, ARRAY_DOT, PACK_CHUNK, UNPACK_CHUNK] {
+		assert!(
+			matches!(reduction_builder(id).finish(), Err(e) if e.kind == ErrorKind::InvalidCode)
+		);
+	}
 }
 
 fn owner(store: &mut Store, n: usize, value: Element) -> Root {
@@ -419,20 +432,8 @@ fn invalid_reductions_release_storage() {
 		let markers = mark.borrow_ref::<crate::runtime::Vec>().unwrap();
 		assert_eq!(markers.len(), 1);
 		assert!(matches!(markers[0].as_inline(), Some(Inline::Signed(1))));
-		if other == "scalar" {
-			let mut src = Sources::new();
-			src.insert(Source::memory(text).unwrap()).unwrap();
-			let Err(e) = frontend::compile_file(
-				&mut src,
-				&Context::with_default_modules().unwrap(),
-				&mut Diagnostics::new(),
-				1,
-			) else {
-				panic!("non-array admitted")
-			};
-			assert!(e.refusal.is_some());
-			continue;
-		}
+		// A scalar argument now reaches dot. The receiver kind is checked
+		// first, and the preceding push must survive either runtime error.
 		let p = program(&text);
 		let f = p.function(Hash::type_hash(["main"])).unwrap();
 		for native in [false, true] {
@@ -507,3 +508,64 @@ fn sum_and_dot_from_source() {
 
 #[path = "parallel.rs"]
 mod parallel;
+
+#[test]
+fn direct_and_checked_reductions_use_the_same_tree() {
+	// Construct the owner locally in both programs. Only the second
+	// program sends it through an unproven parameter.
+	for (direct, checked, square) in [
+		("a.sum()", "x.sum()", false),
+		("a.dot(a)", "x.dot(x)", true),
+	] {
+		for (helper, body, calls) in [
+			(String::new(), direct, (0, 1)),
+			(format!("fn apply(x){{{checked}}}"), "apply(a)", (1, 1)),
+		] {
+			let p = program(&format!(
+				"{helper} pub fn main(v){{let a=std::num::Array::from_f64_vec(v); {body}}}"
+			));
+			let main = p.function(Hash::type_hash(["main"])).unwrap();
+			let mut s = Store::new(Limits::default()).unwrap();
+			let mut e = Executor::new().unwrap();
+			for n in [
+				0,
+				1,
+				W - 1,
+				W,
+				W + 1,
+				C - 1,
+				C,
+				C + 1,
+				2 * C - 1,
+				2 * C,
+				2 * C + 1,
+			] {
+				let mut x: Vec<_> = (0..n).map(|i| [1e16, 1.0, -1e16, 1.0][i % 4]).collect();
+				for case in ["cancellation", "negative zero", "nan"] {
+					match case {
+						"negative zero" => x.fill(-0.0),
+						"nan" if n != 0 => x[n - 1] = f64::NAN,
+						_ => {}
+					}
+					let expected = bits(reference(&x, square.then_some(x.as_slice())));
+					let values: Vec<_> = x.iter().copied().map(Value::F64).collect();
+					let src = s.list(Type::Vec, &values).unwrap();
+					let root = s.export(src);
+					for native in [false, true] {
+						e.set_native_enabled(native);
+						probes::take();
+						let result = e.invoke(&p, &mut s, main, &[&root], 100_000).unwrap();
+						let Value::F64(v) = s.import(&result).unwrap() else {
+							panic!()
+						};
+						assert_eq!(probes::take(), calls, "{direct} {body} n={n}");
+						assert_eq!(bits(v), expected, "{body} {case} n={n} native={native}");
+						s.root_release(result).unwrap();
+					}
+					s.root_release(root).unwrap();
+					assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
+				}
+			}
+		}
+	}
+}

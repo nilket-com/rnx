@@ -85,6 +85,9 @@ pub(super) fn kinds() -> Result<BTreeMap<String, &'static str>> {
 			"Intersection" => sample("::std::collections::hash_set::Intersection")?,
 			"Union" => sample("::std::collections::hash_set::Union")?,
 			"VecDequeIter" => sample("::std::collections::vec_deque::Iter")?,
+			"Array" => sample("::std::num::Array")?,
+			"ArrayIter" => sample("::std::num::ArrayIter")?,
+			"Snapshot" => sample("::std::mem::Snapshot")?,
 			"ControlFlow" => "std::ops::ControlFlow::Continue(1)",
 			_ => return Err(format!("no host-path witness for heap kind {name}").into()),
 		};

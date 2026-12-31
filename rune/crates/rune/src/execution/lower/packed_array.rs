@@ -1,5 +1,6 @@
 use super::super::code::{
-	FILLED_ARRAY, FILL_CHUNK, PACK_BOOL, PACK_CHUNK, PACK_F64, PACK_I64, UNPACK_ARRAY, UNPACK_CHUNK,
+	ARRAY_DOT, ARRAY_LEN, ARRAY_SUM, FILLED_ARRAY, FILL_CHUNK, PACK_BOOL, PACK_CHUNK, PACK_F64,
+	PACK_I64, UNPACK_ARRAY, UNPACK_CHUNK,
 };
 use super::*;
 
@@ -106,8 +107,8 @@ impl Lower<'_, '_> {
 		self.complete_array(FILL_CHUNK, &[args[0], args[1], out], span)
 	}
 
-	// Private array slots are deliberately absent from ordinary variable lookup.
-	// Only these reads and a binding-to-binding copy can expose a slot.
+	// Ordinary lookup can return an array. Only a proven binding or a
+	// constructor also qualifies for the specialized operations here.
 	pub(super) fn array_operand(&mut self, mut id: hir::ExprId) -> Result<Option<u32>> {
 		if !self.file_locals {
 			return Ok(None);
@@ -116,19 +117,15 @@ impl Lower<'_, '_> {
 			let expr = *self.exprs.get(id);
 			match expr.kind {
 				hir::ExprKind::Group(inner) => id = inner,
-				hir::ExprKind::Variable(v) => {
-					return Ok(self
-						.array_bindings
-						.iter()
-						.rev()
-						.find(|(var, _)| *var == v)
-						.map(|x| x.1))
-				}
+				hir::ExprKind::Variable(v) => return self.proven_array(v, expr.span),
 				hir::ExprKind::Call(call) => {
 					if self.iter_root(call, true, 0) {
 						let out = self.slot()?;
 						let mark = self.next;
-						self.iter_call(call, out, expr.span, true)?;
+						if !self.iter_call(call, out, expr.span, true)? {
+							self.next = out;
+							return Ok(None);
+						}
 						self.pop_to(mark, expr.span)?;
 						return Ok(Some(out));
 					}
@@ -140,9 +137,9 @@ impl Lower<'_, '_> {
 					};
 					let arity = if function == FILLED_ARRAY { 2 } else { 1 };
 					if call.args.len() != arity {
-						return Err(self.refused(expr.span, Refusal::Arity));
+						return Ok(None);
 					}
-					if !self.context.has_default_modules() {
+					if !self.context.default_function(hash) {
 						return Err(self.refused(expr.span, Refusal::Native));
 					}
 					let out = self.slot()?;
@@ -161,6 +158,49 @@ impl Lower<'_, '_> {
 		}
 	}
 
+	/// The slot of a proven binding. The ordinary lookup reports a variable
+	/// that a move closure has taken.
+	fn proven_array(&self, variable: hir::Variable, span: Span) -> Result<Option<u32>> {
+		if !self.array_bindings.iter().any(|(v, _)| *v == variable) {
+			return Ok(None);
+		}
+		self.variable(variable, span).map(Some)
+	}
+
+	/// The operations on an array whose receiver is proven here.
+	#[inline(never)]
+	pub(super) fn call_array(
+		&mut self,
+		call: &hir::ExprCall<'_>,
+		target: hir::ExprId,
+		name: Hash,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
+		let is = |text| name == Hash::ident(text);
+		let known = match call.args {
+			[] => is("sum") || is("len") || is("to_vec"),
+			[_] => is("dot"),
+			_ => false,
+		};
+		if !known {
+			return Ok(false);
+		}
+		let Some(array) = self.array_operand(target)? else {
+			return Ok(false);
+		};
+		if let [other] = call.args {
+			let rhs = self.operand(*other)?;
+			self.emit_array_call(ARRAY_DOT, &[array, rhs], out, span)?;
+		} else if is("to_vec") {
+			self.convert_array(UNPACK_ARRAY, array, out, span)?;
+		} else {
+			let id = if is("sum") { ARRAY_SUM } else { ARRAY_LEN };
+			self.emit_array_call(id, &[array], out, span)?;
+		}
+		Ok(true)
+	}
+
 	// A bare assignment receiver remains a deferred address. A grouped
 	// receiver materializes before evaluating the index and right side.
 	pub(super) fn array_store_target(&mut self, mut id: hir::ExprId) -> Result<Option<u32>> {
@@ -171,13 +211,7 @@ impl Lower<'_, '_> {
 		let hir::ExprKind::Variable(variable) = self.exprs.get(id).kind else {
 			return Ok(None);
 		};
-		let Some(slot) = self
-			.array_bindings
-			.iter()
-			.rev()
-			.find(|entry| entry.0 == variable)
-			.map(|entry| entry.1)
-		else {
+		let Some(slot) = self.proven_array(variable, self.exprs.get(id).span)? else {
 			return Ok(None);
 		};
 		if id == start {
@@ -200,7 +234,19 @@ impl Lower<'_, '_> {
 		let span = self.exprs.get(local.expr).span;
 		self.emit(Op::Copy { out: slot, value }, span)?;
 		self.pop_to(mark, span)?;
-		self.array_bindings.try_push((*variable, slot))?;
+		self.bind(&local.pat.pat, slot)?;
+		// A write in any branch or loop invalidates this slot as a proof.
+		let rebound = self.exprs.expressions().any(|expr| {
+			let lhs = match expr.kind {
+				hir::ExprKind::Assign(a) => a.lhs,
+				hir::ExprKind::Binary(b) if b.op.is_assign() => b.lhs,
+				_ => return false,
+			};
+			matches!(self.plain(lhs).kind, hir::ExprKind::Variable(v) if v == *variable)
+		});
+		if !rebound {
+			self.array_bindings.try_push((*variable, slot))?;
+		}
 		Ok(true)
 	}
 }

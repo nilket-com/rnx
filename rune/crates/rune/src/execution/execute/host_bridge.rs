@@ -200,6 +200,9 @@ fn witness(tag: Type) -> Result<stock::Value> {
 		| Type::Peekable
 		| Type::Once
 		| Type::Empty
+		| Type::Array
+		| Type::ArrayIter
+		| Type::Snapshot
 		| Type::HashMap
 		| Type::HashSet
 		| Type::VecDeque

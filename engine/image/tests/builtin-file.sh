@@ -18,7 +18,8 @@ cat >terminal.rn <<'RUNE'
 pub fn main(a) { fs::append(a[0], "x")?; panic!("{}", a[1]); }
 RUNE
 cat >refused.rn <<'RUNE'
-pub fn main(a) { fs::append(a[0], "x")?; let _=(1).to::<f64>();42 }
+const fn deferred() { std::io::print(""); 7 }
+pub fn main(a) { fs::append(a[0], "x")?; if false { deferred(); } 42 }
 RUNE
 for code in 0 23; do
 	cat >"exit-$code.rn" <<RUNE

@@ -301,10 +301,8 @@ impl Store {
 		self.structural_hash(d.seed.as_ref().ok_or_else(invalid)?, key, parent_depth)
 	}
 
-	/// Like std::ops::hash, keep one seed across independent calls.
 	pub(super) fn protocol_hash(&self, key: Value) -> Result<u64> {
-		static SEED: once_cell::sync::OnceCell<RandomState> = once_cell::sync::OnceCell::new();
-		self.structural_hash(SEED.get_or_init(RandomState::new), key, 0)
+		self.structural_hash(crate::modules::ops::value_hash_seed(), key, 0)
 	}
 
 	/// Keys of two types with the same bytes must have equal hashes, so that

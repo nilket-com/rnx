@@ -41,6 +41,10 @@ fn equivalence() {
 }
 
 fn checked(text: &str, expected: &str) {
+	run_case(text, expected, true, &[]);
+}
+
+fn run_case(text: &str, expected: &str, fused: bool, trace: &[f64]) {
 	use crate::execution::{
 		execute::Executor,
 		frontend,
@@ -57,15 +61,17 @@ fn checked(text: &str, expected: &str) {
 	)
 	.unwrap_or_else(|e| panic!("{text} {e:?}"));
 	let f = p.function(crate::Hash::type_hash(["main"])).unwrap();
-	assert!(
-		p.code
-			.function(f)
-			.unwrap()
-			.iter_sites
-			.iter()
-			.any(|s| s.predicate().is_some()),
-		"{text}"
-	);
+	if fused {
+		assert!(
+			p.code
+				.function(f)
+				.unwrap()
+				.iter_sites
+				.iter()
+				.any(|s| s.predicate().is_some()),
+			"{text}"
+		);
+	}
 	for native in [false, true] {
 		let mut store = Store::new(Limits::default()).unwrap();
 		let arg = store.root_list(Type::Vec, &[]).unwrap();
@@ -84,6 +90,12 @@ fn checked(text: &str, expected: &str) {
 			let msg = format!("{}", error.message(&p));
 			assert!(msg.contains(expected), "{text} {msg} != {expected}");
 			assert!(error.cleanup_error.is_none());
+		}
+		assert_eq!(store.root_len(&arg).unwrap(), trace.len(), "{text}");
+		for (i, &n) in trace.iter().enumerate() {
+			let v = store.root_get(&arg, i).unwrap();
+			assert_eq!(store.root_scalar(&v).unwrap(), Some(Scalar::F64(n)));
+			store.root_release(v).unwrap();
 		}
 		store.root_release(arg).unwrap();
 		assert_eq!((store.live_entries(), store.payload_bytes()), (0, 0));
@@ -120,11 +132,7 @@ fn routes() {
 			trace,
 			"{line}"
 		);
-		if f[0] == "checked" {
-			checked(&text, f[1]);
-		} else {
-			refused(&text);
-		}
+		run_case(&text, f[1], f[0] == "checked", &trace);
 	}
 }
 

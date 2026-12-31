@@ -92,6 +92,8 @@ impl Payload {
 			Self::Record { fields, .. } | Self::Object { fields, .. } => {
 				AdmissionChildren::Fields(fields.iter())
 			}
+			Self::Snapshot(_) => small(None, None, None),
+			Self::Packed { parts, .. } => AdmissionChildren::Values(parts.iter()),
 			Self::Collection(d) => AdmissionChildren::Values(d.values.iter()),
 			Self::List { values, .. } => AdmissionChildren::Values(values.iter()),
 			Self::Closure { captures, .. } => AdmissionChildren::Values(captures.iter()),

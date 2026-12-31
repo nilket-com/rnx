@@ -124,3 +124,80 @@ and started it at once. While it was open for writing, a child of
 another test could inherit the descriptor, and the start then failed
 with "Text file busy". This happened once in the checks of this record.
 A process of its own now writes the program.
+
+## Results
+
+All numbers of this section come from the reviewed candidate or from the
+signed commit, whose tree is the same.
+
+### Programs and library
+
+The 348 programs of the corpus ran on the plain, Polars and Candle
+builds with native code off and on. All ran on the engine, 178 with a
+value and 170 with an error, and none differs from the forced VM. With a
+host value held in a local, 283 run on the engine with Polars and 0 with
+Candle; the others fall back, and none differs.
+
+`cross` compared 232,185 probes with no unexpected difference. The
+library has 1,881 of 1,887 paths on the engine. The 22 planned ones are
+new, and none was lost. The six that remain are those the plan names.
+
+6,500 random programs, from two seeds, passed arrays through helpers,
+closures, lists, tuples, objects, zips and maps. All ran on the engine.
+3,219 gave a value and 3,281 an error, and none differs from the forced
+VM in status, output or message.
+
+3,500 more also called methods that an array's iterator lacks. 5 of them
+differ, all at a `sort_by`. In 2 the list is being read and only the
+words of the error differ. In 3 a finished chain with `rev` came before.
+The legacy VM then keeps a lease in a register and refuses the sort, and
+the engine runs it. ADR 0516 names this difference. On a plain list 0519
+gives the same answers in both cases.
+
+6,134 generated programs put chains of adapters and consumers on arrays,
+lists and ranges, direct, held in a variable and through helpers. 67 of
+them name an item that does not exist and fail to compile on both. The
+other 6,067 ran on the engine, and 15 differ. In 12 of them one function
+value is used twice, which decision 5 of the plan allows. In 3 a
+`HashSet` prints in another order.
+
+The review ran about 6,200 programs of its own. 12 of them differ. 8
+have a function with the parameter pattern `(x, _)`, which fails on the
+legacy VM and runs on the engine. That fault belongs to the legacy VM. 3
+use a function again after `map`, as decision 5 allows. 1 prints the
+length of a debug text, which lacks the leading `::` of a type name on
+the engine.
+
+The 57 shared contracts, the 19 frozen contracts, the large sum and dot
+matrix, fuel at every chunk boundary and the length probe pass.
+
+In the length probe the largest ratio of the nine scored cells is 1.179,
+with a limit of 1.25. The plain packed row is a control without a limit.
+It reads 1.268, and 1.260 on the base.
+
+### Costs
+
+| Case | Against | Change | Limit |
+| --- | --- | ---: | ---: |
+| startup of `42`, 31,490,281 instructions | 0519 | +0.0403% | 0.2% |
+| worst program, shared_rows | 0517 | +0.1420% | 0.5% |
+| worst loop, any, one call each | 0517 | +0.2904% | 2% |
+| direct sum of 4,096 | 0517 | 0 | 2% |
+
+### The gate and the final
+
+The gate passed all 32 per-record rows and all 32 cumulative rows. Per
+record the counts change by -0.5336% to +0.1514% against ADR 0519. Every
+cumulative row is at least 0.91% below its anchor.
+
+FINAL-v1 on the signed 539f1724 is the one complete final. It passed all
+123 checks in 4,473.3 s (RESULT d8f64171). It started with 183.8 GB free
+by its own record and ended with 124.7 GB. The lowest was 113.3 GB, read
+every 5 s; the start less the peak of the build, 72.3 GB, is 111.5 GB.
+
+The gate of the final (RESULT 31fc9312) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT 0006caaf). Before
+the start, that commit also passed the subjects, the preflight, the
+check of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 24fab795.

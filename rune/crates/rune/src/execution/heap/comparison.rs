@@ -147,9 +147,12 @@ impl Store {
 			Item::Text(_) => Ok(TypeName::String),
 			Item::Pair(..) => Ok(TypeName::Tuple),
 			Item::Value(Value::Heap(h)) => {
-				if matches!(self.compared_payload(h)?, Payload::Host { value, .. } if value.parse_error().is_none())
-				{
-					return Err(error(ErrorKind::Type));
+				if let Payload::Host { tag, value } = self.compared_payload(h)? {
+					// Packed storage has a built-in diagnostic type even though
+					// it shares the host payload representation.
+					if *tag != Type::Array && value.parse_error().is_none() {
+						return Err(error(ErrorKind::Type));
+					}
 				}
 				self.diagnostic_type(Value::Heap(h))
 					.ok_or_else(|| error(ErrorKind::InvalidCode))
@@ -1885,6 +1888,9 @@ pub(super) fn type_hash(tag: Type) -> Result<u64> {
 		Type::Ordering => core::cmp::Ordering::HASH.into_inner(),
 		Type::String => String::HASH.into_inner(),
 		Type::Bytes => rt::Bytes::HASH.into_inner(),
+		Type::Array => crate::packed_array::Array::HASH.into_inner(),
+		Type::ArrayIter => crate::modules::num::array::iterator::ArrayIter::HASH.into_inner(),
+		Type::Snapshot => crate::modules::mem::Snapshot::HASH.into_inner(),
 		Type::HashMap => crate::modules::collections::hash_map::HashMap::HASH.into_inner(),
 		Type::HashSet => crate::modules::collections::hash_set::HashSet::HASH.into_inner(),
 		Type::VecDeque => crate::modules::collections::vec_deque::VecDeque::HASH.into_inner(),

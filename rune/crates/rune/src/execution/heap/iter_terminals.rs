@@ -50,6 +50,12 @@ impl Store {
 		use super::boxed_iterator::Kind;
 		let tag = self.tag(value)?;
 		if tag != Type::Iterator {
+			if tag == Type::Array {
+				return Ok(self
+					.array_owner(value)
+					.map_err(super::packed_array::moved_receiver)?
+					.len());
+			}
 			if matches!(tag, Type::HashMap | Type::HashSet | Type::VecDeque) {
 				let Value::Heap(h) = value else {
 					return Err(err(ErrorKind::InvalidCode));
@@ -374,6 +380,15 @@ impl Store {
 			return Err(err(ErrorKind::InvalidCode));
 		};
 		self.payload(h).map(|_| ())
+	}
+
+	/// An adapter of the library takes its receiver as the first argument. The
+	/// arguments of the next method find it moved.
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn own_source(&mut self, value: Value) -> Result<()> {
+		self.argument(value, 0, super::super::error::MovedAccess::Take)?;
+		self.invalidate(value)
 	}
 
 	/// The least number of elements that `iterator` still has, as far as it

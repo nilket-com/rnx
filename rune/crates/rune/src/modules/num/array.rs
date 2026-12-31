@@ -6,6 +6,10 @@ use crate::{ContextError, Module};
 pub(crate) mod iterator;
 
 pub(super) fn install(module: &mut Module) -> Result<(), ContextError> {
+	#[cfg(feature = "execution")]
+	{
+		module.iter |= crate::function::iter::marker::COLLECTION;
+	}
 	module.ty::<Array>()?;
 	module.function_meta(from_i64_vec)?;
 	module.function_meta(from_f64_vec)?;

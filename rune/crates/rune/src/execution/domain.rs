@@ -801,13 +801,16 @@ mod drain_injection {
 }
 
 #[cfg(test)]
+mod packed_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use std::string::ToString;
-	fn context() -> Context {
+	pub(super) fn context() -> Context {
 		Context::with_default_modules().unwrap()
 	}
-	fn domain(c: &Context) -> ProgramDomain {
+	pub(super) fn domain(c: &Context) -> ProgramDomain {
 		ProgramDomain::new(
 			Limits::default(),
 			ExecutorLimits::default(),
@@ -815,7 +818,7 @@ mod tests {
 		)
 		.unwrap()
 	}
-	fn compile(d: &mut ProgramDomain, c: &Context, s: &str) -> ProgramKey {
+	pub(super) fn compile(d: &mut ProgramDomain, c: &Context, s: &str) -> ProgramKey {
 		let mut sources = Sources::new();
 		sources
 			.insert(crate::Source::new("input", s).unwrap())
@@ -823,7 +826,7 @@ mod tests {
 		d.compile_insert(c, &mut sources, &mut Diagnostics::new(), 0)
 			.unwrap()
 	}
-	fn call(
+	pub(super) fn call(
 		d: &mut ProgramDomain,
 		key: ProgramKey,
 		args: &[&DomainRoot],
@@ -2079,6 +2082,90 @@ pub(crate) mod host_session_tests {
 			d.close().unwrap();
 		}
 	}
+	#[test]
+	fn packed_session_counts_entries_for_restored_receivers() {
+		use crate::execution::heap::packed_array::probes;
+		use core::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+		static EFFECTS: AtomicUsize = AtomicUsize::new(0);
+		let mut c = Context::with_default_modules().unwrap();
+		let mut m = crate::Module::with_crate("domain_host").unwrap();
+		m.opaque_type::<Native>(|_| 1, display).unwrap();
+		m.opaque_factory::<Native, _, _>("make", || {
+			EFFECTS.fetch_add(1, SeqCst);
+			Native
+		})
+		.unwrap();
+		m.associated_function("sum", |_: &Native| {
+			EFFECTS.fetch_add(1, SeqCst);
+			99i64
+		})
+		.unwrap();
+		c.install(m).unwrap();
+		let mut d = domain(&c);
+		let host = make(&mut d, &c);
+		assert_eq!(EFFECTS.load(SeqCst), 1);
+		let empty = d.record().unwrap();
+		for native in [false, true] {
+			d.executor.set_native_enabled(native);
+			for (value, read, result, counts) in [
+				(
+					"std::num::Array::from_f64_vec([2.0,3.0])",
+					"sum() as i64",
+					5,
+					(1, 1),
+				),
+				("[1,2]", "len() as i64", 2, (0, 0)),
+			] {
+				let source = std::format!("pub fn main(s){{let r={value};(#{{}},r)}}");
+				let k = compile(&mut d, &c, &source, &[]).unwrap();
+				let output = call(&mut d, &k, &empty);
+				let h = d.get(&output, 1).unwrap();
+				let source = std::format!(
+					r#"fn probe(x){{x.{read}}}
+					pub fn main(s){{let h=s["h"];let r=probe(h);(#{{}},r)}}"#
+				);
+				let key = compile(&mut d, &c, &source, &[("h", &h)]).unwrap();
+				let state = d.record_from_fields(&[("h", &h)]).unwrap();
+				probes::take();
+				let output = call(&mut d, &key, &state);
+				assert_eq!(probes::take(), counts);
+				let r = d.get(&output, 1).unwrap();
+				assert_eq!(d.scalar(&r).unwrap(), Some(Scalar::I64(result)));
+			}
+			for expr in [
+				"probe(h)",
+				"probe([h][0])",
+				"std::num::Array::sum(h)",
+				"probe(h,1)",
+			] {
+				for (value, bindings) in [
+					("s[\"h\"]", &[("h", &host)][..]),
+					("domain_host::make()", &[][..]),
+				] {
+					let source = std::format!(
+						"fn probe(x){{x.sum()}}
+						pub fn main(s){{let h={value};let r={expr};(#{{}},r)}}"
+					);
+					probes::take();
+					let error = compile(&mut d, &c, &source, bindings).unwrap_err();
+					assert!(
+						error
+							.refusal
+							.is_some_and(|r| std::format!("{r:?}").starts_with("Opaque")
+								&& r != Refusal::OpaqueEnvelope),
+						"{source}: {error:?}"
+					);
+					assert_eq!(probes::take(), (0, 0));
+					assert_eq!(EFFECTS.load(SeqCst), 1);
+				}
+			}
+		}
+		drop((host, empty));
+		d.collect_programs().unwrap();
+		assert_eq!(d.live_counts(), (0, 0, 0));
+		assert_eq!(d.store.payload_bytes(), 0);
+	}
+
 	#[test]
 	fn a_host_value_cannot_enter_a_non_session_program() {
 		let c = context();

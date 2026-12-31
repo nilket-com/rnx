@@ -16,7 +16,7 @@ fn context() -> Context {
 	Context::with_default_modules().unwrap()
 }
 
-fn compile(source: &str, context: &Context) -> Program {
+pub(super) fn compile(source: &str, context: &Context) -> Program {
 	let mut sources = Sources::new();
 	sources.insert(Source::memory(source).unwrap()).unwrap();
 	super::compile_file(&mut sources, context, &mut Diagnostics::new(), 1)

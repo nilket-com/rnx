@@ -74,6 +74,9 @@ fn receiver(context: &Context, hash: Hash) -> Option<Receiver> {
 		"::std::ops::generator::Iter" => "{let g=||{yield 1;yield 2;};g().iter()}",
 		"::std::iter::Skip" => "[1,2].iter().skip(1)",
 		"::std::iter::Take" => "[1,2].iter().take(1)",
+		"::std::num::Array" => "::std::num::Array::filled(2,1.0)",
+		"::std::num::ArrayIter" => "::std::num::Array::filled(2,1.0).iter()",
+		"::std::mem::Snapshot" => "::std::mem::snapshot([1]).unwrap()",
 		"::std::collections::hash_map::HashMap" => "::std::collections::HashMap::from_iter([(1,2)])",
 		"::std::collections::hash_set::HashSet" => "::std::collections::HashSet::from_iter([1])",
 		"::std::collections::vec_deque::VecDeque" => "::std::collections::VecDeque::from_iter([1,2])",
@@ -114,7 +117,7 @@ fn in_names(name: &str, names: &str) -> bool {
 }
 fn iterator(r: &Receiver) -> bool {
 	r.name.starts_with("::std::iter::")
-		|| r.name.ends_with("Iter")
+		|| (r.name.ends_with("Iter") && r.name != "::std::num::ArrayIter")
 		|| in_names(
 			&r.name,
 			"::std::string::Chars ::std::string::Split ::std::object::Keys ::std::object::Values ::std::collections::hash_map::Keys ::std::collections::hash_map::Values ::std::collections::hash_set::Difference ::std::collections::hash_set::Intersection ::std::collections::hash_set::Union",
@@ -155,14 +158,22 @@ fn method_policy(r: &Receiver, name: &str, parameters: &[Hash]) -> Verdict {
 	{
 		return Verdict::Admit;
 	}
+	if let [target] = parameters {
+		match (r.name.as_str(), name) {
+			("::std::i64" | "::std::u64", "to") if *target == f64::HASH => return Verdict::Admit,
+			("::std::f64", "to") if *target == i64::HASH => return Verdict::Admit,
+			("::std::collections::vec_deque::VecDeque", "from")
+				if *target == crate::runtime::Vec::HASH =>
+			{
+				return Verdict::Admit
+			}
+			_ => {}
+		}
+	}
 	if !parameters.is_empty() {
 		return refuse;
 	}
-	if name == "of_val" {
-		refuse
-	} else {
-		Verdict::Admit
-	}
+	Verdict::Admit
 }
 fn protocol_policy(r: &Receiver, name: &str, parameters: &[Hash], inline: bool) -> Verdict {
 	if inline && name == "ADD_ASSIGN" {
@@ -272,7 +283,7 @@ fn generic(context: &Context, parameters: &[Hash]) -> String {
 fn free_policy(item: &str) -> Verdict {
 	if in_names(
 		item,
-		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::is_writable ::std::iter::range ::std::iter::once ::std::iter::empty ::std::cmp::min ::std::cmp::max ::std::ops::hash ::std::ops::partial_eq ::std::ops::eq ::std::ops::partial_cmp ::std::ops::cmp ::std::mem::drop ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
+		"::std::any::type_name_of_val ::std::char::from_i64 ::std::clone::clone ::std::io::dbg ::std::io::print ::std::io::println ::std::is_readable ::std::is_writable ::std::iter::range ::std::iter::once ::std::iter::empty ::std::cmp::min ::std::cmp::max ::std::ops::hash ::std::ops::partial_eq ::std::ops::eq ::std::ops::partial_cmp ::std::ops::cmp ::std::mem::drop ::std::mem::snapshot ::std::panic ::std::vec::Vec::new ::std::vec::Vec::with_capacity ::std::string::String::from ::std::string::String::from_str ::std::i64::parse ::std::u64::parse ::std::f64::parse",
 	) {
 		Verdict::Admit
 	} else {
@@ -383,6 +394,21 @@ fn registry_verdicts_are_live_and_every_metadata_row_is_accounted_for() {
 				} else {
 					let args = arguments(&context, signature, Some(&r), name);
 					let g = generic(&context, parameter_types);
+					if matches!(
+						item.as_str(),
+						"::std::i64::to" | "::std::u64::to" | "::std::f64::to"
+							| "::std::collections::vec_deque::VecDeque::from"
+					) {
+						let input = if name == "from" { "[1]" } else { r.source.as_str() };
+						let policy = method_policy(&r, name, parameter_types);
+						for source in [
+							format!("pub fn main(){{{item}{g}({input})}}"),
+							format!("pub fn main(){{let f={item}{g}; f({input})}}"),
+							format!("fn probe(x){{x.{name}{g}()}} pub fn main(){{probe({})}}", r.source),
+						] {
+							forms.push((source, policy));
+						}
+					}
 					if r.name == "::std::string::String"
 						&& matches!(kind, AssociatedKind::Instance(_))
 						&& parameter_types.is_empty()

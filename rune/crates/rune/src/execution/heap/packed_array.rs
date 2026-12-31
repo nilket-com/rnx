@@ -5,7 +5,34 @@ use super::*;
 use crate::execution::error::{Detail, TypeName};
 use crate::packed_array::{Array, Element, Kind, SetError};
 
+// Count entry into a generated reduction body separately from entry
+// into the kernel after the owner, kind and length checks. Direct calls
+// bypass the generated body. Each test drains its own thread's counts.
+#[cfg(test)]
+pub(crate) mod probes {
+	use core::cell::Cell;
+	std::thread_local! {
+		pub(crate) static CHECKED: Cell<usize> = const { Cell::new(0) };
+		static KERNEL: Cell<usize> = const { Cell::new(0) };
+	}
+	pub(super) fn kernel() {
+		KERNEL.set(KERNEL.get() + 1);
+	}
+	pub(crate) fn take() -> (usize, usize) {
+		(CHECKED.take(), KERNEL.take())
+	}
+}
+
 const FILL_ELEMENTS: usize = 4096;
+
+/// The library converts these receivers and inputs as its first argument.
+#[cold]
+pub(super) fn moved_receiver(error: Error) -> Error {
+	match error.detail {
+		Detail::Moved { access } => error.with_detail(Detail::MovedArgument { arg: 0, access }),
+		_ => error,
+	}
+}
 
 fn element(value: Value) -> Option<Element> {
 	match value {
@@ -89,7 +116,7 @@ impl Store {
 		self.reserve_array(kind, n, bytes)
 	}
 
-	fn reserve_array(&mut self, kind: Kind, n: usize, bytes: usize) -> Result<Value> {
+	pub(super) fn reserve_array(&mut self, kind: Kind, n: usize, bytes: usize) -> Result<Value> {
 		let bytes = bytes
 			.checked_add(host_value::HostValue::array_overhead())
 			.ok_or_else(|| err(ErrorKind::Overflow))?;
@@ -99,12 +126,8 @@ impl Store {
 	}
 	pub(crate) fn publish_array(&mut self, array: Array) -> Result<Value> {
 		let host = host_value::HostValue::from_array(array)?;
-		let nominal = super::super::nominal::intern(
-			crate::hash_in!(crate, ::std::num::Array).into_inner(),
-			"std::num::Array",
-		)?;
 		self.admit(Payload::Host {
-			tag: Type::Host(nominal),
+			tag: Type::Array,
 			value: Box::try_new(host).map_err(crate::alloc::Error::from)?,
 		})
 	}
@@ -290,7 +313,7 @@ impl Store {
 
 	pub(crate) fn array_set(&mut self, receiver: Value, index: Value, value: Value) -> Result<()> {
 		let handle = handle(receiver)?;
-		self.mutable(handle)?;
+		self.mutable(handle).map_err(moved_receiver)?;
 		let index = super::super::execute::index_value(index).map_err(|error| {
 			if error.detail == Detail::None {
 				if let Some(found) = self.diagnostic_type(index) {
@@ -335,12 +358,15 @@ impl Store {
 		// Bound the noninterruptible work between loop back edges.
 		const CHUNK: usize = 64;
 		match (id, args) {
-			(PACK_I64, [src]) => self.start_pack(*src, Kind::I64),
-			(PACK_F64, [src]) => self.start_pack(*src, Kind::F64),
-			(PACK_BOOL, [src]) => self.start_pack(*src, Kind::Bool),
+			(PACK_I64, [src]) => self.start_pack(*src, Kind::I64).map_err(moved_receiver),
+			(PACK_F64, [src]) => self.start_pack(*src, Kind::F64).map_err(moved_receiver),
+			(PACK_BOOL, [src]) => self.start_pack(*src, Kind::Bool).map_err(moved_receiver),
 			(FILLED_ARRAY, [len, fill]) => self.start_fill(*len, *fill),
 			(FILL_CHUNK, [len, fill, dst]) => self.fill_chunk(*len, *fill, *dst),
-			(ARRAY_LEN, [src]) => Ok(Value::U64(self.array_owner(*src)?.len() as u64)),
+			(ARRAY_LEN, [src]) => {
+				let array = self.array_owner(*src).map_err(moved_receiver)?;
+				Ok(Value::U64(array.len() as u64))
+			}
 			(ARRAY_INDEX, [src, index]) => {
 				let i = super::super::execute::index_value(*index).map_err(|error| {
 					if error.detail == Detail::None {
@@ -350,7 +376,7 @@ impl Store {
 					}
 					error
 				})?;
-				let array = self.array_owner(*src)?;
+				let array = self.array_owner(*src).map_err(moved_receiver)?;
 				array.element(i).map(scalar).ok_or_else(|| {
 					err(ErrorKind::IndexOutOfBounds).with_detail(Detail::OutOfRange {
 						index: i,
@@ -359,7 +385,7 @@ impl Store {
 				})
 			}
 			(UNPACK_ARRAY, [src]) => {
-				let n = self.array_owner(*src)?.len();
+				let n = self.array_owner(*src).map_err(moved_receiver)?.len();
 				self.host_room(
 					n.checked_mul(size_of::<Value>())
 						.ok_or_else(|| err(ErrorKind::Overflow))?,
@@ -448,14 +474,16 @@ impl Store {
 		};
 		let failure = |reason| err(ErrorKind::Panic).with_detail(Detail::Reduction(reason));
 		let x = self
-			.array_owner(receiver)?
+			.array_owner(receiver)
+			.map_err(moved_receiver)?
 			.reduction_input(rhs.is_some())
 			.map_err(failure)?;
 		let y = match rhs {
 			Some(other) => Some(
 				self.array_owner(other)
 					.map_err(|e| {
-						if e.kind == ErrorKind::Type {
+						// The library gives one message for every failed borrow.
+						if matches!(e.kind, ErrorKind::Type | ErrorKind::AccessConflict) {
 							failure(crate::packed_array::reduce::DOT_ARGUMENT)
 						} else {
 							e
@@ -466,6 +494,8 @@ impl Store {
 			),
 			None => None,
 		};
+		#[cfg(test)]
+		probes::kernel();
 		crate::packed_array::reduce::dispatch(x, y, fuel, eligible)
 			.map_err(failure)?
 			.map(Value::F64)

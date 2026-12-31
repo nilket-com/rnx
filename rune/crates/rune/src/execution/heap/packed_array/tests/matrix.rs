@@ -489,7 +489,8 @@ fn iterator_denials() {
 #[test]
 #[cfg(not(miri))]
 fn iterator_dynamic() {
-	let p=program("pub fn main(_){let a=std::num::Array::filled(2,1.0);let s=\"abc\";a.iter().map(|v|s+s).collect().len()}");
+	let source = "pub fn main(_){let a=std::num::Array::filled(2,1.0);let s=\"abc\";a.iter().map(|v|s+s).collect().len()}";
+	let p = program(source);
 	let id = p.function(Hash::type_hash(["main"])).unwrap();
 	for enabled in [false, true] {
 		let mut e = Executor::new().unwrap();
@@ -498,6 +499,10 @@ fn iterator_dynamic() {
 		let arg = s.root_unit();
 		let err = e.invoke(&p, &mut s, id, &[&arg], 100).unwrap_err();
 		assert_eq!(err.error.detail, Detail::Reduction(RESULT));
+		assert_eq!(
+			err.error.location.unwrap().start as usize,
+			source.find("a.iter()").unwrap()
+		);
 		assert_eq!((s.live_entries(), s.payload_bytes()), (0, 0));
 	}
 }

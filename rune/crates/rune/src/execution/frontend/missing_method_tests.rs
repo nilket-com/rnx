@@ -280,6 +280,9 @@ fn every_builtin_identity_is_a_proven_receiver() {
 		T::Chars,
 		T::Skip,
 		T::Take,
+		T::Array,
+		T::ArrayIter,
+		T::Snapshot,
 		T::HashMap,
 		T::HashSet,
 		T::VecDeque,
@@ -338,6 +341,9 @@ fn every_builtin_identity_is_a_proven_receiver() {
 			| T::Chars
 			| T::Skip
 			| T::Take
+			| T::Array
+			| T::ArrayIter
+			| T::Snapshot
 			| T::HashMap
 			| T::HashSet
 			| T::VecDeque
@@ -591,6 +597,9 @@ fn byte_targets_pin_handlers_even_for_direct_calls() {
 /// One expression for each kind of receiver. Some are lowered in a way of
 /// their own when they stand directly before a method.
 const RECEIVERS: &[&str] = &[
+	"std::num::Array::filled(2,1.0)",
+	"std::num::Array::filled(2,1.0).iter()",
+	"std::mem::snapshot([1]).unwrap()",
 	"5",
 	"5u64",
 	"2.5",
@@ -645,7 +654,7 @@ fn library_names(context: &Context) -> std::collections::BTreeSet<std::string::S
 	use crate::compile::meta::{AssociatedKind, Kind};
 	use std::string::ToString;
 	// Those without a body.
-	const LEFT_OUT: &str = "keys of_val values";
+	const LEFT_OUT: &str = "keys values";
 	let names: std::collections::BTreeSet<_> = context
 		.file_inventory_metas()
 		.iter()

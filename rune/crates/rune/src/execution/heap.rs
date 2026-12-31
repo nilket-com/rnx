@@ -37,6 +37,7 @@ mod opaque;
 mod opaque_tests;
 mod owned_output;
 pub(super) mod packed_array;
+mod packed_values;
 mod parse_number;
 mod streams;
 mod string_builder;
@@ -205,6 +206,11 @@ enum Payload {
 	},
 	// Only discard and a compiler-proven local length read can use this leaf.
 	Bytes(Vec<u8>),
+	Snapshot(crate::runtime::Snapshot),
+	Packed {
+		parts: Vec<Value>,
+		visit: Option<Box<packed_values::Visit>>,
+	},
 	Collection(Box<collections::Data>),
 }
 
@@ -292,6 +298,17 @@ impl Payload {
 		let bytes = match self {
 			Self::Object { .. } => return self.object_bytes(),
 			Self::Host { value, .. } => Some(value.bytes),
+			Self::Snapshot(_) => Some(size_of::<usize>()),
+			Self::Packed { parts, visit } => parts
+				.capacity()
+				.checked_mul(size_of::<Value>())
+				.and_then(|n| {
+					n.checked_add(if visit.is_some() {
+						size_of::<packed_values::Visit>()
+					} else {
+						0
+					})
+				}),
 			Self::Collection(data) => Some(data.bytes()),
 			Self::Moved(_) => Some(0),
 			Self::HostFunction { .. } => {
@@ -348,6 +365,8 @@ impl Payload {
 			Self::Record { fields, .. } | Self::Object { fields, .. } => {
 				Children::Fields(fields.iter())
 			}
+			Self::Snapshot(_) => Children::Empty,
+			Self::Packed { parts, .. } => Children::Values(parts.iter()),
 			Self::Collection(data) => Children::Values(data.values.iter()),
 			Self::List { values, .. } => Children::Values(values.iter()),
 			Self::Closure { captures, .. } => Children::Values(captures.iter()),
@@ -369,6 +388,8 @@ impl Payload {
 	fn tag(&self) -> Type {
 		match self {
 			Self::Object { .. } => Type::Object,
+			Self::Snapshot(_) => Type::Snapshot,
+			Self::Packed { .. } => Type::ArrayIter,
 			Self::Collection(data) => data.tag,
 			Self::Moved(tag) => *tag,
 			Self::String(_) => Type::String,
@@ -721,6 +742,8 @@ impl Store {
 				.iter()
 				.filter(|(_, value)| matches!(value, Value::Heap(_)))
 				.count(),
+			Payload::Snapshot(_) => 0,
+			Payload::Packed { parts, .. } => parts.iter().copied().map(Self::heap_edge).sum(),
 			Payload::Collection(data) => data.values.iter().copied().map(Self::heap_edge).sum(),
 			Payload::List { values, .. } => values
 				.iter()

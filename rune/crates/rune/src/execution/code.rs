@@ -1476,6 +1476,9 @@ fn number_intrinsic(id: u32) -> Option<CertifiedIntrinsic> {
 				| crate::function::methods::ByteFunction::AS_BYTES_ID => 1,
 				HOLD_VECTOR => 2,
 				VEC_CAPACITY => 1,
+				id if crate::function::packed::Operation::from_id(id).is_some() => {
+					crate::function::packed::Operation::from_id(id)?.arity()
+				}
 				id if crate::function::collections::Operation::from_id(id).is_some() => {
 					crate::function::collections::Operation::from_id(id)?.arity()
 				}

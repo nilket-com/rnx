@@ -105,5 +105,32 @@
         }
       ]
     }
+  },
+  "packed_values": {
+    "collect": [
+      "0x0",
+      1,
+      12,
+      [
+        "Call { out: 2, function: 2147497227, args_start: 0, args_len: 1 }",
+        "Call { out: 9, function: 2147497228, args_start: 1, args_len: 1 }",
+        "Call { out: 10, function: 2147497229, args_start: 2, args_len: 1 }",
+        "Call { out: 11, function: 2147497230, args_start: 3, args_len: 1 }",
+        "Call { out: 3, function: 2147497232, args_start: 4, args_len: 1 }",
+        "Branch { condition: 3, yes: 7, no: 6 }",
+        "Return { value: 11 }",
+        "Call { out: 4, function: 2147497233, args_start: 5, args_len: 1 }",
+        "Call { out: 5, function: 2147497234, args_start: 6, args_len: 1 }",
+        "Is { out: 3, value: 5, tag: Unit, negate: false }",
+        "Branch { condition: 3, yes: 14, no: 11 }",
+        "CallValue { out: 6, value: 5, args_start: 7, args_len: 1 }",
+        "Call { out: 4, function: 2147497235, args_start: 8, args_len: 1 }",
+        "Jump { target: 8 }",
+        "Literal { out: 7, value: Bool(true) }",
+        "Call { out: 8, function: 2147497231, args_start: 9, args_len: 2 }",
+        "Call { out: 8, function: 2147497236, args_start: 11, args_len: 3 }",
+        "Jump { target: 4 }"
+      ]
+    ]
   }
 }

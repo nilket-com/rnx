@@ -399,6 +399,10 @@ impl Store {
 			return match self.numbered::<false>(value, i) {
 				Err(e) if matches!(e.detail, Detail::TupleIndexGet { .. }) => {
 					let target = self.index_type(value)?;
+					if target == TypeName::Array {
+						return self
+							.array_operation(super::super::code::ARRAY_INDEX, &[value, index]);
+					}
 					if matches!(target, TypeName::HashMap | TypeName::VecDeque) {
 						return self.collection_index(value, index, None);
 					}
@@ -463,6 +467,9 @@ impl Store {
 					found: self.index_type(index)?,
 				},
 			));
+		}
+		if self.index_tag(value)? == Some(Type::Array) {
+			return self.array_operation(super::super::code::ARRAY_INDEX, &[value, index]);
 		}
 		if matches!(self.index_tag(value)?, Some(Type::HashMap | Type::VecDeque)) {
 			return self.collection_index(value, index, None);
@@ -562,6 +569,9 @@ impl Store {
 					e
 				}
 			});
+		}
+		if self.index_tag(value)? == Some(Type::Array) {
+			return self.array_set(value, index, new);
 		}
 		if matches!(self.index_tag(value)?, Some(Type::HashMap | Type::VecDeque)) {
 			return self.collection_index(value, index, Some(new)).map(|_| ());

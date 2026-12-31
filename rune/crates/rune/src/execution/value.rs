@@ -158,6 +158,12 @@ pub enum Type {
 	Future,
 	/// `std::stream::Stream`.
 	Stream,
+	/// `std::num::Array`.
+	Array,
+	/// `std::num::ArrayIter`.
+	ArrayIter,
+	/// `std::mem::Snapshot`.
+	Snapshot,
 	/// `std::collections::hash_map::HashMap`.
 	HashMap,
 	/// `std::collections::hash_set::HashSet`.

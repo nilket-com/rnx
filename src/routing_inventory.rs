@@ -1106,6 +1106,9 @@ fn synchronous_and_byte_boundaries() -> Result<Json> {
 			| Type::Union
 			| Type::VecDequeIter
 			| Type::GeneratorIter => "iterator type value",
+			Type::Array => "Array",
+			Type::ArrayIter => "ArrayIter",
+			Type::Snapshot => "Snapshot",
 			Type::HashMap => "HashMap",
 			Type::HashSet => "HashSet",
 			Type::VecDeque => "VecDeque",

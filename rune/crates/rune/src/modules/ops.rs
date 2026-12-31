@@ -18,7 +18,11 @@ use crate::runtime::{
 };
 use crate::{ContextError, Module};
 
-static STATE: OnceCell<RandomState> = OnceCell::new();
+/// Both executors share the free hash seed. Each map and set owns its own.
+pub(crate) fn value_hash_seed() -> &'static RandomState {
+	static STATE: OnceCell<RandomState> = OnceCell::new();
+	STATE.get_or_init(RandomState::new)
+}
 
 /// Overloadable operators and associated types.
 #[rune::module(::std::ops)]
@@ -352,8 +356,7 @@ fn cmp(lhs: Value, rhs: Value) -> Result<Ordering, VmError> {
 /// ```
 #[rune::function(keep)]
 fn hash(value: Value) -> Result<u64, VmError> {
-	let state = STATE.get_or_init(RandomState::new);
-	let mut hasher = Hasher::new_with(state);
+	let mut hasher = Hasher::new_with(value_hash_seed());
 
 	Value::hash_with(&value, &mut hasher, &mut EnvProtocolCaller)?;
 

@@ -6628,9 +6628,7 @@ file::string_parse_matches_stock_in_file_runs	rust.binding	stock	stock	1
 file	rust.fn	counted_packed_updates_match_stock_through_an_alias_and_on_short_inputs	stock	1
 file	rust.fn	legacy_fallback_and_forced_legacy_keep_the_visible_store_prefix	legacy	2
 file::a_file_can_pack_read_alias_and_unpack_each_type	rust.binding	stock	stock	1
-file::compare_write_routes	rust.binding	legacy	legacy	1
 file::packing_reports_the_invalid_argument_or_element	rust.binding	stock	stock	1
-file::unproven_array_uses_fall_back_before_file_effects	rust.binding	stock	stock	1
 @	tests/repl_execution.rs
 file	rust.fn	default_stays_legacy_and_execution_session_is_sticky_across_reset	legacy	1
 @	tests/routing_cli.rs

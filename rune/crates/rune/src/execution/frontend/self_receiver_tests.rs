@@ -526,6 +526,15 @@ fn self_receiver_native_families_preserve_m3_lowering_or_match_stock() {
 				let pc = insertion["at"].as_u64().unwrap() as usize;
 				body.splice(pc..pc, insertion["ops"].as_array().unwrap().iter().cloned());
 			}
+			// The dynamic branch of S::run also needs the ArrayIter::collect
+			// body. Keep the exact 0325 instructions for S and pin the new
+			// function separately, including its scratch slots and branches.
+			if row["name"] == "collect" {
+				expected
+					.as_array_mut()
+					.unwrap()
+					.push(contract["packed_values"]["collect"].clone());
+			}
 			assert_eq!(
 				serde_json::to_value(ops).unwrap(),
 				expected,

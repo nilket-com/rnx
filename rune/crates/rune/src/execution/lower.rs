@@ -13,6 +13,7 @@ mod async_blocks;
 mod collections;
 mod dynamic_methods;
 mod packed_array;
+mod packed_values;
 pub(super) use dynamic_methods::native_function as native_method_function;
 pub(super) use held::library_function;
 mod generators;
@@ -3124,9 +3125,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		};
 
-		if packed_array::constructor(hash).is_some() {
-			return Err(self.refused(span, Refusal::Native));
-		}
 		if let Some(with_capacity) = vec_constructors::constructor(hash) {
 			return self.call_vec_constructor(call, with_capacity, out, span);
 		}
@@ -3245,30 +3243,18 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		if hash == name_hash
-			&& ((hash == Hash::ident("sum") && call.args.is_empty())
-				|| (hash == Hash::ident("dot") && call.args.len() == 1))
+		if hash == Hash::ident("of_val")
+			&& self
+				.context
+				.any_function(crate::function::pipeline::TYPE_OF_ASSOC)
 		{
-			if let Some(array) = self.array_operand(target)? {
-				if let [other] = call.args {
-					let Some(rhs) = self.array_operand(*other)? else {
-						return Err(self.refused(span, Refusal::Native));
-					};
-					return self.emit_array_call(super::code::ARRAY_DOT, &[array, rhs], out, span);
-				}
-				return self.emit_array_call(super::code::ARRAY_SUM, &[array], out, span);
-			}
+			self.metatype(span)?;
 		}
-		if hash == name_hash
-			&& call.args.is_empty()
-			&& (hash == Hash::ident("len") || hash == Hash::ident("to_vec"))
+		if self.file_locals
+			&& hash == name_hash
+			&& self.call_array(call, target, hash, out, span)?
 		{
-			if let Some(array) = self.array_operand(target)? {
-				if hash == Hash::ident("len") {
-					return self.emit_array_call(super::code::ARRAY_LEN, &[array], out, span);
-				}
-				return self.convert_array(super::code::UNPACK_ARRAY, array, out, span);
-			}
+			return Ok(());
 		}
 		if self.generator_locals.is_some() && self.local_generator_next(call, out, span)? {
 			return Ok(());
@@ -3491,7 +3477,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return self.call_number_method(call, target, method, hash != name_hash, out, span);
 		}
 		if name_hash == Hash::ident("collect")
-			&& crate::function::collections::collect(hash).is_some()
+			&& (hash == name_hash || crate::function::collections::collect(hash).is_some())
 		{
 			return self.call_dynamic_method(call, target, hash, out, span);
 		}
@@ -3821,6 +3807,9 @@ fn type_tag(hash: Hash) -> Option<Type> {
 	} else if hash == <core::result::Result<crate::runtime::Value, crate::runtime::Value> as crate::TypeHash>::HASH { Type::Result
 	} else if hash == crate::runtime::Object::HASH { Type::Object
 	} else if hash == crate::runtime::Generator::HASH { Type::Generator
+	} else if hash == crate::packed_array::Array::HASH { Type::Array
+	} else if hash == crate::modules::num::array::iterator::ArrayIter::HASH { Type::ArrayIter
+	} else if hash == crate::modules::mem::Snapshot::HASH { Type::Snapshot
 	} else if hash == crate::modules::collections::hash_map::HashMap::HASH { Type::HashMap
 	} else if hash == crate::modules::collections::hash_set::HashSet::HASH { Type::HashSet
 	} else if hash == crate::modules::collections::vec_deque::VecDeque::HASH { Type::VecDeque
