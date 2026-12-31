@@ -27,6 +27,8 @@ pub(crate) struct DomainSession {
 	declarations: BTreeMap<String, Declaration>,
 	/// The types of inputs that ran and failed, as in `Session`.
 	strays: modules::Types,
+	/// The modules in Rune, brought by an extension, that an input has used.
+	scripts: Vec<rune::ItemBuf>,
 	names: BTreeSet<String>,
 	inputs: Vec<Input>,
 	/// Where module files are found: empty, for the current directory.
@@ -82,6 +84,7 @@ impl DomainSession {
 			state: BTreeMap::new(),
 			declarations: BTreeMap::new(),
 			strays: modules::Types::new(),
+			scripts: Vec::new(),
 			names: BTreeSet::new(),
 			inputs: Vec::new(),
 			directory: Default::default(),
@@ -153,6 +156,7 @@ impl DomainSession {
 		self.domain = replacement;
 		self.declarations.clear();
 		self.strays.clear();
+		self.scripts.clear();
 		self.names.clear();
 		self.inputs.clear();
 		self.numberings.clear();
@@ -441,6 +445,15 @@ impl DomainSession {
 		Ok(self.after_cleanup(result, collected))
 	}
 
+	#[cfg(test)]
+	pub(crate) fn scripts(&self) -> &[rune::ItemBuf] {
+		&self.scripts
+	}
+
+	fn sources(&self) -> std::result::Result<Sources, Failure> {
+		Sources::new().with_scripts(&self.scripts).map_err(fault)
+	}
+
 	fn eval_inner(
 		&mut self,
 		input: &str,
@@ -481,7 +494,7 @@ impl DomainSession {
 				"execution session does not support source loading".into(),
 			));
 		}
-		let mut sources = Sources::new();
+		let mut sources = self.sources()?;
 		sources
 			.insert(Source::memory(&generated.text).map_err(|e| fault(e.to_string()))?)
 			.map_err(|e| fault(e.to_string()))?;
@@ -518,7 +531,7 @@ impl DomainSession {
 		if awaits {
 			generated = p.generate(true);
 			self.last_generated = generated.text.clone();
-			sources = Sources::new();
+			sources = self.sources()?;
 			sources
 				.insert(Source::memory(&generated.text).map_err(|e| fault(e.to_string()))?)
 				.map_err(|e| fault(e.to_string()))?;
@@ -540,21 +553,28 @@ impl DomainSession {
 			Ok(k) => k,
 			Err(e) => {
 				use rune::execution::error::Refusal;
+				// An offset in a module of an extension is none in the input.
+				let place = |f: &rune::diagnostics::FatalDiagnostic| {
+					let own = f.source_id() == SourceId::new(0);
+					let error = f.as_compile_error().filter(|_| own)?;
+					generated.map.locate(error.span().range().start)
+				};
 				let first = diagnostics.diagnostics().iter().find_map(|d| match d {
-					rune::diagnostics::Diagnostic::Fatal(f) => f
-						.as_compile_error()
-						.map(|e| (e.to_string(), e.span().range().start)),
+					rune::diagnostics::Diagnostic::Fatal(f) => {
+						f.as_compile_error().map(|e| (e.to_string(), place(f)))
+					}
 					_ => None,
 				});
-				let at = first
-					.as_ref()
-					.map(|(_, at)| *at)
-					.or(e.location.map(|l| l.start as usize));
-				let at = at
-					.and_then(|at| generated.map.locate(at))
-					.unwrap_or((number, 0.into()));
+				let at = match &first {
+					Some((_, at)) => *at,
+					None => e
+						.location
+						.filter(|l| l.source == 0)
+						.and_then(|l| generated.map.locate(l.start as usize)),
+				};
+				let at = at.unwrap_or((number, 0.into()));
 
-				if let Some((error, reason)) = diagnostics.diagnostics().iter().find_map(|d| {
+				if let Some((origin, reason)) = diagnostics.diagnostics().iter().find_map(|d| {
 					let rune::diagnostics::Diagnostic::Fatal(f) = d else {
 						return None;
 					};
@@ -565,21 +585,18 @@ impl DomainSession {
 						let binding = error.retained_async_move_refusal()?;
 						remedy::retained_async_move(binding)
 					};
-					Some((error, reason))
+					Some((place(f), reason))
 				}) {
-					let origin = generated
-						.map
-						.locate(error.span().range().start)
-						.unwrap_or(at);
+					let origin = origin.unwrap_or(at);
 					return Err(self.refused_at(&reason, origin.0, origin.1));
 				}
-				if let Some((error, function, caller, as_value, remove_await)) =
+				if let Some((origin, function, caller, as_value, remove_await)) =
 					diagnostics.diagnostics().iter().find_map(|d| match d {
 						rune::diagnostics::Diagnostic::Fatal(f) => {
 							let error = f.as_compile_error()?;
 							let (function, caller, as_value, remove_await) =
 								error.script_await_refusal()?;
-							Some((error, function, caller, as_value, remove_await))
+							Some((place(f), function, caller, as_value, remove_await))
 						}
 						_ => None,
 					}) {
@@ -587,10 +604,7 @@ impl DomainSession {
 					let function = function.trim_start_matches("::");
 					let caller = caller.to_string();
 					let caller = caller.trim_start_matches("::");
-					let mut origin = generated
-						.map
-						.locate(error.span().range().start)
-						.unwrap_or(at);
+					let mut origin = origin.unwrap_or(at);
 					// Every retained body is compiled before any effect. A changed
 					// declaration that invalidates an earlier caller is rejected here;
 					// its proposed declaration set never replaces the live one.
@@ -666,7 +680,7 @@ impl DomainSession {
 
 				let origin = first
 					.as_ref()
-					.and_then(|(_, o)| generated.map.locate(*o))
+					.and_then(|(_, at)| *at)
 					.and_then(|(i, o)| self.origin(i, o));
 				return Err(Failure::Compile {
 					message: first
@@ -677,6 +691,10 @@ impl DomainSession {
 			}
 		};
 		self.maps.insert(number as u64, generated.map);
+		let scripts = sources.scripts().iter().map(|item| item.try_clone());
+		self.scripts = scripts
+			.collect::<std::result::Result<_, _>>()
+			.map_err(fault)?;
 		hold_types(&mut self.strays, &self.declarations, &p.declarations);
 		let result = (|| {
 			let fields: Vec<_> = p

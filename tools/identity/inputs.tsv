@@ -686,6 +686,7 @@ RE	source	100644	rune/crates/rune/src/statics.rs
 RE	source	100644	rune/crates/rune/src/support.rs
 RE	source	100644	rune/crates/rune/src/worker/import.rs
 RE	source	100644	rune/crates/rune/src/worker/mod.rs
+RE	source	100644	rune/crates/rune/src/worker/scripts.rs
 RE	source	100644	rune/crates/rune/src/worker/task.rs
 RE	source	100644	rune/crates/rune/src/worker/wildcard_import.rs
 REH	recipe	100644	rune/examples/Cargo.toml

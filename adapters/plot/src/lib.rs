@@ -39,9 +39,28 @@ fn png_owned(page: OwnedTreeInput, scale: &str) -> Result<Result<Value, String>,
 	})
 }
 
+/// The modules in Rune, `plot::chart` and `plot::page`. A script can also have
+/// a copy of a file beside it and declare that.
+const SCRIPTS: [(&str, &str); 2] = [
+	("chart", include_str!("../rune/chart.rn")),
+	("page", include_str!("../rune/page.rn")),
+];
+
+/// The public functions of a module in Rune, each with its call as its help.
+fn calls(name: &str, source: &'static str) -> impl Iterator<Item = (String, &'static str)> {
+	source.lines().filter_map(move |line| {
+		let call = line.strip_prefix("pub fn ")?.strip_suffix(" {")?;
+		let function = call.split('(').next()?;
+		Some((format!("plot::{name}::{function}"), call))
+	})
+}
+
 /// Register the opt-in plot namespace and its help entries.
 pub fn build(module: &mut Module) -> Result<Vec<(String, &'static str)>, String> {
 	picture::install(module)?;
+	for (name, source) in SCRIPTS {
+		module.script(name, source).map_err(|e| e.to_string())?;
+	}
 	module
 		.host_function_binary_trees(
 			"text_width",
@@ -67,7 +86,7 @@ pub fn build(module: &mut Module) -> Result<Vec<(String, &'static str)>, String>
 			PNG_RESULT,
 		)
 		.map_err(|e| e.to_string())?;
-	Ok(vec![
+	let mut help = vec![
 		(
 			"plot::show".into(),
 			"show(page) -> Result<Picture>: display a 2x PNG as a notebook result",
@@ -84,5 +103,24 @@ pub fn build(module: &mut Module) -> Result<Vec<(String, &'static str)>, String>
 			"plot::png".into(),
 			"png(page, scale) -> Result<Bytes>: draw a PNG at a scale such as \"2x\" (files or the legacy REPL)",
 		),
-	])
+	];
+	for (name, source) in SCRIPTS {
+		help.extend(calls(name, source));
+	}
+	Ok(help)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn help_has_each_public_function_of_the_modules() {
+		for (name, source) in SCRIPTS {
+			let calls: Vec<_> = calls(name, source).collect();
+			assert_eq!(calls.len(), source.matches("pub fn ").count(), "{name}");
+		}
+		let line = ("plot::chart::line".to_owned(), "line(x, y)");
+		assert!(calls("chart", SCRIPTS[0].1).any(|call| call == line));
+	}
 }

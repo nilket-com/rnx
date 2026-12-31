@@ -22,14 +22,6 @@ fn canonical_record(record: &Json) -> Json {
 	json!({"observation":observation,"logical":record["logical"],"diagnostics":record["diagnostics"]})
 }
 
-/// Stock outcomes of a wrong-count call that `CallOffset` let run: stock
-/// checks the count only on calls it does not rewrite to an offset.
-const STOCK_DEFECTS: [&str; 3] = [
-	"too-many-runs",
-	"too-few-leaks-empty",
-	"unbounded-recursion",
-];
-
 /// `stock` is the live legacy run of the same case as `fresh`.
 #[cfg(target_os = "linux")]
 fn verify_case(
@@ -67,6 +59,7 @@ fn verify_case(
 	let rule = &super::object_order::admitted(include_str!("0279_contract_updates.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0337_method_refusals.json"), rule);
 	let rule = &super::object_order::admitted(include_str!("0347_admissions.json"), rule);
+	let rule = &super::object_order::admitted(include_str!("0521_count_updates.json"), rule);
 	assert_eq!(rule["index"], index);
 	assert_eq!(rule["label"], case["label"]);
 	assert_eq!(rule["source_sha256"], case["source_sha256"]);
@@ -88,19 +81,9 @@ fn verify_case(
 	}
 	assert_eq!(audit["cleanup_error"], false);
 	let classification = rule["classification"].as_str().unwrap();
-	let refused = !matches!(
-		classification,
-		"Exact" | "Intentional-D1" | "Intentional-count"
-	);
+	let refused = !matches!(classification, "Exact" | "Intentional-D1");
 	assert_eq!(audit["invoked"], !refused);
 	assert_eq!(audit["reuse_used_fallback"], refused);
-	match rule.get("stock_defect") {
-		None => (),
-		Some(defect) => {
-			assert_eq!(classification, "Intentional-count");
-			assert!(STOCK_DEFECTS.contains(&defect.as_str().unwrap()));
-		}
-	}
 	if classification == "Exact" {
 		assert_eq!(canonical_record(actual), canonical_record(stock));
 	} else if classification == "Intentional-D1" {
@@ -136,23 +119,6 @@ fn verify_case(
 		assert_eq!(f["events"], s["events"]);
 		assert_eq!(f["reuse"], s["reuse"]);
 		assert_eq!(execution["diagnostics"], expected["diagnostics"]);
-	} else if classification == "Intentional-count" {
-		// Stock runs on with a wrong count when it has already assembled the
-		// function. The engine reports the counts that the caller wrote.
-		let (given, wanted) = (&rule["counts"][0], &rule["counts"][1]);
-		let outcome = &actual["observation"]["outcome"];
-		assert_eq!(outcome["status"], "error");
-		assert_eq!(outcome["class"], "ArgumentCount");
-		assert_eq!(
-			outcome["kind"],
-			format!("BadArgumentCount {{ actual: {given}, expected: {wanted} }}")
-		);
-		assert_ne!(stock["observation"]["outcome"]["class"], "ArgumentCount");
-		assert!(rule.get("stock_defect").is_some());
-		assert_eq!(
-			actual["observation"]["reuse"],
-			stock["observation"]["reuse"]
-		);
 	} else {
 		// A located, classified refusal: the program runs on stock instead.
 		let outcome = &actual["observation"]["outcome"];

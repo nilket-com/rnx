@@ -17,6 +17,7 @@ pub(crate) use self::compile_visitor::NoopCompileVisitor;
 
 pub(crate) mod context;
 pub use self::context::Context;
+pub(crate) use self::context::Script;
 
 pub(crate) mod context_error;
 pub use self::context_error::ContextError;

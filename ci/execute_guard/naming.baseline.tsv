@@ -1630,7 +1630,6 @@ file	rust.fn	legacy_child	legacy	1
 file::contract	rust.binding	fresh	fresh	1
 file::contract	rust.binding	stock	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt/wrong_arity/contract.rs
-file	rust.ItemConst	STOCK_DEFECTS	stock	1
 file::verify_case	rust.binding	stock	stock	1
 file::verify_case	rust.parameter	fresh	fresh	1
 file::verify_case	rust.parameter	stock_run	stock	1

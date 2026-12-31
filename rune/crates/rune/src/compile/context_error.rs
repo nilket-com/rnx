@@ -70,6 +70,12 @@ pub enum ContextError {
 		name: Box<str>,
 		index: usize,
 	},
+	ConflictingScript {
+		item: ItemBuf,
+	},
+	ScriptOutsideCrate {
+		item: ItemBuf,
+	},
 	ConflictingModule {
 		item: ItemBuf,
 		hash: Hash,
@@ -290,6 +296,15 @@ impl fmt::Display for ContextError {
 					f,
 					"Index function `{name}` for index `{index}` and type `{type_info}` already exists"
 				)?;
+			}
+			ContextError::ConflictingScript { item } => {
+				write!(
+					f,
+					"Module `{item}` in Rune conflicts with an item of the same name"
+				)?;
+			}
+			ContextError::ScriptOutsideCrate { item } => {
+				write!(f, "Module `{item}` in Rune is not directly in a crate")?;
 			}
 			ContextError::ConflictingModule { item, hash } => {
 				write!(f, "Module `{item}` with hash `{hash}` already exists")?;

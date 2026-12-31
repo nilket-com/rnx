@@ -817,3 +817,160 @@ fn a_kept_generator_advances_beside_a_method_of_its_name() {
 	both.shows("other::Other.next()", "100");
 	both.shows("let sum = 0; for n in kept { sum += n; } sum", "9");
 }
+
+/// A native module that brings one in Rune.
+fn with_script() -> Both {
+	let context = || {
+		let mut context = context();
+		let mut module = rune::Module::with_crate("words").unwrap();
+		module.host_function("twice", |n: i64| n * 2).unwrap();
+		module.script("part", WORDS).unwrap();
+		context.install(module).unwrap();
+		context
+	};
+	Both {
+		vm: Session::new(context()).unwrap(),
+		execution: DomainSession::new(context(), DEFAULT_CEILING).unwrap(),
+	}
+}
+
+#[test]
+fn a_kept_value_of_a_native_modules_script_keeps_its_methods() {
+	let mut both = with_script();
+	both.shows("words::twice(4)", "8");
+	both.shows(r#"let kept = words::part::part("a");"#, "()");
+	// None of these names the module.
+	both.shows(r#"kept.set("n", 2).get("n")"#, "2");
+	both.shows("let list = [kept]; let map = #{ kept: kept };", "()");
+	both.shows(r#"list[0].get("name")"#, "\"a\"");
+	both.shows(r#"map.kept.set("n", 5).get("n")"#, "5");
+	both.shows("fn made(name) { words::part::part(name) }", "()");
+	both.shows(r#"made("b").get("name")"#, "\"b\"");
+}
+
+#[test]
+fn a_failed_input_can_leave_a_value_of_a_script() {
+	let mut both = with_script();
+	both.shows("let list = [];", "()");
+	both.fails_with(
+		r#"list.push(words::part::part("a")); list[9]"#,
+		&["runtime error"],
+	);
+	both.shows(r#"list[0].get("name")"#, "\"a\"");
+	// One that does not compile made no value and loads nothing.
+	let mut both = with_script();
+	both.fails_with("words::part::part(1); missing", &["missing"]);
+	assert!(both.vm.scripts.is_empty() && both.execution.scripts().is_empty());
+}
+
+#[test]
+fn a_later_input_that_leaves_out_an_argument_fails() {
+	let mut both = with_script();
+	both.shows(r#"let kept = words::part::part("a");"#, "()");
+	both.fails_with(
+		"words::part::part()",
+		&["Wrong number of arguments 0, expected 1", "input 2, line 1"],
+	);
+	both.shows("fn made() { words::part::part() }", "()");
+	both.fails_with("made()", &["Wrong number of arguments 0, expected 1"]);
+}
+
+#[test]
+fn a_reset_forgets_the_scripts() {
+	let mut both = with_script();
+	both.shows(r#"let kept = words::part::part("a");"#, "()");
+	assert_eq!(
+		(both.vm.scripts.len(), both.execution.scripts().len()),
+		(1, 1)
+	);
+	both.vm.reset();
+	both.execution.reset();
+	assert!(both.vm.scripts.is_empty() && both.execution.scripts().is_empty());
+	both.shows("1 + 1", "2");
+	assert!(both.vm.scripts.is_empty() && both.execution.scripts().is_empty());
+	both.shows(r#"words::part::part("b").get("name")"#, "\"b\"");
+}
+
+#[test]
+fn an_error_in_a_script_is_placed_at_the_call_in_the_input() {
+	let mut both = with_script();
+	both.fails_with(
+		"let a = 1;\n  words::part::fails(a)",
+		&["input 1, line 2, column 3", "missing"],
+	);
+	both.shows("fn calls(x) {\n  words::part::fails(x)\n}", "()");
+	both.fails_with("calls(1)", &["input 2, line 2, column 3", "missing"]);
+	both.fails_with(
+		"words::part::nothing()",
+		&["input 4, line 1, column 1", "nothing"],
+	);
+}
+
+/// `rnx eval` runs one input in a session of its own.
+#[test]
+fn an_error_in_a_script_is_placed_at_the_call_in_a_one_shot_input() {
+	use crate::engine::{EngineChoice, Options};
+	for choice in [EngineChoice::Auto, EngineChoice::Legacy] {
+		for (input, place) in [
+			(
+				"let a = 1;\n  words::part::fails(a)",
+				"input 1, line 2, column 3",
+			),
+			(
+				"fn calls(x) {\n  words::part::fails(x)\n}\ncalls(1)",
+				"input 1, line 2, column 3",
+			),
+			("let a = 1;\n  a.missing()", "input 1, line 2, column 3"),
+		] {
+			let options = Options {
+				choice,
+				debug: false,
+				native: false,
+			};
+			let error = with_script().vm.eval_one_shot(input, options);
+			let text = error.err().expect("the input fails").to_string();
+			assert!(
+				text.contains(place) && text.contains("missing"),
+				"{choice:?}: {input}: {text}"
+			);
+		}
+	}
+}
+
+/// The offset of the error is one in the module. The input is long enough to
+/// have a statement there too.
+#[test]
+fn a_script_that_does_not_compile_has_no_place_in_the_input() {
+	let context = || {
+		let mut context = context();
+		let mut module = rune::Module::with_crate("words").unwrap();
+		let above = "// a line\n".repeat(80);
+		let source = format!("{above}pub fn one() {{\n\tunknown_name\n}}\n");
+		module.script("part", source.leak()).unwrap();
+		context.install(module).unwrap();
+		context
+	};
+	let mut both = Both {
+		vm: Session::new(context()).unwrap(),
+		execution: DomainSession::new(context(), DEFAULT_CEILING).unwrap(),
+	};
+	let input = format!("{}words::part::one()", "let a = 1;\n".repeat(200));
+	for text in both.fails(&input) {
+		assert!(text.contains("unknown_name"), "{text}");
+		assert!(text.contains("position not in your input"), "{text}");
+	}
+}
+
+#[test]
+fn a_module_of_the_session_goes_before_the_native_one() {
+	let files = Files::new("own");
+	files.write("part.rn", "pub fn part(n) { n + 1 }");
+	let mut both = with_script();
+	both.vm = both.vm.in_directory(&files.0);
+	both.execution = both.execution.in_directory(&files.0);
+	both.shows("mod part;", "()");
+	both.shows("part::part(1)", "2");
+	assert!(both.vm.scripts.is_empty() && both.execution.scripts().is_empty());
+	both.shows(r#"words::part::part("a").get("name")"#, "\"a\"");
+	both.shows("part::part(2)", "3");
+}

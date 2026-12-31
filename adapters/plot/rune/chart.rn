@@ -1,5 +1,5 @@
 // Words for the charts that plot::svg and plot::png draw (ADR 0508).
-// Put this file beside a script and declare `mod chart;`.
+// The adapter has it as `plot::chart`. A copy beside a script is `mod chart;`.
 
 struct Part {
 	fields,

@@ -5,6 +5,7 @@
 //! retained as source and recompiled into every later unit. The session owns
 //! a source map per unit so diagnostics point at the input a person typed.
 use super::Result;
+use rune::alloc::prelude::TryClone as _;
 use rune::ast::Spanned;
 use rune::runtime::{Unit, VmError};
 use rune::sync::{Arc, Weak};
@@ -420,6 +421,9 @@ pub struct Session {
 	/// more, but a value of one can be alive in a vector or an object that
 	/// an earlier input made.
 	strays: modules::Types,
+	/// The modules in Rune, brought by an extension, that an input has used.
+	/// A value of one can be alive, and its methods are in the module.
+	scripts: Vec<rune::ItemBuf>,
 	names: BTreeSet<String>,
 	/// The published bindings, name to value, held on this side rather than
 	/// inside a Rune object. Publishing a delta into a `BTreeMap` cannot
@@ -506,6 +510,7 @@ impl Session {
 			context,
 			declarations: BTreeMap::new(),
 			strays: modules::Types::new(),
+			scripts: Vec::new(),
 			names: BTreeSet::new(),
 			state: BTreeMap::new(),
 			inputs: Vec::new(),
@@ -580,6 +585,7 @@ impl Session {
 		let cleanup = self.lifecycle.clear();
 		self.declarations.clear();
 		self.strays.clear();
+		self.scripts.clear();
 		self.names.clear();
 		self.state.clear();
 		self.inputs.clear();
@@ -790,7 +796,7 @@ impl Session {
 		let referenced = prepared.referenced.iter().map(String::as_str).collect();
 		let restored = self.restored(&referenced)?;
 		let synchronous = prepared.generate(false);
-		let (generated, awaits, compiled) = match self.compile(&synchronous) {
+		let (generated, awaits, (compiled, scripts)) = match self.compile(&synchronous) {
 			Ok(unit) => (synchronous, false, unit),
 			Err(refused) => {
 				let asynchronous = prepared.generate(true);
@@ -845,6 +851,7 @@ impl Session {
 			unit: Arc::downgrade(&unit),
 			map: generated.map,
 		});
+		self.scripts = scripts;
 		hold_types(&mut self.strays, &self.declarations, &declarations);
 		let output = self.execute(&unit, restored, awaits)?;
 		let (delta, value): (Value, Value) =
@@ -887,8 +894,14 @@ impl Session {
 		}
 		Ok(())
 	}
-	fn compile(&self, generated: &Generated) -> std::result::Result<Unit, Failure> {
-		let mut sources = Sources::new();
+	fn compile(
+		&self,
+		generated: &Generated,
+	) -> std::result::Result<(Unit, Vec<rune::ItemBuf>), Failure> {
+		let refused = |e: rune::alloc::Error| Failure::Refused(e.to_string());
+		let mut sources = Sources::new()
+			.with_scripts(&self.scripts)
+			.map_err(refused)?;
 		sources
 			.insert(Source::memory(&generated.text).map_err(|e| Failure::Refused(e.to_string()))?)
 			.map_err(|e| Failure::Refused(e.to_string()))?;
@@ -898,19 +911,30 @@ impl Session {
 			.with_diagnostics(&mut diagnostics)
 			.build();
 		match built {
-			Ok(unit) => Ok(unit),
+			Ok(unit) => {
+				let scripts = sources.scripts().iter().map(|item| item.try_clone());
+				Ok((
+					unit,
+					scripts
+						.collect::<std::result::Result<_, _>>()
+						.map_err(refused)?,
+				))
+			}
 			Err(error) => {
 				let first = diagnostics.diagnostics().iter().find_map(|d| match d {
-					rune::diagnostics::Diagnostic::Fatal(fatal) => fatal
-						.as_compile_error()
-						.map(|e| (e.to_string(), e.span().range().start)),
+					rune::diagnostics::Diagnostic::Fatal(fatal) => {
+						fatal.as_compile_error().map(|e| {
+							// An offset in a module of an extension is none in the input.
+							let own = fatal.source_id() == SourceId::new(0);
+							(e.to_string(), own.then(|| e.span().range().start))
+						})
+					}
 					_ => None,
 				});
 				match first {
 					Some((message, offset)) => {
-						let origin = generated
-							.map
-							.locate(offset)
+						let origin = offset
+							.and_then(|at| generated.map.locate(at))
 							.and_then(|(i, o)| self.origin(i, o));
 						Err(Failure::Compile { message, origin })
 					}
@@ -1010,8 +1034,15 @@ impl Session {
 						.is_some_and(|unit| Arc::ptr_eq(&unit, &location.unit))
 				})
 				.map(|r| &r.map)?;
-			let inst = location.unit.debug_info()?.instruction_at(location.ip)?;
-			map.locate(inst.span.range().start)
+			// The innermost place in an input: an error in a module of an
+			// extension is placed at the call of it. Only the frames of this
+			// unit, since the map is its own.
+			let at = error
+				.logical_frames()
+				.take(1 + location.frames.len())
+				.filter_map(|frame| frame.location)
+				.find(|at| at.source_id == SourceId::new(0))?;
+			map.locate(at.span.range().start)
 		});
 		let origin = place.and_then(|(input, at)| self.origin(input, at));
 		// Prove the name against the call site's retained input, never the

@@ -97,7 +97,6 @@ impl Tree {
 	}
 
 	/// Walk the tree.
-	#[cfg(feature = "fmt")]
 	pub(crate) fn walk(&self) -> impl Iterator<Item = Node<'_>> {
 		self.inner.walk().map(Node::new)
 	}
@@ -936,7 +935,6 @@ impl<'a> Node<'a> {
 	}
 
 	/// Test if the node has children.
-	#[cfg(feature = "fmt")]
 	pub(crate) fn has_children(&self) -> bool {
 		self.inner.has_children()
 	}

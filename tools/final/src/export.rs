@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 11] = [
+const STEPS: [Step; 12] = [
+	Step::Sources(&SCRIPTS),
 	Step::Sources(&PACKED_VALUES),
 	Step::Sources(&REMEMBERED),
 	Step::Sources(&COLLECTIONS),
@@ -375,6 +376,10 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const SCRIPTS: Sources = Sources {
+	added: &["worker/scripts.rs"],
+	removed: &[],
+};
 const PACKED_VALUES: Sources = Sources {
 	added: &[
 		"execution/heap/packed_values.rs",
@@ -914,7 +919,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let prior_bytes = PACKED_VALUES.undo(newest.as_bytes(), map[0][1])?;
+		let arrays_bytes = SCRIPTS.undo(newest.as_bytes(), map[0][1])?;
+		let arrays = std::str::from_utf8(&arrays_bytes)?;
+		let prior_bytes = PACKED_VALUES.undo(&arrays_bytes, map[0][1])?;
 		let prior = std::str::from_utf8(&prior_bytes)?;
 		let collected_bytes = REMEMBERED.undo(&prior_bytes, map[0][1])?;
 		let collected = std::str::from_utf8(&collected_bytes)?;
@@ -949,8 +956,8 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, prior, collected, methods, futures, modular, embedded, published, previous,
-				base, middle, original,
+				newest, arrays, prior, collected, methods, futures, modular, embedded, published,
+				previous, base, middle, original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -960,7 +967,8 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
-				newest, prior, collected, methods, futures, modular, embedded, published, previous,
+				newest, arrays, prior, collected, methods, futures, modular, embedded, published,
+				previous,
 			]
 			.contains(&expected)
 			{
@@ -1330,12 +1338,19 @@ mod tests {
 			packed.push(path);
 			assert!(approve(prior).is_err());
 		}
-		only(newest)?;
+		only(arrays)?;
 		for path in &packed {
 			fs::remove_file(path)?;
-			assert!(approve(newest).is_err());
+			assert!(approve(arrays).is_err());
 			fs::write(path, [])?;
 		}
+		let scripts = root.0.join(Sources::path(map[0][1], SCRIPTS.added[0]));
+		fs::create_dir_all(scripts.parent().unwrap())?;
+		fs::write(&scripts, [])?;
+		assert!(approve(arrays).is_err());
+		only(newest)?;
+		fs::remove_file(&scripts)?;
+		only(arrays)?;
 		packed.iter().try_for_each(fs::remove_file)?;
 		only(prior)?;
 		fs::remove_file(&remembered)?;

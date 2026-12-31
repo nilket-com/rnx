@@ -23,6 +23,26 @@ impl Write for Text {
 	}
 }
 
+/// Where the input failed. For an error in a module of an extension this is
+/// the innermost call of it from an input.
+pub(super) fn origin(
+	failure: &CrossFailure<'_>,
+	maps: &BTreeMap<u64, SourceMap>,
+	inputs: &[Input],
+	numberings: &[usize],
+) -> Option<Origin> {
+	let at = failure.failure.error.location?;
+	let at = if at.source == 0 {
+		at
+	} else {
+		let mut calls = failure.frames().iter().filter_map(|frame| frame.location);
+		calls.find(|at| at.source == 0)?
+	};
+	let map = maps.get(&at.revision)?;
+	let (input, offset) = map.locate(at.start as usize)?;
+	origin_in(inputs, numberings, input, offset)
+}
+
 pub(super) fn render(
 	failure: &CrossFailure<'_>,
 	maps: &BTreeMap<u64, SourceMap>,
@@ -44,6 +64,10 @@ pub(super) fn render(
 				.any(|s| s.id == loc.source && s.revision == loc.revision);
 			if !known_source {
 				return Some(None);
+			}
+			if loc.source != 0 {
+				// a module of an extension: the call of it is an outer frame
+				return None;
 			}
 			map_location(
 				maps.get(&loc.revision),

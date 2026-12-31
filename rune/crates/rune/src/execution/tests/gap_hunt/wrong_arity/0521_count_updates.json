@@ -1,0 +1,149 @@
+{
+  "rule": "ADR 0521 checks the argument count before a direct call, so the legacy VM reports the count too.",
+  "rows": [
+    {
+      "index": 342,
+      "legacy": {
+        "index": 342,
+        "label": "depth/recursion-wrong-arity",
+        "source_sha256": "69ce0de7e8f905f6e7fb4c92ea7ddaf4150699c09ee0567670abda92310147c2",
+        "stock_row_sha256": "5ede537f626cfb9201b6b4999b4fbe441d6bc6186de9d5906e8f645e1eed3080",
+        "classification": "Intentional-count",
+        "stock_defect": "too-many-runs",
+        "counts": [
+          2,
+          1
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 350,
+      "legacy": {
+        "index": 350,
+        "label": "depth/recursion-too-few",
+        "source_sha256": "d5689243701ff2b9d978d47634124822e8d51ccb3ef7478217a335a8e665a107",
+        "stock_row_sha256": "57c0e926df6983898211ed01626ad293124f22ee9d80d222332a24b185653bb1",
+        "classification": "Intentional-count",
+        "stock_defect": "too-few-leaks-empty",
+        "counts": [
+          1,
+          2
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 351,
+      "legacy": {
+        "index": 351,
+        "label": "depth/recursion-too-many-observed",
+        "source_sha256": "330d633440e0ddf6569c941e67d5521eb9b19bb41c8ea6569fda9ca4294bbe5e",
+        "stock_row_sha256": "32cac6adbb418cfa6a1b31e46993e7107ed88c721c9a8251b29a95bb51fec949",
+        "classification": "Intentional-count",
+        "stock_defect": "too-many-runs",
+        "counts": [
+          3,
+          2
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 352,
+      "legacy": {
+        "index": 352,
+        "label": "depth/recursion-method-path",
+        "source_sha256": "5d715df4c89a43a6a9adfe3294c87c19d93ba4001bdf369559962fe828fcbce0",
+        "stock_row_sha256": "5ede537f626cfb9201b6b4999b4fbe441d6bc6186de9d5906e8f645e1eed3080",
+        "classification": "Intentional-count",
+        "stock_defect": "too-many-runs",
+        "counts": [
+          3,
+          2
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 355,
+      "legacy": {
+        "index": 355,
+        "label": "order/callee-first-too-many",
+        "source_sha256": "9a7db606ccb273319cd62ff2e9742d93335285ffed20c3fddc72cfae3e77cd14",
+        "stock_row_sha256": "78e735f96e69aac93b0085a3251058c7d268024e92eaca88eca716ce5cc83672",
+        "classification": "Intentional-count",
+        "stock_defect": "too-many-runs",
+        "counts": [
+          1,
+          0
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 356,
+      "legacy": {
+        "index": 356,
+        "label": "order/callee-first-too-few",
+        "source_sha256": "ef29f97ed467774638276500ff4c335cfe650a92888fe52806820addffe6078f",
+        "stock_row_sha256": "57c0e926df6983898211ed01626ad293124f22ee9d80d222332a24b185653bb1",
+        "classification": "Intentional-count",
+        "stock_defect": "too-few-leaks-empty",
+        "counts": [
+          1,
+          2
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 357,
+      "legacy": {
+        "index": 357,
+        "label": "order/callee-first-too-few-locals",
+        "source_sha256": "ac53335f1c089f74fe1c222c4b7b27aeb0dba36cd4e43042f16d7074801279a4",
+        "stock_row_sha256": "57c0e926df6983898211ed01626ad293124f22ee9d80d222332a24b185653bb1",
+        "classification": "Intentional-count",
+        "stock_defect": "too-few-leaks-empty",
+        "counts": [
+          1,
+          2
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    },
+    {
+      "index": 370,
+      "legacy": {
+        "index": 370,
+        "label": "depth/main-self-called",
+        "source_sha256": "756107ed07a1e9446213ed833bba47546fee04ce4b999d1091516769d8ab61aa",
+        "stock_row_sha256": "d43676e7e17241462132859e2351206c4e38be95313967171074c30e19258bbc",
+        "classification": "Intentional-count",
+        "stock_defect": "unbounded-recursion",
+        "counts": [
+          1,
+          0
+        ]
+      },
+      "admitted": {
+        "classification": "Exact"
+      }
+    }
+  ]
+}

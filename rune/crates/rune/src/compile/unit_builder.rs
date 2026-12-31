@@ -1041,28 +1041,30 @@ impl UnitBuilder {
 				}
 				AssemblyInst::Raw { raw } => {
 					// Optimization to avoid performing lookups for recursive
-					// function calls.
+					// function calls. A call by its offset does not check the
+					// number of arguments, so a wrong one stays a call by hash,
+					// which refuses it.
 					let kind = match raw {
 						inst @ inst::Kind::Call {
 							hash,
 							addr,
 							args,
 							out,
-						} => {
-							if let Some(UnitFn::Offset { offset, call, .. }) =
-								self.functions.get(&hash)
-							{
-								inst::Kind::CallOffset {
-									offset: *offset,
-									call: *call,
-									addr,
-									args,
-									out,
-								}
-							} else {
-								inst
-							}
-						}
+						} => match self.functions.get(&hash) {
+							Some(UnitFn::Offset {
+								offset,
+								call,
+								args: expected,
+								..
+							}) if *expected == args => inst::Kind::CallOffset {
+								offset: *offset,
+								call: *call,
+								addr,
+								args,
+								out,
+							},
+							_ => inst,
+						},
 						kind => kind,
 					};
 

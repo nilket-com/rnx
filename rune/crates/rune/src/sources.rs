@@ -14,6 +14,7 @@ use crate::alloc;
 use crate::alloc::prelude::*;
 use crate::ast::Span;
 use crate::source::Source;
+use crate::ItemBuf;
 #[cfg(feature = "codespan-reporting")]
 use codespan_reporting::files;
 
@@ -47,6 +48,9 @@ macro_rules! sources {
 pub struct Sources {
 	/// Sources associated.
 	sources: Vec<Source>,
+	/// The modules in Rune, brought by the context, that are part of the
+	/// program.
+	pub(crate) scripts: Vec<ItemBuf>,
 }
 
 impl Sources {
@@ -55,7 +59,35 @@ impl Sources {
 	pub fn new() -> Self {
 		Self {
 			sources: Vec::new(),
+			scripts: Vec::new(),
 		}
+	}
+
+	/// The modules in Rune, brought by the context, that the build of these
+	/// sources has loaded.
+	pub fn scripts(&self) -> &[ItemBuf] {
+		&self.scripts
+	}
+
+	/// Load these modules whether a source names them or not.
+	///
+	/// A session needs those of an earlier input: a value of that input can
+	/// have a type of theirs, and its methods are in the module.
+	pub fn with_scripts(mut self, scripts: &[ItemBuf]) -> alloc::Result<Self> {
+		self.scripts = scripts
+			.iter()
+			.map(|s| s.try_clone())
+			.try_collect::<alloc::Result<_>>()??;
+		Ok(self)
+	}
+
+	/// Note that a script is part of the program. False if it was before.
+	pub(crate) fn add_script(&mut self, item: &ItemBuf) -> alloc::Result<bool> {
+		if self.scripts.contains(item) {
+			return Ok(false);
+		}
+		self.scripts.try_push(item.try_clone()?)?;
+		Ok(true)
 	}
 
 	/// Insert a source and return its [`SourceId`].

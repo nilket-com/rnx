@@ -101,6 +101,15 @@ pub(crate) fn compile(
 		}
 	}
 
+	// A session names the modules in Rune that its earlier inputs loaded.
+	for item in core::mem::take(&mut worker.q.sources.scripts) {
+		if let Some(script) = context.scripts().iter().find(|s| s.item == item) {
+			if let Err(error) = worker.load_script(script) {
+				worker.q.diagnostics.error(SourceId::empty(), error)?;
+			}
+		}
+	}
+
 	worker.index()?;
 
 	if worker.q.diagnostics.has_error() {

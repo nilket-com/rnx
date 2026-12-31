@@ -1,6 +1,43 @@
 //! Test the shipped CLI and an assembly with one VM-only native function.
 //! The helper module and inputs are otherwise identical in both file runs.
-use std::{env, fs, path::Path, process::Command};
+use std::{
+	env, fs,
+	path::Path,
+	process::Command,
+	sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
+
+/// A file beside the script names the modules of the adapter, and the script
+/// does not. The files `chart.rn` and `page.rn` are not there.
+fn beside(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let dir = dir.join("beside");
+	fs::create_dir_all(&dir).unwrap();
+	fs::write(
+		dir.join("drawing.rn"),
+		"pub fn draw(data) {
+			let figure = plot::chart::figure([plot::chart::line(\"x\", \"y\")]);
+			let chart = plot::chart::place(0, 0, 320, 180, data, figure);
+			plot::page::page(320, 180, \"#ffffff\", [chart])
+		}",
+	)
+	.unwrap();
+	let source = "mod drawing;
+		pub fn main(_args) {
+			// LEGACY
+			let page = drawing::draw(#{ x: [1, 2, 3], y: [3, 1, 2] });
+			fs::write(\"beside.svg\", plot::svg(page)?)?;
+			fs::write(\"beside.png\", plot::png(page, \"1x\")?)?;
+			Ok(())
+		}";
+	script(binary, &dir, engine, source);
+	let svg = take(&dir, "beside.svg");
+	assert_eq!(clipped_marks(std::str::from_utf8(&svg).unwrap()).len(), 1);
+	(svg, take(&dir, "beside.png"))
+}
+
+/// Whether a script uses the modules that the adapter brings, and not the
+/// files beside it.
+static BROUGHT: AtomicBool = AtomicBool::new(false);
 
 fn script(binary: &Path, dir: &Path, engine: &str, source: &str) -> String {
 	script_with_args(binary, dir, engine, source, &[])
@@ -17,6 +54,13 @@ fn script_with_args(
 		source.replace("// LEGACY", "fixture::legacy();")
 	} else {
 		source.to_owned()
+	};
+	let source = if BROUGHT.load(Relaxed) {
+		source
+			.replace("mod chart;", "use plot::chart;")
+			.replace("mod page;", "use plot::page;")
+	} else {
+		source
 	};
 	fs::write(dir.join("draw.rn"), source).unwrap();
 	let output = Command::new(binary)
@@ -656,6 +700,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		let b = render(&vm, &dir, "legacy");
 		assert!(a.0 == b.0, "{name} SVG differs");
 		assert!(a.1 == b.1, "{name} PNG differs");
+		BROUGHT.store(true, Relaxed);
+		for (binary, engine) in [
+			(Path::new(env!("CARGO_BIN_EXE_rnx-plot")), "execution"),
+			(&vm, "legacy"),
+		] {
+			let brought = render(binary, &dir, engine);
+			assert!(a == brought, "{name} differs with plot::chart, {engine}");
+		}
+		BROUGHT.store(false, Relaxed);
 	};
 	check("charts", charts);
 	check("log", log_axes);
@@ -694,6 +747,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		dir.join("sans.ttf"),
 	)?;
 	check("poster", poster);
+	check("beside", beside);
 	if env::args().any(|arg| arg == "--million") {
 		million(&dir, &vm);
 	}

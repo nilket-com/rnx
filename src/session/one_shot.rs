@@ -190,10 +190,13 @@ impl Session {
 			crate::execute::FreshOutcome::Interrupted => Err(Failure::Interrupted),
 			crate::execute::FreshOutcome::Budget => Err(Failure::Budget(self.budget)),
 			crate::execute::FreshOutcome::Failed(error) => {
+				// The innermost place in the input: an error in a module of an
+				// extension is placed at the call of it.
 				let origin = error
-					.error
-					.location
-					.and_then(|at| generated.map.locate(at.start as usize))
+					.logical_frames()
+					.filter_map(|frame| frame.location)
+					.find(|at| at.source_id == SourceId::new(0))
+					.and_then(|at| generated.map.locate(at.span.range().start))
 					.and_then(|(input, offset)| self.origin(input, offset));
 				let mut message = crate::method::named_execution(&error, &program)
 					.unwrap_or_else(|| error.message(&program).to_string());

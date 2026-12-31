@@ -42,17 +42,8 @@ pub(super) fn run(
 				if f.failure.error.kind == rune::execution::error::ErrorKind::FuelExhausted {
 					return Err(Failure::Budget(budget));
 				}
-				let origin = f
-					.failure
-					.error
-					.location
-					.and_then(|loc| {
-						locations
-							.maps
-							.get(&loc.revision)
-							.and_then(|m| m.locate(loc.start as usize))
-					})
-					.and_then(|(i, o)| origin_in(locations.inputs, locations.numberings, i, o));
+				let origin =
+					frames::origin(&f, locations.maps, locations.inputs, locations.numberings);
 				let message =
 					frames::render(&f, locations.maps, locations.inputs, locations.numberings);
 				return Err(Failure::Runtime { message, origin });

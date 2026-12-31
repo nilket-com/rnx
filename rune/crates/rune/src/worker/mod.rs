@@ -1,6 +1,7 @@
 //! Worker used by compiler.
 
 mod import;
+mod scripts;
 mod task;
 mod wildcard_import;
 
@@ -9,9 +10,9 @@ use rust_alloc::rc::Rc;
 use crate::alloc::prelude::*;
 use crate::alloc::{self, HashMap, Vec, VecDeque};
 use crate::ast::{self, Kind, Span, Spanned};
-use crate::compile::{self, ItemId, ModId, WithSpan};
-use crate::grammar::{Node, Stream};
-use crate::indexing::index2;
+use crate::compile::{self, ItemId, Location, ModId, ModMeta, Script, Visibility, WithSpan};
+use crate::grammar::{Node, Stream, Tree};
+use crate::indexing::{index2, Items};
 use crate::internal_macros::resolve_context;
 use crate::macros::{MacroContext, TokenStream};
 use crate::parse::Resolve;
@@ -19,7 +20,7 @@ use crate::query::{
 	BuiltInLiteral, BuiltInMacro2, DeferEntry, ExpandAttributeMacro, ExpandMacroBuiltin,
 	ExpandedMacro, GenericsParameters, ImplItem, ImplItemKind, Query, Used,
 };
-use crate::SourceId;
+use crate::{ItemBuf, Source, SourceId};
 
 pub(crate) use self::import::{Import, ImportState};
 pub(crate) use self::task::{LoadFileKind, Task};
@@ -42,6 +43,67 @@ impl<'a, 'arena> Worker<'a, 'arena> {
 			loaded: HashMap::new(),
 			queue: VecDeque::new(),
 		}
+	}
+
+	/// Load the modules in Rune that `tree` names, and that no source named
+	/// before it.
+	fn load_scripts(&mut self, source_id: SourceId, tree: &Tree) -> compile::Result<()> {
+		let context = self.q.context;
+
+		if context.scripts().is_empty() {
+			return Ok(());
+		}
+
+		let Some(source) = self.q.sources.get(source_id) else {
+			return Ok(());
+		};
+
+		let named = scripts::named(context.scripts(), source.as_str(), tree)?;
+
+		for script in named {
+			self.load_script(script)?;
+		}
+
+		Ok(())
+	}
+
+	/// Load a module in Rune that the context brings, unless it is loaded.
+	pub(crate) fn load_script(&mut self, script: &'a Script) -> compile::Result<()> {
+		if !self.q.sources.add_script(&script.item)? {
+			return Ok(());
+		}
+
+		let name = try_format!("{}::{}", script.krate, script.name);
+		let source = Source::new(name, script.source)?;
+		let source_id = self.q.sources.insert(source)?;
+		let location = Location::new(source_id, Span::empty());
+
+		let parent = self
+			.q
+			.pool
+			.alloc_item(ItemBuf::with_crate(&script.krate)?)?;
+		let parent = self.q.pool.alloc_module(ModMeta {
+			#[cfg(feature = "emit")]
+			location,
+			item: parent,
+			visibility: Visibility::Public,
+			parent: None,
+		})?;
+
+		let items = Items::new(&script.item)?;
+		let (mod_item, mod_item_id) =
+			self.q
+				.insert_mod(&items, &location, parent, Visibility::Public, &[])?;
+
+		// Before what is queued already: an import there can be of this module.
+		self.queue.try_push_front(Task::LoadFile {
+			kind: LoadFileKind::Module { root: None },
+			source_id,
+			mod_item,
+			mod_item_id,
+		})?;
+
+		Ok(())
 	}
 
 	/// Perform indexing in the worker.
@@ -210,6 +272,8 @@ impl<'a, 'arena> Worker<'a, 'arena> {
 				source.as_str(),
 			)?;
 		}
+
+		self.load_scripts(source_id, &tree)?;
 
 		if as_function_body {
 			let mut idx = indexer!(&tree);

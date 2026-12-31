@@ -533,6 +533,8 @@ mod labels;
 mod literals;
 #[cfg(not(miri))]
 mod macros;
+#[cfg(all(not(miri), feature = "execution"))]
+mod module_scripts;
 #[cfg(not(miri))]
 mod moved;
 #[cfg(not(miri))]

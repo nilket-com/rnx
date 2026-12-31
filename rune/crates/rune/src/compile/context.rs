@@ -371,6 +371,17 @@ impl fmt::Display for ContextType {
 	}
 }
 
+/// A module in Rune that a native module brings.
+pub(crate) struct Script {
+	/// The crate it is in.
+	pub(crate) krate: Box<str>,
+	/// Its own name.
+	pub(crate) name: Box<str>,
+	/// Its path.
+	pub(crate) item: ItemBuf,
+	pub(crate) source: &'static str,
+}
+
 /// [Context] used for the Rune language.
 ///
 /// See [Build::with_context][crate::Build::with_context].
@@ -480,6 +491,8 @@ pub struct Context {
 	names: Names,
 	/// Registered crates.
 	crates: HashSet<Box<str>>,
+	/// Modules that are written in Rune.
+	scripts: Vec<Script>,
 	/// Constants visible in this context
 	constants: hash::Map<ConstValueBuf>,
 	/// Constant constructor.
@@ -884,6 +897,26 @@ impl Context {
 		tracing::trace!("module");
 		self.install_module(module)?;
 
+		for (name, source) in &module.scripts {
+			let item = module.item.extended(*name)?;
+			let mut path = module.item.iter();
+
+			let (Some(ComponentRef::Crate(krate)), None) = (path.next(), path.next()) else {
+				return Err(ContextError::ScriptOutsideCrate { item });
+			};
+
+			if self.scripts.iter().any(|script| script.item == item) {
+				return Err(ContextError::ConflictingScript { item });
+			}
+
+			self.scripts.try_push(Script {
+				krate: krate.try_into()?,
+				name: (*name).try_into()?,
+				item,
+				source,
+			})?;
+		}
+
 		tracing::trace!(types = module.types.len(), "types");
 		for ty in &module.types {
 			self.install_type(ty)?;
@@ -1119,6 +1152,15 @@ impl Context {
 				self.sort_by_closed = false;
 			}
 		}
+		// Of this module and of an earlier one of the same crate.
+		for script in &self.scripts {
+			if self.names.contains_prefix(&script.item)? {
+				return Err(ContextError::ConflictingScript {
+					item: script.item.try_clone()?,
+				});
+			}
+		}
+
 		Ok(())
 	}
 
@@ -1636,6 +1678,11 @@ impl Context {
 	#[cfg(feature = "cli")]
 	pub(crate) fn iter_crates(&self) -> impl Iterator<Item = &str> {
 		self.crates.iter().map(|s| s.as_ref())
+	}
+
+	/// The modules that are written in Rune.
+	pub(crate) fn scripts(&self) -> &[Script] {
+		&self.scripts
 	}
 
 	/// Check if context contains the given crate.

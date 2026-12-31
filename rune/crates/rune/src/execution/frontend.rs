@@ -1699,8 +1699,8 @@ pub(super) fn compile_with_entry(
 	let checked_main = collector.checked_main;
 	let mut program = collector.finish(context, diagnostics)?;
 	program.sources = match retained {
-		Some(retained) => retained,
-		None => {
+		Some(retained) if sources.scripts().is_empty() => retained,
+		_ => {
 			bounds.admit_inserted(sources)?;
 			retain_sources(sources, revision, bounds)?
 		}

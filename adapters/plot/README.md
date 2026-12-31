@@ -15,6 +15,8 @@ restart loses the bindings, so begin with it. `:dep plot polars` gives both.
 [1] Ok(28.998046875)
 ```
 
+The words for charts and pages come with it as `plot::chart` and `plot::page`. `:help plot::chart::line` shows how one is called.
+
 A script needs a project. With an `rnx.toml` that declares the runtime and the script as its entry:
 
 ```sh
@@ -94,10 +96,10 @@ and call `plot::show` in the cell, as in `plot::show(draw(data))?`.
 
 ## Draw a page
 
-Copy `rune/page.rn` beside the script:
+The words for a page are in `plot::page`:
 
 ```rune
-mod page;
+use plot::page;
 
 pub fn main(_args) {
 	let title = page::style("sans-bold", 24.0, "#e8eef6");
@@ -120,11 +122,10 @@ cargo run --release --locked -- run script.rn
 
 ## Charts
 
-`rune/chart.rn` has words for lines, bars, points, bubbles, histograms, boxes, violins, hexagonal bins and heatmaps. Put it beside a script and declare `mod chart;`.
+`plot::chart` has words for lines, bars, points, bubbles, histograms, boxes, violins, hexagonal bins and heatmaps. A script and the files beside it use it by its path, with nothing to copy.
 
 ```rust
-mod chart;
-use chart::{figure, line, sheet, title, x_axis, y_axis};
+use plot::chart::{figure, line, sheet, title, x_axis, y_axis};
 
 pub fn main(_args) {
 	let data = #{
@@ -259,9 +260,15 @@ pub fn main(_args) {
 
 There are no time scales yet.
 
+`plot::chart` is the file `rune/chart.rn`, and `plot::page` is `rune/page.rn`. To change one, copy it beside the
+script and declare `mod chart;`: then `chart::line` is of the copy. Do not mix the parts of the copy with those of
+`plot::chart`. Only a program that names a module compiles it. A session that named one keeps it until `:reset`,
+since the parts it holds need their methods. An error inside of a module names the module and its line in a file,
+and in a session the call in the input.
+
 ## Posters
 
-`rune/page.rn` has the words for a page that a script lays out by itself: `rect`, `outline`, `line`, `path`, `polygon`,
+`plot::page` has the words for a page that a script lays out by itself: `rect`, `outline`, `line`, `path`, `polygon`,
 `circle`, `gradient`, `marker` and the three texts. `fade(item, opacity)` and `track(text, units)` change an item.
 `page_with_fonts` takes fonts that the script reads, and `plot::text_width` measures text in them. A font file is
 trusted as the script is.

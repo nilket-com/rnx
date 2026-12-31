@@ -63,6 +63,8 @@ pub struct Module {
 	pub(crate) unique: Option<&'static str>,
 	/// The name of the module.
 	pub(crate) item: ItemBuf,
+	/// Modules of this one that are written in Rune, by name.
+	pub(crate) scripts: Vec<(&'static str, &'static str)>,
 	/// Functions.
 	pub(crate) items: Vec<ModuleItem>,
 	/// Associated items.
@@ -935,6 +937,7 @@ impl Module {
 			names: HashSet::new(),
 			unique: None,
 			item,
+			scripts: Vec::new(),
 			items: Vec::new(),
 			associated: Vec::new(),
 			types: Vec::new(),
@@ -985,6 +988,27 @@ impl Module {
 				deprecated: None,
 			},
 		}
+	}
+
+	/// Add a module that is written in Rune to the crate of this module.
+	///
+	/// Its source is compiled with each program that names it, and is no part
+	/// of any other. It can use the native items of the crate through `super`
+	/// or by their full path. Installing it is refused if this module is not
+	/// the root of a crate, or if the crate has another item of that name.
+	///
+	/// # Examples
+	///
+	/// ```
+	/// use rune::Module;
+	///
+	/// let mut module = Module::with_crate("shapes")?;
+	/// module.script("square", "pub fn area(side) { side * side }")?;
+	/// # Ok::<_, rune::support::Error>(())
+	/// ```
+	pub fn script(&mut self, name: &'static str, source: &'static str) -> Result<(), ContextError> {
+		self.scripts.try_push((name, source))?;
+		Ok(())
 	}
 
 	/// Mutate item-level properties for this module.
