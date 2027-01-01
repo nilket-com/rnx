@@ -75,19 +75,20 @@ for problem in height duplicate both; do
 		esac
 	done
 done
-# The whole model now runs directly. Add an operation outside the typed
-# group to exercise pre-effect fallback on the same program too.
-for variant in direct fallback; do
-	sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$file"
-	if [ "$variant" = fallback ]; then
-		sed 's/Ok(())/polars::version();Ok(())/' "$file" >"$file.tmp"
-		mv "$file.tmp" "$file"
-	fi
+# Keep the original model and the version call as direct controls. Holding
+# the same function as a value still forces fallback before the first print.
+for variant in direct version fallback; do
+	case $variant in
+		direct) model_end='Ok(())' ;;
+		version) model_end='polars::version();Ok(())' ;;
+		fallback) model_end='let version = polars::version; version();Ok(())' ;;
+	esac
+	sed -e 's/let dir =/println!("model-start"); let dir =/' -e "s/Ok(())/$model_end/" "$data/../candle/model.rn" >"$file"
 	for mode in off on; do
 		"$legacy_file_oracle" run --native="$mode" "$file" "$data" >"$scratch_dir/expected" 2>"$scratch_dir/legacy.err"
 		"$stock" run --native="$mode" --debug-engine "$file" "$data" >"$scratch_dir/actual" 2>"$scratch_dir/route"
 		route="engine=execution native-requested=$mode"
-		if [ "$variant" = fallback ]; then route='engine=legacy refusal=Native'; fi
+		if [ "$variant" = fallback ]; then route='engine=legacy refusal=OpaqueEntry'; fi
 		test "$(grep -c '^rnx: engine=' "$scratch_dir/route")" = 1
 		grep -Fxq "rnx: $route" "$scratch_dir/route"
 		test "$(grep -Fxc model-start "$scratch_dir/actual")" = 1

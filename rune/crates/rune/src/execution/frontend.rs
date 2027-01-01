@@ -647,16 +647,21 @@ impl Collector {
 			if let Some(hash) = used {
 				// Dependency checks cover the entire item, including other bodies.
 				self.source_uses.try_push(hash)?;
-				// A receiverless predicate has no native owner in the value
-				// registry. Require a direct call inside a synchronous file.
+				// Plain functions and static predicates have no native owner.
+				// Require a direct call in a checked file, including its helpers.
 				#[cfg(any(test, feature = "direct-host"))]
 				if context.host(hash).is_some_and(|b| {
 					b.signature.output == crate::host::HostOutputKind::Direct
-						&& b.signature.arity == 0
+						&& (b.signature.arity == 0
+							|| b.policy == crate::host::InputPolicy::TypedFile)
 						&& !context.opaque.factories.contains_key(&hash)
+						&& !context.opaque.methods.contains_key(&hash)
 				}) && body.contains(exprs, item, index)?
 				{
-					if !file_main || !matches!(expr.kind, crate::hir::ExprKind::Call(_)) {
+					let local = dispatch
+						&& matches!(body_kind, BodyKind::Function | BodyKind::Closure { .. });
+					if !(file_main || local) || !matches!(expr.kind, crate::hir::ExprKind::Call(_))
+					{
 						let error = Error::refused(Refusal::OpaqueEntry).at(Location {
 							source,
 							revision: self.revision,

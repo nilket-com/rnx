@@ -50,6 +50,23 @@ impl Conversion {
 	}
 
 	#[cfg(feature = "execution")]
+	pub(crate) fn is_bytes(self) -> bool {
+		self == Self::any::<crate::runtime::Bytes>()
+	}
+
+	/// The graph must carry nested native inputs for all of these conversions.
+	#[cfg(feature = "execution")]
+	pub(crate) fn dynamic_input(self) -> bool {
+		matches!(
+			self,
+			Self::Value
+				| Self::Option(Self::Value)
+				| Self::Vector(Self::Value)
+				| Self::Option(Self::Tuple([Self::Value, Self::Value]))
+		)
+	}
+
+	#[cfg(feature = "execution")]
 	pub(crate) fn contains_native(self) -> bool {
 		!self.leaves(&|v| !matches!(v, Self::Any(..)))
 	}
@@ -68,6 +85,18 @@ pub enum Return {
 	Unknown,
 	Value(Conversion),
 	Raise(Conversion),
+}
+
+#[cfg(feature = "execution")]
+impl Return {
+	/// The payload that can reach the destination after a successful call.
+	/// A raised VM error bypasses the destination. An inner Result does not.
+	pub(crate) fn success(&self) -> Option<&Conversion> {
+		match self {
+			Self::Unknown => None,
+			Self::Value(c) | Self::Raise(c) => Some(c),
+		}
+	}
 }
 
 /// Modes refer to the outer Rust parameter. FromValue can itself borrow,

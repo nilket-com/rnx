@@ -159,7 +159,7 @@ fn dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects() {
 		"{stderr}"
 	);
 
-	// An unsupported provider must choose its route before the first print.
+	// A plain installed function must run on the checked file route.
 	fs::write(
 		file,
 		r#"pub fn main(args){println!("effect-once");let v=polars::version();Ok(())}"#,
@@ -173,7 +173,23 @@ fn dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects() {
 			.lines()
 			.filter(|s| s.starts_with("rnx: engine="))
 			.collect::<Vec<_>>(),
-		["rnx: engine=legacy refusal=Native"]
+		["rnx: engine=execution native-requested=on"]
+	);
+	// A held host function still chooses its route before the first print.
+	fs::write(
+		file,
+		r#"pub fn main(args){println!("effect-once");let f=polars::version;let v=f();Ok(())}"#,
+	)
+	.unwrap();
+	let held = capture(&root, "held", &["run", "--debug-engine", file], "");
+	assert_eq!(held.stdout, b"effect-once\n");
+	let diagnostic = String::from_utf8(held.stderr).unwrap();
+	assert_eq!(
+		diagnostic
+			.lines()
+			.filter(|s| s.starts_with("rnx: engine="))
+			.collect::<Vec<_>>(),
+		["rnx: engine=legacy refusal=OpaqueEntry"]
 	);
 
 	// A file may also pass a checked native key through a parameter.

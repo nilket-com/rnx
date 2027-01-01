@@ -151,9 +151,9 @@ impl State {
 		})
 	}
 
-	// A receiverless call still needs a registered native type as its FILE
-	// witness. It may be inside a container or on the error branch. This
-	// selects the witness only. The binder checks every leaf independently.
+	// A factory's witness may be inside a container or on the error branch.
+	// Calls without a native output rely on the installed reader instead.
+	// The binder checks every native leaf independently.
 	#[cfg(all(feature = "execution", any(test, feature = "direct-host")))]
 	pub(crate) fn output_witness(
 		&self,
@@ -177,25 +177,64 @@ impl State {
 		&self,
 		handler: &crate::runtime::FunctionHandler,
 	) -> Option<&'static crate::runtime::conversion::Call> {
-		use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
+		Self::checked_call(handler, |c| self.native(c).is_some())
+	}
+
+	/// During group enrollment a producer can name a type supplied by a
+	/// different module. This declaration is only a candidate. Sealing and
+	/// execution both require the installed descriptor and exact TypeId.
+	#[cfg(all(feature = "execution", any(test, feature = "direct-host")))]
+	pub(crate) fn group_call(
+		&self,
+		handler: &crate::runtime::FunctionHandler,
+	) -> Option<&'static crate::runtime::conversion::Call> {
+		Self::checked_call(handler, |c| {
+			let crate::runtime::conversion::Conversion::Any(hash, id) = c else {
+				return false;
+			};
+			if self.types.contains_key(&hash) {
+				return self.native(c).is_some();
+			}
+			!reserved(hash)
+				&& self
+					.producer_inputs
+					.values()
+					.chain(self.producer_outputs.values())
+					.any(|ty| ty.hash == hash && ty.id == id)
+		})
+	}
+
+	#[cfg(feature = "execution")]
+	fn checked_call(
+		handler: &crate::runtime::FunctionHandler,
+		native: impl Fn(crate::runtime::conversion::Conversion) -> bool,
+	) -> Option<&'static crate::runtime::conversion::Call> {
+		use crate::runtime::conversion::{Conversion as C, Parameter as P};
 		let plain = |v| matches!(v, C::Unit | C::Text | C::CopyText | C::Scalar(_));
 		let plan = handler.conversion()?;
 		if plan.asynchronous || plan.arguments.len() > 7 {
 			return None;
 		}
-		for (at, p) in plan.arguments.iter().enumerate() {
+		for p in plan.arguments {
 			match *p {
-				P::FromValue(c) if c.leaves(&plain) || self.native(c).is_some() => (),
-				P::FromValue(C::Value | C::Option(C::Value) | C::Vector(C::Value)) => (),
+				P::FromValue(c) if c.leaves(&plain) || native(c) => (),
+				P::FromValue(c) if c.dynamic_input() => (),
 				P::Shared(C::Text) => (),
-				P::Shared(c) if self.native(c).is_some() => (),
-				P::Exclusive(c) if at == 0 && self.native(c).is_some() => (),
+				// The wrapper acquires each guard in parameter order. The
+				// graph preserves identity and remeasures every live owner.
+				P::Shared(c) | P::Exclusive(c) if native(c) => (),
 				_ => return None,
 			}
 		}
-		let valid = match plan.output {
-			Return::Value(c) => c.leaves(&|v| plain(v) || self.native(v).is_some()),
-			_ => false,
+		let output = *plan.output.success()?;
+		// Dynamic success payloads are owned data graphs. Keep them in one
+		// conversion so shared descendants and external owners are audited.
+		// A byte result is a distinct, statically declared buffer, never a
+		// general grant for bytes buried inside a dynamic response.
+		let valid = match output {
+			C::Result(C::Value | C::Vector(C::Value), C::Text) => true,
+			C::Result(ok, err) if ok.is_bytes() => plain(*err) || native(*err),
+			_ => output.leaves(&|v| plain(v) || native(v)),
 		};
 		valid.then_some(plan)
 	}

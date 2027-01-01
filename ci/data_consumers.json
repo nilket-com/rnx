@@ -1230,8 +1230,8 @@
         "expression": "(root/'tools/column/fixed_route_policy.json').read_text()",
         "path": "tools/column/fixed_route_vectors.py"
       },
-      "max_bytes": 42215,
-      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440, 0448, 0490, 0491, 0492, 0493, 0498, 0502, 0503, 0506, 0507, 0511 and 0516 source transitions, the direct file host dispatch changes, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
+      "max_bytes": 42719,
+      "reason": "Fixed-route measurement policy, reviewed setup references, host input identities, the declared ADR 0347 through 0379 and ADR 0389, 0402, 0418, 0425, 0440, 0448, 0490, 0491, 0492, 0493, 0498, 0502, 0503, 0506, 0507, 0511, 0516 and 0524 source transitions, the direct file host dispatch changes, the ADR 0386 setup level rule, and the digest of the ADR 0425 toolchain shift ruling. The observer reads it for every installed dispatch."
     },
     "tools/final/CONTROLS.txt": {
       "class": "source-configuration",

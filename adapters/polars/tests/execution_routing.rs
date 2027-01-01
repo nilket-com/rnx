@@ -8,7 +8,7 @@ fn one_shot_routing_matches_legacy_and_never_retries_a_terminal_failure() {
 		env!("CARGO_BIN_EXE_rnx-polars"),
 		env!("CARGO_MANIFEST_DIR"),
 		if cfg!(feature = "generated") {
-			r#"pub fn main(args){println!("effect-once");let v=polars::version();Ok(())}"#
+			r#"pub fn main(args){println!("effect-once");let f=polars::cast;let v=f(polars::col("x"),polars::DataType::Int64());Ok(())}"#
 		} else {
 			r#"pub fn main(args){println!("effect-once");polars::DataFrame::empty().width()}"#
 		},

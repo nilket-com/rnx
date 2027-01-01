@@ -7,7 +7,14 @@ fn one_shot_routing_matches_legacy_and_never_retries_a_terminal_failure() {
 	routing::verify(
 		env!("CARGO_BIN_EXE_rnx-candle"),
 		env!("CARGO_MANIFEST_DIR"),
-		r#"pub fn main(args){println!("effect-once");candle::Tensor::ones([2,2],"f32")?.to_vec2()}"#,
+		r#"pub fn main(args) {
+			println!("effect-once");
+			let compare = candle::similarity;
+			let t = candle::Tensor::ones([2,3],"f32")?;
+			let block = t.to_dense(["a","b","c"])?;
+			let result = compare(block, block, ["l","r"])?;
+			Ok(())
+		}"#,
 		Some((
 			r#"
 			pub fn main(args) {

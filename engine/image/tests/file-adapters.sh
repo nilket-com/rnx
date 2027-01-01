@@ -169,6 +169,7 @@ declines empty-frame OpaqueEntry
 script "${frame}f.width()"
 (export POLARS_PANIC_ON_ERR=1; declines panic-mode OpaqueEntry)
 script 'polars::version()'
+direct version 0
 declines version Native
 # Compare the returned option through its value. The raw object markers
 # differ by the leading root separator, so they cannot prove parity.

@@ -113,11 +113,8 @@ fn shape_fact(shape: &'static Shape) -> Fact {
 }
 
 fn typed_fact(context: &Context, key: Hash) -> Option<Fact> {
-	use crate::runtime::conversion::{Conversion as C, Return};
-	let plan = typed_plan(context, key)?;
-	let Return::Value(shape) = &plan.output else {
-		return None;
-	};
+	use crate::runtime::conversion::Conversion as C;
+	let shape = typed_plan(context, key)?.output.success()?;
 	if let C::Result(ok, err) = shape {
 		if [*ok, *err]
 			.iter()
@@ -126,9 +123,13 @@ fn typed_fact(context: &Context, key: Hash) -> Option<Fact> {
 			return Some(Fact::Tree(shape));
 		}
 	}
-	Some(match plan.output {
-		Return::Value(C::Any(h, _)) => Fact::Exact(h),
-		Return::Value(C::Result(ok, err)) => match (*ok, *err) {
+	Some(match *shape {
+		C::Any(h, _) => Fact::Exact(h),
+		C::Result(ok, err) if ok.is_bytes() => match *err {
+			C::Any(e, _) => Fact::NativeErrorResult(e),
+			_ => Fact::Plain,
+		},
+		C::Result(ok, err) => match (*ok, *err) {
 			(C::Any(h, _), C::Any(e, _)) => Fact::NativeResult(h, e),
 			(C::Any(h, _), _) => Fact::ResultOfNative(h),
 			(_, C::Any(e, _)) => Fact::NativeErrorResult(e),
@@ -141,7 +142,7 @@ fn typed_fact(context: &Context, key: Hash) -> Option<Fact> {
 // The inactive session handler carries no conversions. Read the original
 // only after Context::host confirms its identity against the enrollment.
 fn direct_native_result(context: &Context, receiver: Hash, name: Hash) -> bool {
-	use crate::runtime::conversion::{Conversion, Return};
+	use crate::runtime::conversion::Conversion;
 	let key = Hash::associated_function(receiver, name);
 	let Some(owner) = context.opaque.methods.get(&key) else {
 		return false;
@@ -153,7 +154,7 @@ fn direct_native_result(context: &Context, receiver: Hash, name: Hash) -> bool {
 		&& context
 			.lookup_function(key)
 			.and_then(|h| h.conversion())
-			.is_some_and(|p| p.output == Return::Value(Conversion::Any(receiver, owner.id)))
+			.is_some_and(|p| p.output.success() == Some(&Conversion::Any(receiver, owner.id)))
 }
 
 impl Projection {

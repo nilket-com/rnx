@@ -293,7 +293,45 @@ impl FileModules {
 								&& context.host(r.hash).is_some_and(|b| binding.same(b))
 						})
 						.ok_or_else(refuse)?;
-					if binding.signature.output == HostOutputKind::Direct
+					if binding.policy == crate::host::InputPolicy::TypedFile {
+						use crate::runtime::conversion::{Conversion as C, Parameter as P};
+						// The reader authenticates the function even when it has no
+						// receiver or native result. Pin each native argument and
+						// result witness before substituting any runtime handlers.
+						let plan = context
+							.opaque
+							.typed_call(&reader.original)
+							.ok_or_else(refuse)?;
+						let output = plan.output.success().ok_or_else(refuse)?;
+						let check = |c: C| match c {
+							c if c.is_bytes() => true,
+							C::Any(hash, id) => context.opaque.types.get(&hash).is_some_and(|r| {
+								r.descriptor.type_id == id
+									&& context
+										.lookup_function(r.witness_key)
+										.is_some_and(|f| f.same_allocation(&r.witness))
+							}),
+							_ => true,
+						};
+						let owner = context
+							.opaque
+							.factories
+							.get(&reader.hash)
+							.or_else(|| context.opaque.methods.get(&reader.hash));
+						if binding.signature.output != HostOutputKind::Direct
+							|| !reader.original.same_allocation(&reader.file)
+							|| plan.arguments.len() != usize::from(binding.signature.arity)
+							|| !plan.arguments.iter().all(|p| match p {
+								P::FromValue(c) | P::Shared(c) | P::Exclusive(c) => {
+									c.leaves(&check)
+								}
+							})
+							|| !output.leaves(&check)
+							|| owner.is_some_and(|t| !check(C::Any(t.hash, t.id)))
+						{
+							return Err(refuse());
+						}
+					} else if binding.signature.output == HostOutputKind::Direct
 						&& binding.signature.arity == 0
 						&& !context.opaque.factories.contains_key(&reader.hash)
 					{
@@ -317,39 +355,8 @@ impl FileModules {
 						let scalar_read = binding.signature.arity == 1
 							&& context.opaque.methods.contains_key(&reader.hash)
 							&& native.scalar_read(&reader.original);
-						let typed = binding.policy == crate::host::InputPolicy::TypedFile;
-						if typed {
-							// A type's original constructor need not be called by this file.
-							// Pin its witness in Context, before runtime substitutions.
-							use crate::runtime::conversion::{Conversion as C, Return};
-							let plan = context
-								.opaque
-								.typed_call(&reader.original)
-								.ok_or_else(refuse)?;
-							if plan.arguments.len() != usize::from(binding.signature.arity) {
-								return Err(refuse());
-							}
-							let check = |c: C| match c {
-								C::Any(hash, id) => {
-									context.opaque.types.get(&hash).is_some_and(|r| {
-										r.descriptor.type_id == id
-											&& context
-												.lookup_function(r.witness_key)
-												.is_some_and(|f| f.same_allocation(&r.witness))
-									})
-								}
-								_ => true,
-							};
-							let valid = match plan.output {
-								Return::Value(c) => c.leaves(&check),
-								_ => false,
-							};
-							if !valid {
-								return Err(refuse());
-							}
-						}
 						if !reader.original.same_allocation(&reader.file)
-							|| (!typed && registration.descriptor.inline.is_none() && !scalar_read)
+							|| (registration.descriptor.inline.is_none() && !scalar_read)
 							|| registration.descriptor.type_id != native.id
 							|| !context
 								.lookup_function(registration.witness_key)
@@ -635,6 +642,9 @@ impl FileRun {
 }
 
 #[cfg(test)]
+mod binding_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate as rune;
@@ -790,6 +800,10 @@ mod tests {
 		let mut m = Module::with_crate("fixture").unwrap();
 		m.ty::<Buffer>().unwrap();
 		m.opaque_type::<Problem>(|_| 128, |_, _| Ok(())).unwrap();
+		m.function("ready", || true)
+			.build_associated::<Buffer>()
+			.unwrap();
+		m.file_static_predicate::<Buffer>("ready").unwrap();
 		m.function("unused", || Buffer(0))
 			.build_associated::<Buffer>()
 			.unwrap();
@@ -847,6 +861,25 @@ mod tests {
 		m.associated_function("inner", |a: &Buffer, v: crate::runtime::Value| {
 			a.0 + v.downcast::<Buffer>().unwrap().0
 		})
+		.unwrap();
+		fn raised(
+			n: i64,
+		) -> core::result::Result<core::result::Result<Buffer, Problem>, crate::runtime::VmError>
+		{
+			match n {
+				0 => Err(crate::runtime::VmError::panic("outer failure")),
+				1 => Ok(Err(Problem(n))),
+				_ => Ok(Ok(Buffer(n))),
+			}
+		}
+		m.function("raised", raised).build().unwrap();
+		m.function(
+			"untyped",
+			|| -> core::result::Result<crate::runtime::Value, crate::runtime::VmError> {
+				panic!("unknown output must be refused before entry")
+			},
+		)
+		.build()
 		.unwrap();
 		m.function("bundle", |v: i64| Some((v, std::vec![Buffer(v)])))
 			.build()
@@ -915,6 +948,33 @@ mod tests {
 				&mut crate::compile::NoopSourceLoader::default(),
 			)
 		};
+		assert_eq!(
+			compile(&files, "pub fn main(a){fixture::untyped()}")
+				.err()
+				.unwrap()
+				.refusal,
+			Some(Refusal::Native)
+		);
+		let held = "fn f(){let p=fixture::Buffer::ready; p()} pub fn main(a){f()}";
+		assert_eq!(
+			compile(&files, held).err().unwrap().refusal,
+			Some(Refusal::OpaqueEntry)
+		);
+		let helper = r#"fn f(){fixture::Buffer::ready()} pub fn main(a){
+			let g=||fixture::Buffer::ready();
+			if !f() || !g() {panic!("predicate");}
+		}"#;
+		for native in [false, true] {
+			let FileProgram::Checked(main) = compile(&files, helper).unwrap() else {
+				panic!("static helper needs the sealed handler")
+			};
+			let mut vm = main.prepare(&[], Limits::default(), native).unwrap();
+			assert!(matches!(
+				vm.drive(10000, |_| true, || false).unwrap(),
+				FileOutcome::Complete
+			));
+			vm.close().unwrap();
+		}
 		let blocked = "fn f(x){x.unbound()} pub fn main(a){f(fixture::Buffer::make(7))}";
 		assert_eq!(
 			compile(&files, blocked).err().unwrap().refusal,
@@ -1005,6 +1065,9 @@ mod tests {
 				if together.value()!=42 || a.inner(together)!=63 {panic!("binary");}
 				let bundle=fixture::bundle(22).unwrap();
 				if bundle.1[0].value()!=22 {panic!("bundle");}
+				if fixture::raised(7)?.value()!=7 {panic!("raised success");}
+				let handled=match fixture::raised(1){Ok(x)=>0, Err(e)=>e.value()};
+				if handled!=2 {panic!("inner error");}
 				let rejected=match fixture::checked(-1){ Ok(n)=>n, Err(e)=>e.value() };
 				if rejected!=0 {panic!("error witness");}
 				let tree=a.tree()?;
@@ -1046,6 +1109,22 @@ mod tests {
 				));
 				assert!(crate::runtime::Value::from(()).into_type_name().is_ok());
 			});
+			vm.close().unwrap();
+		}
+		for native in [false, true] {
+			let FileProgram::Checked(main) = compile(
+				&files,
+				"pub fn main(a){match fixture::raised(0){Ok(_)=>1, Err(_)=>2}}",
+			)
+			.unwrap() else {
+				panic!("raised call did not select execution")
+			};
+			let mut vm = main.prepare(&[], Limits::default(), native).unwrap();
+			let FileOutcome::Failed { message, .. } = vm.drive(10000, |_| true, || false).unwrap()
+			else {
+				panic!("outer failure became a script result")
+			};
+			assert!(message.contains("outer failure"), "{message}");
 			vm.close().unwrap();
 		}
 		// This method is reached only through a helper and a list. Removing

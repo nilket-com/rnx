@@ -120,3 +120,69 @@ and native code. At the boundary of 127 binary operators the native
 Formatting 10,000 nested lists used 63 KiB on a 64 KiB thread.
 Measure both on the candidate in a separate test checkout. Keep the
 unchanged limit tests in the full Rune suite.
+
+## Results
+
+The candidate is 48f83b0f on the plan 00bfaa37, both on ADR 0523 as
+published, 12d92485. The long runs used states before it:
+
+- 27bab422, on ADR 0522, ran the programs, the registry and the routes.
+- 9ec2bc21 has the published ADR 0522 below it. Documents, the route policy
+  and two routing tests differ from 27bab422. It ran the library suites,
+  the parity and the stacks, and Fable and Gemini reviewed it.
+- 4489bc5d has ADR 0523 below it. One test file is formatted anew.
+- 48f83b0f allows the size of the route policy, which grew by 504 bytes. Two
+  lines in `ci/data_consumers.json` changed. The preflight of the first
+  signed commit had failed on this.
+
+### Programs
+
+The two sets above ran on 0522 and on the candidate. On the engine run
+4,011 of the 4,078 programs, 80 more than on 0522. No program lost the
+engine, and no successful run was lost. Of the 80, 76 have the output,
+diagnostics and status of the VM. The other four are the three
+spellings and the caught panic that are named above.
+
+Fable computed this again from the kept output and ran 80 programs of its
+own: writers used twice and after `finish`, lists that contain themselves,
+results changed after the call, wrong arguments. Apart from the address of
+an error object in three of them, nothing differs from the VM. Gemini read
+the identity of handlers and types, the calls of plain functions and the
+controls of installed providers.
+
+### Suites
+
+Before signing, 106 of the 123 stages of the final ran by hand.
+`rune-suite` and `rune-contracts-exclusive` passed on 9ec2bc21, and so did
+`file-adapter-parity` with its 162 cases, four of them new. The others
+passed on ce15e8c4, which is 4489bc5d before the formatting, or on 4489bc5d
+itself. Five stages for the format failed on ce15e8c4. `cargo fmt` at
+the root does not reach a file that only tests of the adapters include.
+
+With native code the stacks are those of ADR 0522: 1,797 KiB for 127 nested
+operators and 63 KiB for 10,000 nested lists.
+
+The 17 others are ten downloads, four builds of the oracles, `cross`,
+the gate and the check of the commits. The last two ran on the signed
+commit before the final.
+
+### The gate and the final
+
+The gate passed all 32 per-record rows and all 32 cumulative rows. Per
+record all 32 counts equal those of ADR 0523. Every cumulative row is at
+least 0.9% below its anchor.
+
+FINAL-v1 on the signed 9d0360af is the one complete final. It passed all
+123 checks in 4,490.6 s (RESULT 40372d80). It started with 227.9 GB
+free by its own record and ended with 167.1 GB. The lowest was 155.6 GB,
+read every 5 s. The peak of memory was 37.3 GiB.
+
+The gate of the final (RESULT 8ad907bc) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT 52c0c5bd). Before
+the start, that commit also passed the subjects, the preflight, the check
+of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 0f747977.
+
+Codex wrote this record. Fable and Gemini accepted 48f83b0f. Plan and
+candidate were signed as 8a6c5fb8 and 9d0360af, with the same trees.

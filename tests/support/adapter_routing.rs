@@ -89,6 +89,46 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
 		cases.push(("missing-chain", &missing, "execution", false));
 		cases.push(("missing-helper", &helper, "execution", false));
 	}
+	if role == "candle" && direct.is_some() {
+		cases.extend([
+			(
+				"held-shape",
+				r#"pub fn main(args) {
+					println!("effect-once");
+					let make = candle::Tensor::ones;
+					let rows = make([2,2],"f32")?.to_vec2()?;
+					println!("{}", rows.len());
+					Ok(())
+				}"#,
+				"execution",
+				true,
+			),
+			(
+				"tensor-values",
+				r#"pub fn main(args) {
+					let t = candle::Tensor::ones([2,2],"f32")?;
+					let rows = t.to_vec2()?;
+					let bytes = t.write_bytes()?;
+					println!("{:?} {} {}", rows, bytes.len(), bytes[0]);
+					Ok(())
+				}"#,
+				"execution",
+				true,
+			),
+			(
+				"tensor-dense",
+				r#"pub fn main(args) {
+					let t = candle::Tensor::ones([2,3],"f32")?;
+					let a = t.to_dense(["a","b","c"])?;
+					let b = candle::similarity(a, a, ["l","r"])?;
+					println!("{:?} {:?}", a.shape(), b.shape());
+					Ok(())
+				}"#,
+				"execution",
+				true,
+			),
+		]);
+	}
 	if role == "polars" && direct.is_some() {
 		cases.extend([
             (
@@ -101,6 +141,110 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
                 }"#,
                 "execution",
                 true,
+            ),
+            (
+                "plain-functions",
+                r#"fn budget() { polars::get_request_budget() }
+                pub fn main(args) {
+                    println!("{} {} {}", polars::version(), budget(), polars::get_concurrency_limit());
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "writer-bytes",
+                r#"pub fn main(args) {
+                    let df = polars::CsvReader::new(b"x\n1\n2\n")?.finish()?;
+                    let alias = df;
+                    let empty = polars::Sink::new().bytes()?;
+                    let csv = polars::Sink::new();
+                    polars::CsvWriter::new(csv).finish(df)?;
+                    let ipc = polars::Sink::new();
+                    polars::IpcWriter::new(ipc).finish(df)?;
+                    let parquet = polars::Sink::new();
+                    polars::ParquetWriter::new(parquet).finish(df)?;
+                    let back = polars::CsvReader::new(csv.bytes()?)?.finish()?;
+                    println!("{} {} {} {} {}", empty.len(), alias.height()?, back.height()?,
+                        ipc.bytes()?.len() > 0, parquet.bytes()?.len() > 0);
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "frame-dense",
+                r#"pub fn main(args) {
+                    let df = polars::CsvReader::new(b"x\n1\n2\n")?.finish()?;
+                    let dense = df.to_dense(["x"], "f64")?;
+                    let frame = polars::DataFrame::from_dense(dense)?;
+                    println!("{:?} {:?}", dense.shape(), frame.shape()?);
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "nested-order",
+                r#"pub fn main(args) {
+                    let e = polars::col("x");
+                    let mode = polars::WindowMapping::GroupsToRows();
+                    let a = e.over_with_options(Some([e]), None, mode);
+                    let b = e.over_with_options(Some([e]), Some(([e],polars::SortOptions::default_())), mode);
+                    let c = e.over_with_options(Some([e]), Some(([e],false)), mode);
+                    println!("{} {} {}", a.is_ok(), b.is_ok(), c.is_err());
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "static-helper",
+                r#"fn check() { polars::Series::is_series() }
+                pub fn main(args) {
+                    let other = || polars::BooleanChunked::is_series();
+                    if !check() || other() { panic!("predicate"); }
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "raised-conversions",
+                r#"pub fn main(args) {
+                    let e = polars::col("x");
+                    let d = polars::DataType::Int64();
+                    let a = e.cast(d).alias("a");
+                    let b = e.strict_cast(d).alias("b");
+                    let c = e.cast_with_options(d, polars::CastOptions::Strict()).alias("c");
+                    let t = e.cat().to(d, true).alias("t");
+                    let f = polars::cast(e, d).alias("f");
+                    let lf = polars::DataFrame::empty().lazy().cast_all(d, false);
+                    let csv = polars::LazyCsvReader::new("x.csv").with_has_header(true);
+                    let json = polars::LazyJsonLineReader::new("x.json");
+                    let scan = polars::LazyFrame::scan_parquet("x.parquet", polars::ScanArgsParquet::default_());
+                    println!("{}", scan.is_ok());
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "raised-cast",
+                r#"struct P {x}
+                pub fn main(args) {
+                    println!("effect-once");
+                    let out = polars::col("x").cast(P {x:1});
+                    println!("unexpected");
+                }"#,
+                "execution",
+                false,
+            ),
+            (
+                "raised-path",
+                r#"pub fn main(args) {
+                    println!("effect-once");
+                    let csv = polars::LazyCsvReader::new(false);
+                    println!("unexpected");
+                }"#,
+                "execution",
+                false,
             ),
             (
                 "alternate-options-factory",
@@ -419,14 +563,28 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
 			if label == "mixed-receivers" {
 				assert_eq!(engine_run.stdout, b"Ok(3)\nOk(7)\nOk(3)\nOk(3)\n");
 			}
-			if role == "polars" && direct.is_some() && label == "refused" {
+			if matches!(role, "polars" | "candle") && direct.is_some() && label == "refused" {
 				assert!(selections[0].contains("refusal="));
 				assert_eq!(engine_run.stdout, b"effect-once\n");
+			}
+			match label {
+				"held-shape" => assert_eq!(engine_run.stdout, b"effect-once\n2\n"),
+				"writer-bytes" => assert_eq!(engine_run.stdout, b"0 2 2 true true\n"),
+				"frame-dense" => assert_eq!(engine_run.stdout, b"(2, 1) (2, 1)\n"),
+				"tensor-dense" => assert_eq!(engine_run.stdout, b"(2, 3) (2, 2)\n"),
+				"nested-order" => assert_eq!(engine_run.stdout, b"true true true\n"),
+				_ => {}
 			}
 			if label == "byte-reader" {
 				assert_eq!(engine_run.stdout, b"2 6\n");
 			}
 			let expected = match label {
+				"raised-cast" => {
+					Some("Panicked: cast: `dtype` must be DataTypeExpr or DataType, found P")
+				}
+				"raised-path" => Some(
+					"Panicked: LazyCsvReader::new: `path` must be String or PlRefPath, found ::std::bool",
+				),
 				"moved-key" => Some("Cannot read the value: it has been moved"),
 				"moved-alias" | "moved-list" | "moved-field" | "moved-capture" => {
 					Some("Cannot take the value: it has been moved")
@@ -456,6 +614,9 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
 					"{}",
 					dir.display()
 				);
+			}
+			if matches!(label, "raised-cast" | "raised-path") {
+				assert_eq!(engine_run.stdout, b"effect-once\n");
 			}
 			if label == "terminal" {
 				assert_eq!(

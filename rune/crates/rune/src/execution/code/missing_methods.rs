@@ -938,9 +938,11 @@ impl CompileTransaction {
 		operators: &mut super::file_operators::Operators,
 		add: &mut dyn FnMut(Function) -> Result<u32>,
 	) -> Result<()> {
-		use crate::runtime::conversion::{Conversion as C, Return};
+		use crate::runtime::conversion::Conversion as C;
 		fn outputs(c: C, into: &mut Vec<Hash>) -> Result<()> {
 			match c {
+				C::Value => (),
+				c if c.is_bytes() => (),
 				C::Any(h, _) => into.try_push(h)?,
 				C::Option(v) | C::Vector(v) => outputs(*v, into)?,
 				C::Tuple(items) => {
@@ -968,11 +970,13 @@ impl CompileTransaction {
 				let plan = context
 					.lookup_function(key)
 					.and_then(|h| state.typed_call(h))
-					.ok_or_else(invalid)?;
-				let Return::Value(c) = plan.output else {
-					return Err(invalid());
-				};
-				outputs(c, &mut pending)?;
+					.ok_or_else(|| {
+						// An optional producer dependency may be absent from
+						// this installation. Refuse before any file effects.
+						*missing = Some(key);
+						Error::refused(Refusal::Native)
+					})?;
+				outputs(*plan.output.success().ok_or_else(invalid)?, &mut pending)?;
 			} else {
 				for output in [
 					state.factories.get(&key),

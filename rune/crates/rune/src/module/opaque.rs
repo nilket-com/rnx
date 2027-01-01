@@ -69,7 +69,8 @@ impl Module {
 	/// always win. Only opt in adapters whose wrappers extract native data
 	/// without storing Rune values, mutating temporary containers or byte
 	/// buffers, or invoking script code (including via protocols). This
-	/// also applies to fields.
+	/// also applies to fields. Dynamic return values must be owned,
+	/// acyclic data graphs without native handles or borrowed temporaries.
 	/// A raw, asynchronous or unknown conversion is never inferred.
 	#[doc(hidden)]
 	pub fn file_typed_calls(&mut self) -> Result<(), ContextError> {
@@ -129,15 +130,20 @@ impl Module {
 			if !supported {
 				return None;
 			}
-			Some((item.name.kind.hash(item.container), Some(item.container), f))
+			Some((
+				item.name.kind.hash(item.container),
+				Some(item.container),
+				matches!(&item.name.kind, AssociatedKind::Protocol(_)),
+				f,
+			))
 		});
 		let functions = self.items.iter_mut().filter_map(|item| {
 			let ModuleItemKind::Function(f) = &mut item.kind else {
 				return None;
 			};
-			Some((item.hash, None, f))
+			Some((item.hash, None, false, f))
 		});
-		for (key, container, f) in associated.chain(functions) {
+		for (key, container, protocol, f) in associated.chain(functions) {
 			if f.host.is_some()
 				|| f.alternate_host.is_some()
 				|| self.opaque.methods.contains_key(&key)
@@ -145,7 +151,7 @@ impl Module {
 			{
 				continue;
 			}
-			let Some(plan) = self.opaque.typed_call(&f.handler) else {
+			let Some(plan) = self.opaque.group_call(&f.handler) else {
 				continue;
 			};
 			let receiver = match plan.arguments.first() {
@@ -204,13 +210,18 @@ impl Module {
 				}
 				self.opaque.methods.try_insert(key, owner)?;
 			} else {
-				let Return::Value(output) = plan.output else {
+				let Some(&output) = plan.output.success() else {
 					continue;
 				};
-				let Some(ty) = self.opaque.output_witness(output) else {
+				if protocol {
+					// A protocol needs a verified receiver, even for a scalar result.
 					continue;
-				};
-				self.opaque.factories.try_insert(key, ty)?;
+				}
+				if let Some(ty) = self.opaque.output_witness(output) {
+					self.opaque.factories.try_insert(key, ty)?;
+				}
+				// A plain function or one with only an external output
+				// has no local factory. Its reader still needs sealing.
 			}
 			bind_direct(&mut self.file_readers, f, key, plan.arguments.len() as u8)?;
 			if let Some(alt) = &mut f.alternate_host {

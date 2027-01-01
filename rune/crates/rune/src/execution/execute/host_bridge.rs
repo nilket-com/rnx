@@ -648,6 +648,12 @@ impl Executor {
 					}
 					return Err(invalid());
 				}
+				if shape.is_bytes() {
+					let bytes = value
+						.borrow_ref::<stock::Bytes>()
+						.map_err(|e| self.host_error(e.into()))?;
+					return store.import_host_bytes(bytes.as_slice());
+				}
 				self.typed_leaf(store, value, shape)
 			}
 			C::Result(ok, err) => {
@@ -997,7 +1003,7 @@ impl Executor {
 		}
 		if binding.policy == InputPolicy::TypedFile {
 			use crate::execution::heap::host_graph::{CallGraph, Grants};
-			use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
+			use crate::runtime::conversion::{Conversion as C, Parameter as P};
 			let runtime = self.active_host_runtime.as_ref().ok_or_else(invalid)?;
 			let plan = runtime
 				.opaque
@@ -1023,12 +1029,10 @@ impl Executor {
 				}
 			}
 			let mut descriptors = crate::alloc::Vec::new();
-			let dynamic = plan.arguments.iter().any(|arg| {
-				matches!(
-					arg,
-					P::FromValue(C::Value | C::Option(C::Value) | C::Vector(C::Value))
-				)
-			});
+			let dynamic = plan
+				.arguments
+				.iter()
+				.any(|arg| matches!(arg, P::FromValue(c) if c.dynamic_input()));
 			let inspect = dynamic
 				|| plan
 					.arguments
@@ -1078,9 +1082,7 @@ impl Executor {
 					Ok(Err(e)) => return Err(self.host_argument_error(e, store, args)),
 					Err(payload) => return Err(self.host_panicked(&*payload)),
 				};
-				let Return::Value(shape) = plan.output else {
-					return Err(invalid());
-				};
+				let shape = *plan.output.success().ok_or_else(invalid)?;
 				self.typed_import(store, &output, shape, &inputs, 0)
 			})();
 			let value = match (projected, inputs.release(store)) {
