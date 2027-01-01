@@ -3,6 +3,7 @@
 mod chart;
 mod poster;
 mod shapes;
+mod zone;
 
 use rnx::rune::{
 	Value,

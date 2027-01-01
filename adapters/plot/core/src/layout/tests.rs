@@ -14,11 +14,12 @@ mod point_names;
 mod range_bars;
 mod shapes;
 mod stack;
+mod times;
 mod violin;
 mod waterfall;
 mod wide;
 use super::*;
-use crate::{Column, Item, Legend, Mark, Page, Part, Rule, Scale, Values};
+use crate::{Column, Item, Legend, Mark, Page, Rule, Scale, Values};
 
 const SQUARE: Inner = Inner {
 	left: 0.0,
@@ -149,6 +150,29 @@ fn texts(shapes: &[Shape]) -> Vec<&str> {
 			_ => None,
 		})
 		.collect()
+}
+
+/// No text leaves the chart or meets another.
+fn readable(c: &Chart, shapes: &[Shape], what: &str) {
+	let fonts = Fonts::new(&[]).unwrap();
+	let mut boxes: Vec<(f64, f64, f64)> = Vec::new();
+	for shape in shapes {
+		let Shape::Text(t) = shape else { continue };
+		let w = fonts.width(&t.text, t.font, t.size).unwrap();
+		let left = match t.anchor {
+			Anchor::Start => t.x,
+			Anchor::Middle => t.x - w / 2.0,
+			Anchor::End => t.x - w,
+		};
+		assert!(left >= c.x - 1e-6, "{what} {t:?}");
+		assert!(left + w <= c.x + c.width + 1e-6, "{what} {t:?}");
+		assert!(t.y - t.size * 0.76 >= c.y && t.y + t.size * 0.24 <= c.y + c.height);
+		for (l, r, y) in &boxes {
+			let apart = left >= *r || left + w <= *l || (t.y - y).abs() >= 11.0;
+			assert!(apart, "{what} {t:?}");
+		}
+		boxes.push((left, left + w, t.y));
+	}
 }
 
 #[test]
@@ -562,7 +586,6 @@ fn labels_retry_and_then_fail() {
 
 #[test]
 fn texts_stay_inside_the_chart_and_apart() {
-	let fonts = Fonts::new(&[]).unwrap();
 	for (width, scale) in (90..700)
 		.step_by(7)
 		.flat_map(|w| [(w, None), (w, Some(Scale::Log))])
@@ -582,24 +605,7 @@ fn texts_stay_inside_the_chart_and_apart() {
 				c.figure.push(Part::YAxis(log(None)));
 			}
 			let Ok(shapes) = whole(&c) else { continue };
-			let mut boxes: Vec<(f64, f64, f64)> = Vec::new();
-			for shape in &shapes {
-				let Shape::Text(t) = shape else { continue };
-				let w = fonts.width(&t.text, t.font, t.size).unwrap();
-				let left = match t.anchor {
-					Anchor::Start => t.x,
-					Anchor::Middle => t.x - w / 2.0,
-					Anchor::End => t.x - w,
-				};
-				assert!(left >= c.x - 1e-6, "{width} {kind:?} {t:?}");
-				assert!(left + w <= c.x + c.width + 1e-6, "{width} {kind:?} {t:?}");
-				assert!(t.y - t.size * 0.76 >= c.y && t.y + t.size * 0.24 <= c.y + c.height);
-				for (l, r, y) in &boxes {
-					let apart = left >= *r || left + w <= *l || (t.y - y).abs() >= 11.0;
-					assert!(apart, "{width} {kind:?} {t:?}");
-				}
-				boxes.push((left, left + w, t.y));
-			}
+			readable(&c, &shapes, &format!("{width} {kind:?}"));
 		}
 	}
 	assert!(

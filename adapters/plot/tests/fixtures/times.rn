@@ -1,0 +1,139 @@
+mod chart;
+use plot::chart::{
+	area, bar, candlestick, figure, histogram, line, place, scatter, sheet, text, title, x_axis,
+	x_rule, x_span, y_axis,
+};
+
+fn at(text) {
+	time::parse(text).unwrap()
+}
+
+// n numbers from a moment, `step` milliseconds from one to the next
+fn wave(from, step, n) {
+	let (t, v) = ([], []);
+	for i in 0..n {
+		t.push(at(from) + step * i);
+		let x = i as f64;
+		v.push(50.0 + 20.0 * (x / 9.0).sin() + 6.0 * (x / 2.3).cos());
+	}
+	#{ t, v }
+}
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, figure(parts))) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let day = 86400000;
+	let charts = [];
+	for (name, from, step, n, zone) in [
+		("145 years", "1880-01-01T00:00:00Z", 365 * day, 146, "UTC"),
+		("18 months", "2025-11-20T00:00:00Z", 5 * day, 110, "+05:30"),
+		("90 days", "2026-11-20T00:00:00Z", day, 90, "UTC"),
+		("10 days", "2026-12-27T09:00:00Z", 3 * 3600000, 80, "Europe/Paris"),
+		("Summer time starts", "2027-03-27T00:00:00Z", 3600000, 72, "Europe/Paris"),
+		("Summer time ends", "2027-10-30T22:20:00Z", 300000, 72, "Europe/Paris"),
+		("90 seconds", "2027-01-01T23:59:10Z", 1000, 90, "UTC"),
+		("40 milliseconds", "2027-01-01T12:30:05.230Z", 1, 41, "UTC"),
+	] {
+		let axis = if zone == "UTC" { x_axis().time() } else { x_axis().zone(zone) };
+		charts.push((wave(from, step, n), [title(name), axis, line("t", "v")]));
+	}
+
+	let prices = #{ t: [], open: [], high: [], low: [], close: [] };
+	let price = 100.0;
+	for i in 0..60 {
+		let t = at("2026-10-05T00:00:00Z") + i * day;
+		if time::parts(t, "UTC")?.weekday > 5 {
+			continue;
+		}
+		let next = price + 3.0 * (i as f64 * 1.7).sin() + 0.2;
+		prices.t.push(t);
+		prices.open.push(price);
+		prices.close.push(next);
+		prices.high.push(price.max(next) + 1.5);
+		prices.low.push(price.min(next) - 1.2);
+		price = next;
+	}
+	charts.push((prices, [
+		title("Candles"),
+		x_axis().time(),
+		candlestick("t", "open", "high", "low", "close"),
+	]));
+	let days = |list| list.iter().map(|d| at("2027-01-04T00:00:00Z") + d * day).collect::<Vec>();
+	charts.push((#{
+		task: ["design", "build", "review"],
+		start: days([0, 7, 28]),
+		end: days([11, 32, 39]),
+	}, [
+		title("Bars from a start to an end"),
+		x_axis().time(),
+		x_span(days([19, 26]), days([21, 28])).color("#eb6834").opacity(0.25),
+		bar("end", "task").from("start"),
+		x_rule(days([35])[0]).label("today"),
+	]));
+	charts.push((wave("2026-09-10T00:00:00Z", 3 * day, 60), [
+		title("Moments on y"),
+		y_axis().time(),
+		scatter("v", "t"),
+	]));
+	charts.push((wave("2025-01-15T00:00:00Z", 7 * day, 120), [
+		title("Two ticks in a year"),
+		x_axis().time().tick_every("6 months"),
+		line("t", "v"),
+		text(at("2026-06-01T00:00:00Z"), 72, "a note").shift(0, -14),
+	]));
+
+	let items = [];
+	let i = 0;
+	for (data, parts) in charts {
+		items.push(place(16 + 400 * (i % 2), 16 + 226 * (i / 2), 384, 210, data, figure(parts)));
+		i += 1;
+	}
+	let page = plot::page::page(816, 1372, "#ffffff", items);
+	fs::write("times.svg", plot::svg(page)?)?;
+	fs::write("times.png", plot::png(page, "1x")?)?;
+
+	// a label is what `time::format` writes in the same zone
+	for zone in ["UTC", "Europe/Paris", "-09:30", "local"] {
+		let from = at("2027-06-01T04:10:00Z");
+		let data = #{ t: [from, from + 60000], v: [1, 2] };
+		let svg = plot::svg(sheet(640, 420, "#ffffff", data, figure([
+			x_axis().zone(zone).bounds(from, from + 60000).tick_every("1 minute"),
+			line("t", "v"),
+		])))?;
+		for pattern in ["%H:%M", "%b %-d, %Y"] {
+			let text = time::format(from, pattern, zone)?;
+			if !svg.contains(format!("aria-label=\"{}\"", text)) {
+				println!("{} has no {}", zone, text);
+			}
+		}
+	}
+
+	let data = wave("2027-01-01T00:00:00Z", day, 10);
+	let text = #{ t: ["2027-01-01"], v: [1] };
+	reject("figure[0].zone", data, [x_axis().zone("Europe/Atlantis"), line("t", "v")]);
+	reject("figure[0].zone", data, [x_axis().zone("+5:30"), line("t", "v")]);
+	reject("figure[0].zone", data, [x_axis().zone(1), line("t", "v")]);
+	reject("figure[0].tick_every", data, [x_axis().time().tick_every(5), line("t", "v")]);
+	reject("figure[0].tick_every", data, [x_axis().time().tick_every("1 week"), line("t", "v")]);
+	reject("figure[0].tick_every", data, [x_axis().tick_every("1 day"), line("t", "v")]);
+	reject("figure[0].tick_step", data, [x_axis().time().tick_step(5), line("t", "v")]);
+	reject("figure[0].scale", data, [x_axis().time(), histogram("t")]);
+	reject("figure[0].scale", data, [y_axis().time(), area("v", "t")]);
+	reject("figure[0].scale", text, [x_axis().time(), line("t", "v")]);
+
+	let far = #{ k: ["a"], t: [0], by: [1e15], low: [-1e15], high: [0], from: [0] };
+	let tasks = bar("t", "k").from("from");
+	reject("data.by[0]", far, [x_axis().time(), tasks.error("by")]);
+	reject("data.low[0]", far, [x_axis().time(), tasks.error_between("low", "high")]);
+	Ok(())
+}

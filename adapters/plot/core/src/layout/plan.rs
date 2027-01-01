@@ -2,12 +2,14 @@
 //! here depends on the size of the chart.
 use super::shapes::{Placed, place};
 use super::{BLUE_WHITE_RED, Budget, VIRIDIS, charge, spend};
+use crate::calendar::{Calendar, Every, FIRST, LAST};
 use crate::scale::{Domain, Step, significant};
 use crate::stats::{Bins, Density, Summary};
 use crate::{
 	Axis, Chart, Color, Error, Kind, Legend, MAX_ACROSS, MAX_SERIES, MAX_SLOTS, Mark, Middle, Part,
 	Place, Reach, Rule, Scale, Shapes, Title, Values,
 };
+use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::TAU;
 
@@ -461,22 +463,44 @@ impl Plan<'_> {
 	}
 }
 
-pub(crate) fn is_log(part: Option<(usize, &Axis)>) -> bool {
-	part.is_some_and(|(_, axis)| axis.scale == Some(Scale::Log))
+pub(crate) fn scale(part: Option<(usize, &Axis)>) -> Scale {
+	part.and_then(|(_, axis)| axis.scale)
+		.unwrap_or(Scale::Linear)
+}
+/// Whether an axis has a place for a finite number.
+fn allowed(scale: Scale, value: f64) -> Result<(), &'static str> {
+	match scale {
+		Scale::Log if value <= 0.0 => Err("must be positive on a logarithmic axis"),
+		Scale::Time if !(FIRST..=LAST).contains(&value) => {
+			Err("must be a moment of the years -9999 to 9999, in milliseconds since 1970")
+		}
+		_ => Ok(()),
+	}
+}
+/// The range of points on an axis, with `pad` of its length on both sides.
+fn range(
+	scale: Scale,
+	values: impl Iterator<Item = f64>,
+	pad: f64,
+) -> Result<Domain, &'static str> {
+	match scale {
+		Scale::Linear => Domain::points(values, pad),
+		Scale::Log => Domain::log_points(values, pad),
+		Scale::Time => Domain::moments(values, pad),
+	}
 }
 /// Every number of a column is checked, also in a row that is not drawn.
-fn numbers(at: &Paths, name: &str, values: &Values, log: bool) -> Result<(), Error> {
+fn numbers(at: &Paths, name: &str, values: &Values, scale: Scale) -> Result<(), Error> {
 	let Values::Numbers(list) = values else {
 		return Ok(());
 	};
 	if let Some(row) = list.iter().position(|v| v.is_some_and(|v| !v.is_finite())) {
 		return Err(Error::new(at.cell(name, row), "must be a finite number"));
 	}
-	if log && let Some(row) = list.iter().position(|v| v.is_some_and(|v| v <= 0.0)) {
-		return Err(Error::new(
-			at.cell(name, row),
-			"must be positive on a logarithmic axis",
-		));
+	for (row, value) in list.iter().enumerate() {
+		if let Some(Err(e)) = value.map(|v| allowed(scale, v)) {
+			return Err(Error::new(at.cell(name, row), e));
+		}
 	}
 	Ok(())
 }
@@ -495,7 +519,7 @@ fn measured<'a>(at: &Paths<'a>, k: usize, field: &str, name: &str) -> Result<&'a
 			format!("the column {name:?} must hold numbers"),
 		));
 	}
-	numbers(at, name, values, false)?;
+	numbers(at, name, values, Scale::Linear)?;
 	Ok(values)
 }
 /// ADR 0518 E. The columns of error bars, and the axis that they lie on.
@@ -504,10 +528,10 @@ struct Errors<'a> {
 	values: [&'a Values; 2],
 	/// Whether they are the ends, and not the distance to them.
 	ends: bool,
-	log: bool,
+	scale: Scale,
 }
 impl<'a> Errors<'a> {
-	fn new(at: &Paths<'a>, k: usize, reach: &'a Reach, log: bool) -> Result<Self, Error> {
+	fn new(at: &Paths<'a>, k: usize, reach: &'a Reach, scale: Scale) -> Result<Self, Error> {
 		let (names, fields, ends) = match reach {
 			Reach::By(name) => ([name.as_str(); 2], ["error"; 2], false),
 			Reach::Between(low, high) => (
@@ -516,14 +540,20 @@ impl<'a> Errors<'a> {
 				true,
 			),
 		};
+		let values = [
+			measured(at, k, fields[0], names[0])?,
+			measured(at, k, fields[1], names[1])?,
+		];
+		// the ends are moments, and a distance to them is not
+		if ends && scale == Scale::Time {
+			numbers(at, names[0], values[0], scale)?;
+			numbers(at, names[1], values[1], scale)?;
+		}
 		Ok(Self {
 			names,
-			values: [
-				measured(at, k, fields[0], names[0])?,
-				measured(at, k, fields[1], names[1])?,
-			],
+			values,
 			ends,
-			log,
+			scale,
 		})
 	}
 	/// Both ends in a row with this value, if it has them.
@@ -555,8 +585,15 @@ impl<'a> Errors<'a> {
 		if !low.is_finite() || !high.is_finite() {
 			return wrong(0, "is too large");
 		}
-		if self.log && low <= 0.0 {
+		if self.scale == Scale::Log && low <= 0.0 {
 			return wrong(0, "the error bar must end above zero on a logarithmic axis");
+		}
+		if self.scale == Scale::Time
+			&& let Some(side) = [low, high]
+				.iter()
+				.position(|&end| allowed(self.scale, end).is_err())
+		{
+			return wrong(side, "the error bar must end in the years -9999 to 9999");
 		}
 		Ok(Some((low, high)))
 	}
@@ -944,17 +981,24 @@ fn bounds(at: &Paths, part: Option<(usize, &Axis)>, zero: bool) -> Result<Option
 		return Ok(None);
 	};
 	let wrong = |e: &str| Error::new(at.part(k, "bounds"), e);
-	let log = is_log(part);
+	let scale = scale(part);
 	let Some((low, high)) = axis.bounds else {
-		if zero && log {
+		if zero && scale == Scale::Log {
 			return Err(wrong(
 				"is missing: bars on a logarithmic axis start at its low bound",
 			));
 		}
 		return Ok(None);
 	};
-	if log {
+	if scale == Scale::Log {
 		return Domain::log_bounds(low, high).map(Some).map_err(wrong);
+	}
+	if scale == Scale::Time {
+		for value in [low, high] {
+			if value.is_finite() {
+				allowed(scale, value).map_err(wrong)?;
+			}
+		}
 	}
 	let domain = Domain::bounds(low, high).map_err(wrong)?;
 	if zero && !(low..=high).contains(&0.0) {
@@ -968,6 +1012,12 @@ fn no_numbers(at: &Paths, part: Option<(usize, &Axis)>) -> Result<(), Error> {
 		return Ok(());
 	};
 	let field = match (axis.scale, axis.bounds, axis.tick_step) {
+		(Some(Scale::Time), _, _) => {
+			return Err(Error::new(
+				at.part(k, "scale"),
+				"this axis has names and no moments; time::parse gives the moment of a text",
+			));
+		}
 		(Some(_), _, _) => "scale",
 		(_, Some(_), _) => "bounds",
 		(_, _, Some(_)) => "tick_step",
@@ -984,9 +1034,13 @@ pub(crate) fn step(at: &Paths, part: Option<(usize, &Axis)>) -> Result<Option<St
 		return Ok(None);
 	};
 	match axis.tick_step {
-		Some(_) if is_log(part) => Err(Error::new(
+		Some(_) if scale(part) == Scale::Log => Err(Error::new(
 			at.part(k, "tick_step"),
 			"a logarithmic axis chooses its own ticks",
+		)),
+		Some(_) if scale(part) == Scale::Time => Err(Error::new(
+			at.part(k, "tick_step"),
+			"an axis of moments has tick_every, such as \"3 months\"",
 		)),
 		Some(step) if step.is_finite() && step > 0.0 => Ok(Some(Step::exact(step))),
 		Some(_) => Err(Error::new(
@@ -997,10 +1051,35 @@ pub(crate) fn step(at: &Paths, part: Option<(usize, &Axis)>) -> Result<Option<St
 	}
 }
 
+/// The calendar of an axis of moments, and the step that a script sets for it.
+pub(crate) fn calendar(
+	at: &Paths,
+	part: Option<(usize, &Axis)>,
+) -> Result<Option<(Calendar, Option<Every>)>, Error> {
+	let Some((k, axis)) = part else {
+		return Ok(None);
+	};
+	if scale(part) != Scale::Time {
+		for (field, there) in [
+			("zone", axis.zone.is_some()),
+			("tick_every", axis.tick_every.is_some()),
+		] {
+			if there {
+				return Err(Error::new(at.part(k, field), "needs an axis of moments"));
+			}
+		}
+		return Ok(None);
+	}
+	let every = axis.tick_every.as_deref().map(Every::parse).transpose();
+	let every = every.map_err(|e| Error::new(at.part(k, "tick_every"), e))?;
+	let zone = axis.zone.clone().unwrap_or(TimeZone::UTC);
+	Ok(Some((Calendar::new(zone), every)))
+}
+
 /// An axis while the marks are read.
 pub(super) struct Building<'a> {
 	names: Option<Names<'a>>,
-	log: bool,
+	scale: Scale,
 	bounds: Option<Domain>,
 	/// The automatic range so far. It is not computed if there are bounds.
 	range: Option<Domain>,
@@ -1043,11 +1122,7 @@ impl<'a> Building<'a> {
 		if self.names.is_some() || self.bounds.is_some() || values.peek().is_none() {
 			return Ok(());
 		}
-		let domain = if self.log {
-			Domain::log_points(values, pad)
-		} else {
-			Domain::points(values, pad)
-		};
+		let domain = range(self.scale, values, pad);
 		self.cover(domain.map_err(|e| Error::new(path(), e))?);
 		Ok(())
 	}
@@ -1068,11 +1143,7 @@ impl<'a> Building<'a> {
 			return Ok(());
 		}
 		let both = [low.min(value), high.max(value)].into_iter();
-		let grown = if self.log {
-			Domain::log_points(both, 0.05)
-		} else {
-			Domain::points(both, 0.05)
-		}?;
+		let grown = range(self.scale, both, 0.05)?;
 		// the end that already held its marks stays where it is
 		self.range = Some(match self.range {
 			None => grown,
@@ -1119,10 +1190,7 @@ impl<'a> Building<'a> {
 		if !value.is_finite() {
 			return Err("must be a finite number");
 		}
-		if self.log && value <= 0.0 {
-			return Err("must be positive on a logarithmic axis");
-		}
-		Ok(())
+		allowed(self.scale, value)
 	}
 	/// Grow to hold the positions of shapes.
 	pub(super) fn widen(&mut self, low: f64, high: f64) -> Result<(), &'static str> {
@@ -1134,19 +1202,18 @@ impl<'a> Building<'a> {
 			return self.hold(high);
 		}
 		let both = [low, high].into_iter();
-		let domain = if self.log {
-			Domain::log_points(both, 0.05)
-		} else {
-			Domain::points(both, 0.05)
-		};
-		self.cover(domain?);
+		self.cover(range(self.scale, both, 0.05)?);
 		Ok(())
 	}
 	fn finish(self, at: &Paths) -> Result<Along<'a>, Error> {
 		if let Some(names) = self.names {
 			return Ok(Along::Names(names));
 		}
-		let empty = if self.log { Domain::LOG } else { Domain::UNIT };
+		let empty = match self.scale {
+			Scale::Linear => Domain::UNIT,
+			Scale::Log => Domain::LOG,
+			Scale::Time => Domain::DAY,
+		};
 		let domain = self.bounds.or(self.range).unwrap_or(empty);
 		if domain.span().is_finite() {
 			Ok(Along::Numbers(domain))
@@ -1227,6 +1294,38 @@ pub(crate) fn plan<'a>(
 				_ => false,
 			})
 	};
+	// these count or start at zero, which is no useful moment
+	for (axis, part) in parts.axes.iter().enumerate() {
+		let Some((k, _)) = part.filter(|_| scale(*part) == Scale::Time) else {
+			continue;
+		};
+		let wrong = |e: &str| Err(Error::new(at.part(k, "scale"), e));
+		let bins = |s: &Source| matches!(s.mark.kind, Kind::Histogram { .. });
+		if sources.iter().any(bins) {
+			return wrong("a histogram has no axis of moments yet");
+		}
+		if zero(axis) {
+			return wrong(
+				"a bar without from, a waterfall or an area starts at zero, and not at a moment",
+			);
+		}
+		let labeled = sources.iter().find(|s| {
+			holds[axis] == Holds::Numbers
+				&& matches!(
+					s.mark.kind,
+					Kind::Bar {
+						labels: Some(_),
+						..
+					}
+				)
+		});
+		if let Some(source) = labeled {
+			return Err(Error::new(
+				at.part(source.k, "labels"),
+				"the bars end at moments and not at numbers",
+			));
+		}
+	}
 	let has_area = sources
 		.iter()
 		.any(|s| matches!(s.mark.kind, Kind::Area { .. }));
@@ -1252,7 +1351,7 @@ pub(crate) fn plan<'a>(
 		}
 		axes.push(Building {
 			names: (!numbers).then(Names::default),
-			log: is_log(part),
+			scale: scale(part),
 			bounds: if numbers {
 				bounds(at, part, zero(axis))?
 			} else {
@@ -1317,8 +1416,8 @@ pub(crate) fn plan<'a>(
 		if !rule.value.is_finite() {
 			return wrong("must be a finite number");
 		}
-		if axis.log && rule.value <= 0.0 {
-			return wrong("must be positive on a logarithmic axis");
+		if let Err(e) = allowed(axis.scale, rule.value) {
+			return wrong(e);
 		}
 		match axis.bounds {
 			Some(d) if !(d.low..=d.high).contains(&rule.value) => {
@@ -1447,7 +1546,7 @@ fn read<'a>(
 				"a candlestick has one series",
 			));
 		}
-		if let Some((k, _)) = parts.axes[0].filter(|_| axes[0].log) {
+		if let Some((k, _)) = parts.axes[0].filter(|_| axes[0].scale == Scale::Log) {
 			return Err(Error::new(
 				at.part(k, "scale"),
 				"the candles need a linear axis on x",
@@ -1478,7 +1577,7 @@ fn read<'a>(
 			));
 		}
 		for (axis, part) in axes.iter().zip(parts.axes) {
-			if let Some((k, _)) = part.filter(|_| axis.log) {
+			if let Some((k, _)) = part.filter(|_| axis.scale == Scale::Log) {
 				return Err(Error::new(
 					at.part(k, "scale"),
 					"the hexagons of a hexbin need a linear axis",
@@ -1501,7 +1600,7 @@ fn read<'a>(
 	};
 	for (axis, values) in source.columns.iter().enumerate() {
 		if let Some(values) = values {
-			numbers(at, source.name(axis), values, axes[axis].log)?;
+			numbers(at, source.name(axis), values, axes[axis].scale)?;
 		}
 	}
 	spend(&mut budget.shapes, rows, at)?;
@@ -1536,7 +1635,7 @@ fn read<'a>(
 
 	if let Kind::Histogram { bin_width } = mark.kind {
 		if let Some((k, _)) = parts.axes[0]
-			&& axes[0].log
+			&& axes[0].scale == Scale::Log
 		{
 			return Err(Error::new(
 				at.part(k, "scale"),
@@ -1628,7 +1727,7 @@ fn read<'a>(
 					));
 				}
 				spend(&mut budget.shapes, ERROR_POINTS * rows, at)?;
-				Some(Errors::new(at, k, reach, axes[along].log)?)
+				Some(Errors::new(at, k, reach, axes[along].scale)?)
 			}
 			None => None,
 		};
@@ -1726,7 +1825,7 @@ fn read<'a>(
 	};
 	let violin = matches!(mark.kind, Kind::Violin { .. });
 	if violin
-		&& axes[length].log
+		&& axes[length].scale == Scale::Log
 		&& let Some((k, _)) = parts.axes[length]
 	{
 		return Err(Error::new(
@@ -1742,7 +1841,7 @@ fn read<'a>(
 	let from = match &mark.from {
 		Some(name) => {
 			let from = measured(at, k, "from", name)?;
-			numbers(at, name, from, axes[length].log)?;
+			numbers(at, name, from, axes[length].scale)?;
 			Some(from)
 		}
 		None => None,
@@ -1750,7 +1849,7 @@ fn read<'a>(
 	let whiskers = match &mark.error {
 		Some(reach) => {
 			spend(&mut budget.shapes, ERROR_POINTS * rows, at)?;
-			Some(Errors::new(at, k, reach, axes[length].log)?)
+			Some(Errors::new(at, k, reach, axes[length].scale)?)
 		}
 		None => None,
 	};
@@ -1881,7 +1980,7 @@ fn band<'a>(
 	};
 	let column = |field: &str, name: &str| -> Result<&'a Values, Error> {
 		let values = measured(at, k, field, name)?;
-		numbers(at, name, values, axes[1].log)?;
+		numbers(at, name, values, axes[1].scale)?;
 		Ok(values)
 	};
 	let lower = column("lower", lower_name)?;
@@ -2304,10 +2403,10 @@ fn candles<'a>(
 	let Some(low_name) = &mark.lower else {
 		return Err(Error::new(at.part(k, "low"), "is missing"));
 	};
-	let log = axes[1].log;
+	let scale = axes[1].scale;
 	let column = |field: &str, name: &'a str| -> Result<&'a Values, Error> {
 		let values = measured(at, k, field, name)?;
-		numbers(at, name, values, log)?;
+		numbers(at, name, values, scale)?;
 		Ok(values)
 	};
 	let open = column("open", open_name)?;
@@ -2381,7 +2480,7 @@ fn waterfall<'a>(
 	};
 	let columns = source.columns.map(|c| c.expect("a column on each axis"));
 	let (keys, values) = (source.name(key), source.name(length));
-	numbers(at, values, columns[length], false)?;
+	numbers(at, values, columns[length], Scale::Linear)?;
 	// a bar, and a line to the next one
 	spend(&mut budget.shapes, 2 * rows, at)?;
 	// the same colors in each waterfall, whatever happens first in it

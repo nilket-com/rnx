@@ -4,6 +4,7 @@
 //! One page unit is one SVG user unit, and `scale` pixels in a PNG. The
 //! origin is the top left corner. A text's `y` is its baseline. Both outputs
 //! draw the same bundled glyph outlines, so no installed font is used.
+mod calendar;
 mod chart;
 mod font;
 mod layout;

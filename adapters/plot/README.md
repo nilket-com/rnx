@@ -140,7 +140,7 @@ pub fn main(_args) {
 | Word | Methods |
 | --- | --- |
 | `title(text)` | `.font_size(6 to 96)` |
-| `x_axis()`, `y_axis()` | `.label(text)`, `.bounds(low, high)`, `.tick_step(step)`, `.log()`, `.hide()`, `.hide_labels()` |
+| `x_axis()`, `y_axis()` | `.label(text)`, `.bounds(low, high)`, `.tick_step(step)`, `.log()`, `.time()`, `.zone(name)`, `.tick_every(interval)`, `.hide()`, `.hide_labels()` |
 | `line(x, y)` | `.series(field)`, `.stroke_width(0.25 to 8)`, `.point_size(0.25 to 8)`, error bars |
 | `fill_between(x, lower, upper)` | `.middle(field)`, `.series(field)` |
 | `area(x, y)` | `.series(field)`, `.percent()` |
@@ -255,7 +255,30 @@ pub fn main(_args) {
   column `field`, with the same series colors in all of them and one legend above. Each chart has its own range
   unless the figure sets `.bounds`.
 
-There are no time scales yet.
+### Axes of moments
+
+```rust
+use plot::chart::{line, x_axis};
+
+[x_axis().time(), line("day", "price")]
+[x_axis().zone("Europe/Paris").tick_every("3 months"), line("day", "price")]
+```
+
+- The numbers of such an axis are milliseconds since 1970, as `time::parse` and `time::now_ms` give them. That is also
+  so for its bounds, rules, shapes and error bars. A column of texts such as `"2027-01-03"` is a column of names:
+  `time::parse("2027-01-03T00:00:00Z")?` gives the moment. From Polars, cast a column to `Datetime` in milliseconds and
+  then to `Int64`.
+- Ticks lie at round dates and times, from milliseconds to centuries: a day starts at midnight, and a week on Monday.
+  The date or the year is below the first tick, and again where it changes. If that is too soon after the first tick,
+  only the change has it.
+- `.time()` shows UTC. `.zone(name)` takes the names of `time::format`, and the days are those of the zone. At the end of
+  summer time one hour is there twice. With `"local"` the picture depends on the machine.
+- `.tick_every(interval)` takes a whole number and ms, seconds, minutes, hours, days, months or years. Months count from
+  January, so `"3 months"` gives January, April, July and October. Smaller steps count from 1970. `.tick_step` is for
+  numbers.
+- `bar("end", "task").from("start")` draws tasks over time. Bars without `.from`, histograms, areas on an upright axis
+  of moments and `.labels` are errors: they start at zero or count.
+- Candles on an axis of moments have gaps at weekends. On an axis of names they have none.
 
 ### Shapes at positions of the axes
 

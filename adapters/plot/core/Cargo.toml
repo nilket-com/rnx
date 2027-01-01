@@ -8,6 +8,11 @@ description = "Measures text and draws a page to SVG and PNG (ADR 0508)"
 [workspace]
 
 [dependencies]
+jiff = { version = "=0.2.24", default-features = false, features = ["std"] }
 png = "=0.18.1"
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "variable-fonts", "gvar-alloc"] }
+
+# The adapter reads zones by name. The tests here take them from a bundle.
+[dev-dependencies]
+jiff = { version = "=0.2.24", default-features = false, features = ["std", "tzdb-bundle-always"] }

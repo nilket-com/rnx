@@ -13,6 +13,8 @@ rnx = { path = "../..", default-features = false, features = ["file-inventory-co
 
 [dependencies]
 base64 = "=0.22.1"
+# The version and the features of rnx, so a zone is the same in `time::`.
+jiff = { version = "=0.2.24", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 rnx = { path = "../..", default-features = false, features = ["count-allocations"] }
 rnx-plot-core = { path = "core" }
 

@@ -381,6 +381,28 @@ fn bands(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	(svg, take(dir, "bands.png"))
 }
 
+/// Axes of moments, from 145 years to 40 milliseconds.
+fn times(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/times.rn"));
+	assert_eq!(out, "", "{engine}");
+	let svg = take(dir, "times.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	let count = |text: &str| xml.matches(&format!("aria-label=\"{text}\"")).count();
+	// the year once in each chart, and again where it changes
+	for (text, times) in [
+		("1880", 1),
+		("Jan 1, 2027 12:30", 1),
+		("05.240", 1),
+		("Oct 31, 2027", 1),
+		("Mar 28, 2027", 1),
+		("2026 Sep", 1),
+		("2027 Jan", 1),
+	] {
+		assert_eq!(count(text), times, "{text}");
+	}
+	(svg, take(dir, "times.png"))
+}
+
 /// Three plot types that are files in Rune, and shapes with a mark.
 fn shapes(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	for (name, source) in [
@@ -766,6 +788,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	check("bands", bands);
 	check("candles", candles);
 	check("shapes", shapes);
+	check("times", times);
 	check("areas", areas);
 	check("pies", pies);
 	check("funnels", funnels);

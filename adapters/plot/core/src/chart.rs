@@ -1,6 +1,7 @@
 //! ADR 0508: the data and the figure of a chart, as a script gives them.
 
 use crate::{Anchor, Color, Stroke};
+use jiff::tz::TimeZone;
 
 /// The values of one column. `None` is a missing value.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,12 +35,15 @@ pub enum Scale {
 	Linear,
 	/// Positions follow the logarithm of a value, so values are positive.
 	Log,
+	/// Numbers are moments: milliseconds since 1970 in UTC.
+	Time,
 }
 impl Scale {
 	pub fn parse(name: &str) -> Option<Self> {
 		match name {
 			"linear" => Some(Self::Linear),
 			"log" => Some(Self::Log),
+			"time" => Some(Self::Time),
 			_ => None,
 		}
 	}
@@ -53,6 +57,10 @@ pub struct Axis {
 	pub label: Option<String>,
 	pub bounds: Option<(f64, f64)>,
 	pub tick_step: Option<f64>,
+	/// The zone of the ticks and the labels of moments. UTC if there is none.
+	pub zone: Option<TimeZone>,
+	/// An amount and a unit from one tick to the next, such as `3 months`.
+	pub tick_every: Option<String>,
 	/// Without ticks, labels and grid lines.
 	pub hide: bool,
 	/// With grid lines, and without labels.

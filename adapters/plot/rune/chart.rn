@@ -32,6 +32,23 @@ impl Part {
 		self.set("scale", "log")
 	}
 
+	// an axis of moments: milliseconds since 1970, as `time::parse` gives them.
+	// Its dates are in UTC
+	fn time(self) {
+		self.set("scale", "time")
+	}
+
+	// the same with the dates of a zone, by the names of `time::format`
+	fn zone(self, name) {
+		self.time().set("zone", name)
+	}
+
+	// an axis of moments: an amount and ms, seconds, minutes, hours, days,
+	// months or years between two ticks, such as "3 months"
+	fn tick_every(self, interval) {
+		self.set("tick_every", interval)
+	}
+
 	// x_axis, y_axis: no ticks, labels and grid lines. legend: no legend
 	fn hide(self) {
 		self.set("hide", true)

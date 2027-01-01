@@ -283,6 +283,7 @@ pub(super) fn parallel(
 			label: String::new(),
 			width: wide,
 			line: false,
+			under: None,
 		});
 		let [low, high] = match ends {
 			Some([low, high]) => [Some(low), Some(high)],

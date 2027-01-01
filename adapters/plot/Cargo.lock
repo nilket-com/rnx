@@ -1339,6 +1339,7 @@ name = "rnx-plot"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "jiff",
  "rnx",
  "rnx-plot-core",
 ]
@@ -1347,6 +1348,7 @@ dependencies = [
 name = "rnx-plot-core"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "png",
  "tiny-skia",
  "ttf-parser",

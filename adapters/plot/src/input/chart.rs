@@ -1,4 +1,5 @@
 //! The page counts repeated uses of a column, including packed data (ADR 0508).
+use super::zone::zone;
 use super::{Budget, Fields, Input, Result, Source, TreeKind, TypeHash, Value, Vector, charge};
 use rnx::rune::alloc::String as RuneString;
 use rnx_plot_core::{
@@ -185,6 +186,8 @@ impl Fields<'_> {
 						"bounds",
 						"tick_step",
 						"scale",
+						"zone",
+						"tick_every",
 						"hide",
 						"hide_labels",
 					])?;
@@ -193,7 +196,9 @@ impl Fields<'_> {
 						hide: self.flag("hide")?,
 						scale: self
 							.get("scale")
-							.map(|_| self.parse("scale", Scale::parse, "expected linear or log"))
+							.map(|_| {
+								self.parse("scale", Scale::parse, "expected linear, log or time")
+							})
 							.transpose()?,
 						label: self.get("label").map(|_| string("label")).transpose()?,
 						bounds: self
@@ -201,6 +206,17 @@ impl Fields<'_> {
 							.map(|v| v.bounds(&self.path("bounds")))
 							.transpose()?,
 						tick_step: self.optional_number("tick_step")?,
+						zone: self
+							.get("zone")
+							.map(|_| {
+								let name = string("zone")?;
+								zone(&name).map_err(|e| format!("{}: {e}", self.path("zone")))
+							})
+							.transpose()?,
+						tick_every: self
+							.get("tick_every")
+							.map(|_| string("tick_every"))
+							.transpose()?,
 					};
 					return Ok(if kind == "x_axis" {
 						Part::XAxis(axis)
@@ -752,6 +768,26 @@ mod tests {
 		assert_eq!(read().unwrap(), expected);
 		assert_eq!(read().unwrap(), expected);
 		assert!(read().unwrap_err().starts_with("items[2].figure[0].text:"));
+	}
+
+	#[test]
+	fn the_name_of_a_zone_uses_the_figure_budget() {
+		let mut budget = Budget {
+			figure_bytes: MAX_DATA_BYTES - 6,
+			..Budget::default()
+		};
+		let mut read = |zone: &str| {
+			let axis = object([
+				("kind", to_value("x_axis").unwrap()),
+				("scale", to_value("time").unwrap()),
+				("zone", to_value(zone).unwrap()),
+			]);
+			Input::Vm(&axis).object("items[1].figure[0]", |p| p.part(&mut budget))
+		};
+		assert!(matches!(read("UTC").unwrap(), Part::XAxis(_)));
+		let error = read("UTC+1").unwrap_err();
+		assert!(error.contains("figure string bytes"), "{error}");
+		assert!(error.starts_with("items[1].figure[0].zone:"), "{error}");
 	}
 
 	#[test]

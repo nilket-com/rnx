@@ -4,6 +4,7 @@
 //! `f64` to that decimal and its label is written from the same digits, so
 //! neither collects rounding errors.
 use crate::MAX_TICKS;
+use crate::calendar::DAY;
 
 /// A span below this part of its magnitude counts as constant. It keeps
 /// tick numbers far below 2^53.
@@ -34,6 +35,8 @@ impl Domain {
 		high: 10.0,
 		log: true,
 	};
+	/// The range of an axis of moments without values.
+	pub const DAY: Domain = Domain::linear(0.0, DAY);
 	pub const fn linear(low: f64, high: f64) -> Self {
 		Self {
 			low,
@@ -111,6 +114,19 @@ impl Domain {
 			(low.abs().max(high.abs()) * 0.05).max(1.0)
 		} else {
 			Self::new(low, high)?.span() * pad
+		};
+		Self::new(low - by, high + by)
+	}
+	/// The same for moments. One moment alone gets a day on both sides, and
+	/// none the first day of 1970.
+	pub fn moments(values: impl Iterator<Item = f64>, pad: f64) -> Result<Self, &'static str> {
+		let Some((low, high)) = extent(values) else {
+			return Ok(Self::DAY);
+		};
+		let by = if high - low < 1.0 {
+			DAY
+		} else {
+			(high - low) * pad
 		};
 		Self::new(low - by, high + by)
 	}
