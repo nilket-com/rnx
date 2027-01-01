@@ -93,6 +93,28 @@ impl RuntimeContext {
 		self.functions.get(hash)
 	}
 
+	// Associated calls can use a different key from their item path. Only
+	// consult aliases of the very same handler, and only on internal failure.
+	#[cfg(feature = "execution")]
+	#[cold]
+	pub(crate) fn host_call_name(&self, key: Hash, handler: &FunctionHandler) -> Option<&str> {
+		let name = |hash| {
+			self.constant(&Hash::associated_function(
+				hash,
+				&super::Protocol::INTO_TYPE_NAME,
+			))?
+			.as_string()
+			.ok()
+		};
+		name(key).or_else(|| {
+			self.functions
+				.iter()
+				.filter(|(_, f)| f.same_allocation(handler))
+				.filter_map(|(hash, _)| name(*hash))
+				.min()
+		})
+	}
+
 	/// Read a constant value.
 	#[inline]
 	pub fn constant(&self, hash: &Hash) -> Option<&ConstValue> {

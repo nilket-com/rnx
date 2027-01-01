@@ -806,7 +806,10 @@ pub(crate) fn emit_method_with(
 		}
 		(
 			_,
-			"polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_order_descending",
+			"polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_order_descending"
+			| "polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_maintain_order"
+			| "polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_multithreaded"
+			| "polars_core::chunked_array::ops::sort::options::SortMultipleOptions::with_nulls_last",
 			"self",
 		) => ", file_bool_builder",
 		("DataFrame", "polars_core::frame::dataframe::DataFrame::empty", "none") => {
@@ -960,6 +963,14 @@ pub(crate) fn emit_method_with(
 		writeln!(out.functions, "{}", shim.replace("__IDENT__", &ident)).unwrap();
 		out.registrations.push(format!(
 			"m.raw_function(\"{name}\", s_{ident}).build_associated::<{}>()?;",
+			w.rust
+		));
+	} else if c.canonical_path == "polars_core::series::from::IntoSeries::is_series"
+		&& c.receiver == "none"
+	{
+		// Pinned IntoSeries implementations return a constant bool.
+		out.registrations.push(format!(
+			"m.function_meta({ident})?; m.file_static_predicate::<{}>({name:?})?;",
 			w.rust
 		));
 	} else {

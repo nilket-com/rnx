@@ -41,6 +41,8 @@ pub(crate) struct Descriptor {
 	pub(crate) hash: Hash,
 	pub(crate) type_id: core::any::TypeId,
 	pub(crate) info: AnyTypeInfo,
+	/// Set only for direct producers whose reachable result is inline.
+	pub(crate) inline: Option<usize>,
 	pub(crate) inspect: Inspect,
 	pub(crate) display: Option<Display>,
 }
@@ -56,6 +58,7 @@ impl Descriptor {
 			hash: T::HASH,
 			type_id: core::any::TypeId::of::<T>(),
 			info: T::ANY_TYPE_INFO,
+			inline: None,
 			inspect: Inspect::new(move |value| Ok(bytes(&*value.borrow_ref::<T>()?)))?,
 			display: display
 				.map(|display| {
@@ -90,6 +93,9 @@ impl crate::alloc::clone::TryClone for Registration {
 
 #[derive(Default, crate::alloc::prelude::TryClone)]
 pub(crate) struct State {
+	/// Opt-in to late receiver selection in a sealed file only.
+	pub(crate) file_protocols: crate::hash::Map<crate::runtime::FunctionHandler>,
+	pub(crate) file_dispatch: bool,
 	pub(crate) types: crate::hash::Map<Registration>,
 	pub(crate) factories: crate::hash::Map<NativeType>,
 	pub(crate) methods: crate::hash::Map<NativeType>,
@@ -108,6 +114,21 @@ pub(crate) struct NativeType {
 	pub(crate) info: AnyTypeInfo,
 }
 impl NativeType {
+	/// A scalar read grants no native result storage or mutation rights.
+	/// Check the original handler at registration and again at FILE selection.
+	#[cfg(feature = "execution")]
+	pub(crate) fn scalar_read(&self, handler: &crate::runtime::FunctionHandler) -> bool {
+		use crate::runtime::conversion::{Conversion, Parameter, Return};
+		use core::any::TypeId;
+		let Some(plan) = handler.conversion() else {
+			return false;
+		};
+		!plan.asynchronous
+			&& plan.arguments == [Parameter::Shared(Conversion::Any(self.hash, self.id))]
+			&& matches!(plan.output, Return::Value(Conversion::Scalar(id))
+				if id == TypeId::of::<bool>() || id == TypeId::of::<i64>())
+	}
+
 	pub(crate) fn of<T: Any>() -> Self {
 		Self {
 			hash: T::HASH,
@@ -117,6 +138,67 @@ impl NativeType {
 	}
 }
 impl State {
+	#[cfg(feature = "execution")]
+	pub(crate) fn native(&self, c: crate::runtime::conversion::Conversion) -> Option<NativeType> {
+		let crate::runtime::conversion::Conversion::Any(hash, id) = c else {
+			return None;
+		};
+		let d = &self.types.get(&hash)?.descriptor;
+		(d.type_id == id).then_some(NativeType {
+			hash,
+			id,
+			info: d.info,
+		})
+	}
+
+	// A receiverless call still needs a registered native type as its FILE
+	// witness. It may be inside a container or on the error branch. This
+	// selects the witness only. The binder checks every leaf independently.
+	#[cfg(all(feature = "execution", any(test, feature = "direct-host")))]
+	pub(crate) fn output_witness(
+		&self,
+		c: crate::runtime::conversion::Conversion,
+	) -> Option<NativeType> {
+		use crate::runtime::conversion::Conversion as C;
+		match c {
+			C::Option(inner) | C::Vector(inner) => self.output_witness(*inner),
+			C::Result(ok, err) => self
+				.output_witness(*ok)
+				.or_else(|| self.output_witness(*err)),
+			C::Tuple(items) => items.iter().find_map(|item| self.output_witness(*item)),
+			leaf => self.native(leaf),
+		}
+	}
+
+	// The adapter opts in once, after registering any stricter handlers. The
+	// same closed conversion grammar is checked again at FILE selection.
+	#[cfg(feature = "execution")]
+	pub(crate) fn typed_call(
+		&self,
+		handler: &crate::runtime::FunctionHandler,
+	) -> Option<&'static crate::runtime::conversion::Call> {
+		use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
+		let plain = |v| matches!(v, C::Unit | C::Text | C::CopyText | C::Scalar(_));
+		let plan = handler.conversion()?;
+		if plan.asynchronous || plan.arguments.len() > 7 {
+			return None;
+		}
+		for (at, p) in plan.arguments.iter().enumerate() {
+			match *p {
+				P::FromValue(c) if c.leaves(&plain) || self.native(c).is_some() => (),
+				P::FromValue(C::Value | C::Option(C::Value) | C::Vector(C::Value)) => (),
+				P::Shared(C::Text) => (),
+				P::Shared(c) if self.native(c).is_some() => (),
+				P::Exclusive(c) if at == 0 && self.native(c).is_some() => (),
+				_ => return None,
+			}
+		}
+		let valid = match plan.output {
+			Return::Value(c) => c.leaves(&|v| plain(v) || self.native(v).is_some()),
+			_ => false,
+		};
+		valid.then_some(plan)
+	}
 	pub(crate) fn validate(&self) -> Result<(), crate::ContextError> {
 		for (key, output) in &self.producer_outputs {
 			if self.methods.get(key).is_some_and(|r| r.hash == output.hash)
@@ -179,6 +261,10 @@ impl State {
 	pub(crate) fn merged(&self, other: &Self) -> Result<Self, crate::ContextError> {
 		use crate::alloc::clone::TryClone;
 		let mut next = self.try_clone()?;
+		for (key, handler) in &other.file_protocols {
+			next.file_protocols.try_insert(*key, handler.clone())?;
+		}
+		next.file_dispatch |= other.file_dispatch;
 		for (hash, value) in &other.types {
 			if let Some(old) = self
 				.types

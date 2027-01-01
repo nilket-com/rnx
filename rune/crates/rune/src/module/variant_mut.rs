@@ -66,9 +66,7 @@ where
 			});
 		}
 
-		let handler = FunctionHandler::new(move |stack, addr, args, output| {
-			constructor.call(stack, addr, args, output)
-		})?;
+		let handler = FunctionHandler::typed::<F, A, Plain>(constructor)?;
 
 		*self.constructor = Some(TypeConstructor {
 			handler,

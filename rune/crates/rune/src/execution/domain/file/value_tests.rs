@@ -68,17 +68,38 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 		)
 	};
 	let compile = |body: &str| compile_with(body, "fixture::Options::new()");
-	// A secondary closure is lowered with the expression arena of
-	// main. Its scan also sees the file-only factory outside the closure.
+	// Each body sees its own host uses. A closure next to the checked
+	// factory is fine, a call inside the closure still needs authority.
 	let local = "let h=fixture::Options::new();let a=std::num::Array::filled(2,1.0);";
-	assert!(compile(&std::format!("{local}let x=1;drop(h);a.sum() as i64+x")).is_ok());
-	let refusal = compile(&std::format!("{local}let f=||1;drop(h);a.sum() as i64+f()"))
+	for tail in [
+		"let x=1;drop(h);a.sum() as i64+x",
+		"let f=||1;drop(h);a.sum() as i64+f()",
+		"let x=2;let f=||{let g=||x;g()};drop(h);f()",
+	] {
+		let source = std::format!("{local}{tail}");
+		let result = compile(&source);
+		assert!(
+			matches!(result, Ok(FileProgram::Checked(_))),
+			"{tail}: {:?}",
+			result.err()
+		);
+	}
+	use crate::execution::error::Refusal;
+	for tail in [
+		// An async main has no checked synchronous file grant.
+		"let f=||1;drop(h);async{ f() }.await",
+		"let f=||fixture::Options::new();f()",
+		"let f=||{let g=||fixture::Options::new();g()};f()",
+		"let f=||{let g=fixture::Options::new;g()};f()",
+		"let f=||fixture::Options;f()",
+	] {
+		let err = compile(&std::format!("{local}{tail}")).err().unwrap();
+		assert_eq!(err.refusal, Some(Refusal::OpaqueEntry), "{tail}");
+	}
+	let capture = compile(&std::format!("{local}let f=||h.read();f()"))
 		.err()
 		.unwrap();
-	assert_eq!(
-		refusal.refusal,
-		Some(crate::execution::error::Refusal::OpaqueEntry)
-	);
+	assert_eq!(capture.refusal, Some(Refusal::OpaqueCapture));
 	assert_eq!(MADE.load(SeqCst), 0);
 	for invalid in [
 		"fixture::Options::new(1);42",
@@ -159,6 +180,7 @@ fn file_values_keep_their_receiver_and_release_every_owner() {
 	for tail in [
 		"drop(o);if active.read()!=1 {panic!(\"builder\");} drop(active);Ok(())",
 		"drop(active);if o.read()!=0 {panic!(\"receiver\");} drop(o);Ok(())",
+		r#"let a=std::num::Array::filled(2,1.0);let f=||1;if a.sum() as i64+f()!=3 || active.read()!=1 {panic!("closure");} Ok(())"#,
 		"return Ok(());",
 		"Err(\"propagated\")?;Ok(())",
 	] {

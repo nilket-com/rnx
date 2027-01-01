@@ -6,6 +6,8 @@ mod tests;
 #[macro_use]
 mod macros;
 
+pub(crate) mod conversion;
+
 mod steps_between;
 use self::steps_between::StepsBetween;
 
@@ -69,6 +71,8 @@ pub mod debug;
 pub use self::debug::{DebugGlobal, DebugInfo, DebugInst};
 
 mod env;
+#[cfg(feature = "execution")]
+pub(crate) use self::env::without_vm;
 
 pub mod format;
 pub use self::format::{Format, FormatSpec};
@@ -241,6 +245,7 @@ pub use self::hasher::Hasher;
 
 crate::declare_dyn_fn! {
 	struct FunctionHandlerVTable;
+	@metadata: conversion::Provider, () => Option<&'static conversion::Call>;
 
 	/// A function handler.
 	pub struct FunctionHandler {

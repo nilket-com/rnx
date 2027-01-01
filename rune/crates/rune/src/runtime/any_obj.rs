@@ -133,6 +133,11 @@ impl AnyObj {
 		unsafe { vtable(self).is_owned() && self.shared.as_ref().count.get() == 1 }
 	}
 
+	#[cfg(feature = "execution")]
+	pub(crate) fn same_allocation(&self, other: &Self) -> bool {
+		self.shared == other.shared
+	}
+
 	/// Cold host-import ownership audit. Borrowed native storage has no owned count.
 	#[cfg(feature = "execution")]
 	pub(crate) fn owned_ref_count(&self) -> Option<usize> {

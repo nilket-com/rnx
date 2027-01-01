@@ -9,7 +9,7 @@ description = "A CPU tensor and small-model inference extension for rnx (record 
 [workspace]
 
 [dependencies]
-rnx = { path = "../..", default-features = false, features = ["count-allocations"] }
+rnx = { path = "../..", default-features = false, features = ["count-allocations", "direct-host"] }
 # Record 0129: CPU only. Candle's default features are empty: no CUDA,
 # Metal, MKL or Accelerate. No runtime library beyond libc: candle-core's
 # tokenizers dependency builds the bundled Oniguruma C source statically,
@@ -42,7 +42,7 @@ test-support = ["dep:rayon"]
 
 [dev-dependencies]
 # Record 0129: the allocator's peak, for the allocation controls only.
-rnx = { path = "../..", default-features = false, features = ["count-allocations", "allocation-peak"] }
+rnx = { path = "../..", default-features = false, features = ["count-allocations", "allocation-peak", "file-inventory-controls"] }
 
 [[bin]]
 name = "rnx-candle"

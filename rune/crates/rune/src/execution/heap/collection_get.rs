@@ -110,7 +110,7 @@ impl Store {
 		}
 	}
 
-	pub(super) fn get_index(&self, value: Value) -> Result<usize> {
+	pub(in crate::execution) fn get_index(&self, value: Value) -> Result<usize> {
 		super::super::execute::index_value(value).map_err(|error| {
 			if error.detail == Detail::None {
 				match self.diagnostic_type(value) {

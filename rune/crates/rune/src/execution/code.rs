@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 pub(super) mod async_callbacks;
 mod call_arity;
 mod escape;
+pub(super) mod file_operators;
 mod generators;
 mod literal_bytes;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
@@ -1757,6 +1758,9 @@ pub(crate) struct CompileTransaction {
 	builder: Builder,
 	staging: nominal::Staging,
 	checked_absent: Vec<crate::Hash>,
+	/// The dot names also cover optimized builtins that require absence
+	/// evidence when the actual receiver turns out to be a native object.
+	pub(super) file_names: crate::hash::Map<(bool, Location)>,
 	/// Method names whose dispatch proof is recorded.
 	checked_dynamic: Vec<crate::Hash>,
 	checked_text: u16,
@@ -1835,7 +1839,7 @@ impl CompileTransaction {
 		let mut remap = self.staging.prepare_remap()?;
 		self.staging.commit(&mut remap)?;
 		code.for_each_type_mut(&mut |tag| {
-			if let Type::Struct(n) = tag {
+			if let Type::Struct(n) | Type::Host(n) = tag {
 				if n.0 & nominal::PROVISIONAL != 0 {
 					*n = remap[(n.0 & !nominal::PROVISIONAL) as usize];
 				}
@@ -2469,9 +2473,6 @@ impl Code {
 	pub(crate) fn host(&self, id: u32) -> Option<&crate::function::host::HostBinding> {
 		host_binding(&self.hosts, id)
 	}
-	pub(super) fn file_host_bindings_mut(&mut self) -> &mut [crate::function::host::HostBinding] {
-		&mut self.hosts
-	}
 
 	/// Immutable inputs for the cold entry boundary's equivalent host validation.
 	pub(crate) fn host_validation_parts(&self) -> (&[crate::function::host::HostBinding], bool) {
@@ -2524,7 +2525,7 @@ fn binary_code(code: u32) -> Result<Binary> {
 
 fn same_tag(a: Type, b: Type) -> bool {
 	match (a, b) {
-		(Type::Struct(a), Type::Struct(b)) => a.0 == b.0,
+		(Type::Struct(a), Type::Struct(b)) | (Type::Host(a), Type::Host(b)) => a.0 == b.0,
 		_ => a == b,
 	}
 }
@@ -3844,6 +3845,9 @@ mod intrinsic_partition_tests {
 		use crate::function::{iter_terminal, number, numeric, object, string_builder, variant};
 		for step in iter_terminal::Intrinsic::ALL {
 			let id = step.id();
+			assert!(id < FIRST_HOST);
+			assert!(number_intrinsic(id).is_none());
+			assert!(crate::function::text::parse::Target::from_id(id).is_none());
 			assert_eq!(iter_terminal::Intrinsic::from_id(id), Some(step));
 			assert_eq!(call_certificate(id).unwrap().arity, step.arity());
 			assert!(!CERTIFIED_INTRINSICS.iter().any(|entry| entry.id == id));

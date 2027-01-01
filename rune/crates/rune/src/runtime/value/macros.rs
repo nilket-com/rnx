@@ -106,6 +106,9 @@ macro_rules! inline_from {
             }
 
             impl $crate::runtime::ToValue for $ty {
+                const __RUNE_TO: $crate::__priv::Conversion =
+                    $crate::__priv::Conversion::Scalar(core::any::TypeId::of::<Self>());
+
                 #[inline]
                 fn to_value(self) -> Result<Value, $crate::runtime::RuntimeError> {
                     Ok($crate::runtime::Value::from(self))
@@ -127,6 +130,9 @@ macro_rules! signed_value_trait {
         $(
             #[allow(clippy::needless_question_mark)]
             impl $crate::runtime::ToValue for $ty {
+                const __RUNE_TO: $crate::__priv::Conversion =
+                    $crate::__priv::Conversion::Scalar(core::any::TypeId::of::<Self>());
+
                 #[inline]
                 fn to_value(self) -> Result<Value, $crate::runtime::RuntimeError> {
                     Ok($crate::runtime::Value::try_from(self)?)
@@ -207,6 +213,9 @@ macro_rules! unsigned_value_trait {
         $(
             #[allow(clippy::needless_question_mark)]
             impl $crate::runtime::ToValue for $ty {
+                const __RUNE_TO: $crate::__priv::Conversion =
+                    $crate::__priv::Conversion::Scalar(core::any::TypeId::of::<Self>());
+
                 #[inline]
                 fn to_value(self) -> Result<Value, $crate::runtime::RuntimeError> {
                     Ok($crate::runtime::Value::try_from(self)?)
@@ -286,6 +295,9 @@ macro_rules! float_value_trait {
     ($($ty:ty),* $(,)?) => {
         $(
             impl $crate::runtime::ToValue for $ty {
+                const __RUNE_TO: $crate::__priv::Conversion =
+                    $crate::__priv::Conversion::Scalar(core::any::TypeId::of::<Self>());
+
                 #[inline]
                 fn to_value(self) -> Result<Value, $crate::runtime::RuntimeError> {
                     Ok($crate::runtime::Value::from(self as f64))

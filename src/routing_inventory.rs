@@ -537,37 +537,37 @@ fn host_inventory(root: &Path) -> Result<Json> {
 		[
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"file-names-producer",
 				"m . file_names_producer (\"to_dense\" , to_dense , checked_export)"
 			),
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"file-pair-producer",
 				"m . file_pair_producer (\"forward\" , forward , dense_credit :: forward)"
 			),
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"file-path-constructor",
 				"m . file_path_constructor (\"load\" , load , dense_credit :: model_bytes)"
 			),
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"host-value",
 				"m . opaque_method :: < Mlp , _ , _ > (\"dims\" , mlp_dims , Some (rune :: host :: OutputCertificate :: I64_TRIPLE) ,)"
 			),
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"host-value",
 				"m . opaque_type :: < Tensor > (dense_credit :: tensor_bytes , tensor_display)"
 			),
 			(
 				"adapters/candle/src/lib.rs",
-				"build",
+				"build_common",
 				"opaque-shared-constructor",
 				"m . opaque_shared_constructor (\"from_dense\" , from_dense , dense_credit :: convert)"
 			),
@@ -617,7 +617,25 @@ fn host_inventory(root: &Path) -> Result<Json> {
 				"adapters/polars/src/generated/functions.rs",
 				"install_2",
 				"file-bool-builder",
+				"m . function_meta (f_126ab340_d_array__ops__sort__options__sortmultipleoptions)",
+			),
+			(
+				"adapters/polars/src/generated/functions.rs",
+				"install_2",
+				"file-bool-builder",
+				"m . function_meta (f_832c5584_d_array__ops__sort__options__sortmultipleoptions)",
+			),
+			(
+				"adapters/polars/src/generated/functions.rs",
+				"install_2",
+				"file-bool-builder",
 				"m . function_meta (f_b7f86421_d_array__ops__sort__options__sortmultipleoptions)",
+			),
+			(
+				"adapters/polars/src/generated/functions.rs",
+				"install_2",
+				"file-bool-builder",
+				"m . function_meta (f_df4b44ba_d_array__ops__sort__options__sortmultipleoptions)",
 			),
 			(
 				"adapters/polars/src/generated/functions.rs",
@@ -657,31 +675,31 @@ fn host_inventory(root: &Path) -> Result<Json> {
 			),
 			(
 				"adapters/polars/src/lib.rs",
-				"build",
+				"build_common",
 				"file-opaque-result-factory",
 				"m . file_opaque_result_function (\"read_csv\" , read_csv_either , read_csv_checked , read_csv_file)",
 			),
 			(
 				"adapters/polars/src/lib.rs",
-				"build",
+				"build_common",
 				"file-pair-producer",
 				"m . file_pair_producer_to (\"with_dense\" , dense :: with_dense , dense :: checked_with_dense)",
 			),
 			(
 				"adapters/polars/src/lib.rs",
-				"build",
+				"build_common",
 				"host-value",
 				"m . opaque_type :: < DataFrame > (dataframe_bytes , display_fmt)",
 			),
 			(
 				"adapters/polars/src/lib.rs",
-				"build",
+				"build_common",
 				"opaque-columns-producer",
 				"m . opaque_columns_producer (\"to_dense\" , dense :: to_dense , dense :: checked :: convert)",
 			),
 			(
 				"adapters/polars/src/lib.rs",
-				"build",
+				"build_common",
 				"opaque-result-factory",
 				"m . opaque_result_function (\"read_csv\" , read_csv_either , read_csv_checked)",
 			),

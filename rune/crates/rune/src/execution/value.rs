@@ -459,7 +459,7 @@ pub enum ReleaseError {
 impl Type {
 	pub(crate) fn nominal(self) -> Option<Nominal> {
 		match self {
-			Self::Struct(n) => Some(n),
+			Self::Struct(n) | Self::Host(n) => Some(n),
 			_ => None,
 		}
 	}

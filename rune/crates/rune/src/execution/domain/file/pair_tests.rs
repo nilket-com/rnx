@@ -280,6 +280,65 @@ fn file_pair_requires_matching_descriptors_in_either_install_order() {
 }
 
 #[test]
+fn dynamic_method_pins_the_credited_file_handler() {
+	let mut context = Context::with_default_modules().unwrap();
+	let mut m = Module::with_crate("fixture").unwrap();
+	m.file_path_constructor("load", |_: &str| Ok(Sample(2)), |_: &Sample| 16)
+		.unwrap();
+	m.file_unary_with_credit(
+		"double",
+		|_: &Sample| -> core::result::Result<Sample, std::string::String> {
+			panic!("ordinary handler")
+		},
+		|v: &Sample, credit| {
+			assert!(credit > 0);
+			Ok(Ok(Sample(v.0 * 2)))
+		},
+	)
+	.unwrap();
+	m.opaque_method::<Sample, _, _>("value", |v: &Sample| v.0, None)
+		.unwrap();
+	m.file_typed_calls().unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+	let mut sources = Sources::new();
+	sources
+		.insert(
+			crate::Source::memory(
+				r#"
+		fn twice(x) { x.double() }
+		pub fn main(args) {
+			let v = fixture::Sample::load(args[0])?;
+			if twice(v)?.value() != 4 { panic!("wrong result"); }
+			Ok(())
+		}
+	"#,
+			)
+			.unwrap(),
+		)
+		.unwrap();
+	let FileProgram::Checked(main) = files
+		.compile(
+			&mut sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+		.unwrap()
+	else {
+		panic!("ordinary file")
+	};
+	let mut run = main
+		.prepare(&["x".into()], Limits::default(), false)
+		.unwrap();
+	let outcome = run.drive(10000, |_| true, || false).unwrap();
+	run.close().unwrap();
+	assert!(matches!(outcome, FileOutcome::Complete));
+}
+
+#[test]
 fn file_unary_methods_keep_their_receiver_and_handler_identity() {
 	use core::sync::atomic::{AtomicUsize, Ordering};
 	static CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -806,4 +865,279 @@ fn independent_pair_result_has_one_owner_on_every_exit() {
 	assert!(
 		matches!(run("r.id()",10000,false),FileOutcome::Failed {error,..} if error.kind==ErrorKind::StoreCapacity)
 	);
+}
+
+#[test]
+fn file_scalar_reads_require_one_shared_owner_and_the_original_handler() {
+	let mut context = Context::with_default_modules().unwrap();
+	let mut module = Module::with_crate("fixture").unwrap();
+	module
+		.file_path_constructor("load", |_: &str| Ok(Sample(7)), |_: &Sample| 16)
+		.unwrap();
+	module
+		.associated_function("negative", |v: &Sample| -v.0)
+		.unwrap();
+	module
+		.associated_function("positive", |v: &Sample| v.0 > 0)
+		.unwrap();
+	module
+		.associated_function("replace", |v: &mut Sample| {
+			v.0 = 0;
+			true
+		})
+		.unwrap();
+	module
+		.associated_function("extra", |v: &Sample, b: bool| b && v.0 > 0)
+		.unwrap();
+	module
+		.associated_function("copy", |v: &Sample| Sample(v.0))
+		.unwrap();
+	module
+		.associated_function("unsigned", |v: &Sample| v.0 as u64)
+		.unwrap();
+	module
+		.file_scalar_reads::<Sample>(&["negative", "positive"])
+		.unwrap();
+	for name in ["absent", "replace", "extra", "copy", "unsigned", "negative"] {
+		assert!(module.file_scalar_reads::<Sample>(&[name]).is_err());
+	}
+	assert!(module.file_scalar_reads::<Item>(&["negative"]).is_err());
+	let mut installer = Installer::new(&mut context);
+	installer.install(module).unwrap();
+	let mut files = installer.finish().unwrap();
+	let compile = |files: &FileModules| {
+		let mut sources = Sources::new();
+		sources
+			.insert(
+				crate::Source::memory(
+					r#"pub fn main(args) {
+						let x = fixture::Sample::load(args[0])?;
+						let y = x;
+						if !x.positive() || y.negative() != -7 || !y.positive() {
+							panic!("wrong read");
+						}
+						Ok(())
+					}"#,
+				)
+				.unwrap(),
+			)
+			.unwrap();
+		files.compile(
+			&mut sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+	};
+	let FileProgram::Checked(main) = compile(&files).unwrap() else {
+		panic!("scalar read escaped FILE checks")
+	};
+	let mut run = main
+		.prepare(&["x".into()], Limits::default(), false)
+		.unwrap();
+	assert!(matches!(
+		run.drive(10000, |_| true, || false).unwrap(),
+		FileOutcome::Complete
+	));
+	run.close().unwrap();
+
+	let key = |name: &str| {
+		Hash::associated_function(<Sample as crate::TypeHash>::HASH, Hash::ident(name))
+	};
+	let wrong = files
+		.readers
+		.iter()
+		.find(|r| r.hash == key("positive"))
+		.unwrap()
+		.file
+		.clone();
+	files
+		.readers
+		.iter_mut()
+		.find(|r| r.hash == key("negative"))
+		.unwrap()
+		.file = wrong;
+	assert_eq!(
+		compile(&files).err().unwrap().refusal,
+		Some(Refusal::OpaqueEntry)
+	);
+}
+
+#[derive(crate::Any)]
+#[rune(item = ::fixture)]
+struct Probe(i64);
+
+fn probe_module() -> Module {
+	let mut m = Module::with_crate("fixture").unwrap();
+	m.ty::<Probe>().unwrap();
+	m.function("make", Probe)
+		.build_associated::<Probe>()
+		.unwrap();
+	m.file_group_type::<Probe>().unwrap();
+	m
+}
+
+fn key_source(body: &str) -> Sources {
+	let mut sources = Sources::new();
+	let source = std::format!("pub fn main(args) {{ {body} }}");
+	sources
+		.insert(crate::Source::memory(source.as_str()).unwrap())
+		.unwrap();
+	sources
+}
+
+#[test]
+fn uncertified_key_protocols_refuse_before_entry() {
+	use crate::runtime::{Hasher, Protocol};
+	for missing_eq in [false, true] {
+		let mut m = probe_module();
+		if missing_eq {
+			m.associated_function(&Protocol::HASH, |_: &Probe, _: &mut Hasher| ())
+				.unwrap();
+		} else {
+			m.associated_function(&Protocol::HASH, |_: &Probe, _: &mut Hasher| 1i64)
+				.unwrap();
+			m.associated_function(&Protocol::EQ, |a: &Probe, b: &Probe| a.0 == b.0)
+				.unwrap();
+		}
+		m.file_typed_calls().unwrap();
+		let mut context = Context::with_default_modules().unwrap();
+		let mut installer = Installer::new(&mut context);
+		installer.install(m).unwrap();
+		let files = installer.finish().unwrap();
+		for body in [
+			"std::ops::hash(fixture::Probe::make(1))",
+			"let f=std::ops::hash;f(fixture::Probe::make(1))",
+			"let m=std::collections::HashMap::new();m.insert(fixture::Probe::make(1),0)",
+			"fixture::Probe::make(1)",
+			"std::slice::Iter::collect::<std::collections::HashSet>(
+			    [fixture::Probe::make(1)].iter())",
+			"let collect=std::slice::Iter::collect::<std::collections::HashSet>;
+			 collect([fixture::Probe::make(1)].iter())",
+			"[fixture::Probe::make(1)].iter().collect::<std::collections::HashSet>()",
+		] {
+			let err = files
+				.compile(
+					&mut key_source(body),
+					&context,
+					&mut Diagnostics::new(),
+					1,
+					&mut crate::compile::NoopSourceLoader::default(),
+				)
+				.err()
+				.expect(body);
+			assert_eq!(err.refusal, Some(Refusal::OpaqueArgument), "{body}");
+		}
+	}
+}
+
+#[test]
+fn host_key_handler_counts_and_insertion_hash_on_growth() {
+	use crate::execution::{heap::ViewKind, value::Scalar};
+	use crate::runtime::{Hasher, Protocol};
+	use core::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+	static HASH: AtomicUsize = AtomicUsize::new(0);
+	static EQ: AtomicUsize = AtomicUsize::new(0);
+	static CHANGED: AtomicUsize = AtomicUsize::new(0);
+	let mut m = probe_module();
+	m.associated_function("change", |x: &mut Probe, v: i64| x.0 = v)
+		.unwrap();
+	m.associated_function(&Protocol::EQ, |a: &Probe, b: &Probe| {
+		EQ.fetch_add(1, SeqCst);
+		a.0 == b.0
+	})
+	.unwrap();
+	m.associated_function(&Protocol::HASH, |k: &Probe, h: &mut Hasher| {
+		HASH.fetch_add(1, SeqCst);
+		if k.0 == 22 {
+			CHANGED.fetch_add(1, SeqCst);
+		}
+		core::hash::Hasher::write_i64(h, k.0);
+	})
+	.unwrap();
+	m.file_typed_calls().unwrap();
+	let mut context = Context::with_default_modules().unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+	let check = |body: &str, native: Option<bool>| {
+		HASH.store(0, SeqCst);
+		EQ.store(0, SeqCst);
+		CHANGED.store(0, SeqCst);
+		let mut sources = key_source(body);
+		let result = if let Some(native) = native {
+			let FileProgram::Checked(main) = files
+				.compile(
+					&mut sources,
+					&context,
+					&mut Diagnostics::new(),
+					1,
+					&mut crate::compile::NoopSourceLoader::default(),
+				)
+				.unwrap()
+			else {
+				panic!("ordinary file")
+			};
+			let mut run = main.prepare(&[], Limits::default(), native).unwrap();
+			match run.drive(100000, |_| true, || false).unwrap() {
+				FileOutcome::Complete => (),
+				FileOutcome::Failed { message, .. } => panic!("{message}"),
+				_ => panic!("interrupted"),
+			}
+			let result = {
+				let view = run.result(Default::default()).unwrap();
+				let ViewKind::Scalar(Scalar::I64(value)) = view.root().unwrap().kind().unwrap()
+				else {
+					panic!("expected i64")
+				};
+				value
+			};
+			run.close().unwrap();
+			result
+		} else {
+			let mut vm = crate::prepare(&mut sources)
+				.with_context(&context)
+				.build_vm()
+				.unwrap();
+			crate::from_value::<i64>(vm.call(["main"], ((),)).unwrap()).unwrap()
+		};
+		let counts = (
+			result,
+			HASH.load(SeqCst),
+			EQ.load(SeqCst),
+			CHANGED.load(SeqCst),
+		);
+		std::println!("{native:?} (value, HASH, EQ, HASH of 22) {counts:?}");
+		counts
+	};
+	for native in [None, Some(false), Some(true)] {
+		for body in [
+			"let m=std::collections::HashMap::new();
+			 m.insert(fixture::Probe::make(7),42);
+			 m.get(fixture::Probe::make(7)).unwrap()",
+			"let s=std::collections::HashSet::new();
+			 s.insert(fixture::Probe::make(7));
+			 if s.contains(fixture::Probe::make(7)){42}else{0}",
+		] {
+			assert_eq!(check(body, native), (42, 2, 1, 0));
+		}
+		let (result, hash, _, changed) = check(
+			"let m=std::collections::HashMap::new();
+			 let k=fixture::Probe::make(11);
+			 let alias=k;
+			 m.insert(k,42);
+			 alias.change(22);
+			 for i in 100..132 {m.insert(fixture::Probe::make(i),i);}
+			 m.get(fixture::Probe::make(22)).unwrap_or(-1)",
+			native,
+		);
+		// A lookup may collide. Count calls rather than betting on bucket placement.
+		if native.is_some() {
+			assert_eq!((hash, changed), (34, 1));
+		} else {
+			assert!(hash > 34 && changed > 1);
+			assert_eq!(result, 42);
+		}
+	}
 }

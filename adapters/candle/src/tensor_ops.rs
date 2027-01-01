@@ -55,15 +55,23 @@ fn wrap(
 }
 
 pub(crate) fn dtype_from(s: &str, op: &str) -> Result<DType, String> {
+	parse_dtype(s, op, std::fmt::format)
+}
+
+fn parse_dtype<E>(
+	s: &str,
+	op: &str,
+	error: impl FnOnce(std::fmt::Arguments<'_>) -> E,
+) -> Result<DType, E> {
 	match s {
 		"f32" => Ok(DType::F32),
 		"f64" => Ok(DType::F64),
 		"i64" => Ok(DType::I64),
 		"u32" => Ok(DType::U32),
 		"u8" => Ok(DType::U8),
-		other => Err(format!(
+		other => Err(error(format_args!(
 			"{op}: dtype {other:?}, want \"f32\", \"f64\", \"i64\", \"u32\" or \"u8\""
-		)),
+		))),
 	}
 }
 
@@ -354,6 +362,105 @@ fn zeros(shape: Value, dtype: &str) -> Result<Tensor, String> {
 	let dims = shape_arg(op, &shape)?;
 	let d = dtype_from(dtype, op)?;
 	wrap(op, move || CTensor::zeros(dims, d, CPU))
+}
+
+// Quoting an untrusted dtype can expand it. Count without allocating,
+// including room for the Rune string while the native copy still lives.
+fn checked_dtype_error(
+	args: std::fmt::Arguments<'_>,
+	credit: usize,
+) -> Result<String, rune::host::OpaqueProducerLimit> {
+	use rune::host::OpaqueProducerLimit as Limit;
+	use std::fmt::{self, Write};
+	struct Remaining(usize);
+	impl Write for Remaining {
+		fn write_str(&mut self, text: &str) -> fmt::Result {
+			self.0 = self.0.checked_sub(text.len()).ok_or(fmt::Error)?;
+			Ok(())
+		}
+	}
+	let mut remaining = Remaining(credit / 2);
+	remaining.write_fmt(args).map_err(|_| Limit)?;
+	let mut message = String::new();
+	message
+		.try_reserve_exact(credit / 2 - remaining.0)
+		.map_err(|_| Limit)?;
+	message.write_fmt(args).map_err(|_| Limit)?;
+	Ok(message)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Fill {
+	Zeros,
+	Ones,
+}
+
+impl Fill {
+	fn op(self) -> &'static str {
+		match self {
+			Self::Zeros => "Tensor::zeros",
+			Self::Ones => "Tensor::ones",
+		}
+	}
+
+	// Candle 0.11 forwards *_like to the same fill with a cloned shape.
+	// Charge the new layout and storage while the receiver is still live.
+	pub(crate) fn checked_like(
+		self,
+		this: &Tensor,
+		credit: usize,
+	) -> Result<Result<Tensor, String>, rune::host::OpaqueProducerLimit> {
+		use rune::host::OpaqueProducerLimit as Limit;
+		let t = &this.0;
+		if !matches!(t.device(), Device::Cpu)
+			|| !matches!(
+				t.dtype(),
+				DType::F32 | DType::F64 | DType::I64 | DType::U32 | DType::U8
+			)
+			|| crate::dense_credit::fill_bytes(t.dims(), t.dtype(), self)? > credit
+		{
+			return Err(Limit);
+		}
+		Ok(match self {
+			Self::Zeros => zeros_like(this),
+			Self::Ones => ones_like(this),
+		})
+	}
+
+	pub(crate) fn checked(
+		self,
+		shape: Value,
+		dtype: &str,
+		rank: usize,
+		credit: usize,
+	) -> Result<Result<Tensor, String>, rune::host::OpaqueProducerLimit> {
+		use crate::dense_credit::fill_bytes;
+		use rune::host::OpaqueProducerLimit as Limit;
+		let op = self.op();
+		if rank > MAX_RANK {
+			return Ok(Err(format!("{op}: rank {rank}, at most {MAX_RANK}")));
+		}
+		if rank * size_of::<usize>() > credit {
+			return Err(Limit);
+		}
+		let dims = match shape_arg(op, &shape) {
+			Ok(dims) => dims,
+			Err(e) => return Ok(Err(e)),
+		};
+		let d = match parse_dtype(dtype, op, |args| {
+			checked_dtype_error(args, credit - rank * size_of::<usize>())
+		}) {
+			Ok(d) => d,
+			Err(e) => return Ok(Err(e?)),
+		};
+		if fill_bytes(&dims, d, self)? > credit {
+			return Err(Limit);
+		}
+		Ok(wrap(op, move || match self {
+			Self::Zeros => CTensor::zeros(dims, d, CPU),
+			Self::Ones => CTensor::ones(dims, d, CPU),
+		}))
+	}
 }
 
 fn ones(shape: Value, dtype: &str) -> Result<Tensor, String> {
@@ -1149,8 +1256,19 @@ pub(crate) fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, Conte
 	}
 	m.function("from_vec", from_vec)
 		.build_associated::<Tensor>()?;
-	m.function("zeros", zeros).build_associated::<Tensor>()?;
-	m.function("ones", ones).build_associated::<Tensor>()?;
+	const _: () = assert!(MAX_RANK == rune::host::FILE_SHAPE_RANK);
+	for (name, make, fill) in [
+		(
+			"zeros",
+			zeros as fn(Value, &str) -> Result<Tensor, String>,
+			Fill::Zeros,
+		),
+		("ones", ones, Fill::Ones),
+	] {
+		m.file_shape_constructor(name, make, move |shape, dtype, rank, credit| {
+			fill.checked(shape, dtype, rank, credit)
+		})?;
+	}
 	m.function("full", full).build_associated::<Tensor>()?;
 	m.function("arange", arange).build_associated::<Tensor>()?;
 	m.function("arange_step", arange_step)
@@ -1159,9 +1277,15 @@ pub(crate) fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, Conte
 	register_unary(m)?;
 	m.opaque_method::<Tensor, _, _>("rank", rank, None)?;
 	m.opaque_method::<Tensor, _, _>("elem_count", elem_count, None)?;
+	m.associated_function("is_contiguous", is_contiguous)?;
+	m.file_scalar_reads::<Tensor>(&["is_contiguous"])?;
+	m.file_unary_with_credit("zeros_like", zeros_like, |t, credit| {
+		Fill::Zeros.checked_like(t, credit)
+	})?;
+	m.file_unary_with_credit("ones_like", ones_like, |t, credit| {
+		Fill::Ones.checked_like(t, credit)
+	})?;
 	assoc!(
-		zeros_like,
-		ones_like,
 		to_vec,
 		to_vec1,
 		to_vec2,
@@ -1169,7 +1293,6 @@ pub(crate) fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, Conte
 		to_dtype,
 		dims,
 		contiguous,
-		is_contiguous,
 		flatten_all,
 		add,
 		sub,
@@ -1329,6 +1452,19 @@ mod tests {
 	}
 	fn shape(v: &[i64]) -> Value {
 		rune::to_value(v.to_vec()).unwrap()
+	}
+
+	#[test]
+	fn checked_fill_bounds_the_escaped_dtype_before_formatting() {
+		let dtype = "\u{1}\n\"😺".repeat(1024);
+		for fill in [Fill::Zeros, Fill::Ones] {
+			let message = dtype_from(&dtype, fill.op()).unwrap_err();
+			let credit = 2 * message.len() + size_of::<usize>();
+			assert!(fill.checked(shape(&[2]), &dtype, 1, credit - 1).is_err());
+			assert!(
+				matches!(fill.checked(shape(&[2]), &dtype, 1, credit), Ok(Err(e)) if e == message)
+			);
+		}
 	}
 
 	#[test]

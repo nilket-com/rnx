@@ -1,3 +1,4 @@
+use super::conversion::{Conversion, Return};
 use crate::alloc::prelude::*;
 use crate::alloc::{self, HashMap};
 use crate::any::AnyMarker;
@@ -110,6 +111,9 @@ pub fn to_value(value: impl ToValue) -> Result<Value, RuntimeError> {
 	note = "This probably means that `{Self}` hasn't derived rune::Any"
 )]
 pub trait ToValue: Sized {
+	#[doc(hidden)]
+	const __RUNE_TO: Conversion = Conversion::Unknown;
+
 	/// Convert into a value.
 	fn to_value(self) -> Result<Value, RuntimeError>;
 }
@@ -119,6 +123,9 @@ pub trait IntoReturn
 where
 	Self: Sized,
 {
+	#[doc(hidden)]
+	const __RUNE_RETURN: Return = Return::Unknown;
+
 	/// Convert something into a return value.
 	fn into_return(self) -> Result<Value, VmError>;
 }
@@ -127,6 +134,8 @@ impl<T> IntoReturn for T
 where
 	T: ToValue,
 {
+	const __RUNE_RETURN: Return = Return::Value(T::__RUNE_TO);
+
 	#[inline]
 	fn into_return(self) -> Result<Value, VmError> {
 		Ok(T::to_value(self)?)
@@ -134,6 +143,8 @@ where
 }
 
 impl ToValue for Value {
+	const __RUNE_TO: Conversion = Conversion::Value;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		Ok(self)
@@ -158,6 +169,8 @@ impl<T> ToValue for T
 where
 	T: AnyMarker,
 {
+	const __RUNE_TO: Conversion = Conversion::any::<T>();
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		Ok(Value::from(AnyObj::new(self)?))
@@ -177,6 +190,8 @@ where
 }
 
 impl ToValue for &Value {
+	const __RUNE_TO: Conversion = Conversion::Value;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		Ok(self.clone())
@@ -189,6 +204,8 @@ impl<T> ToValue for Option<T>
 where
 	T: ToValue,
 {
+	const __RUNE_TO: Conversion = Conversion::Option(&T::__RUNE_TO);
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let option = match self {
@@ -203,6 +220,8 @@ where
 // String impls
 
 impl ToValue for alloc::Box<str> {
+	const __RUNE_TO: Conversion = Conversion::Text;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let this = alloc::String::from(self);
@@ -211,6 +230,8 @@ impl ToValue for alloc::Box<str> {
 }
 
 impl ToValue for &str {
+	const __RUNE_TO: Conversion = Conversion::Text;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let this = alloc::String::try_from(self)?;
@@ -219,6 +240,8 @@ impl ToValue for &str {
 }
 
 impl ToValue for rust_alloc::boxed::Box<str> {
+	const __RUNE_TO: Conversion = Conversion::Text;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let this = self.try_to_string()?;
@@ -227,6 +250,8 @@ impl ToValue for rust_alloc::boxed::Box<str> {
 }
 
 impl ToValue for rust_alloc::string::String {
+	const __RUNE_TO: Conversion = Conversion::Text;
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let string = alloc::String::try_from(self)?;
@@ -239,6 +264,8 @@ where
 	T: ToValue,
 	E: ToValue,
 {
+	const __RUNE_TO: Conversion = Conversion::Result(&T::__RUNE_TO, &E::__RUNE_TO);
+
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let result = match self {
 			Ok(ok) => Ok(ok.to_value()?),

@@ -38,7 +38,7 @@ impl ProducerReceiver {
 		})
 	}
 
-	fn wrap<U: crate::Any>(
+	pub(crate) fn wrap<U: crate::Any>(
 		remaining: usize,
 		producer: impl FnOnce(
 			usize,

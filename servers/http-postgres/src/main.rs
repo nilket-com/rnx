@@ -907,3 +907,13 @@ fn server() {
 	let rt = runtime();
 	LocalSet::new().block_on(&rt, coordinator(unit, inherited));
 }
+
+#[test]
+fn host_registry_covers_app() {
+	let fixtures: &[&str] = if cfg!(feature = "test-support") {
+		&["app::headers", "app::shutdown_stall", "app::stall"]
+	} else {
+		&[]
+	};
+	rnx::host_registry::check(extensions(0, None), &["app"], fixtures);
+}

@@ -1,3 +1,4 @@
+use super::conversion::Conversion;
 use core::cmp;
 use core::cmp::Ordering;
 use core::fmt;
@@ -600,6 +601,8 @@ impl<T> FromValue for rust_alloc::vec::Vec<T>
 where
 	T: FromValue,
 {
+	const __RUNE_FROM: Conversion = Conversion::Vector(&T::__RUNE_FROM);
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		let vec = value.downcast::<Vec>()?;
@@ -618,6 +621,8 @@ impl<T> FromValue for alloc::Vec<T>
 where
 	T: FromValue,
 {
+	const __RUNE_FROM: Conversion = Conversion::Vector(&T::__RUNE_FROM);
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		let vec = value.downcast::<Vec>()?;
@@ -633,6 +638,8 @@ where
 }
 
 impl UnsafeToRef for [Value] {
+	const __RUNE_REF: Conversion = Conversion::any::<Vec>();
+
 	type Guard = RawAnyGuard;
 
 	#[inline]
@@ -647,6 +654,8 @@ impl<T> ToValue for alloc::Vec<T>
 where
 	T: ToValue,
 {
+	const __RUNE_TO: Conversion = Conversion::Vector(&T::__RUNE_TO);
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let mut inner = alloc::Vec::try_with_capacity(self.len())?;
@@ -664,6 +673,8 @@ impl<T> ToValue for rust_alloc::vec::Vec<T>
 where
 	T: ToValue,
 {
+	const __RUNE_TO: Conversion = Conversion::Vector(&T::__RUNE_TO);
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		let mut inner = alloc::Vec::try_with_capacity(self.len())?;

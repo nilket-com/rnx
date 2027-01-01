@@ -320,6 +320,13 @@ impl core::fmt::Display for FailureMessage<'_> {
 			return write!(f, "Panicked: {message}");
 		}
 		if let Some(message) = self.failure.host_message.as_deref() {
+			if self.failure.error.kind == ErrorKind::InvalidCode {
+				return write!(
+					f,
+					"{}: InvalidCode in {message}",
+					self.failure.error.operation
+				);
+			}
 			match self.failure.error.detail {
 				Detail::HostMessage { .. }
 				| Detail::HostExpectedType { .. }
@@ -1152,8 +1159,12 @@ impl Executor {
 		args_len: u32,
 		fuel: &mut usize,
 	) -> Result<()> {
-		if code.host(id).is_some() {
-			return self.host_call(code, store, function, base, out, id, args_start, args_len);
+		if let Some(binding) = code.host(id) {
+			return self
+				.host_call(
+					code, store, function, base, out, id, args_start, args_len, fuel,
+				)
+				.map_err(|e| self.host_call_failure(binding, e));
 		}
 		if (super::code::PACK_I64..=super::code::UNPACK_CHUNK).contains(&id)
 			|| (super::code::ARRAY_SUM..=super::code::ITER_ZIP).contains(&id)

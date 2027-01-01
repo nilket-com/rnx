@@ -8,12 +8,12 @@ use crate::function::host::owned_tree::{Capsule, TreeKind, TreeNode};
 use crate::{alloc::String, runtime};
 use core::fmt::Write;
 
-struct Budget {
-	used: usize,
-	limit: usize,
+pub(super) struct Budget {
+	pub(super) used: usize,
+	pub(super) limit: usize,
 }
 impl Budget {
-	fn charge(&mut self, n: usize) -> Result<()> {
+	pub(super) fn charge(&mut self, n: usize) -> Result<()> {
 		let used = self.used.checked_add(n).ok_or_else(limit)?;
 		if used > self.limit {
 			return Err(limit());
@@ -21,7 +21,7 @@ impl Budget {
 		self.used = used;
 		Ok(())
 	}
-	fn room<T>(&mut self, v: &mut std::vec::Vec<T>, additional: usize) -> Result<()> {
+	pub(super) fn room<T>(&mut self, v: &mut std::vec::Vec<T>, additional: usize) -> Result<()> {
 		let need = v.len().checked_add(additional).ok_or_else(limit)?;
 		if need <= v.capacity() {
 			return Ok(());
@@ -39,7 +39,7 @@ impl Budget {
 		self.used -= old;
 		Ok(())
 	}
-	fn text(&mut self, s: &str) -> Result<String> {
+	pub(super) fn text(&mut self, s: &str) -> Result<String> {
 		self.charge(s.len())?;
 		Ok(String::try_from(s)?)
 	}

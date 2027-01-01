@@ -32,6 +32,26 @@ pub(super) struct MethodEntry {
 	native: Option<crate::runtime::FunctionHandler>,
 }
 
+pub(in crate::execution) struct FileMethods<'a>(&'a mut [MethodEntry]);
+
+impl FileMethods<'_> {
+	pub(in crate::execution) fn replace(
+		&mut self,
+		hash: Hash,
+		original: &crate::runtime::FunctionHandler,
+		file: &crate::runtime::FunctionHandler,
+	) -> Result<()> {
+		if let Ok(i) = self.0.binary_search_by_key(&hash, |m| m.hash) {
+			let expected = self.0[i].native.as_mut().ok_or_else(invalid)?;
+			if !expected.same_allocation(original) {
+				return Err(invalid());
+			}
+			*expected = file.clone();
+		}
+		Ok(())
+	}
+}
+
 pub(crate) enum NativeBody {
 	Intrinsic(u32, u32),
 	Sort,
@@ -389,6 +409,15 @@ impl Code {
 			.native
 			.is_none()
 			.then_some(self.methods[at].function)
+	}
+
+	/// A checked file can replace an ordinary handler with a credited
+	/// producer. The host binding and dynamic method must then certify
+	/// the same allocation in the file's private runtime.
+	pub(in crate::execution) fn file_host_bindings_mut(
+		&mut self,
+	) -> (&mut [crate::function::host::HostBinding], FileMethods<'_>) {
+		(&mut self.hosts, FileMethods(&mut self.methods))
 	}
 
 	/// A supplied runtime must retain the native handlers certified at compile.
@@ -894,6 +923,167 @@ impl Code {
 	pub(crate) fn permits_bytes(&self, runtime: Option<&crate::runtime::RuntimeContext>) -> bool {
 		self.byte_evidence.as_ref().is_some_and(|e| e.complete)
 			&& runtime.is_none_or(|r| self.matches_byte_runtime(r))
+	}
+}
+
+impl CompileTransaction {
+	/// Start with the actual calls in this file. A method body can introduce
+	/// further native receivers, including an error arm never taken in a run.
+	/// Walk the growing host list once, then seal it through the same reader
+	/// and descriptor checks as the calls written directly in the source.
+	pub(in crate::execution) fn seal_file_methods(
+		&mut self,
+		context: &Context,
+		missing: &mut Option<Hash>,
+		operators: &mut super::file_operators::Operators,
+		add: &mut dyn FnMut(Function) -> Result<u32>,
+	) -> Result<()> {
+		use crate::runtime::conversion::{Conversion as C, Return};
+		fn outputs(c: C, into: &mut Vec<Hash>) -> Result<()> {
+			match c {
+				C::Any(h, _) => into.try_push(h)?,
+				C::Option(v) | C::Vector(v) => outputs(*v, into)?,
+				C::Tuple(items) => {
+					for v in items {
+						outputs(*v, into)?;
+					}
+				}
+				C::Result(ok, err) => {
+					outputs(*ok, into)?;
+					outputs(*err, into)?;
+				}
+				C::Unit | C::Scalar(_) | C::Text | C::CopyText => (),
+				_ => return Err(Error::refused(Refusal::Native)),
+			}
+			Ok(())
+		}
+		let state = &context.opaque;
+		let mut seen = crate::hash::Map::<()>::default();
+		let mut pending = Vec::new();
+		let mut i = 0;
+		while let Some(binding) = self.builder.hosts.get(i) {
+			i += 1;
+			let key = binding.hash;
+			if binding.policy == crate::host::InputPolicy::TypedFile {
+				let plan = context
+					.lookup_function(key)
+					.and_then(|h| state.typed_call(h))
+					.ok_or_else(invalid)?;
+				let Return::Value(c) = plan.output else {
+					return Err(invalid());
+				};
+				outputs(c, &mut pending)?;
+			} else {
+				for output in [
+					state.factories.get(&key),
+					state.producer_outputs.get(&key),
+					state.method_errors.get(&key),
+				]
+				.into_iter()
+				.flatten()
+				{
+					pending.try_push(output.hash)?;
+				}
+			}
+			while let Some(receiver) = pending.pop() {
+				if seen.try_insert(receiver, ())?.is_some() {
+					continue;
+				}
+				use crate::runtime::Protocol;
+				for op in [
+					&Protocol::HASH,
+					&Protocol::EQ,
+					&Protocol::CMP,
+					&Protocol::PARTIAL_CMP,
+					&Protocol::PARTIAL_EQ,
+					&Protocol::CLONE,
+					&Protocol::DEBUG_FMT,
+					&Protocol::DISPLAY_FMT,
+				] {
+					let key = Hash::associated_function(receiver, op);
+					// The implicit protocols can run inside a container or
+					// library call. Absence is a language error, but a present
+					// handler without a checked binding must refuse the file.
+					match (context.lookup_function(key), state.file_protocols.get(&key)) {
+						(None, None) => continue,
+						(Some(f), Some(handler)) if f.same_allocation(handler) => (),
+						// A producer can return a type from a different module.
+						// opaque_type pins its bounded display directly, even
+						// when that module has no typed file calls of its own.
+						(Some(f), None)
+							if op.hash == Protocol::DISPLAY_FMT.hash
+								&& state.types.get(&receiver).is_some_and(|r| {
+									r.descriptor.display.is_some()
+										&& r.witness_key == key
+										&& f.same_allocation(&r.witness)
+								}) => {}
+						_ => {
+							*missing = Some(key);
+							return Err(Error::refused(if op.hash == Protocol::HASH.hash {
+								Refusal::OpaqueArgument
+							} else {
+								Refusal::Native
+							}));
+						}
+					}
+					// A key may reach a table through a held function or
+					// iterator. Require EQ on every hashable owner here.
+					// Its installed handler is checked on the next iteration.
+					if op.hash == Protocol::HASH.hash
+						&& !state
+							.file_protocols
+							.contains_key(&Hash::associated_function(receiver, &Protocol::EQ))
+					{
+						return Err(Error::refused(Refusal::OpaqueArgument));
+					}
+				}
+				for (name, (_, at)) in &self.file_names {
+					let key = Hash::associated_function(receiver, *name);
+					if absent(context, receiver, key) {
+						self.builder.record_absent(key)?;
+					} else if !state
+						.methods
+						.get(&key)
+						.is_some_and(|owner| owner.hash == receiver)
+						|| context.host(key).is_none()
+					{
+						*missing = Some(key);
+						return Err(Error::refused(Refusal::Native).at(*at));
+					}
+				}
+				operators.admit(self, context, receiver)?;
+				for &name in &self.checked_dynamic {
+					let hash = Hash::associated_function(receiver, name);
+					let Some(handler) = context.lookup_function(hash) else {
+						continue;
+					};
+					let owner = state
+						.methods
+						.get(&hash)
+						.filter(|o| o.hash == receiver)
+						.ok_or_else(|| Error::refused(Refusal::Native))?;
+					if !state
+						.types
+						.get(&receiver)
+						.is_some_and(|t| t.descriptor.type_id == owner.id)
+					{
+						return Err(Error::refused(Refusal::Native));
+					}
+					let target = context
+						.host(hash)
+						.ok_or_else(|| Error::refused(Refusal::Native))?;
+					let slot = self.builder.host(target)?;
+					let wrapper = super::super::lower::native_method_function(
+						slot,
+						target.signature.arity.into(),
+					)?;
+					let id = add(wrapper)?;
+					self.builder
+						.record_method(hash, id, Some(handler.clone()))?;
+				}
+			}
+		}
+		Ok(())
 	}
 }
 

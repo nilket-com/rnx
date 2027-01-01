@@ -6,6 +6,9 @@ publish = false
 [workspace]
 [features]
 test-support = []
+[dev-dependencies]
+rnx = { path = "../..", default-features = false, features = ["file-inventory-controls"] }
+
 [dependencies]
 rnx = { path = "../..", default-features = false, features = ["server-runtime"] }
 hyper = { version = "=1.11.1", default-features = false, features = ["server", "http1"] }

@@ -41,6 +41,8 @@ builtin-cli = ["dep:rnx-project"]
 count-allocations = []
 engine-image = ["rune/engine-image"]
 image-effect-controls = ["rune/image-effect-controls"]
+# Adapter builds that enroll typed direct FILE handlers.
+direct-host = ["rune/direct-host"]
 file-inventory-controls = ["rune/file-inventory-controls"]
 file-provider-metadata = ["rune/file-provider-metadata"]
 # Only for gates that must inject what cannot be provoked. Off by default, and

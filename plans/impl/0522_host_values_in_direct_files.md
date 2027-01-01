@@ -850,3 +850,124 @@ polars::CloudConfig::EQ
 polars::CloudConfig::PARTIAL_EQ
 polars::CloudConfig::to_json
 ```
+
+## Results
+
+The candidate is cbd1f1f6 on the plan 964fc9cb. Most runs by hand used
+74fdba5e. After it came:
+
+- bc6e0bde: one empty match arm that Clippy refused, a test, direct
+  controls in both native modes, rows of the inventory and the table
+  above.
+- 4ccb671a: five pinned sizes and a digest in the column tests. Each
+  retained VM takes 40 bytes more, for the protocol map and the flag of
+  host values.
+- 43bfd8b2: the operators of host values have a function of their own.
+- cbd1f1f6: so does the text of host values.
+
+The last two came from the library suite. Until then nobody had run all
+of it without optimization on this record. Two of its tests have a fixed
+stack, and this is the stack they need. Each fix leaves the other number
+as it is:
+
+| KiB | limit | 0521 | 4ccb671a | cbd1f1f6 |
+|---|---|---|---|---|
+| 127 nested operators, lowering | 1,843 | 1,751 | 1,858 | 1,797 |
+| 10,000 nested lists, formatting | 64 | 62 | 66 | 63 |
+
+### Programs
+
+Codex compared 74fdba5e with ADR 0521 in 8,994 runs, native on. On
+0521, 99 of them run on the engine, on the candidate 5,856. No run that
+was on the engine fell back, and no successful run was lost. The sets
+overlap and contain programs that must fail.
+
+Fable ran 5,196 programs on the same binaries. None of them lost its
+route. In 1,117 of the 1,118 programs of four sets the output is that of
+the VM. The one other is the limit of depth below. The guide and the
+generated programs give what the candidate before gave, program by
+program.
+
+Gemini ran 33 programs with native on and off, sessions, budgets,
+interrupts and a Candle model.
+
+An earlier candidate, d91f650b, was accepted and then withdrawn. Programs
+with `to_dense` ran on the engine in 0521 and fell back there, with the
+same output. Only `file-adapter-parity` compares the route, and it
+failed. The reviews now compare the route with the published record too.
+
+### What changes for a user
+
+- Ctrl-C stops a file that calls Candle in a loop. With products of
+  matrices of 256 by 256, 0521 still ran after 12 seconds. Here the file
+  ended with status 130 after 1.5 and 2.3 seconds.
+- A panic inside a library function ends the file with status 1 and the
+  place of the call. On the VM it is status 101. In 34 of the 8,994 runs
+  this is the difference.
+
+### Limits
+
+- A list nested 64 deep and given to a library function is refused with
+  `store: ValueDepth`. The VM returns an error that can be caught.
+- A file that casts an expression, with `cast`, `strict_cast` or
+  `cast_with_options`, or a whole frame with `cast_all`, still selects the
+  VM, as on 0521. The names are in the list without a direct binding
+  above. Casts of a Series or a Column run on the engine.
+- `.null()` on a Series and `.finish()` on the batched writers of CSV and
+  Parquet still select the VM, as on 0521. Called by their full names
+  they run on the engine.
+- `plot::show` and files that print a picture still select the VM.
+- When a map mixes a key of `SortMultipleOptions` with integers, a
+  collision of buckets can make the VM raise a type error. The engine
+  keeps the keys apart.
+
+### Suites
+
+Before signing, 106 of the 123 stages of the final ran by hand. On the
+files of cbd1f1f6 these passed: `rune-suite` with 2,642, 2,311, 650 and
+2,672 tests in its four libraries, `rune-contracts-exclusive`,
+`root-tests`, `engine-image-controls`, `rune-clippy`, `clippy-final`,
+`inventory`, `file-adapter-parity` with its 158 cases, `jupyter-kernel`
+and 27 checks of the format. The others passed on 4ccb671a, bc6e0bde or
+74fdba5e with the change of the empty arm.
+
+The 17 others are ten downloads, four builds of the oracles, `cross`, the
+gate and the check of the commits. The last two ran on the signed commit
+before the final.
+
+Fable and Gemini ran the programs that print host values again on
+cbd1f1f6. Fable had 3,880 generated cases and 1,316 others. Output and
+route are those of the build before.
+
+### The gate and the final
+
+The gate passed all 32 per-record rows and all 32 cumulative rows. Per
+record the counts change by -0.10% to +0.13% against ADR 0521. Every
+cumulative row is at least 0.91% below its anchor.
+
+FINAL-v1 on the signed ae03baca is the one complete final. It passed all
+123 checks in 4,567.8 s (RESULT cead5d98). It started with 203.9 GB free
+by its own record and ended with 143.0 GB. The lowest was 131.4 GB, read
+every 5 s. The peak of memory was 37.2 GB.
+
+The gate of the final (RESULT dd4207f2) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT 55c15917). Before
+the start, that commit also passed the subjects, the preflight, the
+check of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 0f747977.
+
+User instructions of the release build on one core, least of 7 runs:
+
+| program | 0521 | 0522 | change |
+|---|---:|---:|---:|
+| `rnx eval 42` | 32,159,498 | 32,170,249 | +0.033% |
+| 300,000 calls | 39,262,551 | 39,288,221 | +0.065% |
+| 30,000 `format!` | 389,537,889 | 384,999,378 | -1.165% |
+| lists and an object | 68,958,738 | 68,958,823 | +0.000% |
+| 200,000 comparisons | 41,396,453 | 41,410,646 | +0.034% |
+
+Codex wrote this record. The patches for the empty arm and for the two
+stacks are from Claude, and Codex read them as the author. Fable and
+Gemini accepted cbd1f1f6. Plan and candidate were signed as 11988e37 and
+ae03baca, with the same trees.

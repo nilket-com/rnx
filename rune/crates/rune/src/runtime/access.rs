@@ -129,7 +129,7 @@ impl Snapshot {
 }
 
 impl Snapshot {
-	fn is_moved(&self) -> bool {
+	pub(crate) fn is_moved(&self) -> bool {
 		self.0 & MOVED != 0
 	}
 

@@ -247,6 +247,11 @@ fn minimal_malformed_shapes_drop_outputs_and_allow_reuse() {
 			.invoke_code(&bad, &mut store, 0, &[], 100)
 			.unwrap_err();
 		assert_eq!(failure.error.kind, ErrorKind::InvalidCode);
+		let diagnostic = failure.host_message.as_deref().unwrap();
+		assert!(diagnostic.starts_with("tiny::bad"), "{diagnostic}");
+		if which != 2 {
+			assert!(diagnostic.contains("Expected"), "{diagnostic}");
+		}
 		assert_eq!(failure.error.location, Some(location()));
 		assert!(failure.cleanup_error.is_none());
 		assert_eq!(calls.load(Ordering::SeqCst), 1);

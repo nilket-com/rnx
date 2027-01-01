@@ -376,6 +376,85 @@ fn install_height_fixture(m: &mut rune::Module) -> Result<(), rune::ContextError
 
 /// Install into an rnx-created `polars` module. All native values remain opaque.
 pub fn build(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String> {
+	let catalog = build_common(m)?;
+	#[cfg(feature = "generated")]
+	{
+		use generated::types::W_polars_core__chunked_array__ops__search_sorted__SearchSortedSide as SearchSortedSide;
+		use generated::types::W_polars_core__chunked_array__ops__sort__options__SortOptions as SortOptions;
+		use generated::types::W_polars_core__frame__UniqueKeepStrategy as UniqueKeepStrategy;
+		use generated::types::W_polars_core__series__ops__NullBehavior as NullBehavior;
+		use generated::types::W_polars_ops__frame__join__args__JoinCoalesce as JoinCoalesce;
+		use generated::types::W_polars_ops__frame__join__args__JoinValidation as JoinValidation;
+		use generated::types::W_polars_ops__frame__join__args__MaintainOrderJoin as MaintainOrderJoin;
+		// Polars 0.55.2 inspects dimensions or existing Series metadata
+		// here. should_rechunk can materialize columns and is excluded.
+		m.file_scalar_reads::<DataFrame>(&["shape_has_zero", "first_col_n_chunks", "max_n_chunks"])
+			.map_err(err)?;
+		// SortMultipleOptions owns two vectors. These getters copy a bool
+		// from the original owner without touching either allocation.
+		m.file_scalar_reads::<sort_options::Options>(&["maintain_order", "multithreaded"])
+			.map_err(err)?;
+		// The fixed wrappers below contain flags, integers or unit variants only.
+		m.file_fixed_family::<SortOptions>(
+			&["default_", "new"],
+			&[
+				"descending",
+				"nulls_last",
+				"multithreaded",
+				"maintain_order",
+				"with_descending",
+				"with_nulls_last",
+				"with_multithreaded",
+				"with_maintain_order",
+				"with_order_descending",
+				"with_order_reversed",
+			],
+		)
+		.map_err(err)?;
+		m.file_fixed_family::<JoinCoalesce>(&["default_"], &[])
+			.map_err(err)?;
+		m.file_fixed_family::<JoinValidation>(&["default_"], &["needs_checks"])
+			.map_err(err)?;
+		m.file_fixed_family::<MaintainOrderJoin>(&["default_"], &[])
+			.map_err(err)?;
+		m.file_fixed_family::<NullBehavior>(&["default_"], &[])
+			.map_err(err)?;
+		m.file_fixed_family::<SearchSortedSide>(&["default_"], &["flip"])
+			.map_err(err)?;
+		m.file_fixed_family::<UniqueKeepStrategy>(&["default_"], &[])
+			.map_err(err)?;
+		// Only Memory is admitted. Polars leaves this variant unchanged.
+		m.file_fixed_writes::<generated::types::W_polars_plan__dsl__options__sink__SinkTypeIR>(&[
+			"set_maintain_order",
+		])
+		.map_err(err)?;
+		// In the pinned generated surface these unary predicates inspect
+		// the variant or its flags. No payload-carrying variants are admitted.
+		m.file_inline_operations(|name| {
+			name.starts_with("is_") || name.starts_with("contains_") || name == "maintain_order"
+		})
+		.map_err(err)?;
+		generated::types::file_types(m).map_err(err)?;
+		m.file_group_type::<LazyFrame>().map_err(err)?;
+		m.file_group_type::<LazyGroupBy>().map_err(err)?;
+		m.file_group_type::<Expr>().map_err(err)?;
+		m.file_group_type::<generated::support::ArrayRef>()
+			.map_err(err)?;
+		m.file_group_type::<generated::support::Sink>()
+			.map_err(err)?;
+		m.file_typed_calls().map_err(err)?;
+	}
+	Ok(catalog)
+}
+
+/// Compile with the installed provider's operations. Its ABI does not
+/// expose the additional typed calls available to a direct file runner.
+#[cfg(feature = "image-provider")]
+pub fn install_image_surface(m: &mut rune::Module) -> Result<(), String> {
+	build_common(m).map(drop)
+}
+
+fn build_common(m: &mut rune::Module) -> Result<Vec<(String, &'static str)>, String> {
 	#[cfg(feature = "test-support")]
 	if let Some(path) = std::env::var_os("RNX_POLARS_BUILD_MARKER") {
 		use std::io::Write;
@@ -591,6 +670,46 @@ fn consuming_text(path: &str) -> Option<&'static str> {
 
 // Record 0141: `clone()` gives a distinct Rune value, an alias the same
 // one. Two exclusive borrows succeed only on distinct values.
+#[test]
+fn host_registry_covers_polars() {
+	#[cfg(feature = "generated")]
+	assert!(rnx::host_registry::check_builders(rnx::Extensions::none().with("polars", build)) >= 4);
+	let profiles: &[&str] = if cfg!(feature = "generated") {
+		&["polars", "polars-generated"]
+	} else {
+		&["polars"]
+	};
+	let fixtures: &[&str] = &[
+		#[cfg(feature = "test-support")]
+		"polars::engine_counts",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::set_materialize_limit",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::set_json_limit",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::DataFrame::wide_control_raw",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::DataFrame::wide_control_typed",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::DataFrame::wide_control_vm_raw",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::DataFrame::wide_control_vm_typed",
+		#[cfg(all(feature = "test-support", feature = "generated"))]
+		"polars::oracle_repr",
+		#[cfg(all(
+			feature = "test-support",
+			feature = "generated",
+			target_pointer_width = "64"
+		))]
+		"polars::height_overflow_fixture",
+	];
+	rnx::host_registry::check(
+		rnx::Extensions::none().with("polars", build),
+		profiles,
+		fixtures,
+	);
+}
+
 #[cfg(test)]
 mod clone_identity {
 	use super::*;

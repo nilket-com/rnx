@@ -107,7 +107,7 @@ fn input(store: &Store, value: Value, expected: HostType) -> Input {
 	}
 }
 
-fn snapshot(store: &Store, value: Value) -> Result<stock::Value> {
+fn snapshot(store: &Store, value: Value, expected: HostType) -> Result<stock::Value> {
 	Ok(match value {
 		Value::Unit => stock::Value::unit(),
 		Value::Bool(v) => stock::Value::from(v),
@@ -119,9 +119,9 @@ fn snapshot(store: &Store, value: Value) -> Result<stock::Value> {
 		Value::Heap(_) if matches!(store.host_tag(value)?, (Type::String, _)) => {
 			stock::Value::try_from(crate::alloc::String::try_from(store.text(value)?)?)?
 		}
-		Value::Heap(_) if matches!(store.host_tag(value)?, (Type::Host(_), _)) => {
-			store.host_snapshot(value)?
-		}
+		// A host object in a tree position is data for the adapter to
+		// reject. Only a shared receiver can borrow its native handle.
+		Value::Heap(_) if expected == HostType::OpaqueShared => store.host_snapshot(value)?,
 		_ => store.owned_host_input(value)?,
 	})
 }
@@ -141,9 +141,9 @@ fn prefix_conversion_succeeds(value: &stock::Value, kind: HostType) -> bool {
 			value.type_hash() == crate::function::host::owned_tree::Capsule::HASH
 				|| crate::host::OwnedTreeInput::from_value(value.clone()).is_ok()
 		}
-		// Opaque enrollment is restricted to a sole shared receiver, so this
-		// marker never stands for a prefix whose expected TypeId is unavailable.
-		HostType::OpaqueShared => false,
+		// Only the real wrapper can check the native receiver. Supply
+		// the rejected argument too. Rust conversion visits them in order.
+		HostType::OpaqueShared => true,
 	}
 }
 
@@ -267,7 +267,11 @@ fn clear(values: &mut [stock::Value]) {
 	}
 }
 
-fn leaf_type(value: &stock::Value, expected: HostType) -> Result<(usize, usize)> {
+fn leaf_type(
+	executor: &mut Executor,
+	value: &stock::Value,
+	expected: HostType,
+) -> Result<(usize, usize)> {
 	use stock::Inline;
 	let valid = matches!(
 		(value.as_inline(), expected),
@@ -284,14 +288,19 @@ fn leaf_type(value: &stock::Value, expected: HostType) -> Result<(usize, usize)>
 	if expected == HostType::String {
 		let text = value
 			.borrow_string_ref()
-			.map_err(|_| error(ErrorKind::InvalidCode))?;
+			.map_err(|e| executor.output_error(e))?;
 		return Ok((text.len(), 1));
 	}
 	Err(error(ErrorKind::InvalidCode))
 }
-fn leaf(store: &mut Store, value: &stock::Value, expected: HostType) -> Result<Value> {
+fn leaf(
+	executor: &mut Executor,
+	store: &mut Store,
+	value: &stock::Value,
+	expected: HostType,
+) -> Result<Value> {
 	use stock::Inline;
-	let _ = leaf_type(value, expected)?;
+	let _ = leaf_type(executor, value, expected)?;
 	Ok(match value.as_inline() {
 		Some(Inline::Unit) => Value::Unit,
 		Some(Inline::Bool(v)) => Value::Bool(*v),
@@ -302,12 +311,55 @@ fn leaf(store: &mut Store, value: &stock::Value, expected: HostType) -> Result<V
 		_ => store.string(
 			&value
 				.borrow_string_ref()
-				.map_err(|_| error(ErrorKind::InvalidCode))?,
+				.map_err(|e| executor.output_error(e))?,
 		)?,
 	})
 }
 
 impl Executor {
+	// A raw handler returning the wrong declared envelope is a broken
+	// registration. Retain the VM's reason as well as the internal class.
+	#[cold]
+	fn output_error(&mut self, cause: stock::RuntimeError) -> Error {
+		let native = stock::VmError::from(cause);
+		if matches!(
+			native.error().kind(),
+			stock::VmErrorKind::ExpectedType { .. }
+		) {
+			self.pending_host_message = owned_message(native.error(), self.format_limits.bytes);
+			return Error::new(ErrorKind::InvalidCode, "host output");
+		}
+		self.host_error(native)
+	}
+
+	#[cold]
+	pub(super) fn host_call_failure(
+		&mut self,
+		binding: &crate::host::HostBinding,
+		mut failure: Error,
+	) -> Error {
+		if failure.kind == ErrorKind::InvalidCode && matches!(failure.detail, Detail::None) {
+			failure.operation = "host_call";
+			let name = self
+				.active_host_runtime
+				.as_ref()
+				.and_then(|rt| rt.host_call_name(binding.hash, &binding.handler));
+			let reason = self.pending_host_message.take();
+			let describe = |id: &dyn core::fmt::Display| {
+				let limit = self.format_limits.bytes;
+				reason
+					.as_deref()
+					.and_then(|why| owned_message(&format_args!("{id}: {why}"), limit))
+					.or_else(|| owned_message(id, limit))
+			};
+			self.pending_host_message = match name {
+				Some(name) => describe(&name.trim_start_matches("::")),
+				None => describe(&binding.hash),
+			};
+		}
+		failure
+	}
+
 	#[cold]
 	#[inline(never)]
 	pub(super) fn host_error(&mut self, native: stock::VmError) -> Error {
@@ -369,7 +421,6 @@ impl Executor {
 					class,
 				},
 			),
-			K::BadArgumentCount { .. } => return error(ErrorKind::InvalidCode),
 			_ => (
 				ErrorKind::Host,
 				Detail::HostMessage {
@@ -382,6 +433,8 @@ impl Executor {
 		// Diagnostic allocation/Display failure never replaces the primary or retries.
 		self.pending_host_message = match native.error().kind() {
 			K::Panic { reason } => owned_message(reason, self.format_limits.bytes),
+			// Access diagnostics use the argument position from the error chain.
+			K::AccessError { .. } => owned_message(&native, self.format_limits.bytes),
 			_ => owned_message(native.error(), self.format_limits.bytes),
 		};
 		error(kind).with_detail(detail)
@@ -444,6 +497,7 @@ impl Executor {
 		grant: bool,
 	) -> Result<Value> {
 		match shape {
+			HostOutputKind::Direct => Err(error(ErrorKind::InvalidCode)),
 			HostOutputKind::OwnedTree => {
 				use crate::function::host::owned_output::contract;
 				let envelope = value
@@ -479,24 +533,24 @@ impl Executor {
 				// dynamic domain is a host contract violation, never a fallback signal.
 				let outer = value
 					.borrow_ref::<core::result::Result<stock::Value, stock::Value>>()
-					.map_err(|_| error(ErrorKind::InvalidCode))?;
+					.map_err(|e| self.output_error(e))?;
 				if let Err(err) = &*outer {
-					leaf_type(err, HostType::String)?;
+					leaf_type(self, err, HostType::String)?;
 				}
 				drop(outer);
 				dynamic::convert(self, store, value, grant)
 			}
 			HostOutputKind::Scalar(kind) => {
-				let (bytes, entries) = leaf_type(value, kind)?;
+				let (bytes, entries) = leaf_type(self, value, kind)?;
 				store.host_room(bytes, entries)?;
 				#[cfg(test)]
 				fault_tests::observe("leaf-start");
-				leaf(store, value, kind)
+				leaf(self, store, value, kind)
 			}
 			HostOutputKind::Option(kind) => {
 				let option = value
 					.borrow_ref::<Option<stock::Value>>()
-					.map_err(|_| error(ErrorKind::InvalidCode))?;
+					.map_err(|e| self.output_error(e))?;
 				self.host_variant(
 					store,
 					Type::Option,
@@ -507,7 +561,7 @@ impl Executor {
 			HostOutputKind::Result(ok, err) => {
 				let result = value
 					.borrow_ref::<core::result::Result<stock::Value, stock::Value>>()
-					.map_err(|_| error(ErrorKind::InvalidCode))?;
+					.map_err(|e| self.output_error(e))?;
 				match &*result {
 					Ok(value) => self.host_variant(store, Type::Result, true, Some((value, ok))),
 					Err(value) => self.host_variant(store, Type::Result, false, Some((value, err))),
@@ -516,7 +570,7 @@ impl Executor {
 			HostOutputKind::ScalarResultNative(kind) => {
 				let result = value
 					.borrow_ref::<core::result::Result<stock::Value, stock::Value>>()
-					.map_err(|_| error(ErrorKind::InvalidCode))?;
+					.map_err(|e| self.output_error(e))?;
 				match &*result {
 					Ok(value) => self.host_variant(store, Type::Result, true, Some((value, kind))),
 					Err(native) => self.host_native_variant(store, false, native),
@@ -534,12 +588,12 @@ impl Executor {
 		if value.type_hash() == OpaqueProducerLimit::HASH {
 			let _limit = value
 				.borrow_ref::<OpaqueProducerLimit>()
-				.map_err(|_| error(ErrorKind::InvalidCode))?;
+				.map_err(|e| self.output_error(e))?;
 			return Err(error(ErrorKind::StoreCapacity));
 		}
 		let result = value
 			.borrow_ref::<core::result::Result<stock::Value, stock::Value>>()
-			.map_err(|_| error(ErrorKind::InvalidCode))?;
+			.map_err(|e| self.output_error(e))?;
 		let native = match &*result {
 			Ok(native) => native,
 			Err(text) => {
@@ -555,6 +609,169 @@ impl Executor {
 		self.host_native_variant(store, true, native)
 	}
 
+	/// Project an owned return using the wrapper's static Rust layout. Each
+	/// imported child owns one temporary Store reference until the parent
+	/// has acquired its own edges. Clean up partial imports on every exit.
+	#[cold]
+	fn typed_import(
+		&mut self,
+		store: &mut Store,
+		value: &stock::Value,
+		shape: stock::conversion::Conversion,
+		inputs: &crate::execution::heap::host_graph::Completed,
+		scratch: usize,
+	) -> Result<Value> {
+		use stock::conversion::Conversion as C;
+		let invalid = || error(ErrorKind::InvalidCode);
+		let full = || error(ErrorKind::StoreCapacity);
+		if !shape.contains_native() {
+			return dynamic::convert(self, store, value, false);
+		}
+		match shape {
+			C::Any(..) => {
+				let obj = value.as_any().ok_or_else(invalid)?;
+				if obj.owned_ref_count() != Some(1) {
+					// Never infer identity from nominal or backing-buffer equality.
+					for arg in inputs.inputs() {
+						if let Ok(original) = store.host_snapshot(arg) {
+							if original.as_any().is_some_and(|o| obj.same_allocation(o)) {
+								let runtime =
+									self.active_host_runtime.as_ref().ok_or_else(invalid)?;
+								let native = runtime.opaque.native(shape).ok_or_else(invalid)?;
+								if value.type_hash() != native.hash {
+									return Err(invalid());
+								}
+								store.retain(arg)?;
+								return Ok(arg);
+							}
+						}
+					}
+					return Err(invalid());
+				}
+				self.typed_leaf(store, value, shape)
+			}
+			C::Result(ok, err) => {
+				let pair = value
+					.borrow_ref::<core::result::Result<stock::Value, stock::Value>>()
+					.map_err(|e| self.host_error(e.into()))?;
+				let (child, ty) = match &*pair {
+					Ok(v) => (v, *ok),
+					Err(v) => (v, *err),
+				};
+				let child = self.typed_import(store, child, ty, inputs, scratch)?;
+				self.wrap_native_child(store, Type::Result, pair.is_ok(), child)
+			}
+			C::Option(inner) => {
+				let item = value
+					.borrow_ref::<Option<stock::Value>>()
+					.map_err(|e| self.host_error(e.into()))?;
+				let Some(v) = &*item else {
+					return store.variant(Type::Option, false, None);
+				};
+				let child = self.typed_import(store, v, *inner, inputs, scratch)?;
+				self.wrap_native_child(store, Type::Option, true, child)
+			}
+			C::Vector(_) | C::Tuple(_) => {
+				let (list, tuple);
+				let (tag, values): (Type, &[stock::Value]) = match shape {
+					C::Vector(_) => {
+						list = value
+							.borrow_ref::<stock::Vec>()
+							.map_err(|e| self.host_error(e.into()))?;
+						(Type::Vec, &list)
+					}
+					C::Tuple(fields) => {
+						tuple = value
+							.borrow_ref::<stock::OwnedTuple>()
+							.map_err(|e| self.host_error(e.into()))?;
+						if fields.len() != tuple.len() {
+							return Err(invalid());
+						}
+						(Type::Tuple, &tuple)
+					}
+					_ => return Err(invalid()),
+				};
+				let scratch = values
+					.len()
+					.checked_mul(core::mem::size_of::<Value>())
+					.and_then(|n| scratch.checked_add(n))
+					.ok_or_else(full)?;
+				if scratch > store.host_remaining_bytes()? {
+					return Err(full());
+				}
+				let mut children = crate::alloc::Vec::try_with_capacity(values.len())?;
+				let result = (|| {
+					for (index, v) in values.iter().enumerate() {
+						let ty = match shape {
+							C::Vector(elem) => *elem,
+							C::Tuple(fields) => fields[index],
+							_ => return Err(invalid()),
+						};
+						let child = self.typed_import(store, v, ty, inputs, scratch)?;
+						children.try_push(child)?;
+						if scratch > store.host_remaining_bytes()? {
+							return Err(full());
+						}
+					}
+					store.list(tag, &children)
+				})();
+				let mut failure = None;
+				for child in children {
+					if let Err(e) = store.release(child) {
+						failure.get_or_insert(e);
+					}
+				}
+				match (result, failure) {
+					(Ok(parent), Some(e)) => {
+						self.pending_host_cleanup = store.release(parent).err();
+						Err(e)
+					}
+					(Err(primary), Some(e)) => {
+						self.pending_host_cleanup = Some(e);
+						Err(primary)
+					}
+					(result, None) => result,
+				}
+			}
+			_ => Err(invalid()),
+		}
+	}
+
+	// The sealed plan checks both result witnesses in Context. Looking up
+	// a different constructor in the effective runtime here would require
+	// executing unrelated constructors just to enable a return type.
+	#[cold]
+	fn typed_leaf(
+		&mut self,
+		store: &mut Store,
+		value: &stock::Value,
+		expected: crate::runtime::conversion::Conversion,
+	) -> Result<Value> {
+		let runtime = self
+			.active_host_runtime
+			.as_ref()
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		let ty = runtime
+			.opaque
+			.native(expected)
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
+		let descriptor = runtime
+			.opaque
+			.types
+			.get(&ty.hash)
+			.ok_or_else(|| error(ErrorKind::InvalidCode))?
+			.descriptor
+			.clone();
+		let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+			store.host_value(value, descriptor)
+		}))
+		.unwrap_or_else(|_| Err(error(ErrorKind::Host).with_detail(Detail::HostPanicked)));
+		if result.is_err() && value.as_any().and_then(|v| v.owned_ref_count()) == Some(1) {
+			self.pending_host_cleanup = super::super::heap::host_value::dispose(value).err();
+		}
+		result
+	}
+
 	#[cold]
 	fn host_native_variant(
 		&mut self,
@@ -563,7 +780,17 @@ impl Executor {
 		native: &stock::Value,
 	) -> Result<Value> {
 		let child = self.host_output(store, native, HostOutputKind::OpaqueOwned)?;
-		let parent = store.variant(Type::Result, success, Some(child));
+		self.wrap_native_child(store, Type::Result, success, child)
+	}
+
+	fn wrap_native_child(
+		&mut self,
+		store: &mut Store,
+		tag: Type,
+		success: bool,
+		child: Value,
+	) -> Result<Value> {
+		let parent = store.variant(tag, success, Some(child));
 		let cleanup = store.release(child);
 		match (parent, cleanup) {
 			(Ok(parent), Ok(())) => Ok(parent),
@@ -586,7 +813,7 @@ impl Executor {
 		payload: Option<(&stock::Value, HostType)>,
 	) -> Result<Value> {
 		let (bytes, entries) = payload
-			.map(|(value, kind)| leaf_type(value, kind))
+			.map(|(value, kind)| leaf_type(self, value, kind))
 			.transpose()?
 			.unwrap_or((0, 0));
 		store.host_room(
@@ -598,7 +825,7 @@ impl Executor {
 		#[cfg(test)]
 		fault_tests::observe("leaf-start");
 		let child = payload
-			.map(|(value, kind)| leaf(store, value, kind))
+			.map(|(value, kind)| leaf(self, store, value, kind))
 			.transpose()?;
 		#[cfg(test)]
 		fault_tests::observe("parent-start");
@@ -729,13 +956,14 @@ impl Executor {
 		id: u32,
 		start: u32,
 		count: u32,
+		fuel: &mut usize,
 	) -> Result<()> {
 		let invalid = || error(ErrorKind::InvalidCode);
 		let binding = code.host(id).ok_or_else(invalid)?;
 		let signature: HostSignature = binding.signature;
 		if !signature.valid()
 			|| count != u32::from(signature.arity)
-			|| count > 4
+			|| count > 7
 			|| out >= function.slots
 		{
 			return Err(invalid());
@@ -757,7 +985,7 @@ impl Executor {
 		if self.slots.get(destination).is_none() {
 			return Err(invalid());
 		}
-		let mut values = [Value::Unit; 4];
+		let mut values = [Value::Unit; 7];
 		for (i, slot) in arguments.iter().copied().enumerate() {
 			if slot >= function.slots {
 				return Err(invalid());
@@ -767,7 +995,230 @@ impl Executor {
 				.get(base.checked_add(slot as usize).ok_or_else(invalid)?)
 				.ok_or_else(invalid)?;
 		}
+		if binding.policy == InputPolicy::TypedFile {
+			use crate::execution::heap::host_graph::{CallGraph, Grants};
+			use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
+			let runtime = self.active_host_runtime.as_ref().ok_or_else(invalid)?;
+			let plan = runtime
+				.opaque
+				.typed_call(&binding.handler)
+				.ok_or_else(invalid)?;
+			let args = &values[..count as usize];
+			// Like op_index_get, coerce inline indices to usize before
+			// consulting the provider. Heap keys reach the wrapper intact.
+			if let [_, key] = args {
+				if !matches!(key, Value::Heap(_) | Value::Function { .. })
+					&& runtime
+						.opaque
+						.methods
+						.get(&binding.hash)
+						.is_some_and(|owner| {
+							binding.hash
+								== crate::Hash::associated_function(
+									owner.hash,
+									&stock::Protocol::INDEX_GET,
+								)
+						}) {
+					store.get_index(*key)?;
+				}
+			}
+			let mut descriptors = crate::alloc::Vec::new();
+			let dynamic = plan.arguments.iter().any(|arg| {
+				matches!(
+					arg,
+					P::FromValue(C::Value | C::Option(C::Value) | C::Vector(C::Value))
+				)
+			});
+			let inspect = dynamic
+				|| plan
+					.arguments
+					.iter()
+					.any(|arg| matches!(arg, P::Exclusive(_)));
+			for p in plan.arguments {
+				let hash = match *p {
+					P::Shared(C::Any(h, _))
+					| P::FromValue(C::Any(h, _))
+					| P::Exclusive(C::Any(h, _)) => h,
+					_ => continue,
+				};
+				descriptors.try_push(
+					runtime
+						.opaque
+						.types
+						.get(&hash)
+						.ok_or_else(invalid)?
+						.descriptor
+						.clone(),
+				)?;
+			}
+			let mut graph = CallGraph::prepare_typed(
+				store,
+				args,
+				plan.arguments,
+				Grants {
+					registry: dynamic.then_some(runtime.as_ref()),
+					// Trusted dynamic inputs may read byte buffers. Like strings,
+					// the graph owns one bounded copy for every distinct identity.
+					bytes: plan.arguments.contains(&P::FromValue(C::Value)),
+					native: &descriptors,
+				},
+				store.host_remaining_bytes()?,
+				fuel,
+			)?;
+			let outcome = graph.invoke(&binding.handler)?;
+			let (mut inputs, failure) = graph.complete();
+			let reconciled = inputs.reconcile(store, inspect);
+			let projected = (|| {
+				if let Some(e) = failure {
+					return Err(e);
+				}
+				reconciled?;
+				let output = match outcome {
+					Ok(Ok(v)) => v,
+					Ok(Err(e)) => return Err(self.host_argument_error(e, store, args)),
+					Err(payload) => return Err(self.host_panicked(&*payload)),
+				};
+				let Return::Value(shape) = plan.output else {
+					return Err(invalid());
+				};
+				self.typed_import(store, &output, shape, &inputs, 0)
+			})();
+			let value = match (projected, inputs.release(store)) {
+				(Ok(value), Ok(())) => value,
+				(Ok(value), Err(e)) => {
+					self.pending_host_cleanup = store.release(value).err();
+					return Err(e);
+				}
+				(Err(e), cleanup) => {
+					if let Err(secondary) = cleanup {
+						self.pending_host_cleanup.get_or_insert(secondary);
+					}
+					return Err(e);
+				}
+			};
+			return self.put(store, destination, value);
+		}
+		if signature.output == HostOutputKind::Direct {
+			use crate::execution::heap::host_graph::{CallGraph, Grants};
+			let runtime = self.active_host_runtime.as_ref().ok_or_else(invalid)?;
+			let native = runtime
+				.opaque
+				.factories
+				.get(&binding.hash)
+				.or_else(|| runtime.opaque.methods.get(&binding.hash));
+			let descriptor = match native {
+				Some(ty) => Some(
+					&runtime
+						.opaque
+						.types
+						.get(&ty.hash)
+						.ok_or_else(invalid)?
+						.descriptor,
+				),
+				None if count == 0 && binding.handler.static_predicate() => None,
+				None => return Err(invalid()),
+			};
+			use crate::runtime::conversion::{Conversion, Return};
+			let plan = binding.handler.conversion().ok_or_else(invalid)?;
+			let boolean =
+				plan.output == Return::Value(Conversion::Scalar(core::any::TypeId::of::<bool>()));
+			let unit = plan.output == Return::Value(Conversion::Unit);
+			let integer =
+				plan.output == Return::Value(Conversion::Scalar(core::any::TypeId::of::<i64>()));
+			let reserve = if boolean || unit || integer {
+				0
+			} else {
+				descriptor
+					.ok_or_else(invalid)?
+					.inline
+					.ok_or_else(invalid)?
+					.checked_add(store.producer_wrapper_bytes())
+					.ok_or_else(invalid)?
+			};
+			let credit = store
+				.host_remaining_bytes()?
+				.checked_sub(reserve)
+				.ok_or_else(|| error(ErrorKind::StoreCapacity))?;
+			let mut graph = CallGraph::prepare_typed(
+				store,
+				&values[..count as usize],
+				plan.arguments,
+				Grants {
+					registry: None,
+					bytes: false,
+					native: if runtime.opaque.methods.contains_key(&binding.hash) {
+						core::slice::from_ref(descriptor.ok_or_else(invalid)?)
+					} else {
+						&[]
+					},
+				},
+				credit,
+				fuel,
+			)?;
+			let result = graph.invoke(&binding.handler)?;
+			drop(graph);
+			let output = match result {
+				Ok(Ok(output)) => output,
+				Ok(Err(e)) => {
+					return Err(self.host_argument_error(e, store, &values[..count as usize]))
+				}
+				Err(payload) => return Err(self.host_panicked(&*payload)),
+			};
+			let value = if unit {
+				crate::from_value::<()>(output).map_err(|e| self.host_error(e.into()))?;
+				Value::Unit
+			} else if boolean {
+				Value::Bool(
+					crate::from_value::<bool>(output).map_err(|e| self.host_error(e.into()))?,
+				)
+			} else if integer {
+				Value::I64(crate::from_value::<i64>(output).map_err(|e| self.host_error(e.into()))?)
+			} else {
+				store.host_value(&output, descriptor.ok_or_else(invalid)?.clone())?
+			};
+			return self.put(store, destination, value);
+		}
 		let policy = binding.policy;
+		if let InputPolicy::FileShape = policy {
+			use crate::execution::heap::host_graph::CallGraph;
+			if count != 2
+				|| signature.arguments[..2] != [HostType::OwnedTreeInput, HostType::String]
+				|| signature.output != HostOutputKind::OpaqueResultString
+			{
+				return Err(invalid());
+			}
+			// Value accepts a moved shape. The borrowed text conversion
+			// precedes all adapter validation, including rank diagnostics.
+			let failure = match input(store, values[1], HostType::String) {
+				Input::String => None,
+				Input::Failed(e) if matches!(e.detail, Detail::Moved { .. }) => {
+					Some(stock::VmErrorKind::AccessError {
+						error: stock::AccessError::moved_read(),
+					})
+				}
+				Input::Failed(e) => return Err(e),
+				_ => Some(stock::VmErrorKind::ExpectedType {
+					expected: stock::TypeInfo::any::<crate::alloc::String>(),
+					actual: store.host_diagnostic_type(values[1])?,
+				}),
+			};
+			if let Some(kind) = failure {
+				return Err(self.host_error(
+					stock::VmError::new(kind)
+						.with_error(stock::VmErrorKind::BadArgument { arg: 1 }),
+				));
+			}
+			let mut graph = CallGraph::shape(store, values[0], values[1])?;
+			let called = graph.invoke(&binding.handler)?;
+			drop(graph);
+			let output = match called {
+				Ok(Ok(value)) => value,
+				Ok(Err(native)) => return Err(self.host_error(native)),
+				Err(payload) => return Err(self.host_panicked(&*payload)),
+			};
+			let result = self.host_opaque_result(store, &output)?;
+			return self.put(store, destination, result);
+		}
 		if policy == InputPolicy::ObjectFirst {
 			let first = values[0];
 			match first {
@@ -849,7 +1300,7 @@ impl Executor {
 					Err(failure) => return Err(failure),
 				};
 			} else {
-				scratch[i] = snapshot(store, values[i])?;
+				scratch[i] = snapshot(store, values[i], signature.arguments[i])?;
 			}
 		}
 		if let Some((at, state)) = stop {
@@ -1208,6 +1659,23 @@ mod tests {
 
 	#[test]
 	fn host_error_preserves_reviewed_and_unclassified_native_classes() {
+		let mut machine = Executor::new().unwrap();
+		let mut store = Store::new(Limits::default()).unwrap();
+		let wrong = stock::Value::from(1i64);
+		for shape in [
+			HostOutputKind::Option(HostType::Bool),
+			HostOutputKind::Scalar(HostType::String),
+		] {
+			let e = machine.host_output(&mut store, &wrong, shape).unwrap_err();
+			assert_eq!(e.kind, ErrorKind::InvalidCode);
+			assert!(machine.pending_host_message.take().is_some());
+		}
+		let count = machine.host_error(stock::VmError::new(stock::VmErrorKind::BadArgumentCount {
+			actual: 2,
+			expected: 1,
+		}));
+		assert_eq!(count.kind, ErrorKind::Host);
+		assert!(machine.pending_host_message.take().is_some());
 		use crate::execution::error::{ErrorClass, ErrorProjection};
 		let mut executor = Executor::new().unwrap();
 		let reviewed = executor.host_error(stock::VmError::new(stock::VmErrorKind::DivideByZero));

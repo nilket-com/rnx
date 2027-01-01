@@ -62,6 +62,8 @@ pub enum HostOutputKind {
 	Dynamic,
 	/// Exactly Rust Result<Value, std::string::String>.
 	ResultDynamicString,
+	/// FILE-only typed frame. The handler's conversion plan describes all slots.
+	Direct,
 	/// A uniquely owned, explicitly enrolled native object (session entry only).
 	OpaqueOwned,
 	/// A consuming, closed Result<tree, String> output transport.
@@ -337,6 +339,9 @@ impl HostSignature {
 	}
 
 	pub(crate) fn valid(self) -> bool {
+		if self.output == HostOutputKind::Direct {
+			return self.arity <= 7 && self.arguments == [HostType::Unit; 4];
+		}
 		self.arity <= 4
 			&& match self.output {
 				HostOutputKind::ScalarResultNative(ok) => {
@@ -357,7 +362,11 @@ impl HostSignature {
 						HostType::String | HostType::OwnedTreeInput
 					))
 				|| (self.arity == 2
-					&& self.arguments[..2] == [HostType::String, HostType::OwnedTreeInput]))
+					&& matches!(
+						self.arguments[..2],
+						[HostType::String, HostType::OwnedTreeInput]
+							| [HostType::OwnedTreeInput, HostType::String]
+					)))
 			&& (self.output != HostOutputKind::OwnedTree
 				|| (self.arity == 1 && self.arguments[0] == HostType::String))
 			&& (!self.arguments.contains(&HostType::OpaqueShared)
@@ -603,7 +612,15 @@ pub(crate) enum InputPolicy {
 	WebTree,
 	Producer,
 	ProducerTree,
+	/// File-only vector of integer dimensions and a borrowed dtype.
+	FileShape,
+	/// The original synchronous adapter wrapper, selected only at FILE sealing.
+	TypedFile,
 }
+/// Largest flat dimension vector admitted by a checked shape constructor.
+#[doc(hidden)]
+pub const FILE_SHAPE_RANK: usize = 6;
+
 impl InputPolicy {
 	pub(crate) fn producer(self) -> bool {
 		matches!(self, Self::Producer | Self::ProducerTree)

@@ -839,6 +839,7 @@ where
 			module,
 			named,
 			non_null,
+			conversion,
 			raw_value_guard,
 			result,
 			any_type_info,
@@ -914,6 +915,7 @@ where
 			#(#attrs)*
 			impl #impl_generics #unsafe_to_ref for #ident #type_generics #where_clause {
 				type Guard = #raw_value_guard;
+				const __RUNE_REF: #conversion = #conversion::any::<Self>();
 
 				#[inline]
 				unsafe fn unsafe_to_ref<'a>(value: #value) -> #result<(&'a Self, Self::Guard), #runtime_error> {
@@ -926,6 +928,7 @@ where
 			#(#attrs)*
 			impl #impl_generics #unsafe_to_mut for #ident #type_generics #where_clause {
 				type Guard = #raw_value_guard;
+				const __RUNE_MUT: #conversion = #conversion::any::<Self>();
 
 				#[inline]
 				unsafe fn unsafe_to_mut<'a>(value: #value) -> #result<(&'a mut Self, Self::Guard), #runtime_error> {
@@ -1034,6 +1037,7 @@ where
 			module,
 			named,
 			non_null,
+			conversion,
 			raw_value_guard,
 			result,
 			unsafe_to_mut,
@@ -1095,6 +1099,7 @@ where
 			#(#attrs)*
 			impl #impl_generics #unsafe_to_ref for #ident #type_generics #where_clause {
 				type Guard = #raw_value_guard;
+				const __RUNE_REF: #conversion = #conversion::any::<Self>();
 
 				#[inline]
 				unsafe fn unsafe_to_ref<'a>(value: #value) -> #result<(&'a Self, Self::Guard), #runtime_error> {
@@ -1107,6 +1112,7 @@ where
 			#(#attrs)*
 			impl #impl_generics #unsafe_to_mut for #ident #type_generics #where_clause {
 				type Guard = #raw_value_guard;
+				const __RUNE_MUT: #conversion = #conversion::any::<Self>();
 
 				#[inline]
 				unsafe fn unsafe_to_mut<'a>(value: #value) -> #result<(&'a mut Self, Self::Guard), #runtime_error> {

@@ -124,3 +124,8 @@ mod tests {
 		assert!(calls("chart", SCRIPTS[0].1).any(|call| call == line));
 	}
 }
+
+#[test]
+fn host_registry_covers_plot() {
+	rnx::host_registry::check(rnx::Extensions::none().with("plot", build), &["plot"], &[]);
+}

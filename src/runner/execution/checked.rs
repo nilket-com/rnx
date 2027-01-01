@@ -21,6 +21,7 @@ pub(super) fn run(
 			return Some(1);
 		}
 	};
+	let asynchronous = main.is_async();
 	let mut file = match main.prepare(&argv, StoreLimits::default(), options.native) {
 		Ok(file) => file,
 		Err(error) => {
@@ -29,7 +30,7 @@ pub(super) fn run(
 			return Some(1);
 		}
 	};
-	let driver = match crate::execute::Runtime::new() {
+	let mut driver = match crate::execute::Runtime::new() {
 		Ok(driver) => driver,
 		Err(error) => {
 			unplaced("error", &error.to_string());
@@ -38,7 +39,7 @@ pub(super) fn run(
 	};
 	let mut started = false;
 	let mut setup_error = None;
-	let outcome = driver.run_sync(|| {
+	let mut drive = || {
 		file.drive(
 			budget,
 			|sources| {
@@ -61,7 +62,30 @@ pub(super) fn run(
 			},
 			crate::host::interrupted,
 		)
-	});
+	};
+	let outcome = if asynchronous {
+		match driver.with_host_wait(|| {
+			let outcome = drive();
+			if matches!(outcome, Ok(FileOutcome::Failed { .. }))
+				&& crate::execute::host_wait_interrupted()
+			{
+				Ok(FileOutcome::Interrupted)
+			} else {
+				outcome
+			}
+		}) {
+			Ok(outcome) => outcome,
+			Err(error) => {
+				if started {
+					let _ = lifecycle.finish(true);
+				}
+				unplaced("error", &error);
+				return Some(1);
+			}
+		}
+	} else {
+		driver.run_sync(drive)
+	};
 	if started && let Err(error) = lifecycle.finish(!matches!(outcome, Ok(FileOutcome::Complete))) {
 		unplaced("error", &error);
 		return Some(1);

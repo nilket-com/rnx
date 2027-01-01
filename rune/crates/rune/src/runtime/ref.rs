@@ -1,3 +1,4 @@
+use super::conversion::Conversion;
 use core::fmt;
 use core::future::Future;
 use core::mem::replace;
@@ -276,6 +277,8 @@ impl<T> FromValue for Ref<T>
 where
 	T: AnyMarker,
 {
+	const __RUNE_FROM: Conversion = Conversion::Ref(&Conversion::any::<T>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.into_ref()
@@ -469,6 +472,8 @@ impl<T> FromValue for Mut<T>
 where
 	T: AnyMarker,
 {
+	const __RUNE_FROM: Conversion = Conversion::Mut(&Conversion::any::<T>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.into_mut()

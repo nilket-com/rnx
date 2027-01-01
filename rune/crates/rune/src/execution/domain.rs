@@ -2183,6 +2183,11 @@ pub(crate) mod host_session_tests {
 		assert!(
 			matches!(d.start(&key,entry,&[&host],1000),Err(StartError::Prepare(super::super::execute::PrepareError::Invalid(e))) if e.refusal==Some(Refusal::OpaqueEntry))
 		);
+		// Passing a checked native value inside a record must not grant
+		// authority to a program whose entry accepts ordinary arguments.
+		let nested = d.record_from_fields(&[("value", &host)]).unwrap();
+		assert!(matches!(d.start(&key,entry,&[&nested],1000),
+            Err(StartError::Prepare(super::super::execute::PrepareError::Invalid(e))) if e.refusal==Some(Refusal::OpaqueContainer)));
 		d.close().unwrap();
 	}
 }

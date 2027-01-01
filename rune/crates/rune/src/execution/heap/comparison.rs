@@ -130,7 +130,7 @@ impl Store {
 			} => Ok(Sequence::Fields(fields)),
 			// Host and script nominal types share a diagnostic name representation.
 			// Only script records and tuples have structurally comparable fields.
-			Payload::Host { tag, value } if value.parse_error().is_some() => {
+			Payload::Host { tag, .. } => {
 				let name = TypeName::from_type(*tag);
 				Err(error(ErrorKind::Type).with_detail(Detail::Binary {
 					op,
@@ -150,7 +150,10 @@ impl Store {
 				if let Payload::Host { tag, value } = self.compared_payload(h)? {
 					// Packed storage has a built-in diagnostic type even though
 					// it shares the host payload representation.
-					if *tag != Type::Array && value.parse_error().is_none() {
+					if *tag != Type::Array
+						&& value.parse_error().is_none()
+						&& (self.file_protocols.is_none() || value.adapter_descriptor().is_none())
+					{
 						return Err(error(ErrorKind::Type));
 					}
 				}
@@ -612,6 +615,56 @@ impl Store {
 						};
 						(lhs, rhs)
 					};
+					if matches!(lhs, TypeName::Struct(_)) {
+						if let Item::Value(Value::Heap(l)) = a {
+							if let Payload::Host { value: left, .. } = self.compared_payload(l)? {
+								use crate::runtime::Protocol;
+								let protocol = match (equality, TOTAL) {
+									(true, true) => &Protocol::EQ,
+									(true, false) => &Protocol::PARTIAL_EQ,
+									(false, true) => &Protocol::CMP,
+									(false, false) => &Protocol::PARTIAL_CMP,
+								};
+								if let Some(handler) = self.file_protocol(left, protocol) {
+									Self::protocol_argument_type(lhs, rhs)?;
+									let Item::Value(Value::Heap(r)) = b else {
+										return Err(self.unsupported_pair(op, a, b));
+									};
+									let Payload::Host { value: right, .. } =
+										self.compared_payload(r)?
+									else {
+										return Err(self.unsupported_pair(op, a, b));
+									};
+									if !matches!((left.adapter_descriptor(),right.adapter_descriptor()),(Some(x),Some(y)) if crate::sync::Arc::ptr_eq(x,y))
+									{
+										return Err(self.unsupported_pair(op, a, b));
+									}
+									let args = (left.value()?.clone(), right.value()?.clone());
+									let order = if equality {
+										if self.shared_protocol(|| handler.call::<bool>(args))? {
+											Some(Ordering::Equal)
+										} else {
+											Some(Ordering::Less)
+										}
+									} else if TOTAL {
+										Some(
+											self.shared_protocol(|| {
+												handler.call::<Ordering>(args)
+											})?,
+										)
+									} else {
+										self.shared_protocol(|| {
+											handler.call::<Option<Ordering>>(args)
+										})?
+									};
+									if order != Some(Ordering::Equal) {
+										return Ok(order);
+									}
+									continue;
+								}
+							}
+						}
+					}
 					if TOTAL {
 						let order = if NAMED && depth == 1 {
 							let receiver = if lhs == TypeName::Unit {

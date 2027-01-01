@@ -23,6 +23,8 @@ bench = []
 engine-image = ["execution"]
 image-effect-controls = ["execution"]
 host-path-controls = ["execution", "doc"]
+# Keep per-handler plan relocations out of the stock launcher and engine.
+direct-host = ["execution"]
 file-inventory-controls = ["file-provider-metadata"]
 file-provider-metadata = ["execution"]
 # Opt-in execution core (unstable API); never enabled by default.

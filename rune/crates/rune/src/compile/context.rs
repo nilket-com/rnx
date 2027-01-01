@@ -242,9 +242,7 @@ impl TraitContext<'_> {
 	where
 		F: Function<A, Plain>,
 	{
-		let handler = FunctionHandler::new(move |memory, addr, len, out| {
-			handler.call(memory, addr, len, out)
-		})?;
+		let handler = FunctionHandler::typed::<F, A, Plain>(handler)?;
 		self.function_handler(name, &handler)?;
 		Ok(handler)
 	}
@@ -1162,6 +1160,145 @@ impl Context {
 		}
 
 		Ok(())
+	}
+
+	/// Pair each file builder with every other zero-argument typed factory
+	/// of its actual receiver. Use the installed identities, not help text.
+	#[cfg(feature = "file-inventory-controls")]
+	#[doc(hidden)]
+	pub fn file_builder_controls(&self) -> std::vec::Vec<std::string::String> {
+		use crate::host::{HostType, InputPolicy};
+		use crate::runtime::conversion::{Conversion, Return};
+		let mut scripts = std::vec::Vec::new();
+		for method in &self.meta[self.default_meta..] {
+			let Some(binding) = self.host(method.hash) else {
+				continue;
+			};
+			if binding.signature.file_method_argument() != Some(HostType::Bool) {
+				continue;
+			}
+			let owner = self
+				.opaque
+				.methods
+				.get(&method.hash)
+				.expect("builder owner");
+			let name = std::format!("{}", method.item.as_ref().expect("builder name"));
+			let (_, method) = name.rsplit_once("::").unwrap();
+			for factory in &self.meta[self.default_meta..] {
+				let Some(path) = &factory.item else { continue };
+				let Some(binding) = self.host(factory.hash) else {
+					continue;
+				};
+				if binding.policy != InputPolicy::TypedFile || binding.signature.arity != 0 {
+					continue;
+				}
+				let plan = self
+					.opaque
+					.typed_call(self.lookup_function(factory.hash).unwrap())
+					.unwrap();
+				if plan.output == Return::Value(Conversion::Any(owner.hash, owner.id)) {
+					let path = std::format!("{path}");
+					let path = path.trim_start_matches("::");
+					scripts.push(std::format!(
+						"pub fn main(args) {{ let v = {path}(); v.{method}(true); }}"
+					));
+				}
+			}
+		}
+		scripts
+	}
+
+	/// Enumerate functions and constants installed after the default modules.
+	/// Protocols lack item paths. Resolve their owner from the same key used
+	/// by install_associated, independently of the adapter's help catalog.
+	#[cfg(feature = "file-inventory-controls")]
+	#[doc(hidden)]
+	pub fn host_registry_for_control(
+		&self,
+	) -> std::vec::Vec<(&'static str, std::string::String, &'static str)> {
+		let mut entries = std::vec::Vec::new();
+		for m in &self.meta[self.default_meta..] {
+			let (kind, path) = match (&m.kind, &m.item) {
+				(meta::Kind::Function { .. }, Some(item)) => ("function", std::format!("{item}")),
+				(meta::Kind::Const, Some(item)) => ("constant", std::format!("{item}")),
+				(
+					meta::Kind::Function {
+						associated: Some(kind),
+						..
+					},
+					None,
+				) => {
+					let mut owners = self
+						.types
+						.values()
+						.filter(|ty| kind.hash(ty.hash) == m.hash);
+					let owner = owners.next().expect("host protocol without owner");
+					assert!(owners.next().is_none(), "ambiguous host protocol owner");
+					match kind {
+						meta::AssociatedKind::Protocol(p) => {
+							// A registered HASH on an adapter owner requires both
+							// exact handlers even in files that never build a table.
+							if p.hash == Protocol::HASH.hash {
+								for op in [&Protocol::HASH, &Protocol::EQ] {
+									let key = Hash::associated_function(owner.hash, op);
+									let installed = self.lookup_function(key);
+									let certified = self.opaque.file_protocols.get(&key);
+									assert!(
+										matches!((installed, certified), (Some(a), Some(b)) if a.same_allocation(b)),
+										"uncertified {} on hashable type {}",
+										op.name,
+										owner.item
+									);
+								}
+							}
+							("protocol", std::format!("{}::{}", owner.item, p.name))
+						}
+						_ => panic!("unclassified host operation on {}: {kind}", owner.item),
+					}
+				}
+				(meta::Kind::Function { .. } | meta::Kind::Const, None) => {
+					panic!("unclassified host registration {:?}", m.hash)
+				}
+				_ => continue,
+			};
+			if kind != "constant" {
+				assert!(
+					self.lookup_function(m.hash).is_some(),
+					"missing handler for {path}"
+				);
+			}
+			// This describes registration only. A file still needs a proof,
+			// selection of the original handler and an actual call receipt.
+			let route = if let Some(binding) = self.host(m.hash) {
+				if binding.policy == crate::host::InputPolicy::TypedFile {
+					"typed"
+				} else if binding.signature.output == crate::host::HostOutputKind::Direct {
+					"direct"
+				} else {
+					"specialized"
+				}
+			} else if kind == "constant" {
+				"constant"
+			} else if let Some(plan) = self.lookup_function(m.hash).and_then(|h| h.conversion()) {
+				if plan.asynchronous {
+					"async"
+				} else if plan.arguments.len() > 7 {
+					"arity"
+				} else if kind == "protocol" {
+					"protocol"
+				} else {
+					"conversion or call form"
+				}
+			} else {
+				"no typed plan"
+			};
+			entries.push((
+				kind,
+				std::string::String::from(path.strip_prefix("::").unwrap_or(&path)),
+				route,
+			));
+		}
+		entries
 	}
 
 	/// Installed non-adapter symbols for the linked-file equality control.

@@ -332,7 +332,7 @@ impl Executor {
 		})
 		.call();
 		match remaining {
-			Some(left) if left <= granted => {
+			Some(left) if left <= granted && granted - left <= *fuel => {
 				// Local opcode fuel was already charged. Only host consumption is
 				// reconciled here; nested ambient scopes cannot replenish the token.
 				*fuel -= granted - left;

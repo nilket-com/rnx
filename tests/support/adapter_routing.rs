@@ -34,7 +34,7 @@ fn invoke(binary: &Path, input: &Path, native: bool, debug: bool) -> Output {
 	command.output().unwrap()
 }
 
-pub fn verify(binary: &str, manifest: &str, refusal: &str) {
+pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str, &str)>) {
 	let nonce = SystemTime::now()
 		.duration_since(UNIX_EPOCH)
 		.unwrap()
@@ -48,7 +48,7 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 	fs::create_dir_all(&root).unwrap();
 	// The receipt starts terminal FAIL so an assertion cannot leave a false PASS.
 	fs::write(root.join("RESULT.json"), b"{\"status\":\"FAIL\"}\n").unwrap();
-	for (label, source, route, success) in [
+	let mut cases = vec![
 		(
 			"admitted",
 			"pub fn main(args){let a=[];a.push(a);a}",
@@ -62,7 +62,299 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 			"execution",
 			false,
 		),
-	] {
+	];
+	let missing;
+	let helper;
+	if let Some((source, receiver)) = direct {
+		cases.push(("direct", source, "execution", true));
+		// The first missing method must fail even when no items are requested.
+		// Its argument runs once. Later arguments must never run.
+		missing = format!(
+			r#"pub fn main(args) {{
+				let x = {receiver};
+				x.skip({{println!("argument");1}}).take(0).count();
+				Ok(())
+			}}"#
+		);
+		helper = format!(
+			r#"fn consume(x) {{
+				x.skip({{println!("argument");1}}).take({{println!("late");0}}).count()
+			}}
+			pub fn main(args) {{
+				let x = {receiver};
+				consume(x);
+				Ok(())
+			}}"#
+		);
+		cases.push(("missing-chain", &missing, "execution", false));
+		cases.push(("missing-helper", &helper, "execution", false));
+	}
+	if role == "polars" && direct.is_some() {
+		cases.extend([
+            (
+                "external-dense",
+                r#"pub fn main(args) {
+                    let f = polars::CsvReader::new(b"x\n1\n2\n")?.finish()?;
+                    let d = f.to_dense(["x"], "f32")?;
+                    println!("{:?} {:?} {} {}", d.shape(), d.names(), d.dtype(), d);
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "alternate-options-factory",
+                r#"fn update(o) { o.with_order_descending(true).with_nulls_last(true) }
+                pub fn main(args) {
+                    let a = polars::SortMultipleOptions::default_();
+                    let b = update(a).with_maintain_order(true).with_multithreaded(false);
+                    println!("{} {} {} {}", a.maintain_order(), a.multithreaded(), b.maintain_order(), b.multithreaded());
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "empty-width",
+                r#"pub fn main(args){println!("effect-once");polars::DataFrame::empty().width()}"#,
+                "execution",
+                true,
+            ),
+            (
+                "moved-key",
+                r#"pub fn main(a){let x=polars::DataType::Int64();let m=std::collections::HashMap::new();m.insert(x,1);std::mem::drop(x);m.get(x)} "#,
+                "execution",
+                false,
+            ),
+            (
+                "dynamic-rejection",
+                r#"struct P { a }
+                enum E { A, B(value) }
+                fn gen() { yield 1; }
+                fn handle(x) {
+                    match polars::lit(x) {
+                        Ok(_) => panic!("unexpected literal"),
+                        Err(e) => println!("handled: {}", e),
+                    }
+                }
+                pub fn main(args) {
+                    handle(P { a: 1 });
+                    let cycle = #{};
+                    cycle.me = cycle;
+                    handle(cycle);
+                    handle([cycle]);
+                    handle(E::A);
+                    handle(E::B(1));
+                    handle(|| 1);
+                    handle(1..4);
+                    handle(gen());
+                    handle(std::collections::HashMap::new());
+                    handle([P { a: 1 }]);
+                    handle(Some(E::A));
+                    handle((P { a: 1 },));
+                    let expr = polars::col("a");
+                    match polars::read_csv("unused.csv", expr) {
+                        Ok(_) => panic!("unexpected schema"),
+                        Err(e) => {
+                            if e != "polars read_csv: schema must be a vector" { panic!("schema error"); }
+                            println!("handled: {}", e);
+                        }
+                    }
+                    expr.alias("still live");
+                    match polars::DataFrame::empty().select_([P { a: 1 }]) {
+                        Ok(_) => panic!("unexpected selection"),
+                        Err(e) => println!("handled: {}", e),
+                    }
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "builder-wrong-type",
+                r#"pub fn main(args) {polars::SortMultipleOptions::new().with_nulls_last(None);}"#,
+                "execution",
+                false,
+            ),
+            (
+                "typed-wrong-type",
+                r#"struct P {a} pub fn main(args) {polars::DataFrame::empty().head(P {a: 1});}"#,
+                "execution",
+                false,
+            ),
+            (
+                "native-keys",
+                r#"fn key(){polars::DataType::Int64()}
+                pub fn main(args){
+                    let h=std::ops::hash;
+                    if h(key())!=std::ops::hash(key()){panic!("hash");}
+                    let m=std::collections::HashMap::new();
+                    m.insert(key(),1);
+                    if m.insert(key(),2)!=Some(1) || m.get(key())!=Some(2) || !m.contains_key(key()) {panic!("lookup");}
+                    let other=[(key(),2)].iter().collect::<std::collections::HashMap>();
+                    if !(m==other) || m.remove(key())!=Some(2) || !m.is_empty(){panic!("map");}
+                    let s=[key(),key()].iter().collect::<std::collections::HashSet>();
+                    if !s.contains(key()) || !s.remove(key()) || !s.is_empty(){panic!("set");}
+                    let f=std::slice::Iter::collect::<std::collections::HashSet>;
+                    let held=f([key(),key()].iter());
+                    let direct=std::slice::Iter::collect::<std::collections::HashSet>([key()].iter());
+                    if held.len()!=1 || !held.contains(key()) || !(held==direct){panic!("collect");}
+                    for i in 0..80 {m.insert((key(),i),i);}
+                    for i in 0..80 {if m.get((key(),i))!=Some(i){panic!("growth");}}
+                    s.insert([key()]);
+                    if !s.contains([key()]){panic!("list");}
+                    // VM collision probes may compare keys with different types.
+                    let options=std::collections::HashMap::new();
+                    options.insert(Some(key()),42);
+                    println!("{} {}",m.len()+options.len(),options.get(Some(key())).unwrap());
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "native-order",
+                r#"fn compare(x,y){ [x] < [y] }
+                pub fn main(args){
+                    let a=polars::TimeUnit::Nanoseconds();
+                    let b=polars::TimeUnit::Milliseconds();
+                    println!("{} {:?}",compare(a,b),std::ops::partial_cmp(a,b));
+                    let x=polars::arrow::Dimension::new(2)?;
+                    let y=polars::arrow::Dimension::new(5)?;
+                    println!("{} {:?} {:?}",x<y,std::ops::partial_cmp(x,y),std::ops::cmp(x,y));
+                    let dims=[y,x];
+                    dims.sort();
+                    println!("{} {}",dims[0]<dims[1],compare(y,x));
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "inline-index",
+                r#"fn read(v,k){v[k]}
+                pub fn main(args){
+                    let frame=polars::DataFrame::default_();
+                    read(frame,false)
+                }"#,
+                "execution",
+                false,
+            ),
+            (
+                "mixed-receivers",
+                r#"struct Pair { x }
+                impl Pair { fn len(self){ Ok(self.x) } }
+                fn size(d){ d.len() }
+                pub fn main(args) {
+                    let a=polars::Series::from_iter_i64([1,2,3])?;
+                    let b=polars::Column::from_series(a.clone());
+                    for d in [a,Pair{x:7},b,a] { println!("{:?}",size(d)); }
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "unrelated-iterator-map",
+                r#"fn width(x){x.width()}
+                pub fn main(args){
+                    let f=polars::DataFrame::default_();
+                    let sizes=[f].iter().map(|x|width(x)).collect::<Vec>();
+                    println!("{:?}",sizes);
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "frame-after-wait",
+                r#"async fn width(x){time::sleep(1).await?;Ok(x.width())}
+                pub async fn main(args){
+                    let f=polars::DataFrame::default_();
+                    println!("{:?}",width(f).await?);
+                    Ok(())
+                }"#,
+                "execution",
+                true,
+            ),
+			(
+				"byte-reader",
+				r#"pub fn main(args){
+					let bytes=b"x\n1\n2\n";
+					let alias=bytes;
+					let reader=polars::CsvReader::new(bytes)?;
+					let frame=reader.finish()?;
+					println!("{} {}",frame.shape()?.0,alias.len());
+					Ok(())
+				}"#,
+				"execution",
+				true,
+			),
+			(
+				"moved-alias",
+				"pub fn main(args){let ns=polars::Expr::default_().name();let alias=ns;let result=ns.keep();let second=alias.keep();std::mem::drop(second);}",
+				"execution",
+				false,
+			),
+            (
+                "moved-list",
+                r#"fn take(x){x.keep()}
+                pub fn main(args){
+                    let ns=polars::Expr::default_().name();
+                    let list=[ns]; let first=take(ns); let second=take(list[0]);
+                    Ok(())
+                }"#,
+                "execution",
+                false,
+            ),
+            (
+                "moved-field",
+                r#"struct Holder { value }
+                fn take(x){x.keep()}
+                pub fn main(args){
+                    let ns=polars::Expr::default_().name();
+                    let holder=Holder{value:ns}; let first=take(ns); let second=take(holder.value);
+                    Ok(())
+                }"#,
+                "execution",
+                false,
+            ),
+            (
+                "moved-capture",
+                r#"fn take(x){x.keep()}
+                pub fn main(args){
+                    let ns=polars::Expr::default_().name();
+                    let again=||take(ns); let first=take(ns); let second=again();
+                    Ok(())
+                }"#,
+                "execution",
+                false,
+            ),
+            (
+                "nested-writer",
+                r#"fn write(pair){let (a,b)=pair; a.vstack_mut(b)}
+                pub fn main(args){
+                    let frame=polars::DataFrame::default_(); let list=[frame];
+                    let result=write((frame,list[0])); Ok(())
+                }"#,
+                "execution",
+                false,
+            ),
+			(
+				"argument-after-take",
+				"pub fn main(args){let ns=polars::Expr::default_().name();let result=ns.suffix(77);std::mem::drop(result);}",
+				"execution",
+				false,
+			),
+			(
+				"writer-and-reader",
+				"pub fn main(args){let x=polars::DataFrame::default_();let alias=x;x.vstack_mut(alias)?;Ok(())}",
+				"execution",
+				false,
+			),
+		]);
+	}
+	let mut names = Vec::new();
+	for (label, source, route, success) in cases {
+		names.push(label);
 		let dir = root.join(label);
 		fs::create_dir(&dir).unwrap();
 		let input = dir.join("main.rn");
@@ -121,6 +413,50 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 				"{}: {debug}",
 				dir.display()
 			);
+			if label == "native-keys" {
+				assert_eq!(engine_run.stdout, b"81 42\n");
+			}
+			if label == "mixed-receivers" {
+				assert_eq!(engine_run.stdout, b"Ok(3)\nOk(7)\nOk(3)\nOk(3)\n");
+			}
+			if role == "polars" && direct.is_some() && label == "refused" {
+				assert!(selections[0].contains("refusal="));
+				assert_eq!(engine_run.stdout, b"effect-once\n");
+			}
+			if label == "byte-reader" {
+				assert_eq!(engine_run.stdout, b"2 6\n");
+			}
+			let expected = match label {
+				"moved-key" => Some("Cannot read the value: it has been moved"),
+				"moved-alias" | "moved-list" | "moved-field" | "moved-capture" => {
+					Some("Cannot take the value: it has been moved")
+				}
+				"builder-wrong-type" => {
+					Some("Expected type `std::bool` but found `std::option::Option`")
+				}
+				"typed-wrong-type" => Some("Expected type `std::option::Option` but found `P`"),
+				"inline-index" => Some("Expected number type, but found `std::bool`"),
+				"argument-after-take" => {
+					Some("Expected type `std::string::String` but found `std::i64`")
+				}
+				"writer-and-reader" | "nested-writer" => {
+					Some("Cannot read argument 1: it is being written")
+				}
+				_ => None,
+			};
+			if let Some(expected) = expected {
+				assert_eq!(engine_run.status.code(), Some(1));
+				assert!(String::from_utf8_lossy(&engine_run.stderr).contains(expected));
+			}
+			if label.starts_with("missing-") {
+				assert_eq!(engine_run.status.code(), Some(1), "{}", dir.display());
+				assert_eq!(engine_run.stdout, b"argument\n", "{}", dir.display());
+				assert!(
+					String::from_utf8_lossy(&engine_run.stderr).contains("no method `skip` on "),
+					"{}",
+					dir.display()
+				);
+			}
 			if label == "terminal" {
 				assert_eq!(
 					engine_run
@@ -133,7 +469,14 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str) {
 			}
 		}
 	}
-	fs::write(root.join("RESULT.json"), b"{\"status\":\"PASS\",\"native_modes\":[\"off\",\"on\"],\"cases\":[\"admitted\",\"refused\",\"terminal\"]}\n").unwrap();
+	let cases = names.join("\",\"");
+	fs::write(
+		root.join("RESULT.json"),
+		format!(
+			"{{\"status\":\"PASS\",\"native_modes\":[\"off\",\"on\"],\"cases\":[\"{cases}\"]}}\n"
+		),
+	)
+	.unwrap();
 	println!(
 		"PASS adapter routing; receipt {}",
 		root.join("RESULT.json").display()

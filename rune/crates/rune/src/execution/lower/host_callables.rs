@@ -540,10 +540,20 @@ impl Lower<'_, '_> {
 				);
 				return Ok(Some((body, None)));
 			}
+			if binding.policy == crate::host::InputPolicy::FileShape
+				&& self.file_locals
+				&& (self.opaque.is_some() || self.sealed_file && self.context.opaque.file_dispatch)
+			{
+				let id = self
+					.transaction
+					.host(binding)
+					.map_err(|e| e.at(self.location(span)))?;
+				return Ok(Some((Intrinsic(id, u32::from(s.arity)), None)));
+			}
 			if !s.arguments.contains(&HostType::OpaqueShared)
 				&& !matches!(
 					s.output,
-					O::OpaqueOwned | O::OpaqueResultString | O::ScalarResultNative(_)
+					O::Direct | O::OpaqueOwned | O::OpaqueResultString | O::ScalarResultNative(_)
 				) {
 				let id = self
 					.transaction

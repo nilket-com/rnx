@@ -1,3 +1,4 @@
+use super::conversion::Conversion;
 use core::borrow::Borrow;
 use core::fmt;
 use core::ops::{self, Deref, DerefMut};
@@ -352,6 +353,8 @@ macro_rules! impl_tuple {
         rune_macros::binding!(#[type_of] impl ::std::tuple::Tuple for ());
 
         impl FromValue for () {
+            const __RUNE_FROM: Conversion = Conversion::Unit;
+
             #[inline]
             fn from_value(value: Value) -> Result<Self, RuntimeError> {
                 value.into_unit()
@@ -359,6 +362,8 @@ macro_rules! impl_tuple {
         }
 
         impl ToValue for () {
+            const __RUNE_TO: Conversion = Conversion::Unit;
+
             #[inline]
             fn to_value(self) -> Result<Value, RuntimeError> {
                 Ok(Value::unit())
@@ -373,6 +378,8 @@ macro_rules! impl_tuple {
         where
             $($ty: FromValue,)*
         {
+            const __RUNE_FROM: Conversion = Conversion::Tuple(&[$($ty::__RUNE_FROM,)*]);
+
             fn from_value(value: Value) -> Result<Self, RuntimeError> {
                 let tuple = value.into_tuple_ref()?;
 
@@ -421,6 +428,8 @@ macro_rules! impl_tuple {
         where
             $($ty: ToValue,)*
         {
+            const __RUNE_TO: Conversion = Conversion::Tuple(&[$($ty::__RUNE_TO,)*]);
+
             fn to_value(self) -> Result<Value, RuntimeError> {
                 let ($($var,)*) = self;
                 $(let $var = $var.to_value()?;)*
@@ -456,6 +465,8 @@ impl FromValue for Box<Tuple> {
 }
 
 impl FromValue for Ref<Tuple> {
+	const __RUNE_FROM: Conversion = Conversion::Ref(&Conversion::any::<OwnedTuple>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.into_tuple_ref()
@@ -463,6 +474,8 @@ impl FromValue for Ref<Tuple> {
 }
 
 impl FromValue for Mut<Tuple> {
+	const __RUNE_FROM: Conversion = Conversion::Mut(&Conversion::any::<OwnedTuple>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.into_tuple_mut()
@@ -470,6 +483,8 @@ impl FromValue for Mut<Tuple> {
 }
 
 impl UnsafeToRef for Tuple {
+	const __RUNE_REF: Conversion = Conversion::any::<OwnedTuple>();
+
 	type Guard = RawAnyGuard;
 
 	#[inline]
@@ -481,6 +496,8 @@ impl UnsafeToRef for Tuple {
 }
 
 impl UnsafeToMut for Tuple {
+	const __RUNE_MUT: Conversion = Conversion::any::<OwnedTuple>();
+
 	type Guard = RawAnyGuard;
 
 	#[inline]

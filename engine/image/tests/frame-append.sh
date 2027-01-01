@@ -75,18 +75,27 @@ for problem in height duplicate both; do
 		esac
 	done
 done
-# The unmodified script's next operation requires fallback. An effect before
-# the newly enrolled prefix must still be emitted only once.
-sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$file"
-"$legacy_file_oracle" run "$file" "$data" >"$scratch_dir/expected" 2>"$scratch_dir/legacy.err"
-for mode in off on; do
-	"$stock" run --native="$mode" --debug-engine "$file" "$data" >"$scratch_dir/actual" 2>"$scratch_dir/route"
-	grep -q '^rnx: engine=legacy refusal=OpaqueReceiver' "$scratch_dir/route"
-	test "$(grep -Fxc model-start "$scratch_dir/actual")" = 1
-	cmp "$scratch_dir/expected" "$scratch_dir/actual"
-	sed '/^rnx: engine=legacy /d' "$scratch_dir/route" >"$scratch_dir/stock.err"
-	cmp "$scratch_dir/legacy.err" "$scratch_dir/stock.err"
-	parity_case "append-model-fallback-$mode" 0 0 "$scratch_dir/actual" "$scratch_dir/stock.err"
+# The whole model now runs directly. Add an operation outside the typed
+# group to exercise pre-effect fallback on the same program too.
+for variant in direct fallback; do
+	sed 's/let dir =/println!("model-start"); let dir =/' "$data/../candle/model.rn" >"$file"
+	if [ "$variant" = fallback ]; then
+		sed 's/Ok(())/polars::version();Ok(())/' "$file" >"$file.tmp"
+		mv "$file.tmp" "$file"
+	fi
+	for mode in off on; do
+		"$legacy_file_oracle" run --native="$mode" "$file" "$data" >"$scratch_dir/expected" 2>"$scratch_dir/legacy.err"
+		"$stock" run --native="$mode" --debug-engine "$file" "$data" >"$scratch_dir/actual" 2>"$scratch_dir/route"
+		route="engine=execution native-requested=$mode"
+		if [ "$variant" = fallback ]; then route='engine=legacy refusal=Native'; fi
+		test "$(grep -c '^rnx: engine=' "$scratch_dir/route")" = 1
+		grep -Fxq "rnx: $route" "$scratch_dir/route"
+		test "$(grep -Fxc model-start "$scratch_dir/actual")" = 1
+		cmp "$scratch_dir/expected" "$scratch_dir/actual"
+		sed '/^rnx: engine=/d' "$scratch_dir/route" >"$scratch_dir/stock.err"
+		cmp "$scratch_dir/legacy.err" "$scratch_dir/stock.err"
+		parity_case "append-model-$variant-$mode" 0 0 "$scratch_dir/actual" "$scratch_dir/stock.err"
+	done
 done
 "$stock" --no-splash --color=never repl --engine=execution >"$scratch_dir/session.out" 2>"$scratch_dir/session.err" <<'RUNE'
 println!("append-start");let f=polars::read_csv("unopened",[("id","i64")])?;let d=f.to_dense(["id"],"f32")?;f.with_dense(d)?.width()

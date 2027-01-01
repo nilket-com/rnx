@@ -268,6 +268,7 @@ RE	source	100644	rune/crates/rune/src/execution/code.rs
 RE	source	100644	rune/crates/rune/src/execution/code/async_callbacks.rs
 RE	source	100644	rune/crates/rune/src/execution/code/call_arity.rs
 RE	source	100644	rune/crates/rune/src/execution/code/escape.rs
+RE	source	100644	rune/crates/rune/src/execution/code/file_operators.rs
 RE	source	100644	rune/crates/rune/src/execution/code/generators.rs
 RE	source	100644	rune/crates/rune/src/execution/code/literal_bytes.rs
 RE	source	100644	rune/crates/rune/src/execution/code/missing_methods.rs
@@ -328,6 +329,7 @@ RE	source	100644	rune/crates/rune/src/execution/heap/comparison.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/formatting.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/growth.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/held.rs
+RE	source	100644	rune/crates/rune/src/execution/heap/host_graph.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/host_value.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/hot.rs
 RE	source	100644	rune/crates/rune/src/execution/heap/indexing.rs
@@ -605,6 +607,7 @@ RE	source	100644	rune/crates/rune/src/runtime/const_value.rs
 RE	source	100644	rune/crates/rune/src/runtime/const_value/macros.rs
 RE	source	100644	rune/crates/rune/src/runtime/const_value/node.rs
 RE	source	100644	rune/crates/rune/src/runtime/control_flow.rs
+RE	source	100644	rune/crates/rune/src/runtime/conversion.rs
 RE	source	100644	rune/crates/rune/src/runtime/debug.rs
 RE	source	100644	rune/crates/rune/src/runtime/dynamic.rs
 RE	source	100644	rune/crates/rune/src/runtime/env.rs

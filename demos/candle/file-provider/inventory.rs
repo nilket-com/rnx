@@ -26,6 +26,25 @@ pub(super) fn write(rows: Vec<String>, header: bool) -> Result<(), Box<dyn std::
 			})
 		};
 		let (recv, arg, result, error) = (kind(recv)?, kind(arg)?, kind(result)?, kind(error)?);
+		// The installed operation remains resolution-only until its provider
+		// implements the direct producer's storage and lifetime rules.
+		let (shape, recv, result) = match (path, shape, recv, arg, result, error) {
+			("candle::Tensor::zeros" | "candle::Tensor::ones", "direct-shape", 0, 0, 3, 0)
+			| ("candle::Tensor::zeros_like" | "candle::Tensor::ones_like", "unary", 3, 0, 3, 0) => {
+				("resolution", 0, 0)
+			}
+			(
+				"polars::SortMultipleOptions::with_maintain_order"
+				| "polars::SortMultipleOptions::with_multithreaded"
+				| "polars::SortMultipleOptions::with_nulls_last",
+				"bool-builder",
+				6,
+				0,
+				6,
+				0,
+			) => ("resolution", 0, 0),
+			_ => (shape, recv, result),
+		};
 		let code = match shape {
 			"csv" => 1,
 			"columns" => 2,

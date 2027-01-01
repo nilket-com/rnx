@@ -91,6 +91,9 @@ macro_rules! __vm_error {
 		where
 			T: $crate::runtime::ToValue,
 		{
+			const __RUNE_RETURN: $crate::__priv::Return =
+				$crate::__priv::Return::Raise(T::__RUNE_TO);
+
 			#[inline]
 			fn into_return(self) -> Result<$crate::runtime::Value, $crate::runtime::VmError> {
 				match self {
@@ -105,6 +108,7 @@ macro_rules! __vm_error {
 macro_rules! __declare_dyn_fn {
     (
         struct $vtable:ident;
+        $(@metadata: $provider:path, $default:ty => $metadata:ty;)?
 
         $(#[doc = $doc:literal])*
         $vis:vis struct $name:ident {
@@ -113,6 +117,8 @@ macro_rules! __declare_dyn_fn {
     ) => {
         /// The vtable for a function handler.
         struct $vtable {
+            $(#[cfg(any(feature = "direct-host", all(test, feature = "execution")))]
+            metadata: $metadata,)?
             call: unsafe fn(ptr: *const () $(, $arg: $ty)*) -> $ret,
             drop: unsafe fn(ptr: *const ()),
             clone: unsafe fn(ptr: *const ()) -> *const (),
@@ -127,6 +133,14 @@ macro_rules! __declare_dyn_fn {
         impl $name {
             #[inline]
             pub(crate) fn new<F>(f: F) -> $crate::alloc::Result<Self>
+            where
+                F: Fn($($ty),*) -> $ret + Send + Sync + 'static,
+            {
+                Self::new_with::<F $(, $default)?>(f)
+            }
+
+            #[inline]
+            fn new_with<F $(, M: $provider)?>(f: F) -> $crate::alloc::Result<Self>
             where
                 F: Fn($($ty),*) -> $ret + Send + Sync + 'static,
             {
@@ -169,6 +183,8 @@ macro_rules! __declare_dyn_fn {
                 let (ptr, Global) = Arc::into_raw_with_allocator(arc);
                 let ptr = unsafe { ::core::ptr::NonNull::new_unchecked(ptr.cast_mut().cast()) };
                 let vtable = &$vtable {
+                    $(#[cfg(any(feature = "direct-host", all(test, feature = "execution")))]
+                    metadata: <M as $provider>::CALL,)?
                     call: call_impl::<F>,
                     drop: drop_impl::<F>,
                     clone: clone_impl::<F>,

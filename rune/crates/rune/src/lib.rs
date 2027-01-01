@@ -848,6 +848,7 @@ pub mod __priv {
 	pub use crate::item::{Item, ItemBuf};
 	pub use crate::module::{InstallWith, Module, ModuleMetaData};
 	pub use crate::params::Params;
+	pub use crate::runtime::conversion::{Call, Conversion, Parameter, Return};
 	pub use crate::runtime::{
 		AnyTypeInfo, ConstConstruct, ConstConstructImpl, ConstValue, ConstValueBuf, Dismantle,
 		FromConstValue, FromValue, Handover, MaybeTypeOf, Object, OwnedTuple, Protocol,

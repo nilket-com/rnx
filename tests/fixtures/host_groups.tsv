@@ -1,0 +1,24 @@
+group	names	eval	files	sessions	rule
+app-phase	1	No	No	No	Server extension only
+app-record	1	No	No	No	Server task owner
+candle-tensor-zeros	1	Plan	Plan	Plan	CPU credit
+column-kernel	5	No	No	No	Nested budget
+dense-methods	3	Plan	Plan	Plan	Owner and descriptor
+file-sort-options	2	No	Keep	No	File factory grant
+format-protocols	209	Scope	Scope	Scope	Formatter
+hash-protocols	97	Scope	Scope	Scope	Hasher
+http-and-sleep	5	Wait	Wait	No	Async driver
+internal-display	5	Scope	Scope	Scope	Private helper
+native-takes	138	Plan	Plan	Plan	Record actual moves
+native-writes	485	Plan	Plan	Plan	Lease and growth
+other-dynamic-inputs	444	Plan	Plan	Plan	Audit Value
+other-file-plans	23	No	Keep	No	File producer grant
+other-opaque-plans	10	Keep	Keep	Keep	Enrolled forms
+other-typed-calls	4540	Plan	Plan	Plan	Typed conversion
+owned-builtins	237	Plan	Plan	Plan	Track nested takes
+polars-callbacks	87	No	No	No	Script may escape
+polars-read-csv	1	Keep	Keep	Keep	Schema and grant
+postgres-query	1	No	No	No	Deferred reads
+raw-convolutions	6	No	No	No	Unverified raw slots
+rnx-and-plot-builtins	57	Keep	Keep	Keep	Checked inputs
+wrapper-string-takes	17	Plan	Plan	Plan	Track inner take

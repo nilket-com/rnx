@@ -115,6 +115,13 @@ impl HostValue {
 			Contents::ParseError(_) | Contents::Array(_) => Ok(()),
 		}
 	}
+	pub(super) fn adapter_descriptor(&self) -> Option<&Arc<Descriptor>> {
+		match &self.contents {
+			Contents::Adapter { descriptor, .. } => Some(descriptor),
+			Contents::ParseError(_) | Contents::Array(_) => None,
+		}
+	}
+
 	pub(super) fn value(&self) -> Result<&runtime::Value> {
 		match &self.contents {
 			Contents::Adapter { value, .. } => {
@@ -133,6 +140,104 @@ impl Drop for HostValue {
 }
 
 impl Store {
+	/// Reconcile the retained payload after the wrapper drops its guards,
+	/// including on a raised error or panic. Capacity failure is terminal.
+	pub(crate) fn remeasure_adapter(&mut self, receiver: Value) -> Result<()> {
+		let Value::Heap(handle) = receiver else {
+			return Err(err(ErrorKind::Type));
+		};
+		let Payload::Host { value: host, .. } = self.payload(handle)? else {
+			return Err(err(ErrorKind::Type));
+		};
+		let descriptor = host
+			.adapter_descriptor()
+			.ok_or_else(|| err(ErrorKind::InvalidCode))?;
+		let value = host.value()?;
+		let declared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+			descriptor.inspect.call(value)
+		}))
+		.map_err(|_| err(ErrorKind::Host).with_detail(super::super::error::Detail::HostPanicked))?
+		.map_err(|_| err(ErrorKind::Host))?;
+		let bytes = declared
+			.checked_add(size_of::<HostValue>())
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		// Rust has already performed the write. Record its actual retained
+		// size even on a terminal capacity error so teardown subtracts it once.
+		let total = self
+			.bytes
+			.checked_sub(self.entry(handle)?.charged_bytes())
+			.and_then(|n| n.checked_add(bytes))
+			.ok_or_else(|| err(ErrorKind::Overflow))?;
+		let entry = self.entry_mut(handle)?;
+		let Some(Payload::Host { value: host, .. }) = entry.payload.as_mut() else {
+			return Err(err(ErrorKind::InvalidCode));
+		};
+		host.bytes = bytes;
+		entry.set_charged_bytes(bytes);
+		self.bytes = total;
+		if total > self.limits.bytes {
+			return Err(err(ErrorKind::StoreCapacity));
+		}
+		Ok(())
+	}
+
+	/// These protocols have a checked shared receiver, no script callback
+	/// and no mutable input apart from the bounded formatter. Dispatch never
+	/// borrows an ambient VM, even if the host entered one on this thread.
+	pub(super) fn file_protocol(
+		&self,
+		host: &HostValue,
+		protocol: &runtime::Protocol,
+	) -> Option<runtime::Function> {
+		let files = self.file_protocols.as_ref()?;
+		let descriptor = host.adapter_descriptor()?;
+		let ty = files.opaque.types.get(&descriptor.hash)?;
+		if !Arc::ptr_eq(descriptor, &ty.descriptor) {
+			return None;
+		}
+		let key = crate::Hash::associated_function(descriptor.hash, protocol);
+		let handler = files.opaque.file_protocols.get(&key)?;
+		Some(runtime::Function::from_handler(handler.clone(), key))
+	}
+
+	pub(super) fn shared_protocol<T>(
+		&self,
+		call: impl FnOnce() -> core::result::Result<T, runtime::VmError>,
+	) -> Result<T> {
+		std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime::without_vm(call)))
+			.map_err(|_| {
+				err(ErrorKind::Host).with_detail(super::super::error::Detail::HostPanicked)
+			})?
+			.map_err(|_| err(ErrorKind::Host))
+	}
+
+	pub(super) fn adapter_format(
+		&self,
+		host: &HostValue,
+		debug: bool,
+		limit: usize,
+	) -> Result<Option<String>> {
+		let protocol = if debug {
+			&runtime::Protocol::DEBUG_FMT
+		} else {
+			&runtime::Protocol::DISPLAY_FMT
+		};
+		let Some(handler) = self.file_protocol(host, protocol) else {
+			return Ok(None);
+		};
+		let value = host.value()?.clone();
+		let (result, text, exceeded) = self.shared_protocol(|| {
+			Ok(runtime::Formatter::bounded(limit, |f| {
+				handler.call::<()>((value, f))
+			}))
+		})?;
+		if exceeded {
+			return Err(err(ErrorKind::FormatLimit));
+		}
+		result.map_err(|_| err(ErrorKind::Host))?;
+		Ok(Some(text))
+	}
+
 	pub(crate) fn host_display(&self, value: Value, limit: usize) -> Result<String> {
 		let Value::Heap(handle) = value else {
 			return Err(err(ErrorKind::Type));
@@ -235,6 +340,20 @@ impl Store {
 	pub(crate) fn producer_wrapper_bytes(&self) -> usize {
 		size_of::<HostValue>() + size_of::<Value>()
 	}
+	/// Alias edges inside the engine retain the Store handle only. After
+	/// projection no Rust wrapper may hold another copy of this Any object.
+	pub(crate) fn host_input_released(&self, value: Value) -> bool {
+		let Value::Heap(h) = value else { return true };
+		let Ok(Payload::Host { value: host, .. }) = self.payload(h) else {
+			return true;
+		};
+		host.value()
+			.ok()
+			.and_then(|v| v.as_any())
+			.and_then(|v| v.owned_ref_count())
+			== Some(1)
+	}
+
 	pub(crate) fn host_snapshot(&self, value: Value) -> Result<runtime::Value> {
 		let Value::Heap(handle) = value else {
 			return Err(err(ErrorKind::Type));

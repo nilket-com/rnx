@@ -78,6 +78,10 @@ pub trait Function<A, K>: 'static + Send + Sync {
 	#[doc(hidden)]
 	const ARGS: usize;
 
+	#[cfg(feature = "execution")]
+	#[doc(hidden)]
+	const __RUNE_CALL: Option<&'static crate::runtime::conversion::Call> = None;
+
 	/// Perform the vm call.
 	#[doc(hidden)]
 	fn call(
@@ -108,6 +112,10 @@ pub trait InstanceFunction<A, K>: 'static + Send + Sync {
 	#[doc(hidden)]
 	const ARGS: usize;
 
+	#[cfg(feature = "execution")]
+	#[doc(hidden)]
+	const __RUNE_CALL: Option<&'static crate::runtime::conversion::Call> = None;
+
 	/// Perform the vm call.
 	#[doc(hidden)]
 	fn call(
@@ -130,6 +138,10 @@ macro_rules! impl_instance_function_traits {
             type Return = T::Return;
 
             const ARGS: usize  = <T as Function<(Instance, $($ty,)*), Kind>>::ARGS;
+
+            #[cfg(feature = "execution")]
+            const __RUNE_CALL: Option<&'static crate::runtime::conversion::Call> =
+                <T as Function<(Instance, $($ty,)*), Kind>>::__RUNE_CALL;
 
             #[inline]
             fn call(&self, memory: &mut dyn Memory, addr: Address, args: usize, out: Output) -> Result<(), VmError> {
@@ -228,6 +240,21 @@ where
 	unsafe { T::unsafe_to_mut(value) }
 }
 
+// Use the same parameter tokens as the generated conversions, before Ref
+// and Mut forward the nominal hash and the handler is erased.
+#[cfg(feature = "execution")]
+macro_rules! parameter {
+	($ty:ident) => {
+		crate::runtime::conversion::Parameter::FromValue(<$ty as FromValue>::__RUNE_FROM)
+	};
+	($ty:ident &) => {
+		crate::runtime::conversion::Parameter::Shared(<$ty as UnsafeToRef>::__RUNE_REF)
+	};
+	($ty:ident &mut) => {
+		crate::runtime::conversion::Parameter::Exclusive(<$ty as UnsafeToMut>::__RUNE_MUT)
+	};
+}
+
 macro_rules! impl_function_traits {
     ($count:expr $(, {$ty:ident, $var:ident, $place:ty, $num:expr, {$($mut:tt)*}, {$($trait:tt)*}, $from_fn:path})*) => {
         impl<T, U, $($ty,)*> Function<($($place,)*), Plain> for T
@@ -239,6 +266,14 @@ macro_rules! impl_function_traits {
             type Return = U;
 
             const ARGS: usize = $count;
+
+            #[cfg(feature = "execution")]
+            const __RUNE_CALL: Option<&'static crate::runtime::conversion::Call> =
+                Some(&crate::runtime::conversion::Call {
+                    arguments: &[$(parameter!($ty $($mut)*)),*],
+                    output: <U as IntoReturn>::__RUNE_RETURN,
+                    asynchronous: false,
+                });
 
             #[allow(clippy::drop_non_drop)]
             fn call(&self, memory: &mut dyn Memory, addr: Address, args: usize, out: Output) -> Result<(), VmError> {
@@ -264,6 +299,14 @@ macro_rules! impl_function_traits {
             type Return = U::Output;
 
             const ARGS: usize = $count;
+
+            #[cfg(feature = "execution")]
+            const __RUNE_CALL: Option<&'static crate::runtime::conversion::Call> =
+                Some(&crate::runtime::conversion::Call {
+                    arguments: &[$(parameter!($ty $($mut)*)),*],
+                    output: <U::Output as IntoReturn>::__RUNE_RETURN,
+                    asynchronous: true,
+                });
 
             #[allow(clippy::drop_non_drop)]
             fn call(&self, memory: &mut dyn Memory, addr: Address, args: usize, out: Output) -> Result<(), VmError> {
@@ -327,6 +370,32 @@ impl_function_traits!(4, {A, a, Ref<A>, 0, {&}, {?Sized + UnsafeToRef}, unsafe_t
 impl_function_traits!(4, {A, a, Ref<A>, 0, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {B, b, Ref<B>, 1, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {C, c, Ref<C>, 2, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {D, d, D, 3, {}, {FromValue}, from_value});
 #[cfg(test)]
 impl_function_traits!(4, {A, a, Ref<A>, 0, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {B, b, Ref<B>, 1, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {C, c, Ref<C>, 2, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref}, {D, d, Ref<D>, 3, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref});
+// The unit-test permutation set stops at four. Exercise a real generated
+// five-argument wrapper with both borrow modes in the FILE transport controls.
+#[cfg(all(test, feature = "execution"))]
+impl_function_traits!(5,
+ {A, a, Mut<A>, 0, {&mut}, {?Sized + UnsafeToMut}, unsafe_to_mut},
+ {B, b, Ref<B>, 1, {&}, {?Sized + UnsafeToRef}, unsafe_to_ref},
+ {C, c, C, 2, {}, {FromValue}, from_value},
+ {D, d, D, 3, {}, {FromValue}, from_value},
+ {E, e, E, 4, {}, {FromValue}, from_value}
+);
+
+// Exercise the direct FILE frame at each width beyond the ordinary
+// unit-test permutation set without instantiating every borrow combination.
+#[cfg(all(test, feature = "execution"))]
+macro_rules! direct_width {
+	($n:literal, $($t:ident $arg:ident $i:literal),+) => {
+		impl_function_traits!($n, $({$t, $arg, $t, $i, {}, {FromValue}, from_value}),+);
+	};
+}
+#[cfg(all(test, feature = "execution"))]
+direct_width!(5, A a 0, B b 1, C c 2, D d 3, E e 4);
+#[cfg(all(test, feature = "execution"))]
+direct_width!(6, A a 0, B b 1, C c 2, D d 3, E e 4, F f 5);
+#[cfg(all(test, feature = "execution"))]
+direct_width!(7, A a 0, B b 1, C c 2, D d 3, E e 4, F f 5, G g 6);
+
 permute!(impl_function_traits);
 repeat_macro!(impl_instance_function_traits);
 

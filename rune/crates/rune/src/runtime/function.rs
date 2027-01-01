@@ -118,9 +118,7 @@ impl Function {
 	{
 		Ok(Self(FunctionImpl {
 			inner: Inner::FnHandler(FnHandler {
-				handler: FunctionHandler::new(move |stack, addr, args, output| {
-					f.call(stack, addr, args, output)
-				})?,
+				handler: FunctionHandler::typed::<F, A, K>(f)?,
 				hash: Hash::EMPTY,
 			}),
 		}))

@@ -65,6 +65,25 @@ impl Store {
 			return Ok(value);
 		};
 		let payload = match self.payload(h)? {
+			Payload::Host { value: host, .. } if host.adapter_descriptor().is_some() => {
+				let Some(handler) = self.file_protocol(host, &crate::runtime::Protocol::CLONE)
+				else {
+					return Err(err(ErrorKind::Type).with_detail(Detail::NoCloneProtocol {
+						found: self
+							.diagnostic_type(value)
+							.ok_or_else(|| err(ErrorKind::InvalidCode))?,
+					}));
+				};
+				let arg = host.value()?.clone();
+				let descriptor = host
+					.adapter_descriptor()
+					.ok_or_else(|| err(ErrorKind::InvalidCode))?
+					.clone();
+				let cloned =
+					self.shared_protocol(|| handler.call::<crate::runtime::Value>((arg,)))?;
+				self.clone_room(start, scratch, 0)?;
+				return self.host_value(&cloned, descriptor);
+			}
 			Payload::Collection(d) if d.tag != Type::VecDeque => {
 				self.clone_room(start, scratch, d.bytes())?;
 				Payload::Collection(d.copy()?)

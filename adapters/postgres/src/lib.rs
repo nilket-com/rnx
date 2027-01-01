@@ -249,3 +249,12 @@ pub mod testing {
 		Ok(())
 	}
 }
+
+#[test]
+fn host_registry_covers_postgres() {
+	rnx::host_registry::check(
+		rnx::Extensions::none().with_lifecycle("postgres", build),
+		&["postgres"],
+		&[],
+	);
+}

@@ -44,6 +44,13 @@ mod tests {
             let a=polars::SortMultipleOptions::new();
             a.inspect();
             let b=a.with_order_descending(true);
+            if a.maintain_order() || !a.multithreaded() ||
+                b.maintain_order() || !b.multithreaded() {
+                panic!("changed scalar option");
+            }
+            let changed = b.with_maintain_order(true).with_multithreaded(false).with_nulls_last(true);
+            changed.inspect();
+            changed.with_maintain_order(false).with_multithreaded(true).with_nulls_last(false).inspect();
             b.inspect();
             a.with_order_descending(false).inspect();
             b.with_order_descending(false).inspect();
@@ -79,6 +86,14 @@ mod tests {
 			*observations.lock().unwrap(),
 			[
 				stock.clone(),
+				down.clone()
+					.with_maintain_order(true)
+					.with_multithreaded(false)
+					.with_nulls_last(true),
+				down.clone()
+					.with_maintain_order(false)
+					.with_multithreaded(true)
+					.with_nulls_last(false),
 				down.clone(),
 				stock.clone().with_order_descending(false),
 				down.clone().with_order_descending(false),

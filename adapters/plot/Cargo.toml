@@ -8,6 +8,9 @@ description = "A Rune extension for measuring text and drawing pages (ADR 0508)"
 [workspace]
 exclude = ["core"]
 
+[dev-dependencies]
+rnx = { path = "../..", default-features = false, features = ["file-inventory-controls"] }
+
 [dependencies]
 base64 = "=0.22.1"
 rnx = { path = "../..", default-features = false, features = ["count-allocations"] }

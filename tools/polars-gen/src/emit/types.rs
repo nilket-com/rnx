@@ -54,6 +54,12 @@ pub(crate) fn emit_types(world: &World, out: &mut Emitted) -> String {
 		}
 	}
 	s.push_str("    Ok(())\n}\n");
+	s.push_str("\npub fn file_types(m: &mut rune::Module) -> Result<(), rune::ContextError> {\n");
+	for path in installed {
+		let ident = path.rsplit("::").next().unwrap();
+		writeln!(s, "    m.file_group_type::<{ident}>()?;").unwrap();
+	}
+	s.push_str("    Ok(())\n}\n");
 	let _ = out;
 	s
 }
@@ -158,8 +164,12 @@ pub(crate) fn emit_struct_extras(world: &World, out: &mut Emitted, buckets: &[&s
 					out.fn_index += 1;
 					let ident = rust_ident("v", &format!("{canonical}::{vname}"), idx);
 					writeln!(out.functions, "/// Variant `{vname}` of `{canonical}`.\n#[rune::function(free, path = {0}::{vid})]\nfn {ident}() -> {0} {{ {0}(<{1}>::{vname}) }}", w.rust, w.spell).unwrap();
-					out.registrations
-						.push(format!("m.function_meta({ident})?;"));
+					// Only this arm constructs an enum variant with no payload.
+					// A different variant of the same wrapper can own arbitrary storage.
+					out.registrations.push(format!(
+						"m.function_meta({ident})?; m.file_unit_variant::<{}>({vid:?})?;",
+						w.rust
+					));
 					out.catalog.push((
 						format!("{}::{vid}", rune_path(w)),
 						format!("{vid}() -> {}: variant", w.rune_name),

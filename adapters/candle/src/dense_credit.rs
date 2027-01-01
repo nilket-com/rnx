@@ -21,6 +21,38 @@ const TENSOR_ARCS: usize =
 	arc_bytes::<<CTensor as Deref>::Target>() + arc_bytes::<RwLock<Storage>>();
 const METADATA: usize = TENSOR_ARCS + 6 * size_of::<usize>();
 
+// The shape is built with its exact rank as capacity. The contiguous
+// stride vector grows from zero to four, then eight, in Candle 0.11.0.
+fn metadata(rank: usize) -> Option<usize> {
+	let strides = match rank {
+		0 => 0,
+		1..=4 => 4,
+		5..=6 => 8,
+		_ => return None,
+	};
+	Some(TENSOR_ARCS + (rank + strides) * size_of::<usize>())
+}
+
+pub(super) fn fill_bytes(
+	dims: &[usize],
+	dtype: candle_core::DType,
+	fill: crate::tensor_ops::Fill,
+) -> Result<usize, Limit> {
+	let metadata = metadata(dims.len()).ok_or(Limit)?;
+	// ones_impl keeps a second layout for const_set while from_storage
+	// creates the retained layout. Reserve both through the call.
+	let scratch = match fill {
+		crate::tensor_ops::Fill::Zeros => 0,
+		crate::tensor_ops::Fill::Ones => metadata - TENSOR_ARCS,
+	};
+	dims.iter()
+		.try_fold(1usize, |n, d| n.checked_mul(*d))
+		.and_then(|n| n.checked_mul(dtype.size_in_bytes()))
+		.and_then(|n| n.checked_add(metadata))
+		.and_then(|n| n.checked_add(scratch))
+		.ok_or(Limit)
+}
+
 pub(super) fn convert(block: &Dense, credit: usize) -> Result<Result<Tensor, String>, Limit> {
 	let width = match block.data() {
 		Data::F32(_) => size_of::<f32>(),
@@ -75,14 +107,19 @@ pub(super) fn forward(
 pub(super) fn tensor_bytes(value: &Tensor) -> usize {
 	// The native box stays live after the temporary Result and input packet
 	// disappear. Count backing storage, even when looking through a view.
-	let (storage, _) = value.0.storage_and_layout();
+	let (storage, layout) = value.0.storage_and_layout();
 	let data = match &*storage {
+		Storage::Cpu(CpuStorage::I64(v)) => v.capacity().checked_mul(size_of::<i64>()),
+		Storage::Cpu(CpuStorage::U32(v)) => v.capacity().checked_mul(size_of::<u32>()),
+		Storage::Cpu(CpuStorage::U8(v)) => Some(v.capacity()),
 		Storage::Cpu(CpuStorage::F32(v)) => v.capacity().checked_mul(size_of::<f32>()),
 		Storage::Cpu(CpuStorage::F64(v)) => v.capacity().checked_mul(size_of::<f64>()),
 		_ => None,
 	};
-	data.and_then(|n| n.checked_add(METADATA + AnyObj::owned_allocation_bytes::<Tensor>()))
-		.unwrap_or(usize::MAX)
+	data.and_then(|n| {
+		n.checked_add(metadata(layout.dims().len())? + AnyObj::owned_allocation_bytes::<Tensor>())
+	})
+	.unwrap_or(usize::MAX)
 }
 
 /// Loading constructs four independent contiguous F32 CPU tensors. Their
@@ -136,6 +173,44 @@ mod tests {
 				"{results}"
 			);
 			return;
+		}
+		// Verify both sides of the admission boundary and the actual
+		// retained layout, including scalar and zero-length storage.
+		for dtype in ["f32", "f64", "i64", "u32", "u8"] {
+			for rank in 0..=6 {
+				for axis in [0usize, 2] {
+					let dims = vec![axis; rank];
+					let shape = rnx::rune::to_value(dims.clone()).unwrap();
+					use crate::tensor_ops::Fill;
+					let d = crate::tensor_ops::dtype_from(dtype, "test").unwrap();
+					let retained = fill_bytes(&dims, d, Fill::Zeros).unwrap();
+					for fill in [Fill::Zeros, Fill::Ones] {
+						let required = fill_bytes(&dims, d, fill).unwrap();
+						let make = |credit| fill.checked(shape.clone(), dtype, rank, credit);
+						assert!(make(required - 1).is_err());
+						let tensor = make(required).unwrap().unwrap();
+						assert_eq!(tensor.0.dims(), dims);
+						let charge = tensor_bytes(&tensor);
+						assert_eq!(
+							charge,
+							retained + AnyObj::owned_allocation_bytes::<Tensor>()
+						);
+						assert!(fill.checked_like(&tensor, required - 1).is_err());
+						let like = fill.checked_like(&tensor, required).unwrap().unwrap();
+						assert_eq!(like.0.dims(), dims);
+						assert_eq!(like.0.dtype(), d);
+						assert_eq!(tensor_bytes(&like), charge);
+						let boxed_like = rnx::rune::runtime::Value::new(like).unwrap();
+						let held = live().unwrap();
+						drop(boxed_like);
+						assert_eq!(held - live().unwrap(), charge, "like {dtype} {dims:?}");
+						let boxed = rnx::rune::runtime::Value::new(tensor).unwrap();
+						let held = live().unwrap();
+						drop(boxed);
+						assert_eq!(held - live().unwrap(), charge, "{dtype} {dims:?}");
+					}
+				}
+			}
 		}
 		// Measure what is actually freed once the joined loader has released
 		// its transient buffers. The Rune box is added separately at adoption.

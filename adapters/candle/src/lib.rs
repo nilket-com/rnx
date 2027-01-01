@@ -339,6 +339,25 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 pub fn build(m: &mut Module) -> Result<Vec<(String, &'static str)>, String> {
+	let catalog = build_common(m)?;
+	m.file_group_type::<text::TextEncoder>().map_err(err)?;
+	m.file_group_type::<text::rerank::CrossEncoder>()
+		.map_err(err)?;
+	m.file_group_type::<text::nli::NliModel>().map_err(err)?;
+	m.file_group_type::<text::generate::TextGenerator>()
+		.map_err(err)?;
+	m.file_typed_calls().map_err(err)?;
+	Ok(catalog)
+}
+
+/// Compile with the installed provider's operations. Its ABI does not
+/// expose the additional typed calls available to a direct file runner.
+#[cfg(feature = "image-provider")]
+pub fn install_image_surface(m: &mut Module) -> Result<(), String> {
+	build_common(m).map(drop)
+}
+
+fn build_common(m: &mut Module) -> Result<Vec<(String, &'static str)>, String> {
 	m.opaque_type::<Tensor>(dense_credit::tensor_bytes, tensor_display)
 		.map_err(err)?;
 	m.file_path_constructor("load", load, dense_credit::model_bytes)
@@ -424,6 +443,19 @@ pub mod image_provider;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../../../tests/harness/owned_scratch.rs"]
 mod owned_scratch;
+
+#[test]
+fn host_registry_covers_candle() {
+	assert_eq!(
+		rnx::host_registry::check_builders(rnx::Extensions::none().with("candle", build)),
+		0
+	);
+	rnx::host_registry::check(
+		rnx::Extensions::none().with("candle", build),
+		&["candle"],
+		&[],
+	);
+}
 
 #[cfg(test)]
 mod tests {

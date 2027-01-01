@@ -1,3 +1,4 @@
+use super::conversion::Conversion;
 use core::fmt;
 use core::marker::PhantomData;
 use core::mem::{replace, ManuallyDrop};
@@ -440,6 +441,8 @@ impl<T> FromValue for Shared<T>
 where
 	T: AnyMarker,
 {
+	const __RUNE_FROM: Conversion = Conversion::Shared(&Conversion::any::<T>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.into_shared()
@@ -450,6 +453,8 @@ impl<T> ToValue for Shared<T>
 where
 	T: AnyMarker,
 {
+	const __RUNE_TO: Conversion = Conversion::Shared(&Conversion::any::<T>());
+
 	#[inline]
 	fn to_value(self) -> Result<Value, RuntimeError> {
 		Ok(Value::from(self.into_any_obj()))

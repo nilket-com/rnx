@@ -4,7 +4,7 @@
 use rnx::rune::{Context, Module, execution::domain::file::Installer};
 use std::io::{self, Write};
 
-fn header() -> Result<(), Box<dyn std::error::Error>> {
+fn header(out: impl Write) -> Result<(), Box<dyn std::error::Error>> {
 	let mut context = Context::with_default_modules()?;
 	let mut installer = Installer::new(&mut context);
 	installer.install(rnx::interchange::module()?)?;
@@ -16,10 +16,7 @@ fn header() -> Result<(), Box<dyn std::error::Error>> {
 	installer.install(candle)?;
 	let files = installer.finish().map_err(|e| format!("{e:?}"))?;
 	let rows = files.inventory(&context).map_err(|e| format!("{e:?}"))?;
-	write_header(
-		rows.iter().map(String::as_str),
-		io::BufWriter::new(io::stdout().lock()),
-	)
+	write_header(rows.iter().map(String::as_str), out)
 }
 
 fn write_header<'a>(
@@ -32,6 +29,37 @@ fn write_header<'a>(
 			return Err("invalid installed file declaration".into());
 		};
 		let descriptor = match (shape, receiver, argument, output, error) {
+			// The direct producer has no installed operation yet.
+			("direct-shape", "", "", "::candle::Tensor", "")
+				if matches!(path, "::candle::Tensor::zeros" | "::candle::Tensor::ones") =>
+			{
+				(16, 0, 0)
+			}
+			// The installed unary table only contains the image-provider family.
+			("unary", "::candle::Tensor", "", "::candle::Tensor", "")
+				if matches!(
+					path,
+					"::candle::Tensor::zeros_like" | "::candle::Tensor::ones_like"
+				) =>
+			{
+				(16, 0, 0)
+			}
+			// Only with_order_descending has an installed builder operation.
+			(
+				"bool-builder",
+				"::polars::SortMultipleOptions",
+				"",
+				"::polars::SortMultipleOptions",
+				"",
+			) if matches!(
+				path,
+				"::polars::SortMultipleOptions::with_maintain_order"
+					| "::polars::SortMultipleOptions::with_multithreaded"
+					| "::polars::SortMultipleOptions::with_nulls_last"
+			) =>
+			{
+				(16, 0, 0)
+			}
 			("resolution", "", "", "", "") => (16, 0, 0),
 			("session-factory", "", "", "::polars::DataFrame", "") => (14, 0, 1),
 			("session-result", "::polars::DataFrame", "", "", "::polars::Error") => (15, 1, 0),
@@ -60,7 +88,7 @@ fn write_header<'a>(
 /// Build helper linked to this exact archive; errors abort package assembly.
 #[unsafe(no_mangle)]
 pub extern "C" fn rnx_write_file_registration() -> i32 {
-	match std::panic::catch_unwind(header) {
+	match std::panic::catch_unwind(|| header(io::BufWriter::new(io::stdout().lock()))) {
 		Ok(Ok(())) => 0,
 		Ok(Err(e)) => {
 			eprintln!("adapter registration: {e}");
@@ -79,18 +107,43 @@ mod tests {
 		let mut bytes = Vec::new();
 		write_header(
 			[
+				"::candle::Tensor::zeros\tdirect-shape\t\t\t::candle::Tensor\t",
 				"::polars::example\tresolution\t\t\t\t",
 				"::candle::Tensor::sqr\tunary\t::candle::Tensor\t\t::candle::Tensor\t",
 			],
 			&mut bytes,
 		)
 		.unwrap();
-		assert_eq!(bytes, b"REFUSAL(\"polars::example\",16,0,0,0),\n");
+		assert_eq!(bytes, b"REFUSAL(\"candle::Tensor::zeros\",16,0,0,0),\nREFUSAL(\"polars::example\",16,0,0,0),\n");
+	}
+
+	#[test]
+	fn direct_producers_remain_individual_installed_refusals() {
+		let mut rows = Vec::new();
+		header(&mut rows).unwrap();
+		let rows = std::str::from_utf8(&rows).unwrap();
+		assert!(!rows.contains("polars::SortMultipleOptions::with_order_descending\""));
+		for name in [
+			"candle::Tensor::zeros",
+			"candle::Tensor::ones",
+			"candle::Tensor::zeros_like",
+			"candle::Tensor::ones_like",
+			"polars::SortMultipleOptions::with_maintain_order",
+			"polars::SortMultipleOptions::with_multithreaded",
+			"polars::SortMultipleOptions::with_nulls_last",
+		] {
+			let path = format!("\"{name}\"");
+			let expected = format!("REFUSAL({path},16,0,0,0),");
+			let mut matching = rows.lines().filter(|r| r.contains(&path));
+			assert_eq!(matching.next(), Some(expected.as_str()));
+			assert_eq!(matching.next(), None);
+		}
 	}
 
 	#[test]
 	fn unsupported_shapes_and_invalid_refusal_names_fail() {
 		for row in [
+			"::candle::Tensor::other\tdirect-shape\t\t\t::candle::Tensor\t",
 			"::bad\tunknown\t\t\t\t",
 			"::bad-name\tresolution\t\t\t\t",
 			"missing columns",

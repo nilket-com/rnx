@@ -339,9 +339,7 @@ impl Module {
 	{
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, legacy)?;
 		let signature = G::signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
 			wait: None,
@@ -423,9 +421,7 @@ impl Module {
 	{
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, legacy)?;
 		let signature = G::string_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::TextLast,
 			wait: None,
@@ -457,9 +453,7 @@ impl Module {
 		use crate::function::host::InputPolicy;
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
 		let signature = G::binary_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: if certificate == Some(crate::host::OutputCertificate::WEB_RESPONSE) {
 				InputPolicy::WebLast
@@ -520,9 +514,7 @@ impl Module {
 	{
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, legacy)?;
 		let signature = G::tree_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
 			wait: None,
@@ -555,9 +547,7 @@ impl Module {
 		use crate::function::host::InputPolicy;
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
 		let signature = G::tree_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: InputPolicy::TreeBytes,
 			wait: None,
@@ -610,9 +600,7 @@ impl Module {
 	{
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, legacy)?;
 		let signature = G::tree_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
 			wait: None,
@@ -644,9 +632,7 @@ impl Module {
 		use crate::function::host::InputPolicy;
 		let mut data = FunctionData::new::<N, F, A, crate::function::Plain>(name, vm_handler)?;
 		let signature = G::tree_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: if certificate == Some(crate::host::OutputCertificate::WEB_RESPONSE) {
 				InputPolicy::WebTree
@@ -758,9 +744,7 @@ impl Module {
 		} else {
 			InputPolicy::Producer
 		};
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(AlternateHost {
 			policy,
 			wait,
@@ -833,9 +817,7 @@ impl Module {
 	{
 		let mut data = FunctionData::new::<N, F, A, crate::function::Async>(name, legacy)?;
 		let signature = G::await_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: crate::function::host::InputPolicy::Ordinary,
 			wait: Some(wait),
@@ -871,9 +853,7 @@ impl Module {
 		use crate::function::host::InputPolicy;
 		let mut data = FunctionData::new::<N, F, A, crate::function::Async>(name, vm_handler)?;
 		let signature = G::await_signature();
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, output| {
-			adapter.call(stack, addr, args, output)
-		})?;
+		let handler = crate::runtime::FunctionHandler::typed(adapter)?;
 		data.alternate_host = Some(crate::function::host::AlternateHost {
 			policy: InputPolicy::TreeBytes,
 			wait: Some(wait),

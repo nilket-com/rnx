@@ -170,6 +170,8 @@ struct Sink<'a> {
 	// Host result inspection has none and keeps its own depth policy.
 	walk: Option<usize>,
 	debug_line: bool,
+	// Both passes must see the same text. A native formatter is called once.
+	native: Vec<String>,
 	text: Option<String>,
 	bytes: usize,
 	nodes: usize,
@@ -187,6 +189,7 @@ impl<'a> Sink<'a> {
 			limits,
 			walk: None,
 			debug_line: false,
+			native: Vec::new(),
 			text,
 			bytes: 0,
 			nodes: 0,
@@ -261,6 +264,24 @@ impl<'a> Sink<'a> {
 		{
 			self.stats.peak_scratch = self.stats.peak_scratch.max(total);
 		}
+		Ok(())
+	}
+
+	// Count both the cache slots and the retained text against the
+	// temporary space limit. A debug line has no second pass.
+	fn remember_native(&mut self, text: String) -> Result<()> {
+		let mut cache = core::mem::take(&mut self.native);
+		let needed = cache.len().checked_add(1).ok_or_else(limit)?;
+		self.reserve(&mut cache, needed)?;
+		self.scratch_bytes = self
+			.scratch_bytes
+			.checked_add(text.capacity())
+			.ok_or_else(limit)?;
+		if self.scratch_bytes > self.limits.scratch_bytes {
+			return Err(limit());
+		}
+		cache.try_push(text)?;
+		self.native = cache;
 		Ok(())
 	}
 
@@ -437,7 +458,12 @@ impl Store {
 		}
 		// Actual capacity remains subject to string_owned admission, independently
 		// of the counted preflight (including allocator overgrowth).
+		let retained = sink.scratch_bytes;
+		let mut native = sink.native;
+		native.reverse();
 		sink = Sink::new(limits, Some(output));
+		sink.native = native;
+		sink.scratch_bytes = retained;
 		sink.walk = walk;
 		for part in parts {
 			let (value, debug, spec) = part?;
@@ -459,7 +485,7 @@ impl Store {
 				})?;
 			}
 		}
-		if sink.bytes != size {
+		if sink.bytes != size || !sink.native.is_empty() {
 			return Err(Error::new(ErrorKind::InvalidCode, "format two-pass size"));
 		}
 		sink.text.ok_or_else(invalid)
@@ -876,7 +902,17 @@ impl Store {
 						.ok_or_else(accounting)?,
 				)
 				.ok_or_else(accounting)?;
-			debug_assert_eq!(sink.scratch_bytes, 0);
+			// Only the formatter cache lives across template parts.
+			debug_assert_eq!(
+				sink.scratch_bytes,
+				sink.native.iter().try_fold(
+					sink.native
+						.capacity()
+						.checked_mul(size_of::<String>())
+						.ok_or_else(accounting)?,
+					|n, text| n.checked_add(text.capacity()).ok_or_else(accounting)
+				)?
+			);
 			debug_assert_eq!((sink.pending_nodes, sink.pending_bytes), (0, 0));
 		}
 		result
@@ -908,6 +944,51 @@ impl Store {
 			),
 			_ => Err(error),
 		}
+	}
+
+	/// The text of a value of an adapter. It has a frame of its own, because
+	/// `render` must fit in a small stack.
+	#[inline(never)]
+	fn adapter_text(
+		&self,
+		value: Value,
+		host: &super::host_value::HostValue,
+		debug: bool,
+		sink: &mut Sink<'_>,
+	) -> Result<()> {
+		let protocol = if debug {
+			&crate::runtime::Protocol::DEBUG_FMT
+		} else {
+			&crate::runtime::Protocol::DISPLAY_FMT
+		};
+		if debug && self.file_protocol(host, protocol).is_none() {
+			self.object_marker(value, sink, format_args!(""))?;
+		} else if sink.text.is_some() && !sink.debug_line {
+			let text = sink.native.pop().ok_or_else(accounting)?;
+			sink.scratch_bytes = sink
+				.scratch_bytes
+				.checked_sub(text.capacity())
+				.ok_or_else(accounting)?;
+			sink.push(&text)?;
+		} else {
+			let remaining = sink.limits.bytes.saturating_sub(sink.bytes);
+			let text = match self.adapter_format(host, debug, remaining)? {
+				Some(text) => text,
+				None if !debug
+					&& host
+						.adapter_descriptor()
+						.is_some_and(|d| d.display.is_some()) =>
+				{
+					self.host_display(value, remaining)?
+				}
+				_ => return Err(self.no_display(value)),
+			};
+			sink.push(&text)?;
+			if !sink.debug_line {
+				sink.remember_native(text)?;
+			}
+		}
+		Ok(())
 	}
 
 	/// TypeName is the single spelling for live and moved markers, including
@@ -1041,6 +1122,11 @@ impl Store {
 				Payload::HostFunction { descriptor, .. } if debug => {
 					let identity = descriptor.identity;
 					sink.formatted(format_args!("native function (0x{identity:x})"))?;
+				}
+				Payload::Host { value: host, .. }
+					if self.file_protocols.is_some() && host.adapter_descriptor().is_some() =>
+				{
+					self.adapter_text(value, host, debug, sink)?;
 				}
 				Payload::Host { value: host, .. } => {
 					let Some(error) = host.parse_error() else {

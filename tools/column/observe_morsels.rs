@@ -10,7 +10,7 @@ pub struct Patch {
 const PATCHES: &[Patch] = &[
 	Patch {
 		path: "rune/crates/rune/Cargo.toml",
-		digest: "645d1eb6083f898f29a9437ca5c40cc8c7ff7111e6f557f62f32f55c3b4b1d3d",
+		digest: "9d60855231b9ae397c370e63b5d51e71f23c85b0f4511fe6f37f20ec8467a737",
 		edits: &[(
 			19,
 			"default = [\"emit\", \"std\", \"anyhow\"]\n",

@@ -106,9 +106,7 @@ impl FunctionData {
 	{
 		Ok(Self {
 			item: ItemBuf::with_item([name])?,
-			handler: FunctionHandler::new(move |stack, addr, args, output| {
-				f.call(stack, addr, args, output)
-			})?,
+			handler: FunctionHandler::typed::<F, A, K>(f)?,
 			#[cfg(feature = "execution")]
 			host: None,
 			#[cfg(feature = "execution")]
@@ -332,9 +330,7 @@ impl AssociatedFunctionData {
 	{
 		Ok(Self {
 			associated,
-			handler: FunctionHandler::new(move |stack, addr, args, output| {
-				f.call(stack, addr, args, output)
-			})?,
+			handler: FunctionHandler::typed::<F, A, K>(f)?,
 			#[cfg(feature = "doc")]
 			is_async: K::IS_ASYNC,
 			#[cfg(feature = "doc")]
@@ -355,9 +351,7 @@ impl AssociatedFunctionData {
 	{
 		Ok(Self {
 			associated: Associated::from_type::<F::Instance>(name)?,
-			handler: FunctionHandler::new(move |stack, addr, args, output| {
-				f.call(stack, addr, args, output)
-			})?,
+			handler: FunctionHandler::instance::<F, A, K>(f)?,
 			#[cfg(feature = "doc")]
 			is_async: K::IS_ASYNC,
 			#[cfg(feature = "doc")]
@@ -773,3 +767,9 @@ macro_rules! iter_function_args {
 }
 
 repeat_macro!(iter_function_args);
+#[cfg(all(test, feature = "execution"))]
+iter_function_args!(5, A a 0, B b 1, C c 2, D d 3, E e 4);
+#[cfg(all(test, feature = "execution"))]
+iter_function_args!(6, A a 0, B b 1, C c 2, D d 3, E e 4, F f 5);
+#[cfg(all(test, feature = "execution"))]
+iter_function_args!(7, A a 0, B b 1, C c 2, D d 3, E e 4, F f 5, G g 6);

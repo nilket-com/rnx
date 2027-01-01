@@ -11,6 +11,9 @@ description = "A typed PostgreSQL query extension for rnx"
 legacy-file-oracle = ["rnx/legacy-file-oracle"]
 test-support = []
 
+[dev-dependencies]
+rnx = { path = "../..", default-features = false, features = ["file-inventory-controls"] }
+
 [dependencies]
 rnx = { path = "../..", default-features = false, features = ["count-allocations"] }
 tokio-postgres = "=0.7.18"

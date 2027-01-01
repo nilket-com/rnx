@@ -43,6 +43,7 @@ fn indexed_in(
 	let mut diagnostics = Diagnostics::new();
 	let mut collector = Collector {
 		checked_files: false,
+		file_proofs: opaque::FileProofs::default(),
 		checked_main: false,
 		opaque_session: None,
 		file_entry: None,
@@ -234,6 +235,7 @@ fn custom_collector_keeps_unresolved_receiver_sites_as_located_method_refusals()
 fn invalid_break_marker_belongs_only_to_its_error() {
 	let mut collector = Collector {
 		checked_files: false,
+		file_proofs: opaque::FileProofs::default(),
 		checked_main: false,
 		opaque_session: None,
 		file_entry: None,

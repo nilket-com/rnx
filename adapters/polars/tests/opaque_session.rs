@@ -133,8 +133,9 @@ fn dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects() {
 	assert_eq!(transcript(&rejected.stdout), "0\n");
 	let stderr = String::from_utf8(rejected.stderr).unwrap();
 	assert!(
-		stderr.contains("refused: an unproven or unsupported host-value receiver")
-			&& stderr.contains("(input 2, line 1, column 27)"),
+		stderr.contains(
+			"refused: this operation on a host value is not available in an execution session"
+		) && stderr.contains("(input 2, line 1, column 27)"),
 		"{stderr}"
 	);
 
@@ -154,8 +155,50 @@ fn dataframe_crosses_checked_inputs_and_file_route_refuses_before_effects() {
 		.collect();
 	assert_eq!(
 		routes,
-		["rnx: engine=legacy refusal=OpaqueEntry"],
+		["rnx: engine=execution native-requested=on"],
 		"{stderr}"
+	);
+
+	// An unsupported provider must choose its route before the first print.
+	fs::write(
+		file,
+		r#"pub fn main(args){println!("effect-once");let v=polars::version();Ok(())}"#,
+	)
+	.unwrap();
+	let output = capture(&root, "provider", &["run", "--debug-engine", file], "");
+	assert_eq!(output.stdout, b"effect-once\n");
+	let diagnostic = String::from_utf8(output.stderr).unwrap();
+	assert_eq!(
+		diagnostic
+			.lines()
+			.filter(|s| s.starts_with("rnx: engine="))
+			.collect::<Vec<_>>(),
+		["rnx: engine=legacy refusal=Native"]
+	);
+
+	// A file may also pass a checked native key through a parameter.
+	// The session above still refuses an unsupported call before output.
+	fs::write(
+		file,
+		r#"fn insert(m,k){m.insert(k,7)}
+        pub fn main(args){
+            println!("before-key");
+            let m=std::collections::HashMap::new();
+            insert(m,polars::DataType::Int64());
+            println!("{}",m.len());
+            Ok(())
+        }"#,
+	)
+	.unwrap();
+	let output = capture(&root, "key", &["run", "--debug-engine", file], "");
+	assert_eq!(output.stdout, b"before-key\n1\n");
+	let diagnostic = String::from_utf8(output.stderr).unwrap();
+	assert_eq!(
+		diagnostic
+			.lines()
+			.filter(|s| s.starts_with("rnx: engine="))
+			.collect::<Vec<_>>(),
+		["rnx: engine=execution native-requested=on"]
 	);
 	fs::write(receipt, b"{\"status\":\"PASS\"}\n").unwrap();
 }
@@ -299,6 +342,41 @@ fn csv_on_the_checked_session_retains_the_frame_and_preserves_string_errors() {
 	assert_eq!(file.stdout, b"file-effect\n2\n");
 	// The explicit-schema file reader and width method are both enrolled.
 	assert_eq!(file.stderr, b"rnx: engine=execution native-requested=on\n");
+	let reads = root.join("reads.rn");
+	fs::write(
+		&reads,
+		format!(
+			r#"pub fn main(args) {{
+				let df = polars::read_csv({good}, {schema})?;
+				let alias = df;
+				let n = alias.first_col_n_chunks();
+				if df.shape_has_zero() || n < 1 || df.max_n_chunks() < n {{
+					panic!("unexpected frame metadata");
+				}}
+				alias.width()
+			}}"#
+		),
+	)
+	.unwrap();
+	for mode in ["off", "on"] {
+		let output = capture(
+			&root,
+			&format!("csv-reads-{mode}"),
+			&[
+				"run",
+				"--debug-engine",
+				&format!("--native={mode}"),
+				reads.to_str().unwrap(),
+			],
+			"",
+		);
+		assert!(output.status.success());
+		assert_eq!(output.stdout, b"2\n");
+		assert_eq!(
+			output.stderr,
+			format!("rnx: engine=execution native-requested={mode}\n").as_bytes()
+		);
+	}
 	fs::write(receipt, b"{\"status\":\"PASS\"}\n").unwrap();
 }
 
@@ -331,8 +409,8 @@ fn retained_csv_reports_height_after_load_and_reset() {
 		"",
 	);
 	assert_eq!(file.stdout, b"file-effect\n0\n");
-	// Only session entries may propagate height's typed native error with ?.
-	assert_eq!(file.stderr, b"rnx: engine=legacy refusal=OpaqueOperation\n");
+	// A checked file can propagate the same typed error with ?.
+	assert_eq!(file.stderr, b"rnx: engine=execution native-requested=on\n");
 }
 
 fn tempfile_for_height(label: &str) -> std::path::PathBuf {

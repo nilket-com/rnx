@@ -163,6 +163,11 @@ fn expected_cases() -> BTreeMap<String, String> {
 		add(&format!("unary-{op}"),"0/0");
 	}
 	for mode in ["off", "on"] {
+		add(&format!("direct-ordinary-copy-{mode}"), "1/1");
+		for case in ["height", "empty-frame", "sort-options"] {
+			add(&format!("direct-{case}-{mode}"), "0/0");
+		}
+		add(&format!("append-model-direct-{mode}"), "0/0");
 		add(&format!("append-model-fallback-{mode}"), "0/0");
 		add(&format!("paired-model-refusal-{mode}"), "0/1");
 		for case in ["file", "other", "script-method"] {

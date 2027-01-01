@@ -19,6 +19,9 @@ mod comparison;
 mod formatting;
 mod growth;
 mod held;
+// FILE uses the flat shape projection. General graph transfer is still staged.
+#[allow(dead_code)]
+pub(super) mod host_graph;
 pub(crate) mod host_value;
 #[cfg(test)]
 mod host_value_tests;
@@ -506,6 +509,8 @@ pub(crate) enum Part {
 pub struct Store {
 	id: u64,
 	closed: bool,
+	/// Only the one-member file domain can supply these read-only protocols.
+	pub(super) file_protocols: Option<crate::sync::Arc<crate::runtime::RuntimeContext>>,
 	pub(super) byte_mark: bool,
 	limits: Limits,
 	slots: Vec<Slot>,
@@ -565,6 +570,7 @@ impl Store {
 		Ok(Self {
 			id,
 			closed: false,
+			file_protocols: None,
 			byte_mark: false,
 			limits,
 			slots: Vec::try_with_capacity(limits.entries.min(INITIAL_ENTRIES))?,

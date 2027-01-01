@@ -175,6 +175,7 @@ impl SecondaryPolicy {
 
 pub(crate) struct Collector {
 	checked_files: bool,
+	file_proofs: opaque::FileProofs,
 	checked_main: bool,
 	opaque_session: Option<opaque::Envelope>,
 	file_entry: Option<FileEntry>,
@@ -299,6 +300,18 @@ impl Collector {
 		pool: &Pool,
 		context: &Context,
 	) -> Result<()> {
+		// A FILE call may precede the definition. Keep just the exact
+		// script identities observed in this compilation, never a host alias.
+		if self.checked_files
+			&& arena == hash
+			&& immediate
+			&& receiver.is_none()
+			&& captures.is_empty()
+			&& opaque::identity(item, exprs)
+			&& context.lookup_function(hash).is_none()
+		{
+			self.file_proofs.identities.try_insert(hash, ())?;
+		}
 		if self.proofs.disabled {
 			return Ok(());
 		}
@@ -570,13 +583,28 @@ impl Collector {
 		secondary: &[(Hash, SecondaryPolicy)],
 		closures: &[(Hash, crate::hir::ExprClosure<'_>)],
 	) -> Result<()> {
+		let dispatch = self.checked_files && context.opaque.file_dispatch;
 		let file_main = self.checked_files
 			&& matches!(body_kind, BodyKind::PublicFileMain)
 			&& item.args.len() == 1;
-		let mut uses_checked = false;
-		for expr in exprs.expressions() {
+		let incoming = if self.file_proofs.captures.is_empty() {
+			None
+		} else {
+			self.file_proofs.captures.remove(&hash)
+		};
+		if let Some(capture) = &incoming {
+			if !matches!(body_kind, BodyKind::Closure { owner } if owner == capture.owner)
+				|| !capture.values.iter().map(|(v, _)| v).eq(captures)
+			{
+				return Err(Error::refused(Refusal::OpaqueCapture));
+			}
+		}
+		let mut uses_checked = incoming.is_some();
+		let mut body = opaque::Body::default();
+		for (index, expr) in exprs.expressions().enumerate() {
 			if self.opaque_session.is_none()
 				&& matches!(expr.kind, crate::hir::ExprKind::Type(ty) if context.opaque.types.contains_key(&ty.into_hash()))
+				&& body.contains(exprs, item, index)?
 			{
 				let error = Error::refused(Refusal::OpaqueEntry).at(Location {
 					source,
@@ -590,12 +618,56 @@ impl Collector {
 			let used = match expr.kind {
 				crate::hir::ExprKind::Fn(hash) => Some(hash),
 				crate::hir::ExprKind::Call(call) => match call.call {
+					// Collect names before lowering. Even a fused iterator
+					// operation must not hide a possible callback provider.
+					crate::hir::Call::Associated { hash, .. } if dispatch => {
+						if !self.transaction.file_names.contains_key(&hash) {
+							let provided = context.opaque.types.keys().any(|owner| {
+								context
+									.lookup_function(Hash::associated_function(*owner, hash))
+									.is_some()
+							});
+							let at = Location {
+								source,
+								revision: self.revision,
+								start: expr.span.start.0,
+								end: expr.span.end.0,
+							};
+							self.transaction
+								.file_names
+								.try_insert(hash, (provided, at))?;
+						}
+						None
+					}
 					crate::hir::Call::Meta { hash } => Some(hash),
 					_ => None,
 				},
 				_ => None,
 			};
 			if let Some(hash) = used {
+				// Dependency checks cover the entire item, including other bodies.
+				self.source_uses.try_push(hash)?;
+				// A receiverless predicate has no native owner in the value
+				// registry. Require a direct call inside a synchronous file.
+				#[cfg(any(test, feature = "direct-host"))]
+				if context.host(hash).is_some_and(|b| {
+					b.signature.output == crate::host::HostOutputKind::Direct
+						&& b.signature.arity == 0
+						&& !context.opaque.factories.contains_key(&hash)
+				}) && body.contains(exprs, item, index)?
+				{
+					if !file_main || !matches!(expr.kind, crate::hir::ExprKind::Call(_)) {
+						let error = Error::refused(Refusal::OpaqueEntry).at(Location {
+							source,
+							revision: self.revision,
+							start: expr.span.start.0,
+							end: expr.span.end.0,
+						});
+						self.record_failure(error);
+						return Err(error);
+					}
+					uses_checked = true;
+				}
 				// A session may reuse the very Context used to seal a file. Its
 				// checked main is the only entry with authority to open this path.
 				if self.opaque_session.is_some()
@@ -605,6 +677,7 @@ impl Collector {
 						.get(&hash)
 						.and_then(|ty| context.opaque.types.get(&ty.hash))
 						.is_some_and(|r| r.witness_key == hash && r.descriptor.display.is_none())
+					&& body.contains(exprs, item, index)?
 				{
 					let at = Location {
 						source,
@@ -627,8 +700,18 @@ impl Collector {
 					&& (context.opaque.factories.contains_key(&hash)
 						|| context.opaque.methods.contains_key(&hash)
 						|| context.opaque.types.contains_key(&hash))
+					&& body.contains(exprs, item, index)?
 				{
-					if file_main {
+					// Direct, synchronous producers without file-reader effects can
+					// also be used locally in independently proved helpers. The
+					// program still requires a sealed file entry.
+					let local_producer = self.checked_files
+						&& matches!(body_kind, BodyKind::Function | BodyKind::Closure { .. })
+						&& context.host(hash).is_some_and(|b| {
+							b.policy == crate::host::InputPolicy::FileShape
+								|| b.signature.output == crate::host::HostOutputKind::Direct
+						});
+					if file_main || local_producer || dispatch {
 						uses_checked = true;
 					} else {
 						let error = Error::refused(Refusal::OpaqueEntry).at(Location {
@@ -641,7 +724,6 @@ impl Collector {
 						return Err(error);
 					}
 				}
-				self.source_uses.try_push(hash)?;
 			}
 		}
 		let method = receiver.and_then(|receiver| {
@@ -669,19 +751,35 @@ impl Collector {
 		}
 
 		self.checked_main |= uses_checked;
-		let proof = if uses_checked {
-			opaque::analyze(exprs, item, context, None, false, captures).map(Some)
+		if incoming.is_some() {
+			self.proof_entries.try_push(id)?;
+		}
+		let mut analysis = opaque::Analysis {
+			owner: hash,
+			closures,
+			files: &mut self.file_proofs,
+			function_at,
+			incoming,
+			missing: None,
+		};
+		let proof = if dispatch {
+			// Only the checked FILE has a closed set of native outputs.
+			// The session envelope still needs its entry and escape proof.
+			Ok(None)
+		} else if uses_checked {
+			opaque::analyze(body, exprs, item, context, None, captures, &mut analysis).map(Some)
 		} else {
 			self.opaque_session
 				.as_ref()
 				.map(|contract| {
 					opaque::analyze(
+						body,
 						exprs,
 						item,
 						context,
-						Some(contract),
-						hash == Hash::type_hash(["main"]),
+						Some((contract, hash == Hash::type_hash(["main"]))),
 						captures,
+						&mut analysis,
 					)
 				})
 				.transpose()
@@ -692,6 +790,14 @@ impl Collector {
 				let at = error.location.get_or_insert(function_at);
 				at.source = source;
 				at.revision = self.revision;
+				if let Some(item) = analysis.missing.and_then(|key| {
+					context
+						.lookup_meta_by_hash(key)
+						.find_map(|m| m.item.as_ref())
+				}) {
+					use crate::alloc::clone::TryClone;
+					self.unenrolled_host = Some((*at, item.try_clone()?));
+				}
 				self.record_failure(error);
 				return Err(error);
 			}
@@ -1032,6 +1138,48 @@ impl Collector {
 			self.proofs.ready_to_seal(),
 			"unresolved receiver site at sealing"
 		);
+		for &(key, at) in &self.file_proofs.forwards {
+			if !self.file_proofs.identities.contains_key(&key) {
+				let error = Error::refused(Refusal::OpaqueArgument).at(at);
+				let diagnostic = self.compile_error(error, Span::new(at.start, at.end));
+				diagnostics.error(SourceId::new(at.source), diagnostic)?;
+				return Err(error);
+			}
+		}
+		if !self.file_proofs.captures.is_empty() {
+			return Err(Error::refused(Refusal::OpaqueCapture));
+		}
+		if self.checked_main && context.opaque.file_dispatch {
+			let mut operators = super::code::file_operators::Operators::scan(&self.entries)?;
+			let mut missing = None;
+			let sealed = self.transaction.seal_file_methods(
+				context,
+				&mut missing,
+				&mut operators,
+				&mut |function| {
+					let id = u32::try_from(self.entries.len())
+						.map_err(|_| Error::refused(Refusal::CodeLimit))?;
+					self.entries.try_push((Hash::EMPTY, Some(function), None))?;
+					self.proof_entries.try_push(id)?;
+					Ok(id)
+				},
+			);
+			if let Err(error) = sealed {
+				if let (Some(key), Some(at)) = (missing, error.location) {
+					if let Some(item) = context
+						.lookup_meta_by_hash(key)
+						.find_map(|m| m.item.as_ref())
+					{
+						use crate::alloc::clone::TryClone;
+						self.unenrolled_host = Some((at, item.try_clone()?));
+						let diagnostic = self.compile_error(error, Span::new(at.start, at.end));
+						diagnostics.error(SourceId::new(at.source), diagnostic)?;
+					}
+				}
+				return Err(error);
+			}
+			operators.install(&mut self.entries, &mut self.proof_entries)?;
+		}
 		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
 		self.transaction.seal_generators(&mut entry_ineligible)?;
 		for &id in self.transaction.callable_ids.values() {
@@ -1573,6 +1721,7 @@ pub(super) fn compile_with_entry(
 	}
 	let mut collector = Collector {
 		checked_files,
+		file_proofs: opaque::FileProofs::default(),
 		checked_main: false,
 		opaque_session,
 		file_entry,

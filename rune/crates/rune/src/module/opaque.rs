@@ -1,4 +1,4 @@
-//! Typed native-object enrollment; no owned or mutable receiver API is provided.
+//! Typed native-object enrollment. Mutable and consuming calls require a sealed FILE.
 use super::*;
 use crate::function::host::opaque::{Descriptor, NativeType, Registration};
 use crate::function::host::{
@@ -9,6 +9,283 @@ use crate::function_meta::{
 	AssociatedFunctionData, FileValueKind, OpaqueAssociatedData, OpaqueAssociatedKind,
 };
 use crate::runtime::{Formatter, Value};
+
+#[cfg(any(test, feature = "direct-host"))]
+impl Module {
+	/// Supply the fixed box cost for a registered adapter type without
+	/// replacing an existing inspector. A module witness also covers types
+	/// which have no methods and occur only as results or arguments.
+	#[doc(hidden)]
+	pub fn file_group_type<T: crate::Any>(&mut self) -> Result<(), ContextError> {
+		let invalid = || ContextError::InternalAlreadyPresent {
+			name: "invalid FILE adapter type",
+		};
+		let ty = NativeType::of::<T>();
+		if !self.types_hash.contains_key(&ty.hash)
+			|| crate::function::host::opaque::reserved(ty.hash)
+		{
+			return Err(invalid());
+		}
+		if let Some(reg) = self.opaque.types.get(&ty.hash) {
+			return (reg.descriptor.type_id == ty.id)
+				.then_some(())
+				.ok_or_else(invalid);
+		}
+		let (witness_key, witness) = self
+			.associated
+			.iter()
+			.find_map(|a| {
+				let ModuleAssociatedKind::Function(f) = &a.kind else {
+					return None;
+				};
+				(a.name.function_parameters == Hash::EMPTY)
+					.then(|| (a.name.kind.hash(a.container), f.handler.clone()))
+			})
+			.or_else(|| {
+				self.items.iter().find_map(|i| {
+					let ModuleItemKind::Function(f) = &i.kind else {
+						return None;
+					};
+					Some((i.hash, f.handler.clone()))
+				})
+			})
+			.ok_or_else(invalid)?;
+		let descriptor = Descriptor::new::<T>(
+			|_| crate::runtime::AnyObj::owned_allocation_bytes::<T>(),
+			None,
+		)?;
+		self.opaque.types.try_insert(
+			ty.hash,
+			Registration {
+				descriptor,
+				witness_key,
+				witness,
+			},
+		)?;
+		Ok(())
+	}
+
+	/// Finalize a trusted synchronous adapter group. Checked replacements
+	/// always win. Only opt in adapters whose wrappers extract native data
+	/// without storing Rune values, mutating temporary containers or byte
+	/// buffers, or invoking script code (including via protocols). This
+	/// also applies to fields.
+	/// A raw, asynchronous or unknown conversion is never inferred.
+	#[doc(hidden)]
+	pub fn file_typed_calls(&mut self) -> Result<(), ContextError> {
+		use crate::compile::meta::AssociatedKind;
+		use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
+		// The return channel is part of the protocol. In particular, a
+		// partial order may give None even on two instances of one type.
+		const ORDER: C = C::Scalar(core::any::TypeId::of::<core::cmp::Ordering>());
+		let comparison = |owner, key| {
+			[
+				(&Protocol::EQ, C::Scalar(core::any::TypeId::of::<bool>())),
+				(
+					&Protocol::PARTIAL_EQ,
+					C::Scalar(core::any::TypeId::of::<bool>()),
+				),
+				(&Protocol::CMP, ORDER),
+				(&Protocol::PARTIAL_CMP, C::Option(&ORDER)),
+			]
+			.into_iter()
+			.find_map(|(op, output)| {
+				(key == Hash::associated_function(owner, op)).then_some(Return::Value(output))
+			})
+		};
+		let associated = self.associated.iter_mut().filter_map(|item| {
+			let ModuleAssociatedKind::Function(f) = &mut item.kind else {
+				return None;
+			};
+			if item.name.function_parameters != Hash::EMPTY {
+				return None;
+			}
+			let supported = match &item.name.kind {
+				AssociatedKind::Instance(_) => true,
+				AssociatedKind::Protocol(p) => [
+					Protocol::INDEX_GET,
+					Protocol::CLONE,
+					Protocol::CMP,
+					Protocol::PARTIAL_CMP,
+					Protocol::PARTIAL_EQ,
+					Protocol::EQ,
+					Protocol::MUL,
+					Protocol::DIV,
+					Protocol::REM,
+					Protocol::BIT_AND_ASSIGN,
+					Protocol::BIT_OR_ASSIGN,
+					Protocol::BIT_XOR_ASSIGN,
+					Protocol::SUB_ASSIGN,
+					Protocol::BIT_AND,
+					Protocol::BIT_OR,
+					Protocol::BIT_XOR,
+					Protocol::ADD,
+					Protocol::SUB,
+				]
+				.iter()
+				.any(|op| p.hash == op.hash),
+				_ => false,
+			};
+			if !supported {
+				return None;
+			}
+			Some((item.name.kind.hash(item.container), Some(item.container), f))
+		});
+		let functions = self.items.iter_mut().filter_map(|item| {
+			let ModuleItemKind::Function(f) = &mut item.kind else {
+				return None;
+			};
+			Some((item.hash, None, f))
+		});
+		for (key, container, f) in associated.chain(functions) {
+			if f.host.is_some()
+				|| f.alternate_host.is_some()
+				|| self.opaque.methods.contains_key(&key)
+				|| self.opaque.factories.contains_key(&key)
+			{
+				continue;
+			}
+			let Some(plan) = self.opaque.typed_call(&f.handler) else {
+				continue;
+			};
+			let receiver = match plan.arguments.first() {
+				Some(P::Shared(c) | P::Exclusive(c) | P::FromValue(c)) => self.opaque.native(*c),
+				_ => None,
+			};
+			if let Some(owner) = receiver.filter(|r| Some(r.hash) == container) {
+				let ty = C::Any(owner.hash, owner.id);
+				if key == Hash::associated_function(owner.hash, &Protocol::INDEX_GET)
+					&& (plan.arguments != [P::Shared(ty), P::FromValue(C::Value)]
+						|| !matches!(plan.output, Return::Value(C::Result(..))))
+				{
+					continue;
+				}
+				if key == Hash::associated_function(owner.hash, &Protocol::CLONE)
+					&& (plan.arguments != [P::Shared(ty)] || plan.output != Return::Value(ty))
+				{
+					continue;
+				}
+				if let Some(expected) = comparison(owner.hash, key) {
+					if plan.arguments != [P::Shared(ty), P::Shared(ty)] || plan.output != expected {
+						continue;
+					}
+				}
+				if [
+					Protocol::BIT_AND_ASSIGN,
+					Protocol::BIT_OR_ASSIGN,
+					Protocol::BIT_XOR_ASSIGN,
+					Protocol::SUB_ASSIGN,
+				]
+				.iter()
+				.any(|op| key == Hash::associated_function(owner.hash, op))
+					&& (plan.arguments != [P::Exclusive(ty), P::Shared(ty)]
+						|| plan.output != Return::Value(C::Unit))
+				{
+					continue;
+				}
+				if [
+					Protocol::MUL,
+					Protocol::DIV,
+					Protocol::REM,
+					Protocol::BIT_AND,
+					Protocol::BIT_OR,
+					Protocol::BIT_XOR,
+					Protocol::ADD,
+					Protocol::SUB,
+				]
+				.iter()
+				.any(|op| key == Hash::associated_function(owner.hash, op))
+					&& !((plan.arguments == [P::Shared(ty), P::Shared(ty)]
+						&& plan.output == Return::Value(ty))
+						|| (plan.arguments == [P::Shared(ty), P::FromValue(C::Value)]
+							&& matches!(plan.output, Return::Value(C::Result(..)))))
+				{
+					continue;
+				}
+				self.opaque.methods.try_insert(key, owner)?;
+			} else {
+				let Return::Value(output) = plan.output else {
+					continue;
+				};
+				let Some(ty) = self.opaque.output_witness(output) else {
+					continue;
+				};
+				self.opaque.factories.try_insert(key, ty)?;
+			}
+			bind_direct(&mut self.file_readers, f, key, plan.arguments.len() as u8)?;
+			if let Some(alt) = &mut f.alternate_host {
+				alt.policy = crate::host::InputPolicy::TypedFile;
+			}
+		}
+		// Only a shared native receiver and a scoped formatter can cross
+		// this boundary. The table is installed exclusively in a file Store.
+		for item in &self.associated {
+			let AssociatedKind::Protocol(op) = &item.name.kind else {
+				continue;
+			};
+			let ModuleAssociatedKind::Function(f) = &item.kind else {
+				continue;
+			};
+			let key = item.name.kind.hash(item.container);
+			let Some(ty) = self.opaque.types.get(&item.container) else {
+				continue;
+			};
+			let Some(plan) = f.handler.conversion() else {
+				continue;
+			};
+			if plan.asynchronous || item.name.function_parameters != Hash::EMPTY {
+				continue;
+			}
+			let owner = C::Any(item.container, ty.descriptor.type_id);
+			// An inline type can already have a checked implementation.
+			// Validate the underlying function even for those replacements.
+			if self.opaque.methods.contains_key(&key)
+				&& ((op.hash == Protocol::CLONE.hash
+					&& plan.arguments == [P::Shared(owner)]
+					&& plan.output == Return::Value(owner))
+					|| (plan.arguments == [P::Shared(owner), P::Shared(owner)]
+						&& comparison(item.container, key) == Some(plan.output)))
+			{
+				self.opaque
+					.file_protocols
+					.try_insert(key, f.handler.clone())?;
+			}
+			// Only the engine supplies the second argument. Never expose
+			// the table's live hasher as a receiver or script value.
+			if op.hash == Protocol::HASH.hash
+				&& plan.arguments
+					== [
+						P::Shared(owner),
+						P::Exclusive(C::any::<crate::runtime::Hasher>()),
+					]
+				&& plan.output == Return::Value(C::Unit)
+			{
+				self.opaque
+					.file_protocols
+					.try_insert(key, f.handler.clone())?;
+			}
+			if op.hash != Protocol::DEBUG_FMT.hash && op.hash != Protocol::DISPLAY_FMT.hash {
+				continue;
+			}
+			if plan.arguments
+				== [
+					P::Shared(C::Any(item.container, ty.descriptor.type_id)),
+					P::Exclusive(C::Any(
+						<Formatter as crate::TypeHash>::HASH,
+						core::any::TypeId::of::<Formatter>(),
+					)),
+				]
+				&& matches!(plan.output, Return::Raise(C::Unit) | Return::Value(C::Unit))
+			{
+				self.opaque
+					.file_protocols
+					.try_insert(key, f.handler.clone())?;
+			}
+		}
+		self.opaque.file_dispatch = true;
+		Ok(())
+	}
+}
 
 impl Module {
 	pub(super) fn insert_opaque_associated(
@@ -472,6 +749,418 @@ impl Module {
 		Ok(())
 	}
 
+	/// Enroll the preceding pure associated function for direct FILE calls.
+	/// The owner qualifies the name only. No instances or backing storage
+	/// are admitted. The caller vouches for the absence of effects.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_static_predicate<T: crate::Any>(
+		&mut self,
+		name: &'static str,
+	) -> Result<(), ContextError> {
+		use crate::compile::meta::AssociatedKind;
+		let invalid = || ContextError::InternalAlreadyPresent {
+			name: "invalid static FILE predicate",
+		};
+		let item = self.associated.last_mut().ok_or_else(invalid)?;
+		let ModuleAssociatedKind::Function(function) = &mut item.kind else {
+			return Err(invalid());
+		};
+		if item.container != T::HASH
+			|| item.name.function_parameters != Hash::EMPTY
+			|| !matches!(&item.name.kind, AssociatedKind::Instance(n) if n.as_ref() == name)
+			|| crate::function::host::opaque::reserved(T::HASH)
+			|| function.host.is_some()
+			|| function.alternate_host.is_some()
+			|| !function.handler.static_predicate()
+		{
+			return Err(invalid());
+		}
+		let key = item.name.kind.hash(item.container);
+		bind_direct(&mut self.file_readers, function, key, 0)
+	}
+
+	/// Enroll the immediately preceding, generated, payload-free enum
+	/// constructor. The generator supplies evidence about the *variant*,
+	/// not the whole enum. Other producers do not inherit its storage grant.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_unit_variant<T: crate::Any>(
+		&mut self,
+		name: &'static str,
+	) -> Result<(), ContextError> {
+		self.file_inline_call::<T>(name, 0)
+	}
+
+	#[cfg(any(test, feature = "direct-host"))]
+	pub(crate) fn file_inline_call<T: crate::Any>(
+		&mut self,
+		name: &'static str,
+		arity: u8,
+	) -> Result<(), ContextError> {
+		self.file_inline_at::<T>(self.associated.len().saturating_sub(1), name, arity)
+	}
+
+	#[cfg(any(test, feature = "direct-host"))]
+	fn file_inline_at<T: crate::Any>(
+		&mut self,
+		index: usize,
+		name: &'static str,
+		arity: u8,
+	) -> Result<(), ContextError> {
+		use crate::runtime::{
+			conversion::{Conversion, Parameter, Return},
+			AnyObj,
+		};
+		let invalid = || ContextError::InternalAlreadyPresent {
+			name: "invalid direct constructor registration",
+		};
+		let native = NativeType::of::<T>();
+		let key = Hash::associated_function(native.hash, Hash::ident(name));
+		let associated = self.associated.get_mut(index).ok_or_else(invalid)?;
+		let ModuleAssociatedKind::Function(function) = &mut associated.kind else {
+			return Err(invalid());
+		};
+		let plan = function.handler.conversion().ok_or_else(invalid)?;
+		if associated.container != native.hash
+			|| associated.name.kind.hash(associated.container) != key
+			|| associated.name.function_parameters != Hash::EMPTY
+			|| function.alternate_host.is_some()
+			|| function.host.is_some()
+			|| crate::function::host::opaque::reserved(native.hash)
+			|| plan.asynchronous
+			|| arity > 7
+			|| plan.arguments.len() != usize::from(arity)
+			|| !plan.arguments.iter().all(|p| {
+				matches!(
+					p,
+					Parameter::FromValue(Conversion::Scalar(_) | Conversion::Unit)
+						| Parameter::Shared(Conversion::Text)
+				)
+			})
+			|| plan.output != Return::Value(Conversion::any::<T>())
+		{
+			return Err(invalid());
+		}
+		let original = function.handler.clone();
+		self.opaque.factories.try_reserve(1)?;
+		let bytes = AnyObj::owned_allocation_bytes::<T>();
+		if let Some(existing) = self.opaque.types.get(&native.hash) {
+			if existing.descriptor.inline != Some(bytes) || existing.descriptor.type_id != native.id
+			{
+				return Err(invalid());
+			}
+		} else {
+			let mut descriptor =
+				Descriptor::new::<T>(|_| AnyObj::owned_allocation_bytes::<T>(), None)?;
+			crate::sync::Arc::get_mut(&mut descriptor)
+				.ok_or_else(invalid)?
+				.inline = Some(bytes);
+			self.opaque.types.try_insert(
+				native.hash,
+				Registration {
+					descriptor,
+					witness_key: key,
+					witness: original.clone(),
+				},
+			)?;
+		}
+		if self.opaque.factories.try_insert(key, native)?.is_some() {
+			return Err(invalid());
+		}
+		bind_direct(&mut self.file_readers, function, key, arity)
+	}
+
+	/// Select reviewed, pure FILE reads on an already registered owner.
+	/// Each handler borrows just that owner and returns a bool or i64.
+	/// The caller must exclude methods which materialize or cache data.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_scalar_reads<T: crate::Any>(
+		&mut self,
+		methods: &[&'static str],
+	) -> Result<(), ContextError> {
+		use crate::compile::meta::AssociatedKind;
+		let invalid = || ContextError::InternalAlreadyPresent {
+			name: "invalid scalar FILE read",
+		};
+		let native = NativeType::of::<T>();
+		let reg = self.opaque.types.get(&native.hash).ok_or_else(invalid)?;
+		if reg.descriptor.type_id != native.id {
+			return Err(invalid());
+		}
+		for &name in methods {
+			let item = self
+				.associated
+				.iter_mut()
+				.find(|item| {
+					item.container == native.hash
+						&& item.name.function_parameters == Hash::EMPTY
+						&& matches!(&item.name.kind, AssociatedKind::Instance(n) if n.as_ref() == name)
+				})
+				.ok_or_else(invalid)?;
+			let key = item.name.kind.hash(native.hash);
+			let ModuleAssociatedKind::Function(function) = &mut item.kind else {
+				return Err(invalid());
+			};
+			if !native.scalar_read(&function.handler)
+				|| function.host.is_some()
+				|| function.alternate_host.is_some()
+				|| self.opaque.methods.contains_key(&key)
+			{
+				return Err(invalid());
+			}
+			self.opaque.methods.try_insert(key, native)?;
+			bind_direct(&mut self.file_readers, function, key, 1)?;
+		}
+		Ok(())
+	}
+
+	/// Declare pure operations on a reviewed, fixed-storage wrapper. Only the
+	/// named constructors and shared methods are eligible. Other producers
+	/// on the same type retain their existing checks.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_fixed_family<T: crate::Any>(
+		&mut self,
+		constructors: &[&'static str],
+		methods: &[&'static str],
+	) -> Result<(), ContextError> {
+		self.file_fixed_calls::<T>(constructors, methods, &[])
+	}
+
+	/// Only for setters that preserve the fixed storage grant on every
+	/// exit. The typed wrapper borrows the original object exclusively
+	/// for the call. No other native argument or alias can enter Rust.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_fixed_writes<T: crate::Any>(
+		&mut self,
+		writes: &[&'static str],
+	) -> Result<(), ContextError> {
+		self.file_fixed_calls::<T>(&[], &[], writes)
+	}
+
+	#[cfg(any(test, feature = "direct-host"))]
+	fn file_fixed_calls<T: crate::Any>(
+		&mut self,
+		constructors: &[&'static str],
+		methods: &[&'static str],
+		writes: &[&'static str],
+	) -> Result<(), ContextError> {
+		use crate::compile::meta::AssociatedKind;
+		use crate::runtime::conversion::{Conversion, Parameter, Return};
+		let invalid = || ContextError::InternalAlreadyPresent {
+			name: "invalid fixed FILE family",
+		};
+		let native = NativeType::of::<T>();
+		let named = |item: &ModuleAssociated, name: &str| {
+			item.container == native.hash
+				&& item.name.function_parameters == Hash::EMPTY
+				&& matches!(&item.name.kind, AssociatedKind::Instance(n) if n.as_ref() == name)
+		};
+		for &name in constructors {
+			let index = self
+				.associated
+				.iter()
+				.position(|item| named(item, name))
+				.ok_or_else(invalid)?;
+			self.file_inline_at::<T>(index, name, 0)?;
+		}
+		let reg = self.opaque.types.get(&native.hash).ok_or_else(invalid)?;
+		if reg.descriptor.inline.is_none() || reg.descriptor.type_id != native.id {
+			return Err(invalid());
+		}
+		let ty = Conversion::any::<T>();
+		let boolean = Conversion::Scalar(core::any::TypeId::of::<bool>());
+		for (&name, exclusive) in methods
+			.iter()
+			.map(|name| (name, false))
+			.chain(writes.iter().map(|name| (name, true)))
+		{
+			let item = self
+				.associated
+				.iter_mut()
+				.find(|item| named(item, name))
+				.ok_or_else(invalid)?;
+			let key = item.name.kind.hash(native.hash);
+			let ModuleAssociatedKind::Function(function) = &mut item.kind else {
+				return Err(invalid());
+			};
+			let plan = function.handler.conversion().ok_or_else(invalid)?;
+			let (receiver, valid_output) = if exclusive {
+				(
+					Parameter::Exclusive(ty),
+					plan.output == Return::Value(Conversion::Unit),
+				)
+			} else {
+				(
+					Parameter::Shared(ty),
+					plan.output == Return::Value(ty) || plan.output == Return::Value(boolean),
+				)
+			};
+			if plan.asynchronous
+				|| !valid_output
+				|| plan.arguments.len() > 7
+				|| plan.arguments.first() != Some(&receiver)
+				|| plan.arguments[1..]
+					.iter()
+					.any(|p| *p != Parameter::FromValue(boolean))
+				|| function.host.is_some()
+				|| function.alternate_host.is_some()
+				|| self.opaque.methods.contains_key(&key)
+			{
+				return Err(invalid());
+			}
+			self.opaque.methods.try_insert(key, native)?;
+			bind_direct(
+				&mut self.file_readers,
+				function,
+				key,
+				plan.arguments.len() as u8,
+			)?;
+		}
+		Ok(())
+	}
+
+	/// Enroll clone, comparison and approved pure predicates for fixed
+	/// values. The caller vouches for the effects of the selected family.
+	/// A predicate must borrow only its owner and return a bare bool.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_inline_operations(
+		&mut self,
+		predicate: fn(&str) -> bool,
+	) -> Result<(), ContextError> {
+		use crate::compile::meta::AssociatedKind;
+		use crate::runtime::conversion::{Conversion, Parameter, Return};
+		let boolean = Conversion::Scalar(core::any::TypeId::of::<bool>());
+		for item in &mut self.associated {
+			let Some(reg) = self.opaque.types.get(&item.container) else {
+				continue;
+			};
+			if reg.descriptor.inline.is_none() || item.name.function_parameters != Hash::EMPTY {
+				continue;
+			}
+			let native = NativeType {
+				hash: item.container,
+				id: reg.descriptor.type_id,
+				info: reg.descriptor.info,
+			};
+			let ty = Conversion::Any(native.hash, native.id);
+			let (arity, output) = match &item.name.kind {
+				AssociatedKind::Protocol(p) if p.hash == Protocol::CLONE.hash => (1, ty),
+				AssociatedKind::Protocol(p) if p.hash == Protocol::PARTIAL_EQ.hash => (2, boolean),
+				AssociatedKind::Instance(name) if predicate(name.as_ref()) => (1, boolean),
+				_ => continue,
+			};
+			let ModuleAssociatedKind::Function(function) = &mut item.kind else {
+				continue;
+			};
+			let Some(plan) = function.handler.conversion() else {
+				continue;
+			};
+			if plan.asynchronous
+				|| plan.arguments.len() != usize::from(arity)
+				|| plan.arguments.iter().any(|p| *p != Parameter::Shared(ty))
+				|| plan.output != Return::Value(output)
+				|| function.host.is_some()
+				|| function.alternate_host.is_some()
+			{
+				continue;
+			}
+			let key = item.name.kind.hash(item.container);
+			self.opaque.methods.try_insert(key, native)?;
+			bind_direct(&mut self.file_readers, function, key, arity)?;
+		}
+		Ok(())
+	}
+
+	/// A direct FILE constructor on an already registered native type.
+	/// Only a flat integer vector can reach the checked producer. Other
+	/// shapes become unit, with the original length for a rank diagnostic
+	/// before inspecting any elements. The last argument is byte credit.
+	#[doc(hidden)]
+	#[cfg(any(test, feature = "direct-host"))]
+	pub fn file_shape_constructor<T, F, G>(
+		&mut self,
+		name: &'static str,
+		constructor: F,
+		producer: G,
+	) -> Result<(), ContextError>
+	where
+		T: crate::Any + TypeOf + MaybeTypeOf,
+		F: Function<(Value, Ref<str>), Plain, Return = Result<T, std::string::String>>,
+		G: Fn(
+				Value,
+				&str,
+				usize,
+				usize,
+			)
+				-> Result<Result<T, std::string::String>, crate::host::OpaqueProducerLimit>
+			+ Send
+			+ Sync
+			+ 'static,
+	{
+		use crate::host::{shared_producer::ProducerReceiver, AlternateHost, InputPolicy};
+		use crate::runtime::FunctionHandler;
+		let native = NativeType::of::<T>();
+		let registration = self.opaque.types.get(&native.hash);
+		if !registration.is_some_and(|r| r.descriptor.type_id == native.id) {
+			return Err(ContextError::OpaqueType {
+				declared: native.info.into(),
+				registered: registration.map(|r| r.descriptor.info.into()),
+			});
+		}
+		let key = Hash::associated_function(native.hash, Hash::ident(name));
+		let inactive = FunctionHandler::new(|_, _, _, _| {
+			Err(VmError::panic("shape constructor outside a checked file"))
+		})?;
+		let checked = move |shape: Value, dtype: &str, rank: usize, remaining: usize| {
+			ProducerReceiver::wrap(remaining, |credit| producer(shape, dtype, rank, credit))
+		};
+		let file = FunctionHandler::typed::<_, (Value, Ref<str>, usize, usize), Plain>(checked)?;
+		self.file_readers.try_reserve(1)?;
+		self.opaque.factories.try_reserve(1)?;
+		self.function(name, constructor).build_associated::<T>()?;
+		let Some(ModuleAssociated {
+			kind: ModuleAssociatedKind::Function(function),
+			..
+		}) = self.associated.last_mut()
+		else {
+			return Err(ContextError::InternalAlreadyPresent {
+				name: "shape constructor registration",
+			});
+		};
+		function.alternate_host = Some(AlternateHost {
+			policy: InputPolicy::FileShape,
+			wait: None,
+			handler: inactive.clone(),
+			enrollment: HostEnrollment {
+				signature: HostSignature {
+					arity: 2,
+					arguments: [
+						HostType::OwnedTreeInput,
+						HostType::String,
+						HostType::Unit,
+						HostType::Unit,
+					],
+					output: HostOutputKind::OpaqueResultString,
+				},
+				certificate: None,
+			},
+		});
+		self.opaque.factories.try_insert(key, native)?;
+		self.file_readers
+			.try_push(crate::execution::domain::file::Reader {
+				hash: key,
+				original: function.handler.clone(),
+				session: inactive,
+				file,
+			})?;
+		Ok(())
+	}
+
 	/// Register a zero-argument factory returning a uniquely owned native T.
 	/// Execution admission is restricted to the checked session entry.
 	///
@@ -624,9 +1313,8 @@ impl Module {
 			opaque_result_value(Ok(vm(page)))
 		})?;
 		let checked = move |tree: OwnedTreeInput| opaque_result_value(producer(tree));
-		let handler = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(OwnedTreeInput,), Plain>::call(&checked, stack, addr, args, out)
-		})?;
+		let handler =
+			crate::runtime::FunctionHandler::typed::<_, (OwnedTreeInput,), Plain>(checked)?;
 		self.install_opaque_result::<T>(
 			data,
 			handler,
@@ -788,11 +1476,11 @@ impl Module {
 		      -> Result<Value, VmError> {
 			packet.produce(|value, credit| producer(value, columns, credit))
 		};
-		let handler = FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(ProducerReceiver, crate::host::ColumnSelection, ()), Plain>::call(
-				&checked, stack, addr, args, out,
-			)
-		})?;
+		let handler = FunctionHandler::typed::<
+			_,
+			(ProducerReceiver, crate::host::ColumnSelection, ()),
+			Plain,
+		>(checked)?;
 		self.opaque.methods.try_reserve(1)?;
 		self.opaque.producer_outputs.try_reserve(1)?;
 		self.function(name, legacy).build_associated::<T>()?;
@@ -863,9 +1551,8 @@ impl Module {
 		use crate::host::shared_producer::ProducerReceiver;
 		let receiver = NativeType::of::<T>();
 		let checked = move |packet: ProducerReceiver| packet.produce::<T, T>(&producer);
-		let file = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(ProducerReceiver,), Plain>::call(&checked, stack, addr, args, out)
-		})?;
+		let file =
+			crate::runtime::FunctionHandler::typed::<_, (ProducerReceiver,), Plain>(checked)?;
 		self.install_file_method::<T, _, (Ref<T>,)>(name, legacy, receiver, HostType::Unit, file)
 	}
 
@@ -934,9 +1621,7 @@ impl Module {
 		let checked = move |packet: ProducerReceiver, arg: Value| {
 			packet.produce_pair::<R, A, U>(&arg, &produce)
 		};
-		let file = FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(ProducerReceiver, Value), Plain>::call(&checked, stack, addr, args, out)
-		})?;
+		let file = FunctionHandler::typed::<_, (ProducerReceiver, Value), Plain>(checked)?;
 		self.opaque.producer_inputs.try_reserve(1)?;
 		self.install_file_method::<R, _, (Ref<R>, Ref<A>)>(
 			name,
@@ -975,11 +1660,10 @@ impl Module {
 		let checked = move |packet: ProducerReceiver, names: NameSelection| {
 			packet.produce(|value, credit| producer(value, names, credit))
 		};
-		let file = crate::runtime::FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(ProducerReceiver, NameSelection), Plain>::call(
-				&checked, stack, addr, args, out,
-			)
-		})?;
+		let file =
+			crate::runtime::FunctionHandler::typed::<_, (ProducerReceiver, NameSelection), Plain>(
+				checked,
+			)?;
 		self.install_file_method::<R, _, (Ref<R>, Value)>(
 			name,
 			legacy,
@@ -1104,9 +1788,7 @@ impl Module {
 		}
 		let checked =
 			move |packet: ProducerReceiver| -> Result<Value, VmError> { packet.produce(&producer) };
-		let handler = FunctionHandler::new(move |stack, addr, args, out| {
-			Function::<(ProducerReceiver,), Plain>::call(&checked, stack, addr, args, out)
-		})?;
+		let handler = FunctionHandler::typed::<_, (ProducerReceiver,), Plain>(checked)?;
 		self.opaque.factories.try_reserve(1)?;
 		self.opaque.producer_inputs.try_reserve(1)?;
 		self.function(name, legacy).build_associated::<U>()?;
@@ -1251,9 +1933,42 @@ fn opaque_result_handler<T: crate::Any>(
 	use crate::host::OwnedTreeInput;
 	use crate::runtime::FunctionHandler;
 	let checked = move |name: &str, tree: OwnedTreeInput| opaque_result_value(producer(name, tree));
-	FunctionHandler::new(move |stack, addr, args, out| {
-		Function::<(Ref<str>, OwnedTreeInput), Plain>::call(&checked, stack, addr, args, out)
-	})
+	FunctionHandler::typed::<_, (Ref<str>, OwnedTreeInput), Plain>(checked)
+}
+
+#[cfg(any(test, feature = "direct-host"))]
+fn bind_direct(
+	readers: &mut crate::alloc::Vec<crate::execution::domain::file::Reader>,
+	function: &mut ModuleFunction,
+	key: Hash,
+	arity: u8,
+) -> Result<(), ContextError> {
+	use crate::host::{AlternateHost, InputPolicy};
+	let original = function.handler.clone();
+	let inactive = crate::runtime::FunctionHandler::new(|_, _, _, _| {
+		Err(VmError::panic("direct handler outside a checked file"))
+	})?;
+	readers.try_reserve(1)?;
+	function.alternate_host = Some(AlternateHost {
+		policy: InputPolicy::Ordinary,
+		wait: None,
+		handler: inactive.clone(),
+		enrollment: HostEnrollment {
+			signature: HostSignature {
+				arity,
+				arguments: [HostType::Unit; 4],
+				output: HostOutputKind::Direct,
+			},
+			certificate: None,
+		},
+	});
+	readers.try_push(crate::execution::domain::file::Reader {
+		hash: key,
+		original: original.clone(),
+		session: inactive,
+		file: original,
+	})?;
+	Ok(())
 }
 
 #[cfg(test)]

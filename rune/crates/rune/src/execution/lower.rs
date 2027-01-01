@@ -935,7 +935,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.generator_yield(value, None, span)
 			}
 			E::Assign(assign) => self.assign(assign, span),
-			E::Binary(binary) if binary.op.is_assign() => self.compound_assign(binary, span),
+			E::Binary(binary)
+				if binary.op.is_assign()
+					&& self.opaque.and_then(|p| p.exact(binary.lhs)).is_none() =>
+			{
+				self.compound_assign(binary, span)
+			}
 			E::Block(block) => self.block(block, Mode::Discard),
 			E::If(conditional) => self.conditional(conditional, None, span),
 			E::Match(hir) => self.pattern_match(hir, None, span),
@@ -2388,7 +2393,78 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
+	fn direct_call(&mut self, key: Hash, args: &[hir::ExprId], out: u32, span: Span) -> Result<()> {
+		let binding = self
+			.context
+			.host(key)
+			.filter(|b| {
+				b.signature.output == crate::host::HostOutputKind::Direct
+					&& usize::from(b.signature.arity) == args.len()
+			})
+			.ok_or_else(|| self.refused(span, Refusal::OpaqueReceiver))?;
+		let id = self
+			.transaction
+			.host(binding)
+			.map_err(|e| e.at(self.location(span)))?;
+		let slots = self.operands(args)?;
+		let (args_start, args_len) = self.function.arguments(&slots)?;
+		self.emit(
+			Op::Call {
+				out,
+				function: id,
+				args_start,
+				args_len,
+			},
+			span,
+		)?;
+		Ok(())
+	}
+
+	/// An operator on a host value. It has a frame of its own, because nested
+	/// operators of ordinary code recurse through `binary`.
+	#[inline(never)]
+	fn host_binary(&mut self, binary: &hir::ExprBinary, out: u32, span: Span) -> Result<bool> {
+		if let Some(owner) = self.opaque.and_then(|p| p.exact(binary.lhs)) {
+			if let Some(protocol) = super::frontend::opaque::binary_protocol(binary.op) {
+				self.direct_call(
+					Hash::associated_function(owner, protocol),
+					&[binary.lhs, binary.rhs],
+					out,
+					span,
+				)?;
+				return Ok(true);
+			}
+		}
+		if let Some(owner) = self
+			.opaque
+			.and_then(|p| p.exact(binary.lhs))
+			.filter(|_| matches!(binary.op, BinOp::Eq(..) | BinOp::Neq(..)))
+		{
+			self.direct_call(
+				Hash::associated_function(owner, &crate::runtime::Protocol::PARTIAL_EQ),
+				&[binary.lhs, binary.rhs],
+				out,
+				span,
+			)?;
+			if matches!(binary.op, BinOp::Neq(..)) {
+				self.emit(
+					Op::Unary {
+						out,
+						op: Unary::Not,
+						value: out,
+					},
+					span,
+				)?;
+			}
+			return Ok(true);
+		}
+		Ok(false)
+	}
+
 	fn binary(&mut self, binary: &hir::ExprBinary, out: u32, span: Span) -> Result<()> {
+		if self.opaque.is_some() && self.host_binary(binary, out, span)? {
+			return Ok(());
+		}
 		use hir::ExprKind as E;
 		if matches!(binary.op, BinOp::As(..) | BinOp::Is(..) | BinOp::IsNot(..)) {
 			let E::Type(tag) = self.exprs.get(binary.rhs).kind else {
@@ -3182,11 +3258,29 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			return Ok(());
 		}
 
+		if hash == Hash::type_hash(crate::item!(::std::ops::eq)) && call.args.len() == 2 {
+			if let Some(owner) = self.opaque.and_then(|p| p.exact(call.args[0])) {
+				return self.direct_call(
+					Hash::associated_function(owner, &crate::runtime::Protocol::EQ),
+					call.args,
+					out,
+					span,
+				);
+			}
+		}
 		if hash == Hash::type_hash(crate::item!(::std::clone::clone)) {
 			if call.args.len() != 1 {
 				return self.host_count_error(call, out, span);
 			}
 
+			if let Some(owner) = self.opaque.and_then(|p| p.exact(call.args[0])) {
+				return self.direct_call(
+					Hash::associated_function(owner, &crate::runtime::Protocol::CLONE),
+					call.args,
+					out,
+					span,
+				);
+			}
 			let value = self.operand(call.args[0])?;
 			self.emit(
 				Op::Clone {
@@ -3369,12 +3463,32 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
+		if self.sealed_file
+			&& self.context.opaque.file_dispatch
+			&& hash == name_hash
+			&& self
+				.transaction
+				.file_names
+				.get(&hash)
+				.is_some_and(|(provided, _)| *provided)
+		{
+			return self.call_dynamic_method(call, target, hash, out, span);
+		}
 		if let Some(receiver) = self.opaque.and_then(|proof| proof.exact(target)) {
 			let key = Hash::associated_function(receiver, hash);
 			let binding = self
 				.context
 				.host(key)
 				.ok_or_else(|| self.refused(span, Refusal::OpaqueReceiver))?;
+			if binding.signature.output == crate::host::HostOutputKind::Direct {
+				if call.args.len() >= 7 {
+					return Err(self.refused(span, Refusal::Arity));
+				}
+				let mut args = [target; 7];
+				let args = &mut args[..=call.args.len()];
+				args[1..].copy_from_slice(call.args);
+				return self.direct_call(key, args, out, span);
+			}
 			let id = self
 				.transaction
 				.host(binding)

@@ -21,6 +21,25 @@ use crate::runtime::vm_diagnostics::VmDiagnosticsObj;
 use crate::runtime::{Globals, RuntimeContext, Unit, VmError, VmErrorKind};
 use crate::sync::Arc;
 
+/// A checked FILE wrapper must not inherit the caller's legacy protocol
+/// dispatcher. Keep recursion accounting across this boundary and restore
+/// the caller on every exit, including unwind.
+#[cfg(feature = "execution")]
+pub(crate) fn without_vm<T>(f: impl FnOnce() -> T) -> T {
+	let current = self::no_std::rune_env_get();
+	if current.context.is_none() && current.unit.is_none() {
+		return f();
+	}
+	let _restore = Guard {
+		env: self::no_std::rune_env_replace(Env {
+			depth: current.depth,
+			executions: current.executions,
+			..Env::null()
+		}),
+	};
+	f()
+}
+
 /// Access shared parts of the environment.
 ///
 /// This does not take ownership of the environment, so the environment can be

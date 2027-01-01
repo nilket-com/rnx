@@ -337,6 +337,7 @@ impl Store {
 								| Type::Bytes
 								| Type::Vec
 								| Type::Tuple
+								| Type::Host(_)
 								| Type::Struct(_)
 								| Type::Option
 								| Type::Result
@@ -345,6 +346,13 @@ impl Store {
 						}
 						let payload = self.payload(h)?;
 						match payload {
+							Payload::Host { value, .. } => {
+								let handler = self
+									.file_protocol(value, &crate::runtime::Protocol::HASH)
+									.ok_or_else(missing)?;
+								let native = value.value()?.clone();
+								self.shared_protocol(|| handler.call::<()>((native, &mut state)))?;
+							}
 							Payload::String(s) => state.write_str(s.as_str()),
 							Payload::Bytes(b) => state.write(b.as_slice()),
 							Payload::Variant {
@@ -793,6 +801,76 @@ impl Store {
 mod tests {
 	use super::*;
 	use std::collections::VecDeque;
+
+	#[test]
+	fn panicking_key_handler_keeps_table_and_releases_leases() {
+		use crate as rune;
+		use crate::runtime::{Hasher, Protocol};
+		#[derive(crate::Any)]
+		#[rune(item = ::fixture)]
+		struct PanicKey(i64);
+		let mut context = crate::Context::with_default_modules().unwrap();
+		let mut m = crate::Module::with_crate("fixture").unwrap();
+		m.ty::<PanicKey>().unwrap();
+		m.associated_function(&Protocol::HASH, |k: &PanicKey, h: &mut Hasher| {
+			assert_ne!(k.0, -1, "HASH");
+			core::hash::Hasher::write_i64(h, 42);
+		})
+		.unwrap();
+		m.associated_function(&Protocol::EQ, |a: &PanicKey, b: &PanicKey| {
+			assert!(a.0 != -2 && b.0 != -2, "EQ");
+			a.0 == b.0
+		})
+		.unwrap();
+		m.file_group_type::<PanicKey>().unwrap();
+		m.file_typed_calls().unwrap();
+		context.install(m).unwrap();
+		let runtime = context.execution_runtime().unwrap();
+		let desc = runtime
+			.inner
+			.opaque
+			.types
+			.get(&<PanicKey as crate::TypeHash>::HASH)
+			.unwrap()
+			.descriptor
+			.clone();
+		let mut s = Store::new(Limits::default()).unwrap();
+		s.file_protocols = Some(runtime.inner.clone());
+		let key = |s: &mut Store, n| {
+			s.host_value(
+				&crate::runtime::Value::new(PanicKey(n)).unwrap(),
+				desc.clone(),
+			)
+			.unwrap()
+		};
+		for tag in [Type::HashMap, Type::HashSet] {
+			let table = s.make_collection(tag, 0).unwrap();
+			let h = handle(table).unwrap();
+			let good = key(&mut s, 1);
+			let value = if tag == Type::HashMap {
+				Value::I64(42)
+			} else {
+				Value::Unit
+			};
+			s.put_key(h, good, value, false).unwrap();
+			for n in [-1, -2] {
+				let bad = key(&mut s, n);
+				let err = s.put_key(h, bad, Value::Unit, true).unwrap_err();
+				assert!(matches!(err.detail, Detail::HostPanicked));
+				for v in [good, bad] {
+					assert!(s.host_snapshot(v).unwrap().is_writable());
+				}
+				let d = s.collection(h).unwrap();
+				assert_eq!(d.len, 1);
+				let i = s.lookup(d, good).unwrap().unwrap();
+				assert_eq!(d.pair(i), (good, value));
+				s.release(bad).unwrap();
+			}
+			s.release(good).unwrap();
+			s.release(table).unwrap();
+			assert_eq!((s.live_entries(), s.bytes, s.edges), (0, 0, 0));
+		}
+	}
 
 	#[test]
 	fn collection_capacity_overflow_precedes_the_store_budget() {

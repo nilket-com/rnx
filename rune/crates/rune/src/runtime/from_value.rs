@@ -1,3 +1,4 @@
+use super::conversion::Conversion;
 use core::cmp::Ordering;
 
 use crate::alloc::{self, String};
@@ -179,12 +180,18 @@ where
 	note = "This probably means that `{Self}` hasn't derived rune::Any"
 )]
 pub trait FromValue: 'static + Sized {
+	#[doc(hidden)]
+	const __RUNE_FROM: Conversion = Conversion::Unknown;
+
 	/// Try to convert to the given type, from the given value.
 	fn from_value(value: Value) -> Result<Self, RuntimeError>;
 }
 
 /// Unsafe to mut coercion.
 pub trait UnsafeToMut {
+	#[doc(hidden)]
+	const __RUNE_MUT: Conversion = Conversion::Unknown;
+
 	/// The raw guard returned.
 	///
 	/// Must only be dropped *after* the value returned from this function is no
@@ -200,6 +207,9 @@ pub trait UnsafeToMut {
 
 /// Unsafe to ref coercion.
 pub trait UnsafeToRef {
+	#[doc(hidden)]
+	const __RUNE_REF: Conversion = Conversion::Unknown;
+
 	/// The raw guard returned.
 	///
 	/// Must only be dropped *after* the value returned from this function is no
@@ -217,6 +227,8 @@ impl<T> FromValue for T
 where
 	T: AnyMarker,
 {
+	const __RUNE_FROM: Conversion = Conversion::any::<T>();
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.downcast()
@@ -224,6 +236,8 @@ where
 }
 
 impl FromValue for Value {
+	const __RUNE_FROM: Conversion = Conversion::Value;
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		Ok(value)
@@ -236,6 +250,8 @@ impl<T> FromValue for Option<T>
 where
 	T: FromValue,
 {
+	const __RUNE_FROM: Conversion = Conversion::Option(&T::__RUNE_FROM);
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		Ok(match value.downcast::<Option<Value>>()? {
@@ -246,6 +262,8 @@ where
 }
 
 impl FromValue for rust_alloc::string::String {
+	const __RUNE_FROM: Conversion = Conversion::Text;
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		let string = String::from_value(value)?;
@@ -255,6 +273,8 @@ impl FromValue for rust_alloc::string::String {
 }
 
 impl FromValue for alloc::Box<str> {
+	const __RUNE_FROM: Conversion = Conversion::CopyText;
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		let string = value.borrow_string_ref()?;
@@ -264,6 +284,8 @@ impl FromValue for alloc::Box<str> {
 }
 
 impl FromValue for rust_alloc::boxed::Box<str> {
+	const __RUNE_FROM: Conversion = Conversion::CopyText;
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		let string = value.borrow_string_ref()?;
@@ -273,6 +295,8 @@ impl FromValue for rust_alloc::boxed::Box<str> {
 }
 
 impl FromValue for Ref<str> {
+	const __RUNE_FROM: Conversion = Conversion::Ref(&Conversion::Text);
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		Ok(Ref::map(Ref::<String>::from_value(value)?, String::as_str))
@@ -280,6 +304,8 @@ impl FromValue for Ref<str> {
 }
 
 impl UnsafeToRef for str {
+	const __RUNE_REF: Conversion = Conversion::Text;
+
 	type Guard = RawAnyGuard;
 
 	#[inline]
@@ -291,6 +317,8 @@ impl UnsafeToRef for str {
 }
 
 impl UnsafeToMut for str {
+	const __RUNE_MUT: Conversion = Conversion::Text;
+
 	type Guard = RawAnyGuard;
 
 	#[inline]
@@ -306,6 +334,8 @@ where
 	T: FromValue,
 	E: FromValue,
 {
+	const __RUNE_FROM: Conversion = Conversion::Result(&T::__RUNE_FROM, &E::__RUNE_FROM);
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		Ok(match value.downcast::<Result<Value, Value>>()? {
@@ -316,6 +346,8 @@ where
 }
 
 impl FromValue for bool {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.as_bool()
@@ -323,6 +355,8 @@ impl FromValue for bool {
 }
 
 impl FromValue for char {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.as_char()
@@ -333,6 +367,8 @@ macro_rules! impl_integer {
     ($($ty:ty),* $(,)?) => {
         $(
             impl FromValue for $ty {
+                const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
                 #[inline]
                 fn from_value(value: Value) -> Result<Self, RuntimeError> {
                     value.as_integer()
@@ -345,6 +381,8 @@ macro_rules! impl_integer {
 impl_integer!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
 
 impl FromValue for f64 {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.as_float()
@@ -352,6 +390,8 @@ impl FromValue for f64 {
 }
 
 impl FromValue for f32 {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		Ok(value.as_float()? as f32)
@@ -413,6 +453,8 @@ impl_try_map!(alloc::HashMap<String, T>, String);
 impl_try_map!(alloc::HashMap<rust_alloc::string::String, T>, rust_alloc::string::String);
 
 impl FromValue for Ordering {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.as_ordering()
@@ -420,6 +462,8 @@ impl FromValue for Ordering {
 }
 
 impl FromValue for Hash {
+	const __RUNE_FROM: Conversion = Conversion::Scalar(core::any::TypeId::of::<Self>());
+
 	#[inline]
 	fn from_value(value: Value) -> Result<Self, RuntimeError> {
 		value.as_hash()

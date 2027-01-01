@@ -19,6 +19,11 @@ fn main() {
 	}
 }
 
+#[cfg(feature = "file-inventory-controls")]
+#[doc(hidden)]
+#[path = "verification/host_registry.rs"]
+pub mod host_registry;
+
 pub use rune;
 pub mod column;
 mod dep_startup;

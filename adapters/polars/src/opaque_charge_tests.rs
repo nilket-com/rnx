@@ -142,6 +142,134 @@ fn loaded_frame_charges_the_data_and_releases_the_allowance() {
 	);
 }
 
+// Track the real column allocation without keeping the frame alive. The
+// observer is a checked read. Every write still uses the generated wrapper.
+#[test]
+fn checked_frame_releases_the_column_on_every_exit() {
+	use rune::execution::domain::file::{FileOutcome, FileProgram, Installer};
+	use std::sync::Mutex;
+
+	let path = Scratch::temp_file("rnx-frame-release", "values.csv");
+	std::fs::write(&path, format!("x\n{}", "1\n2\n".repeat(24_576))).unwrap();
+	let path = serde_json::to_string(path.to_str().unwrap()).unwrap();
+	let seen = Arc::new(Mutex::new(Vec::new()));
+	let observer = seen.clone();
+	let mut context = rune::Context::with_default_modules().unwrap();
+	let mut module = rune::Module::with_crate("polars").unwrap();
+	build(&mut module).unwrap();
+	module
+		.opaque_method::<DataFrame, _, _>(
+			"observe_backing",
+			move |frame: &DataFrame| {
+				let column = frame.0.columns()[0].as_materialized_series();
+				observer.lock().unwrap().push(Arc::downgrade(&column.0));
+			},
+			None,
+		)
+		.unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer
+		.install(rnx::interchange::module().unwrap())
+		.unwrap();
+	installer.install(module).unwrap();
+	let files = installer.finish().unwrap();
+
+	// Two 49,152-row i64 frames fit in 1 MiB. After the append the
+	// receiver alone has 98,304 rows and the second frame is still live.
+	const SMALL: usize = 1 << 20;
+	const LARGE: usize = 128 << 20;
+	const APPEND: &str = r#"
+		a.vstack_mut(b)?;
+		alias.observe_backing();
+		if alias.shape()?.0 != 98304 || b.shape()?.0 != 49152 { panic!("growth"); }
+	"#;
+	for (label, body, bytes, expected) in [
+		(
+			"baseline",
+			r#"if alias.shape()?.0 != 49152 {panic!("baseline");}"#,
+			SMALL,
+			None,
+		),
+		("append", APPEND, LARGE, None),
+		("limit", APPEND, SMALL, Some(ErrorKind::StoreCapacity)),
+		(
+			"conflict",
+			"a.vstack_mut(alias)?;",
+			LARGE,
+			Some(ErrorKind::Host),
+		),
+		(
+			"panic",
+			r#"panic!("after observation");"#,
+			LARGE,
+			Some(ErrorKind::Panic),
+		),
+		("cancel", "loop { b.width(); }", LARGE, None),
+	] {
+		let script = format!(
+			r#"pub fn main(args) {{
+			let a=polars::read_csv({path},[("x","i64")])?;
+			let b=a.clone();
+			let alias=a;
+			b.observe_backing();
+			{body}
+			Ok(())
+		}}"#
+		);
+		for native in [false, true] {
+			let mut sources = rune::Sources::new();
+			sources
+				.insert(rune::Source::memory(&script).unwrap())
+				.unwrap();
+			let FileProgram::Checked(main) = files
+				.compile(
+					&mut sources,
+					&context,
+					&mut rune::Diagnostics::new(),
+					1,
+					&mut rune::compile::NoopSourceLoader::default(),
+				)
+				.unwrap()
+			else {
+				panic!("ordinary program for {label}");
+			};
+			let mut run = main
+				.prepare(
+					&[],
+					Limits {
+						bytes,
+						..Default::default()
+					},
+					native,
+				)
+				.unwrap();
+			let outcome = run.drive(
+				1_000_000,
+				|_| true,
+				|| label == "cancel" && !seen.lock().unwrap().is_empty(),
+			);
+			run.close().unwrap();
+			let mut witnesses = seen.lock().unwrap();
+			// No instruction after a rejected append may run. On success
+			// both the original and the grown column must have gone away.
+			let observations = if label == "append" { 2 } else { 1 };
+			assert_eq!(witnesses.len(), observations, "{label} native={native}");
+			for witness in witnesses.drain(..) {
+				assert!(witness.upgrade().is_none(), "{label} native={native}");
+			}
+			match outcome.unwrap() {
+				FileOutcome::Complete => {
+					assert!(label != "cancel" && expected.is_none(), "{label}")
+				}
+				FileOutcome::Interrupted => assert_eq!(label, "cancel"),
+				FileOutcome::Failed { error, .. } => {
+					assert_eq!(Some(error.kind), expected, "{label}")
+				}
+			}
+		}
+	}
+}
+
 #[test]
 fn checked_csv_parser_bounded_input_edges() {
 	let path = Scratch::temp_file("rnx-csv-edges", "input.csv");

@@ -94,6 +94,25 @@ compare() {
 	cmp "$scratch_dir/want" "$scratch_dir/got"
 	parity_case "$1" 0 0 "$scratch_dir/got" "$scratch_dir/err"
 }
+# The direct file runner can handle calls outside the installed ABI.
+# Check its actual selection and both streams against the legacy runner
+# before checking the provider's refusal and zero effects independently.
+direct() {
+	for mode in off on; do
+		old=0
+		"$legacy_file_oracle" run --native="$mode" "$scratch_dir/main.rn" "$data" >"$scratch_dir/want" 2>"$scratch_dir/legacy.err" || old=$?
+		test "$old" = "$2"
+		code=0
+		"$stock" run --native="$mode" --debug-engine "$scratch_dir/main.rn" "$data" >"$scratch_dir/got" 2>"$scratch_dir/route" || code=$?
+		test "$code" = "$old"
+		test "$(grep -c '^rnx: engine=' "$scratch_dir/route")" = 1
+		grep -Fxq "rnx: engine=execution native-requested=$mode" "$scratch_dir/route"
+		sed '/^rnx: engine=/d' "$scratch_dir/route" >"$scratch_dir/err"
+		cmp "$scratch_dir/want" "$scratch_dir/got"
+		cmp "$scratch_dir/legacy.err" "$scratch_dir/err"
+		parity_case "direct-$1-$mode" "$old" "$code" "$scratch_dir/got" "$scratch_dir/err"
+	done
+}
 declines() {
 	code=0
 	"$oracle" "$scratch_dir/main.rn" >"$scratch_dir/want-refusal"
@@ -126,6 +145,7 @@ tail -n 1 "$scratch_dir/scores" >"$scratch_dir/row"
 test "$(sha256sum <"$scratch_dir/row" | cut -d' ' -f1)" = 5fd7e752a02335992226985b3c25d23d43a89d7ed43672f3f6fc58923ccedd86
 parity_case forward-cells
 script "${tensor}x.fixture_copy()?.rank()"
+direct ordinary-copy 1
 declines ordinary-copy OpaqueReceiver
 RNX_TEST_ADAPTER_CELLS="$scratch_dir/copy" "$extended" checked "$scratch_dir/main.rn" "$data" >"$scratch_dir/got"
 test "$(cat "$scratch_dir/got")" = 2
@@ -141,13 +161,19 @@ test "$(cat "$scratch_dir/dims")" = 1
 test "$(cat "$scratch_dir/dims")" = 2
 parity_case model-provider-variants
 script "${frame}f.height()?"
+direct height 0
 declines height OpaqueOperation
 script 'polars::DataFrame::empty().width()'
+direct empty-frame 0
 declines empty-frame OpaqueEntry
 script "${frame}f.width()"
 (export POLARS_PANIC_ON_ERR=1; declines panic-mode OpaqueEntry)
 script 'polars::version()'
 declines version Native
+# Compare the returned option through its value. The raw object markers
+# differ by the leading root separator, so they cannot prove parity.
+script 'polars::SortMultipleOptions::default_().maintain_order()'
+direct sort-options 0
 script 'polars::SortMultipleOptions::default_()'
 declines sort-options Native
 script 'polars::not_a_registered_operation_0320()'

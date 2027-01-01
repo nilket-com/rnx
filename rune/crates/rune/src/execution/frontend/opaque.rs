@@ -2,6 +2,7 @@
 use super::*;
 use crate as rune;
 use crate::hir;
+use crate::runtime::conversion::Conversion as Shape;
 
 const WORK: usize = 2_000_000;
 const NODES: usize = 262_144;
@@ -10,8 +11,15 @@ const NODES: usize = 262_144;
 pub(crate) enum Fact {
 	Bottom,
 	Plain,
+	// A synchronous closure whose captures are verified in a separate body.
+	Callable,
+	Constructor(Hash),
 	Exact(Hash),
+	// Every element of this file-local container has this native owner.
+	Container(Hash),
+	Tree(&'static Shape),
 	ResultOfNative(Hash),
+	NativeResult(Hash, Hash),
 	NativeErrorResult(Hash),
 	Maybe,
 }
@@ -20,8 +28,13 @@ impl Fact {
 		match (self, other) {
 			(Self::Bottom, v) | (v, Self::Bottom) => v,
 			(Self::Plain, Self::Plain) => Self::Plain,
+			(Self::Callable, Self::Callable) => Self::Callable,
+			(Self::Constructor(a), Self::Constructor(b)) if a == b => Self::Constructor(a),
 			(Self::Exact(a), Self::Exact(b)) if a == b => Self::Exact(a),
+			(Self::Container(a), Self::Container(b)) if a == b => Self::Container(a),
 			(Self::ResultOfNative(a), Self::ResultOfNative(b)) if a == b => Self::ResultOfNative(a),
+			(Self::Tree(..), b) if self == b => self,
+			(Self::NativeResult(..), b) if self == b => self,
 			(Self::NativeErrorResult(a), Self::NativeErrorResult(b)) if a == b => {
 				Self::NativeErrorResult(a)
 			}
@@ -54,15 +67,119 @@ pub(crate) struct Envelope {
 enum Projection {
 	#[default]
 	Identity,
+	Forward(Hash),
+	Capture,
+	Pack,
+	Field(usize),
+	Element,
+	Invoke,
 	Method(Hash),
 	Success,
 	Error,
 }
 
+pub(crate) fn binary_protocol(op: crate::ast::BinOp) -> Option<&'static crate::runtime::Protocol> {
+	use crate::{ast::BinOp, runtime::Protocol};
+	Some(match op {
+		BinOp::Mul(..) => &Protocol::MUL,
+		BinOp::Div(..) => &Protocol::DIV,
+		BinOp::Rem(..) => &Protocol::REM,
+		BinOp::BitAndAssign(..) => &Protocol::BIT_AND_ASSIGN,
+		BinOp::BitOrAssign(..) => &Protocol::BIT_OR_ASSIGN,
+		BinOp::BitXorAssign(..) => &Protocol::BIT_XOR_ASSIGN,
+		BinOp::SubAssign(..) => &Protocol::SUB_ASSIGN,
+		BinOp::Add(..) => &Protocol::ADD,
+		BinOp::Sub(..) => &Protocol::SUB,
+		BinOp::BitAnd(..) => &Protocol::BIT_AND,
+		BinOp::BitOr(..) => &Protocol::BIT_OR,
+		BinOp::BitXor(..) => &Protocol::BIT_XOR,
+		_ => return None,
+	})
+}
+
+fn typed_plan(context: &Context, key: Hash) -> Option<&'static crate::runtime::conversion::Call> {
+	if context.host(key)?.policy != crate::host::InputPolicy::TypedFile {
+		return None;
+	}
+	context.opaque.typed_call(context.lookup_function(key)?)
+}
+
+fn shape_fact(shape: &'static Shape) -> Fact {
+	match shape {
+		Shape::Any(hash, _) => Fact::Exact(*hash),
+		c if c.contains_native() => Fact::Tree(c),
+		_ => Fact::Plain,
+	}
+}
+
+fn typed_fact(context: &Context, key: Hash) -> Option<Fact> {
+	use crate::runtime::conversion::{Conversion as C, Return};
+	let plan = typed_plan(context, key)?;
+	let Return::Value(shape) = &plan.output else {
+		return None;
+	};
+	if let C::Result(ok, err) = shape {
+		if [*ok, *err]
+			.iter()
+			.any(|v| v.contains_native() && !matches!(v, C::Any(..)))
+		{
+			return Some(Fact::Tree(shape));
+		}
+	}
+	Some(match plan.output {
+		Return::Value(C::Any(h, _)) => Fact::Exact(h),
+		Return::Value(C::Result(ok, err)) => match (*ok, *err) {
+			(C::Any(h, _), C::Any(e, _)) => Fact::NativeResult(h, e),
+			(C::Any(h, _), _) => Fact::ResultOfNative(h),
+			(_, C::Any(e, _)) => Fact::NativeErrorResult(e),
+			_ => Fact::Plain,
+		},
+		_ => shape_fact(shape),
+	})
+}
+
+// The inactive session handler carries no conversions. Read the original
+// only after Context::host confirms its identity against the enrollment.
+fn direct_native_result(context: &Context, receiver: Hash, name: Hash) -> bool {
+	use crate::runtime::conversion::{Conversion, Return};
+	let key = Hash::associated_function(receiver, name);
+	let Some(owner) = context.opaque.methods.get(&key) else {
+		return false;
+	};
+	owner.hash == receiver
+		&& context
+			.host(key)
+			.is_some_and(|b| b.signature.output == crate::host::HostOutputKind::Direct)
+		&& context
+			.lookup_function(key)
+			.and_then(|h| h.conversion())
+			.is_some_and(|p| p.output == Return::Value(Conversion::Any(receiver, owner.id)))
+}
+
 impl Projection {
 	fn apply(self, input: Fact, context: &Context) -> Fact {
 		match (self, input) {
+			(Self::Forward(_), value @ (Fact::Plain | Fact::Exact(_) | Fact::Container(_))) => {
+				value
+			}
 			(Self::Identity, value) => value,
+			(Self::Capture, Fact::Exact(_) | Fact::Container(_)) => Fact::Callable,
+			(Self::Capture, Fact::Plain) | (Self::Invoke, Fact::Callable) => Fact::Plain,
+			(Self::Pack, Fact::Exact(owner)) => Fact::Container(owner),
+			(Self::Element | Self::Field(_), Fact::Container(owner)) => Fact::Exact(owner),
+			(Self::Element, Fact::Tree(Shape::Vector(v))) => shape_fact(v),
+			(Self::Field(i), Fact::Tree(Shape::Tuple(fields))) => {
+				fields.get(i).map_or(Fact::Maybe, shape_fact)
+			}
+			(Self::Success, Fact::Tree(Shape::Result(ok, _))) => shape_fact(ok),
+			(Self::Error, Fact::Tree(Shape::Result(_, err))) => shape_fact(err),
+			(Self::Method(n), Fact::Tree(Shape::Option(v))) if n == Hash::ident("unwrap") => {
+				shape_fact(v)
+			}
+			(Self::Method(n), Fact::Tree(Shape::Vector(_))) if n == Hash::ident("len") => {
+				Fact::Plain
+			}
+			(Self::Pack | Self::Field(_) | Self::Element, Fact::Plain) => Fact::Plain,
 			(_, Fact::Bottom) => Fact::Bottom,
 			(Self::Method(name), Fact::Exact(receiver))
 				if let Some(native) = context
@@ -72,6 +189,24 @@ impl Projection {
 			{
 				Fact::ResultOfNative(native.hash)
 			}
+			(Self::Invoke, Fact::Constructor(key)) => context
+				.opaque
+				.factories
+				.get(&key)
+				.map_or(Fact::Maybe, |t| Fact::ResultOfNative(t.hash)),
+			(Self::Invoke, Fact::Plain) => Fact::Plain,
+			(Self::Invoke, _) => Fact::Maybe,
+			(Self::Method(name), Fact::ResultOfNative(hash)) if name == Hash::ident("unwrap") => {
+				Fact::Exact(hash)
+			}
+			(Self::Method(name), Fact::Exact(receiver))
+				if let Some(fact) =
+					typed_fact(context, Hash::associated_function(receiver, name)) =>
+			{
+				fact
+			}
+			(Self::Success, Fact::NativeResult(hash, _)) => Fact::Exact(hash),
+			(Self::Error, Fact::NativeResult(_, hash)) => Fact::Exact(hash),
 			(Self::Success, Fact::ResultOfNative(hash)) => Fact::Exact(hash),
 			(Self::Error, Fact::ResultOfNative(_)) => Fact::Plain,
 			(Self::Method(name), Fact::Exact(receiver))
@@ -79,6 +214,11 @@ impl Projection {
 					.host(Hash::associated_function(receiver, name))
 					.and_then(|b| b.signature.file_method_argument())
 					== Some(crate::host::HostType::Bool) =>
+			{
+				Fact::Exact(receiver)
+			}
+			(Self::Method(name), Fact::Exact(receiver))
+				if direct_native_result(context, receiver, name) =>
 			{
 				Fact::Exact(receiver)
 			}
@@ -91,6 +231,9 @@ impl Projection {
 			(Self::Method(_), _) => Fact::Maybe,
 			(Self::Success, Fact::NativeErrorResult(_)) => Fact::Plain,
 			(Self::Error, Fact::NativeErrorResult(hash)) => Fact::Exact(hash),
+			(Self::Pack | Self::Field(_) | Self::Element | Self::Capture | Self::Forward(_), _) => {
+				Fact::Maybe
+			}
 			(_, value) => value,
 		}
 	}
@@ -202,6 +345,99 @@ fn result_arm(branch: &hir::ExprMatchBranch<'_>) -> Option<(Projection, Option<h
 	let variable = simple(inner);
 	(variable.is_some() || matches!(inner.kind, hir::PatKind::Ignore))
 		.then_some((projection, variable))
+}
+
+// Only the immediately enclosing function can provide capture evidence.
+// The child consumes the entire ordered list once. Hash, owner and HIR
+// variable order must all match, and no evidence may survive sealing.
+pub(super) struct Capture {
+	pub owner: Hash,
+	pub values: Vec<(hir::Variable, Fact)>,
+}
+
+#[derive(Default)]
+pub(super) struct FileProofs {
+	pub captures: crate::hash::Map<Capture>,
+	pub identities: crate::hash::Map<()>,
+	pub forwards: Vec<(Hash, Location)>,
+}
+
+// This intentionally inspects the whole body, including statements. A
+// helper with a side effect followed by its argument is not an identity.
+pub(super) fn identity(item: &hir::ItemFn<'_>, exprs: &hir::Exprs<'_>) -> bool {
+	let [hir::FnArg::Pat(arg)] = item.args else {
+		return false;
+	};
+	let Some(value) = item.body.value else {
+		return false;
+	};
+	item.body.statements.is_empty()
+		&& item.body.label.is_none()
+		&& matches!(exprs.get(value).kind, hir::ExprKind::Variable(v) if simple(&arg.pat) == Some(v))
+}
+
+pub(super) struct Analysis<'a, 'hir> {
+	pub owner: Hash,
+	pub closures: &'a [(Hash, hir::ExprClosure<'hir>)],
+	pub files: &'a mut FileProofs,
+	pub function_at: Location,
+	pub incoming: Option<Capture>,
+	pub missing: Option<Hash>,
+}
+
+/// A secondary body shares the arena of the item which created it, but
+/// never its authority. Build this map only for a potential host use.
+#[derive(Default)]
+pub(super) struct Body {
+	owned: Vec<bool>,
+	work: usize,
+}
+
+impl Body {
+	#[cold]
+	fn collect(
+		&mut self,
+		exprs: &hir::Exprs<'_>,
+		item: &hir::ItemFn<'_>,
+		bounded: bool,
+	) -> Result<()> {
+		if !self.owned.is_empty() {
+			return Ok(());
+		}
+		for _ in exprs.expressions() {
+			if bounded && self.owned.len() >= NODES {
+				return Err(limit());
+			}
+			self.owned.try_push(false)?;
+		}
+		let mut pending = Vec::new();
+		super::super::hir_walk::block(&item.body, &mut pending)?;
+		while let Some(id) = pending.pop() {
+			self.work += 1;
+			if bounded && self.work > WORK {
+				return Err(limit());
+			}
+			if self.owned[id.index()] {
+				continue;
+			}
+			self.owned[id.index()] = true;
+			super::super::hir_walk::children(exprs.get(id).kind, &mut pending)?;
+			if bounded && pending.len() > NODES {
+				return Err(limit());
+			}
+		}
+		Ok(())
+	}
+
+	pub(super) fn contains(
+		&mut self,
+		exprs: &hir::Exprs<'_>,
+		item: &hir::ItemFn<'_>,
+		index: usize,
+	) -> Result<bool> {
+		self.collect(exprs, item, true)?;
+		Ok(self.owned[index])
+	}
 }
 
 struct Builder<'a, 'hir> {
@@ -358,26 +594,13 @@ impl Builder<'_, '_> {
 		self.envelope = Some((pair, *delta));
 		Ok(())
 	}
-	fn own(&mut self, item: &hir::ItemFn<'_>) -> Result<()> {
-		let mut pending = Vec::new();
-		super::super::hir_walk::block(&item.body, &mut pending)?;
-		while let Some(id) = pending.pop() {
-			self.charge(1)?;
-			if self.owned[id.index()] {
-				continue;
-			}
-			self.owned[id.index()] = true;
-			super::super::hir_walk::children(self.exprs.get(id).kind, &mut pending)?;
-			if self.bounded && pending.len() > NODES {
-				return Err(limit());
-			}
-		}
-		Ok(())
-	}
 	fn factory_fact(&self, call: hir::Call) -> Fact {
 		let hir::Call::Meta { hash } = call else {
 			return Fact::Plain;
 		};
+		if let Some(fact) = typed_fact(self.context, hash) {
+			return fact;
+		}
 		let Some(native) = self.context.opaque.factories.get(&hash) else {
 			return Fact::Plain;
 		};
@@ -390,15 +613,47 @@ impl Builder<'_, '_> {
 		}
 	}
 
-	fn direct_method(&self, id: hir::ExprId) -> bool {
-		matches!(self.exprs.get(id).kind, hir::ExprKind::Call(c) if matches!(c.call, hir::Call::Associated { .. }))
+	fn typed_factory(&self, id: hir::ExprId) -> bool {
+		matches!(self.exprs.get(id).kind,hir::ExprKind::Call(c) if matches!(c.call,hir::Call::Meta{hash} if typed_plan(self.context,hash).is_some()))
 	}
 
-	/// Only a resolved, exhaustive Ok/Err pair directly consuming a method
-	/// result can reveal an exact native error. Guards and nested patterns
+	fn direct_method(&self, id: hir::ExprId) -> bool {
+		matches!(self.exprs.get(id).kind, hir::ExprKind::Call(c) if matches!(c.call, hir::Call::Associated { .. }))
+			|| matches!(self.exprs.get(id).kind,hir::ExprKind::Binary(b) if binary_protocol(b.op).is_some())
+	}
+
+	fn direct_protocol(&self, owner: Hash, protocol: &'static crate::runtime::Protocol) -> bool {
+		let key = Hash::associated_function(owner, protocol);
+		self.context
+			.opaque
+			.methods
+			.get(&key)
+			.is_some_and(|t| t.hash == owner)
+			&& self
+				.context
+				.host(key)
+				.is_some_and(|b| b.signature.output == crate::host::HostOutputKind::Direct)
+	}
+
+	fn shape_factory(&self, hash: Hash) -> bool {
+		self.context
+			.host(hash)
+			.is_some_and(|b| b.policy == crate::host::InputPolicy::FileShape)
+	}
+
+	fn direct_shape(&self, expr: &hir::Expr<'_>) -> bool {
+		matches!(expr.kind, hir::ExprKind::Call(call)
+			if matches!(call.call, hir::Call::Meta { hash } if self.shape_factory(hash)))
+	}
+
+	/// Only a resolved, exhaustive Ok/Err pair directly consuming a checked
+	/// call can reveal a native payload. Guards and nested patterns
 	/// retain the ordinary pattern checks.
 	fn match_projections(&mut self, m: &hir::ExprMatch<'_>) -> Result<bool> {
-		if !self.direct_method(m.expr) {
+		if !self.direct_method(m.expr)
+			&& !self.direct_shape(self.exprs.get(m.expr))
+			&& !self.typed_factory(m.expr)
+		{
 			return Ok(false);
 		}
 		let [first, second] = m.branches else {
@@ -423,7 +678,7 @@ impl Builder<'_, '_> {
 		Ok(true)
 	}
 
-	fn graph(&mut self, item: &hir::ItemFn<'_>) -> Result<()> {
+	fn graph(&mut self, item: &hir::ItemFn<'_>, file: bool) -> Result<()> {
 		self.block(&item.body)?;
 		for arg in item.args {
 			let hir::FnArg::Pat(arg) = arg;
@@ -445,6 +700,9 @@ impl Builder<'_, '_> {
 					self.edge(i, n)?;
 				}
 				E::Group(v) | E::Await(v) => self.edge(i, v.index())?,
+				E::Fn(hash) if self.shape_factory(hash) => {
+					self.nodes[i].seed = Fact::Constructor(hash);
+				}
 				E::Try(v) => {
 					if let E::Call(call) = self.exprs.get(v).kind {
 						if let Fact::ResultOfNative(hash) = self.factory_fact(call.call) {
@@ -453,8 +711,23 @@ impl Builder<'_, '_> {
 							continue;
 						}
 					}
-					if self.direct_method(v) {
-						self.nodes[v.index()].typed_use = Some(TypedUse::Try);
+					let mut inner = v;
+					while let E::Group(child) = self.exprs.get(inner).kind {
+						self.charge(1)?;
+						inner = child;
+					}
+					if self.direct_method(inner)
+						|| self.typed_factory(inner)
+						|| matches!(self.exprs.get(v).kind, E::Call(call) if matches!(call.call, hir::Call::Var{..} | hir::Call::Expr{..}))
+					{
+						let mut at = v;
+						loop {
+							self.nodes[at.index()].typed_use = Some(TypedUse::Try);
+							let E::Group(next) = self.exprs.get(at).kind else {
+								break;
+							};
+							at = next;
+						}
 						self.nodes[i].projection = Projection::Success;
 					}
 					self.edge(i, v.index())?;
@@ -500,21 +773,105 @@ impl Builder<'_, '_> {
 					self.block(&f.body)?;
 					self.nodes[i].seed = Fact::Plain;
 				}
+				E::CallClosure(c) if file && !c.captures.is_empty() => {
+					self.nodes[i].projection = Projection::Capture;
+					for &var in c.captures {
+						let node = self.variable(var)?;
+						self.edge(i, node)?;
+					}
+				}
 				E::Call(c) => match c.call {
-					hir::Call::Associated { target, hash, .. } => {
+					hir::Call::Meta { hash }
+						if hash == crate::hash_in!(crate, ::std::clone::clone)
+							&& c.args.len() == 1 =>
+					{
+						self.edge(i, c.args[0].index())?;
+					}
+					hir::Call::Meta { hash }
+						if file
+							&& c.args.len() == 1
+							&& self.context.lookup_function(hash).is_none()
+							&& !self.context.opaque.factories.contains_key(&hash)
+							&& hash != Hash::type_hash(["main"]) =>
+					{
+						// Provisional until all source bodies have been observed.
+						self.nodes[i].projection = Projection::Forward(hash);
+						self.edge(i, c.args[0].index())?;
+					}
+					hir::Call::Var { name } => {
+						let n = self.variable(name)?;
+						self.nodes[i].projection = Projection::Invoke;
+						self.edge(i, n)?;
+					}
+					hir::Call::Expr { expr } => {
+						self.nodes[i].projection = Projection::Invoke;
+						self.edge(i, expr.index())?;
+					}
+					hir::Call::Associated {
+						target,
+						hash,
+						name_hash,
+						..
+					} => {
+						if hash == name_hash
+							&& hash == Hash::ident("unwrap")
+							&& c.args.is_empty()
+							&& self.direct_shape(self.exprs.get(target))
+						{
+							self.nodes[target.index()].unwrapped = true;
+						}
 						self.nodes[i].projection = Projection::Method(hash);
 						self.edge(i, target.index())?;
 					}
 					_ => self.nodes[i].seed = self.factory_fact(c.call),
 				},
+				E::Binary(b) if file && binary_protocol(b.op).is_some() => {
+					self.nodes[i].projection =
+						Projection::Method(binary_protocol(b.op).unwrap().hash);
+					self.edge(i, b.lhs.index())?;
+				}
+				E::Index(x)
+					if file
+						&& matches!(
+							self.exprs.get(x.index).kind,
+							E::Lit(hir::Lit::Signed(_) | hir::Lit::Unsigned(_))
+						) =>
+				{
+					self.nodes[i].projection = Projection::Element;
+					self.edge(i, x.target.index())?;
+				}
+				E::FieldAccess(f)
+					if file
+						&& matches!(
+							f.expr_field,
+							hir::ExprField::Index(_) | hir::ExprField::Ident(_)
+						) =>
+				{
+					self.nodes[i].projection = match f.expr_field {
+						hir::ExprField::Index(index) => Projection::Field(index),
+						_ => Projection::Element,
+					};
+					self.edge(i, f.expr.index())?;
+				}
 				E::Tuple(s) | E::Vec(s) => {
-					self.nodes[i].seed = Fact::Plain;
+					if file && !s.items.is_empty() {
+						self.nodes[i].projection = Projection::Pack;
+					} else {
+						self.nodes[i].seed = Fact::Plain;
+					}
 					for v in s.items {
 						self.edge(i, v.index())?;
 					}
 				}
 				E::Object(o) => {
-					self.nodes[i].seed = Fact::Plain;
+					if file
+						&& !o.assignments.is_empty()
+						&& matches!(o.kind, hir::ExprObjectKind::Anonymous)
+					{
+						self.nodes[i].projection = Projection::Pack;
+					} else {
+						self.nodes[i].seed = Fact::Plain;
+					}
 					for a in o.assignments {
 						self.edge(i, a.assign.index())?;
 					}
@@ -526,8 +883,8 @@ impl Builder<'_, '_> {
 						self.nodes[i].seed = Fact::Plain;
 					}
 				}
-				// All supported projection sources are plain: host value projection
-				// is refused below. Restored state reads are seeded separately.
+				// Other host projections are refused below. Restored state
+				// reads are seeded separately.
 				_ => self.nodes[i].seed = Fact::Plain,
 			}
 		}
@@ -603,6 +960,9 @@ impl Builder<'_, '_> {
 			return false;
 		};
 		let key = Hash::associated_function(*receiver, hash);
+		if typed_plan(self.context, key).is_some() {
+			return true;
+		}
 		match self
 			.context
 			.host(key)
@@ -626,6 +986,7 @@ impl Builder<'_, '_> {
 		facts: &[Fact],
 		is_entry: bool,
 		file_main: bool,
+		analysis: &mut Analysis<'_, '_>,
 	) -> Result<()> {
 		let host = |id: hir::ExprId| facts.get(id.index()).is_some_and(|f| f.opaque());
 		let variable = |v: hir::Variable| {
@@ -666,6 +1027,7 @@ impl Builder<'_, '_> {
 			Ok(())
 		};
 		block(&item.body)?;
+		let mut capture_work = WORK.saturating_sub(self.work);
 		if !is_entry {
 			if let Some(v) = item.body.value {
 				plain(v, self.exprs.get(v).span, Refusal::OpaqueReturn)?;
@@ -681,14 +1043,49 @@ impl Builder<'_, '_> {
 				&& self.nodes[i].typed_use != Some(TypedUse::Try)
 				&& !(file_main
 					&& self.nodes[i].typed_use == Some(TypedUse::Match)
-					&& self.matchable_file_result(e, facts))
+					&& (self.direct_shape(e)
+						|| matches!(e.kind,hir::ExprKind::Call(c) if matches!(c.call,hir::Call::Meta{hash} if typed_plan(self.context,hash).is_some()))
+						|| self.matchable_file_result(e, facts)))
 			{
 				return Err(fail(e.span, Refusal::OpaqueOperation));
 			}
-			if let Some(Fact::NativeErrorResult(error)) = facts.get(i) {
+			if let Some(Fact::Tree(Shape::Result(_, err))) = facts.get(i) {
+				let rendered = match err {
+					Shape::Any(h, _) => {
+						analysis.owner == Hash::type_hash(["main"])
+							&& self
+								.context
+								.opaque
+								.types
+								.get(h)
+								.is_some_and(|r| r.descriptor.display.is_some())
+					}
+					_ => !err.contains_native(),
+				};
+				if !file_main
+					|| !(self.nodes[i].typed_use == Some(TypedUse::Match)
+						|| rendered && self.nodes[i].typed_use == Some(TypedUse::Try))
+				{
+					return Err(fail(e.span, Refusal::OpaqueOperation));
+				}
+			}
+			if let Some(Fact::NativeErrorResult(error) | Fact::NativeResult(_, error)) =
+				facts.get(i)
+			{
 				let use_site = self.nodes[i].typed_use;
+				// Only the public FILE entry renders an escaping Err. A helper
+				// could otherwise pass an untracked native value to its caller.
+				let rendered = file_main
+					&& self.context.opaque.file_dispatch
+					&& analysis.owner == Hash::type_hash(["main"])
+					&& self
+						.context
+						.opaque
+						.types
+						.get(error)
+						.is_some_and(|r| r.descriptor.display.is_some());
 				if !(use_site == Some(TypedUse::Match)
-					|| is_entry && use_site == Some(TypedUse::Try))
+					|| (is_entry || rendered) && use_site == Some(TypedUse::Try))
 				{
 					return Err(fail(e.span, Refusal::OpaqueOperation));
 				}
@@ -702,6 +1099,17 @@ impl Builder<'_, '_> {
 				E::Variable(v) if Some(v) == self.state => {
 					if !self.state_uses[i] {
 						return Err(fail(e.span, Refusal::OpaqueEnvelope));
+					}
+				}
+				E::Fn(hash) if file_main && self.shape_factory(hash) => {
+					let native = self
+						.context
+						.opaque
+						.factories
+						.get(&hash)
+						.ok_or_else(|| fail(e.span, Refusal::OpaqueReceiver))?;
+					if !self.has_checked_native(native.hash) {
+						return Err(fail(e.span, Refusal::OpaqueReceiver));
 					}
 				}
 				E::Fn(hash)
@@ -718,6 +1126,13 @@ impl Builder<'_, '_> {
 					}
 					let introduced = match c.call {
 						hir::Call::Meta { hash } => {
+							if !file_main
+								&& self.context.host(hash).is_some_and(|b| {
+									b.signature.output == crate::host::HostOutputKind::Direct
+										|| b.policy == crate::host::InputPolicy::FileShape
+								}) {
+								return Err(fail(e.span, Refusal::OpaqueEntry));
+							}
 							let factory = self.context.opaque.factories.get(&hash);
 							if !c.args.is_empty()
 								&& factory
@@ -743,6 +1158,12 @@ impl Builder<'_, '_> {
 					if introduced.is_some_and(|ty| !self.has_checked_native(ty)) {
 						return Err(fail(e.span, Refusal::OpaqueReceiver));
 					}
+					let mut typed_args = match c.call {
+						hir::Call::Meta { hash } => {
+							typed_plan(self.context, hash).map(|plan| plan.arguments)
+						}
+						_ => None,
+					};
 					let mut pair_argument = None;
 					if let hir::Call::Associated {
 						target,
@@ -751,11 +1172,55 @@ impl Builder<'_, '_> {
 						..
 					} = c.call
 					{
+						if file_main
+							&& hash == name_hash
+							&& hash == Hash::ident("unwrap")
+							&& c.args.is_empty()
+							&& self.direct_shape(self.exprs.get(target))
+						{
+							continue;
+						}
+						if file_main
+							&& hash == name_hash
+							&& c.args.is_empty()
+							&& (hash == Hash::ident("unwrap")
+								&& matches!(
+									facts.get(target.index()),
+									Some(Fact::Tree(Shape::Option(_)))
+								)
+								|| hash == Hash::ident("len")
+									&& matches!(
+										facts.get(target.index()),
+										Some(Fact::Tree(Shape::Vector(_)))
+									)) {
+							continue;
+						}
 						if host(target) {
 							let Fact::Exact(ty) = facts[target.index()] else {
 								return Err(fail(e.span, Refusal::OpaqueReceiver));
 							};
 							let key = Hash::associated_function(ty, hash);
+							typed_args = typed_plan(self.context, key)
+								.and_then(|plan| plan.arguments.get(1..));
+							// Fixed inline families can register direct calls without
+							// late dispatch. Both know the registered method name.
+							// The installed ABI only promises a receiver refusal.
+							if file_main
+								&& (self.context.opaque.file_dispatch
+									|| self
+										.context
+										.opaque
+										.types
+										.get(&ty)
+										.is_some_and(|r| r.descriptor.inline.is_some()))
+								&& hash == name_hash
+								&& !self.context.opaque.methods.contains_key(&key)
+								&& !self.context.opaque.factories.contains_key(&key)
+								&& self.context.lookup_function(key).is_some()
+							{
+								analysis.missing = Some(key);
+								return Err(fail(e.span, Refusal::Native));
+							}
 							let arity = match self.context.opaque.producer_outputs.get(&key) {
 								Some(output) if self.has_checked_native(output.hash) => {
 									if self.context.opaque.file_unary.contains_key(&key) {
@@ -788,6 +1253,18 @@ impl Builder<'_, '_> {
 									}
 								}
 								Some(_) => return Err(fail(e.span, Refusal::OpaqueReceiver)),
+								None if let Some(binding) =
+									self.context.host(key).filter(|b| {
+										b.signature.output == crate::host::HostOutputKind::Direct
+									}) =>
+								{
+									if !file_main {
+										return Err(fail(e.span, Refusal::OpaqueEntry));
+									}
+									usize::from(binding.signature.arity)
+										.checked_sub(1)
+										.ok_or_else(|| fail(e.span, Refusal::Arity))?
+								}
 								None if self
 									.context
 									.host(key)
@@ -814,12 +1291,63 @@ impl Builder<'_, '_> {
 							}
 						}
 					}
+					if file_main
+						&& matches!(c.call,hir::Call::Meta{hash} if hash==crate::hash_in!(crate,::std::ops::eq))
+						&& c.args.len() == 2
+						&& matches!(facts.get(c.args[0].index()),Some(Fact::Exact(h)) if facts.get(c.args[1].index())==Some(&Fact::Exact(*h)) && self.direct_protocol(*h,&crate::runtime::Protocol::EQ))
+					{
+						continue;
+					}
+					if file_main
+						&& matches!(c.call, hir::Call::Meta{hash} if hash == crate::hash_in!(crate, ::std::clone::clone))
+						&& c.args.len() == 1
+						&& matches!(facts.get(c.args[0].index()),Some(Fact::Exact(owner)) if self.direct_protocol(*owner, &crate::runtime::Protocol::CLONE))
+					{
+						continue;
+					}
+					if file_main
+						&& matches!(facts.get(i), Some(Fact::Exact(_) | Fact::Container(_)))
+					{
+						if let Projection::Forward(hash) = self.nodes[i].projection {
+							let at = Location {
+								start: e.span.start.0,
+								end: e.span.end.0,
+								..analysis.function_at
+							};
+							analysis.files.forwards.try_push((hash, at))?;
+							continue;
+						}
+					}
 					let drop = matches!(c.call,hir::Call::Meta{hash} if hash==Hash::type_hash(crate::item!(::std::mem::drop)));
 					let input = match c.call {
 						hir::Call::Meta { hash } => self.context.opaque.producer_inputs.get(&hash),
 						_ => pair_argument,
 					};
-					if let Some(input) = input {
+					if let Some(params) = typed_args {
+						use crate::runtime::conversion::{Conversion as C, Parameter as P};
+						if !file_main || params.len() != c.args.len() {
+							return Err(fail(e.span, Refusal::Arity));
+						}
+						for (a, param) in c.args.iter().zip(params) {
+							if matches!(param, P::FromValue(C::Value))
+								&& matches!(facts.get(a.index()),Some(Fact::Exact(h)) if self.has_checked_native(*h))
+							{
+								continue;
+							}
+							if let P::Shared(C::Any(hash, _))
+							| P::Exclusive(C::Any(hash, _))
+							| P::FromValue(C::Any(hash, _)) = param
+							{
+								if !self.has_checked_native(*hash)
+									|| facts.get(a.index()) != Some(&Fact::Exact(*hash))
+								{
+									return Err(fail(e.span, Refusal::OpaqueArgument));
+								}
+							} else {
+								p(*a, Refusal::OpaqueArgument)?;
+							}
+						}
+					} else if let Some(input) = input {
 						let [arg] = c.args else {
 							return Err(fail(e.span, Refusal::Arity));
 						};
@@ -837,6 +1365,17 @@ impl Builder<'_, '_> {
 						hir::Call::Meta { hash } if hash == Hash::type_hash(["main"]) => {
 							return Err(fail(e.span, Refusal::OpaqueEnvelope));
 						}
+						hir::Call::Var { name }
+							if file_main
+								&& self.variables.get(&name).is_some_and(|id| {
+									matches!(facts[*id], Fact::Constructor(_) | Fact::Callable)
+								}) => {}
+						hir::Call::Expr { expr }
+							if file_main
+								&& matches!(
+									facts.get(expr.index()),
+									Some(Fact::Constructor(_) | Fact::Callable)
+								) => {}
 						hir::Call::Var { name } if variable(name) => {
 							return Err(fail(e.span, Refusal::OpaqueOperation));
 						}
@@ -848,8 +1387,58 @@ impl Builder<'_, '_> {
 					if c.captures.iter().any(|v| Some(*v) == self.state) {
 						return Err(fail(e.span, Refusal::OpaqueEnvelope));
 					}
-					if c.captures.iter().any(|v| variable(*v)) {
-						return Err(fail(e.span, Refusal::OpaqueCapture));
+					if !c.captures.iter().any(|v| variable(*v)) {
+						continue;
+					}
+					let reject = || fail(e.span, Refusal::OpaqueCapture);
+					if !file_main || c.do_move || facts.get(i) != Some(&Fact::Callable) {
+						return Err(reject());
+					}
+					capture_work = capture_work
+						.checked_sub(analysis.closures.len())
+						.and_then(|v| v.checked_sub(c.captures.len()))
+						.ok_or_else(limit)?;
+					if !analysis
+						.closures
+						.iter()
+						.any(|(key, body)| *key == c.hash && body.captures == c.captures)
+					{
+						return Err(reject());
+					}
+					let mut values = Vec::try_with_capacity(c.captures.len())?;
+					for &v in c.captures {
+						let fact = facts[*self.variables.get(&v).ok_or_else(reject)?];
+						let (Fact::Exact(ty) | Fact::Container(ty)) = fact else {
+							return Err(reject());
+						};
+						let reg = self.context.opaque.types.get(&ty).ok_or_else(reject)?;
+						if reg.descriptor.inline.is_none() {
+							capture_work = capture_work
+								.checked_sub(self.context.opaque.factories.len())
+								.ok_or_else(limit)?;
+							if !self
+								.context
+								.opaque
+								.factories
+								.iter()
+								.any(|(&key, native)| native.hash == ty && self.shape_factory(key))
+							{
+								return Err(reject());
+							}
+						}
+						values.try_push((v, fact))?;
+					}
+					let capture = Capture {
+						owner: analysis.owner,
+						values,
+					};
+					if analysis
+						.files
+						.captures
+						.try_insert(c.hash, capture)?
+						.is_some()
+					{
+						return Err(reject());
 					}
 				}
 				E::AsyncBlock(c) => {
@@ -860,6 +1449,11 @@ impl Builder<'_, '_> {
 						return Err(fail(e.span, Refusal::OpaqueCapture));
 					}
 				}
+				// A Pack fact survives the join only if every element is an
+				// exact native of the same owner. Writes to elements, container
+				// methods, pattern bindings and calls across bodies remain closed.
+				E::Tuple(_) | E::Vec(_) | E::Object(_)
+					if file_main && matches!(facts.get(i), Some(Fact::Container(_))) => {}
 				E::Tuple(s) | E::Vec(s)
 					if !self.envelope.is_some_and(|(pair, _)| pair.index() == i) =>
 				{
@@ -880,11 +1474,47 @@ impl Builder<'_, '_> {
 						p(a.lhs, Refusal::OpaqueOperation)?;
 					}
 				}
+				E::Binary(b)
+					if file_main
+						&& matches!(
+							b.op,
+							crate::ast::BinOp::Eq(..) | crate::ast::BinOp::Neq(..)
+						)
+						&& matches!(facts.get(b.lhs.index()),Some(Fact::Exact(owner)) if facts.get(b.rhs.index()) == Some(&Fact::Exact(*owner))
+						&& self.direct_protocol(*owner, &crate::runtime::Protocol::PARTIAL_EQ)) => {}
+				E::Binary(b)
+					if file_main
+						&& let Some(protocol) = binary_protocol(b.op)
+						&& let Some(Fact::Exact(owner)) = facts.get(b.lhs.index())
+						&& self.direct_protocol(*owner, protocol)
+						&& let Some(plan) = typed_plan(
+							self.context,
+							Hash::associated_function(*owner, protocol),
+						)
+						&& match plan.arguments.get(1) {
+							Some(crate::runtime::conversion::Parameter::FromValue(
+								Shape::Value,
+							)) => match facts.get(b.rhs.index()) {
+								Some(Fact::Plain) => true,
+								Some(Fact::Exact(h)) => self.has_checked_native(*h),
+								_ => false,
+							},
+							_ => facts.get(b.rhs.index()) == Some(&Fact::Exact(*owner)),
+						} => {}
 				E::Binary(b) => {
 					p(b.lhs, Refusal::OpaqueOperation)?;
 					p(b.rhs, Refusal::OpaqueOperation)?;
 				}
 				E::Unary(u) => p(u.expr, Refusal::OpaqueOperation)?,
+				E::Index(_) | E::FieldAccess(_)
+					if file_main
+						&& matches!(
+							self.nodes[i].projection,
+							Projection::Element | Projection::Field(_)
+						)
+						&& (matches!(facts.get(i), Some(Fact::Exact(_) | Fact::Tree(_)))
+							|| matches!(e.kind,E::FieldAccess(f) if matches!(facts.get(f.expr.index()),Some(Fact::Tree(Shape::Tuple(_)))) && facts.get(i)==Some(&Fact::Plain))) =>
+					{}
 				E::Index(x) if !self.restored[i] => {
 					p(x.target, Refusal::OpaqueOperation)?;
 					p(x.index, Refusal::OpaqueOperation)?;
@@ -941,7 +1571,12 @@ impl Builder<'_, '_> {
 							|| (node.typed_use == Some(TypedUse::Try)
 								&& matches!(
 									facts.get(v.index()),
-									Some(Fact::NativeErrorResult(_) | Fact::ResultOfNative(_))
+									Some(
+										Fact::NativeErrorResult(_)
+											| Fact::ResultOfNative(_)
+											| Fact::NativeResult(..)
+											| Fact::Tree(Shape::Result(..))
+									)
 								))
 					}) =>
 				{
@@ -965,7 +1600,12 @@ impl Builder<'_, '_> {
 				E::Match(m) => {
 					if !matches!(
 						facts.get(m.expr.index()),
-						Some(Fact::NativeErrorResult(_) | Fact::ResultOfNative(_))
+						Some(
+							Fact::NativeErrorResult(_)
+								| Fact::ResultOfNative(_)
+								| Fact::NativeResult(..)
+								| Fact::Tree(Shape::Result(..))
+						)
 					) {
 						p(m.expr, Refusal::OpaquePattern)?;
 					}
@@ -994,31 +1634,35 @@ impl Builder<'_, '_> {
 	}
 }
 
-pub(crate) fn analyze(
+pub(super) fn analyze(
+	mut body: Body,
 	exprs: &hir::Exprs<'_>,
 	item: &hir::ItemFn<'_>,
 	context: &Context,
-	contract: Option<&Envelope>,
-	is_entry: bool,
+	session: Option<(&Envelope, bool)>,
 	captures: &[hir::Variable],
+	analysis: &mut Analysis<'_, '_>,
 ) -> Result<Proof> {
+	let contract = session.map(|(c, _)| c);
+	let is_entry = session.is_some_and(|(_, entry)| entry);
 	// No host fact can arise without a verified host binding or an enrolled
 	// reference in this input. Still validate the wrapper and state escape.
-	let bounded = contract.is_some_and(|c| c.bindings.iter().any(|b| b.host.is_some()))
+	let bounded = analysis.incoming.is_some() || contract.is_some_and(|c| c.bindings.iter().any(|b| b.host.is_some()))
 		|| exprs.expressions().any(|e| match e.kind {
 			hir::ExprKind::Fn(h) => context.opaque.factories.contains_key(&h) || context.opaque.methods.contains_key(&h),
 			hir::ExprKind::Type(t) => context.opaque.types.contains_key(&t.into_hash()),
 			hir::ExprKind::Call(c) => matches!(c.call, hir::Call::Meta { hash } if context.opaque.factories.contains_key(&hash) || context.opaque.methods.contains_key(&hash)),
 			_ => false,
 		});
+	body.collect(exprs, item, bounded)?;
 	let mut b = Builder {
 		exprs,
 		context,
-		owned: Vec::new(),
+		owned: body.owned,
 		nodes: Vec::new(),
 		variables: crate::alloc::HashMap::new(),
 		bounded,
-		work: 0,
+		work: body.work,
 		restores: Vec::new(),
 		state_uses: Vec::new(),
 		restored: Vec::new(),
@@ -1026,7 +1670,6 @@ pub(crate) fn analyze(
 		envelope: None,
 	};
 	for _ in exprs.expressions() {
-		b.owned.try_push(false)?;
 		b.state_uses.try_push(false)?;
 		b.restored.try_push(false)?;
 		if bounded {
@@ -1038,23 +1681,25 @@ pub(crate) fn analyze(
 			b.envelope(item, c)?;
 		}
 	}
-	b.own(item)?;
 	if !bounded {
-		b.validate(item, &[], is_entry, contract.is_none())?;
+		b.validate(item, &[], is_entry, contract.is_none(), analysis)?;
 		return Ok(Proof {
 			facts: Vec::new(),
 			returned_delta: b.envelope.map(|(_, delta)| delta),
 		});
 	}
-	// Host value captures are rejected by the creating body's proof. Captures in
-	// an admitted closure are therefore plain, including across old programs.
-	for capture in captures {
+	// A file-local closure has no independent authority over its inputs.
+	// Seed just the identities certified at its unique creation site.
+	for (index, capture) in captures.iter().enumerate() {
 		let id = b.variable(*capture)?;
-		b.nodes[id].seed = Fact::Plain;
+		b.nodes[id].seed = analysis
+			.incoming
+			.as_ref()
+			.map_or(Fact::Plain, |c| c.values[index].1);
 	}
-	b.graph(item)?;
+	b.graph(item, contract.is_none())?;
 	let facts = b.solve()?;
-	b.validate(item, &facts, is_entry, contract.is_none())?;
+	b.validate(item, &facts, is_entry, contract.is_none(), analysis)?;
 	Ok(Proof {
 		facts,
 		returned_delta: b.envelope.map(|(_, delta)| delta),

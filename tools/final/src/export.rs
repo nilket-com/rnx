@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 12] = [
+const STEPS: [Step; 13] = [
+	Step::Sources(&HOST_BRIDGE),
 	Step::Sources(&SCRIPTS),
 	Step::Sources(&PACKED_VALUES),
 	Step::Sources(&REMEMBERED),
@@ -376,6 +377,14 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const HOST_BRIDGE: Sources = Sources {
+	added: &[
+		"execution/code/file_operators.rs",
+		"execution/heap/host_graph.rs",
+		"runtime/conversion.rs",
+	],
+	removed: &[],
+};
 const SCRIPTS: Sources = Sources {
 	added: &["worker/scripts.rs"],
 	removed: &[],
@@ -919,9 +928,11 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let arrays_bytes = SCRIPTS.undo(newest.as_bytes(), map[0][1])?;
-		let arrays = std::str::from_utf8(&arrays_bytes)?;
-		let prior_bytes = PACKED_VALUES.undo(&arrays_bytes, map[0][1])?;
+		let scripts_bytes = HOST_BRIDGE.undo(newest.as_bytes(), map[0][1])?;
+		let scripts_layout = std::str::from_utf8(&scripts_bytes)?;
+		let packed_bytes = SCRIPTS.undo(&scripts_bytes, map[0][1])?;
+		let packed_layout = std::str::from_utf8(&packed_bytes)?;
+		let prior_bytes = PACKED_VALUES.undo(&packed_bytes, map[0][1])?;
 		let prior = std::str::from_utf8(&prior_bytes)?;
 		let collected_bytes = REMEMBERED.undo(&prior_bytes, map[0][1])?;
 		let collected = std::str::from_utf8(&collected_bytes)?;
@@ -956,8 +967,20 @@ mod tests {
 		let only = |expected: &str| -> Result<()> {
 			let layout = approve(expected)?;
 			let layouts = [
-				newest, arrays, prior, collected, methods, futures, modular, embedded, published,
-				previous, base, middle, original,
+				newest,
+				scripts_layout,
+				packed_layout,
+				prior,
+				collected,
+				methods,
+				futures,
+				modular,
+				embedded,
+				published,
+				previous,
+				base,
+				middle,
+				original,
 			];
 			for (depth, other) in layouts.into_iter().enumerate() {
 				if other == expected {
@@ -967,7 +990,16 @@ mod tests {
 				}
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
-				newest, arrays, prior, collected, methods, futures, modular, embedded, published,
+				newest,
+				scripts_layout,
+				packed_layout,
+				prior,
+				collected,
+				methods,
+				futures,
+				modular,
+				embedded,
+				published,
 				previous,
 			]
 			.contains(&expected)
@@ -1330,27 +1362,30 @@ mod tests {
 		fs::write(&remembered, [])?;
 		assert!(approve(collected).is_err());
 		only(prior)?;
-		let mut packed = Vec::new();
-		for leaf in PACKED_VALUES.added {
-			let path = root.0.join(Sources::path(map[0][1], leaf));
-			fs::create_dir_all(path.parent().unwrap())?;
-			fs::write(&path, [])?;
-			packed.push(path);
-			assert!(approve(prior).is_err());
-		}
-		only(arrays)?;
-		for path in &packed {
-			fs::remove_file(path)?;
-			assert!(approve(arrays).is_err());
-			fs::write(path, [])?;
-		}
-		let scripts = root.0.join(Sources::path(map[0][1], SCRIPTS.added[0]));
-		fs::create_dir_all(scripts.parent().unwrap())?;
-		fs::write(&scripts, [])?;
-		assert!(approve(arrays).is_err());
-		only(newest)?;
-		fs::remove_file(&scripts)?;
-		only(arrays)?;
+		let add_sources = |sources: &Sources, before: &str, after: &str| -> Result<Vec<PathBuf>> {
+			let mut paths = Vec::new();
+			for leaf in sources.added {
+				let path = root.0.join(Sources::path(map[0][1], leaf));
+				fs::create_dir_all(path.parent().unwrap())?;
+				fs::write(&path, [])?;
+				paths.push(path);
+				assert!(approve(before).is_err());
+			}
+			only(after)?;
+			for path in &paths {
+				fs::remove_file(path)?;
+				assert!(approve(after).is_err());
+				fs::write(path, [])?;
+			}
+			Ok(paths)
+		};
+		let packed = add_sources(&PACKED_VALUES, prior, packed_layout)?;
+		let scripts = add_sources(&SCRIPTS, packed_layout, scripts_layout)?;
+		let bridge = add_sources(&HOST_BRIDGE, scripts_layout, newest)?;
+		bridge.iter().try_for_each(fs::remove_file)?;
+		only(scripts_layout)?;
+		scripts.iter().try_for_each(fs::remove_file)?;
+		only(packed_layout)?;
 		packed.iter().try_for_each(fs::remove_file)?;
 		only(prior)?;
 		fs::remove_file(&remembered)?;

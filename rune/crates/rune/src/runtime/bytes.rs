@@ -2,6 +2,7 @@
 //!
 //! [Value::Bytes]: crate::Value::Bytes.
 
+use super::conversion::Conversion;
 use core::fmt;
 use core::ops;
 
@@ -448,6 +449,8 @@ impl AsRef<[u8]> for Bytes {
 }
 
 impl UnsafeToRef for [u8] {
+	const __RUNE_REF: Conversion = Conversion::any::<Bytes>();
+
 	type Guard = RawAnyGuard;
 
 	#[inline]
