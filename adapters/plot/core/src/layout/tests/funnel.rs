@@ -110,7 +110,7 @@ fn a_funnel_refuses_what_is_no_stage() {
 		error(&c),
 		(
 			"items[0].figure[2]".into(),
-			"a funnel has no axes, rules or panel".into()
+			"a funnel has no axes, rules, shapes or panel".into()
 		)
 	);
 	let c = funnel(None, false, &[("a", 1e308), ("b", 5e-324)]);

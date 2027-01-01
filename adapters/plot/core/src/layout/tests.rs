@@ -12,6 +12,7 @@ mod order;
 mod pie;
 mod point_names;
 mod range_bars;
+mod shapes;
 mod stack;
 mod violin;
 mod waterfall;
@@ -88,7 +89,9 @@ fn marks(chart: &Chart, inner: Inner) -> Result<Vec<Shape>, Error> {
 	let at = Paths { item: 0, chart };
 	let parts = parts(&at)?;
 	let plan = plan(&at, &parts, &mut Budget::new(0, 0))?;
+	let fonts = Fonts::new(&[]).unwrap();
 	let mut draw = Draw {
+		measure: &Measure { fonts: &fonts },
 		at: &at,
 		plan: &plan,
 		inner,
@@ -101,7 +104,7 @@ fn marks(chart: &Chart, inner: Inner) -> Result<Vec<Shape>, Error> {
 		named: Vec::new(),
 		most: 0,
 	};
-	draw.draw(&mut { crate::MAX_SHAPES })?;
+	draw.draw(&mut Budget::new(0, 0))?;
 	Ok(draw.out)
 }
 fn whole(chart: &Chart) -> Result<Vec<Shape>, Error> {

@@ -216,6 +216,9 @@ impl Fields<'_> {
 						label: self.get("label").map(|_| string("label")).transpose()?,
 					}));
 				}
+				"path" | "polygon" | "text" | "points" => {
+					return self.shapes(kind, budget).map(Part::Shapes);
+				}
 				_ => self.mark_kind(kind)?,
 			};
 			let mut optional = |key: &str| self.get(key).map(|_| string(key)).transpose();
@@ -494,7 +497,7 @@ impl Fields<'_> {
 			}
 			_ => {
 				return Err(format!(
-					"{}.kind: expected title, x_axis, y_axis, x_rule, y_rule, palette, markers, panel, focus, series_order, legend, line, fill_between, area, candlestick, pie, funnel, dial, radar, parallel, bar, waterfall, scatter, bubble, histogram, box, violin, hexbin or heatmap",
+					"{}.kind: expected title, x_axis, y_axis, x_rule, y_rule, palette, markers, panel, focus, series_order, legend, line, fill_between, area, candlestick, pie, funnel, dial, radar, parallel, bar, waterfall, scatter, bubble, histogram, box, violin, hexbin, heatmap, path, polygon, text or points",
 					self.path
 				));
 			}
@@ -523,7 +526,7 @@ enum Cell {
 }
 
 impl Input<'_> {
-	fn figure_string(self, path: &str, budget: &mut Budget) -> Result<String> {
+	pub(super) fn figure_string(self, path: &str, budget: &mut Budget) -> Result<String> {
 		self.string(path, |s| {
 			charge(
 				&mut budget.figure_bytes,
@@ -544,7 +547,7 @@ impl Input<'_> {
 		}
 	}
 
-	fn bounds(self, path: &str) -> Result<(f64, f64)> {
+	pub(super) fn bounds(self, path: &str) -> Result<(f64, f64)> {
 		self.vector(path, |v| {
 			if v.len() != 2 {
 				return Err(format!("{path}: expected [low, high]"));
@@ -555,6 +558,21 @@ impl Input<'_> {
 			};
 			Ok((end(0)?, end(1)?))
 		})
+	}
+
+	/// A number, a name or nothing.
+	pub(super) fn position(
+		self,
+		path: &str,
+		budget: &mut Budget,
+	) -> Result<Option<std::result::Result<f64, String>>> {
+		Ok(
+			match self.cell(budget).map_err(|e| format!("{path}: {e}"))? {
+				Cell::Missing => None,
+				Cell::Number(number) => Some(Ok(number)),
+				Cell::Text(name) => Some(Err(name)),
+			},
+		)
 	}
 
 	// Keep the numeric path allocation-free. Only the failing row needs a path.

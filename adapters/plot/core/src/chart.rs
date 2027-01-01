@@ -1,6 +1,6 @@
 //! ADR 0508: the data and the figure of a chart, as a script gives them.
 
-use crate::Color;
+use crate::{Anchor, Color, Stroke};
 
 /// The values of one column. `None` is a missing value.
 #[derive(Clone, Debug, PartialEq)]
@@ -239,6 +239,78 @@ pub struct Rule {
 	pub label: Option<String>,
 }
 
+/// A position on an axis.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+	/// A number of the axis.
+	Number(f64),
+	/// A name of the axis and a part of its band, from the middle and in the
+	/// direction in which the names are read.
+	Name(String, f64),
+	/// A part of the plot, from its left or lower edge. It does not count for
+	/// the range of the axis.
+	Part(f64),
+}
+
+/// One value for all shapes of a part, or one for each.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Each<T> {
+	All(T),
+	One(Vec<T>),
+}
+
+/// What a script draws between the axes. Sizes are in page units.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Form {
+	/// A line through the positions of each piece.
+	Path {
+		/// 1.5 by default.
+		width: f64,
+		dashed: bool,
+		/// A head at the end of each piece.
+		arrow: bool,
+	},
+	/// An area around the positions of each piece.
+	Polygon {
+		filled: bool,
+		/// An edge of this color and width.
+		edge: Option<Stroke>,
+	},
+	/// A text at each position.
+	Text {
+		texts: Vec<String>,
+		/// 11 by default.
+		size: f64,
+		bold: bool,
+		anchor: Anchor,
+		/// From the position to the middle of the text, to the right and
+		/// downward.
+		shift: (f64, f64),
+		/// An arrow from the text to its position.
+		arrow: bool,
+	},
+	/// A point at each position.
+	Points {
+		/// The number of a shape of `Markers`. Every other number is a circle.
+		shape: usize,
+		/// A factor of a radius of 3.
+		size: f64,
+	},
+}
+
+/// Shapes at positions of the axes. They take no column and no series.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shapes {
+	pub form: Form,
+	/// A path and a polygon end where one of the two is missing, and the next
+	/// position begins another piece.
+	pub x: Vec<Option<Place>>,
+	pub y: Vec<Option<Place>>,
+	/// The ink of the plot if there is none. One for each piece or position.
+	pub color: Option<Each<Color>>,
+	pub opacity: f64,
+}
+
 // a figure has few parts, so the size of a mark does not matter
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +320,7 @@ pub enum Part {
 	YAxis(Axis),
 	Mark(Mark),
 	Rule(Rule),
+	Shapes(Shapes),
 	/// Colors in series order.
 	Palette(Vec<Color>),
 	Legend(Legend),

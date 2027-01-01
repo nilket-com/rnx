@@ -47,7 +47,7 @@ impl Part {
 		self.set("only", true)
 	}
 
-	// title: 16 page units by default
+	// title: 16 page units by default. text: 11
 	fn font_size(self, size) {
 		self.set("font_size", size)
 	}
@@ -152,15 +152,67 @@ impl Part {
 		self.set("error_low", low).set("error_high", high)
 	}
 
-	// scatter, bubble: the numbers in this column give the colors
+	// scatter, bubble: the numbers in this column give the colors.
+	// path, polygon, text, points: a color such as "#3b9eff", or a vector with
+	// one for each piece, text or point
 	fn color(self, field) {
 		self.set("color", field)
 	}
 
 	// scatter: a factor of a radius of 3 page units. line: points of this size.
-	// bubble: a factor of a radius from 2 to 30
+	// bubble: a factor of a radius from 2 to 30. points: as for a scatter
 	fn point_size(self, factor) {
 		self.set("point_size", factor)
+	}
+
+	// path: 1.5 page units by default
+	fn width(self, units) {
+		self.set("width", units)
+	}
+
+	fn dashed(self) {
+		self.set("dashed", true)
+	}
+
+	// path: a head at the end of each piece. text: an arrow from a text that
+	// `shift` moves away to its position
+	fn arrow(self) {
+		self.set("arrow", true)
+	}
+
+	// path, polygon, text, points: from 0 to 1
+	fn opacity(self, part) {
+		self.set("opacity", part)
+	}
+
+	// polygon: a line around each piece, in page units
+	fn edge(self, color, width) {
+		self.set("edge", color).set("edge_width", width)
+	}
+
+	// polygon: only its edge
+	fn hollow(self) {
+		self.set("hollow", true)
+	}
+
+	// text: "start", "middle" or "end" lies at the position
+	fn anchor(self, name) {
+		self.set("anchor", name)
+	}
+
+	fn bold(self) {
+		self.set("bold", true)
+	}
+
+	// text: page units to the right and downward from the position
+	fn shift(self, dx, dy) {
+		self.set("shift", [dx, dy])
+	}
+
+	// points: circle, square, diamond, triangle, triangle_down, plus, cross or
+	// triangle_left
+	fn shape(self, name) {
+		self.set("shape", name)
 	}
 }
 
@@ -304,6 +356,98 @@ pub fn y_rule(value) {
 	Part { fields: #{ kind: "y_rule", value } }
 }
 
+// Shapes at positions of the axes, under or over the marks as the figure has
+// them. They take vectors of their own and not the names of columns: numbers,
+// or names on an axis of names. () ends a piece, and the next position begins
+// another. One number or name stands for a vector of one.
+
+// a line through the positions of each piece
+pub fn path(x, y) {
+	Part { fields: #{ kind: "path", x: many(x), y: many(y) } }
+}
+
+// a filled area around the positions of each piece
+pub fn polygon(x, y) {
+	Part { fields: #{ kind: "polygon", x: many(x), y: many(y) } }
+}
+
+// a text for each position, whose middle is there
+pub fn text(x, y, text) {
+	Part { fields: #{ kind: "text", x: many(x), y: many(y), text: many(text) } }
+}
+
+pub fn points(x, y) {
+	Part { fields: #{ kind: "points", x: many(x), y: many(y) } }
+}
+
+// a straight line for each row; with `.arrow()` it points to the second end.
+// One place among vectors stands for all rows, here and in the next three
+pub fn segments(x1, y1, x2, y2) {
+	let (x, y) = pieces([x1, x2], [y1, y2]);
+	path(x, y)
+}
+
+// a rectangle for each row between two corners
+pub fn rects(x1, y1, x2, y2) {
+	let (x, y) = pieces([x1, x2, x2, x1], [y1, y1, y2, y2]);
+	polygon(x, y)
+}
+
+// a band over the whole height of the plot, between two places of the x axis
+pub fn x_span(low, high) {
+	rects(low, fraction(0), high, fraction(1))
+}
+
+// a band over the whole width of the plot, between two places of the y axis
+pub fn y_span(low, high) {
+	rects(fraction(0), low, fraction(1), high)
+}
+
+// a position in the band of a name: 0 is its middle, and -0.5 and 0.5 are its
+// ends in the direction in which the names are read
+pub fn beside(name, shift) {
+	#{ name, shift }
+}
+
+// a position in the plot, from 0 at its left or lower edge to 1
+pub fn fraction(part) {
+	#{ fraction: part }
+}
+
+fn many(value) {
+	if value is Vec { value } else { [value] }
+}
+
+// x and y of the corners of each row, with a gap after them. One place stands
+// for all rows
+fn pieces(xs, ys) {
+	let rows = None;
+	for corners in [xs, ys] {
+		for corner in corners {
+			if corner is Vec {
+				if let Some(n) = rows {
+					if n != corner.len() {
+						panic!("the corners have vectors of {} and of {} places", n, corner.len());
+					}
+				}
+				rows = Some(corner.len());
+			}
+		}
+	}
+	let out = [];
+	for corners in [xs, ys] {
+		let list = [];
+		for row in 0..rows.unwrap_or(1) {
+			for corner in corners {
+				list.push(if corner is Vec { corner[row] } else { corner });
+			}
+			list.push(());
+		}
+		out.push(list);
+	}
+	(out[0], out[1])
+}
+
 pub fn figure(parts) {
 	let out = [];
 	for part in parts {
@@ -439,7 +583,9 @@ pub fn facets(area, columns, data, field, figure) {
 		if part.kind == "parallel" || (part.kind == "radar" && !part.contains_key("bounds")) {
 			return Err(format!("facets: a {} has ranges of its own in each chart", part.kind));
 		}
-		if part.contains_key("x") || part.kind == "radar" {
+		let shape = part.kind == "path" || part.kind == "polygon" ||
+			part.kind == "text" || part.kind == "points";
+		if (part.contains_key("x") && !shape) || part.kind == "radar" {
 			marks.push(part);
 		}
 		parts.push(part);

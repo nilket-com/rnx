@@ -30,7 +30,7 @@ are required:
 
 ```sh
 cargo install --git https://github.com/nilket-com/rnx \
-  --rev 7f34787160f5044ce9feb72da8b7e3c804b62751 rnx --locked
+  --rev 8ef73cb50de43551f4bfe4f5cdd1291567fbf2c8 rnx --locked
 rnx
 ```
 

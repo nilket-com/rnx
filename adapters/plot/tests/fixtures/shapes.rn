@@ -1,0 +1,143 @@
+mod contour;
+mod quiver;
+mod events;
+mod chart;
+use plot::chart::{
+	beside, figure, fraction, line, path, place, points, polygon, rects, sheet, text, title, x_axis,
+	x_span, y_axis,
+};
+
+fn grid(low, high, n) {
+	let out = [];
+	for i in 0..n {
+		out.push(low + (high - low) * i as f64 / (n - 1) as f64);
+	}
+	out
+}
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, figure(parts))) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let xs = grid(-3.0, 3.0, 25);
+	let ys = grid(-2.0, 2.0, 17);
+	let z = [];
+	for y in ys {
+		let row = [];
+		for x in xs {
+			row.push((1.0 - x / 2.0 + x.powi(5) + y.powi(3)) * (-x * x - y * y).exp());
+		}
+		z.push(row);
+	}
+	let levels = [-0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
+	let colors = ["#0b3c8c", "#2a78d6", "#8a8a86", "#7fb800", "#e0a100", "#eb6834", "#b3261e"];
+	let parts = [title("Contour lines")];
+	for part in contour::contour(xs, ys, z, levels, colors) {
+		parts.push(part);
+	}
+	parts.push(x_axis().bounds(-3, 3).label("x"));
+	parts.push(y_axis().bounds(-2, 2).label("y"));
+
+	let (px, py, u, v) = ([], [], [], []);
+	for y in grid(-2.0, 2.0, 13) {
+		for x in grid(-3.0, 3.0, 19) {
+			px.push(x);
+			py.push(y);
+			let r = (x * x + y * y).sqrt() + 0.4;
+			u.push(-y / r);
+			v.push(x / r);
+		}
+	}
+	let field = [
+		title("A vector field"),
+		quiver::quiver(px, py, u, v, 0.3).color("#2a78d6"),
+		points([0], [0]).point_size(1.6).color("#eb6834"),
+	];
+
+	let names = ["left", "middle", "right"];
+	let times = [];
+	for row in 0..3 {
+		let list = [];
+		for i in 0..40 {
+			let t = i as f64 / 4.0;
+			list.push(t + 0.9 * (t * (row + 1) as f64).sin());
+		}
+		times.push(list);
+	}
+	let spikes = [
+		title("Events"),
+		x_span(3, 4.5).color("#e0a100").opacity(0.25),
+		events::events(names, times).color("#2a78d6"),
+		text(3.75, beside("right", 0.0), "test").bold(),
+		x_axis().label("seconds"),
+	];
+
+	let day = [];
+	let price = [];
+	for i in 0..60 {
+		let t = i as f64 / 6.0;
+		day.push(t);
+		price.push(20.0 + 4.0 * (t * 0.9).sin() + t);
+	}
+	let story = [
+		title("A line with notes"),
+		rects([2, 6], [14, 14], [4, 7], [16, 16]).color("#8a8a86").opacity(0.5).edge("#5a5a56", 1),
+		line("day", "price"),
+		path([0, 10], [20, 30]).dashed().color("#8a8a86"),
+		text(1.75, 25.75, "first peak").shift(70, -34).arrow().color("#b3261e"),
+		text([3, 6.5], [15, 15], ["closed", "holiday"]),
+	];
+
+	let items = [];
+	let at = 0;
+	for (data, parts) in [(#{}, parts), (#{}, field), (#{}, spikes), (#{ day, price }, story)] {
+		items.push(place(20 + 540 * (at % 2), 20 + 400 * (at / 2), 520, 380, data, figure(parts)));
+		at += 1;
+	}
+	let page = plot::page::page(1100, 820, "#ffffff", items);
+	fs::write("shapes.svg", plot::svg(page)?)?;
+	fs::write("shapes.png", plot::png(page, "1x")?)?;
+
+	let words = [path([0, 1], [0, fraction(1)]).arrow()];
+	let plain = [#{ kind: "path", x: [0, 1], y: [0, #{ fraction: 1 }], arrow: true }];
+	println!("{}", plot::svg(sheet(640, 420, "#ffffff", #{}, figure(words)))? ==
+		plot::svg(sheet(640, 420, "#ffffff", #{}, plain))?);
+	// each chart of `facets` has the shapes, which give no series
+	let shop = #{ day: [1, 2, 1, 2], price: [1, 3, 2, 1], shop: ["a", "a", "b", "b"] };
+	let items = chart::facets([0, 0, 640, 300], 2, shop, "shop", figure([
+		x_span(1.2, 1.4), line("day", "price"), text(1.5, 2, "both"),
+	]))?;
+	let both = plot::svg(plot::page::page(640, 300, "#ffffff", items))?;
+	println!("{}", both.split("aria-label=\"both\"").collect::<Vec>().len());
+	// one place stands for all rows
+	let bands = plot::svg(sheet(640, 420, "#ffffff", #{}, figure([
+		x_span([1, 5], [2, 6]).color("#e0a100"),
+	])))?;
+	println!("{}", bands.split("#e0a100").collect::<Vec>().len());
+	let none = #{};
+	reject("figure[0].x[1]", none, [path([0, true], [0, 1])]);
+	reject("figure[0].y[0].fraction", none, [path([0], [fraction("a")])]);
+	reject("figure[0].x[0].name", none, [path([beside(1, 0)], [0])]);
+	reject("figure[0].x[0].shift", none, [path([beside("a", "b")], [0])]);
+	reject("figure[0].color", none, [points(1, 1).color("red")]);
+	reject("figure[0].color[1]", none, [points([1, 2], [1, 2]).color(["#000000", 3])]);
+	reject("figure[0].shape", none, [points(1, 1).shape("star")]);
+	reject("figure[0].hollow", none, [polygon([0, 1, 1], [0, 0, 1]).hollow()]);
+	reject("figure[0].color", none, [
+		polygon([0, 1, 1], [0, 0, 1]).hollow().edge("#000000", 1).color("#ffffff"),
+	]);
+	reject("figure[0].dashed", none, [polygon([0, 1, 1], [0, 0, 1]).dashed()]);
+	reject("figure[0].text[0]", none, [text(1, 1, 5)]);
+	reject("figure[0].anchor", none, [text(1, 1, "a").anchor("left")]);
+	reject("figure[0].shift[1]", none, [text(1, 1, "a").shift(1, "b")]);
+	Ok(())
+}

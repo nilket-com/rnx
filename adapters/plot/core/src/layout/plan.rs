@@ -1,11 +1,12 @@
 //! From the columns and the parts of a figure to marks on two axes. Nothing
 //! here depends on the size of the chart.
+use super::shapes::{Placed, place};
 use super::{BLUE_WHITE_RED, Budget, VIRIDIS, charge, spend};
 use crate::scale::{Domain, Step, significant};
 use crate::stats::{Bins, Density, Summary};
 use crate::{
 	Axis, Chart, Color, Error, Kind, Legend, MAX_ACROSS, MAX_SERIES, MAX_SLOTS, Mark, Middle, Part,
-	Reach, Rule, Scale, Title, Values,
+	Place, Reach, Rule, Scale, Shapes, Title, Values,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::TAU;
@@ -46,6 +47,7 @@ pub(crate) struct Parts<'a> {
 	pub axes: [Option<(usize, &'a Axis)>; 2],
 	pub marks: Vec<(usize, &'a Mark)>,
 	pub rules: Vec<(usize, &'a Rule)>,
+	pub shapes: Vec<(usize, &'a Shapes)>,
 	pub palette: Option<(usize, &'a [Color])>,
 	pub legend: bool,
 	/// Whether the legend is all there is.
@@ -63,6 +65,7 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 	let (mut markers, mut focus, mut panel) = (None, None, None);
 	let mut order = None;
 	let (mut marks, mut rules) = (Vec::new(), Vec::new());
+	let mut shapes = Vec::new();
 	for (k, part) in at.chart.figure.iter().enumerate() {
 		let (again, what) = match part {
 			Part::Title(t) => (title.replace((k, t)).is_some(), "title"),
@@ -93,6 +96,10 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 				rules.push((k, r));
 				(false, "")
 			}
+			Part::Shapes(s) => {
+				shapes.push((k, s));
+				(false, "")
+			}
 		};
 		if again {
 			return Err(Error::new(
@@ -101,10 +108,10 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 			));
 		}
 	}
-	if marks.is_empty() {
+	if marks.is_empty() && shapes.is_empty() {
 		return Err(Error::new(
 			at.item("figure"),
-			"must have a mark: line, fill_between, area, bar, scatter, bubble, histogram, box, violin, candlestick, pie, funnel, dial, radar, parallel, hexbin or heatmap",
+			"must have a mark: line, fill_between, area, bar, scatter, bubble, histogram, box, violin, candlestick, pie, funnel, dial, radar, parallel, hexbin or heatmap, or a shape: path, polygon, text or points",
 		));
 	}
 	if let Some((k, what)) = marks.iter().find_map(|m| Some((m.0, bare(m.1.kind)?))) {
@@ -115,11 +122,11 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 		let stray = |part: &Part| {
 			matches!(
 				part,
-				Part::XAxis(_) | Part::YAxis(_) | Part::Rule(_) | Part::Panel(_)
+				Part::XAxis(_) | Part::YAxis(_) | Part::Rule(_) | Part::Shapes(_) | Part::Panel(_)
 			)
 		};
 		if let Some(k) = at.chart.figure.iter().position(stray) {
-			return wrong(k, format!("a {what} has no axes, rules or panel"));
+			return wrong(k, format!("a {what} has no axes, rules, shapes or panel"));
 		}
 	}
 	let ramped = marks.iter().find_map(|(k, m)| match m.kind {
@@ -163,6 +170,7 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 		axes: [x, y],
 		marks,
 		rules,
+		shapes,
 		palette,
 		legend: legend.is_none_or(|(_, l)| !l.hide),
 		only: legend.is_some_and(|(_, l)| l.only),
@@ -176,11 +184,25 @@ pub(crate) fn parts<'a>(at: &Paths<'a>) -> Result<Parts<'a>, Error> {
 
 const FIELDS: [&str; 2] = ["x", "y"];
 
-/// The name of a category and the cell of its first row.
+/// Where a name was found.
+pub(crate) enum Cell<'a> {
+	Column(&'a str),
+	/// The path of the positions of a shape.
+	Shape(String),
+}
+/// A name of an axis, with its first row.
 pub(crate) struct Name<'a> {
 	pub text: &'a str,
-	pub column: &'a str,
-	pub row: usize,
+	cell: Cell<'a>,
+	row: usize,
+}
+impl Name<'_> {
+	pub fn path(&self, at: &Paths) -> String {
+		match &self.cell {
+			Cell::Column(column) => at.cell(column, self.row),
+			Cell::Shape(path) => format!("{path}[{}]", self.row),
+		}
+	}
 }
 /// Names in the order of their first row.
 #[derive(Default)]
@@ -189,9 +211,9 @@ pub(crate) struct Names<'a> {
 	index: HashMap<&'a str, usize>,
 }
 impl<'a> Names<'a> {
-	fn add(&mut self, text: &'a str, column: &'a str, row: usize) -> usize {
+	fn add(&mut self, text: &'a str, cell: Cell<'a>, row: usize) -> usize {
 		*self.index.entry(text).or_insert_with(|| {
-			self.list.push(Name { text, column, row });
+			self.list.push(Name { text, cell, row });
 			self.list.len() - 1
 		})
 	}
@@ -409,12 +431,16 @@ pub(crate) enum Marks<'a> {
 	Cells(Cells),
 }
 pub(crate) struct Layer<'a> {
+	/// The index of its part in the figure.
+	pub part: usize,
 	pub mark: &'a Mark,
 	pub marks: Marks<'a>,
 }
 /// A figure that passed every check that does not depend on its layout.
 pub(crate) struct Plan<'a> {
 	pub layers: Vec<Layer<'a>>,
+	/// In the order of the figure, as the layers are.
+	pub shapes: Vec<Placed<'a>>,
 	pub series: Vec<Series<'a>>,
 	/// Whether each series is in the focus of the figure.
 	pub focus: Vec<bool>,
@@ -763,7 +789,11 @@ impl<'a> Source<'a> {
 	}
 }
 /// What each axis holds for all marks together.
-fn axes_hold(at: &Paths, sources: &[Source]) -> Result<[Holds; 2], Error> {
+fn axes_hold(
+	at: &Paths,
+	sources: &[Source],
+	shapes: &[(usize, &Shapes)],
+) -> Result<[Holds; 2], Error> {
 	let mut found: [Option<Holds>; 2] = [None; 2];
 	for source in sources {
 		for (axis, want) in source.wants(at)?.into_iter().enumerate() {
@@ -782,6 +812,16 @@ fn axes_hold(at: &Paths, sources: &[Source]) -> Result<[Holds; 2], Error> {
 			}
 			found[axis] = found[axis].or(want);
 		}
+	}
+	// the first position of a shape decides where no mark does
+	for (axis, found) in found.iter_mut().enumerate() {
+		let places = shapes.iter().flat_map(|(_, s)| [&s.x, &s.y][axis]);
+		let mut held = places.flatten().filter_map(|place| match place {
+			Place::Number(_) => Some(Holds::Numbers),
+			Place::Name(..) => Some(Holds::Names),
+			Place::Part(_) => None,
+		});
+		*found = found.or_else(|| held.next());
 	}
 	// columns without values fit any axis, and bars without values stand
 	let bars = sources.iter().find(|s| is_barlike(s.mark.kind));
@@ -823,7 +863,10 @@ impl<'a> SeriesList<'a> {
 		let Some((k, names)) = parts.order else {
 			return Ok(series);
 		};
-		let kind = parts.marks[0].1.kind;
+		let Some((_, Mark { kind, .. })) = parts.marks.first() else {
+			return Ok(series);
+		};
+		let kind = *kind;
 		for (i, name) in names.iter().enumerate() {
 			let path = || at.part(k, &format!("names[{i}]"));
 			if series.list.iter().any(|s| s.name == name) {
@@ -955,7 +998,7 @@ pub(crate) fn step(at: &Paths, part: Option<(usize, &Axis)>) -> Result<Option<St
 }
 
 /// An axis while the marks are read.
-struct Building<'a> {
+pub(super) struct Building<'a> {
 	names: Option<Names<'a>>,
 	log: bool,
 	bounds: Option<Domain>,
@@ -972,7 +1015,10 @@ impl<'a> Building<'a> {
 		row: usize,
 	) -> Result<Option<f64>, Error> {
 		Ok(match &mut self.names {
-			Some(names) => Some(names.add(name(at, column, values, row)?, column, row) as f64),
+			Some(names) => {
+				let text = name(at, column, values, row)?;
+				Some(names.add(text, Cell::Column(column), row) as f64)
+			}
 			None => number(values, row),
 		})
 	}
@@ -1041,6 +1087,61 @@ impl<'a> Building<'a> {
 		});
 		Ok(())
 	}
+	/// How many names an axis of names has so far.
+	pub(super) fn count(&self) -> Option<usize> {
+		self.names.as_ref().map(|n| n.list.len())
+	}
+	/// The index of a name that a shape gives. It must be there already if the
+	/// names are `known`.
+	pub(super) fn name(
+		&mut self,
+		name: &'a str,
+		path: String,
+		row: usize,
+		known: bool,
+	) -> Result<usize, String> {
+		let Some(names) = &mut self.names else {
+			return Err("this axis has numbers and no names".into());
+		};
+		if name.is_empty() {
+			return Err("must not be empty".into());
+		}
+		if known && !names.index.contains_key(name) {
+			return Err(format!("{name:?} is no name of this axis"));
+		}
+		Ok(names.add(name, Cell::Shape(path), row))
+	}
+	/// Whether a shape can lie at this number.
+	pub(super) fn takes(&self, value: f64) -> Result<(), &'static str> {
+		if self.names.is_some() {
+			return Err("this axis has names and no numbers");
+		}
+		if !value.is_finite() {
+			return Err("must be a finite number");
+		}
+		if self.log && value <= 0.0 {
+			return Err("must be positive on a logarithmic axis");
+		}
+		Ok(())
+	}
+	/// Grow to hold the positions of shapes.
+	pub(super) fn widen(&mut self, low: f64, high: f64) -> Result<(), &'static str> {
+		if self.bounds.is_some() {
+			return Ok(());
+		}
+		if self.range.is_some() {
+			self.hold(low)?;
+			return self.hold(high);
+		}
+		let both = [low, high].into_iter();
+		let domain = if self.log {
+			Domain::log_points(both, 0.05)
+		} else {
+			Domain::points(both, 0.05)
+		};
+		self.cover(domain?);
+		Ok(())
+	}
 	fn finish(self, at: &Paths) -> Result<Along<'a>, Error> {
 		if let Some(names) = self.names {
 			return Ok(Along::Names(names));
@@ -1064,7 +1165,7 @@ const MAX_NAMED: usize = 500;
 /// The vertices of an error bar: a line and a cap at each end.
 const ERROR_POINTS: usize = 6;
 
-fn places(budget: &mut Budget, n: usize, at: &Paths) -> Result<(), Error> {
+pub(super) fn places(budget: &mut Budget, n: usize, at: &Paths) -> Result<(), Error> {
 	let limit = format!("{MAX_SLOTS} places for categories");
 	charge(&mut budget.slots, n, &at.item("data"), limit)
 }
@@ -1114,7 +1215,7 @@ pub(crate) fn plan<'a>(
 		}
 		sources.push(Source::new(at, *k, mark)?);
 	}
-	let holds = axes_hold(at, &sources)?;
+	let holds = axes_hold(at, &sources, &parts.shapes)?;
 	// bars start at zero, so an axis that carries their length holds it,
 	// unless a column says where they start
 	let zero = |axis: usize| {
@@ -1194,6 +1295,7 @@ pub(crate) fn plan<'a>(
 			budget,
 		)?;
 		layers.push(Layer {
+			part: source.k,
 			mark: source.mark,
 			marks,
 		});
@@ -1205,6 +1307,7 @@ pub(crate) fn plan<'a>(
 		let names: usize = names.map(|n| n.list.len()).sum();
 		places(budget, names * series.slots.saturating_sub(before), at)?;
 	}
+	let shapes = place(at, &parts.shapes, &mut axes, budget)?;
 	for (k, rule) in &parts.rules {
 		let axis = &mut axes[usize::from(!rule.on_x)];
 		let wrong = |e: &str| Err(Error::new(at.part(*k, "value"), e));
@@ -1244,6 +1347,7 @@ pub(crate) fn plan<'a>(
 		focus,
 		markers: parts.markers,
 		layers,
+		shapes,
 		slots: if stacked || series.one_slot {
 			1
 		} else {

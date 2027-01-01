@@ -44,26 +44,19 @@ Use a matching `rnx-jupyter` kernel with `rnx-plot` as its worker. On
 either engine, end a cell with the picture and no semicolon after it:
 `plot::show(page)?` shows it, and `plot::show(page)?;` shows nothing.
 
-Keep `rune/chart.rn` beside the notebook:
-
-```rune
-mod chart;
-```
-
 ```rune
 let orders = #{ day: [1, 2, 3, 4, 5], count: [12, 18, 15, 22, 30] };
-let pic = plot::show(chart::sheet(640, 360, "#ffffff", orders, chart::figure([
-    chart::title("Orders per day"),
-    chart::x_axis().label("Day").tick_step(1),
-    chart::y_axis().label("Orders"),
-    chart::line("day", "count"),
+let pic = plot::show(plot::chart::sheet(640, 360, "#ffffff", orders, plot::chart::figure([
+    plot::chart::title("Orders per day"),
+    plot::chart::x_axis().label("Day").tick_step(1),
+    plot::chart::y_axis().label("Orders"),
+    plot::chart::line("day", "count"),
 ])))?;
 pic
 ```
 
 This shows a 1280 by 720 PNG at 640 by 360 page units. Enter `pic` in
-another cell to display it again. Run the `mod chart;` cell again after an
-edit of `chart.rn`. The REPL prints `<plot 640x360>`.
+another cell to display it again. The REPL prints `<plot 640x360>`.
 The notebook keeps that label when the PNG exceeds 1 MiB. Use
 `plot::png` in a file to save a larger image.
 
@@ -165,6 +158,10 @@ pub fn main(_args) {
 | `hexbin(x, y)` | `.radius(1 to 10000)` |
 | `heatmap(x, y, value)` | `.diverging()`, `.diverging_at(number)` |
 | `x_rule(value)`, `y_rule(value)` | `.label(text)` |
+| `path(x, y)`, `segments(x1, y1, x2, y2)` | `.width(units)`, `.dashed()`, `.arrow()`, `.color(color)`, `.opacity(0 to 1)` |
+| `polygon(x, y)`, `rects(x1, y1, x2, y2)`, `x_span(low, high)`, `y_span(low, high)` | `.edge(color, width)`, `.hollow()`, `.color(color)`, `.opacity(0 to 1)` |
+| `text(x, y, text)` | `.font_size(units)`, `.bold()`, `.anchor(name)`, `.shift(dx, dy)`, `.arrow()`, `.color(color)`, `.opacity(0 to 1)` |
+| `points(x, y)` | `.shape(name)`, `.point_size(factor)`, `.color(color)`, `.opacity(0 to 1)` |
 | `palette(colors)` | |
 | `legend()` | `.hide()`, `.only()` |
 | `markers()`, `focus(names)`, `panel(color)`, `series_order(names)` | |
@@ -259,6 +256,42 @@ pub fn main(_args) {
   unless the figure sets `.bounds`.
 
 There are no time scales yet.
+
+### Shapes at positions of the axes
+
+`path`, `polygon`, `text` and `points` draw what no mark does: a note, a band behind a line, or a plot type of your
+own. They take vectors and not the names of columns, and one part can draw thousands of shapes.
+
+```rust
+use plot::chart::{line, path, text, x_span};
+
+[
+	x_span(3, 4.5).color("#e0a100").opacity(0.25),
+	line("day", "price"),
+	path([0, 10], [20, 30]).dashed(),
+	text(2, 26, "first peak").shift(70, -34).arrow(),
+]
+```
+
+- Positions are numbers or names of the axes. `beside("Mon", -0.3)` is a place in the band of a name, whose middle is 0
+  and whose ends are -0.5 and 0.5. `fraction(0.5)` is a part of the plot, from its left or lower edge.
+  Widths, sizes and `.shift` are in page units, and a shift goes to the right and downward.
+- A shape before a mark in the figure is under it, and one after it is over it. A figure needs no mark.
+- `()` ends a piece of a path or a polygon, and the next position begins another. `.color` takes one color, or a vector
+  with one for each piece, text or point. Without it a shape has the ink of the plot.
+- Numbers widen an axis without bounds. Fractions do not. New names are taken only if the marks give the axis none.
+  An axis with fractions alone shows numbers from 0 to 1, so give it `.hide()`.
+- One place among vectors stands for all rows: `x_span([1, 5], [2, 6])` draws two bands, and `segments(x, 0, x, y)`
+  lines from zero.
+- Paths, polygons and points are cut at the edge of the plot. A text is whole, or left out if its position is outside
+  of the plot. One that would leave the chart is an error: near an edge, shift it inward or use `.anchor("end")`. In
+  `facets` the same note has to fit in each chart.
+- With `.arrow()` a path has a head at the end of each piece, and a text that `.shift` moves points to its position.
+- A pie, a funnel, a dial, a radar and parallel columns have no axes and so no shapes. The legend does not name shapes.
+
+A plot type can be a small file in Rune: `tests/fixtures/shapes/` has contour lines, arrows of a vector field and
+events in rows. A script has a limit of work. Contour lines of a grid of 121 by 81 numbers are within it, and those of
+241 by 161 need `--budget`.
 
 `plot::chart` is the file `rune/chart.rn`, and `plot::page` is `rune/page.rn`. To change one, copy it beside the
 script and declare `mod chart;`: then `chart::line` is of the copy. Do not mix the parts of the copy with those of

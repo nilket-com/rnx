@@ -2,6 +2,7 @@
 //! Borrow strings until validation, especially before copying a text run.
 mod chart;
 mod poster;
+mod shapes;
 
 use rnx::rune::{
 	Value,

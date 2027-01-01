@@ -381,6 +381,45 @@ fn bands(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	(svg, take(dir, "bands.png"))
 }
 
+/// Three plot types that are files in Rune, and shapes with a mark.
+fn shapes(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	for (name, source) in [
+		("contour.rn", include_str!("fixtures/shapes/contour.rn")),
+		("quiver.rn", include_str!("fixtures/shapes/quiver.rn")),
+		("events.rn", include_str!("fixtures/shapes/events.rn")),
+	] {
+		fs::write(dir.join(name), source).unwrap();
+	}
+	let out = script(binary, dir, engine, include_str!("fixtures/shapes.rn"));
+	assert_eq!(
+		out.lines().collect::<Vec<_>>(),
+		["true", "3", "3"],
+		"{engine}: {out}"
+	);
+	let svg = take(dir, "shapes.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	let marks = clipped_marks(xml);
+	let count = |what: &str| {
+		marks
+			.iter()
+			.map(|m| m.matches(what).count())
+			.collect::<Vec<_>>()
+	};
+	// seven levels, a line and a head for each of 247 arrows, then 120 events
+	assert_eq!(count("stroke-width=\"2\"")[..3], [7, 0, 0]);
+	assert_eq!(count("Z\"")[1], 246);
+	assert_eq!(
+		marks[2]
+			.lines()
+			.filter(|l| l.contains("stroke-width=\"1.5\""))
+			.map(|l| l.matches('M').count())
+			.sum::<usize>(),
+		120
+	);
+	assert!(xml.contains("aria-label=\"first peak\""));
+	(svg, take(dir, "shapes.png"))
+}
+
 fn candles(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	let out = script(binary, dir, engine, include_str!("fixtures/candles.rn"));
 	assert_eq!(out.lines().collect::<Vec<_>>(), ["true"], "{engine}: {out}");
@@ -726,6 +765,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	check("names", point_names);
 	check("bands", bands);
 	check("candles", candles);
+	check("shapes", shapes);
 	check("areas", areas);
 	check("pies", pies);
 	check("funnels", funnels);

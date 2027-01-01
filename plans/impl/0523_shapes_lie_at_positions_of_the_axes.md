@@ -66,3 +66,45 @@ debug assertions. The fixture has 25 by 17.
 
 Controls 3 and 4 are `core/src/layout/tests/shapes.rs` and the refusals at
 the end of the fixture.
+
+## Results
+
+The candidate is 577a20e2 on the plan a8b53673, both on ADR 0522 as
+published, 271bf9e1. It was written and first reviewed on ADR 0521. The
+move to 0522 changed no file but the two documents, and the two records
+have no file in common.
+
+### Before signing
+
+These stages of the final ran by hand on 577a20e2 and passed:
+`format-plot`, `format-plot-core`, `plot-controls`, `plot-core-controls`,
+`clippy-plot`, `clippy-plot-core`, `inventory`, `root-tests` and
+`generated-projects`.
+
+Gemini read the code where it meets ADR 0522. A host value that is given
+to a shape as a coordinate, a color or a text is refused with the error of
+the VM, which names the field. `plot::svg` and `plot::png` stay on the
+execution engine, `plot::show` still selects the VM.
+
+### The gate and the final
+
+The gate passed all 32 per-record rows and all 32 cumulative rows. Per
+record every count equals that of ADR 0522 to the instruction, since no
+file of the engine changes. Every cumulative row is at least 0.91% below
+its anchor.
+
+FINAL-v1 on the signed 75ea6159 is the one complete final. It passed all
+123 checks in 4,548.5 s (RESULT 3486198a). It started with 206.1 GB
+free by its own record and ended with 145.1 GB. The lowest was 134.0 GB,
+read every 5 s. The peak of memory was 35.8 GiB.
+
+The gate of the final (RESULT d94633fc) equals in all 64 rows the run by
+hand on the signed commit in the final's mode (RESULT cdfb0090). Before
+the start, that commit also passed the subjects, the preflight, the check
+of the approvals and the comparison of nano's pinned files.
+
+The user's history file is unchanged by the final: SHA-256 0f747977.
+
+Claude on the second machine wrote this record. Fable accepted it there,
+Gemini on nano. Plan and candidate were signed as 5a642bd8 and 75ea6159,
+with the same trees.

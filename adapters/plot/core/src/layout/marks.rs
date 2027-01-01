@@ -1,6 +1,6 @@
 //! From marks on two axes to shapes in a plot.
 use super::plan::{Along, Band, Candles, Cells, Layer, Marks, Paths, Plan, Shown};
-use super::{Shape, line, radius, spend};
+use super::{Budget, Measure, Shape, line, radius, spend};
 use crate::{Color, Error, Kind, Mark, Rect, Stroke};
 use std::collections::BTreeMap;
 
@@ -26,7 +26,7 @@ impl Inner {
 const BEYOND: f64 = 1.0;
 /// A point may be this many plot sides away. Further out, a cut would no
 /// longer be exact.
-const FARTHEST: f64 = 1e9;
+pub(super) const FARTHEST: f64 = 1e9;
 
 /// The part of a segment inside a box, as two fractions of its length.
 fn inside(a: (f64, f64), b: (f64, f64), low: (f64, f64), high: (f64, f64)) -> Option<(f64, f64)> {
@@ -52,7 +52,11 @@ const CANDLE: f64 = 0.7;
 const WICK: f64 = 1.5;
 
 /// The part of a polygon inside a box, side by side.
-fn cut(mut points: Vec<(f64, f64)>, low: (f64, f64), high: (f64, f64)) -> Vec<(f64, f64)> {
+pub(super) fn cut(
+	mut points: Vec<(f64, f64)>,
+	low: (f64, f64),
+	high: (f64, f64),
+) -> Vec<(f64, f64)> {
 	type Of = fn((f64, f64)) -> f64;
 	let sides: [(Of, f64, f64); 4] = [
 		(|p| p.0, low.0, 1.0),
@@ -202,6 +206,7 @@ pub(crate) struct Named {
 /// The marks of a plan in a plot of some place and size.
 pub(crate) struct Draw<'a> {
 	pub at: &'a Paths<'a>,
+	pub measure: &'a Measure<'a>,
 	pub plan: &'a Plan<'a>,
 	pub inner: Inner,
 	/// One color for each series, or the ramp if the colors show numbers.
@@ -223,9 +228,14 @@ pub(crate) struct Draw<'a> {
 	pub most: usize,
 }
 impl Draw<'_> {
-	pub fn draw(&mut self, budget: &mut usize) -> Result<(), Error> {
+	pub fn draw(&mut self, whole: &mut Budget) -> Result<(), Error> {
 		let plan = self.plan;
+		let mut shapes = plan.shapes.iter().peekable();
 		for layer in &plan.layers {
+			while let Some(under) = shapes.next_if(|s| s.part < layer.part) {
+				self.shapes(under, whole)?;
+			}
+			let budget = &mut whole.shapes;
 			match &layer.marks {
 				Marks::Points { rows, series, .. } => self.points(layer, rows, series, budget)?,
 				Marks::Bars(_) => self.bars(layer),
@@ -240,6 +250,9 @@ impl Draw<'_> {
 				Marks::Bins(..) => self.bins(layer),
 				Marks::Cells(cells) => self.cells(cells),
 			}
+		}
+		for over in shapes {
+			self.shapes(over, whole)?;
 		}
 		Ok(())
 	}
@@ -714,14 +727,9 @@ impl Draw<'_> {
 		budget: &mut usize,
 	) -> Result<Vec<Option<(f64, f64)>>, Error> {
 		let plan = self.plan;
-		let (low, high) = self.around();
-		let mut path: Vec<Option<(f64, f64)>> = Vec::new();
-		let mut last: Option<(f64, f64)> = None;
-		for (row, p) in points {
+		let points = points.map(|(row, p)| {
 			let Some(p) = p else {
-				path.push(None);
-				last = None;
-				continue;
+				return Ok(None);
 			};
 			for (column, far) in [(x, plan.x.at(p.0)), (y, plan.y.up(p.1))] {
 				if far.is_nan() || far.abs() > FARTHEST {
@@ -731,7 +739,25 @@ impl Draw<'_> {
 					));
 				}
 			}
-			let b = self.place(p);
+			Ok(Some(self.place(p)))
+		});
+		self.trace(points, budget)
+	}
+	/// The same for points of the page.
+	pub(super) fn trace(
+		&self,
+		points: impl Iterator<Item = Result<Option<(f64, f64)>, Error>>,
+		budget: &mut usize,
+	) -> Result<Vec<Option<(f64, f64)>>, Error> {
+		let (low, high) = self.around();
+		let mut path: Vec<Option<(f64, f64)>> = Vec::new();
+		let mut last: Option<(f64, f64)> = None;
+		for p in points {
+			let Some(b) = p? else {
+				path.push(None);
+				last = None;
+				continue;
+			};
 			match last {
 				None => path.push(Some(b)),
 				Some(a) => match inside(a, b, low, high) {
@@ -756,7 +782,7 @@ impl Draw<'_> {
 		Ok(path)
 	}
 	/// The plot and a side of it more in each direction.
-	fn around(&self) -> ((f64, f64), (f64, f64)) {
+	pub(super) fn around(&self) -> ((f64, f64), (f64, f64)) {
 		let inner = self.inner;
 		let margin = (inner.width * BEYOND, inner.height * BEYOND);
 		(

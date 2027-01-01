@@ -15,7 +15,8 @@ mod svg;
 mod sweep;
 
 pub use chart::{
-	Axis, Chart, Column, Kind, Legend, Mark, Middle, Part, Reach, Rule, Scale, Title, Values,
+	Axis, Chart, Column, Each, Form, Kind, Legend, Mark, Middle, Part, Place, Reach, Rule, Scale,
+	Shapes, Title, Values,
 };
 pub use font::{Face, Font, text_width};
 pub use raster::{parse_scale, png};

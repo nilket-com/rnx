@@ -1,0 +1,14 @@
+// A short upright line for each time in a row of its own.
+use plot::chart;
+
+pub fn events(names, times) {
+	let (x, low, high) = ([], [], []);
+	for row in 0..names.len() {
+		for time in times[row] {
+			x.push(time);
+			low.push(chart::beside(names[row], -0.35));
+			high.push(chart::beside(names[row], 0.35));
+		}
+	}
+	chart::segments(x, low, x, high)
+}

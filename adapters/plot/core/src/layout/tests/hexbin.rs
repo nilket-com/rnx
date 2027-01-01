@@ -234,11 +234,14 @@ fn a_hexbin_pays_for_its_hexagons() {
 		maximum: None,
 	});
 	let left = |shapes: usize| {
-		let mut draw_budget = shapes;
+		let mut draw_budget = Budget::new(0, 0);
+		draw_budget.shapes = shapes;
 		let at = Paths { item: 0, chart: &c };
 		let parts = parts(&at).unwrap();
 		let plan = plan(&at, &parts, &mut Budget::new(0, 0)).unwrap();
+		let fonts = Fonts::new(&[]).unwrap();
 		let mut draw = Draw {
+			measure: &Measure { fonts: &fonts },
 			at: &at,
 			plan: &plan,
 			inner: SQUARE,
@@ -252,7 +255,7 @@ fn a_hexbin_pays_for_its_hexagons() {
 			most: 0,
 		};
 		draw.draw(&mut draw_budget)
-			.map(|()| (draw_budget, draw.most))
+			.map(|()| (draw_budget.shapes, draw.most))
 	};
 	assert_eq!(left(130_000).unwrap(), (0, 1));
 	assert!(left(129_999).is_err());

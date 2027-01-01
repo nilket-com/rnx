@@ -1,0 +1,14 @@
+// An arrow for each point of a vector field, with its middle at the point.
+use plot::chart;
+
+pub fn quiver(x, y, u, v, scale) {
+	let (x1, y1, x2, y2) = ([], [], [], []);
+	for i in 0..x.len() {
+		let (dx, dy) = (u[i] * scale / 2.0, v[i] * scale / 2.0);
+		x1.push(x[i] - dx);
+		y1.push(y[i] - dy);
+		x2.push(x[i] + dx);
+		y2.push(y[i] + dy);
+	}
+	chart::segments(x1, y1, x2, y2).arrow().width(1.2)
+}

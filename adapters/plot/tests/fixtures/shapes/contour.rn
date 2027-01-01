@@ -1,0 +1,43 @@
+// Contour lines of numbers on a grid: `z[row][column]` lies at `ys[row]` and
+// `xs[column]`.
+use plot::chart;
+
+// The two ends of the line in each triangle that a level crosses.
+pub fn lines(xs, ys, z, level) {
+	let px = [];
+	let py = [];
+	for j in 0..ys.len() - 1 {
+		for i in 0..xs.len() - 1 {
+			let a = (xs[i], ys[j], z[j][i] - level);
+			let b = (xs[i + 1], ys[j], z[j][i + 1] - level);
+			let c = (xs[i + 1], ys[j + 1], z[j + 1][i + 1] - level);
+			let d = (xs[i], ys[j + 1], z[j + 1][i] - level);
+			for [p, q, r] in [[a, b, c], [a, c, d]] {
+				let n = 0;
+				for (s, t) in [(p, q), (q, r), (r, p)] {
+					if (s.2 < 0.0) != (t.2 < 0.0) {
+						let f = s.2 / (s.2 - t.2);
+						px.push(s.0 + (t.0 - s.0) * f);
+						py.push(s.1 + (t.1 - s.1) * f);
+						n += 1;
+					}
+				}
+				if n > 0 {
+					px.push(());
+					py.push(());
+				}
+			}
+		}
+	}
+	(px, py)
+}
+
+// a part of a figure for each level, with its color
+pub fn contour(xs, ys, z, levels, colors) {
+	let out = [];
+	for n in 0..levels.len() {
+		let (px, py) = lines(xs, ys, z, levels[n]);
+		out.push(chart::path(px, py).color(colors[n]).width(2));
+	}
+	out
+}

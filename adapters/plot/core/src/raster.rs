@@ -298,6 +298,13 @@ impl Canvas<'_> {
 					self.opacity = 1.0;
 				}
 			}
+			Shape::Outline(path) => self.polygon(path),
+			Shape::Faded(opacity, shape) => {
+				self.opacity = *opacity;
+				let done = self.shape(item, shape);
+				self.opacity = 1.0;
+				done?;
+			}
 			Shape::Clip(r) => {
 				let mut mask = Mask::new(self.map.width(), self.map.height())
 					.ok_or_else(|| Error::new("", "cannot allocate a clip"))?;

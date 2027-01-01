@@ -279,11 +279,19 @@ impl Document<'_> {
 			Shape::Text(t) => self.text(item, t),
 			Shape::Path(points, line) => self.path(points, *line),
 			Shape::Circle(x, y, r, fill) => self.out.push(&format!(
-				"<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{fill}\"/>\n",
+				"<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill={}/>\n",
 				num(*x),
 				num(*y),
-				num(*r)
+				num(*r),
+				self.fill(Some(*fill))
 			)),
+			Shape::Outline(path) => self.polygon(path),
+			Shape::Faded(opacity, shape) => {
+				self.opacity = *opacity;
+				let done = self.shape(item, shape);
+				self.opacity = 1.0;
+				done
+			}
 			Shape::Bubble(x, y, r, color) => {
 				let (fill, edge, width) = BUBBLE;
 				self.out.push(&format!(
@@ -302,7 +310,7 @@ impl Document<'_> {
 				}
 				let seen = match shape {
 					Shape::Area(..) => format!(" fill-opacity=\"{AREA}\""),
-					_ => String::new(),
+					_ => self.alpha("fill"),
 				};
 				self.out.push(&format!("Z\" fill=\"{fill}\"{seen}/>\n"))
 			}

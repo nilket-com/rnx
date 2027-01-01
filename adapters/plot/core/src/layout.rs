@@ -4,6 +4,7 @@ mod funnel;
 mod marks;
 mod pie;
 mod plan;
+mod shapes;
 mod wide;
 
 use crate::font::{Face, Fonts};
@@ -30,6 +31,10 @@ pub(crate) enum Shape {
 	/// A polygon that others are seen through.
 	Area(Vec<(f64, f64)>, Color),
 	Polygon(Vec<(f64, f64)>, Color),
+	/// An area with an edge, or one of the two.
+	Outline(crate::Path),
+	/// A shape with an opacity. It is no clip, bubble or area.
+	Faded(f64, Box<Shape>),
 	/// Shapes up to `Unclip` are drawn inside this rectangle only.
 	Clip(Rect),
 	Unclip,
@@ -345,10 +350,11 @@ pub(crate) fn layout(
 	let [x_part, y_part] = parts.axes;
 	let x_step = step(&at, x_part)?;
 	let y_step = step(&at, y_part)?;
-	let counts = plan
-		.layers
-		.iter()
-		.all(|l| matches!(l.marks, Marks::Bins(..)));
+	let counts = !plan.layers.is_empty()
+		&& plan
+			.layers
+			.iter()
+			.all(|l| matches!(l.marks, Marks::Bins(..)));
 	let colors = palette(&at, &parts, &inside, plan.series.len().max(1))?;
 	let hidden = |part: Option<(usize, &Axis)>| part.is_some_and(|(_, axis)| axis.hide);
 	let (x_hidden, y_hidden) = (hidden(x_part), hidden(y_part));
@@ -499,6 +505,10 @@ pub(crate) fn layout(
 		if let Some((k, Axis { label: Some(l), .. })) = parts.axes[axis] {
 			return (at.part(k, "label"), l.clone());
 		}
+		// shapes have no columns
+		let Some((first_mark, _)) = parts.marks.first() else {
+			return (String::new(), String::new());
+		};
 		// a band goes with the name of the marks beside it
 		let is_band = |m: &Mark| matches!(m.kind, Kind::Band);
 		let all = parts.marks.iter().all(|m| is_band(m.1));
@@ -535,10 +545,7 @@ pub(crate) fn layout(
 		} else {
 			""
 		};
-		(
-			at.part(parts.marks[0].0, ["x", "y"][axis]),
-			agreed.to_string(),
-		)
+		(at.part(*first_mark, ["x", "y"][axis]), agreed.to_string())
 	};
 	let (path, text) = label(1);
 	if !text.is_empty() && !y_quiet {
@@ -581,7 +588,7 @@ pub(crate) fn layout(
 		let n = names.list.len() as f64;
 		let mut marks = Vec::with_capacity(names.list.len());
 		for (c, name) in names.list.iter().enumerate() {
-			let path = || at.cell(name.column, name.row);
+			let path = || name.path(&at);
 			marks.push(Label {
 				at: (c as f64 + 0.5) / n,
 				width: measure.width(path, name.text, Face::Sans, TICK)?,
@@ -781,16 +788,9 @@ pub(crate) fn layout(
 			Anchor::Middle,
 		)?;
 	}
-	write.out.push(Shape::Clip(Rect {
-		x: left,
-		y: top,
-		width,
-		height,
-		radius: 0.0,
-		fill: None,
-		stroke: None,
-	}));
+	write.out.push(inner.clip());
 	let mut draw = Draw {
+		measure: &measure,
 		at: &at,
 		plan: &plan,
 		inner,
@@ -803,7 +803,7 @@ pub(crate) fn layout(
 		named: Vec::new(),
 		most: 0,
 	};
-	draw.draw(&mut write.budget.shapes)?;
+	draw.draw(write.budget)?;
 	let Draw {
 		out,
 		labeled,
@@ -1021,7 +1021,9 @@ impl<'a> Key<'a> {
 			return Ok(None);
 		}
 		// one of these is the only mark of its figure
-		let Layer { mark, marks } = &plan.layers[0];
+		let Some(Layer { mark, marks, .. }) = plan.layers.first() else {
+			return Ok(None);
+		};
 		let (title, path, numbers, widest) = match (mark.kind, marks) {
 			(Kind::Hexbin { .. }, Marks::Points { rows, .. }) => {
 				let points = rows.iter().filter(|p| p.1.is_some()).count();
