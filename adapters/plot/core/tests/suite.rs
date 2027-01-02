@@ -255,6 +255,7 @@ fn a_clip_holds_the_marks_and_nothing_else() {
 			size: None,
 			error: None,
 			from: None,
+			every: None,
 			totals: Vec::new(),
 			lower: None,
 			middle: None,

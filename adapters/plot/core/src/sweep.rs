@@ -294,6 +294,7 @@ fn figure(kind: Kind, log: bool, extra: Extra, [a, b]: [f64; 2]) -> Chart {
 				error: (extra == Extra::Errors)
 					.then(|| Reach::Between("low".into(), "high".into())),
 				from: (extra == Extra::From).then(|| "from".into()),
+				every: None,
 				totals: Vec::new(),
 				lower: matches!(kind, Kind::Band | Kind::Candle).then(|| "v".into()),
 				middle: matches!(kind, Kind::Band).then(|| "y".into()),

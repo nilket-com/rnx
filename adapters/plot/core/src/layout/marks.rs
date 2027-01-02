@@ -1,6 +1,6 @@
 //! From marks on two axes to shapes in a plot.
-use super::plan::{Along, Band, Candles, Cells, Layer, Marks, Paths, Plan, Shown};
-use super::{Budget, Measure, Shape, line, radius, spend};
+use super::plan::{Along, Band, Bar, Candles, Cells, Layer, Marks, Paths, Plan, Shown};
+use super::{Area, Budget, Measure, Shape, line, radius, spend};
 use crate::{Color, Error, Kind, Mark, Rect, Stroke};
 use std::collections::BTreeMap;
 
@@ -18,6 +18,9 @@ impl Inner {
 	}
 	pub fn bottom(self) -> f64 {
 		self.top + self.height
+	}
+	pub fn area(self) -> Area {
+		[self.left, self.top, self.right(), self.bottom()]
 	}
 }
 
@@ -86,17 +89,18 @@ pub(super) fn cut(
 	points
 }
 
-/// Where a bar or a box starts along the axis of names, and how thick it is.
+/// Where the bars or boxes of a band start along their axis, and how thick
+/// they are.
 struct Slots {
-	band: f64,
+	/// The middle of the band.
+	middle: f64,
 	cluster: f64,
 	slot: f64,
 	thick: f64,
 }
 impl Slots {
-	fn start(&self, category: usize, slot: usize) -> f64 {
-		(category as f64 + 0.5) * self.band - self.cluster / 2.0 + (slot as f64 + 0.5) * self.slot
-			- self.thick / 2.0
+	fn start(&self, slot: usize) -> f64 {
+		self.middle - self.cluster / 2.0 + (slot as f64 + 0.5) * self.slot - self.thick / 2.0
 	}
 }
 
@@ -262,23 +266,30 @@ impl Draw<'_> {
 			self.out.push(Shape::Rect(r));
 		}
 	}
-	fn slots(&self, width: f64, gap: f64) -> Slots {
-		let (names, along) = if self.plan.upright() {
+	fn slots(&self, category: usize, width: f64, gap: f64) -> Slots {
+		let (names, along) = if self.plan.upright {
 			(&self.plan.x, self.inner.width)
 		} else {
 			(&self.plan.y, self.inner.height)
 		};
-		let Along::Names(names) = names else {
-			unreachable!("bars stand on names")
+		let period = self.plan.period(category);
+		let (middle, band) = match (names, period) {
+			(_, Some((from, to))) => ((from + to) / 2.0 * along, (to - from) * along),
+			(Along::Names(names), _) => {
+				let band = along / names.list.len().max(1) as f64;
+				((category as f64 + 0.5) * band, band)
+			}
+			_ => unreachable!("bars stand on names or periods"),
 		};
-		let band = along / names.list.len().max(1) as f64;
 		let cluster = band * (1.0 - gap);
 		let slot = cluster / self.plan.slots as f64;
+		// many periods can lie between two bars, which are still seen
+		let least = if period.is_some() { 1.0 } else { 0.0 };
 		Slots {
-			band,
+			middle,
 			cluster,
 			slot,
-			thick: slot * width,
+			thick: (slot * width).max(least),
 		}
 	}
 
@@ -323,12 +334,12 @@ impl Draw<'_> {
 			return;
 		};
 		let (inner, plan) = (self.inner, self.plan);
-		let upright = plan.upright();
-		let slots = self.slots(bar_width, category_gap);
+		let upright = plan.upright;
 		let numbers = if upright { &plan.y } else { &plan.x };
 		let domain = numbers.domain().expect("a numeric axis");
-		for bar in bars {
-			let start = slots.start(bar.category, plan.slot(bar.series));
+		for bar in bars.iter().filter(|bar| plan.in_sight(bar.category)) {
+			let slots = self.slots(bar.category, bar_width, category_gap);
+			let start = slots.start(plan.slot(bar.series));
 			// a bar is cut exactly at an edge of the plot
 			let (a, b) = (domain.at(bar.start), domain.at(bar.value));
 			let (low, high) = (a.min(b).clamp(0.0, 1.0), a.max(b).clamp(0.0, 1.0));
@@ -381,9 +392,10 @@ impl Draw<'_> {
 		if matches!(layer.mark.kind, Kind::Waterfall { .. }) {
 			// the total goes on from each bar to the next one
 			for pair in bars.windows(2) {
-				let [a, b] = [&pair[0], &pair[1]].map(|b| slots.start(b.category, 0));
-				let from = Self::across(plan, inner, pair[0].value, a + slots.thick);
-				let to = Self::across(plan, inner, pair[0].value, b);
+				let slots = |bar: &Bar| self.slots(bar.category, bar_width, category_gap);
+				let [a, b] = [&pair[0], &pair[1]].map(slots);
+				let from = Self::across(plan, inner, pair[0].value, a.start(0) + a.thick);
+				let to = Self::across(plan, inner, pair[0].value, b.start(0));
 				self.out
 					.push(line(from.0, from.1, to.0, to.1, self.ink, 1.0));
 			}
@@ -468,9 +480,7 @@ impl Draw<'_> {
 			return;
 		};
 		let plan = self.plan;
-		let upright = plan.upright();
-		let slots = self.slots(bar_width, category_gap);
-		let thick = slots.thick;
+		let upright = plan.upright;
 		let numbers = if upright { &plan.y } else { &plan.x };
 		let inner = self.inner;
 		let point = |value: f64, across: f64| Self::across(plan, inner, value, across);
@@ -478,7 +488,8 @@ impl Draw<'_> {
 			line(from.0, from.1, to.0, to.1, color, width)
 		};
 		for (category, series, b) in boxes {
-			let start = slots.start(*category, plan.slot(*series));
+			let slots = self.slots(*category, bar_width, category_gap);
+			let (start, thick) = (slots.start(plan.slot(*series)), slots.thick);
 			let middle = start + thick / 2.0;
 			let color = self.colors[*series];
 			let [q1, q2, q3] = b.quartiles;
@@ -512,7 +523,7 @@ impl Draw<'_> {
 
 	/// A point at a value, and across from the start of the band.
 	fn across(plan: &Plan, inner: Inner, value: f64, across: f64) -> (f64, f64) {
-		if plan.upright() {
+		if plan.upright {
 			let v = plan.y.at(value).clamp(-1.0, 2.0);
 			(inner.left + across, inner.bottom() - v * inner.height)
 		} else {
@@ -533,8 +544,6 @@ impl Draw<'_> {
 			return;
 		};
 		let (inner, plan) = (self.inner, self.plan);
-		let slots = self.slots(bar_width, category_gap);
-		let half = slots.thick / 2.0;
 		// one scale for the figure, so that all widths can be compared
 		let all = plan.layers.iter().filter_map(|l| match &l.marks {
 			Marks::Violins(violins) => Some(violins),
@@ -542,7 +551,9 @@ impl Draw<'_> {
 		});
 		let peak = all.flatten().map(|v| v.2.peak()).fold(0.0, f64::max);
 		for (category, series, density) in violins {
-			let middle = slots.start(*category, plan.slot(*series)) + half;
+			let slots = self.slots(*category, bar_width, category_gap);
+			let half = slots.thick / 2.0;
+			let middle = slots.start(plan.slot(*series)) + half;
 			let point = |value: f64, side: f64| Self::across(plan, inner, value, middle + side);
 			let curve = &density.curve;
 			// values without a spread have no area, but they are there

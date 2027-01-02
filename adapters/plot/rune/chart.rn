@@ -85,6 +85,12 @@ impl Part {
 		self.set("bin_width", width)
 	}
 
+	// bar, histogram: the period of the calendar that each bar or bin covers,
+	// such as "1 month", on an axis of moments. Weeks start on Monday
+	fn every(self, interval) {
+		self.set("every", interval)
+	}
+
 	// hexbin: from the center of a hexagon to a corner, 10 page units by default
 	fn radius(self, units) {
 		self.set("radius", units)

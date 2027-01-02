@@ -2,6 +2,7 @@
 //!
 //! A moment is a number of milliseconds since 1970 in UTC. A step is counted
 //! on the clock of the zone, so a day starts at midnight there.
+use crate::MAX_TICKS;
 use jiff::{
 	Timestamp,
 	civil::DateTime,
@@ -12,6 +13,7 @@ use jiff::{
 pub(crate) const FIRST: f64 = -377_705_023_201_000.0;
 pub(crate) const LAST: f64 = 253_402_207_200_999.0;
 pub(crate) const DAY: f64 = 86_400_000.0;
+pub(crate) const NO_PERIOD: &str = "has a period that is not whole in the years -9999 to 9999";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Unit {
@@ -40,6 +42,25 @@ impl Unit {
 	}
 }
 
+impl Unit {
+	/// What a tick of this unit says, and what that is a part of.
+	fn patterns(self) -> (&'static str, &'static str) {
+		match self {
+			Unit::Year => ("%Y", ""),
+			Unit::Month => ("%b", "%Y"),
+			Unit::Day | Unit::Week => ("%b %-d", "%Y"),
+			Unit::Hour | Unit::Minute => ("%H:%M", "%b %-d, %Y"),
+			Unit::Second => ("%H:%M:%S", "%b %-d, %Y"),
+			Unit::Millisecond => ("%S%.3f", "%b %-d, %Y %H:%M"),
+		}
+	}
+	/// Whether the label of a tick of this unit names a bar of the other one,
+	/// as `Apr` names a month, and as `2027` does not.
+	pub fn names(self, bar: Self) -> bool {
+		self.patterns() == bar.patterns()
+	}
+}
+
 /// A number of units from one tick to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Every {
@@ -60,12 +81,20 @@ const STEPS: [(Unit, &[i64]); 7] = [
 ];
 
 impl Every {
-	/// An amount and a unit, such as `3 months`.
+	/// An amount and a unit from one tick to the next, such as `3 months`.
 	pub fn parse(text: &str) -> Result<Self, String> {
+		Self::read(text, false)
+	}
+	/// The same for the width of bars and bins, which can be weeks too.
+	pub fn period(text: &str) -> Result<Self, String> {
+		Self::read(text, true)
+	}
+	fn read(text: &str, weeks: bool) -> Result<Self, String> {
 		let wrong = || {
+			let days = if weeks { "days, weeks" } else { "days" };
 			format!(
 				"{text:?} is no interval: a whole number from 1 and ms, seconds, minutes, hours, \
-				 days, months or years, such as \"3 months\""
+				 {days}, months or years, such as \"3 months\""
 			)
 		};
 		let mut words = text.split_whitespace();
@@ -79,6 +108,7 @@ impl Every {
 			"minute" | "minutes" | "min" | "mins" => Unit::Minute,
 			"hour" | "hours" | "h" => Unit::Hour,
 			"day" | "days" | "d" => Unit::Day,
+			"week" | "weeks" if weeks => Unit::Week,
 			"month" | "months" => Unit::Month,
 			"year" | "years" => Unit::Year,
 			_ => return Err(wrong()),
@@ -110,6 +140,12 @@ impl Every {
 		let mut steps = Self::automatic();
 		let first = steps.next().expect("a step");
 		steps.take_while(fits).last().unwrap_or(first)
+	}
+	/// The automatic step whose length is nearest to this one.
+	pub fn nearest(length: f64) -> Self {
+		let far = |s: &Self| (s.length() / length).ln().abs();
+		let nearest = Self::automatic().min_by(|a, b| far(a).total_cmp(&far(b)));
+		nearest.expect("a step")
 	}
 	/// The next larger automatic step, if there is one.
 	pub fn coarser(self) -> Option<Self> {
@@ -158,6 +194,37 @@ impl Calendar {
 			self.days(every, low, high, &mut out);
 		}
 		(out.len() <= most).then_some(out)
+	}
+	/// The step that a moment lies in: its first moment, and that of the next
+	/// one. `None` if one of them is not in the calendar.
+	pub fn period(&self, every: Every, ms: i64) -> Option<(i64, i64)> {
+		// steps differ in length, and where the clock changes some are missing
+		let mut reach = every.length();
+		loop {
+			let (low, high) = (ms as f64 - reach, ms as f64 + reach);
+			let ticks = self.ticks(every, low, high, MAX_TICKS)?;
+			let next = ticks.partition_point(|tick| *tick <= ms);
+			let start = next.checked_sub(1).map(|last| ticks[last]);
+			match (start, ticks.get(next)) {
+				(Some(start), Some(end)) => return Some((start, *end)),
+				(None, _) if low <= FIRST => return None,
+				(_, None) if high >= LAST => return None,
+				_ => reach *= 2.0,
+			}
+		}
+	}
+	/// Where the steps begin and end that hold the moments from `low` to
+	/// `high`. `Ok(None)` if there are more than `most` steps.
+	pub fn edges(
+		&self,
+		every: Every,
+		low: f64,
+		high: f64,
+		most: usize,
+	) -> Result<Option<Vec<i64>>, &'static str> {
+		let period = |v: f64| self.period(every, v.floor() as i64).ok_or(NO_PERIOD);
+		let (first, last) = (period(low)?.0, period(high)?.1);
+		Ok(self.ticks(every, first as f64, last as f64, most + 1))
 	}
 	/// Steps of the clock. Where it is set back, a time comes twice, and where
 	/// it is set forward, some never come.
@@ -245,14 +312,7 @@ impl Calendar {
 	/// What a tick of a step says, and what that is a part of. Milliseconds
 	/// leave the minute to the second, since there is no room for both.
 	pub fn label(&self, unit: Unit, ms: i64) -> (String, String) {
-		let (own, rest) = match unit {
-			Unit::Year => ("%Y", ""),
-			Unit::Month => ("%b", "%Y"),
-			Unit::Day | Unit::Week => ("%b %-d", "%Y"),
-			Unit::Hour | Unit::Minute => ("%H:%M", "%b %-d, %Y"),
-			Unit::Second => ("%H:%M:%S", "%b %-d, %Y"),
-			Unit::Millisecond => ("%S%.3f", "%b %-d, %Y %H:%M"),
-		};
+		let (own, rest) = unit.patterns();
 		let moment = timestamp(ms).map(|t| t.to_zoned(self.zone.clone()));
 		let write = |pattern| {
 			let text = moment.as_ref().map(|m| m.strftime(pattern).to_string());
@@ -456,6 +516,123 @@ mod tests {
 						assert!((low..=high).contains(&(t as f64)), "{zone:?} {step:?}");
 						assert!(!calendar.label(step.unit, t).0.is_empty());
 					}
+				}
+			}
+		}
+	}
+
+	/// The period of a moment, and how many hours it has.
+	fn period(zone: &str, every: &str, at: &str) -> Option<(String, f64)> {
+		let calendar = Calendar::new(TimeZone::get(zone).unwrap());
+		let (start, end) = calendar.period(Every::period(every).unwrap(), moment(at) as i64)?;
+		assert!(start <= moment(at) as i64 && (moment(at) as i64) < end);
+		let written = timestamp(start).unwrap().to_string();
+		Some((written, (end - start) as f64 / 3.6e6))
+	}
+
+	#[test]
+	fn a_moment_lies_in_one_period() {
+		for (zone, every, at, start, hours) in [
+			(
+				"UTC",
+				"1 month",
+				"2027-02-28T23:59:59.999Z",
+				"2027-02-01T00:00:00Z",
+				672.0,
+			),
+			(
+				"UTC",
+				"1 month",
+				"2027-03-01T00:00:00Z",
+				"2027-03-01T00:00:00Z",
+				744.0,
+			),
+			(
+				"UTC",
+				"1 year",
+				"2028-07-01T00:00:00Z",
+				"2028-01-01T00:00:00Z",
+				8784.0,
+			),
+			(
+				"UTC",
+				"1 week",
+				"2027-01-03T12:00:00Z",
+				"2026-12-28T00:00:00Z",
+				168.0,
+			),
+			// days and hours where the clock changes
+			(
+				"Europe/Paris",
+				"1 day",
+				"2027-03-28T10:00:00Z",
+				"2027-03-27T23:00:00Z",
+				23.0,
+			),
+			(
+				"Europe/Paris",
+				"1 day",
+				"2027-10-31T10:00:00Z",
+				"2027-10-30T22:00:00Z",
+				25.0,
+			),
+			(
+				"Europe/Paris",
+				"1 hour",
+				"2027-10-31T01:30:00Z",
+				"2027-10-31T01:00:00Z",
+				1.0,
+			),
+			(
+				"Europe/Paris",
+				"3 hours",
+				"2027-10-31T01:30:00Z",
+				"2027-10-30T22:00:00Z",
+				4.0,
+			),
+			// no 30 December 2011, and no midnight on 4 November 2018
+			(
+				"Pacific/Apia",
+				"1 day",
+				"2011-12-30T09:59:00Z",
+				"2011-12-29T10:00:00Z",
+				24.0,
+			),
+			(
+				"America/Sao_Paulo",
+				"1 day",
+				"2018-11-04T12:00:00Z",
+				"2018-11-04T03:00:00Z",
+				23.0,
+			),
+		] {
+			let found = period(zone, every, at);
+			assert_eq!(found, Some((start.into(), hours)), "{zone} {every} {at}");
+		}
+		// both ends of the calendar cut a year
+		for at in ["-009999-01-02T02:00:00Z", "9999-06-01T00:00:00Z"] {
+			assert_eq!(period("UTC", "5000 years", at), None, "{at}");
+		}
+		assert!(Every::period("2 weeks").is_ok() && Every::parse("2 weeks").is_err());
+		assert!(Every::period("1 fortnight").unwrap_err().contains("weeks"));
+	}
+
+	/// Periods follow each other without a gap, and each ends where a tick is.
+	#[test]
+	fn periods_fill_the_time() {
+		for zone in ["UTC", "Europe/Paris", "Australia/Lord_Howe", "Pacific/Apia"] {
+			let calendar = Calendar::new(TimeZone::get(zone).unwrap());
+			for every in [
+				"7 hours", "12 hours", "1 day", "2 weeks", "5 months", "3 years",
+			] {
+				let every = Every::period(every).unwrap();
+				let mut at = moment("2011-06-15T07:00:00Z") as i64;
+				for _ in 0..60 {
+					let (start, end) = calendar.period(every, at).unwrap();
+					assert!(start <= at && at < end);
+					assert_eq!(calendar.period(every, end - 1), Some((start, end)));
+					assert_eq!(calendar.period(every, end).unwrap().0, end);
+					at = end;
 				}
 			}
 		}

@@ -224,6 +224,7 @@ fn a_hexbin_pays_for_its_hexagons() {
 		size: None,
 		error: None,
 		from: None,
+		every: None,
 		totals: Vec::new(),
 		lower: None,
 		middle: None,

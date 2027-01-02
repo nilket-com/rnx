@@ -1,0 +1,179 @@
+mod chart;
+use plot::chart::{
+	bar, box, figure, histogram, line, place, scatter, sheet, title, waterfall, x_axis, x_rule,
+	y_axis,
+};
+
+fn at(text) {
+	time::parse(text).unwrap()
+}
+
+// the first moment of `n` months from the start of a year
+fn months(year, n) {
+	let out = [];
+	for i in 0..n {
+		let month = i % 12 + 1;
+		let zero = if month < 10 { "0" } else { "" };
+		out.push(at(format!("{}-{}{}-01T00:00:00Z", year + i / 12, zero, month)));
+	}
+	out
+}
+
+// numbers that go up and down around 50
+fn wave(n) {
+	let out = [];
+	for i in 0..n {
+		let x = i as f64;
+		out.push((50.0 + 20.0 * (x / 2.1).sin() + 9.0 * (x * 1.9).cos()).round());
+	}
+	out
+}
+
+fn reject(path, data, parts) {
+	match plot::svg(sheet(640, 420, "#ffffff", data, figure(parts))) {
+		Err(message) => {
+			if !message.starts_with(format!("items[0].{}:", path)) {
+				println!("expected {}, got {}", path, message);
+			}
+		}
+		Ok(_) => println!("expected an error at {}", path),
+	}
+}
+
+pub fn main(_args) {
+	// LEGACY
+	let day = 86400000;
+	let charts = [];
+	charts.push((#{ month: months(2026, 12), sales: wave(12) }, [
+		title("A year of months"),
+		x_axis().time(),
+		bar("month", "sales").every("1 month").labels(2),
+	]));
+	let grouped = #{ month: [], sales: [], shop: [] };
+	for (shop, by) in [("north", 1.0), ("south", 0.7)] {
+		let sales = wave(7);
+		for (i, month) in months(2026, 7).iter().enumerate() {
+			grouped.month.push(month);
+			grouped.sales.push(sales[i] * by);
+			grouped.shop.push(shop);
+		}
+	}
+	charts.push((grouped, [
+		title("Two series"),
+		x_axis().time(),
+		bar("month", "sales").series("shop").every("1 month").category_gap(0.2),
+	]));
+	let stacked = #{ quarter: [], sales: [], shop: [] };
+	for (shop, by) in [("north", 1.0), ("south", 0.7), ("west", 0.4)] {
+		for (i, month) in months(2023, 48).iter().enumerate() {
+			if i % 3 == 0 {
+				stacked.quarter.push(month);
+				stacked.sales.push((30 + i % 11) as f64 * by);
+				stacked.shop.push(shop);
+			}
+		}
+	}
+	charts.push((stacked, [
+		title("Quarters as a stack"),
+		x_axis().time(),
+		bar("quarter", "sales").series("shop").stacked().every("3 months"),
+	]));
+	charts.push((#{ month: months(2026, 8), sales: wave(8) }, [
+		title("Across"),
+		y_axis().time(),
+		bar("sales", "month").every("1 month").labels(2),
+	]));
+
+	// moments that come more often toward the end
+	let events = [];
+	for i in 0..900 {
+		let x = i as f64 / 900.0;
+		events.push(at("2026-03-05T00:00:00Z") + ((x.sqrt() * 400.0 + 9.0 * (i as f64).sin()) * 86400000.0) as i64);
+	}
+	let events = #{ seen: events };
+	charts.push((events, [title("Automatic bins"), x_axis().time(), histogram("seen")]));
+	charts.push((events, [title("Bins of a month"), x_axis().time(), histogram("seen").every("1 month")]));
+	charts.push((events, [title("Bins of a week"), x_axis().time(), histogram("seen").every("1 week")]));
+
+	let days = #{ day: [], low: [], high: [], mean: [] };
+	for (i, v) in wave(21).iter().enumerate() {
+		days.day.push(at("2026-06-22T00:00:00Z") + i * day);
+		days.low.push(v / 5.0);
+		days.high.push(v / 5.0 + 8.0 + (i % 4) as f64);
+		days.mean.push(v / 5.0 + 5.0);
+	}
+	charts.push((days, [
+		title("From a low to a high"),
+		x_axis().time(),
+		bar("day", "high").from("low").every("1 day"),
+		line("day", "mean"),
+	]));
+	let hours = #{ hour: [], load: [] };
+	for (i, v) in wave(12).iter().enumerate() {
+		if i != 4 {
+			hours.hour.push(at("2027-10-30T20:10:00Z") + i * 3600000);
+			hours.load.push(v);
+		}
+	}
+	charts.push((hours, [
+		title("Hours at the end of summer time"),
+		x_axis().zone("Europe/Paris"),
+		bar("hour", "load").every("1 hour"),
+		x_rule(at("2027-10-31T01:00:00Z")).label("back to 02:00"),
+	]));
+	charts.push((#{ month: [at("2026-02-14T09:00:00Z")], sales: [4], by: [1] }, [
+		title("One month alone"),
+		x_axis().time(),
+		bar("month", "sales").every("1 month").error("by"),
+	]));
+	charts.push((#{ month: months(2022, 60), sales: wave(60) }, [
+		title("Five years of months"),
+		x_axis().time(),
+		bar("month", "sales").every("1 month"),
+	]));
+	charts.push((#{ month: months(2026, 12), sales: wave(12) }, [
+		title("A part of the year"),
+		x_axis().time().bounds(at("2026-03-11T00:00:00Z"), at("2026-08-05T00:00:00Z")),
+		bar("month", "sales").every("1 month").labels(2),
+	]));
+
+	let items = [];
+	let i = 0;
+	for (data, parts) in charts {
+		items.push(place(16 + 400 * (i % 2), 16 + 226 * (i / 2), 384, 210, data, figure(parts)));
+		i += 1;
+	}
+	let page = plot::page::page(816, 1372, "#ffffff", items);
+	fs::write("periods.svg", plot::svg(page)?)?;
+	fs::write("periods.png", plot::png(page, "1x")?)?;
+
+	let data = #{
+		month: months(2026, 3),
+		name: ["a", "b", "c"],
+		v: [1, 2, 3],
+		low: [0, 1, 1],
+		close: [at("2026-01-01T00:00:00Z"), at("2026-01-31T23:59:59Z"), at("2026-02-01T00:00:00Z")],
+	};
+	let time = x_axis().time();
+	reject("figure[1].every", data, [time, bar("month", "v")]);
+	reject("figure[1].every", data, [time, bar("month", "v").every("1 fortnight")]);
+	reject("figure[1].every", data, [time, bar("month", "v").every(1)]);
+	reject("figure[0].every", data, [bar("month", "v").every("1 month")]);
+	reject("figure[0].x", data, [bar("month", "v")]);
+	reject("figure[1].x", data, [time, bar("name", "v").every("1 month")]);
+	reject("figure[2].every", data, [time, y_axis().time(), bar("month", "month").every("1 month")]);
+	reject("figure[2].every", data, [
+		time,
+		bar("month", "v").every("1 month"),
+		bar("month", "low").every("1 day"),
+	]);
+	reject("figure[2].x", data, [time, bar("month", "v").every("1 month"), box("name", "v")]);
+	reject("figure[1].every", data, [time, scatter("month", "v").every("1 month")]);
+	reject("figure[1].every", data, [time, waterfall("name", "v").every("1 month")]);
+	reject("data.close[1]", data, [time, bar("close", "v").every("1 month")]);
+	reject("figure[1].bin_width", data, [time, histogram("month").bin_width(5)]);
+	reject("figure[0].every", data, [histogram("v").every("1 month")]);
+	reject("figure[1].every", data, [time, histogram("month").every("1 minute")]);
+	reject("figure[0].scale", data, [y_axis().time(), histogram("v")]);
+	Ok(())
+}

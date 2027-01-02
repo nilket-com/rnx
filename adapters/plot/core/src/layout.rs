@@ -197,6 +197,52 @@ impl Label {
 		self.width.max(under) / 2.0
 	}
 }
+/// A tick of an axis of moments.
+#[derive(Clone, Copy)]
+struct Moment {
+	ms: i64,
+	/// From 0 to 1 along the axis.
+	at: f64,
+	line: bool,
+}
+/// The ticks of a step. `None` if there are too many. Where each tick begins
+/// a period of the bars or bins and its label names that, the label stands at
+/// the middle of it, as names do, and without a line.
+fn moments(
+	calendar: &Calendar,
+	domain: Domain,
+	every: Every,
+	period: Option<Every>,
+) -> Option<Vec<Moment>> {
+	let named = period.filter(|period| every.unit.names(period.unit));
+	let middles = named.and_then(|period| {
+		// the first period can begin before the axis
+		let low = calendar.period(period, domain.low.floor() as i64)?.0 as f64;
+		let ticks = calendar.ticks(every, low, domain.high, MAX_TICKS)?;
+		let middle = |ms: i64| {
+			let (start, end) = calendar.period(period, ms)?;
+			let at = (domain.at(start as f64) + domain.at(end as f64)) / 2.0;
+			(start == ms).then_some(Moment {
+				ms,
+				at,
+				line: false,
+			})
+		};
+		let all: Option<Vec<_>> = ticks.into_iter().map(middle).collect();
+		let mut all = all?;
+		all.retain(|tick| (0.0..=1.0).contains(&tick.at));
+		Some(all)
+	});
+	middles.or_else(|| {
+		let ticks = calendar.ticks(every, domain.low, domain.high, MAX_TICKS)?;
+		let tick = |ms| Moment {
+			ms,
+			at: domain.at(ms as f64),
+			line: true,
+		};
+		Some(ticks.into_iter().map(tick).collect())
+	})
+}
 /// Whether the labels below a plot of this width stay apart.
 fn stay_apart(marks: &[Label], width: f64) -> bool {
 	let apart = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0) * width >= (a.1 + b.1) / 2.0 + APART;
@@ -208,6 +254,21 @@ fn stay_apart(marks: &[Label], width: f64) -> bool {
 		.windows(2)
 		.all(|m| apart((m[0].at, m[0].width), (m[1].at, m[1].width)))
 		&& under.windows(2).all(|u| apart(u[0], u[1]))
+}
+
+/// More bars or bins than this are not all named.
+const MAX_LABELED: f64 = 24.0;
+/// The first step that an axis of moments tries: the period of its bars and
+/// bins if they are few and one has its middle in sight, and otherwise one for
+/// some ticks.
+fn first_step(calendar: &Calendar, domain: Domain, period: Option<Every>) -> Every {
+	let few = |p: &Every| {
+		domain.span() <= (MAX_LABELED + 0.5) * p.length()
+			&& moments(calendar, domain, *p, period).is_some_and(|ticks| !ticks.is_empty())
+	};
+	period
+		.filter(few)
+		.unwrap_or_else(|| Every::within(domain.span()))
 }
 
 struct Measure<'a> {
@@ -245,15 +306,9 @@ impl Measure<'_> {
 	}
 	/// The labels of moments. Below a plot, what neighbors share is a second
 	/// line, and beside it stands before the first line.
-	fn dates(
-		&self,
-		(calendar, domain): (&Calendar, Domain),
-		unit: Unit,
-		ticks: &[i64],
-		below: bool,
-	) -> Vec<Label> {
+	fn dates(&self, calendar: &Calendar, unit: Unit, ticks: &[Moment], below: bool) -> Vec<Label> {
 		let mut shared = String::new();
-		let label = |&ms: &i64| {
+		let label = |&Moment { ms, at, line }: &Moment| {
 			let (mut label, rest) = calendar.label(unit, ms);
 			let mut under = None;
 			if rest != shared {
@@ -267,10 +322,10 @@ impl Measure<'_> {
 				shared = rest;
 			}
 			Label {
-				at: domain.at(ms as f64),
+				at,
 				width: self.digits(&label),
 				label,
-				line: true,
+				line,
 				under,
 			}
 		};
@@ -278,6 +333,7 @@ impl Measure<'_> {
 	}
 	/// The labels of an axis of moments, with the first automatic step for
 	/// which `fits` returns a value.
+	#[allow(clippy::too_many_arguments)]
 	fn moments<T>(
 		&self,
 		at: &Paths,
@@ -285,10 +341,11 @@ impl Measure<'_> {
 		side: &str,
 		domain: Domain,
 		(calendar, every): &(Calendar, Option<Every>),
+		period: Option<Every>,
 		fits: impl Fn(&[Label]) -> Option<T>,
 	) -> Result<(Vec<Label>, T), Error> {
 		let below = side == "width";
-		let of = (calendar, domain);
+		let ticks = |every| moments(calendar, domain, every, period);
 		// where the date changes soon after the first tick, the first one has no
 		// room for its own
 		let fit = |mut marks: Vec<Label>| {
@@ -309,23 +366,23 @@ impl Measure<'_> {
 				let path = part.map_or_else(|| at.item(side), |k| at.part(k, "tick_every"));
 				Error::new(path, e)
 			};
-			let ticks = calendar
-				.ticks(every, domain.low, domain.high, MAX_TICKS)
-				.ok_or_else(|| wrong(format!("gives more than {MAX_TICKS} ticks")))?;
+			let ticks =
+				ticks(every).ok_or_else(|| wrong(format!("gives more than {MAX_TICKS} ticks")))?;
 			if ticks.is_empty() {
 				return Err(wrong("has no tick inside the axis".into()));
 			}
-			return fit(self.dates(of, every.unit, &ticks, below)).ok_or_else(crowded);
+			return fit(self.dates(calendar, every.unit, &ticks, below)).ok_or_else(crowded);
 		}
-		let mut step = Some(Every::within(domain.span()));
+		let mut step = Some(first_step(calendar, domain, period));
 		// the ticks of the largest step that has two
 		let mut last = None;
 		while let Some(every) = step {
-			let ticks = calendar.ticks(every, domain.low, domain.high, MAX_TICKS);
-			let Some(ticks) = ticks.filter(|ticks| ticks.len() >= 2) else {
+			// one bar alone has one label
+			let least = if period == Some(every) { 1 } else { 2 };
+			let Some(ticks) = ticks(every).filter(|ticks| ticks.len() >= least) else {
 				break;
 			};
-			if let Some(fit) = fit(self.dates(of, every.unit, &ticks, below)) {
+			if let Some(fit) = fit(self.dates(calendar, every.unit, &ticks, below)) {
 				return Ok(fit);
 			}
 			last = Some((every.unit, ticks));
@@ -345,8 +402,8 @@ impl Measure<'_> {
 		};
 		// no step is left, so leave out some of its ticks
 		for by in 2..ticks.len() {
-			let some: Vec<i64> = ticks.iter().copied().step_by(by).collect();
-			if let Some(fit) = fit(self.dates(of, unit, &some, below)) {
+			let some: Vec<Moment> = ticks.iter().copied().step_by(by).collect();
+			if let Some(fit) = fit(self.dates(calendar, unit, &some, below)) {
 				return Ok(fit);
 			}
 		}
@@ -495,13 +552,15 @@ pub(crate) fn layout(
 	let mut values = Vec::new();
 	for layer in &plan.layers {
 		if let Marks::Bars(bars) = &layer.marks {
-			values.extend(bars.iter().filter_map(|bar| {
+			let bars = bars.iter().filter(|bar| plan.in_sight(bar.category));
+			values.extend(bars.filter_map(|bar| {
 				let text = bar.label.clone()?;
 				Some(Value {
 					up: bar.up,
 					end: bar.end(),
 					width: measure.digits(&text),
 					text,
+					cut: plan.is_cut(bar.category),
 				})
 			}));
 		}
@@ -662,7 +721,7 @@ pub(crate) fn layout(
 		let mut names = voices
 			.zip(&between)
 			.map(|((_, m), between)| match (axis, m.kind) {
-				(_, Kind::Bar { percent: true, .. }) if axis == usize::from(plan.upright()) => {
+				(_, Kind::Bar { percent: true, .. }) if axis == usize::from(plan.upright) => {
 					"share (%)"
 				}
 				(0, _) => m.x.as_str(),
@@ -708,8 +767,16 @@ pub(crate) fn layout(
 	// half of a tick label reaches over the plot, and a row of them lies below it
 	let top = (top + TICK_ROW / 2.0).ceil();
 	let mut row = if x_quiet { 0.0 } else { TICK_ROW + GAP };
-	if let (Some((_, every)), Along::Numbers(domain), false) = (&times[0], &plan.x, x_quiet) {
-		let every = every.unwrap_or_else(|| Every::within(domain.span()));
+	// the period of bars and bins is for the axis where they lie
+	let periods = [
+		plan.every
+			.filter(|_| plan.periods.is_none() || plan.upright),
+		plan.every
+			.filter(|_| plan.periods.is_some() && !plan.upright),
+	];
+	if let (Some((calendar, every)), Along::Numbers(domain), false) = (&times[0], &plan.x, x_quiet)
+	{
+		let every = every.unwrap_or_else(|| first_step(calendar, *domain, periods[0]));
 		if every.unit < Unit::Year {
 			row += TICK_ROW;
 		}
@@ -744,6 +811,7 @@ pub(crate) fn layout(
 			.then_some(())
 	};
 	if let Along::Numbers(domain) = &mut plan.y
+		&& plan.upright
 		&& !values.is_empty()
 	{
 		*domain = room(&at, y_part, "height", *domain, &values, height, |_| {
@@ -755,7 +823,7 @@ pub(crate) fn layout(
 		Along::Numbers(domain) if let Some(time) = &times[1] => {
 			let part = y_part.map(|p| p.0);
 			measure
-				.moments(&at, part, "height", *domain, time, stacked)?
+				.moments(&at, part, "height", *domain, time, periods[1], stacked)?
 				.0
 		}
 		Along::Numbers(domain) => {
@@ -806,7 +874,8 @@ pub(crate) fn layout(
 		match &plan.x {
 			_ if x_hidden => Ok((Vec::new(), (labels, 0.0))),
 			Along::Numbers(domain) if let Some(time) = &times[0] => {
-				measure.moments(&at, x_part.map(|p| p.0), "width", *domain, time, below)
+				let part = x_part.map(|p| p.0);
+				measure.moments(&at, part, "width", *domain, time, periods[0], below)
 			}
 			Along::Numbers(domain) => measure.numbers(
 				&at,
@@ -837,6 +906,7 @@ pub(crate) fn layout(
 	};
 	let (mut x_marks, (mut l, mut r)) = along_x(&plan)?;
 	if let Along::Numbers(first) = plan.x
+		&& !plan.upright
 		&& !values.is_empty()
 	{
 		// the margins depend on the ticks, and the ticks on the room for values
@@ -980,15 +1050,26 @@ pub(crate) fn layout(
 	for (x, y, anchor, text) in labels {
 		write.text(x, y, text, Face::Sans, TICK, inside.ink, anchor)?;
 	}
+	let plot = inner.area();
 	for (r, text, color) in &filled {
 		// a value that does not fit is left out, since most stacks have some
-		if measure.digits(text) + 4.0 > r.width || 0.73 * TICK + 4.0 > r.height {
+		let (width, height) = (measure.digits(text) + 4.0, 0.73 * TICK + 4.0);
+		if width > r.width || height > r.height {
+			continue;
+		}
+		let middle = r.x + r.width / 2.0;
+		let [half, tall] = [width / 2.0, height / 2.0];
+		let level = r.y + r.height / 2.0;
+		// nor does one at the middle of a bar that the bounds cut
+		if !within(
+			[middle - half, level - tall, middle + half, level + tall],
+			plot,
+		) {
 			continue;
 		}
 		spend(&mut write.budget.shapes, 1, &at)?;
-		let base = r.y + r.height / 2.0 + MIDDLE * TICK;
+		let base = level + MIDDLE * TICK;
 		let ink = Theme::on(*color).ink;
-		let middle = r.x + r.width / 2.0;
 		write.text(middle, base, text, Face::Sans, TICK, ink, Anchor::Middle)?;
 	}
 	names(&mut write, &measure, named, inner, inside.ink)?;
@@ -1024,7 +1105,7 @@ pub(crate) fn layout(
 		}
 	};
 	write.out.push(match (&plan.x, &plan.y) {
-		(Along::Numbers(x), Along::Names(_)) if bars => {
+		(Along::Numbers(x), _) if bars && !plan.upright => {
 			let x = left + x.at(x.base()) * width;
 			line(x, top, x, bottom, axis(x, [left, right]), 1.0)
 		}
@@ -1300,6 +1381,9 @@ struct Value {
 	end: f64,
 	text: String,
 	width: f64,
+	/// Whether the bounds cut its bar. Then it is left out where it has no
+	/// room, since no larger chart may have any.
+	cut: bool,
 }
 /// Grow an automatic range until every value fits beyond its bar. `need` is
 /// the room for a value of some width, and `length` that of the axis.
@@ -1360,6 +1444,13 @@ fn meet(a: Area, b: Area) -> bool {
 	a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
+fn within([left, top, right, bottom]: Area, plot: Area) -> bool {
+	left >= plot[0] - 1e-6
+		&& top >= plot[1] - 1e-6
+		&& right <= plot[2] + 1e-6
+		&& bottom <= plot[3] + 1e-6
+}
+
 /// Where the values of the bars go, if they fit.
 fn value_labels<'a>(
 	at: &Paths,
@@ -1369,7 +1460,9 @@ fn value_labels<'a>(
 	bars: &[Rect],
 	inner: Inner,
 ) -> Result<Vec<(f64, f64, Anchor, &'a str)>, Error> {
-	let upright = plan.upright();
+	let (upright, plot) = (plan.upright, inner.area());
+	// the side where a bar begins along the axis of names
+	let start = if upright { 0 } else { 1 };
 	let mut labels = Vec::with_capacity(values.len());
 	let mut areas: Vec<(Area, Area)> = Vec::with_capacity(values.len());
 	for (v, r) in values.iter().zip(bars) {
@@ -1402,15 +1495,13 @@ fn value_labels<'a>(
 				[left, y - half, left + v.width, y + half],
 			)
 		};
+		let fits = area[start] >= plot[start] && area[start + 2] <= plot[start + 2];
+		if v.cut && !fits {
+			continue;
+		}
 		labels.push((label.0, label.1, label.2, v.text.as_str()));
 		areas.push((area, [r.x, r.y, r.x + r.width, r.y + r.height]));
 	}
-	let plot = [
-		inner.left,
-		inner.top,
-		inner.left + inner.width,
-		inner.top + inner.height,
-	];
 	let (part, side, across) = if upright {
 		(y_part, "height", "width")
 	} else {
@@ -1445,7 +1536,6 @@ fn value_labels<'a>(
 		}
 	}
 	// only neighbors along the axis of names can meet
-	let start = if upright { 0 } else { 1 };
 	areas.sort_by(|a, b| a.0[start].total_cmp(&b.0[start]));
 	let longest = areas
 		.iter()
@@ -1477,12 +1567,7 @@ fn names(
 	inner: Inner,
 	ink: Color,
 ) -> Result<(), Error> {
-	let plot = [
-		inner.left,
-		inner.top,
-		inner.left + inner.width,
-		inner.top + inner.height,
-	];
+	let plot = inner.area();
 	let disc = |p: &Named| [p.at.0 - p.r, p.at.1 - p.r, p.at.0 + p.r, p.at.1 + p.r];
 	let discs: Vec<Area> = points.iter().map(disc).collect();
 	let mut taken: Vec<Area> = Vec::with_capacity(points.len());

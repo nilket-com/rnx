@@ -9,6 +9,7 @@ mod funnel;
 mod heatmap;
 mod hexbin;
 mod order;
+mod periods;
 mod pie;
 mod point_names;
 mod range_bars;
@@ -75,6 +76,7 @@ fn chart(kind: Kind, series: Option<&str>, data: Vec<Column>) -> Chart {
 			size: None,
 			error: None,
 			from: None,
+			every: None,
 			totals: Vec::new(),
 			lower: None,
 			middle: None,
@@ -1302,6 +1304,7 @@ fn also(chart: &mut Chart, kind: Kind, x: &str, y: &str, series: Option<&str>) {
 		size: None,
 		error: None,
 		from: None,
+		every: None,
 		totals: Vec::new(),
 		lower: None,
 		middle: None,

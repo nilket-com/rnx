@@ -2,7 +2,7 @@
 //! here depends on the size of the chart.
 use super::shapes::{Placed, place};
 use super::{BLUE_WHITE_RED, Budget, VIRIDIS, charge, spend};
-use crate::calendar::{Calendar, Every, FIRST, LAST};
+use crate::calendar::{Calendar, Every, FIRST, LAST, NO_PERIOD};
 use crate::scale::{Domain, Step, significant};
 use crate::stats::{Bins, Density, Summary};
 use crate::{
@@ -221,6 +221,31 @@ impl<'a> Names<'a> {
 	}
 }
 
+/// The periods of a calendar that bars stand on, in the order of their first
+/// row.
+pub(crate) struct Periods {
+	every: Every,
+	calendar: Calendar,
+	pub list: Vec<(f64, f64)>,
+	/// The index of each first moment.
+	index: BTreeMap<i64, usize>,
+}
+impl Periods {
+	/// The index of the period that a moment lies in.
+	fn add(&mut self, moment: f64) -> Option<usize> {
+		let ms = moment.floor() as i64;
+		if let Some((_, &i)) = self.index.range(..=ms).next_back()
+			&& moment < self.list[i].1
+		{
+			return Some(i);
+		}
+		let (start, end) = self.calendar.period(self.every, ms)?;
+		self.list.push((start as f64, end as f64));
+		self.index.insert(start, self.list.len() - 1);
+		Some(self.list.len() - 1)
+	}
+}
+
 /// What lies along an axis. A place on an axis of names is the index of a
 /// name, and a place on the other kind is a number.
 pub(crate) enum Along<'a> {
@@ -262,6 +287,7 @@ pub(crate) struct Series<'a> {
 }
 
 pub(crate) struct Bar {
+	/// The index of a name, or that of a period.
 	pub category: usize,
 	pub series: usize,
 	/// The baseline or the previous total, in data units.
@@ -450,6 +476,12 @@ pub(crate) struct Plan<'a> {
 	pub markers: bool,
 	/// How many series share the band of a category.
 	pub slots: usize,
+	/// Whether bars and boxes stand on the x axis.
+	pub upright: bool,
+	/// The periods where the bars stand, if they stand at moments.
+	pub periods: Option<Vec<(f64, f64)>>,
+	/// The period that all bars and bins share, if they have one.
+	pub every: Option<Every>,
 	pub x: Along<'a>,
 	pub y: Along<'a>,
 }
@@ -457,9 +489,26 @@ impl Plan<'_> {
 	pub fn slot(&self, series: usize) -> usize {
 		self.series[series].slot.expect("a series of bars")
 	}
-	/// Whether bars and boxes stand on the x axis.
-	pub fn upright(&self) -> bool {
-		matches!(self.x, Along::Names(_))
+	/// Where the period of a bar lies, from 0 to 1 from the left or from the
+	/// top. `None` if bars stand on names.
+	pub fn period(&self, category: usize) -> Option<(f64, f64)> {
+		let (start, end) = self.periods.as_ref()?[category];
+		Some(if self.upright {
+			(self.x.at(start), self.x.at(end))
+		} else {
+			(1.0 - self.y.at(end), 1.0 - self.y.at(start))
+		})
+	}
+	/// Whether a part of the band of a bar is inside the plot.
+	pub fn in_sight(&self, category: usize) -> bool {
+		let period = self.period(category);
+		period.is_none_or(|(from, to)| from < 1.0 && to > 0.0)
+	}
+	/// Whether a part of its band is outside, as the bounds of a script can
+	/// have it.
+	pub fn is_cut(&self, category: usize) -> bool {
+		let period = self.period(category);
+		period.is_some_and(|(from, to)| from < 0.0 || to > 1.0)
 	}
 }
 
@@ -733,15 +782,24 @@ struct Source<'a> {
 	k: usize,
 	mark: &'a Mark,
 	columns: [Option<&'a Values>; 2],
+	/// The period of its bars or bins.
+	every: Option<Every>,
 }
 impl<'a> Source<'a> {
 	fn new(at: &Paths<'a>, k: usize, mark: &'a Mark) -> Result<Self, Error> {
 		options(at, k, mark.kind)?;
+		let wrong = |e: String| Error::new(at.part(k, "every"), e);
+		if mark.every.is_some() && !matches!(mark.kind, Kind::Bar { .. } | Kind::Histogram { .. }) {
+			return Err(wrong("only a bar and a histogram have it".into()));
+		}
+		let every = mark.every.as_deref().map(Every::period);
+		let every = every.transpose().map_err(wrong)?;
 		if matches!(mark.kind, Kind::Radar { .. } | Kind::Parallel) {
 			return Ok(Self {
 				k,
 				mark,
 				columns: [None, None],
+				every,
 			});
 		}
 		let x = at.column(k, "x", &mark.x)?;
@@ -755,7 +813,35 @@ impl<'a> Source<'a> {
 			k,
 			mark,
 			columns: [Some(x), y],
+			every,
 		})
+	}
+	/// Whether its bars stand at moments, and not on names.
+	fn at_moments(&self) -> bool {
+		matches!(self.mark.kind, Kind::Bar { .. }) && self.every.is_some()
+	}
+	/// The axis where its bars stand at moments, or the bins lie.
+	fn time_axis(&self, at: &Paths, times: [bool; 2]) -> Result<Option<usize>, Error> {
+		let wrong = |field: &str, e: &str| Err(Error::new(at.part(self.k, field), e));
+		match (self.mark.kind, self.every) {
+			(Kind::Histogram { bin_width }, every) => match (times[0], every, bin_width) {
+				(false, Some(_), _) => wrong("every", "needs an axis of moments on x"),
+				(true, _, Some(_)) => wrong(
+					"bin_width",
+					"an axis of moments has every, such as \"1 month\"",
+				),
+				_ => Ok(times[0].then_some(0)),
+			},
+			(Kind::Bar { .. }, Some(_)) => match times {
+				[true, true] => wrong(
+					"every",
+					"needs one axis of moments and one of numbers, and not two of moments",
+				),
+				[false, false] => wrong("every", "needs an axis of moments"),
+				[x, _] => Ok(Some(usize::from(!x))),
+			},
+			_ => Ok(None),
+		}
 	}
 	fn name(&self, axis: usize) -> &'a str {
 		[&self.mark.x, &self.mark.y][axis]
@@ -769,7 +855,7 @@ impl<'a> Source<'a> {
 		}
 	}
 	/// What the two columns put on the axes, where they decide it.
-	fn wants(&self, at: &Paths) -> Result<[Option<Holds>; 2], Error> {
+	fn wants(&self, at: &Paths, times: [bool; 2]) -> Result<[Option<Holds>; 2], Error> {
 		let held = self.columns.map(|values| match values {
 			Some(Values::Strings(_)) => Some(Holds::Names),
 			Some(Values::Numbers(_)) => Some(Holds::Numbers),
@@ -806,8 +892,19 @@ impl<'a> Source<'a> {
 				Ok([must_be_names(0)?, must_be_numbers(1)?])
 			}
 			Kind::Histogram { .. } => Ok([must_be_numbers(0)?, Some(Holds::Numbers)]),
+			Kind::Bar { .. } if self.every.is_some() => {
+				Ok([must_be_numbers(0)?, must_be_numbers(1)?])
+			}
 			Kind::Bar { .. } | Kind::Waterfall { .. } | Kind::Box { .. } | Kind::Violin { .. } => {
 				match held {
+					[Some(Holds::Numbers), Some(Holds::Numbers)]
+						if matches!(self.mark.kind, Kind::Bar { .. }) && times[0] != times[1] =>
+					{
+						Err(Error::new(
+							at.part(self.k, "every"),
+							"is missing: a bar at a moment covers a period, such as \"1 month\"",
+						))
+					}
 					[Some(a), Some(b)] if a == b => Err(self.needs_both(at)),
 					[Some(Holds::Numbers), _] | [_, Some(Holds::Names)] => {
 						Ok([Some(Holds::Numbers), Some(Holds::Names)])
@@ -830,10 +927,11 @@ fn axes_hold(
 	at: &Paths,
 	sources: &[Source],
 	shapes: &[(usize, &Shapes)],
+	times: [bool; 2],
 ) -> Result<[Holds; 2], Error> {
 	let mut found: [Option<Holds>; 2] = [None; 2];
 	for source in sources {
-		for (axis, want) in source.wants(at)?.into_iter().enumerate() {
+		for (axis, want) in source.wants(at, times)?.into_iter().enumerate() {
 			if let (Some(a), Some(b)) = (found[axis], want)
 				&& a != b
 			{
@@ -861,7 +959,8 @@ fn axes_hold(
 		*found = found.or_else(|| held.next());
 	}
 	// columns without values fit any axis, and bars without values stand
-	let bars = sources.iter().find(|s| is_barlike(s.mark.kind));
+	let mut bars = sources.iter().filter(|s| is_barlike(s.mark.kind));
+	let bars = bars.find(|s| !s.at_moments());
 	let opposite = |held| match held {
 		Some(Holds::Names) => Holds::Numbers,
 		_ => Holds::Names,
@@ -1083,8 +1182,35 @@ pub(super) struct Building<'a> {
 	bounds: Option<Domain>,
 	/// The automatic range so far. It is not computed if there are bounds.
 	range: Option<Domain>,
+	/// The periods of bars that stand at moments of this axis.
+	periods: Option<Periods>,
 }
 impl<'a> Building<'a> {
+	/// Whether bars stand on this axis.
+	fn stands(&self) -> bool {
+		self.names.is_some() || self.periods.is_some()
+	}
+	/// How many names or periods bars stand on.
+	fn bands(&self) -> usize {
+		let periods = self.periods.as_ref().map(|p| p.list.len());
+		periods.or(self.count()).unwrap_or(0)
+	}
+	/// The index of the name or of the period where the bar of a row stands.
+	fn band(
+		&mut self,
+		at: &Paths,
+		column: &'a str,
+		values: &'a Values,
+		row: usize,
+	) -> Result<usize, Error> {
+		if let Some(periods) = &mut self.periods {
+			let wrong = |e: &str| Error::new(at.cell(column, row), e);
+			let moment = number(values, row).ok_or_else(|| wrong("is missing"))?;
+			return periods.add(moment).ok_or_else(|| wrong(NO_PERIOD));
+		}
+		let place = self.place(at, column, values, row)?;
+		Ok(place.expect("a name has a place") as usize)
+	}
 	/// The place of a row: the index of its name, or its number.
 	fn place(
 		&mut self,
@@ -1282,13 +1408,32 @@ pub(crate) fn plan<'a>(
 		}
 		sources.push(Source::new(at, *k, mark)?);
 	}
-	let holds = axes_hold(at, &sources, &parts.shapes)?;
+	let times = parts.axes.map(|part| scale(part) == Scale::Time);
+	let holds = axes_hold(at, &sources, &parts.shapes, times)?;
+	// where the bars stand that stand at moments, and for how long. All bars
+	// of the figure stand there, since `axes_hold` refuses them together with
+	// bars and boxes on names
+	let mut stand: Option<(usize, Every)> = None;
+	for source in &sources {
+		let axis = source.time_axis(at, times)?;
+		let Some((axis, every)) = axis.zip(source.every).filter(|_| source.at_moments()) else {
+			continue;
+		};
+		if stand.is_some_and(|(_, other)| other != every) {
+			return Err(Error::new(
+				at.part(source.k, "every"),
+				"the bars before it have another period",
+			));
+		}
+		stand = Some((axis, every));
+	}
+	let stands = |axis: usize| stand.is_some_and(|(stand, _)| stand == axis);
 	// bars start at zero, so an axis that carries their length holds it,
 	// unless a column says where they start
 	let zero = |axis: usize| {
 		holds[axis] == Holds::Numbers
 			&& sources.iter().any(|s| match s.mark.kind {
-				Kind::Bar { .. } => s.mark.from.is_none(),
+				Kind::Bar { .. } => s.mark.from.is_none() && !stands(axis),
 				Kind::Waterfall { .. } => true,
 				Kind::Histogram { .. } | Kind::Area { .. } => axis == 1,
 				_ => false,
@@ -1300,17 +1445,14 @@ pub(crate) fn plan<'a>(
 			continue;
 		};
 		let wrong = |e: &str| Err(Error::new(at.part(k, "scale"), e));
-		let bins = |s: &Source| matches!(s.mark.kind, Kind::Histogram { .. });
-		if sources.iter().any(bins) {
-			return wrong("a histogram has no axis of moments yet");
-		}
 		if zero(axis) {
 			return wrong(
-				"a bar without from, a waterfall or an area starts at zero, and not at a moment",
+				"a bar without from, a histogram, a waterfall or an area starts at zero, and not at a moment",
 			);
 		}
 		let labeled = sources.iter().find(|s| {
 			holds[axis] == Holds::Numbers
+				&& !stands(axis)
 				&& matches!(
 					s.mark.kind,
 					Kind::Bar {
@@ -1358,6 +1500,15 @@ pub(crate) fn plan<'a>(
 				None
 			},
 			range: None,
+			periods: match stand.filter(|_| stands(axis)) {
+				Some((_, every)) => calendar(at, part)?.map(|(calendar, _)| Periods {
+					every,
+					calendar,
+					list: Vec::new(),
+					index: BTreeMap::new(),
+				}),
+				None => None,
+			},
 		});
 	}
 	// the densities of all violins are compared, so they have one unit
@@ -1381,6 +1532,7 @@ pub(crate) fn plan<'a>(
 	}
 	let mut taken = HashMap::new();
 	let mut layers = Vec::with_capacity(sources.len());
+	let mut periods: Vec<Every> = stand.iter().map(|s| s.1).collect();
 	for source in &sources {
 		let marks = read(
 			at,
@@ -1391,6 +1543,7 @@ pub(crate) fn plan<'a>(
 			&mut axes,
 			&mut series,
 			&mut taken,
+			&mut periods,
 			budget,
 		)?;
 		layers.push(Layer {
@@ -1402,8 +1555,7 @@ pub(crate) fn plan<'a>(
 	if has_slots && !stacked && !series.one_slot {
 		let before = series.slots;
 		series.order_slots();
-		let names = axes.iter().filter_map(|a| a.names.as_ref());
-		let names: usize = names.map(|n| n.list.len()).sum();
+		let names: usize = axes.iter().map(Building::bands).sum();
 		places(budget, names * series.slots.saturating_sub(before), at)?;
 	}
 	let shapes = place(at, &parts.shapes, &mut axes, budget)?;
@@ -1430,6 +1582,9 @@ pub(crate) fn plan<'a>(
 		}
 	}
 	let [x, y] = <[Building; 2]>::try_from(axes).unwrap_or_else(|_| unreachable!("two axes"));
+	let upright = x.stands();
+	let [on_x, on_y] = [&x, &y].map(|axis| axis.periods.as_ref().map(|p| p.list.clone()));
+	let every = periods.first().copied();
 	let mut focus = vec![false; series.list.len()];
 	if let Some((k, names)) = parts.focus {
 		for (i, name) in names.iter().enumerate() {
@@ -1453,6 +1608,9 @@ pub(crate) fn plan<'a>(
 			series.slots.max(1)
 		},
 		series: series.list,
+		upright,
+		periods: on_x.or(on_y),
+		every: every.filter(|every| periods.iter().all(|p| p == every)),
 		x: x.finish(at)?,
 		y: y.finish(at)?,
 	})
@@ -1470,6 +1628,8 @@ fn read<'a>(
 	series: &mut SeriesList<'a>,
 	// the part and the row of the first bar of a category and a series
 	taken: &mut HashMap<(usize, usize), (usize, usize)>,
+	// the periods of the bars and bins so far
+	periods: &mut Vec<Every>,
 	budget: &mut Budget,
 ) -> Result<Marks<'a>, Error> {
 	let (k, mark) = (source.k, source.mark);
@@ -1605,7 +1765,7 @@ fn read<'a>(
 	}
 	spend(&mut budget.shapes, rows, at)?;
 	// a mark without a series field is a series by itself
-	let field = if histogram || axes[1].names.is_some() {
+	let field = if histogram || axes[1].stands() {
 		"x"
 	} else {
 		"y"
@@ -1644,14 +1804,30 @@ fn read<'a>(
 		}
 		let column = source.columns[0].expect("a column on x");
 		let values = (0..rows).filter_map(|row| number(column, row)).collect();
-		let path = || match bin_width {
-			Some(_) => at.part(k, "bin_width"),
-			None => data(&mark.x),
+		let path = || match (bin_width, &mark.every) {
+			(Some(_), _) => at.part(k, "bin_width"),
+			(_, Some(_)) => at.part(k, "every"),
+			_ => data(&mark.x),
 		};
-		let bins = Bins::new(values, bin_width).map_err(|e| Error::new(path(), e))?;
+		let time = calendar(at, parts.axes[0])?;
+		let bins = if let Some((calendar, _)) = time {
+			let bins = Bins::moments(values, &calendar, source.every);
+			bins.map(|(bins, every)| {
+				periods.push(every);
+				bins
+			})
+		} else {
+			Bins::new(values, bin_width)
+		};
+		let bins = bins.map_err(|e| Error::new(path(), e))?;
 		spend(&mut budget.shapes, bins.counts.len(), at)?;
 		if axes[0].bounds.is_none() {
-			let whole = Domain::bounds(bins.edges[0], bins.edges[bins.edges.len() - 1]);
+			let (low, high) = (bins.edges[0], bins.edges[bins.edges.len() - 1]);
+			// moments are whole numbers, and none are too close to each other
+			let whole = match axes[0].scale {
+				Scale::Time => Ok(Domain::linear(low, high)),
+				_ => Domain::bounds(low, high),
+			};
 			axes[0].cover(whole.map_err(|e| Error::new(path(), e))?);
 		}
 		let counts = bins.counts.iter().map(|n| *n as f64);
@@ -1817,12 +1993,8 @@ fn read<'a>(
 		});
 	}
 
-	// the axis of names, and that of the length
-	let (key, length) = if axes[0].names.is_some() {
-		(0, 1)
-	} else {
-		(1, 0)
-	};
+	// the axis of names or periods, and that of the length
+	let (key, length) = if axes[0].stands() { (0, 1) } else { (1, 0) };
 	let violin = matches!(mark.kind, Kind::Violin { .. });
 	if violin
 		&& axes[length].scale == Scale::Log
@@ -1855,8 +2027,7 @@ fn read<'a>(
 	};
 	let mut groups: BTreeMap<(usize, usize), Vec<f64>> = BTreeMap::new();
 	for row in 0..rows {
-		let place = axes[key].place(at, keys, columns[key], row)?;
-		let category = place.expect("a name has a place") as usize;
+		let category = axes[key].band(at, keys, columns[key], row)?;
 		let s = series_of(series, row)?;
 		let value = number(columns[length], row);
 		series.give_slot(s, stacked);
@@ -1878,10 +2049,12 @@ fn read<'a>(
 			continue;
 		};
 		if first != row {
-			return Err(Error::new(
-				at.cell(keys, row),
-				format!("is the same bar as row {first}"),
-			));
+			let error = if axes[key].periods.is_some() {
+				format!("lies in the period of row {first}, and a series has one bar there")
+			} else {
+				format!("is the same bar as row {first}")
+			};
+			return Err(Error::new(at.cell(keys, row), error));
 		}
 		let start = from.map_or(Some(start), |from| number(from, row));
 		if let Some((value, start)) = value.zip(start) {
@@ -1921,8 +2094,24 @@ fn read<'a>(
 			});
 		}
 	}
-	let names = axes[key].names.as_ref().expect("names").list.len();
-	places(budget, names * series.slots.max(1), at)?;
+	let bands = axes[key].bands();
+	places(budget, bands * series.slots.max(1), at)?;
+	if let Some(periods) = &axes[key].periods
+		&& axes[key].bounds.is_none()
+		&& !periods.list.is_empty()
+	{
+		let low = periods
+			.list
+			.iter()
+			.map(|p| p.0)
+			.fold(f64::INFINITY, f64::min);
+		let high = periods
+			.list
+			.iter()
+			.map(|p| p.1)
+			.fold(f64::NEG_INFINITY, f64::max);
+		axes[key].cover(Domain::linear(low, high));
+	}
 	if let Kind::Bar { labels, inside, .. } = mark.kind {
 		if stacked {
 			stack(&mut bars, percent, [labels, inside], |bar| {

@@ -153,7 +153,8 @@ pub enum Kind {
 	/// The opening, highest, lowest and closing price at each x, which
 	/// increases. `y` is the column of the highest one.
 	Candle,
-	/// Counts of the numbers on x. Its `y` is no column but the label.
+	/// Counts of the numbers on x. Its `y` is no column but the label. On an
+	/// axis of moments the bins are periods, and `bin_width` is for numbers.
 	Histogram { bin_width: Option<f64> },
 	/// Fractions of a slot and of a band, 0.6 and 0 by default.
 	Box { bar_width: f64, category_gap: f64 },
@@ -205,6 +206,10 @@ pub struct Mark {
 	/// The column of the numbers where bars start, in the place of zero. A
 	/// stack has none, nor have other marks.
 	pub from: Option<String>,
+	/// The period of the calendar that each bar or bin covers, as an amount
+	/// and a unit such as `1 month`. Bars need it to stand at moments. Other
+	/// marks have none.
+	pub every: Option<String>,
 	/// The names where a waterfall shows its total in the place of a change.
 	/// Other marks have none.
 	pub totals: Vec<String>,

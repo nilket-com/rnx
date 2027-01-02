@@ -260,6 +260,7 @@ impl Fields<'_> {
 				}
 			};
 			let from = optional("from")?;
+			let every = optional("every")?;
 			let names = optional("names")?;
 			let middle = optional("middle")?;
 			let lower = match mark {
@@ -276,6 +277,7 @@ impl Fields<'_> {
 				kind: mark,
 				error,
 				from,
+				every,
 				totals: Vec::new(),
 				lower,
 				middle,
@@ -382,7 +384,7 @@ impl Fields<'_> {
 				}
 			}
 			"histogram" => {
-				self.only(&["kind", "x", "series", "bin_width"])?;
+				self.only(&["kind", "x", "series", "bin_width", "every"])?;
 				Kind::Histogram {
 					bin_width: self.optional_number("bin_width")?,
 				}
@@ -498,6 +500,7 @@ impl Fields<'_> {
 					"stacked",
 					"percent",
 					"from",
+					"every",
 					"error",
 					"error_low",
 					"error_high",

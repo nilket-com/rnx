@@ -381,6 +381,20 @@ fn bands(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	(svg, take(dir, "bands.png"))
 }
 
+/// Bars and bins that cover periods of the calendar.
+fn periods(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
+	let out = script(binary, dir, engine, include_str!("fixtures/periods.rn"));
+	assert_eq!(out, "", "{engine}");
+	let svg = take(dir, "periods.svg");
+	let xml = std::str::from_utf8(&svg).unwrap();
+	let count = |text: &str| xml.matches(&format!("aria-label=\"{text}\"")).count();
+	// each month of a year has its name, and the values stand at their bars
+	for (text, times) in [("Dec", 1), ("2026 Jan", 1), ("77", 3), ("Oct 31, 2027", 1)] {
+		assert_eq!(count(text), times, "{text}");
+	}
+	(svg, take(dir, "periods.png"))
+}
+
 /// Axes of moments, from 145 years to 40 milliseconds.
 fn times(binary: &Path, dir: &Path, engine: &str) -> (Vec<u8>, Vec<u8>) {
 	let out = script(binary, dir, engine, include_str!("fixtures/times.rn"));
@@ -789,6 +803,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	check("candles", candles);
 	check("shapes", shapes);
 	check("times", times);
+	check("periods", periods);
 	check("areas", areas);
 	check("pies", pies);
 	check("funnels", funnels);

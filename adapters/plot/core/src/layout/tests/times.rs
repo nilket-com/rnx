@@ -4,17 +4,17 @@ use crate::calendar::DAY;
 use crate::{Each, Form, Place, Reach, Shapes};
 use jiff::tz::TimeZone;
 
-fn moment(text: &str) -> f64 {
+pub(super) fn moment(text: &str) -> f64 {
 	let moment: jiff::Timestamp = text.parse().unwrap();
 	moment.as_millisecond() as f64
 }
-fn time() -> Axis {
+pub(super) fn time() -> Axis {
 	Axis {
 		scale: Some(Scale::Time),
 		..Axis::default()
 	}
 }
-fn paris() -> Axis {
+pub(super) fn paris() -> Axis {
 	Axis {
 		zone: Some(TimeZone::get("Europe/Paris").unwrap()),
 		..time()
@@ -48,7 +48,7 @@ fn column(name: &str, values: [Option<f64>; 2]) -> Column {
 	}
 }
 /// The texts of the two rows below the plot.
-fn rows(c: &Chart) -> [Vec<String>; 2] {
+pub(super) fn rows(c: &Chart) -> [Vec<String>; 2] {
 	let out = whole(c).unwrap();
 	let list: Vec<_> = out
 		.iter()
@@ -61,7 +61,7 @@ fn rows(c: &Chart) -> [Vec<String>; 2] {
 	let (own, shared): (Vec<_>, Vec<_>) = list.into_iter().partition(|t| t.0 == first);
 	[own, shared].map(|row| row.into_iter().map(|t| t.1).collect())
 }
-fn range(c: &Chart, axis: usize) -> (f64, f64) {
+pub(super) fn range(c: &Chart, axis: usize) -> (f64, f64) {
 	let at = Paths { item: 0, chart: c };
 	let plan = plan(&at, &parts(&at).unwrap(), &mut Budget::new(0, 0)).unwrap();
 	let domain = [&plan.x, &plan.y][axis].domain().unwrap();
@@ -266,7 +266,7 @@ fn bars_go_from_a_start_to_an_end() {
 	];
 	let mut c = chart(BAR, None, data);
 	c.figure.push(Part::XAxis(time()));
-	let message = "a bar without from, a waterfall or an area starts at zero, and not at a moment";
+	let message = "a bar without from, a histogram, a waterfall or an area starts at zero, and not at a moment";
 	assert_eq!(
 		error(&c),
 		("items[0].figure[1].scale".into(), message.into())
@@ -445,7 +445,7 @@ fn an_axis_of_moments_refuses_what_it_cannot_show() {
 			} else {
 				Part::XAxis(time())
 			});
-			if matches!(kind, Kind::Area { .. }) && !upright {
+			if !upright {
 				whole(&c).unwrap();
 			} else {
 				assert_eq!(path(&c), "items[0].figure[1].scale", "{kind:?} {upright}");

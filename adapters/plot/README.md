@@ -148,11 +148,11 @@ pub fn main(_args) {
 | `radar(columns)` | `.series(field)`, `.bounds(low, high)` |
 | `parallel(columns)` | `.series(field)` |
 | `candlestick(x, open, high, low, close)` | |
-| `bar(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)`, `.from(field)`, `.stacked()`, `.percent()`, `.inside(digits)`, error bars |
+| `bar(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)`, `.from(field)`, `.stacked()`, `.percent()`, `.inside(digits)`, `.every(interval)`, error bars |
 | `waterfall(x, y)` | `.totals(names)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)`, `.labels(digits)` |
 | `scatter(x, y)` | `.series(field)` or `.color(field)`, `.point_size(0.25 to 8)`, `.names(field)`, `.trend()`, error bars |
 | `bubble(x, y, size)` | `.series(field)` or `.color(field)`, `.point_size(0.25 to 8)`, `.names(field)`, `.trend()` |
-| `histogram(x)` | `.bin_width(width)` |
+| `histogram(x)` | `.bin_width(width)`, or `.every(interval)` on an axis of moments |
 | `box(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)` |
 | `violin(x, y)` | `.series(field)`, `.bar_width(above 0, to 1)`, `.category_gap(0 to below 1)` |
 | `hexbin(x, y)` | `.radius(1 to 10000)` |
@@ -276,8 +276,18 @@ use plot::chart::{line, x_axis};
 - `.tick_every(interval)` takes a whole number and ms, seconds, minutes, hours, days, months or years. Months count from
   January, so `"3 months"` gives January, April, July and October. Smaller steps count from 1970. `.tick_step` is for
   numbers.
-- `bar("end", "task").from("start")` draws tasks over time. Bars without `.from`, histograms, areas on an upright axis
-  of moments and `.labels` are errors: they start at zero or count.
+- `bar("month", "sales").every("1 month")` gives each bar the month that its moment lies in, from its first day to its
+  last. The interval is one of `.tick_every`, or weeks, which start on Monday. Two rows of a series in one period are an
+  error, so sum them first. Series, stacks, `.from` and the rest are as on an axis of names, and so are the labels: one
+  that names a bar stands under its middle, and a year over bars of months stands where it begins. With
+  `y_axis().time()` and `bar("sales", "month")` the bars are horizontal, and time goes up. A bar that `.bounds` cuts is
+  drawn without its value where there is no room for that at the middle of the bar.
+- `histogram("seen").every("1 week")` counts the moments of each period, and without `.every` it chooses one.
+  The counts are not divided by the length of a period, so February is often a little low.
+- A point of a line lies at its moment, which is the left edge of a bar if that is the first of the month. Give the line
+  a column with moments in the middle of the periods to draw it through the middle of the bars.
+- `bar("end", "task").from("start")` draws tasks over time. Bars whose length is a moment need `.from` and have no
+  `.labels`. They, areas and counts cannot start at zero on an axis of moments.
 - Candles on an axis of moments have gaps at weekends. On an axis of names they have none.
 
 ### Shapes at positions of the axes

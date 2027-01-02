@@ -121,6 +121,78 @@ fn every_value_is_in_one_bin() {
 	}
 }
 
+#[test]
+fn moments_are_counted_in_periods() {
+	use crate::calendar::{Calendar, Every};
+	let zone = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+	let calendar = Calendar::new(zone);
+	let low = 1_798_000_000_123.0;
+	let mut next = random(4);
+	for i in 0..300 {
+		let span = 10f64.powf(next() * 13.0);
+		let n = 1 + (next() * 300.0) as usize;
+		let values: Vec<f64> = (0..n).map(|_| low + next() * span).collect();
+		let (bins, every) = Bins::moments(values.clone(), &calendar, None).unwrap();
+		assert!(bins.counts.len() <= 100, "{i}: {}", bins.counts.len());
+		for (edges, count) in bins.edges.windows(2).zip(&bins.counts) {
+			let inside = values.iter().filter(|v| edges[0] <= **v && **v < edges[1]);
+			assert_eq!(inside.count(), *count, "{i}");
+			let period = calendar.period(every, edges[0] as i64).unwrap();
+			assert_eq!((period.0 as f64, period.1 as f64), (edges[0], edges[1]));
+		}
+		assert!(bins.counts[0] > 0 && *bins.counts.last().unwrap() > 0);
+		assert_eq!(bins.counts.iter().sum::<usize>(), n);
+	}
+	let of = |values: &[f64], every: &str| {
+		let every = Every::period(every).unwrap();
+		Bins::moments(values.to_vec(), &calendar, Some(every)).map(|b| b.0.counts.len())
+	};
+	let day = crate::calendar::DAY;
+	// twice the range of the middle half by the cube root of their number:
+	// 37 days, 2 days and 18 hours
+	for (n, span, period) in [
+		(1000, 365.0, "1 month"),
+		(1000, 20.0, "2 days"),
+		(64, 3.0, "1 day"),
+	] {
+		let values = (0..n).map(|i| low + f64::from(i) / f64::from(n) * span * day);
+		let found = Bins::moments(values.collect(), &calendar, None).unwrap().1;
+		assert_eq!(found, Every::period(period).unwrap());
+	}
+	// close together, now and where the calendar ends
+	for (at, by) in [
+		(1_798_761_600_000.0, 1.0),
+		(1_798_761_600_000.0, 100.0),
+		(253_244_448_000_000.0, 100.0),
+		(-377_600_000_000_000.0, 300.0),
+	] {
+		let (bins, every) = Bins::moments(vec![at, at + by], &calendar, None).unwrap();
+		assert_eq!(every.unit, crate::calendar::Unit::Millisecond, "{by}");
+		assert!(bins.counts.len() > 1, "{by}");
+	}
+	// at most a thousand, and a moment on an edge begins a bin
+	let first = calendar
+		.period(Every::period("1 day").unwrap(), low as i64)
+		.unwrap()
+		.0 as f64;
+	assert_eq!(of(&[first, first + 20.0 * day - 1.0], "1 day"), Ok(20));
+	assert_eq!(of(&[first, first + 20.0 * day], "1 day"), Ok(21));
+	assert_eq!(of(&[low, low + 998.0 * 60_000.0], "1 minute"), Ok(999));
+	assert!(
+		of(&[low, low + 1001.0 * 60_000.0], "1 minute")
+			.unwrap_err()
+			.contains("1000 bins")
+	);
+	assert!(of(&[crate::calendar::LAST], "1 year").is_err());
+	// one moment alone fills a day, and none shows an empty one
+	let one = Bins::moments(vec![low], &calendar, None).unwrap().0;
+	assert_eq!((one.edges[1] - one.edges[0], one.counts), (day, vec![1]));
+	assert_eq!(
+		Bins::moments(vec![], &calendar, None).unwrap().0.counts,
+		[0]
+	);
+}
+
 /// The values of a group, and densities at some of its places.
 type Case<'a> = (&'a [f64], &'a [(f64, f64)]);
 

@@ -1,7 +1,7 @@
 mod chart;
 use plot::chart::{
-	area, bar, candlestick, figure, histogram, line, place, scatter, sheet, text, title, x_axis,
-	x_rule, x_span, y_axis,
+	area, bar, candlestick, figure, line, place, scatter, sheet, text, title, x_axis, x_rule,
+	x_span, y_axis,
 };
 
 fn at(text) {
@@ -127,7 +127,6 @@ pub fn main(_args) {
 	reject("figure[0].tick_every", data, [x_axis().time().tick_every("1 week"), line("t", "v")]);
 	reject("figure[0].tick_every", data, [x_axis().tick_every("1 day"), line("t", "v")]);
 	reject("figure[0].tick_step", data, [x_axis().time().tick_step(5), line("t", "v")]);
-	reject("figure[0].scale", data, [x_axis().time(), histogram("t")]);
 	reject("figure[0].scale", data, [y_axis().time(), area("v", "t")]);
 	reject("figure[0].scale", text, [x_axis().time(), line("t", "v")]);
 

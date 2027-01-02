@@ -1,5 +1,6 @@
 //! ADR 0508: bins of a histogram and the five numbers of a box. ADR 0518 A: the
 //! density of a violin.
+use crate::calendar::{Calendar, DAY, Every, Unit};
 use crate::scale::{Domain, Step};
 
 /// At most this many bins if a script sets their width.
@@ -185,25 +186,70 @@ impl Bins {
 				}
 			}
 		};
+		Ok(Self::count(edges, &values))
+	}
+	/// The same for moments, in periods of a calendar.
+	pub fn moments(
+		mut values: Vec<f64>,
+		calendar: &Calendar,
+		every: Option<Every>,
+	) -> Result<(Self, Every), String> {
+		values.sort_by(f64::total_cmp);
+		let day = Every {
+			unit: Unit::Day,
+			n: 1,
+		};
+		let (Some(&low), Some(&high)) = (values.first(), values.last()) else {
+			let edges = vec![0.0, DAY];
+			return Ok((Self::count(edges, &[]), every.unwrap_or(day)));
+		};
+		let (edges, every) = match every {
+			Some(every) => {
+				let edges = calendar.edges(every, low, high, MAX_BINS)?;
+				let edges = edges.ok_or_else(|| format!("gives more than {MAX_BINS} bins"))?;
+				(edges, every)
+			}
+			None if low == high => {
+				let edges = calendar.edges(day, low, high, 1)?;
+				(edges.expect("one day"), day)
+			}
+			None => {
+				let mut every = Every::nearest(Self::rule(&values, high - low));
+				loop {
+					if let Some(edges) = calendar.edges(every, low, high, DEFAULT_BINS)? {
+						break (edges, every);
+					}
+					every = every.coarser().expect("a hundred steps fill the calendar");
+				}
+			}
+		};
+		let edges = edges.into_iter().map(|edge| edge as f64).collect();
+		Ok((Self::count(edges, &values), every))
+	}
+	fn count(edges: Vec<f64>, values: &[f64]) -> Self {
 		let mut counts = vec![0; edges.len() - 1];
-		for v in &values {
+		for v in values {
 			// edges are exact, so a value on an edge is in the bin above it
 			counts[edges.partition_point(|edge| edge <= v) - 1] += 1;
 		}
-		Ok(Self { edges, counts })
+		Self { edges, counts }
 	}
 	fn width(sorted: &[f64]) -> Result<Step, String> {
-		let (low, high) = (sorted[0], sorted[sorted.len() - 1]);
-		let range = Domain::points([low, high].into_iter(), 0.0)?;
+		let ends = [sorted[0], sorted[sorted.len() - 1]];
+		let range = Domain::points(ends.into_iter(), 0.0)?;
+		Ok(Step::near(Self::rule(sorted, range.span())))
+	}
+	/// About how wide the bins of a range with this span should be.
+	fn rule(sorted: &[f64], span: f64) -> f64 {
 		let n = sorted.len() as f64;
 		let iqr = quantile(sorted, 0.75) - quantile(sorted, 0.25);
 		let rule = if iqr > 0.0 {
 			// in this order, since twice the quartiles can overflow
 			iqr / n.cbrt() * 2.0
 		} else {
-			range.span() / (n.log2() + 1.0)
+			span / (n.log2() + 1.0)
 		};
-		Ok(Step::near(rule.max(range.span() / DEFAULT_BINS as f64)))
+		rule.max(span / DEFAULT_BINS as f64)
 	}
 }
 
