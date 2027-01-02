@@ -75,6 +75,7 @@
 			[
 				12
 			],
+			[],
 			[
 				12
 			],
@@ -111,7 +112,7 @@
 			],
 			[],
 			[
-				92,
+				93,
 				13
 			],
 			[],
@@ -120,7 +121,7 @@
 			[],
 			[],
 			[
-				98,
+				99,
 				13
 			],
 			[],
@@ -149,7 +150,7 @@
 			[],
 			[],
 			[
-				100
+				101
 			],
 			[]
 		],
@@ -1023,6 +1024,20 @@
 				"weight": 4
 			},
 			{
+				"bulk": 0,
+				"environment": {
+					"CARGO_MAKEFLAGS": "FLAGS",
+					"MAKEFLAGS": "FLAGS",
+					"RNX_FINAL_STAGE_TOKENS": "7",
+					"RUST_TEST_THREADS": "4"
+				},
+				"name": "rune-integration",
+				"resources": [
+					"<ROOT>/target/debug"
+				],
+				"weight": 4
+			},
+			{
 				"bulk": 1073741824,
 				"environment": {
 					"CARGO_MAKEFLAGS": "FLAGS",
@@ -1850,6 +1865,10 @@
 		{
 			"record": "0508",
 			"change": "Schedule eight stages: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. Tests have weight four, each package has a target lane of its own, and no stage has a producer. Later positions in the producer lists move up."
+		},
+		{
+			"record": "0529",
+			"change": "Schedule rune-integration after async-test-support, as that stage is, without a producer. Later positions in the producer lists move up."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

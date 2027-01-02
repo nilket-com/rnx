@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 pub(super) mod async_callbacks;
 mod call_arity;
 mod escape;
-pub(super) mod file_operators;
+pub(crate) mod file_operators;
 mod generators;
 mod literal_bytes;
 pub(super) use literal_bytes::{byte_pattern_descriptor, literal_bytes_descriptor};
@@ -1535,6 +1535,9 @@ pub(crate) fn allocate_code_id(counter: &AtomicU32) -> Result<u32> {
 }
 
 pub struct Builder {
+	// Only file_operators::install records these private assignment helpers.
+	// Their ids are needed until validation, never by the published Code.
+	file_assignments: Vec<u32>,
 	callables: Vec<(u32, HostCallable)>,
 	functions: Vec<Function>,
 	hosts: Vec<crate::function::host::HostBinding>,
@@ -1553,6 +1556,7 @@ fn invalid() -> Error {
 impl Default for Builder {
 	fn default() -> Self {
 		Self {
+			file_assignments: Vec::new(),
 			callables: Vec::new(),
 			functions: Vec::new(),
 			hosts: Vec::new(),
@@ -1676,6 +1680,7 @@ impl Builder {
 		}
 
 		for i in 0..self.functions.len() {
+			validate_tuple_updates(&self.functions[i], &self)?;
 			validate_operands(&self.functions[i], &self.functions, &self.hosts, id, valid)?;
 			let f = &mut self.functions[i];
 			f.code.first_mut().ok_or_else(invalid)?.charge();
@@ -1961,13 +1966,36 @@ fn successor_targets(op: &Op, pc: usize, len: usize) -> Result<[Option<usize>; 2
 
 // A compound tuple update is one uninterrupted lowering group. The literal
 // between arithmetic and writeback preserves the pre-existing sparse fuel layout.
-fn validate_tuple_updates(f: &Function) -> Result<()> {
+fn validate_tuple_updates(f: &Function, builder: &Builder) -> Result<()> {
 	use Op::*;
 	let op = |pc| f.operation(pc);
+	// A checked file may dispatch the arithmetic through a generated
+	// assignment helper. Other transparent functions (including binary
+	// operators and index reads) cannot stand in for this instruction.
+	let assignment = |pc| match op(pc)? {
+		AssignBinary { out, lhs, rhs, .. } => Ok((out, lhs, rhs)),
+		Call {
+			out,
+			function,
+			args_start,
+			args_len: 2,
+		} if builder.file_assignments.contains(&function)
+			&& builder
+				.functions
+				.get(function as usize)
+				.is_some_and(Function::is_transparent_sort) =>
+		{
+			let Some(&[lhs, rhs, ..]) = f.args.get(args_start as usize..) else {
+				return Err(invalid());
+			};
+			Ok((out, lhs, rhs))
+		}
+		_ => Err(invalid()),
+	};
 	let interior = |target: usize| -> Result<bool> {
 		Ok(match op(target)? {
 			TupleFieldGetMut { .. } | TupleFieldSetMut { .. } | FieldSetMut { .. } => true,
-			AssignBinary { .. } if target >= 1 => {
+			AssignBinary { .. } | Call { .. } if target >= 1 => {
 				matches!(
 					op(target - 1)?,
 					TupleFieldGetMut { .. } | FieldGetMut { .. }
@@ -1980,15 +2008,7 @@ fn validate_tuple_updates(f: &Function) -> Result<()> {
 	for pc in 0..f.code.len() {
 		match op(pc)? {
 			FieldGetMut { out, value, key } => {
-				let AssignBinary {
-					out: result,
-					lhs,
-					rhs,
-					..
-				} = op(pc + 1)?
-				else {
-					return Err(invalid());
-				};
+				let (result, lhs, rhs) = assignment(pc + 1)?;
 				let FieldSetMut {
 					value: target,
 					key: write_key,
@@ -1997,9 +2017,10 @@ fn validate_tuple_updates(f: &Function) -> Result<()> {
 				else {
 					return Err(invalid());
 				};
+				// In p.n -= p the receiver is also the RHS. Only the
+				// field temporary is overwritten before writeback.
 				if out == value
 					|| out == rhs
-					|| value == rhs
 					|| result != out
 					|| lhs != out
 					|| target != value
@@ -2025,15 +2046,7 @@ fn validate_tuple_updates(f: &Function) -> Result<()> {
 				else {
 					return Err(invalid());
 				};
-				let AssignBinary {
-					out: result,
-					lhs,
-					rhs,
-					..
-				} = op(pc + 1)?
-				else {
-					return Err(invalid());
-				};
+				let (result, lhs, rhs) = assignment(pc + 1)?;
 				let Literal {
 					out: write_index,
 					value: write_literal,
@@ -2159,7 +2172,6 @@ fn validate_operands(
 	code_id: u32,
 	valid: &dyn Fn(Type) -> bool,
 ) -> Result<()> {
-	validate_tuple_updates(f)?;
 	let mut sites = f.iter_sites.iter();
 	let mut next_args = 0;
 	for (pc, instruction) in f.code.iter().enumerate() {
@@ -3655,6 +3667,98 @@ mod tuple_update_tests {
 			}
 		}
 	}
+	#[test]
+	fn field_update_calls_require_assignment_identity_and_original_slots() {
+		for named in [false, true] {
+			let mut builder = Builder::default();
+			let mut helper = Function::new(2, 2).unwrap();
+			helper
+				.push(Op::Return { value: 0 }, TRANSPARENT_SORT_LOCATION)
+				.unwrap();
+			let id = builder.push(helper).unwrap();
+			let check = |b: &Builder, out, args: &[u32], transfer: Option<Op>| {
+				let mut f = function(true, 0);
+				if named {
+					// Both groups have their arithmetic at pc 3. Named fields
+					// have no index literal between arithmetic and writeback.
+					let key = f.string("n").unwrap();
+					f.patch(
+						2,
+						Op::FieldGetMut {
+							out: 3,
+							value: 0,
+							key,
+						},
+					)
+					.unwrap();
+					f.patch(
+						4,
+						Op::FieldSetMut {
+							value: 0,
+							key,
+							new: 3,
+						},
+					)
+					.unwrap();
+					f.patch(5, Op::Copy { out: 5, value: 1 }).unwrap();
+				}
+				let (args_start, args_len) = f.arguments(args).unwrap();
+				f.patch(
+					3,
+					Op::Call {
+						out,
+						function: id,
+						args_start,
+						args_len,
+					},
+				)
+				.unwrap();
+				if let Some(op) = transfer {
+					f.patch(0, op).unwrap();
+				}
+				validate_tuple_updates(&f, b)
+			};
+
+			// Binary and index helpers are also transparent two-argument calls.
+			assert_eq!(check(&builder, 3, &[3, 1], None), Err(invalid()));
+			builder.file_assignments.try_push(id).unwrap();
+			check(&builder, 3, &[3, 1], None).unwrap();
+			check(&builder, 3, &[3, 0], None).unwrap();
+			let enter = Op::Branch {
+				condition: 0,
+				yes: if named { 2 } else { 1 },
+				no: 6,
+			};
+			check(&builder, 3, &[3, 1], Some(enter)).unwrap();
+			for transfer in [
+				Op::Jump { target: 3 },
+				Op::Branch {
+					condition: 0,
+					yes: 3,
+					no: 1,
+				},
+				Op::Branch {
+					condition: 0,
+					yes: 1,
+					no: 3,
+				},
+				Op::IterNext {
+					out: 1,
+					iterator: 0,
+					none: 3,
+				},
+			] {
+				assert_eq!(check(&builder, 3, &[3, 1], Some(transfer)), Err(invalid()));
+			}
+			assert_eq!(check(&builder, 2, &[3, 1], None), Err(invalid()));
+			assert_eq!(check(&builder, 3, &[2, 1], None), Err(invalid()));
+			assert_eq!(check(&builder, 3, &[3, 3], None), Err(invalid()));
+			assert_eq!(check(&builder, 3, &[3], None), Err(invalid()));
+			builder.functions[id as usize].locations[0] = location();
+			assert_eq!(check(&builder, 3, &[3, 1], None), Err(invalid()));
+		}
+	}
+
 	#[test]
 	fn tuple_update_validation_refuses_jumps_into_the_group_or_unpaired_writeback() {
 		for offset in 1..=4 {

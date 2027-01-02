@@ -17,6 +17,7 @@ enum Operation {
 struct Site {
 	operation: Operation,
 	protocol: &'static Protocol,
+	at: Location,
 	cases: Vec<(Type, u32)>,
 	body: Option<u32>,
 }
@@ -30,23 +31,39 @@ fn operands(op: Op) -> Option<(Operation, u32, u32, u32)> {
 	}
 }
 
+// Keep module enrollment and instruction selection on the same list.
+// Comparisons have a separate path, including inside containers.
+pub(crate) const BINARY_PROTOCOLS: &[(Binary, &Protocol, &Protocol)] = &[
+	(Binary::Add, &Protocol::ADD, &Protocol::ADD_ASSIGN),
+	(Binary::Sub, &Protocol::SUB, &Protocol::SUB_ASSIGN),
+	(Binary::Mul, &Protocol::MUL, &Protocol::MUL_ASSIGN),
+	(Binary::Div, &Protocol::DIV, &Protocol::DIV_ASSIGN),
+	(Binary::Rem, &Protocol::REM, &Protocol::REM_ASSIGN),
+	(
+		Binary::BitAnd,
+		&Protocol::BIT_AND,
+		&Protocol::BIT_AND_ASSIGN,
+	),
+	(Binary::BitOr, &Protocol::BIT_OR, &Protocol::BIT_OR_ASSIGN),
+	(
+		Binary::BitXor,
+		&Protocol::BIT_XOR,
+		&Protocol::BIT_XOR_ASSIGN,
+	),
+	(Binary::Shl, &Protocol::SHL, &Protocol::SHL_ASSIGN),
+	(Binary::Shr, &Protocol::SHR, &Protocol::SHR_ASSIGN),
+];
+
 fn protocol(operation: Operation) -> Option<&'static Protocol> {
-	use Binary::*;
-	Some(match operation {
-		Operation::Binary(Add) => &Protocol::ADD,
-		Operation::Binary(Sub) => &Protocol::SUB,
-		Operation::Binary(Mul) => &Protocol::MUL,
-		Operation::Binary(Div) => &Protocol::DIV,
-		Operation::Binary(Rem) => &Protocol::REM,
-		Operation::Binary(BitAnd) => &Protocol::BIT_AND,
-		Operation::Binary(BitOr) => &Protocol::BIT_OR,
-		Operation::Binary(BitXor) => &Protocol::BIT_XOR,
-		Operation::Assign(BitAnd) => &Protocol::BIT_AND_ASSIGN,
-		Operation::Assign(BitOr) => &Protocol::BIT_OR_ASSIGN,
-		Operation::Assign(BitXor) => &Protocol::BIT_XOR_ASSIGN,
-		Operation::Assign(Sub) => &Protocol::SUB_ASSIGN,
-		Operation::Index => &Protocol::INDEX_GET,
-		_ => return None,
+	let op = match operation {
+		Operation::Binary(op) | Operation::Assign(op) => op,
+		Operation::Index => return Some(&Protocol::INDEX_GET),
+	};
+	let &(_, binary, assign) = BINARY_PROTOCOLS.iter().find(|(kind, ..)| *kind == op)?;
+	Some(if matches!(operation, Operation::Assign(_)) {
+		assign
+	} else {
+		binary
 	})
 }
 
@@ -120,33 +137,63 @@ impl Site {
 	}
 }
 
-pub(in crate::execution) struct Operators(Vec<Site>);
+#[derive(Default)]
+pub(in crate::execution) struct Operators {
+	sites: Vec<Site>,
+	unsupported: Vec<(&'static Protocol, Location)>,
+}
 impl Operators {
 	pub(in crate::execution) fn scan(entries: &[Entry]) -> Result<Self> {
-		let mut sites = Vec::<Site>::new();
+		let mut operators = Self::default();
 		for (_, function, _) in entries {
 			let Some(f) = function else { continue };
 			if f.is_transparent_sort() {
 				continue;
 			}
-			for &instruction in &f.code {
-				let Some((operation, ..)) = operands(f.decode(instruction)?) else {
+			for (pc, &instruction) in f.code.iter().enumerate() {
+				let op = f.decode(instruction)?;
+				// These need a different arity or destination. Refuse only
+				// when a possible receiver actually provides the protocol.
+				let unsupported = match op {
+					Op::Unary { op: Unary::Neg, .. } => Some(&Protocol::NEG),
+					Op::Unary { op: Unary::Not, .. } => Some(&Protocol::NOT),
+					Op::Set { .. } => Some(&Protocol::INDEX_SET),
+					_ => None,
+				};
+				if let Some(p) = unsupported {
+					if !operators
+						.unsupported
+						.iter()
+						.any(|(known, _)| known.hash == p.hash)
+					{
+						operators
+							.unsupported
+							.try_push((p, *f.locations.get(pc).ok_or_else(invalid)?))?;
+					}
+					continue;
+				}
+				let Some((operation, ..)) = operands(op) else {
 					continue;
 				};
 				let Some(protocol) = protocol(operation) else {
 					continue;
 				};
-				if !sites.iter().any(|s| s.protocol.hash == protocol.hash) {
-					sites.try_push(Site {
+				if !operators
+					.sites
+					.iter()
+					.any(|s| s.protocol.hash == protocol.hash)
+				{
+					operators.sites.try_push(Site {
 						operation,
 						protocol,
+						at: *f.locations.get(pc).ok_or_else(invalid)?,
 						cases: Vec::new(),
 						body: None,
 					})?;
 				}
 			}
 		}
-		Ok(Self(sites))
+		Ok(operators)
 	}
 
 	pub(super) fn admit(
@@ -155,13 +202,19 @@ impl Operators {
 		context: &Context,
 		receiver: Hash,
 	) -> Result<()> {
+		for &(protocol, at) in &self.unsupported {
+			let key = Hash::associated_function(receiver, protocol);
+			if context.lookup_function(key).is_some() {
+				return Err(Error::refused(Refusal::Native).at(at));
+			}
+		}
 		let state = &context.opaque;
-		for site in &mut self.0 {
+		for site in &mut self.sites {
 			let hash = Hash::associated_function(receiver, site.protocol);
 			if context.lookup_function(hash).is_none() {
 				continue;
 			}
-			let refuse = || Error::refused(Refusal::Native);
+			let refuse = || Error::refused(Refusal::Native).at(site.at);
 			let ty = state.types.get(&receiver).ok_or_else(refuse)?;
 			let target = context.host(hash).ok_or_else(refuse)?;
 			if target.signature.arity != 2
@@ -184,17 +237,21 @@ impl Operators {
 
 	pub(in crate::execution) fn install(
 		mut self,
+		tx: &mut CompileTransaction,
 		entries: &mut Vec<Entry>,
 		private: &mut Vec<u32>,
 	) -> Result<()> {
 		let original = entries.len();
-		for site in &mut self.0 {
+		for site in &mut self.sites {
 			if site.cases.is_empty() {
 				continue;
 			}
 			let id = ordinary_function_id(entries.len())?;
 			entries.try_push((Hash::EMPTY, Some(site.function()?), None))?;
 			private.try_push(id)?;
+			if matches!(site.operation, Operation::Assign(_)) {
+				tx.builder.file_assignments.try_push(id)?;
+			}
 			site.body = Some(id);
 		}
 		if original == entries.len() {
@@ -211,7 +268,7 @@ impl Operators {
 					continue;
 				};
 				let Some(function) = self
-					.0
+					.sites
 					.iter()
 					.find(|s| s.operation == operation)
 					.and_then(|s| s.body)

@@ -157,6 +157,7 @@
 						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
+						"rune-integration",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -974,6 +975,24 @@
 							"async_execution",
 							"--",
 							"--test-threads=4"
+						]
+					],
+					[
+						"rune-integration",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--locked",
+							"--no-fail-fast",
+							"-p",
+							"rune",
+							"-p",
+							"rune-macros",
+							"--features",
+							"rune/fmt,rune/workspace,rune/native-code,rune/capture-io,rune/disable-io,rune/sha2",
+							"--test",
+							"*"
 						]
 					],
 					[
@@ -1851,6 +1870,7 @@
 						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
+						"rune-integration",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -3243,6 +3263,7 @@
 						"root-tests-no-defaults",
 						"rune-clippy",
 						"rune-contracts-exclusive",
+						"rune-integration",
 						"rune-suite",
 						"suite-adapter-candle",
 						"suite-adapter-postgres"
@@ -3851,6 +3872,24 @@
 						]
 					],
 					[
+						"rune-integration",
+						[
+							"cargo",
+							"+1.100.1",
+							"test",
+							"--locked",
+							"--no-fail-fast",
+							"-p",
+							"rune",
+							"-p",
+							"rune-macros",
+							"--features",
+							"rune/fmt,rune/workspace,rune/native-code,rune/capture-io,rune/disable-io,rune/sha2",
+							"--test",
+							"*"
+						]
+					],
+					[
 						"jupyter-format",
 						[
 							"cargo",
@@ -4390,6 +4429,10 @@
 		{
 			"record": "0508",
 			"change": "Add eight stages to the complete selection: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. The other scopes are of a record that changes neither package."
+		},
+		{
+			"record": "0529",
+			"change": "Include rune-integration in the complete and required selections and in the requirements of the record."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

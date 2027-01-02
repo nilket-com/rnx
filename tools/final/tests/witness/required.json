@@ -61,6 +61,7 @@
 					"python-list",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -78,6 +79,7 @@
 					"python-list",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -93,6 +95,7 @@
 					"python-list",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite"
 				],
 				"graphs": false,
@@ -364,6 +367,7 @@
 					"root-tests-no-defaults",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -409,6 +413,7 @@
 					"root-tests-no-defaults",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -451,6 +456,7 @@
 					"root-tests-no-defaults",
 					"rune-clippy",
 					"rune-contracts-exclusive",
+					"rune-integration",
 					"rune-suite",
 					"suite-adapter-candle"
 				],
@@ -601,6 +607,10 @@
 		{
 			"record": "0462",
 			"change": "Require both reduced root suites on exactly the changes that require root-tests."
+		},
+		{
+			"record": "0529",
+			"change": "Any path or manifest change that requires rune-suite also requires rune-integration, which runs the test files of rune and rune-macros."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

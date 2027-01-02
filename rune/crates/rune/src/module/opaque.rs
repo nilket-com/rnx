@@ -75,6 +75,7 @@ impl Module {
 	#[doc(hidden)]
 	pub fn file_typed_calls(&mut self) -> Result<(), ContextError> {
 		use crate::compile::meta::AssociatedKind;
+		use crate::execution::code::file_operators::BINARY_PROTOCOLS;
 		use crate::runtime::conversion::{Conversion as C, Parameter as P, Return};
 		// The return channel is part of the protocol. In particular, a
 		// partial order may give None even on two instances of one type.
@@ -103,28 +104,21 @@ impl Module {
 			}
 			let supported = match &item.name.kind {
 				AssociatedKind::Instance(_) => true,
-				AssociatedKind::Protocol(p) => [
-					Protocol::INDEX_GET,
-					Protocol::CLONE,
-					Protocol::CMP,
-					Protocol::PARTIAL_CMP,
-					Protocol::PARTIAL_EQ,
-					Protocol::EQ,
-					Protocol::MUL,
-					Protocol::DIV,
-					Protocol::REM,
-					Protocol::BIT_AND_ASSIGN,
-					Protocol::BIT_OR_ASSIGN,
-					Protocol::BIT_XOR_ASSIGN,
-					Protocol::SUB_ASSIGN,
-					Protocol::BIT_AND,
-					Protocol::BIT_OR,
-					Protocol::BIT_XOR,
-					Protocol::ADD,
-					Protocol::SUB,
-				]
-				.iter()
-				.any(|op| p.hash == op.hash),
+				AssociatedKind::Protocol(p) => {
+					[
+						Protocol::INDEX_GET,
+						Protocol::CLONE,
+						Protocol::CMP,
+						Protocol::PARTIAL_CMP,
+						Protocol::PARTIAL_EQ,
+						Protocol::EQ,
+					]
+					.iter()
+					.any(|op| p.hash == op.hash)
+						|| BINARY_PROTOCOLS.iter().any(|(_, binary, assign)| {
+							p.hash == binary.hash || p.hash == assign.hash
+						})
+				}
 				_ => false,
 			};
 			if !supported {
@@ -176,31 +170,17 @@ impl Module {
 						continue;
 					}
 				}
-				if [
-					Protocol::BIT_AND_ASSIGN,
-					Protocol::BIT_OR_ASSIGN,
-					Protocol::BIT_XOR_ASSIGN,
-					Protocol::SUB_ASSIGN,
-				]
-				.iter()
-				.any(|op| key == Hash::associated_function(owner.hash, op))
+				if BINARY_PROTOCOLS
+					.iter()
+					.any(|&(_, _, assign)| key == Hash::associated_function(owner.hash, assign))
 					&& (plan.arguments != [P::Exclusive(ty), P::Shared(ty)]
 						|| plan.output != Return::Value(C::Unit))
 				{
 					continue;
 				}
-				if [
-					Protocol::MUL,
-					Protocol::DIV,
-					Protocol::REM,
-					Protocol::BIT_AND,
-					Protocol::BIT_OR,
-					Protocol::BIT_XOR,
-					Protocol::ADD,
-					Protocol::SUB,
-				]
-				.iter()
-				.any(|op| key == Hash::associated_function(owner.hash, op))
+				if BINARY_PROTOCOLS
+					.iter()
+					.any(|&(_, binary, _)| key == Hash::associated_function(owner.hash, binary))
 					&& !((plan.arguments == [P::Shared(ty), P::Shared(ty)]
 						&& plan.output == Return::Value(ty))
 						|| (plan.arguments == [P::Shared(ty), P::FromValue(C::Value)]

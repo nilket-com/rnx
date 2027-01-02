@@ -1313,7 +1313,11 @@ impl Collector {
 				}
 				return Err(error);
 			}
-			operators.install(&mut self.entries, &mut self.proof_entries)?;
+			operators.install(
+				&mut self.transaction,
+				&mut self.entries,
+				&mut self.proof_entries,
+			)?;
 		}
 		let mut entry_ineligible = core::mem::take(&mut self.proof_entries);
 		self.transaction.seal_generators(&mut entry_ineligible)?;

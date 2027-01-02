@@ -98,9 +98,8 @@ fn fuel_halt_is_reported_and_run_matches_invoke() {
 fn outside_the_subset_is_a_compile_time_refusal() {
 	let context = Context::with_default_modules().unwrap();
 	for text in [
-		"pub fn main() { let f = |x| x; f(1) }",
-		"pub async fn main() { 1 }",
-		"pub fn main() { std::string::String::new() }",
+		"pub fn main(n) { match n { Ok(1.0) => 1, _ => 0 } }",
+		"pub fn main() { let f = async { 42 }; 0 }",
 	] {
 		let error = compile(&context, text).err().unwrap();
 		assert_eq!(error.kind, ErrorKind::Unsupported, "{text}");

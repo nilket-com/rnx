@@ -805,3 +805,45 @@ fn development_fixed_route_receipts_are_refused_by_revalidation_and_finalization
 		assert_eq!(result.unwrap_err().to_string(), refusal);
 	}
 }
+
+#[test]
+fn the_test_files_of_every_engine_package_run_in_a_stage() {
+	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.join("../..")
+		.canonicalize()
+		.unwrap();
+	let commands = rnx_final::catalog::commands(std::path::Path::new("/out"), &root).unwrap();
+	let (_, command) = commands
+		.iter()
+		.find(|(name, _)| name == "rune-integration")
+		.unwrap();
+	assert!(command.windows(2).any(|pair| pair == ["--test", "*"]));
+	let mut found = 0;
+	for package in std::fs::read_dir(root.join("rune/crates")).unwrap() {
+		let package = package.unwrap();
+		let Ok(files) = std::fs::read_dir(package.path().join("tests")) else {
+			continue;
+		};
+		let has_tests = files
+			.map(|file| file.unwrap().path())
+			.any(|path| path.extension().is_some_and(|e| e == "rs"));
+		if has_tests {
+			let name = package.file_name().into_string().unwrap();
+			assert!(
+				command.windows(2).any(|pair| pair == ["-p", &name]),
+				"{name}"
+			);
+			found += 1;
+		}
+	}
+	assert!(found > 0);
+}
+
+#[test]
+fn a_script_of_the_language_tests_selects_the_stage_that_runs_it() {
+	use rnx_final::catalog::required;
+	let selected =
+		|name: &str| required(&[format!("rune/crates/rune/tests/{name}")], None, None).unwrap();
+	assert!(selected("pat.rn").contains(&"root-tests".to_string()));
+	assert!(!selected("core_api.rs").contains(&"root-tests".to_string()));
+}

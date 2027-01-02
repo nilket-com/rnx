@@ -132,6 +132,37 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
 	if role == "polars" && direct.is_some() {
 		cases.extend([
             (
+                "field-operators",
+                r#"pub fn main(args) {
+                    let _e = polars::col("a");
+                    let o = #{n: 13, flags: polars::OptFlags::all()};
+                    let t = (13, 1);
+                    let v = [13];
+                    o.flags -= polars::OptFlags::all();
+                    println!("{}", o.flags.is_empty());
+                    o.n -= 2; t.0 -= 2; v[0] -= 2;
+                    println!("{} {} {}", o.n, t.0, v[0]);
+                    o.n &= 6; t.0 &= 6; v[0] &= 6;
+                    println!("{} {} {}", o.n, t.0, v[0]);
+                    o.n |= 9; t.0 |= 9; v[0] |= 9;
+                    println!("{} {} {}", o.n, t.0, v[0]);
+                    o.n ^= 6; t.0 ^= 6; v[0] ^= 6;
+                    println!("{} {} {}", o.n, t.0, v[0]);
+                }"#,
+                "execution",
+                true,
+            ),
+            (
+                "field-container-rhs",
+                r#"pub fn main(args) {
+                    println!("effect-once");
+                    let p = #{n: 5, flags: polars::OptFlags::all()};
+                    p.n -= p;
+                }"#,
+                "execution",
+                false,
+            ),
+            (
                 "external-dense",
                 r#"pub fn main(args) {
                     let f = polars::CsvReader::new(b"x\n1\n2\n")?.finish()?;
@@ -568,6 +599,16 @@ pub fn verify(binary: &str, manifest: &str, refusal: &str, direct: Option<(&str,
 				assert_eq!(engine_run.stdout, b"effect-once\n");
 			}
 			match label {
+				"field-operators" => {
+					assert_eq!(
+						engine_run.stdout,
+						b"true\n11 11 11\n2 2 2\n11 11 11\n13 13 13\n"
+					)
+				}
+				"field-container-rhs" => {
+					assert_eq!(engine_run.status.code(), Some(1));
+					assert_eq!(engine_run.stdout, b"effect-once\n");
+				}
 				"held-shape" => assert_eq!(engine_run.stdout, b"effect-once\n2\n"),
 				"writer-bytes" => assert_eq!(engine_run.stdout, b"0 2 2 true true\n"),
 				"frame-dense" => assert_eq!(engine_run.stdout, b"(2, 1) (2, 1)\n"),

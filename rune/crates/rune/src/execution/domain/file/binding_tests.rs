@@ -29,6 +29,69 @@ fn run(files: &FileModules, context: &Context, src: &str, native: bool) -> FileO
 }
 
 #[test]
+fn builtin_results_do_not_intercept_file_operators() {
+	use crate::modules::collections::VecDeque;
+	use crate::packed_array::{Array, Kind};
+
+	let mut m = Module::with_crate("fixture").unwrap();
+	m.function("numbers", || std::vec![4i64, 7])
+		.build()
+		.unwrap();
+	m.function("text", || std::string::String::from("ok"))
+		.build()
+		.unwrap();
+	m.function("raw_array", || Array::reserve(Kind::I64, 0).unwrap())
+		.build()
+		.unwrap();
+	m.function("raw_deque", VecDeque::default).build().unwrap();
+	m.file_typed_calls().unwrap();
+	let mut context = Context::with_default_modules().unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+
+	// These builtins have dedicated constructors. Returning their raw Any
+	// payloads from a custom function does not enroll an opaque receiver.
+	for hash in [
+		Hash::type_hash(crate::item!(::fixture::raw_array)),
+		Hash::type_hash(crate::item!(::fixture::raw_deque)),
+	] {
+		assert!(context.lookup_function(hash).is_some());
+		assert!(!files.readers.iter().any(|reader| reader.hash == hash));
+	}
+
+	for (make, check) in [
+		(
+			"std::num::Array::from_i64_vec(fixture::numbers())",
+			"x[0] == 4",
+		),
+		(
+			"std::collections::VecDeque::from::<Vec>(fixture::numbers())",
+			"x[1] == 7",
+		),
+		("fixture::text()", r#"x == "ok""#),
+		("fixture::numbers()", "x[1] == 7"),
+	] {
+		let src = std::format!(
+			r#"pub fn main(args) {{
+			let x = {make};
+			let v = [0];
+			let i = 0;
+			v[0] = 1;
+			i += 1;
+			if v[0] != 1 || i != 1 || !({check}) {{ panic!("wrong result"); }}
+		}}"#
+		);
+		for native in [false, true] {
+			assert!(
+				matches!(run(&files, &context, &src, native), FileOutcome::Complete),
+				"native={native}, {src}"
+			);
+		}
+	}
+}
+
+#[test]
 fn checked_calls_preserve_owners_and_validate_the_reader() {
 	#[derive(crate::Any)]
 	#[rune(item = ::fixture)]

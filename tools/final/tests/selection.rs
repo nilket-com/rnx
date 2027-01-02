@@ -128,13 +128,14 @@ fn selections_match_the_witness() {
 		61..61,
 		["root-tests-builtin-only", "root-tests-no-defaults"],
 	);
-	for (earlier, plot) in [
+	for (earlier, later) in [
+		("async-test-support", &["rune-integration"][..]),
 		(
 			"fetch-adapters-candle-Cargo.toml",
 			&[
 				"fetch-adapters-plot-Cargo.toml",
 				"fetch-adapters-plot-core-Cargo.toml",
-			][..],
+			],
 		),
 		(
 			"clippy-file-provider",
@@ -149,7 +150,7 @@ fn selections_match_the_witness() {
 		),
 	] {
 		let at = expected_names.iter().position(|n| *n == earlier).unwrap() + 1;
-		expected_names.splice(at..at, plot.iter().copied());
+		expected_names.splice(at..at, later.iter().copied());
 	}
 	assert_eq!(complete_names, expected_names);
 

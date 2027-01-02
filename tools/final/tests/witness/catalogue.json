@@ -173,6 +173,7 @@
 			"rune-contracts-exclusive": [
 				"contracts"
 			],
+			"rune-integration": [],
 			"rune-suite": [
 				"contracts"
 			],
@@ -990,6 +991,24 @@
 				]
 			],
 			[
+				"rune-integration",
+				[
+					"cargo",
+					"+1.100.1",
+					"test",
+					"--locked",
+					"--no-fail-fast",
+					"-p",
+					"rune",
+					"-p",
+					"rune-macros",
+					"--features",
+					"rune/fmt,rune/workspace,rune/native-code,rune/capture-io,rune/disable-io,rune/sha2",
+					"--test",
+					"*"
+				]
+			],
+			[
 				"generated-projects",
 				[
 					"cargo",
@@ -1767,6 +1786,10 @@
 		{
 			"record": "0508",
 			"change": "Add eight stages without bulk roots: two fetches after the Candle one, and after the file provider the tests, format and Clippy of the plot adapter and of its core. Written from the record; nothing else changed."
+		},
+		{
+			"record": "0529",
+			"change": "Add the stage rune-integration, without a bulk root, after async-test-support. Written from the record; nothing else changed."
 		}
 	],
 	"witness": "2b7323ae20325370e9d57d3862f5ebc1d9e51ad8"

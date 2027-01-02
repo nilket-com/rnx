@@ -439,6 +439,7 @@ pub fn quality(manifest: &str) -> Result<Quality> {
 			vec![
 				"rune-suite".into(),
 				"rune-contracts-exclusive".into(),
+				"rune-integration".into(),
 				"cross".into(),
 			],
 			"format".into(),
@@ -712,6 +713,23 @@ pub fn commands(out: &Path, root: &Path) -> Result<Vec<Stage>> {
 				"async_execution",
 				"--",
 				"--test-threads=4",
+			]),
+		),
+		// Every file of these packages in `tests/`, so that a new one runs too.
+		(
+			"rune-integration".into(),
+			cargo(&[
+				"test",
+				"--locked",
+				"--no-fail-fast",
+				"-p",
+				"rune",
+				"-p",
+				"rune-macros",
+				"--features",
+				"rune/fmt,rune/workspace,rune/native-code,rune/capture-io,rune/disable-io,rune/sha2",
+				"--test",
+				"*",
 			]),
 		),
 		(
@@ -1053,10 +1071,15 @@ pub fn direct(paths: &[String], manifests: Option<&[String]>) -> Result<BTreeSet
 				"clippy-engine-image",
 			]);
 		}
+		// tests/language.rs runs these scripts with the product.
+		if p.starts_with("rune/crates/rune/tests/") && p.ends_with(".rn") {
+			add(&["root-tests"]);
+		}
 		if p.starts_with("rune/crates/") {
 			add(&[
 				"rune-suite",
 				"rune-contracts-exclusive",
+				"rune-integration",
 				"rune-clippy",
 				"cross",
 			]);
@@ -1225,6 +1248,7 @@ pub fn required(
 			add(&[
 				"rune-suite",
 				"rune-contracts-exclusive",
+				"rune-integration",
 				"rune-clippy",
 				"fixed-route",
 			]);

@@ -371,7 +371,7 @@ pub fn conflict(a: &Resources, b: &Resources) -> bool {
 /// `adapters/polars/target/debug` placed immediately after the initial weight-1
 /// heavy lane heads to avoid early queued-run head-of-line blocking), preserving
 /// relative order within every shared target lane and keeping ALONE stages last.
-pub const FROZEN_ADMISSION_ORDER: [&str; 123] = [
+pub const FROZEN_ADMISSION_ORDER: [&str; 124] = [
 	"commit-discipline",
 	"fetch-Cargo.toml",
 	"fetch-tools-project-Cargo.toml",
@@ -422,6 +422,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 123] = [
 	"root-tests-builtin-only",
 	"root-tests-no-defaults",
 	"async-test-support",
+	"rune-integration",
 	"generated-projects",
 	"python-list",
 	"file-adapter-parity",
@@ -499,7 +500,7 @@ pub const FROZEN_ADMISSION_ORDER: [&str; 123] = [
 
 /// Pinned SHA-256 of `FROZEN_ADMISSION_ORDER.join("\n")` (ADR 0409 Step 2).
 pub const FROZEN_ADMISSION_ORDER_SHA256: &str =
-	"8814edd068be8b3590cf316b1a3dc73f038d548248352d2889c8a18727c86df3";
+	"94aec3de0d98cbcbd642a4c018013a7f99fda3498c6480d2620371f4782345c8";
 
 /// Compute the SHA-256 hex digest of [`FROZEN_ADMISSION_ORDER`] joined by `'\n'`.
 pub fn frozen_admission_order_sha256() -> String {

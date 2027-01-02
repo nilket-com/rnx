@@ -1,6 +1,6 @@
 //! D2 catalog: compile both engines first, then compare owned diagnostics.
 //!
-//! Both: the 50 message/span rows compared against live stock, all ten
+//! Both: the message/span rows compared against live stock, all ten
 //! assignment symbols, and the mutation/read-lease case. Runtime classes remain
 //! coarse; no source semantics or failure precedence changes here.
 //! Retained: iterator and method hashes, macro Display spans, tuple-set past-end
@@ -59,6 +59,12 @@ fn diagnostic_catalog_both_engines() {
 		(
 			"assign",
 			"let x = 1; x += true",
+			Type,
+			"primitive operation",
+		),
+		(
+			"assign-field-container",
+			"let p = #{n: 5}; p.n -= p",
 			Type,
 			"primitive operation",
 		),

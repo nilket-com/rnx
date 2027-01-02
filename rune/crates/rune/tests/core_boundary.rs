@@ -129,7 +129,7 @@ fn invoke_refuses_a_missing_function_and_a_wrong_arity_before_touching_roots() {
 	let failure = executor
 		.invoke(&program, &mut a, main, &[&la, &lb], 10)
 		.unwrap_err();
-	assert_eq!(failure.error.kind, ErrorKind::InvalidCode);
+	assert_eq!(failure.error.kind, ErrorKind::ArgumentCount);
 	let failure = executor
 		.invoke(&program, &mut a, 99, &[&lb], 10)
 		.unwrap_err();

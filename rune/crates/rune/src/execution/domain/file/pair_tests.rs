@@ -988,6 +988,386 @@ fn key_source(body: &str) -> Sources {
 }
 
 #[test]
+fn file_assignment_helpers_preserve_field_and_tuple_updates() {
+	use crate::execution::error::{ErrorClass, ErrorProjection::Class};
+	use crate::execution::{heap::ViewKind, value::Scalar};
+	use crate::runtime::Protocol;
+	use core::sync::atomic::{AtomicI64, Ordering::SeqCst};
+	use std::string::ToString;
+	use ErrorClass::{AccessConflict, Overflow, TypeMismatch};
+
+	// Inspect the receiver after the failed invocation has released its roots.
+	static DROPPED: AtomicI64 = AtomicI64::new(0);
+	#[derive(crate::Any)]
+	#[rune(item = ::fixture)]
+	struct Watched(i64, bool);
+	impl Drop for Watched {
+		fn drop(&mut self) {
+			if self.1 {
+				DROPPED.store(self.0, SeqCst);
+			}
+		}
+	}
+	let mut m = probe_module();
+	m.ty::<Watched>().unwrap();
+	m.file_group_type::<Watched>().unwrap();
+	m.function("watched", Watched).build().unwrap();
+	m.associated_function(&Protocol::SUB_ASSIGN, |a: &mut Watched, b: &Watched| {
+		a.0 -= b.0
+	})
+	.unwrap();
+	m.associated_function(
+		&Protocol::INDEX_GET,
+		|a: &Probe, k: crate::runtime::Value| -> core::result::Result<Probe, i64> {
+			Ok(Probe(a.0 + k.as_integer::<i64>().unwrap()))
+		},
+	)
+	.unwrap();
+	m.associated_function("value", |a: &Probe| a.0).unwrap();
+	// Exercise the VM's actual spelling and protocol selection independently
+	// of the checked file's table. Use the same inputs for builtin dispatch.
+	macro_rules! pair {
+		($binary:ident, $assign:ident, $op:tt, $update:tt, $left:literal, $right:literal, $expected:literal) => {{
+			m.associated_function(&Protocol::$binary, |a: &Probe, b: &Probe| Probe(a.0 $op b.0))
+				.unwrap();
+			m.associated_function(&Protocol::$assign, |a: &mut Probe, b: &Probe| a.0 $update b.0)
+				.unwrap();
+			(stringify!($op), stringify!($update), $left, $right, $expected)
+		}};
+	}
+	let cases = [
+		pair!(ADD, ADD_ASSIGN, +, +=, 5, 2, 7),
+		pair!(SUB, SUB_ASSIGN, -, -=, 5, 2, 3),
+		pair!(MUL, MUL_ASSIGN, *, *=, 5, 2, 10),
+		pair!(DIV, DIV_ASSIGN, /, /=, 5, 2, 2),
+		pair!(REM, REM_ASSIGN, %, %=, 5, 2, 1),
+		pair!(BIT_AND, BIT_AND_ASSIGN, &, &=, 13, 6, 4),
+		pair!(BIT_OR, BIT_OR_ASSIGN, |, |=, 13, 6, 15),
+		pair!(BIT_XOR, BIT_XOR_ASSIGN, ^, ^=, 13, 6, 11),
+		pair!(SHL, SHL_ASSIGN, <<, <<=, 5, 2, 20),
+		pair!(SHR, SHR_ASSIGN, >>, >>=, 5, 2, 1),
+	];
+	m.file_typed_calls().unwrap();
+	let mut context = Context::with_default_modules().unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+
+	let compare = |items: &str, body: &str, expected: core::result::Result<i64, ErrorClass>| {
+		let text = std::format!("{items} pub fn main(args) {{ {body} }}");
+		let sources = || {
+			let mut src = Sources::new();
+			src.insert(crate::Source::memory(text.as_str()).unwrap())
+				.unwrap();
+			src
+		};
+		let check_drop = || {
+			if expected == Err(AccessConflict) {
+				assert_eq!(DROPPED.swap(0, SeqCst), 5, "{body}");
+			}
+		};
+		let mut diagnostics = Diagnostics::new();
+		let mut vm = crate::prepare(&mut sources())
+			.with_context(&context)
+			.with_diagnostics(&mut diagnostics)
+			.build_vm()
+			.unwrap_or_else(|e| {
+				panic!(
+					"VM build failed for {text}\n{e:?}: {:?}",
+					diagnostics.diagnostics()
+				)
+			});
+		let reference = vm
+			.call(["main"], ((),))
+			.map(|v| crate::from_value::<i64>(v).unwrap())
+			.map_err(|e| {
+				let Class(class) = e.error_class() else {
+					panic!("{e:?}")
+				};
+				let at = e.first_location().unwrap();
+				let inst = at.unit.debug_info().unwrap().instruction_at(at.ip).unwrap();
+				(
+					class,
+					e.to_string(),
+					inst.source_id.into_index(),
+					inst.span.range(),
+				)
+			});
+		drop(vm);
+		check_drop();
+		assert_eq!(
+			reference.as_ref().copied().map_err(|e| e.0),
+			expected,
+			"{body}: {reference:?}"
+		);
+		for native in [false, true] {
+			let FileProgram::Checked(main) = files
+				.compile(
+					&mut sources(),
+					&context,
+					&mut Diagnostics::new(),
+					1,
+					&mut crate::compile::NoopSourceLoader::default(),
+				)
+				.unwrap()
+			else {
+				panic!("expected checked file for {body}")
+			};
+			let mut run = main.prepare(&[], Limits::default(), native).unwrap();
+			let actual = match run.drive(100000, |_| true, || false).unwrap() {
+				FileOutcome::Complete => {
+					let view = run.result(Default::default()).unwrap();
+					let ViewKind::Scalar(Scalar::I64(value)) = view.root().unwrap().kind().unwrap()
+					else {
+						panic!("expected i64 for {body}")
+					};
+					Ok(value)
+				}
+				FileOutcome::Failed { error, message, .. } => {
+					let Class(class) = error.error_class() else {
+						panic!("{error:?}")
+					};
+					let at = error.location.unwrap();
+					Err((
+						class,
+						message.to_string(),
+						at.source as usize,
+						at.start as usize..at.end as usize,
+					))
+				}
+				FileOutcome::Interrupted => panic!("interrupted"),
+			};
+			run.close().unwrap();
+			check_drop();
+			assert_eq!(actual, reference, "native={native}, {body}");
+		}
+	};
+
+	// The registered receiver makes the compiler dispatch even the two
+	// integer updates. The host branches must write back the same objects.
+	for (binary, op, left, right, n) in cases {
+		compare(
+			"",
+			&std::format!(
+				r#"
+			let o = #{{n: {left}}};
+			let t = ({left}, 1);
+			let a = fixture::Probe::make({left});
+			let b = fixture::Probe::make({left});
+			let p = #{{n: a}};
+			let q = (b, 1);
+			let rhs = fixture::Probe::make({right});
+			let result = a {binary} rhs;
+			let number = o.n {binary} {right};
+			if result.value() != {n} || number != {n} {{ panic!("incorrect binary result"); }}
+			o.n {op} {right};
+			t.0 {op} {right};
+			p.n {op} rhs;
+			q.0 {op} rhs;
+			if o.n != {n} || t.0 != {n} || p.n.value() != {n} || q.0.value() != {n} ||
+				a.value() != {n} || b.value() != {n} || rhs.value() != {right} {{
+				panic!("incorrect writeback");
+			}}
+			t.0
+		"#
+			),
+			Ok(n),
+		);
+	}
+	// Check the primary diagnostic on both branches of the helper.
+	for target in ["o.n", "t.0"] {
+		for lhs in ["5", "p"] {
+			let body = std::format!(
+				"let p = fixture::Probe::make(1);
+				let o = #{{n: {lhs}}}; let t = ({lhs}, 1);
+				{target} -= true;
+				p.value()"
+			);
+			compare("", &body, Err(TypeMismatch));
+		}
+		let overflow = std::format!(
+			"let p = fixture::Probe::make(1);
+			let n = -9223372036854775808;
+			let o = #{{n: n}}; let t = (n, 1);
+			{target} -= 1;
+			p.value()"
+		);
+		compare("", &overflow, Err(Overflow));
+		for rhs in ["a", target] {
+			let alias = std::format!(
+				"let a = fixture::watched(5, true);
+				let o = #{{n: a}}; let t = (a, 1);
+				{target} -= {rhs}; 0"
+			);
+			compare("", &alias, Err(AccessConflict));
+		}
+	}
+	compare(
+		"",
+		"let o = #{n: fixture::watched(5, true)};
+		let rhs = fixture::watched(2, false);
+		let i = o.iter(); o.n -= rhs; i.next(); 0",
+		Err(AccessConflict),
+	);
+
+	// Reading the container itself must behave like reading a second
+	// reference to it, even when the native handler rejects that argument.
+	for update in ["p.n -= p;", "let alias = p; p.n -= alias;", "q.0 -= q;"] {
+		for lhs in ["5", "a"] {
+			let body = std::format!(
+				"let a = fixture::Probe::make(5);
+				let p = #{{n: {lhs}}}; let q = ({lhs}, 1);
+				{update} 0"
+			);
+			compare("", &body, Err(TypeMismatch));
+		}
+	}
+	for (items, body, expected) in [
+		// With a local RHS, the first instruction in the branch is the
+		// named read or the tuple index literal, both legal jump targets.
+		(
+			"",
+			"let o = #{n: 5}; let t = (7, 1);
+			if x > 0 { o.n -= x; }
+			while t.0 > x { t.0 -= x; }
+			o.n * 10 + t.0",
+			31,
+		),
+		(
+			"",
+			"let o = #{a: #{n: 5}}; let t = ((0, 7), 1);
+			o.a.n -= 2; t.0.1 -= 2; o.a.n * 10 + t.0.1",
+			35,
+		),
+		(
+			"struct Counter { n } impl Counter { fn subtract_two(self) { self.n -= 2; } }",
+			"let c = Counter { n: 5 }; c.subtract_two(); c.n",
+			3,
+		),
+		(
+			"",
+			"let o = #{n: 5}; let change = || { o.n -= x; }; change(); o.n",
+			3,
+		),
+		("", "let p = #{n: x}; p.n -= p.n; p.n", 0),
+	] {
+		let body = std::format!("let x = fixture::Probe::make(2).value(); {body}");
+		compare(items, &body, Ok(expected));
+	}
+
+	for (items, init, field) in [
+		("struct S { n }", "S { n: 5 }", "n"),
+		("struct Pair(n);", "Pair(5)", "0"),
+		("", "Some(5)", "0"),
+		("", "Ok(5)", "0"),
+		("", "Err(5)", "0"),
+	] {
+		let body = std::format!(
+			"let p = fixture::Probe::make(2); let s = {init}; s.{field} -= p.value(); s.{field}"
+		);
+		compare(items, &body, Ok(3));
+	}
+
+	compare(
+		"",
+		"let n = fixture::Probe::make(515).value();
+		let o = #{n: n}; let t = (n, 1);
+		let i = 0;
+		while i < 256 { o.n -= 2; t.0 -= 2; i += 1; }
+		o.n + t.0",
+		Ok(6),
+	);
+	compare(
+		"fn change(o, t) {
+			o.n -= { let n = yield 2; n };
+			t.0 -= { let n = yield 2; n };
+		}",
+		"let p = fixture::Probe::make(2);
+		let o = #{n: 5}; let t = (5, 1);
+		let g = change(o, t);
+		if g.next().unwrap() != 2 { return -1; }
+		g.resume(p.value());
+		g.resume(3);
+		o.n * 10 + t.0",
+		Ok(32),
+	);
+
+	// SUB, SUB_ASSIGN and INDEX_GET coexist on the native receiver. The
+	// same helpers must also handle integers and ordinary vector reads.
+	compare(
+		"",
+		"let a = fixture::Probe::make(7); let b = fixture::Probe::make(2);
+		let o = #{n: (a - b).value()}; let t = (a[1].unwrap().value(), 1); let v = [5, 2];
+		a -= b; v[0] -= 2;
+		for i in 0..2 { o.n -= v[i]; t.0 -= 2; }
+		a.value() * 100 + o.n * 10 + t.0",
+		Ok(504),
+	);
+}
+
+#[test]
+fn unsupported_file_operators_refuse_before_entry() {
+	use crate::runtime::Protocol;
+	let mut m = probe_module();
+	m.ty::<Item>().unwrap();
+	m.function("other", || Item).build().unwrap();
+	m.file_group_type::<Item>().unwrap();
+	m.associated_function(&Protocol::NEG, |v: &Probe| Probe(-v.0))
+		.unwrap();
+	m.associated_function(&Protocol::NOT, |v: &Probe| Probe(!v.0))
+		.unwrap();
+	m.associated_function(&Protocol::INDEX_SET, |v: &mut Probe, _: i64, n: i64| {
+		v.0 = n
+	})
+	.unwrap();
+	// Registered, but outside the admitted signatures for each pair.
+	m.associated_function(&Protocol::SHL, |v: &Probe, n: i64| Probe(v.0 << n))
+		.unwrap();
+	m.associated_function(&Protocol::ADD_ASSIGN, |v: &mut Probe, n: i64| v.0 += n)
+		.unwrap();
+	m.file_typed_calls().unwrap();
+	let mut context = Context::with_default_modules().unwrap();
+	let mut installer = Installer::new(&mut context);
+	installer.install(m).unwrap();
+	let files = installer.finish().unwrap();
+	let compile = |sources: &mut Sources| {
+		files.compile(
+			sources,
+			&context,
+			&mut Diagnostics::new(),
+			1,
+			&mut crate::compile::NoopSourceLoader::default(),
+		)
+	};
+	// Refusal requires both the instruction and a reachable owner.
+	for body in [
+		"let a = fixture::Probe::make(5); 0",
+		"let other = fixture::other(); let n = 1; let v = [0]; v[0] = -n; !false",
+	] {
+		assert!(
+			matches!(compile(&mut key_source(body)), Ok(FileProgram::Checked(_))),
+			"{body}"
+		);
+	}
+	for operation in ["-a", "!a", "a[0] = 3", "a << 1", "a += 1"] {
+		let body = std::format!("let a = fixture::Probe::make(5); {operation}; 0");
+		let mut sources = key_source(&body);
+		let error = compile(&mut sources)
+			.err()
+			.expect("unbound operator admitted");
+		assert_eq!(error.refusal, Some(Refusal::Native), "{body}");
+		let at = error
+			.location
+			.expect("operator refusal needs a source span");
+		let source = sources.get(crate::SourceId::new(at.source)).unwrap();
+		assert_eq!(
+			&source.as_str()[at.start as usize..at.end as usize],
+			operation
+		);
+	}
+}
+
+#[test]
 fn uncertified_key_protocols_refuse_before_entry() {
 	use crate::runtime::{Hasher, Protocol};
 	for missing_eq in [false, true] {
