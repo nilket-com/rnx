@@ -73,32 +73,14 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
-	fn pattern_root(&mut self, id: hir::ExprId, refusal: Refusal) -> Result<u32> {
-		use hir::ExprKind as E;
-		let mut normalized = id;
-		let mut groups = 0;
-		while let E::Group(inner) = self.exprs.get(normalized).kind {
-			groups += 1;
-			if self.depth + groups >= 128 {
-				return Err(self.refused(self.exprs.get(id).span, Refusal::DepthLimit));
-			}
-			normalized = inner;
+	fn pattern_root(&mut self, id: hir::ExprId) -> Result<u32> {
+		let mut inner = id;
+		while let hir::ExprKind::Group(id) = self.exprs.get(inner).kind {
+			inner = id;
 		}
-		match self.exprs.get(normalized).kind {
-			E::Variable(variable) => self.variable(variable, self.exprs.get(id).span),
-			E::Block(_)
-			| E::Lit(_)
-			| E::Call(_)
-			| E::Await(_)
-			| E::Range(_)
-			| E::Object(_)
-			| E::Tuple(_)
-			| E::Vec(_)
-			| E::Binary(_)
-			| E::Unary(_)
-			| E::FieldAccess(_)
-			| E::Index(_) => self.expr(id),
-			_ => Err(self.refused(self.exprs.get(id).span, refusal)),
+		match self.exprs.get(inner).kind {
+			hir::ExprKind::Variable(variable) => self.variable(variable, self.exprs.get(id).span),
+			_ => self.expr(id),
 		}
 	}
 
@@ -435,7 +417,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 						hir::Binding::Binding(_, key, pat) => (pat.span, *key),
 						hir::Binding::Ident(span, key, _) => (*span, *key),
 					};
-					if self.depth + depth >= 128 {
+					if self.depth + depth >= spine::LEVELS {
 						return Err(self.refused(span, Refusal::DepthLimit));
 					}
 					let key = self.function.string(key)?;
@@ -480,7 +462,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 					}
 				}
 				Walk::Node(pat, value, depth) => {
-					if self.depth + depth >= 128 {
+					if self.depth + depth >= spine::LEVELS {
 						return Err(self.refused(pat.span, Refusal::DepthLimit));
 					}
 					match pat.kind {
@@ -588,7 +570,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		) {
 			return self.bind(&binding.pat, root);
 		}
-		self.local_pattern_shape(&binding.pat)?;
 		let span = binding.pat.span;
 		let linear = self.pattern_slots(binding.names.len())?;
 		let temps = self.next;
@@ -616,48 +597,6 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			self.function.patch(done, Op::Jump { target: self.pc() })?;
 		}
 		self.pattern_bindings(binding, &linear)
-	}
-
-	/// Retain the local duplicate-binding refusal before walking any pattern.
-	#[inline(never)]
-	fn local_pattern_shape(&self, root: &hir::Pat<'hir>) -> Result<()> {
-		let mut work = Vec::new();
-		let mut names = Vec::new();
-		work.try_push((root, 0usize))?;
-		while let Some((pat, depth)) = work.pop() {
-			if self.depth + depth >= 128 {
-				return Err(self.refused(pat.span, Refusal::DepthLimit));
-			}
-			match pat.kind {
-				hir::PatKind::Path(hir::PatPathKind::Ident { name, .. }) => {
-					if names.contains(name) {
-						return Err(self.refused(pat.span, Refusal::Pattern));
-					}
-					names.try_push(*name)?;
-				}
-				hir::PatKind::Sequence(sequence) => {
-					for child in sequence.items.iter().rev() {
-						work.try_push((child, depth + 1))?;
-					}
-				}
-				hir::PatKind::Object(object) => {
-					for field in object.bindings.iter().rev() {
-						match field {
-							hir::Binding::Binding(_, _, pat) => work.try_push((pat, depth + 1))?,
-							hir::Binding::Ident(span, name, _) => {
-								let name = hir::Name::Str(name);
-								if names.contains(&name) {
-									return Err(self.refused(*span, Refusal::Pattern));
-								}
-								names.try_push(name)?;
-							}
-						}
-					}
-				}
-				_ => (),
-			}
-		}
-		Ok(())
 	}
 
 	fn state_pattern(
@@ -690,7 +629,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if let Some((item, done)) = self.resume_pattern_root(expr, state_shape(pat).is_ok())? {
 			return Ok((item, Some(done)));
 		}
-		Ok((self.pattern_root(expr, Refusal::Condition)?, None))
+		Ok((self.pattern_root(expr)?, None))
 	}
 
 	/// On a pattern miss the winning future has already completed. Continue
@@ -740,7 +679,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 		let root = match state {
 			Some((item, _)) => item,
-			None => self.pattern_root(hir.expr, Refusal::Match)?,
+			None => self.pattern_root(hir.expr)?,
 		};
 		let count = hir
 			.branches

@@ -72,7 +72,7 @@ impl ConstUnit {
 pub(crate) enum Entry<'hir> {
 	/// Evaluate an expression, which is assembled as the body of an entry
 	/// point taking no arguments.
-	Expr(&'hir hir::Exprs<'hir>, &'hir hir::Expr<'hir>),
+	Expr(&'hir hir::Exprs<'hir>, hir::ExprId),
 	/// Evaluate a block, which is assembled as the body of an entry point
 	/// taking no arguments.
 	Block(&'hir hir::Exprs<'hir>, &'hir hir::Block<'hir>),
@@ -137,7 +137,8 @@ pub(crate) fn eval_stream(
 	}
 	let location = cx.item_meta.location;
 	with_stream_expr(cx, stream, span, |q, exprs, expr| {
-		eval(q, location, expr, Entry::Expr(exprs, expr), Vec::new())
+		let span = exprs.get(expr);
+		eval(q, location, span, Entry::Expr(exprs, expr), Vec::new())
 	})
 }
 
@@ -149,8 +150,10 @@ pub(crate) fn format_template(
 ) -> compile::Result<crate::alloc::String> {
 	let source = cx.item_meta.location.source_id;
 	with_stream_expr(cx, stream, span, |q, exprs, expr| {
-		hir::const_check::validate(q.inner, exprs, hir::const_check::Root::Expr(expr))?;
-		let value = crate::execution::constants::eval(source, q.inner, exprs, expr)?;
+		let root = hir::const_check::Root::Expr(exprs.get(expr));
+		hir::const_check::validate(q.inner, exprs, root)?;
+		let value =
+			crate::execution::constant_program::expression(q.around(), source, exprs, expr)?;
 		let crate::runtime::ConstNodeKind::String(text) = value.kind() else {
 			return Err(compile::Error::new(
 				span,
@@ -165,7 +168,7 @@ fn with_stream_expr<T>(
 	cx: &mut MacroContext<'_, '_, '_>,
 	stream: &TokenStream,
 	span: Span,
-	f: impl FnOnce(&mut Query<'_, '_>, &hir::Exprs<'_>, &hir::Expr<'_>) -> compile::Result<T>,
+	f: impl FnOnce(&mut Query<'_, '_>, &hir::Exprs<'_>, hir::ExprId) -> compile::Result<T>,
 ) -> compile::Result<T> {
 	let location = cx.item_meta.location;
 	let tree = crate::grammar::token_stream(stream)
@@ -227,10 +230,11 @@ fn with_stream_expr<T>(
 	let (hir, exprs) = {
 		let mut hir_cx = hir::Ctxt::with_const(&arena, cx.idx.q.borrow(), location.source_id)?;
 		let hir = node.parse(|p| hir::lowering2::expr(&mut hir_cx, p))?;
-		(hir, hir_cx.take_exprs())
+		let mut exprs = hir_cx.take_exprs();
+		(exprs.insert(hir)?, exprs)
 	};
 
-	f(&mut cx.idx.q.borrow(), &exprs, &hir)
+	f(&mut cx.idx.q.borrow(), &exprs, hir)
 }
 
 /// Evaluate a constant, returning the value it produced.
@@ -266,7 +270,7 @@ fn eval_with<'hir>(
 		Entry::Call(id) => q.const_fn_hash(id).with_span(span)?,
 		Entry::Expr(exprs, hir) => {
 			let hash = cu.next_entry();
-			assemble(q, cu, location, hash, exprs, Body::Expr(hir))?;
+			assemble(q, cu, location, hash, exprs, Body::Expr(exprs.get(hir)))?;
 			hash
 		}
 		Entry::Block(exprs, hir) => {

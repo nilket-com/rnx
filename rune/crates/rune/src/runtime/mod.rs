@@ -57,6 +57,8 @@ mod call;
 pub use self::call::Call;
 
 mod const_value;
+#[cfg(feature = "execution")]
+pub(crate) use self::const_value::ConstBuilder;
 #[doc(hidden)]
 pub use self::const_value::ToConstValue;
 pub use self::const_value::{

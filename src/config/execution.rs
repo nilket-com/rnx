@@ -65,6 +65,12 @@ fn unsupported(
 	)
 }
 
+/// A message with the names as the settings file has them. The text of the
+/// file is compiled as the body of a function.
+fn named(message: &str) -> String {
+	message.replace("main::$0::", "")
+}
+
 /// The message for a source that the engine does not compile.
 fn refused(
 	source: &str,
@@ -91,8 +97,9 @@ fn refused(
 				error.location,
 			),
 			None => format!(
-				"cannot compile config at line {}: {first}",
-				line(source, first.span().range().start)
+				"cannot compile config at line {}: {}",
+				line(source, first.span().range().start),
+				named(&first.to_string())
 			),
 		},
 		(Some(Refusal::Assignment), _) => {
@@ -166,7 +173,7 @@ pub(super) fn evaluate(source: &str, native: bool) -> Result<(Settings, Vec<Stri
 			Err(PrepareError::Invalid(error)) => {
 				return Err(format!(
 					"cannot evaluate config: {}",
-					error.message(&program)
+					named(&error.message(&program).to_string())
 				));
 			}
 		};
@@ -174,7 +181,7 @@ pub(super) fn evaluate(source: &str, native: bool) -> Result<(Settings, Vec<Stri
 			let message = if error.error.kind == rune::execution::error::ErrorKind::FuelExhausted {
 				"Exhausted the budget it was given".to_owned()
 			} else {
-				error.message(&program).to_string()
+				named(&error.message(&program).to_string())
 			};
 			format!("cannot evaluate config (budget {BUDGET} work units): {message}")
 		})?;

@@ -432,7 +432,7 @@ pub struct Context {
 	macros: hash::Map<MacroHandler>,
 	/// Bits for marked builtin handlers currently installed under their certified names.
 	#[cfg(feature = "execution")]
-	builtin_macros: u8,
+	builtin_macros: u16,
 	/// Execution core: the handler installed at `::std::io::println` is the std stdio builtin.
 	#[cfg(feature = "execution")]
 	stdio_println: bool,
@@ -1531,7 +1531,7 @@ impl Context {
 	}
 
 	#[cfg(feature = "execution")]
-	fn builtin_macro_bit(hash: Hash) -> u8 {
+	fn builtin_macro_bit(hash: Hash) -> u16 {
 		const FORMAT: Hash = crate::hash!(::std::fmt::format);
 		const PRINTLN: Hash = crate::hash!(::std::io::println);
 		const PRINT: Hash = crate::hash!(::std::io::print);
@@ -1540,6 +1540,9 @@ impl Context {
 		const ASSERT: Hash = crate::hash!(::std::test::assert);
 		const ASSERT_EQ: Hash = crate::hash!(::std::test::assert_eq);
 		const ASSERT_NE: Hash = crate::hash!(::std::test::assert_ne);
+		const FILE: Hash = crate::hash!(::std::macros::builtin::file);
+		const LINE: Hash = crate::hash!(::std::macros::builtin::line);
+		const STRINGIFY: Hash = crate::hash!(::std::stringify);
 		match hash {
 			FORMAT => 1 << 0,
 			PRINTLN => 1 << 1,
@@ -1549,6 +1552,9 @@ impl Context {
 			ASSERT => 1 << 5,
 			ASSERT_EQ => 1 << 6,
 			ASSERT_NE => 1 << 7,
+			FILE => 1 << 8,
+			LINE => 1 << 9,
+			STRINGIFY => 1 << 10,
 			_ => 0,
 		}
 	}

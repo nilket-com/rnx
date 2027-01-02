@@ -662,7 +662,7 @@
   {
     "label": "excluded/duplicate",
     "source": "pub fn main(){for (a,a) in [(1,2)]{}7}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "17cfb2dafd9f3570b9b7e46eedac36cd7c821c7c4e12337334a48395f723d5d0"
   },
   {

@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 13] = [
+const STEPS: [Step; 14] = [
+	Step::Sources(&CONSTANTS),
 	Step::Sources(&HOST_BRIDGE),
 	Step::Sources(&SCRIPTS),
 	Step::Sources(&PACKED_VALUES),
@@ -377,6 +378,13 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const CONSTANTS: Sources = Sources {
+	added: &["execution/constant_program.rs", "execution/lower/spine.rs"],
+	removed: &[
+		"execution/constant_loops.rs",
+		"execution/constant_patterns.rs",
+	],
+};
 const HOST_BRIDGE: Sources = Sources {
 	added: &[
 		"execution/code/file_operators.rs",
@@ -928,7 +936,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let scripts_bytes = HOST_BRIDGE.undo(newest.as_bytes(), map[0][1])?;
+		let bridge_bytes = CONSTANTS.undo(newest.as_bytes(), map[0][1])?;
+		let bridge_layout = std::str::from_utf8(&bridge_bytes)?;
+		let scripts_bytes = HOST_BRIDGE.undo(&bridge_bytes, map[0][1])?;
 		let scripts_layout = std::str::from_utf8(&scripts_bytes)?;
 		let packed_bytes = SCRIPTS.undo(&scripts_bytes, map[0][1])?;
 		let packed_layout = std::str::from_utf8(&packed_bytes)?;
@@ -968,6 +978,7 @@ mod tests {
 			let layout = approve(expected)?;
 			let layouts = [
 				newest,
+				bridge_layout,
 				scripts_layout,
 				packed_layout,
 				prior,
@@ -991,6 +1002,7 @@ mod tests {
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
 				newest,
+				bridge_layout,
 				scripts_layout,
 				packed_layout,
 				prior,
@@ -1085,7 +1097,8 @@ mod tests {
 		let proofs = below(&BYTE_PROOFS);
 		let escape = below(&HELD_ITERATORS)[0];
 		let select = below(&HELD_FUTURES)[0];
-		for leaf in proofs.iter().chain([&escape, &select]) {
+		let constants = below(&CONSTANTS);
+		for leaf in proofs.iter().chain([&escape, &select]).chain(&constants) {
 			let path = first.join(leaf);
 			fs::create_dir_all(path.parent().unwrap())?;
 			fs::write(path, [])?;
@@ -1171,6 +1184,9 @@ mod tests {
 		for leaf in proofs.iter().chain([&select]) {
 			let dir = Path::new(leaf).parent().unwrap();
 			fs::rename(first.join(dir), core.join(dir))?;
+		}
+		for leaf in &constants {
+			fs::rename(first.join(leaf), core.join(leaf))?;
 		}
 		fs::remove_dir(&first)?;
 		assert!(approve(original).is_err());
@@ -1381,7 +1397,33 @@ mod tests {
 		};
 		let packed = add_sources(&PACKED_VALUES, prior, packed_layout)?;
 		let scripts = add_sources(&SCRIPTS, packed_layout, scripts_layout)?;
-		let bridge = add_sources(&HOST_BRIDGE, scripts_layout, newest)?;
+		let bridge = add_sources(&HOST_BRIDGE, scripts_layout, bridge_layout)?;
+		// A record that replaces files: every mix of the two is refused.
+		let mixed = || approve(bridge_layout).is_err() && approve(newest).is_err();
+		let mut programs = Vec::new();
+		for leaf in CONSTANTS.added {
+			let path = root.0.join(Sources::path(map[0][1], leaf));
+			fs::create_dir_all(path.parent().unwrap())?;
+			fs::write(&path, [])?;
+			programs.push(path);
+			assert!(mixed());
+		}
+		for leaf in &constants {
+			assert!(mixed());
+			fs::remove_file(core.join(leaf))?;
+		}
+		only(newest)?;
+		for path in &programs {
+			fs::remove_file(path)?;
+			assert!(mixed());
+			fs::write(path, [])?;
+		}
+		for leaf in &constants {
+			fs::write(core.join(leaf), [])?;
+			assert!(mixed());
+		}
+		programs.iter().try_for_each(fs::remove_file)?;
+		only(bridge_layout)?;
 		bridge.iter().try_for_each(fs::remove_file)?;
 		only(scripts_layout)?;
 		scripts.iter().try_for_each(fs::remove_file)?;

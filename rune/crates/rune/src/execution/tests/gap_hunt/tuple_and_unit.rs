@@ -180,7 +180,7 @@ fn nested_nan_cmp_preserves_stock_diagnostic() {
 }
 
 #[test]
-fn bad_format_has_a_compile_time_refusal() {
+fn a_number_format_of_another_type_is_an_error() {
 	let root =
 		std::env::temp_dir().join(format!("rune-error-class-refusals-{}", std::process::id()));
 	fs::create_dir(&root).unwrap();
@@ -197,7 +197,7 @@ fn bad_format_has_a_compile_time_refusal() {
 	);
 	assert_eq!(
 		(engine.phase.as_str(), engine.class.as_str()),
-		("refused", "Some(FormatSpec)")
+		("error", "Type")
 	);
 }
 

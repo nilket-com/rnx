@@ -2,6 +2,7 @@ use crate::ast::Spanned;
 use crate::diagnostics::Diagnostic;
 use crate::{Context, Diagnostics, Source, Sources};
 use rust_alloc::{
+	borrow::ToOwned,
 	format,
 	string::{String, ToString},
 };
@@ -98,7 +99,12 @@ fn structural_exits_preserve_accepted_constants() {
 	] {
 		let source=format!("const fn bad(){{if false{{1=2;}}0}} const fn g(a,b){{0}}const fn f(x){{{body}}}const V=f(true);const CHECK=if V=={value}{{0}}else{{1/0}};pub fn main(){{CHECK}}");
 		assert_eq!(compile(&cx, &source, false), None, "{source}");
-		assert_eq!(compile(&cx, &source, true), None, "{source}");
+		// Code that is never reached is still compiled.
+		let invalid = body.contains("1=2") || body.contains("bad()");
+		let error = compile(&cx, &source, true).map(|(error, _)| error);
+		let refusal = "execution core refuses constant expressions of this form";
+		let expected = invalid.then(|| refusal.to_owned());
+		assert_eq!(error, expected, "{source}");
 	}
 }
 

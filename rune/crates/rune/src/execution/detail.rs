@@ -365,6 +365,10 @@ pub enum Detail {
 	TryOperand {
 		found: TypeName,
 	},
+	NoNumberFormat {
+		found: TypeName,
+		format: crate::runtime::format::Type,
+	},
 	NoDisplay {
 		found: TypeName,
 	},
@@ -1270,6 +1274,17 @@ impl fmt::Display for Message<'_> {
 			}
 			NotIterable { found } => write!(f, "Type `{found}` is not iterable"),
 			TryOperand { found } => messages::try_operand(f, found),
+			NoNumberFormat { found, format } => {
+				use crate::runtime::format::Type;
+				let format = match format {
+					Type::UpperHex => "X",
+					Type::LowerHex => "x",
+					Type::Binary => "b",
+					Type::Pointer => "p",
+					Type::Display | Type::Debug => "",
+				};
+				write!(f, "`{found}` cannot be formatted with `{{:{format}}}`")
+			}
 			NoDisplay { found } => {
 				write!(f, "`{found}` cannot be formatted with `{{}}`")
 			}

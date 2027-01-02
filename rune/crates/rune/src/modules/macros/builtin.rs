@@ -10,7 +10,11 @@ use crate::{ContextError, Module};
 pub fn module() -> Result<Module, ContextError> {
 	let mut m = Module::from_meta(self::module__meta)?.with_unique("std::macros::builtin");
 	m.macro_meta(file)?;
+	#[cfg(feature = "execution")]
+	m.mark_builtin_macro();
 	m.macro_meta(line)?;
+	#[cfg(feature = "execution")]
+	m.mark_builtin_macro();
 	Ok(m)
 }
 

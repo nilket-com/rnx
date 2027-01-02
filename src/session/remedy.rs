@@ -101,10 +101,7 @@ mod tests {
 		for (source, reason) in [
 			("select {_ = time::sleep(0)=>7}", "select is not available"),
 			("http::get_bytes(\"\")", "http::get_bytes needs bytes"),
-			(
-				"const A=b\"ab\";A",
-				"execution session does not support byte-string constants",
-			),
+			("const A=b\"ab\";A", "byte-string literals is not available"),
 		] {
 			for (frontend, expected) in remedies {
 				let mut s = session(frontend);

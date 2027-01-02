@@ -268,8 +268,6 @@ pub(crate) enum DeferEntry {
 
 /// A compiled constant function.
 pub(crate) struct ConstFn<'hir> {
-	#[cfg(feature = "execution")]
-	pub(crate) execution_name: Option<crate::ItemBuf>,
 	/// The item of the const fn.
 	pub(crate) item_meta: ItemMeta,
 	/// HIR function associated with this constant function.
@@ -279,6 +277,14 @@ pub(crate) struct ConstFn<'hir> {
 	/// The HIR refers to its children by identifier, so it is only meaningful
 	/// alongside the store they were lowered into.
 	pub(crate) exprs: hir::Exprs<'hir>,
+}
+
+#[cfg(feature = "execution")]
+impl<'hir> ConstFn<'hir> {
+	/// The expressions of the function and the function itself.
+	pub(crate) fn parts(&self) -> (&hir::Exprs<'hir>, &hir::ItemFn<'hir>) {
+		(&self.exprs, &self.hir)
+	}
 }
 
 /// The data of a macro call.

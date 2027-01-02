@@ -808,8 +808,6 @@ file::impl Builder::record_method	rust.binding	old	old	1
 file::tests::masked_write_only_parity_limits_and_cancellation	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/column/plan.rs
 file::prepare	rust.binding	temporary	temporary	1
-@	rune/crates/rune/src/execution/constant_loops.rs
-file::assign	rust.binding	old	old	1
 @	rune/crates/rune/src/execution/detail.rs
 file::iteration_hash_tests	rust.fn	builtin_receiver_hashes_match_stock_values	stock	1
 file::iteration_hash_tests::builtin_receiver_hashes_match_stock_values	rust.binding	stock	stock	1
@@ -1122,8 +1120,6 @@ file::compare_inner	rust.binding	legacy	legacy	1
 @	rune/crates/rune/src/execution/tests/formatting.rs
 file	rust.fn	sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	stock	1
 file::sorted_objects_match_stock_debug_for_all_permutations_and_unicode_keys	rust.binding	stock	stock	1
-@	rune/crates/rune/src/execution/tests/frontend.rs
-file	rust.fn	construction_refuses_format_but_admits_constant_indexing_and_stock_closure	stock	1
 @	rune/crates/rune/src/execution/tests/gap_hunt.rs
 file	rust.ItemMod	legacy_unit_receipts	legacy	1
 file	rust.fn	l1_fresh_detail	fresh	1

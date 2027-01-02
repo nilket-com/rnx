@@ -172,19 +172,15 @@ fn discard_materializes_charges_and_releases_in_both_drivers() {
 }
 
 #[test]
-fn byte_literals_and_patterns_are_values_but_constants_still_refuse() {
+fn byte_literals_patterns_and_constants_are_values() {
 	for source in [
 		r#"pub fn main() { b"x" }"#,
 		r#"pub fn main() { let _=b"x"; 7 }"#,
 		r#"pub fn main(x) { match x { b"x" => 1, _ => 0 } }"#,
+		r#"const X = b"x"; pub fn main() { X }"#,
 	] {
 		compile(source).unwrap();
 	}
-	let source = r#"const X = b"x"; pub fn main() { X }"#;
-	let error = compile(source).err().unwrap();
-	assert_eq!(error.refusal, Some(Refusal::FrontendDiagnostic));
-	let pos = error.location.unwrap();
-	assert_eq!(&source[pos.start as usize..pos.end as usize], r#"b"x""#);
 }
 #[test]
 fn length_locals_release_the_materialized_leaf_at_every_exit() {

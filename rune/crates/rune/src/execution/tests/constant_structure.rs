@@ -60,50 +60,45 @@ pub fn target(){
 
 #[test]
 #[cfg_attr(miri, ignore = "large admission budget fixtures; native controls")]
-fn additional_forms_share_limits_and_preserve_cycle_detection() {
+fn the_value_is_bounded_and_cycles_are_found() {
 	use crate::execution::frontend;
 	use crate::{Diagnostics, Source, Sources};
 	let context = Context::with_default_modules().unwrap();
-	let fail = |source: &str, reason: &str| {
+	let compile = |source: &str| {
 		let mut sources = Sources::new();
 		sources.insert(Source::memory(source).unwrap()).unwrap();
 		let mut diagnostics = Diagnostics::new();
-		assert!(frontend::compile(&mut sources, &context, &mut diagnostics, 0).is_err());
-		let message = super::compile_diagnostics::nonwarning_diagnostics(&diagnostics);
-		assert!(message.contains(reason), "{reason}: {message}");
+		let ok = frontend::compile(&mut sources, &context, &mut diagnostics, 0).is_ok();
+		(
+			ok,
+			super::compile_diagnostics::nonwarning_diagnostics(&diagnostics),
+		)
 	};
 	let data = std::iter::repeat_n("0", 8192)
 		.collect::<std::vec::Vec<_>>()
 		.join(",");
-	for expression in [
-		"{let x=BASE;[x,x,x,x,x,x,x,x]}",
-		"Some([BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE])",
-		"(BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE).0",
-		"if true {[BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE]}else{[]}",
-		"[BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE][0]",
+	// What counts is the value, not what was needed to find it.
+	for (expression, fits) in [
+		("{let x=BASE;[x,x,x,x,x,x,x,x]}", false),
+		("Some([BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE])", false),
+		("(BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE).0", true),
+		("[BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE][0]", true),
+		(
+			"if false {[BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE]}else{[1]}",
+			true,
+		),
 	] {
-		fail(
-			&std::format!("const BASE=[{data}];const A={expression};pub fn target(){{A}}"),
-			"expanded-node",
+		let source = std::format!("const BASE=[{data}];const A={expression};pub fn target(){{A}}");
+		let (ok, message) = compile(&source);
+		assert_eq!(ok, fits, "{expression}: {message}");
+		assert!(
+			ok || message.contains("too large to be a constant"),
+			"{message}"
 		);
 	}
-	// The same oversized expansion is harmless in an untaken arm.
-	let source = std::format!("const BASE=[{data}];const A=if false {{[BASE,BASE,BASE,BASE,BASE,BASE,BASE,BASE]}}else{{[1]}};pub fn target(){{A}}");
-	let mut sources = Sources::new();
-	sources.insert(Source::memory(source).unwrap()).unwrap();
-	assert!(frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 0).is_ok());
-	// Each predecessor is below the per-constant limit; this block's local
-	// reads share one byte budget with indexing and the selected branch.
-	let mut prefix = std::format!("const S0=\"{}\";", "x".repeat(16384));
-	for n in 1..=6 {
-		prefix.push_str(&std::format!("const S{n}=S{}+S{};", n - 1, n - 1));
-	}
-	fail(&std::format!("{prefix} const A={{let x=S6;if true {{[x,x,x,x,x,x,x,x][0]}}else{{\"\"}}}};pub fn target(){{A}}"), "byte");
 	let nested = std::format!("{}1{}", "{let x=0;".repeat(70), "}".repeat(70));
-	fail(
-		&std::format!("const A={nested};pub fn target(){{A}}"),
-		"MaxConstDepth",
-	);
+	let (ok, message) = compile(&std::format!("const A={nested};pub fn target(){{A}}"));
+	assert!(!ok && message.contains("MaxConstDepth"), "{message}");
 	for expression in ["[A][0]", "{A}", "if true {A}else{1}", "Some(A)", "(A,).0"] {
 		let mut sources = Sources::new();
 		sources

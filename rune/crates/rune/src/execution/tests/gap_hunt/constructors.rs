@@ -546,13 +546,19 @@ fn nested_tuple_constructors_keep_the_normal_stack_boundary() {
 	let out = scratch.0.join("out");
 	fs::create_dir(&out).unwrap();
 	for arity in [1, 2] {
-		for depth in [126, 127, 128] {
+		// A first argument nests without a bound, a last one to 127 levels.
+		let depths = if arity == 1 {
+			[127, 128, 2000]
+		} else {
+			[126, 127, 128]
+		};
+		for depth in depths {
 			let mut expression = String::from("1");
 			for _ in 0..depth {
 				expression = if arity == 1 {
 					format!("T({expression})")
 				} else {
-					format!("T({expression},0)")
+					format!("T(0,{expression})")
 				};
 			}
 			let id = format!("{arity}-{depth}");
@@ -570,18 +576,12 @@ fn nested_tuple_constructors_keep_the_normal_stack_boundary() {
 			let observed = launch(&path, &path, "stack-main", "fresh", &scratch.0, &out, &id);
 			assert!(observed.complete, "{id}: {}", observed.record);
 			let fields: Vec<_> = observed.record.split('\t').collect();
-			if depth < 128 {
+			if arity == 1 || depth < 128 {
 				assert_eq!(fields[0], "value", "{id}: {}", observed.record);
 				assert_eq!(unhex(fields[4]), "i64:1:1");
 			} else {
 				assert_eq!(fields[0], "refused", "{id}: {}", observed.record);
-				assert!(
-					fields[1] == "Some(DepthLimit)"
-						|| (fields[1] == "Some(FrontendDiagnostic)"
-							&& unhex(fields[3]).contains("MaxItemDepth { max: 128 }")),
-					"{id}: {}",
-					observed.record
-				);
+				assert_eq!(fields[1], "Some(DepthLimit)", "{id}: {}", observed.record);
 			}
 		}
 	}

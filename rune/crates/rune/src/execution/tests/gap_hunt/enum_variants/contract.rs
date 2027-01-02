@@ -181,6 +181,15 @@ fn compare(case: &Json, frozen: &Json, stock: &Json, actual: &Json, complete: Op
 		assert_eq!(project_observation(observed, expected, ""), *expected);
 		return;
 	}
+	// The first operand of a call nests without a bound.
+	if id == "151" {
+		assert_eq!(case["label"], "resource/depth-128");
+		assert_eq!(frozen["disposition"], "Refused-depth");
+		assert_eq!(audit["invoked"], true);
+		assert_eq!(audit["reuse_used_fallback"], false);
+		assert_eq!(project_observation(observed, expected, ""), *expected);
+		return;
+	}
 	if frozen["disposition"] == "Refused-frontend" {
 		assert_eq!(audit["invoked"], false);
 		assert_eq!(actual["diagnostics"], stock["diagnostics"]);

@@ -212,7 +212,7 @@ fn cases() -> Result<Vec<Case>> {
 	});
 	cases.push(Case {
 		id: "control-refused".into(),
-		source: r#"const fn deferred(){std::io::print("");7}pub fn main(args){if false {deferred();}println!("once");42}"#.into(),
+		source: r#"const DEFERRED={std::io::print("");7};pub fn main(args){if false {DEFERRED;}println!("once");42}"#.into(),
 		callable: true,
 		adaptation: "control".into(),
 		clock: "",

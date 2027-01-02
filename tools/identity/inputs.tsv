@@ -284,8 +284,7 @@ RE	source	100644	rune/crates/rune/src/execution/column/operands.rs
 RE	source	100644	rune/crates/rune/src/execution/column/plan.rs
 RE	source	100644	rune/crates/rune/src/execution/column/predicate.rs
 RE	source	100644	rune/crates/rune/src/execution/column/run.rs
-RE	source	100644	rune/crates/rune/src/execution/constant_loops.rs
-RE	source	100644	rune/crates/rune/src/execution/constant_patterns.rs
+RE	source	100644	rune/crates/rune/src/execution/constant_program.rs
 RE	source	100644	rune/crates/rune/src/execution/constants.rs
 RE	source	100644	rune/crates/rune/src/execution/detail.rs
 RE	source	100644	rune/crates/rune/src/execution/domain.rs
@@ -389,6 +388,7 @@ RE	source	100644	rune/crates/rune/src/execution/lower/result_callbacks.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/self_receiver.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/small_forms.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/sorting.rs
+RE	source	100644	rune/crates/rune/src/execution/lower/spine.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/static_methods.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/string_builder.rs
 RE	source	100644	rune/crates/rune/src/execution/lower/text_methods.rs

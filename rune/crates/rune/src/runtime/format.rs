@@ -110,6 +110,12 @@ impl FormatSpec {
 		}
 	}
 
+	/// Whether `#` was given.
+	#[cfg(feature = "execution")]
+	pub(crate) fn alternate(&self) -> bool {
+		self.flags.test(Flag::Alternate)
+	}
+
 	/// The padding a value which is not a number is written with.
 	pub(crate) fn padding(&self) -> Padding {
 		Padding {

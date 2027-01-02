@@ -55,7 +55,10 @@ impl<'hir> Lower<'_, 'hir> {
 		Some((method(c, name, n)?, c))
 	}
 	pub(super) fn iter_root(&self, call: &hir::ExprCall<'_>, collect: bool, depth: usize) -> bool {
-		if !self.file_locals || !self.context.has_default_modules() || self.depth + depth >= 128 {
+		if !self.file_locals
+			|| !self.context.has_default_modules()
+			|| self.depth + depth >= spine::LEVELS
+		{
 			return false;
 		}
 		let Some(mut id) = method(call, if collect { "collect" } else { "sum" }, 0) else {
@@ -343,7 +346,7 @@ impl<'hir> Lower<'_, 'hir> {
 		let Some((root, _)) = self.adapter(id, "iter", 0) else {
 			return Ok(false);
 		};
-		if !self.file_locals || !self.context.has_default_modules() || self.depth >= 128 {
+		if !self.file_locals || !self.context.has_default_modules() || self.depth >= spine::LEVELS {
 			return Ok(false);
 		}
 		if !self.packed_source(root, 0) {

@@ -231,51 +231,17 @@ fn context_only_native_provider_leaves_an_unknown_parameter_site_alone() {
 }
 
 #[test]
-fn excluded_native_payload_construction_and_constants_remain_refused() {
+fn native_payloads_are_built_by_code_and_by_constants() {
 	let context = Context::with_default_modules().unwrap();
-	for (source, frontend_refusal) in [
-		("pub fn main(){Bytes::new()}", false),
-		(
-			"use std::collections::VecDeque;pub fn main(){VecDeque::new()}",
-			false,
-		),
-		(
-			"use std::collections::HashMap;pub fn main(){HashMap::new()}",
-			false,
-		),
-		(
-			"use std::collections::HashSet;pub fn main(){HashSet::new()}",
-			false,
-		),
-		("pub fn main(){b\"x\"}", false),
-		("const PAYLOAD=b\"x\";pub fn main(){PAYLOAD}", true),
+	for source in [
+		"pub fn main(){Bytes::new()}",
+		"use std::collections::VecDeque;pub fn main(){VecDeque::new()}",
+		"use std::collections::HashMap;pub fn main(){HashMap::new()}",
+		"use std::collections::HashSet;pub fn main(){HashSet::new()}",
+		"pub fn main(){b\"x\"}",
+		"const PAYLOAD=b\"x\";pub fn main(){PAYLOAD}",
 	] {
-		// Check stock compilation live so a syntax or name-resolution mistake
-		// cannot masquerade as a receiver-domain refusal.
-		let mut sources = Sources::new();
-		sources
-			.insert(crate::Source::memory(source).unwrap())
-			.unwrap();
-		crate::prepare(&mut sources)
-			.with_context(&context)
-			.with_diagnostics(&mut Diagnostics::new())
-			.build_vm()
-			.unwrap();
-		if source.starts_with("use std::collections::")
-			|| [r#"pub fn main(){b"x"}"#, "pub fn main(){Bytes::new()}"].contains(&source)
-		{
-			compile_source(source, &context).unwrap();
-			continue;
-		}
-		let error = compile_source(source, &context).err().unwrap();
-		assert_eq!(error.kind, ErrorKind::Unsupported, "{source}");
-		// Byte constants stop during frontend constant materialization;
-		// the live stock compile above establishes that the source is valid.
-		assert_eq!(
-			error.refusal == Some(Refusal::FrontendDiagnostic),
-			frontend_refusal,
-			"{source}"
-		);
+		compile_source(source, &context).unwrap();
 	}
 }
 

@@ -263,10 +263,10 @@ fn contract() {
 	assert_eq!(
 		policies,
 		std::collections::BTreeMap::from([
-			("Exact", 74),
+			("Exact", 75),
 			("Refused-Pattern", 12),
 			("Refused-Range", 2),
-			("Intentional-divergence", 2),
+			("Intentional-divergence", 1),
 			("Depth-audit", 8)
 		])
 	);

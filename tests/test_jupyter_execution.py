@@ -53,7 +53,7 @@ def main():
                 for source, reason in [
                     ('select {_ = time::sleep(0)=>7}', 'select is not available'),
                     ('http::get_bytes("")', 'http::get_bytes needs bytes'),
-                    ('const A=b"ab";A', 'execution session does not support byte-string constants'),
+                    ('const A=b"ab";A', 'byte-string literals is not available in an execution session'),
                 ]:
                     reply, messages = execute(source)
                     assert reply['status']=='error', reply

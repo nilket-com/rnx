@@ -5,29 +5,24 @@
   "miriflags": "-Zmiri-strict-provenance",
   "tests": [
     {
-      "name": "execution::tests::constant_structure::constant_functions_materialize_and_return",
-      "ignored": true,
-      "timeout_seconds": 3600
-    },
-    {
-      "name": "execution::constants::function_tests::constant_function_small_limits_and_failure_cleanup",
+      "name": "execution::constant_program::tests::functions",
       "ignored": false,
-      "timeout_seconds": 3600
+      "timeout_seconds": 7200
     },
     {
-      "name": "execution::tests::constant_structure::option_fields_materialize_independently",
-      "ignored": true,
-      "timeout_seconds": 3600
-    },
-    {
-      "name": "execution::tests::constant_structure::constant_local_failure_drops_partial_values",
-      "ignored": true,
-      "timeout_seconds": 3600
-    },
-    {
-      "name": "execution::constants::tests::option_shapes_and_copy_limits",
+      "name": "execution::constant_program::tests::patterns",
       "ignored": false,
-      "timeout_seconds": 300
+      "timeout_seconds": 7200
+    },
+    {
+      "name": "execution::constant_program::tests::kinds_of_values",
+      "ignored": false,
+      "timeout_seconds": 7200
+    },
+    {
+      "name": "execution::constant_program::tests::places_of_errors",
+      "ignored": false,
+      "timeout_seconds": 7200
     }
   ]
 }

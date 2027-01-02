@@ -213,7 +213,7 @@ fn inherited_evidence_fd_distinguishes_routes_and_terminal_failures() {
 	// A rejected constant call still exercises pre-execution fallback.
 	fs::write(
 		app.root.join(path),
-		r#"const fn deferred(){std::io::print("");7}pub fn main(args){if false {deferred();}println!("once");42}"#,
+		r#"const DEFERRED={std::io::print("");7};pub fn main(args){if false {DEFERRED;}println!("once");42}"#,
 	)
 	.unwrap();
 	let (out, events) = app.observed(&[path]);

@@ -86,6 +86,7 @@ pub(crate) mod lower;
 
 pub mod frontend;
 
+pub(crate) mod constant_program;
 pub(crate) mod constants;
 
 #[cfg(feature = "native-code")]

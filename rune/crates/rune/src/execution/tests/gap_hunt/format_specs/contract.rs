@@ -170,10 +170,6 @@ fn contract() {
 						"shared frontend diagnostics: {label}"
 					);
 				}
-				"Refused-format-type" => {
-					assert_eq!(outcome["status"], "refused");
-					assert_eq!(outcome["refusal"], "Some(FormatSpec)");
-				}
 				"Retained-dynamic-precision" => {
 					assert_eq!(outcome["status"], "compile-error");
 					assert_eq!(outcome["refusal"], "Some(FrontendDiagnostic)");
@@ -213,9 +209,8 @@ fn contract() {
 	assert_eq!(
 		policies,
 		std::collections::BTreeMap::from([
-			("Exact", 244),
+			("Exact", 249),
 			("Compile-error", 14),
-			("Refused-format-type", 5),
 			("Retained-dynamic-precision", 1),
 			("Retained-resource", 2)
 		])
@@ -224,8 +219,8 @@ fn contract() {
 		out.join("RETAINED-ENFORCED.json"),
 		serde_json::to_vec_pretty(&json!({
 			"d1b_site_rows":16,"retained_chains":[],"d1e_intentional_chain_rows":1,
-			"partition":{"Exact":228,"D1b-intentional-sites":16,"Retained-chain":0,
-			"Compile-error":14,"Refused-format-type":5,"Retained-dynamic-precision":1,"Retained-resource":2}
+			"partition":{"Exact":233,"D1b-intentional-sites":16,"Retained-chain":0,
+			"Compile-error":14,"Retained-dynamic-precision":1,"Retained-resource":2}
 		}))
 		.unwrap(),
 	)

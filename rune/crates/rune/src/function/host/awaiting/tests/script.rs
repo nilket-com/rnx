@@ -4,7 +4,7 @@ use crate::execution::{error::ErrorKind, execute::ExecutorLimits};
 
 #[cfg(all(debug_assertions, not(miri)))]
 #[test]
-fn script_await_nesting_has_the_exact_frontier_on_normal_and_headroom_stacks() {
+fn nested_script_awaits_run_on_normal_and_headroom_stacks() {
 	for bytes in [2_097_152, 1_887_436] {
 		let output = std::process::Command::new(std::env::current_exe().unwrap())
 			.args([
@@ -23,7 +23,7 @@ fn script_await_nesting_has_the_exact_frontier_on_normal_and_headroom_stacks() {
 			String::from_utf8_lossy(&output.stdout),
 			String::from_utf8_lossy(&output.stderr)
 		);
-		assert!(String::from_utf8_lossy(&output.stdout).contains("script-await-frontier 127/128"));
+		assert!(String::from_utf8_lossy(&output.stdout).contains("script-await-depths 128/2000"));
 	}
 }
 #[cfg(all(debug_assertions, not(miri)))]
@@ -38,7 +38,7 @@ fn script_await_stack_child() {
 		.stack_size(bytes)
 		.spawn(|| {
 			let (c, calls) = fixture();
-			for depth in [126, 127, 128] {
+			for depth in [126, 128, 2000] {
 				let mut expression = "0".to_owned();
 				for _ in 0..depth {
 					expression = std::format!("id({expression}).await");
@@ -55,32 +55,21 @@ fn script_await_stack_child() {
 				let mut diagnostics = Diagnostics::new();
 				let compiled =
 					d.compile_session(&c, &mut sources(&source), &mut diagnostics, 1, &[], &[]);
-				if depth < 128 {
-					let key = compiled.unwrap();
-					let arg = d.record_from_fields(&[]).unwrap();
-					let entry = d.entry(&key, Hash::type_hash(["main"])).unwrap();
-					let output = {
-						let mut invocation = d.start(&key, entry, &[&arg], 100_000).unwrap();
-						match invocation.resume(core::num::NonZeroUsize::new(100_000).unwrap()) {
-							CrossOutcome::Complete(v) => v,
-							_ => panic!("admitted nesting must complete"),
-						}
-					};
-					let value = d.get(&output, 1).unwrap();
-					assert_eq!(d.scalar(&value).unwrap(), Some(Scalar::I64(0)));
-				} else {
-					let error = compiled.err().unwrap();
-					assert!(
-						error.refusal == Some(Refusal::DepthLimit)
-							|| (error.refusal == Some(Refusal::FrontendDiagnostic)
-								&& std::format!("{diagnostics:?}")
-									.contains("MaxItemDepth { max: 128 }")),
-						"{error:?}: {diagnostics:?}"
-					);
-				}
+				let key = compiled.unwrap();
+				let arg = d.record_from_fields(&[]).unwrap();
+				let entry = d.entry(&key, Hash::type_hash(["main"])).unwrap();
+				let output = {
+					let mut invocation = d.start(&key, entry, &[&arg], 100_000).unwrap();
+					match invocation.resume(core::num::NonZeroUsize::new(100_000).unwrap()) {
+						CrossOutcome::Complete(v) => v,
+						_ => panic!("admitted nesting must complete"),
+					}
+				};
+				let value = d.get(&output, 1).unwrap();
+				assert_eq!(d.scalar(&value).unwrap(), Some(Scalar::I64(0)));
 				assert_eq!(calls.load(Ordering::SeqCst), 0);
 			}
-			std::println!("script-await-frontier 127/128");
+			std::println!("script-await-depths 128/2000");
 		})
 		.unwrap()
 		.join()

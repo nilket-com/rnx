@@ -144,6 +144,14 @@ pub(crate) fn compile(
 		}
 	}
 
+	#[cfg(feature = "execution")]
+	if let Some(collector) = collector {
+		let q = &worker.q;
+		if let Err((source_id, error)) = collector.constant_functions(q.inner, q.pool, context) {
+			worker.q.diagnostics.error(source_id, error)?;
+		}
+	}
+
 	Ok(())
 }
 

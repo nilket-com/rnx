@@ -248,7 +248,7 @@ fn constant_folding_type_and_overflow_diagnostics_remain_exact() {
 		),
 		(
 			"const A = 9223372036854775807 + 1; pub fn main() { A }",
-			"Numerical overflow",
+			"Numerical overflow in `i64` addition (`+`)",
 		),
 	] {
 		let mut sources = Sources::new();

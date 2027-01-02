@@ -19,7 +19,7 @@ impl Spec {
 			|| words[2] > 2
 			|| words[3] > MAX_ARGUMENT as u32
 			|| words[4] > (MAX_ARGUMENT + 1) as u32
-			|| words[5] > 1
+			|| words[5] > 5
 		{
 			return Err(invalid());
 		}
@@ -34,7 +34,10 @@ impl Spec {
 		let kind = match spec.format_type {
 			Type::Display => 0,
 			Type::Debug => 1,
-			_ => return Err(invalid()),
+			Type::UpperHex => 2,
+			Type::LowerHex => 3,
+			Type::Binary => 4,
+			Type::Pointer => 5,
 		};
 		let width = spec.width.map_or(0, NonZeroUsize::get);
 		let precision = spec
@@ -55,7 +58,7 @@ impl Spec {
 		])
 	}
 	pub(crate) fn legacy(self) -> Option<u32> {
-		(self.0[..5] == [0, ' ' as u32, 0, 0, 0]).then_some(self.0[5])
+		(self.0[5] < 2 && self.0[..5] == [0, ' ' as u32, 0, 0, 0]).then_some(self.0[5])
 	}
 	pub(crate) fn runtime(self) -> Result<FormatSpec> {
 		let w = self.0;
@@ -71,10 +74,14 @@ impl Spec {
 			align,
 			NonZeroUsize::new(w[3] as usize),
 			w[4].checked_sub(1).map(|p| p as usize),
-			if w[5] == 0 {
-				Type::Display
-			} else {
-				Type::Debug
+			match w[5] {
+				0 => Type::Display,
+				1 => Type::Debug,
+				2 => Type::UpperHex,
+				3 => Type::LowerHex,
+				4 => Type::Binary,
+				5 => Type::Pointer,
+				_ => return Err(invalid()),
 			},
 		))
 	}
@@ -86,7 +93,7 @@ pub(crate) fn load(args: &[u32], descriptor: u32) -> Result<(bool, Option<Format
 	let start = descriptor.checked_sub(2).ok_or_else(invalid)? as usize;
 	let end = start.checked_add(WORDS).ok_or_else(invalid)?;
 	let spec = Spec::from_words(args.get(start..end).ok_or_else(invalid)?)?;
-	Ok((spec.0[5] != 0, Some(spec.runtime()?)))
+	Ok((spec.0[5] == 1, Some(spec.runtime()?)))
 }
 
 #[cfg(test)]
@@ -104,7 +111,7 @@ mod tests {
 			(2, 3),
 			(3, 65536),
 			(4, 65537),
-			(5, 2),
+			(5, 6),
 		] {
 			let mut bad = good;
 			bad[index] = value;

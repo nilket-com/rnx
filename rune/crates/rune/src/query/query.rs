@@ -1,3 +1,5 @@
+#[cfg(feature = "execution")]
+use core::cell::Cell;
 use core::cell::RefCell;
 use core::mem::take;
 use core::ops::{Deref, DerefMut};
@@ -66,8 +68,6 @@ pub(crate) struct QueryInner<'arena> {
 	pub(crate) generators: crate::hash::Map<(usize, crate::runtime::Call)>,
 	#[cfg(feature = "execution")]
 	pub(crate) file_streams: bool,
-	#[cfg(feature = "execution")]
-	pub(crate) constant_work: crate::execution::constants::Work,
 	/// Monotonic script-associated numeric-name collision mask, set while indexing.
 	#[cfg(feature = "execution")]
 	pub(crate) numeric_script: u8,
@@ -99,6 +99,12 @@ pub(crate) struct QueryInner<'arena> {
 	indexed: BTreeMap<ItemId, Vec<indexing::Entry>>,
 	/// Compiled constant functions.
 	const_fns: HashMap<ItemId, Rc<ConstFn<'arena>>>,
+	/// The bytes that the values of constants take so far.
+	#[cfg(feature = "execution")]
+	pub(crate) constant_bytes: Cell<usize>,
+	/// The work spent so far on calls in ordinary code that may be values.
+	#[cfg(feature = "execution")]
+	pub(crate) known_call_work: Cell<usize>,
 	/// Constant functions whose body is currently being lowered.
 	///
 	/// The body of a constant function may call the function itself, or another
@@ -153,6 +159,11 @@ impl QueryInner<'_> {
 	#[cfg(feature = "execution")]
 	pub(crate) fn constant_function(&self, id: ItemId) -> Option<&ConstFn<'_>> {
 		self.const_fns.get(&id).map(|f| f.as_ref())
+	}
+
+	#[cfg(feature = "execution")]
+	pub(crate) fn constant_function_named(&self, pool: &Pool, hash: Hash) -> Option<&ConstFn<'_>> {
+		self.constant_function(pool.item_id_for_hash(hash)?)
 	}
 
 	#[cfg(feature = "execution")]
@@ -1135,6 +1146,12 @@ impl<'a, 'arena> Query<'a, 'arena> {
 		result
 	}
 
+	/// What the evaluation of a constant may look up.
+	#[cfg(feature = "execution")]
+	pub(crate) fn around(&self) -> crate::execution::constant_program::Around<'_, 'arena> {
+		crate::execution::constant_program::Around::new(self.inner, self.pool, self.context)
+	}
+
 	/// Evaluate a constant, returning the value it produced.
 	fn const_eval(
 		&mut self,
@@ -1144,22 +1161,21 @@ impl<'a, 'arena> Query<'a, 'arena> {
 	) -> compile::Result<ConstValueBuf> {
 		#[cfg(feature = "execution")]
 		if self.inner.collecting {
+			use crate::execution::constant_program;
 			use hir::const_check::{validate, Root};
 			match entry {
-				Entry::Expr(exprs, expr) => validate(self.inner, exprs, Root::Expr(expr))?,
+				Entry::Expr(exprs, expr) => {
+					validate(self.inner, exprs, Root::Expr(exprs.get(expr)))?;
+				}
 				Entry::Block(exprs, block) => validate(self.inner, exprs, Root::Block(block))?,
 				Entry::Call(_) => {}
 			}
+			let (around, source) = (self.around(), location.source_id);
 			return match entry {
 				Entry::Expr(exprs, expr) => {
-					crate::execution::constants::eval(location.source_id, self.inner, exprs, expr)
+					constant_program::expression(around, source, exprs, expr)
 				}
-				Entry::Block(exprs, block) => crate::execution::constants::eval_block(
-					location.source_id,
-					self.inner,
-					exprs,
-					block,
-				),
+				Entry::Block(exprs, block) => constant_program::block(around, source, exprs, block),
 				Entry::Call(_) => Err(compile::Error::new(
 					span,
 					compile::ErrorKind::ExecutionRefusal {
@@ -1968,12 +1984,13 @@ impl<'a, 'arena> Query<'a, 'arena> {
 
 					let indexing::ConstExpr::Node(node) = c;
 					let hir = node.parse(|p| crate::hir::lowering2::expr(&mut hir_ctx, p))?;
+					let mut exprs = hir_ctx.take_exprs();
 
-					(hir, hir_ctx.take_exprs())
+					(exprs.insert(hir)?, exprs)
 				};
 
 				let const_value =
-					self.const_eval_item(item_meta, &hir, Entry::Expr(&exprs, &hir))?;
+					self.const_eval_item(item_meta, exprs.get(hir), Entry::Expr(&exprs, hir))?;
 
 				let hash = self.pool.item_type_hash(item_meta.item);
 				self.inner.constants.try_insert(hash, const_value)?;
@@ -2007,12 +2024,13 @@ impl<'a, 'arena> Query<'a, 'arena> {
 
 						let indexing::ConstExpr::Node(node) = c;
 						let hir = node.parse(|p| crate::hir::lowering2::expr(&mut hir_ctx, p))?;
+						let mut exprs = hir_ctx.take_exprs();
 
-						(hir, hir_ctx.take_exprs())
+						(exprs.insert(hir)?, exprs)
 					};
 
 					let const_value =
-						self.const_eval_item(item_meta, &hir, Entry::Expr(&exprs, &hir))?;
+						self.const_eval_item(item_meta, exprs.get(hir), Entry::Expr(&exprs, hir))?;
 
 					// A static is not a constant, so make sure evaluating its
 					// initializer doesn't leave it visible to const contexts.
@@ -2080,12 +2098,6 @@ impl<'a, 'arena> Query<'a, 'arena> {
 				self.inner.const_fns.try_insert(
 					item_meta.item,
 					Rc::new(ConstFn {
-						#[cfg(feature = "execution")]
-						execution_name: if self.inner.collecting {
-							Some(self.pool.item(item_meta.item).try_to_owned()?)
-						} else {
-							None
-						},
 						item_meta,
 						hir,
 						exprs,

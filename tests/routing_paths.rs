@@ -239,11 +239,11 @@ fn refused_module_falls_back_before_side_effects_and_shows_each_source_once() {
 	check_sources("conversion");
 	fs::write(
 		root.join("helper.rn"),
-		r#"const fn deferred(){std::io::print("");7}
-pub fn value(){if false {deferred();}42}"#,
+		r#"const DEFERRED={std::io::print("");7};
+pub fn value(){if false {DEFERRED;}42}"#,
 	)
 	.unwrap();
-	verify(&root, &[], "rnx: engine=legacy refusal=ConstCall");
+	verify(&root, &[], "rnx: engine=legacy refusal=FrontendDiagnostic");
 	check_sources("constant-call");
 	fs::write(
 		root.join("helper.rn"),
@@ -760,7 +760,7 @@ fn returning_constant_match_guard_preserves_running_programs() {
 	for (input, wildcard, expected) in [
 		(0, "9", Some("7")),
 		(1, "9", Some("9")),
-		(0, "{1=2;9}", Some("7")),
+		(0, "{1=2;9}", None),
 		(1, "{1=2;9}", None),
 	] {
 		let source = format!(
@@ -801,45 +801,106 @@ fn const_calls_in_file_bodies_use_distinct_values_and_preserve_diagnostics() {
 			true,
 		),
 		(
-			r#"const fn add(a,b) {a+b} pub fn main(args) {
-				let local=42;
-				println!("{}",add({return 2; local},{return 3;}));
-			}"#,
-			"execution",
-			true,
-		),
-		(
-			r#"const fn add(a,b){a+b} pub fn main(args) {
-				let local=42;
-				println!("{}",add({return 2;},if false {local} else {3}));
-			}"#,
-			"legacy refusal=ConstCall",
-			false,
-		),
-		(
 			r#"const fn bad(){if false {1=2;}7} pub fn main(args){println!("{}",bad());}"#,
-			"legacy refusal=ConstCall",
-			false,
-		),
-		(
-			r#"const fn noisy() { std::io::println("compiling"); 7 }
-			pub fn main(args) { if false { noisy(); } println!("running"); }"#,
-			"legacy refusal=ConstCall",
-			true,
-		),
-		(
-			r#"const fn id(x){x} pub fn main(args){let n=true; id(false && n)}"#,
-			"legacy refusal=ConstCall",
-			false,
-		),
-		(
-			r#"const fn bad(n){n+1} pub fn main(args){if false {bad(9223372036854775807);} }"#,
-			"legacy refusal=ConstCall",
+			"legacy refusal=Assignment",
 			false,
 		),
 	] {
 		fs::write(root.join("main.rn"), source).unwrap();
 		verify_outcome(&root, &[], &format!("rnx: engine={route}"), success);
+	}
+	fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_constant_is_refused_only_at_a_host_call_that_it_reaches() {
+	let root = scratch("const-effect");
+	for (constant, route, expected) in [
+		(
+			"if false {time::now_ms()} else {7}",
+			"execution ",
+			Some("7\n"),
+		),
+		("{let f=time::now_ms; 7}", "execution ", None),
+		("if true {time::now_ms()} else {7}", "legacy refusal=", None),
+		("{std::io::println(\"now\"); 7}", "legacy refusal=", None),
+		(
+			"{let f=std::io::dbg; f(1); 7}",
+			"legacy refusal=",
+			Some("1\n7\n"),
+		),
+	] {
+		fs::write(
+			root.join("main.rn"),
+			format!("const A={constant}; pub fn main(_){{println!(\"{{}}\", A);}}"),
+		)
+		.unwrap();
+		for native in [false, true] {
+			let out = run(&root, &[], false, native, &["--debug-engine"], "effect");
+			let text = String::from_utf8(out.stderr).unwrap();
+			assert!(
+				text.starts_with(&format!("rnx: engine={route}")),
+				"{constant}: {text}"
+			);
+			if let Some(expected) = expected {
+				assert_eq!(out.stdout, expected.as_bytes(), "{constant}");
+			}
+		}
+	}
+	fs::remove_dir_all(root).unwrap();
+}
+
+// The VM refuses three of these while it compiles, and prints "compiling"
+// before the program starts. A `return` in an argument leaves `main`, as for
+// any function. On the VM it ends the argument.
+#[test]
+fn a_constant_function_in_ordinary_code_is_called_when_it_is_reached() {
+	let root = scratch("const-call-reached");
+	for (source, expected) in [
+		(
+			r#"const fn add(a,b){a+b} pub fn main(args) {
+				let local=42;
+				println!("{}",add({return 2;},if false {local} else {3}));
+			}"#,
+			"2\n",
+		),
+		(
+			r#"const fn add(a,b) {a+b} pub fn main(args) {
+				let local=42;
+				println!("{}",add({return 2; local},{return 3;}));
+			}"#,
+			"2\n",
+		),
+		(
+			r#"const fn noisy() { std::io::println("compiling"); 7 }
+			pub fn main(args) { if false { noisy(); } println!("running"); }"#,
+			"running\n",
+		),
+		(
+			r#"const fn noisy() { std::io::println("called"); 7 }
+			pub fn main(args) { println!("running"); println!("{}", noisy() + noisy()); }"#,
+			"running\ncalled\ncalled\n14\n",
+		),
+		(
+			r#"const fn id(x){x} pub fn main(args){let n=true; id(false && n)}"#,
+			"false\n",
+		),
+		(
+			r#"const fn bad(n){n+1} pub fn main(args){if false {bad(9223372036854775807);} }"#,
+			"",
+		),
+	] {
+		fs::write(root.join("main.rn"), source).unwrap();
+		for native in [false, true] {
+			let out = run(&root, &[], false, native, &["--debug-engine"], "called");
+			assert!(out.status.success(), "{source}: {out:?}");
+			let text = String::from_utf8(out.stderr).unwrap();
+			assert!(
+				text.starts_with("rnx: engine=execution"),
+				"{source}: {text}"
+			);
+			assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{source}");
+		}
 	}
 	fs::remove_dir_all(root).unwrap();
 }
@@ -3049,7 +3110,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 		check(&format!("fuel-{count}"), &source, refusal, Ok("1\n"));
 	}
 	let start = "pub fn main(_){let v=[1,2,3];let n=v.iter();";
-	for (groups, refusal) in [(125, None), (126, None), (127, Some("DepthLimit"))] {
+	for (groups, refusal) in [(125, None), (127, None), (1000, None)] {
 		let source = format!(
 			"{start}{}n.take(1){}.count()}}",
 			"(".repeat(groups),
@@ -3085,7 +3146,7 @@ fn held_adapter_methods_match_the_file_oracle() {
 		("product-f64", "[2.0,3.0]", "product::<f64>()", 63, "2.0\n"),
 	] {
 		let depths: &[usize] = if matches!(name, "count" | "collect::<Vec>") {
-			&[63, 64, 65, 127, 128]
+			&[63, 64, 65, 127, 128, 1000]
 		} else {
 			&[cap, cap + 1]
 		};
@@ -3095,8 +3156,6 @@ fn held_adapter_methods_match_the_file_oracle() {
 			let name = format!("layers-{depth}-{name}");
 			if depth <= cap {
 				check(&name, &source, None, Ok(stdout));
-			} else if depth > 126 {
-				check(&name, &source, Some("DepthLimit"), Err(init.len() + 1));
 			} else {
 				deeper(&name, &source, stdout);
 			}
@@ -8987,7 +9046,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-const",
 		r#"pub fn main(_){println!("once");const X=b"abc";X}"#,
 		None,
-		Some(r#"FrontendDiagnostic"#),
+		None,
 		"once\nb\"abc\"\n",
 		"",
 	);
@@ -9347,7 +9406,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-shift-after",
 		r#"pub fn main(_){println!("once");f();b"abc"}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\nb\"abc\"\n",
 		"",
 	);
@@ -9355,7 +9414,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-shift-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");f();b"abc"}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\nb\"abc\"\n",
 		"",
 	);
@@ -9363,7 +9422,7 @@ fn literal_byte_returns_match_the_file_oracle() {
 		"literal-earlier",
 		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc"}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\nb\"abc\"\n",
 		"",
 	);
@@ -10097,7 +10156,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-const",
 		r#"const X=b"a";pub fn main(_){println!("once");X.is_empty()}"#,
 		None,
-		Some(r#"FrontendDiagnostic"#),
+		None,
 		"once\nfalse\n",
 		"",
 	);
@@ -10201,7 +10260,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-shift-literal-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc".len();f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -10209,7 +10268,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-shift-literal-after",
 		r#"pub fn main(_){println!("once");b"abc".len();f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -10217,7 +10276,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-shift-local-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"";x.is_empty();f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -10225,7 +10284,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-shift-local-after",
 		r#"pub fn main(_){println!("once");let x=b"";x.is_empty();f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -10233,7 +10292,7 @@ fn byte_size_queries_match_the_file_oracle() {
 		"size-earlier",
 		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc".len()}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n3\n",
 		"",
 	);
@@ -11104,7 +11163,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-const",
 		r#"const X=b"a";pub fn main(_){println!("once");X.first()}"#,
 		None,
-		Some(r#"FrontendDiagnostic"#),
+		None,
 		"once\nSome(97)\n",
 		"",
 	);
@@ -11200,7 +11259,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-shift-literal-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc".first();f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -11208,7 +11267,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-shift-literal-after",
 		r#"pub fn main(_){println!("once");b"abc".first();f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -11216,7 +11275,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-shift-local-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"";x.last();f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -11224,7 +11283,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-shift-local-after",
 		r#"pub fn main(_){println!("once");let x=b"";x.last();f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -11232,7 +11291,7 @@ fn byte_end_reads_match_the_file_oracle() {
 		"end-earlier",
 		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc".first()}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\nSome(97)\n",
 		"",
 	);
@@ -12949,7 +13008,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-const",
 		r#"const X=b"a";pub fn main(_){println!("once");X[0]}"#,
 		None,
-		Some(r#"FrontendDiagnostic"#),
+		None,
 		"once\n97\n",
 		"",
 	);
@@ -13165,7 +13224,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-shift-literal-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");b"abc"[0];f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -13173,7 +13232,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-shift-literal-after",
 		r#"pub fn main(_){println!("once");b"abc"[0];f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -13181,7 +13240,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-shift-local-before",
 		r#"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x[1];f();42}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -13189,7 +13248,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-shift-local-after",
 		r#"pub fn main(_){println!("once");let x=b"abc";x[1];f();42}fn f(){println!("{:x}",255);}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n42\n",
 		"",
 	);
@@ -13197,7 +13256,7 @@ fn byte_indexes_match_the_file_oracle() {
 		"index-earlier",
 		r#"pub fn main(_){println!("once");println!("{:x}",255);b"abc"[0]}"#,
 		None,
-		Some(r#"FormatSpec"#),
+		None,
 		"once\nff\n97\n",
 		"",
 	);
@@ -14381,14 +14440,14 @@ fn byte_mutations_match_the_file_oracle() {
 		"constant",
 		r##"const X=b"a";pub fn main(_){println!("once");X[0]=1;42}"##,
 		None,
-		Some("FrontendDiagnostic"),
+		None,
 		0,
 	);
 	check(
 		"constant-clear",
 		r##"const X=b"a";pub fn main(_){println!("once");X.clear();42}"##,
 		None,
-		Some("FrontendDiagnostic"),
+		None,
 		0,
 	);
 	check(
@@ -14759,14 +14818,14 @@ fn byte_mutations_match_the_file_oracle() {
 		"shift-clear-before",
 		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x.clear();x.len();f();42}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"shift-clear-after",
 		r##"pub fn main(_){println!("once");let x=b"abc";x.clear();x.len();f();42}fn f(){println!("{:x}",255);}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
@@ -14808,21 +14867,21 @@ fn byte_mutations_match_the_file_oracle() {
 		"shift-set-before",
 		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len();f();42}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"shift-set-after",
 		r##"pub fn main(_){println!("once");let x=b"abc";x[0]=1;x.len();f();42}fn f(){println!("{:x}",255);}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"earlier",
 		r##"pub fn main(_){println!("once");println!("{:x}",255);let x=b"abc";x.clear();42}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
@@ -15985,7 +16044,7 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"constant",
 		r##"const X=b"a";pub fn main(_){println!("once");let x=X;let y=x;y.len()}"##,
 		None,
-		Some("FrontendDiagnostic"),
+		None,
 		0,
 	);
 	check(
@@ -16342,28 +16401,28 @@ fn shared_byte_locals_match_the_file_oracle() {
 		"shift-lit-before",
 		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let x=b"abc";let y=x;y.len();f();42}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"shift-lit-after",
 		r##"pub fn main(_){println!("once");let x=b"abc";let y=x;y.len();f();42}fn f(){println!("{:x}",255);}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"shift-converted-before",
 		r##"fn f(){println!("{:x}",255);}pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;y.len();f();42}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
 		"shift-converted-after",
 		r##"pub fn main(_){println!("once");let s="abc";let x=s.into_bytes();let y=x;y.len();f();42}fn f(){println!("{:x}",255);}"##,
 		None,
-		Some("FormatSpec"),
+		None,
 		0,
 	);
 	check(
@@ -17971,7 +18030,7 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"depth-read-127",
 			r##"pub fn main(_){let x=[1];(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[{x=[2];0}]}"##,
-			Some("DepthLimit"),
+			None,
 			0,
 		),
 		(
@@ -17983,7 +18042,7 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"depth-target-127",
 			r##"pub fn main(_){let x=[1];(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))[0]={x=[2];9};x}"##,
-			Some("DepthLimit"),
+			None,
 			0,
 		),
 		(
@@ -17995,7 +18054,7 @@ fn grouped_locals_match_the_file_oracle() {
 		(
 			"depth-key-127",
 			r##"pub fn main(_){let x=[1,2];let k=0;x[(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((k)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))]={k=1;9};x}"##,
-			Some("DepthLimit"),
+			None,
 			0,
 		),
 		(
@@ -19475,7 +19534,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"line",
 			r##"fn f(a){a.push(line!());a.len()}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("FrontendDiagnostic"),
+			None,
 			0,
 		),
 		(
@@ -19811,7 +19870,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"spec-return",
 			r##"fn f(a){println!("{:x}",a[0]);a.push(0);println!("{:04}",a.len());a}pub fn main(_){println!("once");f(b"abc")}"##,
-			Some("FormatSpec"),
+			None,
 			0,
 		),
 		(
@@ -20477,7 +20536,7 @@ fn byte_arguments_match_the_file_oracle() {
 		(
 			"main-const",
 			r##"fn f(a){a.len()}pub fn main(_){println!("once");const X=b"a";f(X)}"##,
-			Some("FrontendDiagnostic"),
+			None,
 			0,
 		),
 		(
@@ -21149,7 +21208,7 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"neg-const",
 			r##"const X=b"a";pub fn main(_){(X,)}"##,
-			Some("FrontendDiagnostic"),
+			None,
 			0,
 		),
 		("neg-async", r##"pub async fn main(_){(b"a",)}"##, None, 0),
@@ -21408,13 +21467,13 @@ fn nested_byte_results_match_the_file_oracle() {
 		(
 			"more-other",
 			r##"pub fn main(_){(b"a",println!("{:x}",255))}"##,
-			Some("FormatSpec"),
+			None,
 			0,
 		),
 		(
 			"mirror-more-other",
 			r##"pub fn main(_){(1234,println!("{:x}",255))}"##,
-			Some("FormatSpec"),
+			None,
 			0,
 		),
 		(
@@ -22844,4 +22903,152 @@ fn byte_conversions_match_the_file_oracle() {
 		fs::write(root.join("main.rn"), source).unwrap();
 		verify_outcome(&root, &[], "rnx: engine=execution ", success);
 	}
+}
+
+#[test]
+fn number_formats_match_the_file_oracle() {
+	use std::fmt::Write;
+	let mut source = String::from("pub fn main(_) {\n");
+	// A `u64` has no pointer format.
+	for (values, kinds) in [
+		(
+			"0, 1, -1, 255, i64::MIN, i64::MAX",
+			&["x", "X", "b", "p"][..],
+		),
+		("5u64, u64::MAX", &["x", "X", "b"]),
+	] {
+		writeln!(source, "for v in [{values}] {{").unwrap();
+		for kind in kinds {
+			for spec in [
+				"", "#", "+", "08", "#010", "+#012", "12", "<12", "^12", ">12", "*^#12", "-<9",
+				".3", "70",
+			] {
+				writeln!(source, "println!(\"[{{:{spec}{kind}}}]\", v);").unwrap();
+			}
+		}
+		source.push_str("}\n");
+	}
+	source.push('}');
+	let root = scratch("number-formats");
+	fs::write(root.join("main.rn"), source).unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
+}
+
+/// The engine names the type and the format, and the place of the value.
+#[test]
+fn a_number_format_of_another_type_names_both() {
+	for (value, name) in [
+		("1.5", "std::f64"),
+		("true", "std::bool"),
+		("\"s\"", "std::string::String"),
+		("[1]", "std::vec::Vec"),
+		("None", "std::option::Option"),
+	] {
+		let root = scratch(&format!("number-format-{}", name.replace("::", "-")));
+		let source = format!("pub fn main(_) {{ let v = {value}; println!(\"{{:#x}}\", v); }}");
+		fs::write(root.join("main.rn"), &source).unwrap();
+		let output = run(&root, &[], false, true, &[], "auto");
+		let errors = String::from_utf8_lossy(&output.stderr);
+		assert_eq!(output.status.code(), Some(1), "{name}: {errors}");
+		let message = format!("`{name}` cannot be formatted with `{{:x}}`");
+		assert!(errors.contains(&message), "{name}: {errors}");
+	}
+}
+
+#[test]
+fn matched_expressions_and_names_match_the_file_oracle() {
+	let prelude = r#"
+		struct P { x }
+		impl P { fn get(self) { println!("get"); Ok(Some(self.x)) } }
+		const K = 5;
+		fn ok(x) { println!("ok"); Ok(Some(x)) }
+		fn err(x) { println!("err"); Err(x) }
+		async fn later(x) { println!("later"); Ok(Some(x)) }
+	"#;
+	for (name, body) in [
+		(
+			"match-try",
+			"match ok(7)? { Some(x) if x > 6 => x, _ => 1 }",
+		),
+		("match-try-error", "match err(7)? { Some(x) => x, _ => 1 }"),
+		(
+			"match-method-try",
+			"match (P { x: 3 }).get()? { Some(3) => 30, _ => 1 }",
+		),
+		(
+			"match-await-try",
+			"match later(4).await? { Some(x) => x, _ => 1 }",
+		),
+		("match-constant", "match K { 5 => 50, _ => 1 }"),
+		(
+			"match-return",
+			"match { if K == 5 { return 98; } Some(1) } { Some(x) => x, _ => 1 }",
+		),
+		(
+			"if-let-try",
+			"if let Some(x) = ok([1])? { x.push(2); x } else { [] }",
+		),
+		(
+			"while-let-try",
+			"let n = 0; while let Some(x) = ok(n)? { n += 1; if x == 3 { break; } } n",
+		),
+		("names-in-a-tuple", "let (x, x) = (1, 2); x"),
+		(
+			"names-in-a-list",
+			"let [a, [a, b], b] = [1, [2, 3], 4]; (a, b)",
+		),
+		("names-in-an-object", "let #{a, b: a} = #{a: 1, b: 2}; a"),
+		(
+			"names-in-a-guard",
+			"match [3, 4] { [a, a] if a == 3 => 0, [a, a] if a == 4 => a, _ => 1 }",
+		),
+		(
+			"names-in-a-loop",
+			"let n = 0; for (i, i) in [(1, 2), (3, 4)] { n += i; } n",
+		),
+		("names-in-a-closure", "let f = |(x, x)| x; f((5, 6))"),
+		("names-too-few", "let (x, x) = (1,); x"),
+	] {
+		let root = scratch(name);
+		let source = format!(
+			"{prelude} async fn body() {{ {body} }}\n\
+			 pub async fn main(_) {{ let r = body().await; println!(\"{{:?}}\", r); }}"
+		);
+		fs::write(root.join("main.rn"), source).unwrap();
+		verify_outcome(
+			&root,
+			&[],
+			"rnx: engine=execution ",
+			name != "names-too-few",
+		);
+	}
+}
+
+#[test]
+fn range_types_and_source_macros_match_the_file_oracle() {
+	let mut source = String::from("fn show(x) { print!(\".\"); x }\npub fn main(_) {\n");
+	source.push_str("for v in [1, 0..2, 0..=2, 0.., ..2, ..=2, .., (0..2).iter()] {\n");
+	for name in [
+		"ops::Range",
+		"ops::RangeFrom",
+		"ops::RangeFull",
+		"ops::RangeInclusive",
+		"ops::RangeTo",
+		"ops::RangeToInclusive",
+		"fmt::Formatter",
+	] {
+		source.push_str(&format!(
+			"println!(\"{{}} {{}}\", show(v) is std::{name}, show(v) is not std::{name});\n"
+		));
+	}
+	source.push_str(
+		r#"}
+		println!("{} {} {}", file!(), line!(), stringify!(foo("x", 1.5)[a] + b));
+		println!("{} {}", line!() is u64, stringify!().len());
+		match line!() { 2 => println!("two"), n => println!("{}", n) }
+		}"#,
+	);
+	let root = scratch("range-types-and-macros");
+	fs::write(root.join("main.rn"), source).unwrap();
+	verify(&root, &[], "rnx: engine=execution ");
 }

@@ -164,7 +164,12 @@ impl Pool {
 
 	/// Look up an item by its type hash, if it has been allocated.
 	pub(crate) fn item_for_hash(&self, hash: Hash) -> Option<&Item> {
-		Some(self.item(*self.hash_to_item.get(&hash)?))
+		Some(self.item(self.item_id_for_hash(hash)?))
+	}
+
+	/// Look up the identifier of an item by its type hash.
+	pub(crate) fn item_id_for_hash(&self, hash: Hash) -> Option<ItemId> {
+		self.hash_to_item.get(&hash).copied()
 	}
 
 	/// Lookup mod meta by the given identifier.

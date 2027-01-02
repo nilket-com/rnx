@@ -43,6 +43,8 @@ pub fn module() -> Result<Module, ContextError> {
 	module.function_meta(is_writable)?;
 
 	module.macro_meta(stringify_macro)?;
+	#[cfg(feature = "execution")]
+	module.mark_builtin_macro();
 	module.macro_meta(panic_macro)?;
 	#[cfg(feature = "execution")]
 	module.mark_builtin_macro();

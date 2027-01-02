@@ -70,6 +70,11 @@ pub struct Program {
 }
 
 impl Program {
+	/// Lets whatever can be seen from outside fail.
+	pub(super) fn stop_at_effects(&mut self) -> Result<()> {
+		self.code.stop_at_effects()
+	}
+
 	#[cfg(test)]
 	pub(crate) fn for_diagnostics_test(code: Code) -> Self {
 		Self {
@@ -224,6 +229,127 @@ pub(crate) fn has_byte_source(exprs: &crate::hir::Exprs<'_>) -> bool {
 }
 
 impl Collector {
+	fn new(
+		revision: u64,
+		transaction: CompileTransaction,
+		proofs: receiver_proofs::Proofs,
+	) -> Self {
+		Self {
+			checked_files: false,
+			file_proofs: opaque::FileProofs::default(),
+			checked_main: false,
+			opaque_session: None,
+			file_entry: None,
+			file_reexport: None,
+			revision,
+			entries: Entries::default(),
+			transaction,
+			sort_helper: None,
+			any_helper: None,
+			native_helpers: crate::hash::Map::default(),
+			makers: Vec::new(),
+			yields: Vec::new(),
+			failure: None,
+			variable_moved: None,
+			invalid_break: None,
+			unenrolled_host: None,
+			async_host: None,
+			script_await: None,
+			async_block_value: None,
+			retained_async_move: None,
+			async_block_control: None,
+			source_uses: Vec::new(),
+			self_proofs: Vec::new(),
+			proofs,
+			proof_entries: Vec::new(),
+		}
+	}
+
+	/// For a program that evaluates one constant.
+	pub(super) fn for_constant(arguments: Vec<crate::runtime::ConstValueBuf>) -> Self {
+		let mut transaction = CompileTransaction::default();
+		transaction.files = true;
+		transaction.constant = Some(arguments);
+		Self::new(0, transaction, receiver_proofs::Proofs::default())
+	}
+
+	/// Lowers every `const fn` that ordinary code calls while it runs.
+	pub(crate) fn constant_functions(
+		&mut self,
+		query: &crate::query::QueryInner<'_>,
+		pool: &Pool,
+		context: &Context,
+	) -> core::result::Result<(), (crate::SourceId, crate::compile::Error)> {
+		while let Some(hash) = self.transaction.constant_functions.pop() {
+			let written = |(entry, function, _): &(Hash, Option<Function>, _)| {
+				*entry == hash && function.is_some()
+			};
+			if self.entries.iter().any(written) {
+				continue;
+			}
+			let Some(function) = query.constant_function_named(pool, hash) else {
+				continue;
+			};
+			let source = function.item_meta.location.source_id;
+			self.lower_constant_function(hash, source, function.parts(), query, pool, context)
+				.map_err(|error| {
+					let at = error.location.map(|at| Span::new(at.start, at.end));
+					(
+						source,
+						self.compile_error(error, at.unwrap_or(function.hir.span)),
+					)
+				})?;
+		}
+		Ok(())
+	}
+
+	/// Lowers a `const fn`, or a constant as a function without parameters.
+	pub(super) fn lower_constant_function(
+		&mut self,
+		hash: Hash,
+		source: crate::SourceId,
+		(exprs, item): (&crate::hir::Exprs<'_>, &crate::hir::ItemFn<'_>),
+		query: &crate::query::QueryInner<'_>,
+		pool: &Pool,
+		context: &Context,
+	) -> Result<()> {
+		self.observe(
+			hash,
+			hash,
+			None,
+			true,
+			exprs,
+			item,
+			&[],
+			query,
+			pool,
+			context,
+		)?;
+		self.lower(
+			hash,
+			BodyKind::Function,
+			None,
+			source.into_index() as u32,
+			exprs,
+			has_byte_source(exprs),
+			item,
+			&[],
+			query,
+			pool,
+			context,
+			&[],
+			&[],
+		)
+	}
+
+	/// A function that was called and has no body yet.
+	pub(super) fn unwritten(&self) -> Option<Hash> {
+		let entry = |(hash, function, _): &(Hash, Option<Function>, _)| {
+			(function.is_none() && *hash != Hash::EMPTY).then_some(*hash)
+		};
+		self.entries.iter().find_map(entry)
+	}
+
 	pub(crate) fn allows_async_functions(&self) -> bool {
 		self.opaque_session.is_some()
 	}
@@ -1134,7 +1260,11 @@ impl Collector {
 		Ok(())
 	}
 
-	fn finish(mut self, context: &Context, diagnostics: &mut Diagnostics) -> Result<Program> {
+	pub(super) fn finish(
+		mut self,
+		context: &Context,
+		diagnostics: &mut Diagnostics,
+	) -> Result<Program> {
 		self.resolve_with_diagnostics(context, diagnostics)?;
 		if let Some(error) = self.failure {
 			return Err(error);
@@ -1726,32 +1856,9 @@ pub(super) fn compile_with_entry(
 	}
 	let mut collector = Collector {
 		checked_files,
-		file_proofs: opaque::FileProofs::default(),
-		checked_main: false,
 		opaque_session,
 		file_entry,
-		file_reexport: None,
-		revision,
-		entries: Entries::default(),
-		transaction,
-		sort_helper: None,
-		any_helper: None,
-		native_helpers: crate::hash::Map::default(),
-		makers: Vec::new(),
-		yields: Vec::new(),
-		failure: None,
-		variable_moved: None,
-		invalid_break: None,
-		unenrolled_host: None,
-		async_host: None,
-		script_await: None,
-		async_block_value: None,
-		retained_async_move: None,
-		async_block_control: None,
-		source_uses: Vec::new(),
-		self_proofs: Vec::new(),
-		proofs,
-		proof_entries: Vec::new(),
+		..Collector::new(revision, transaction, proofs)
 	};
 
 	let mut unit = UnitBuilder::default();

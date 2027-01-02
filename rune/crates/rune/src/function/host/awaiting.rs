@@ -260,7 +260,7 @@ mod tests {
 					let mut expression = "wait270::f(0).await".to_owned();
 					let mut last_admitted = None;
 					let mut boundary = None;
-					for depth in 1..=129 {
+					for depth in 1..=200 {
 						let mut domain = ProgramDomain::new(
 							Default::default(),
 							Default::default(),
@@ -324,7 +324,7 @@ mod tests {
 					assert!(last_admitted.is_some_and(|v| v > 0));
 					println!("nested-await-boundary-pass {shape}: last={last_admitted:?} refused={boundary:?}");
 					let expected = if shape == "direct" {
-						(Some(127), Some(128))
+						(Some(200), None)
 					} else {
 						(Some(64), Some(65))
 					};

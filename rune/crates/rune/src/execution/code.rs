@@ -220,6 +220,7 @@ pub enum Op {
 const CHARGED: u32 = 1 << 31;
 const FILE_MAIN: u32 = 1 << 30;
 const INSTRUCTION_FLAGS: u32 = CHARGED | FILE_MAIN;
+const PANIC: u32 = 41;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -255,6 +256,15 @@ pub(crate) const TRANSPARENT_SORT_LOCATION: Location = Location {
 	revision: u64::MAX,
 	start: u32::MAX,
 	end: 0,
+};
+
+/// Where a constant would print or call the host, see [`Code::stop_at_effects`].
+/// As above, no source expression has this range.
+pub(super) const EFFECT_LOCATION: Location = Location {
+	source: u32::MAX,
+	revision: u64::MAX,
+	start: u32::MAX,
+	end: 1,
 };
 
 /// Metadata for a callable host path. Its thunk is private to the compiled program.
@@ -465,7 +475,7 @@ impl Function {
 			),
 			Print { value } => (35, value, 0, 0),
 			StringFrom { out, value } => (40, out, value, 0),
-			Panic { value } => (41, value, 0, 0),
+			Panic { value } => (PANIC, value, 0, 0),
 			TupleFieldGetMut { out, value, index } => (36, out, value, index),
 			TupleFieldSetMut { value, index, new } => (37, value, index, new),
 			TupleField { out, value, index } => (32, out, value, index),
@@ -721,7 +731,7 @@ impl Function {
 				key: c,
 			},
 			40 => StringFrom { out: a, value: b },
-			41 => Panic { value: a },
+			PANIC => Panic { value: a },
 			39 => FieldSetMut {
 				value: a,
 				key: b,
@@ -1752,6 +1762,10 @@ impl Builder {
 pub(crate) struct CompileTransaction {
 	/// Files may build byte strings. A session has no place for one.
 	pub(super) files: bool,
+	/// The arguments of a constant that is being evaluated, by their numbers.
+	pub(super) constant: Option<Vec<crate::runtime::ConstValueBuf>>,
+	/// Each `const fn` that ordinary code calls while it runs.
+	pub(super) constant_functions: Vec<crate::Hash>,
 	produces_bytes: bool,
 	generators: Vec<generators::Step>,
 	pub(super) callable_ids: crate::hash::Map<u32>,
@@ -2478,6 +2492,42 @@ impl Code {
 	pub(crate) fn host_validation_parts(&self) -> (&[crate::function::host::HostBinding], bool) {
 		(&self.hosts, !self.absent.is_empty())
 	}
+	/// Lets each call of the host and each print fail at [`EFFECT_LOCATION`]
+	/// instead. The code then needs no host.
+	pub(super) fn stop_at_effects(&mut self) -> Result<()> {
+		for (id, function) in self.functions.iter_mut().enumerate() {
+			// Dispatch prints for `dbg` as a value, its body does not.
+			let debug = self
+				.callables
+				.iter()
+				.any(|(callable, host)| *callable as usize == id && host.variadic_debug);
+			for (pc, cached) in function.cached.iter_mut().enumerate() {
+				let value = match cached.op {
+					Op::Print { value } => value,
+					Op::Call { out, function, .. }
+						if matches!(function, PRINT_RAW | DEBUG_LINES)
+							|| host_binding(&self.hosts, function).is_some() =>
+					{
+						out
+					}
+					Op::Return { value } if debug => value,
+					_ => continue,
+				};
+				cached.op = Op::Panic { value };
+				let instruction = function.code.get_mut(pc).ok_or_else(invalid)?;
+				*instruction = Instruction {
+					opcode: PANIC | instruction.opcode & INSTRUCTION_FLAGS,
+					a: value,
+					b: 0,
+					c: 0,
+				};
+				*function.locations.get_mut(pc).ok_or_else(invalid)? = EFFECT_LOCATION;
+			}
+		}
+		self.hosts = crate::alloc::Box::default();
+		Ok(())
+	}
+
 	// Preparation shares these checks with the compatibility entry. Keep that
 	// sharing from adding a call boundary to the ordinary invocation path.
 	#[inline(always)]
@@ -4125,7 +4175,7 @@ mod template_metadata_tests {
 			f.args[1] = descriptor;
 			rejected(f);
 		}
-		for (index, value) in [(2, 16), (3, 0xd800), (4, 3), (5, 65536), (6, 65537), (7, 2)] {
+		for (index, value) in [(2, 16), (3, 0xd800), (4, 3), (5, 65536), (6, 65537), (7, 6)] {
 			let mut f = function();
 			f.args[index] = value;
 			rejected(f);
@@ -4243,7 +4293,7 @@ mod template_lowering_tests {
 
 	#[test]
 	#[cfg_attr(miri, ignore = "source compilation is covered by native tests")]
-	fn nested_function_has_its_own_spec_fixups_and_radices_stay_refused() {
+	fn nested_function_has_its_own_spec_fixups() {
 		let program =
 			compile("pub fn main() { fn nested() { format!(\"{:>7}\", 1).len() } nested() }");
 		assert!((0..program.code.functions()).any(|id| {
@@ -4251,24 +4301,11 @@ mod template_lowering_tests {
 			template_args_prefix(f).unwrap() < f.args.len()
 		}));
 		for kind in ["x", "X", "b", "p"] {
-			let context = Context::with_default_modules().unwrap();
-			let mut sources = Sources::new();
-			sources
-				.insert(
-					Source::memory(std::format!(
-						"pub fn main() {{ format!(\"{{:{kind}}}\", 1) }}"
-					))
-					.unwrap(),
-				)
-				.unwrap();
-			let failure =
-				super::super::frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 7)
-					.err()
-					.unwrap();
-			assert_eq!(
-				failure.refusal,
-				Some(super::super::error::Refusal::FormatSpec)
-			);
+			let program = compile(&std::format!(
+				"pub fn main() {{ format!(\"{{:{kind}}}\", 1) }}"
+			));
+			let f = program.code.function(0).unwrap();
+			assert!(template_args_prefix(f).unwrap() < f.args.len(), "{kind}");
 		}
 	}
 }

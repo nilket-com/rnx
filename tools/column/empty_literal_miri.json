@@ -90,7 +90,7 @@
       "timeout_seconds": 1800
     },
     {
-      "name": "hir::arena::tests::empty_literals::execution_pointer_format_refused",
+      "name": "hir::arena::tests::empty_literals::execution_pointer_format",
       "ignored": false,
       "timeout_seconds": 1800
     },
@@ -105,7 +105,7 @@
       "timeout_seconds": 1800
     },
     {
-      "name": "hir::arena::tests::empty_literals::execution_pointer_padding_refused",
+      "name": "hir::arena::tests::empty_literals::execution_pointer_padding",
       "ignored": false,
       "timeout_seconds": 1800
     }

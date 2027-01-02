@@ -64,7 +64,7 @@ pub(super) fn run(
 		)
 	};
 	let outcome = if asynchronous {
-		match driver.with_host_wait(|| {
+		driver.with_host_wait(|| {
 			let outcome = drive();
 			if matches!(outcome, Ok(FileOutcome::Failed { .. }))
 				&& crate::execute::host_wait_interrupted()
@@ -73,43 +73,41 @@ pub(super) fn run(
 			} else {
 				outcome
 			}
-		}) {
-			Ok(outcome) => outcome,
-			Err(error) => {
-				if started {
-					let _ = lifecycle.finish(true);
-				}
-				unplaced("error", &error);
-				return Some(1);
-			}
-		}
+		})
 	} else {
-		driver.run_sync(drive)
+		Ok(driver.run_sync(drive))
 	};
-	if started && let Err(error) = lifecycle.finish(!matches!(outcome, Ok(FileOutcome::Complete))) {
-		unplaced("error", &error);
-		return Some(1);
-	}
+	let stopped = if started {
+		lifecycle
+			.finish(!matches!(outcome, Ok(Ok(FileOutcome::Complete))))
+			.err()
+	} else {
+		setup_error
+	};
 	drop(driver);
-	if let Some(error) = setup_error {
-		unplaced("error", &error);
-		return Some(1);
-	}
 	let code = match outcome {
-		Err(StartError::Prepare(PrepareError::Refused(why))) => {
+		Err(error) => {
+			unplaced("error", &error);
+			Some(1)
+		}
+		_ if let Some(error) = &stopped => {
+			unplaced("error", error);
+			Some(1)
+		}
+		Ok(Err(StartError::Prepare(PrepareError::Refused(why)))) => {
 			refusal::preparation(options, why, file.sources())
 		}
-		Err(StartError::Prepare(PrepareError::Invalid(error))) => {
+		Ok(Err(StartError::Prepare(PrepareError::Invalid(error)))) => {
 			options.selected("execution", None);
 			unplaced("error", &format!("{}: {:?}", error.operation, error.kind));
 			Some(1)
 		}
-		Err(StartError::Failed(failure)) => {
+		Ok(Err(StartError::Failed(failure))) => {
 			options.selected("execution", None);
 			unplaced("error", &format!("{:?}", failure.error.kind));
 			Some(1)
 		}
-		Ok(outcome) => Some(render_outcome(&file, outcome, budget, options.debug)),
+		Ok(Ok(outcome)) => Some(render_outcome(&file, outcome, budget, options.debug)),
 	};
 	if let Err(error) = file.close() {
 		unplaced("error", &format!("{}: {:?}", error.operation, error.kind));

@@ -53,13 +53,8 @@ fn default_modules_certify_every_adapter_and_consumer() {
 		assert_eq!(refusal(source, &context), expected, "{source}");
 	}
 
-	// The spine and the origin have separate budgets. Each group on
-	// the target adds depth without adding a protocol call.
-	for (groups, aliases, expected) in [
-		(126, 127, None),
-		(127, 127, Some(Refusal::DepthLimit)),
-		(126, 128, Some(Refusal::DepthLimit)),
-	] {
+	// Neither groups around the target nor aliases of it have a bound.
+	for (groups, aliases) in [(126, 127), (127, 127), (126, 128), (1000, 127), (5, 2000)] {
 		use std::fmt::Write;
 		let mut source = std::string::String::from("pub fn main(){let n0=[1].iter();");
 		for i in 1..aliases {
@@ -73,7 +68,7 @@ fn default_modules_certify_every_adapter_and_consumer() {
 			")".repeat(groups)
 		)
 		.unwrap();
-		assert_eq!(refusal(&source, &context), expected, "{source}");
+		assert_eq!(refusal(&source, &context), None, "{source}");
 	}
 }
 

@@ -371,7 +371,7 @@ fn legacy_fallback_and_forced_legacy_keep_the_visible_store_prefix() {
 	fs::write(
 		&*path,
 		r#"
-const fn deferred(){std::io::print("");7}
+const DEFERRED={std::io::print("");7};
 pub fn main(_) {
 	let a=std::num::Array::from_i64_vec([1,2,3,4]);
 	let b=a;
@@ -382,7 +382,7 @@ pub fn main(_) {
 		j+=1;
 	}
 	let _keep=[a];
-	if false {deferred();}
+	if false {DEFERRED;}
 }
 "#,
 	)

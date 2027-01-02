@@ -315,6 +315,14 @@ impl<'v, 's> ValueView<'v, 's> {
 		})
 	}
 
+	/// The hash of a type value.
+	pub(crate) fn type_value(&self) -> Result<Option<crate::Hash>> {
+		let Value::Type(tag) = self.value else {
+			return Ok(None);
+		};
+		super::comparison::type_hash(tag).map(|hash| Some(crate::Hash::new(hash)))
+	}
+
 	/// Typed diagnostic name, including the particular iterator type.
 	pub fn type_name(&self) -> Result<TypeName> {
 		self.view

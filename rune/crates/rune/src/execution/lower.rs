@@ -28,6 +28,7 @@ mod parse_number;
 mod patterns;
 pub(super) mod result_callbacks;
 mod self_receiver;
+pub(super) mod spine;
 mod static_methods;
 mod string_builder;
 mod text_methods;
@@ -179,6 +180,8 @@ pub(super) fn function(
 		next: 0,
 		high: 0,
 		depth: 0,
+		ready: None,
+		ready_slot: 0,
 		source,
 		revision,
 		resolve,
@@ -302,6 +305,9 @@ struct Lower<'a, 'hir> {
 	next: u32,
 	high: u32,
 	depth: usize,
+	/// The expression whose value a slot holds already, see `spine`.
+	ready: Option<(hir::ExprId, u32)>,
+	ready_slot: u32,
 	source: u32,
 	revision: u64,
 	resolve: &'a mut dyn FnMut(Resolve, Location) -> Result<u32>,
@@ -465,6 +471,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			.rev()
 			.find(|(v, _)| *v == variable)
 			.map(|(_, slot)| *slot)
+			.or_else(|| self.ready_variable(variable))
 			.ok_or_else(|| self.refused(span, Refusal::Variable))
 	}
 
@@ -638,16 +645,27 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		Ok(())
 	}
 
-	fn enter(&mut self, id: hir::ExprId) -> Result<hir::Expr<'hir>> {
-		let expr = *self.exprs.get(id);
+	/// Counts a level, and looks through groups, which take none.
+	fn enter(&mut self, mut id: hir::ExprId) -> Result<hir::Expr<'hir>> {
+		let is_ready = |id| self.ready.filter(|(ready, _)| *ready == id);
+		let mut expr = *self.exprs.get(id);
+		let mut ready = is_ready(id);
+		while let (None, hir::ExprKind::Group(inner)) = (ready, expr.kind) {
+			id = inner;
+			expr = *self.exprs.get(id);
+			ready = is_ready(id);
+		}
 
 		// The frontend is recursive too. This is a named construction bound,
 		// not an unbounded host-stack walk.
-		if self.depth >= 128 {
+		if self.depth >= spine::LEVELS {
 			return Err(self.refused(expr.span, Refusal::DepthLimit));
 		}
 
 		self.depth += 1;
+		if let Some((_, slot)) = ready {
+			return Ok(self.read_ready(expr.span, slot));
+		}
 		Ok(expr)
 	}
 
@@ -656,9 +674,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr(&mut self, id: hir::ExprId) -> Result<u32> {
 		let expr = self.enter(id)?;
 		let out = self.slot()?;
+		let split = self.depth.is_multiple_of(spine::MEASURE);
+		if split {
+			self.split_spine(&expr)?;
+		}
 		let result = self.inner(expr, out);
 		self.depth -= 1;
 		result?;
+		if split {
+			self.spine_done(id)?;
+		}
 		self.pop_to(out + 1, expr.span).map(|()| out)
 	}
 
@@ -667,9 +692,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn expr_into(&mut self, id: hir::ExprId, out: u32) -> Result<()> {
 		let expr = self.enter(id)?;
 		let mark = self.next;
+		let split = self.depth.is_multiple_of(spine::MEASURE);
+		if split {
+			self.split_spine(&expr)?;
+		}
 		let result = self.inner(expr, out);
 		self.depth -= 1;
 		result?;
+		if split {
+			self.spine_done(id)?;
+		}
 		self.pop_to(mark, expr.span)
 	}
 
@@ -677,9 +709,16 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 	fn statement(&mut self, id: hir::ExprId) -> Result<()> {
 		let expr = self.enter(id)?;
 		let mark = self.next;
+		let split = self.depth.is_multiple_of(spine::MEASURE);
+		if split {
+			self.split_spine(&expr)?;
+		}
 		let result = self.effect(expr);
 		self.depth -= 1;
 		result?;
+		if split {
+			self.spine_done(id)?;
+		}
 		self.pop_to(mark, expr.span)
 	}
 
@@ -732,17 +771,11 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		}
 	}
 
-	// Fall back to normal lowering at the depth bound so it reports the
-	// original refusal at the original span, including the variable itself.
 	fn assignment_local(&self, mut id: hir::ExprId) -> Option<hir::ExprId> {
-		let mut depth = self.depth;
 		loop {
 			match self.exprs.get(id).kind {
 				hir::ExprKind::Variable(..) => return Some(id),
-				hir::ExprKind::Group(inner) if depth + 1 < 128 => {
-					depth += 1;
-					id = inner;
-				}
+				hir::ExprKind::Group(inner) => id = inner,
 				_ => return None,
 			}
 		}
@@ -1612,6 +1645,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Const(hash) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
+		let arguments = self.transaction.constant.as_deref().unwrap_or_default();
+		let index = usize::try_from(hash.into_inner()).ok();
+		if let Some(argument) = index.and_then(|index| arguments.get(index)) {
+			let argument = crate::alloc::clone::TryClone::try_clone(argument)?;
+			return self.constant_into(&argument, out, span);
+		}
 		let Some(constant) = self.constants.get_const_value(hash) else {
 			let value = self
 				.number_constant(hash)
@@ -1632,26 +1671,64 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		out: u32,
 		span: Span,
 	) -> Result<()> {
-		hir::const_check::validate_body_call(
-			self.constants,
-			self.exprs,
-			call.args,
-			id,
-			&self.variables,
-		)
-		.map_err(|_| self.refused(span, Refusal::ConstCall))?;
-		let expr = hir::Expr {
+		if let Some(value) = self.known_call(id, call, span) {
+			return self.constant_into(&value, out, span);
+		}
+		// It prints, fails, takes long or needs a local: an ordinary call.
+		let hash = self.pool.item_type_hash(id);
+		self.transaction.constant_functions.try_push(hash)?;
+		self.constant_site(id, call, out, span)
+	}
+
+	/// Calls a `const fn` as any function.
+	fn constant_site(
+		&mut self,
+		id: crate::compile::ItemId,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<()> {
+		let hash = self.pool.item_type_hash(id);
+		let function = self.constants.constant_function(id);
+		if function.is_some_and(|function| function.hir.args.len() != call.args.len()) {
+			return self.call_miscounted(hash, call.args, out, span);
+		}
+		self.emit_script_site(call, hash, out, span)
+	}
+
+	/// The value of a call, if the program cannot tell it from the call.
+	fn known_call(
+		&self,
+		id: crate::compile::ItemId,
+		call: &hir::ExprCall<'_>,
+		span: Span,
+	) -> Option<crate::runtime::ConstValueBuf> {
+		use super::constant_program::{self, Around};
+		let (query, exprs) = (self.constants, self.exprs);
+		hir::const_check::validate_body_call(query, exprs, call.args, id, &self.variables).ok()?;
+		let around = Around::new(query, self.pool, self.context);
+		let source = crate::SourceId::new(self.source);
+		constant_program::known_call(around, source, exprs, id, call.args, span)
+	}
+
+	fn bytes_literal(&mut self, bytes: &[u8], out: u32, span: Span) -> Result<()> {
+		if !self.file_locals {
+			return Err(self.refused(span, Refusal::ByteStr));
+		}
+		self.transaction
+			.byte_producer(self.context, false)
+			.map_err(|e| e.at(self.location(span)))?;
+		let args_start = self.function.pack_literal_bytes(bytes)?;
+		self.emit(
+			Op::Call {
+				out,
+				function: super::code::BIND_LITERAL_BYTES,
+				args_start,
+				args_len: 0,
+			},
 			span,
-			kind: hir::ExprKind::Call(call),
-		};
-		let value = super::constants::eval_body_call(
-			crate::SourceId::new(self.source),
-			self.constants,
-			self.exprs,
-			&expr,
-		)
-		.map_err(|_| self.refused(span, Refusal::ConstCall))?;
-		self.constant_into(&value, out, span)
+		)?;
+		Ok(())
 	}
 
 	fn constant_into(
@@ -1736,6 +1813,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				)?;
 				return Ok(());
 			}
+			ConstNodeKind::Bytes(bytes) => return self.bytes_literal(bytes, out, span),
+			ConstNodeKind::Inline(crate::runtime::Inline::Type(tag)) => {
+				return self.type_literal(tag.into_hash(), out, span);
+			}
 			_ => {}
 		}
 		match super::constants::read(constant)? {
@@ -1759,7 +1840,10 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		let E::Type(tag) = expr.kind else {
 			return Err(Error::new(ErrorKind::InvalidCode, "lowering arm"));
 		};
-		let hash = tag.into_hash();
+		self.type_literal(tag.into_hash(), out, span)
+	}
+
+	fn type_literal(&mut self, hash: Hash, out: u32, span: Span) -> Result<()> {
 		let tag = match self.type_tag(hash, span)? {
 			Some(tag) => tag,
 			None => self
@@ -1972,25 +2056,7 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				self.emit(Op::String { out, text }, span)?;
 				return Ok(());
 			}
-			hir::Lit::ByteStr(bytes) => {
-				if !self.file_locals {
-					return Err(self.refused(span, Refusal::ByteStr));
-				}
-				self.transaction
-					.byte_producer(self.context, false)
-					.map_err(|e| e.at(self.location(span)))?;
-				let args_start = self.function.pack_literal_bytes(bytes)?;
-				self.emit(
-					Op::Call {
-						out,
-						function: super::code::BIND_LITERAL_BYTES,
-						args_start,
-						args_len: 0,
-					},
-					span,
-				)?;
-				return Ok(());
-			}
+			hir::Lit::ByteStr(bytes) => return self.bytes_literal(bytes, out, span),
 		};
 
 		self.emit(Op::Literal { out, value }, span)?;
@@ -2465,137 +2531,12 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 		if self.opaque.is_some() && self.host_binary(binary, out, span)? {
 			return Ok(());
 		}
-		use hir::ExprKind as E;
 		if matches!(binary.op, BinOp::As(..) | BinOp::Is(..) | BinOp::IsNot(..)) {
-			let E::Type(tag) = self.exprs.get(binary.rhs).kind else {
-				return Err(self.refused(span, Refusal::TypeExpr));
-			};
-
-			let hash = tag.into_hash();
-			// Rune gives unit and tuple values the same public tuple type hash.
-			// Source-level type tests therefore match either internal tag. Keep
-			// exact-unit Op::Is unchanged for pattern matching.
-			use crate::TypeHash;
-			if !matches!(binary.op, BinOp::As(..)) && hash == crate::runtime::OwnedTuple::HASH {
-				let value = self.operand(binary.lhs)?;
-				let mark = self.next;
-				let unit = self.slot()?;
-				let tuple = self.slot()?;
-				let negate = matches!(binary.op, BinOp::IsNot(..));
-				self.emit(
-					Op::Is {
-						out: unit,
-						value,
-						tag: Type::Unit,
-						negate,
-					},
-					span,
-				)?;
-				self.emit(
-					Op::Is {
-						out: tuple,
-						value,
-						tag: Type::Tuple,
-						negate,
-					},
-					span,
-				)?;
-				self.emit(
-					Op::Binary {
-						out,
-						op: if negate {
-							Binary::BitAnd
-						} else {
-							Binary::BitOr
-						},
-						lhs: unit,
-						rhs: tuple,
-					},
-					span,
-				)?;
-				self.pop_to(mark, span)?;
-				return Ok(());
-			}
-			let cast = matches!(binary.op, BinOp::As(..));
-			let tag = match self.type_tag(hash, span)? {
-				Some(tag) => tag,
-				// Every type that is no number fails in the same way.
-				None if cast => Type::Unit,
-				None => {
-					let meta = Type::Struct(self.metatype(span)?);
-					let tag = if hash == crate::hash_in!(crate, ::std::any::Type) {
-						Some(meta)
-					} else {
-						Type::iterator_of_hash(hash)
-					};
-					let tag = tag.ok_or_else(|| self.refused(span, Refusal::TypeExpr))?;
-					return self.is_exactly(binary, [meta, tag], out, span);
-				}
-			};
-			let value = self.operand(binary.lhs)?;
-
-			if cast {
-				self.emit(Op::Cast { out, value, tag }, span)?;
-			} else {
-				self.emit(
-					Op::Is {
-						out,
-						value,
-						tag,
-						negate: matches!(binary.op, BinOp::IsNot(..)),
-					},
-					span,
-				)?;
-			}
-
-			return Ok(());
+			return self.type_binary(binary, out, span);
 		}
 
 		if matches!(binary.op, BinOp::And(..) | BinOp::Or(..)) {
-			// `out` holds the left value while the right side is decided. It is a
-			// new slot, so the right side cannot observe it through a local.
-			self.expr_into(binary.lhs, out)?;
-			let branch = self.emit(Op::Jump { target: 0 }, self.exprs.get(binary.lhs).span)?;
-			let rhs_pc = self.pc();
-			let mark = self.next;
-			let rhs = self.operand(binary.rhs)?;
-
-			// A Branch validates bool on both the taken RHS and LHS.
-			let check = self.emit(
-				Op::Branch {
-					condition: rhs,
-					yes: 0,
-					no: 0,
-				},
-				self.exprs.get(binary.rhs).span,
-			)?;
-			let copy = self.pc();
-			self.emit(Op::Copy { out, value: rhs }, span)?;
-			self.pop_to(mark, span)?;
-			let end = self.pc();
-			self.function.patch(
-				check,
-				Op::Branch {
-					condition: rhs,
-					yes: copy,
-					no: copy,
-				},
-			)?;
-			let (yes, no) = if matches!(binary.op, BinOp::And(..)) {
-				(rhs_pc, end)
-			} else {
-				(end, rhs_pc)
-			};
-
-			self.function.patch(
-				branch,
-				Op::Branch {
-					condition: out,
-					yes,
-					no,
-				},
-			)?;
-			return Ok(());
+			return self.short_circuit(binary, out, span);
 		}
 
 		if binary.op.is_assign() {
@@ -2614,6 +2555,162 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				rhs: slots[1],
 			},
 			span,
+		)?;
+		Ok(())
+	}
+
+	/// `as`, `is` and `is not`. Apart from `binary`, whose frame each level of a
+	/// nested expression needs.
+	#[inline(never)]
+	fn type_binary(&mut self, binary: &hir::ExprBinary, out: u32, span: Span) -> Result<()> {
+		use hir::ExprKind as E;
+		let E::Type(tag) = self.exprs.get(binary.rhs).kind else {
+			return Err(self.refused(span, Refusal::TypeExpr));
+		};
+
+		let hash = tag.into_hash();
+		// Rune gives unit and tuple values the same public tuple type hash.
+		// Source-level type tests therefore match either internal tag. Keep
+		// exact-unit Op::Is unchanged for pattern matching.
+		use crate::TypeHash;
+		if !matches!(binary.op, BinOp::As(..)) && hash == crate::runtime::OwnedTuple::HASH {
+			let value = self.operand(binary.lhs)?;
+			let mark = self.next;
+			let unit = self.slot()?;
+			let tuple = self.slot()?;
+			let negate = matches!(binary.op, BinOp::IsNot(..));
+			self.emit(
+				Op::Is {
+					out: unit,
+					value,
+					tag: Type::Unit,
+					negate,
+				},
+				span,
+			)?;
+			self.emit(
+				Op::Is {
+					out: tuple,
+					value,
+					tag: Type::Tuple,
+					negate,
+				},
+				span,
+			)?;
+			self.emit(
+				Op::Binary {
+					out,
+					op: if negate {
+						Binary::BitAnd
+					} else {
+						Binary::BitOr
+					},
+					lhs: unit,
+					rhs: tuple,
+				},
+				span,
+			)?;
+			self.pop_to(mark, span)?;
+			return Ok(());
+		}
+		let cast = matches!(binary.op, BinOp::As(..));
+		let tag = match self.type_tag(hash, span)? {
+			Some(tag) => tag,
+			// Every type that is no number fails in the same way.
+			None if cast => Type::Unit,
+			// Only the formatting protocols see a formatter, never a value.
+			None if hash == crate::runtime::Formatter::HASH => {
+				self.operand(binary.lhs)?;
+				let value = Value::Bool(matches!(binary.op, BinOp::IsNot(..)));
+				self.emit(Op::Literal { out, value }, span)?;
+				return Ok(());
+			}
+			None => {
+				if let Some(tag) = range_type_tag(hash) {
+					let value = self.operand(binary.lhs)?;
+					let negate = matches!(binary.op, BinOp::IsNot(..));
+					let op = Op::Is {
+						out,
+						value,
+						tag,
+						negate,
+					};
+					self.emit(op, span)?;
+					return Ok(());
+				}
+				let meta = Type::Struct(self.metatype(span)?);
+				let tag = if hash == crate::hash_in!(crate, ::std::any::Type) {
+					Some(meta)
+				} else {
+					Type::iterator_of_hash(hash)
+				};
+				let tag = tag.ok_or_else(|| self.refused(span, Refusal::TypeExpr))?;
+				return self.is_exactly(binary, [meta, tag], out, span);
+			}
+		};
+		let value = self.operand(binary.lhs)?;
+
+		if cast {
+			self.emit(Op::Cast { out, value, tag }, span)?;
+		} else {
+			self.emit(
+				Op::Is {
+					out,
+					value,
+					tag,
+					negate: matches!(binary.op, BinOp::IsNot(..)),
+				},
+				span,
+			)?;
+		}
+		Ok(())
+	}
+
+	/// `&&` and `||`, apart for the same reason.
+	#[inline(never)]
+	fn short_circuit(&mut self, binary: &hir::ExprBinary, out: u32, span: Span) -> Result<()> {
+		// `out` holds the left value while the right side is decided. It is a
+		// new slot, so the right side cannot observe it through a local.
+		self.expr_into(binary.lhs, out)?;
+		let branch = self.emit(Op::Jump { target: 0 }, self.exprs.get(binary.lhs).span)?;
+		let rhs_pc = self.pc();
+		let mark = self.next;
+		let rhs = self.operand(binary.rhs)?;
+
+		// A Branch validates bool on both the taken RHS and LHS.
+		let check = self.emit(
+			Op::Branch {
+				condition: rhs,
+				yes: 0,
+				no: 0,
+			},
+			self.exprs.get(binary.rhs).span,
+		)?;
+		let copy = self.pc();
+		self.emit(Op::Copy { out, value: rhs }, span)?;
+		self.pop_to(mark, span)?;
+		let end = self.pc();
+		self.function.patch(
+			check,
+			Op::Branch {
+				condition: rhs,
+				yes: copy,
+				no: copy,
+			},
+		)?;
+		let (yes, no) = if matches!(binary.op, BinOp::And(..)) {
+			(rhs_pc, end)
+		} else {
+			(end, rhs_pc)
+		};
+
+		self.function.patch(
+			branch,
+			Op::Branch {
+				condition: out,
+				yes,
+				no,
+			},
 		)?;
 		Ok(())
 	}
@@ -3193,6 +3290,9 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 
 		let hash = match call.call {
 			hir::Call::Meta { hash } => hash,
+			hir::Call::ConstFn { id } if self.transaction.constant.is_some() => {
+				return self.constant_site(id, call, out, span);
+			}
 			hir::Call::ConstFn { id } => return self.constant_call(id, call, out, span),
 			// These arms already returned above; retain an explicit disposition
 			// so additions to Call cannot silently inherit a fallback.
@@ -3201,41 +3301,65 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			}
 		};
 
+		if self.call_known(hash, call, out, span)? {
+			return Ok(());
+		}
+		self.emit_script_site(call, hash, out, span)
+	}
+
+	/// A call of a function that is not in the script. `false` if `hash` names
+	/// none. Out of line because nested plain calls recurse through
+	/// `call_non_variant`.
+	#[inline(never)]
+	fn call_known(
+		&mut self,
+		hash: Hash,
+		call: &hir::ExprCall<'_>,
+		out: u32,
+		span: Span,
+	) -> Result<bool> {
 		if let Some(with_capacity) = vec_constructors::constructor(hash) {
-			return self.call_vec_constructor(call, with_capacity, out, span);
+			self.call_vec_constructor(call, with_capacity, out, span)?;
+			return Ok(true);
 		}
 		if let Some(op) = crate::function::string_builder::Operation::constructor(hash) {
-			return self.call_string_builder(call, None, op, out, span);
+			self.call_string_builder(call, None, op, out, span)?;
+			return Ok(true);
 		}
 		if hash == crate::function::pipeline::IS_READABLE
 			|| crate::function::pipeline::any_kind(hash).is_some()
 		{
-			return self.call_any_value(hash, call, out, span);
+			self.call_any_value(hash, call, out, span)?;
+			return Ok(true);
 		}
 		if let Some(pair) = crate::function::numeric::Pair::from_item(hash) {
-			return self.call_numeric_direct(call, pair, out, span);
+			self.call_numeric_direct(call, pair, out, span)?;
+			return Ok(true);
 		}
 		if let Some(certified) = self.context.string_copy(hash) {
 			if !certified {
 				return Err(self.refused(span, Refusal::Native));
 			}
 			if call.args.len() != 1 {
-				return self.host_count_error(call, out, span);
+				self.host_count_error(call, out, span)?;
+				return Ok(true);
 			}
 			let value = self.operand(call.args[0])?;
 			self.emit(Op::StringFrom { out, value }, span)?;
-			return Ok(());
+			return Ok(true);
 		}
 		if hash == crate::hash!(::std::io::dbg) {
-			return self.debug_call(call, out, span);
+			self.debug_call(call, out, span)?;
+			return Ok(true);
 		}
 		if hash == Hash::type_hash(crate::item!(::std::io::print)) {
-			return self.print_call(call, out, span);
+			self.print_call(call, out, span)?;
+			return Ok(true);
 		}
 		if hash == Hash::type_hash(crate::item!(::std::panic)) {
 			self.effect_call(call, span)?;
 			self.unit_into(out, span)?;
-			return Ok(());
+			return Ok(true);
 		}
 
 		if hash == Hash::type_hash(crate::item!(::std::io::println))
@@ -3250,36 +3374,40 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 			|| hash == Hash::type_hash(crate::item!(::std::mem::drop))
 		{
 			if call.args.len() != 1 {
-				return self.host_count_error(call, out, span);
+				self.host_count_error(call, out, span)?;
+				return Ok(true);
 			}
 
 			self.effect_call(call, span)?;
 			self.unit_into(out, span)?;
-			return Ok(());
+			return Ok(true);
 		}
 
 		if hash == Hash::type_hash(crate::item!(::std::ops::eq)) && call.args.len() == 2 {
 			if let Some(owner) = self.opaque.and_then(|p| p.exact(call.args[0])) {
-				return self.direct_call(
+				self.direct_call(
 					Hash::associated_function(owner, &crate::runtime::Protocol::EQ),
 					call.args,
 					out,
 					span,
-				);
+				)?;
+				return Ok(true);
 			}
 		}
 		if hash == Hash::type_hash(crate::item!(::std::clone::clone)) {
 			if call.args.len() != 1 {
-				return self.host_count_error(call, out, span);
+				self.host_count_error(call, out, span)?;
+				return Ok(true);
 			}
 
 			if let Some(owner) = self.opaque.and_then(|p| p.exact(call.args[0])) {
-				return self.direct_call(
+				self.direct_call(
 					Hash::associated_function(owner, &crate::runtime::Protocol::CLONE),
 					call.args,
 					out,
 					span,
-				);
+				)?;
+				return Ok(true);
 			}
 			let value = self.operand(call.args[0])?;
 			self.emit(
@@ -3290,12 +3418,13 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				},
 				span,
 			)?;
-			return Ok(());
+			return Ok(true);
 		}
 
 		if let Some(binding) = self.context.host(hash) {
 			if call.args.len() != usize::from(binding.signature.arity) {
-				return self.host_count_error(call, out, span);
+				self.host_count_error(call, out, span)?;
+				return Ok(true);
 			}
 			let id = self
 				.transaction
@@ -3312,17 +3441,15 @@ impl<'a, 'hir> Lower<'a, 'hir> {
 				},
 				span,
 			)?;
-			return Ok(());
+			return Ok(true);
 		}
 
 		if let Some(pair) = crate::function::number::Pair::from_item(hash) {
-			return self.call_number_path(call, pair, out, span);
+			self.call_number_path(call, pair, out, span)?;
+			return Ok(true);
 		}
 
-		if self.context.lookup_function(hash).is_some() && self.call_host_path(call, out, span)? {
-			return Ok(());
-		}
-		self.emit_script_site(call, hash, out, span)
+		Ok(self.context.lookup_function(hash).is_some() && self.call_host_path(call, out, span)?)
 	}
 
 	/// Lowers a method call. Out of line so its arms stay out of the `call_non_variant`

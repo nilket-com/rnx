@@ -133,7 +133,7 @@ impl Error {
 	}
 
 	/// Convert into the kind of the error.
-	#[cfg(test)]
+	#[cfg(any(test, feature = "execution"))]
 	pub(crate) fn into_kind(self) -> ErrorKind {
 		*self.kind
 	}

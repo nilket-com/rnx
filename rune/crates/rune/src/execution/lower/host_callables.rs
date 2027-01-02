@@ -1102,6 +1102,8 @@ impl<'hir> Lower<'_, 'hir> {
 			next: 0,
 			high: 0,
 			depth: 0,
+			ready: None,
+			ready_slot: 0,
 			variables: Vec::new(),
 			moved: Vec::new(),
 			dirty: Vec::new(),

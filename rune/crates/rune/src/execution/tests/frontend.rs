@@ -165,25 +165,16 @@ fn source_vector_alias_and_short_circuit() {
 	miri,
 	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
 )]
-fn construction_refuses_format_but_admits_constant_indexing_and_stock_closure() {
+fn construction_admits_a_format_constant_indexing_and_a_closure() {
 	assert_eq!(
 		run("const A=[42];const B=A[0];pub fn main(){B}", &[]),
 		Value::I64(42)
 	);
-	let context = Context::with_default_modules().unwrap();
-	{
-		let text = "pub fn main() { format!(\"{:x}\",42) }";
-		let mut sources = Sources::new();
-		sources.insert(Source::memory(text).unwrap()).unwrap();
-		let mut diagnostics = Diagnostics::new();
-		assert_eq!(
-			frontend::compile(&mut sources, &context, &mut diagnostics, 7)
-				.err()
-				.unwrap()
-				.kind,
-			ErrorKind::Unsupported
-		);
-	}
+	assert_eq!(
+		run("pub fn main() { format!(\"{:x}\",42) == \"2a\" }", &[]),
+		Value::Bool(true)
+	);
+
 	assert_eq!(
 		run(
 			"pub fn main(){let n=7;let f=||n;f()}\npub fn c11b_reuse(){7}",
@@ -494,7 +485,7 @@ fn source_assignment_preserves_target_and_rhs_evaluation_order() {
 	miri,
 	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
 )]
-fn candidate_local_program_and_refused_format_spec() {
+fn candidate_local_program() {
 	assert_eq!(
 		run(
 			"const A=21; pub fn main() { let r=#{value:A}; helper(r.value)*2 } fn helper(n) { let sum=0; for x in [n] { sum+=x; } sum }",
@@ -502,12 +493,25 @@ fn candidate_local_program_and_refused_format_spec() {
 		),
 		Value::I64(42)
 	);
-	let context = Context::with_default_modules().unwrap();
-	let mut sources = Sources::new();
-	sources
-		.insert(Source::memory("pub fn main() { format!(\"{:x}\",42) }").unwrap())
-		.unwrap();
-	assert!(frontend::compile(&mut sources, &context, &mut Diagnostics::new(), 9).is_err());
+}
+
+#[test]
+#[cfg_attr(
+	miri,
+	ignore = "Miri: builds a std-module Context and compiles Rune source (minutes per build); native CI runs it; opt in with --ignored"
+)]
+fn a_repeated_name_keeps_its_last_value() {
+	for text in [
+		"pub fn main() { let (a, a) = (1, 2); a }",
+		"pub fn main() { let [a, a] = [1, 2]; a }",
+		"pub fn main() { let #{x: a, y: a} = #{y: 2, x: 1}; a }",
+		"fn last(a, a) { a } pub fn main() { last(1, 2) }",
+		"pub fn main() { let last = |(a, a)| a; last((1, 2)) }",
+		"pub fn main() { let n = 0; for (a, a) in [(1, 2)] { n = a; } n }",
+		"pub fn main() { match (1, 2) { (a, a) => a } }",
+	] {
+		assert_eq!(run(text, &[]), Value::I64(2), "{text}");
+	}
 }
 
 #[test]
@@ -559,7 +563,7 @@ fn trusted_format_expansion_checks_constant_strings_and_precision() {
 		),
 		(
 			"fn f() { \"{}\" } pub fn main() { format!(f(),42) }",
-			"format strings that are not constant text",
+			"cannot be called in a constant context",
 		),
 		(
 			"pub fn main() { format!(\"{:.*}\",2,1.25) }",

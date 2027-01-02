@@ -118,7 +118,7 @@ impl<'hir> Ctxt<'_, 'hir, '_> {
 		for &arg in args {
 			let hir = self.exprs.get(arg);
 			let location = Location::new(self.source_id, hir.span());
-			let entry = const_eval::Entry::Expr(self.exprs, hir);
+			let entry = const_eval::Entry::Expr(self.exprs, arg);
 			let value = const_eval::eval(&mut self.q, location, hir, entry, Vec::new())?;
 			values.try_push(crate::from_value(value).with_span(span)?)?;
 		}

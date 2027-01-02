@@ -507,8 +507,27 @@ impl Store {
 			UInt(u64),
 			Float(f64),
 			Text(crate::execution::value::Handle),
+			Digits(u64),
 		}
+		let digits = match spec.format_type {
+			FormatType::Display | FormatType::Debug => None,
+			FormatType::UpperHex | FormatType::LowerHex => Some("0x"),
+			FormatType::Binary => Some("0b"),
+			FormatType::Pointer => Some(""),
+		};
+		let prefix = digits.filter(|_| spec.alternate()).unwrap_or_default();
 		let (body, padding) = match value {
+			Value::I64(v) if digits.is_some() => {
+				let (v, p) = spec.uint_traits(v as u64);
+				(Body::Digits(v), p)
+			}
+			Value::U64(v)
+				if digits.is_some() && !matches!(spec.format_type, FormatType::Pointer) =>
+			{
+				let (v, p) = spec.uint_traits(v);
+				(Body::Digits(v), p)
+			}
+			_ if digits.is_some() => return Err(self.no_number_format(value, spec.format_type)),
 			Value::Bool(v) => (Body::Bool(v), spec.padding()),
 			Value::Char(v) if !debug => (Body::Char(v), spec.padding()),
 			Value::I64(v) => {
@@ -557,6 +576,12 @@ impl Store {
 				Body::UInt(v) => spec.format_unsigned(w, v),
 				Body::Float(v) => spec.format_float(w, v),
 				Body::Text(_) => spec.format_str(w, text.ok_or(crate::alloc::Error::FormatError)?),
+				Body::Digits(v) => match spec.format_type {
+					FormatType::UpperHex => write!(w, "{v:X}"),
+					FormatType::Binary => write!(w, "{v:b}"),
+					FormatType::Pointer => write!(w, "{v:#x}"),
+					_ => write!(w, "{v:x}"),
+				},
 			}
 		};
 		struct Measure {
@@ -602,10 +627,11 @@ impl Store {
 			max: remaining,
 		};
 		write_body(&mut measure).map_err(|_| limit())?;
-		let fill = spec.padding_width(measure.chars, 0, padding.sign);
+		let fill = spec.padding_width(measure.chars, prefix.len(), padding.sign);
 		let extra = fill
 			.checked_mul(padding.fill.len_utf8())
 			.and_then(|n| n.checked_add(padding.sign.map_or(0, char::len_utf8)))
+			.and_then(|n| n.checked_add(prefix.len()))
 			.ok_or_else(limit)?;
 		if measure
 			.bytes
@@ -642,6 +668,9 @@ impl Store {
 			}
 			if let Some(sign) = padding.sign {
 				writer.try_write_char(sign)?;
+			}
+			if !prefix.is_empty() {
+				writer.try_write_str(prefix)?;
 			}
 			if padding.zero {
 				for _ in 0..fill {
@@ -1370,6 +1399,18 @@ impl Store {
 			Value::Function { .. } => return Err(self.no_display(value)),
 		}
 		Ok(None)
+	}
+
+	#[cold]
+	fn no_number_format(&self, value: Value, format: crate::runtime::format::Type) -> Error {
+		use crate::execution::error::Detail;
+		Error::new(ErrorKind::Type, "missing number form").with_detail(
+			self.diagnostic_type(value)
+				.map_or(Detail::None, |found| Detail::NoNumberFormat {
+					found,
+					format,
+				}),
+		)
 	}
 
 	fn no_display(&self, value: Value) -> Error {

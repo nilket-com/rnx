@@ -343,7 +343,11 @@ fn engine(
 		.stderr(Stdio::piped())
 		.spawn()
 		.unwrap();
-	child.stdin.take().unwrap().write_all(bytes).unwrap();
+	// A witness that does not read may have ended. Its status is checked below.
+	match child.stdin.take().unwrap().write_all(bytes) {
+		Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => panic!("{error}"),
+		_ => {}
+	}
 	let out = child.wait_with_output().unwrap();
 	assert!(
 		out.status.success(),

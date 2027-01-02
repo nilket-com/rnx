@@ -482,7 +482,7 @@
   {
     "label": "excluded/duplicate",
     "source": "pub fn main(){let[a,a]=[1,2];a}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "5f8fd8d331b52fcf7c87dbb4d4b16390f1361b557d5f56e8b09b567419d15687"
   },
   {

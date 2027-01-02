@@ -51,20 +51,15 @@ fn patterns_preserve_sessions_and_scope() {
 			parity_new(&mut engine_session, "kept")
 		);
 	}
-	// Unsupported reached pattern stays an execution refusal across source IDs.
-	assert_eq!(
-		parity_new(
-			&mut engine_session,
-			"const fn unsupported(x){match x{Ok(v)=>v,_=>0}};"
-		)["outcome"],
-		"ok"
-	);
-	let refused = parity_new(&mut engine_session, "const BAD=unsupported(7);BAD");
-	assert!(
-		refused.to_string().contains("constant Result patterns"),
-		"{refused}"
-	);
-	assert_eq!(refused["outcome"], "refused", "{refused}");
+	// A pattern of another input, reached or not.
+	for source in [
+		"const fn result(x){match x{Ok(v)=>v,_=>0}};",
+		"const RESULTS=(result(7),result(Ok(5)));RESULTS",
+	] {
+		let a = parity_old(&mut vm_session, source);
+		assert_eq!(a["outcome"], "ok", "{source}: {a}");
+		assert_eq!(a, parity_new(&mut engine_session, source), "{source}");
+	}
 	assert_eq!(
 		parity_old(&mut vm_session, "kept"),
 		parity_new(&mut engine_session, "kept")

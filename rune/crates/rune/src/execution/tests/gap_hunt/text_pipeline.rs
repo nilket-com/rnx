@@ -295,7 +295,7 @@ fn deep_pipeline_lowering_keeps_the_normal_stack_boundary() {
 	fs::create_dir(&scratch.0).unwrap();
 	let out = scratch.0.join("out");
 	fs::create_dir(&out).unwrap();
-	for depth in [0usize, 32, 64, 96, 126, 127, 128] {
+	for depth in [0usize, 32, 64, 96, 126, 127, 128, 2000] {
 		let mut expr = String::from("\"ab\".chars()");
 		for i in 0..depth {
 			expr.push_str(if i % 2 == 0 { ".take(2)" } else { ".skip(0)" });
@@ -306,12 +306,7 @@ fn deep_pipeline_lowering_keeps_the_normal_stack_boundary() {
 		let run = launch(&path, &path, "stack-main", "fresh", &scratch.0, &out, &id);
 		assert!(run.complete, "{id}: {}", run.record);
 		let fields: Vec<_> = run.record.split('\t').collect();
-		if depth <= 96 {
-			assert_eq!(fields[0], "value", "{id}: {}", run.record);
-			assert_eq!(unhex(fields[4]), "u64:2:2");
-		} else {
-			assert_eq!(fields[0], "refused", "{id}: {}", run.record);
-			assert!(run.record.contains("DepthLimit") || run.record.contains("Method"));
-		}
+		assert_eq!(fields[0], "value", "{id}: {}", run.record);
+		assert_eq!(unhex(fields[4]), "u64:2:2");
 	}
 }

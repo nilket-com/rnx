@@ -355,11 +355,7 @@ mod tests {
 			assert_eq!(loader.opens, 2);
 		}
 
-		std::fs::write(
-			&helper,
-			"const fn deferred(){std::io::print(\"\");7}\npub fn value(){if false {deferred();}42}\n",
-		)
-		.unwrap();
+		std::fs::write(&helper, "pub fn value() { return 42; 1 = 2; }\n").unwrap();
 
 		let mut loader = Loader::new();
 		let entry = loader.entry(&main).unwrap();
@@ -376,7 +372,7 @@ mod tests {
 		);
 		assert_eq!(
 			fresh.err().unwrap().refusal,
-			Some(rune::execution::error::Refusal::ConstCall)
+			Some(rune::execution::error::Refusal::Assignment)
 		);
 		assert_eq!(loader.opens, 2);
 		let remaining = loader.remaining;

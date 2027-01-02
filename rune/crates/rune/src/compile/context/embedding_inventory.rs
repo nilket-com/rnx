@@ -568,10 +568,10 @@ fn constructors_and_macros_have_live_closed_policies() {
 					"::std::test::assert" => ("true", Verdict::Admit),
 					"::std::test::assert_eq" => ("1,1", Verdict::Admit),
 					"::std::test::assert_ne" => ("1,2", Verdict::Admit),
-					"::std::stringify" => ("hello", Verdict::Refuse(Refusal::FrontendDiagnostic)),
+					"::std::stringify" => ("hello", Verdict::Admit),
 					"::std::io::dbg" => ("1", Verdict::Admit),
 					"::std::macros::builtin::file" | "::std::macros::builtin::line" => {
-						("", Verdict::Refuse(Refusal::FrontendDiagnostic))
+						("", Verdict::Admit)
 					}
 					_ => panic!("new default macro needs a routing policy: {item}"),
 				};

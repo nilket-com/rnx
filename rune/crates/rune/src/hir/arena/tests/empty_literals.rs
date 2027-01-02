@@ -15,7 +15,7 @@ fn legacy(source: &str) {
 }
 
 #[cfg(feature = "execution")]
-fn execution(source: &str, refused: Option<crate::execution::error::Refusal>) {
+fn execution(source: &str) {
 	use crate::execution::{
 		execute::Executor,
 		frontend,
@@ -27,12 +27,7 @@ fn execution(source: &str, refused: Option<crate::execution::error::Refusal>) {
 	sources.insert(Source::memory(source).unwrap()).unwrap();
 	let mut diagnostics = Diagnostics::new();
 	let result = frontend::compile(&mut sources, &context, &mut diagnostics, 0);
-	if let Some(expected) = refused {
-		let error = result.err().expect("expected admission refusal");
-		assert_eq!(error.kind, crate::execution::error::ErrorKind::Unsupported);
-		assert_eq!(error.refusal, Some(expected));
-		return;
-	}
+
 	let program = result.unwrap();
 	let function = program.function(crate::Hash::type_hash(["main"])).unwrap();
 	let mut store = Store::new(Limits::default()).unwrap();
@@ -45,7 +40,7 @@ fn execution(source: &str, refused: Option<crate::execution::error::Refusal>) {
 }
 macro_rules! cases {($($old:ident,$new:ident => $source:expr;)* ) => {$(
 	#[test] fn $old(){legacy($source);}
-	#[test] #[cfg(feature="execution")] fn $new(){execution($source,None);}
+	#[test] #[cfg(feature="execution")] fn $new(){execution($source);}
 )*};}
 cases! {
 	legacy_text,execution_text => r#"pub fn main(){"".len()==0}"#;
@@ -63,13 +58,10 @@ fn legacy_bytes() {
 #[test]
 #[cfg(feature = "execution")]
 fn execution_bytes_refused() {
-	execution(r#"pub fn main(){b"".first().is_none()}"#, None);
-	execution(r#"pub fn main(){b"".len()==0}"#, None);
-	execution(r#"pub fn main(){let x=b"";x.extend(b"");true}"#, None);
-	execution(
-		r#"pub fn main(){let x=b"";Bytes::extend(x,b"");true}"#,
-		None,
-	);
+	execution(r#"pub fn main(){b"".first().is_none()}"#);
+	execution(r#"pub fn main(){b"".len()==0}"#);
+	execution(r#"pub fn main(){let x=b"";x.extend(b"");true}"#);
+	execution(r#"pub fn main(){let x=b"";Bytes::extend(x,b"");true}"#);
 }
 const POINTER: &str = r#"pub fn main(){format!("{:p}",0)=="0x0" && format!("{:p}",1)=="0x1" && format!("{:p}",4660)=="0x1234" && format!("{:p}",9223372036854775807)=="0x7fffffffffffffff" && format!("{:p}",-1)=="0xffffffffffffffff"}"#;
 const POINTER_PADDING: &str = r#"pub fn main(){format!("{:10p}",0)=="0x0       " && format!("{:10p}",1)=="0x1       " && format!("{:10p}",4660)=="0x1234    " && format!("{:10p}",-1)=="0xffffffffffffffff" && format!("{:<10p}",0)=="0x0       " && format!("{:<10p}",1)=="0x1       " && format!("{:<10p}",4660)=="0x1234    " && format!("{:<10p}",-1)=="0xffffffffffffffff" && format!("{:010p}",0)=="00000000x0" && format!("{:010p}",1)=="00000000x1" && format!("{:010p}",4660)=="00000x1234" && format!("{:010p}",-1)=="0xffffffffffffffff" && format!("{:*>10p}",0)=="*******0x0" && format!("{:*>10p}",1)=="*******0x1" && format!("{:*>10p}",4660)=="****0x1234" && format!("{:*>10p}",-1)=="0xffffffffffffffff" && format!("{:^10p}",0)=="   0x0    " && format!("{:^10p}",1)=="   0x1    " && format!("{:^10p}",4660)=="  0x1234  " && format!("{:^10p}",-1)=="0xffffffffffffffff"}"#;
@@ -79,11 +71,8 @@ fn legacy_pointer_padding() {
 }
 #[test]
 #[cfg(feature = "execution")]
-fn execution_pointer_padding_refused() {
-	execution(
-		POINTER_PADDING,
-		Some(crate::execution::error::Refusal::FormatSpec),
-	);
+fn execution_pointer_padding() {
+	execution(POINTER_PADDING);
 }
 
 #[test]
@@ -92,6 +81,6 @@ fn legacy_pointer_format() {
 }
 #[test]
 #[cfg(feature = "execution")]
-fn execution_pointer_format_refused() {
-	execution(POINTER, Some(crate::execution::error::Refusal::FormatSpec));
+fn execution_pointer_format() {
+	execution(POINTER);
 }

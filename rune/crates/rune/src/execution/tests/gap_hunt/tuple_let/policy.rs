@@ -13,15 +13,6 @@ fn check_intentional(label: &str, source: &str, stock: &Json, execution: &Json, 
 			assert_eq!(*execution, json!({"status":"value","type":"I64","value":"7"}));
 			assert_eq!(ruling["invoked"], true);
 		}
-		"syntax/duplicate-name" => {
-			assert_eq!(source, "pub fn main(){let(a,a)=(1,2);a}");
-			assert_eq!(*stock, json!({"status":"value","type":"I64","value":"2"}));
-			assert_eq!(
-				*execution,
-				json!({"status":"refused","kind":"Unsupported","refusal":"Pattern","source":0,"start":20,"end":21,"span_hex":"61","invoked":false})
-			);
-			assert_eq!(ruling["invoked"], false);
-		}
 		_ => panic!("unlisted intentional divergence"),
 	}
 }
@@ -41,10 +32,6 @@ fn intentional_expectation(label: &str) -> (Json, Json) {
 		"effects/return-from-rhs" => (
 			json!({"status":"value","type":"I64","value":"7"}),
 			json!({"default_switch_disclosure":true,"invoked":true,"message_id":"01a13d6d-8e87-7253-b2ad-80633812cd9a","reason":"Stock assembler checks unbound names after a diverging RHS; fresh must return7.","seq":14203}),
-		),
-		"syntax/duplicate-name" => (
-			json!({"end":21,"invoked":false,"kind":"Unsupported","refusal":"Pattern","source":0,"span_hex":"61","start":20,"status":"refused"}),
-			json!({"default_switch_disclosure":true,"invoked":false,"message_id":"01a13d6d-8e87-7253-b2ad-80633812cd9a","reason":"Reject duplicate binding at the second name; do not reproduce silent second-wins.","seq":14203}),
 		),
 		_ => panic!("unlisted intentional divergence"),
 	}
@@ -86,21 +73,12 @@ fn intentional_rulings_reject_drift() {
 		let mut bad = ruling.clone();
 		bad["message_id"] = json!("unreviewed");
 		rejects(label, source, &stock, &execution, &bad);
-		if label == "syntax/duplicate-name" {
-			let mut shifted = execution.clone();
-			shifted["start"] = json!(19);
-			rejects(label, source, &stock, &shifted, &ruling);
-			let mut changed = stock.clone();
-			changed["value"] = json!("3");
-			rejects(label, source, &changed, &execution, &ruling);
-		} else {
-			let mut changed = execution.clone();
-			changed["value"] = json!("8");
-			rejects(label, source, &stock, &changed, &ruling);
-		}
+		let mut changed = execution.clone();
+		changed["value"] = json!("8");
+		rejects(label, source, &stock, &changed, &ruling);
 		checked += 1;
 	}
-	assert_eq!(checked, 2);
+	assert_eq!(checked, 1);
 }
 
 /// The Miri fixtures carry the in-process stock projection and the reviewed
@@ -108,37 +86,36 @@ fn intentional_rulings_reject_drift() {
 #[test]
 #[cfg(not(miri))]
 fn miri_fixtures_match_live_stock() {
-	for label in ["effects/return-from-rhs", "syntax/duplicate-name"] {
-		let fixture =
-			crate::execution::tests::miri_fixtures::fixture("C8-intentional", label);
-		let c = fixture
-			.as_array()
-			.unwrap()
-			.iter()
-			.map(|v| v.as_str().unwrap())
-			.collect::<Vec<_>>();
-		assert_eq!(c.len(), 9);
-		let &(_, source, mode, policy) = CASES.iter().find(|case| case.0 == label).unwrap();
-		assert_eq!(c[0], label);
-		assert_eq!(c[1], mode);
-		assert_eq!(policy_decode(c[2]), source);
-		let stock: Json = serde_json::from_str(&policy_decode(c[3])).unwrap();
-		assert_eq!(stock, legacy_projection(label, source, mode), "{label}");
-		// Miri does not read captured streams.
-		assert_eq!((c[4], c[5]), ("", ""));
-		assert_eq!(c[6], policy);
-		let (execution, ruling) = intentional_expectation(label);
-		let fixed: Json = serde_json::from_str(&policy_decode(c[7])).unwrap();
-		assert_eq!(fixed, execution);
-		let fixed: Json = serde_json::from_str(&policy_decode(c[8])).unwrap();
-		assert_eq!(fixed, ruling);
-	}
+	let label = "effects/return-from-rhs";
+	let fixture =
+		crate::execution::tests::miri_fixtures::fixture("C8-intentional", label);
+	let c = fixture
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|v| v.as_str().unwrap())
+		.collect::<Vec<_>>();
+	assert_eq!(c.len(), 9);
+	let &(_, source, mode, policy) = CASES.iter().find(|case| case.0 == label).unwrap();
+	assert_eq!(c[0], label);
+	assert_eq!(c[1], mode);
+	assert_eq!(policy_decode(c[2]), source);
+	let stock: Json = serde_json::from_str(&policy_decode(c[3])).unwrap();
+	assert_eq!(stock, legacy_projection(label, source, mode), "{label}");
+	// Miri does not read captured streams.
+	assert_eq!((c[4], c[5]), ("", ""));
+	assert_eq!(c[6], policy);
+	let (execution, ruling) = intentional_expectation(label);
+	let fixed: Json = serde_json::from_str(&policy_decode(c[7])).unwrap();
+	assert_eq!(fixed, execution);
+	let fixed: Json = serde_json::from_str(&policy_decode(c[8])).unwrap();
+	assert_eq!(fixed, ruling);
 }
 
 #[test]
 #[cfg(miri)]
 fn miri_intentional_rulings_reject_drift() {
-	let selected = ["effects/return-from-rhs", "syntax/duplicate-name"];
+	let selected = ["effects/return-from-rhs"];
 	let mut checked = 0;
 	for label in selected {
 		let fixture =
@@ -168,19 +145,10 @@ fn miri_intentional_rulings_reject_drift() {
 		let mut bad = ruling.clone();
 		bad["message_id"] = json!("unreviewed");
 		rejects(c[0], &source, &stock, &execution, &bad);
-		if c[0] == "syntax/duplicate-name" {
-			let mut shifted = execution.clone();
-			shifted["start"] = json!(19);
-			rejects(c[0], &source, &stock, &shifted, &ruling);
-			let mut changed = stock.clone();
-			changed["value"] = json!("3");
-			rejects(c[0], &source, &changed, &execution, &ruling);
-		} else {
-			let mut changed = execution.clone();
-			changed["value"] = json!("8");
-			rejects(c[0], &source, &stock, &changed, &ruling);
-		}
+		let mut changed = execution.clone();
+		changed["value"] = json!("8");
+		rejects(c[0], &source, &stock, &changed, &ruling);
 		checked += 1;
 	}
-	assert_eq!(checked, 2);
+	assert_eq!(checked, 1);
 }

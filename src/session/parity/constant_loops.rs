@@ -48,12 +48,12 @@ fn loop_scope_and_failed_input() {
 		assert_ne!(parity_new(&mut engine_session, "BAD")["outcome"], "ok");
 	}
 	for source in [
-		r#"const BAD={let s="";for(k,v) in #{z:1,a:2,m:3,b:4}{s=k;break;}s};BAD"#,
-		r#"const BAD={let s="";for(k,v) in #{z:1,a:2,m:3,b:4}{s+=k;}s};BAD"#,
+		r#"const H={let s="";for(k,v) in #{z:1,a:2,m:3,b:4}{s=k;break;}s};H"#,
+		r#"const I={let s="";for(k,v) in #{z:1,a:2,m:3,b:4}{s+=k;}s};I"#,
 	] {
-		let b = parity_new(&mut engine_session, source);
-		assert_eq!(b["outcome"], "refused", "{b}");
-		assert!(b.to_string().contains("constant object iteration"), "{b}");
+		let a = parity_old(&mut vm_session, source);
+		assert_eq!(a["outcome"], "ok", "{source}: {a}");
+		assert_eq!(a, parity_new(&mut engine_session, source), "{source}");
 		assert_eq!(
 			parity_old(&mut vm_session, "kept"),
 			parity_new(&mut engine_session, "kept")

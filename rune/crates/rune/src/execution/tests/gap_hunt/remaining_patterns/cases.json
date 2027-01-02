@@ -734,25 +734,25 @@
   {
     "label": "policy/duplicate-tuple-local",
     "source": "pub fn main(){let (a,a)=(1,7);a}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "91917dc04767d127690d8b88ad90cd448c2ffabd400b60a082082e658e29779a"
   },
   {
     "label": "policy/duplicate-vec-local",
     "source": "pub fn main(){let [a,a]=[1,7];a}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "011479eacb6065404229129249fd4be4c798b9f69a3fa9694b3c35fd75fc9923"
   },
   {
     "label": "policy/duplicate-refutable-local",
     "source": "pub fn main(){let (Some(a),a)=(Some(1),7);a}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "854a07385d7f3bef00ae321a9fa5b41ffd25f29bfe2fab0fc5bc0e625134fa8e"
   },
   {
     "label": "policy/duplicate-parameter",
     "source": "fn f((a,a)){a}pub fn main(){f((1,7))}",
-    "policy": "Retain-refusal",
+    "policy": "Exact",
     "source_sha256": "2e9fb1660ef4435334b123e23811bbfd0a4502c22b2e9714663ab116859a00e6"
   },
   {

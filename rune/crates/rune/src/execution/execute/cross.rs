@@ -217,7 +217,7 @@ impl Executor {
 		out: u32,
 		called: Value,
 		start: u32,
-		len: u32,
+		mut len: u32,
 		cross: &mut Option<CrossState<'_>>,
 	) -> core::result::Result<(), CallSetupFailure> {
 		let (owner, id, captures, callable) = match called {
@@ -249,9 +249,13 @@ impl Executor {
 			.ok_or_else(|| error(ErrorKind::InvalidCode))?;
 		if let Some(callable) = callable {
 			if callable.variadic_debug {
-				self.debug_lines(store, function, base, out, start, len)?;
-				self.commit_pc(frame_index, pc)?;
-				return Ok(());
+				if target.locations.first() != Some(&super::super::code::EFFECT_LOCATION) {
+					self.debug_lines(store, function, base, out, start, len)?;
+					self.commit_pc(frame_index, pc)?;
+					return Ok(());
+				}
+				// In a constant, the body stops. It takes no arguments.
+				len = 0;
 			}
 			self.check_host_arguments(
 				store,

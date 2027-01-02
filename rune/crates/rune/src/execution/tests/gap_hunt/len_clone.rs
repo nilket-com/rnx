@@ -618,27 +618,74 @@ fn lower_at_the_depth_bound(mode: &str) {
 	fs::create_dir(&scratch.0).unwrap();
 	let out = scratch.0.join("out");
 	fs::create_dir(&out).unwrap();
-	for shape in ["some", "binary", "tuple", "call", "block"] {
-		let last = if shape == "block" { 126 } else { 127 };
-		for depth in [last, last + 1] {
-			let mut expr = String::from("1");
+	for (shape, last) in [
+		("some", usize::MAX),
+		("binary", usize::MAX),
+		("tuple", usize::MAX),
+		("call", usize::MAX),
+		("local", usize::MAX),
+		("index", usize::MAX),
+		("deep", usize::MAX),
+		("last", 127),
+		("item", 127),
+		("method", 127),
+		("adapter", 125),
+		("brackets", 127),
+		("and", 128),
+		("block", 126),
+	] {
+		// At 111 a piece of 16 levels would end at the innermost operand.
+		let depths: &[usize] = if last == usize::MAX {
+			&[110, 111, 128, 2000]
+		} else {
+			&[last, last + 1]
+		};
+		for &depth in depths {
+			let mut expr = String::from(match shape {
+				"local" | "deep" => "x",
+				"index" => "(v)",
+				_ => "1",
+			});
 			for _ in 0..depth {
 				expr = match shape {
 					"some" => format!("Some({expr})"),
-					"binary" => format!("{expr}+1"),
+					"binary" | "local" | "deep" => format!("{expr}+1"),
+					"index" => format!("{expr}[0]"),
 					"tuple" => format!("({expr},)"),
 					"call" => format!("id({expr})"),
+					"last" => format!("second(1, {expr})"),
+					"item" => format!("[1, {expr}]"),
+					"method" => format!("1.max({expr})"),
+					"adapter" if expr == "1" => String::from("[1].iter().chain([1])"),
+					"adapter" => format!("[1].iter().chain({expr})"),
+					"brackets" => format!("1 + ({expr})"),
+					"and" if expr == "1" => String::from("true"),
+					"and" => format!("true && ({expr})"),
 					"block" => format!("{{ {expr} }}"),
 					_ => unreachable!(),
 				};
 			}
+			if shape == "deep" {
+				for _ in 0..60 {
+					expr = format!("[2, {expr}]");
+				}
+			}
 			let id = format!("{shape}-{depth}");
 			let path = out.join(format!("{id}.rn"));
-			fs::write(&path, format!("fn id(x){{x}} pub fn main(){{ {expr}; 1 }}")).unwrap();
+			fs::write(
+				&path,
+				format!("fn id(x){{x}} fn second(x,y){{y}} pub fn main(){{ let x = 1; let v = []; v.push(v); {expr}; 1 }}"),
+			)
+			.unwrap();
+			// Without optimization a method call takes up to 31 KiB of stack.
+			let mode = match shape {
+				"method" | "adapter" => "stack-wide",
+				_ => mode,
+			};
 			let run = launch(&path, &path, mode, "fresh", &scratch.0, &out, &id);
 			assert!(run.complete, "{id}: {}", run.record);
 			let fields: Vec<_> = run.record.split('\t').collect();
-			if depth == last {
+			if depth <= last {
 				assert_eq!(fields[0], "value", "{id}: {}", run.record);
 				assert_eq!(unhex(fields[4]), "i64:1:1");
 			} else {

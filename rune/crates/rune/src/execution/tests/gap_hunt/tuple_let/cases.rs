@@ -436,7 +436,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
 		r#####"syntax/duplicate-name"#####,
 		r#####"pub fn main(){let(a,a)=(1,2);a}"#####,
 		r#####"c8-main"#####,
-		r#####"Intentional-divergence"#####,
+		r#####"Exact"#####,
 	),
 	(
 		r#####"depth/1"#####,

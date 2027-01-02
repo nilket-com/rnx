@@ -53,6 +53,8 @@ const CAP: usize = 128 * 1024;
 const WALL: Duration = Duration::from_secs(10);
 const MAIN_STACK_BYTES: usize = 2 << 20;
 const HEADROOM_STACK_BYTES: usize = MAIN_STACK_BYTES * 9 / 10;
+/// The main thread of a program has this much.
+const WIDE_STACK_BYTES: usize = 8 << 20;
 
 fn hex(bytes: &[u8]) -> String {
 	bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -569,12 +571,12 @@ fn child() {
 		patterns::observe_patterns(Path::new(&path), &mode, &engine)
 	} else if mode.starts_with("c2-") {
 		output_macros::observe_c2(Path::new(&path), &mode, &engine)
-	} else if mode == "stack-main" || mode == "stack-headroom" {
-		let stack_bytes = if mode == "stack-main" {
-			MAIN_STACK_BYTES
-		} else {
-			HEADROOM_STACK_BYTES
-		};
+	} else if let Some(stack_bytes) = match mode.as_str() {
+		"stack-main" => Some(MAIN_STACK_BYTES),
+		"stack-headroom" => Some(HEADROOM_STACK_BYTES),
+		"stack-wide" => Some(WIDE_STACK_BYTES),
+		_ => None,
+	} {
 		std::thread::Builder::new()
 			.stack_size(stack_bytes)
 			.spawn(move || observe(Path::new(&path), "main", &engine))

@@ -990,17 +990,27 @@ mod tests {
 	}
 
 	#[test]
-	fn constant_deferred_forms_are_not_async() {
-		for (source, construct) in [
-			("const fn f(x){x+1} let n=2; f(n)", "constant expression"),
-			("const A=b\"ab\";A", "byte-string constants"),
+	fn a_byte_constant_is_refused_by_its_name() {
+		let mut s = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
+		let Err(Failure::Refused(message)) = s.eval("const A=b\"ab\";A") else {
+			panic!("expected a refusal");
+		};
+		assert!(message.contains("byte-string literals"), "{message}");
+	}
+
+	#[test]
+	fn a_const_fn_takes_a_local_and_prints() {
+		let limits = crate::format::Limits::default();
+		let mut s = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
+		for (source, expected) in [
+			("const fn f(x){x+1} let n=2; f(n)", "3"),
+			("n=5;f(n)+f(1)", "8"),
+			("const fn g(v){v.push(f(v[0]));v} g([n])", "[5, 6]"),
+			("fn h(x){g([x])} h(0)", "[0, 1]"),
+			("const fn p(x){std::io::print(\"\");x} p(n)", "5"),
 		] {
-			let mut s = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
-			let Err(Failure::Refused(message)) = s.eval(source) else {
-				panic!("expected refusal for {source}");
-			};
-			assert!(message.contains(construct), "{source}: {message}");
-			assert!(!message.contains("async"), "{source}: {message}");
+			let value = s.eval_rendered(source, &limits).unwrap();
+			assert_eq!(value, Some(expected.into()), "{source}");
 		}
 	}
 
@@ -1028,6 +1038,11 @@ mod tests {
 				"const fn g(x){x} const fn f(){g(return 7)} const A=f();A",
 				"7",
 			),
+			("const fn f(){let x=[0];x[0]=1;x} const A=f();A", "[1]"),
+			(
+				"const fn f(n){if n==0{1}else{f(n-1)+f(n-1)}} const A=[f(14),f(14)];A",
+				"[16384, 16384]",
+			),
 		] {
 			let mut old = Session::new(context()).unwrap();
 			let mut fresh = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
@@ -1044,9 +1059,8 @@ mod tests {
 			"const fn f(x){x} const A=f();A",
 			"const fn f(x,y){x} const A=f(1/0,Some(1)+1);A",
 			"const fn f(){loop{}} const A=f();A",
-			"const fn f(){let x=[0];x[0]=1;x} const A=f();A",
 			"const fn f(){f()} const A=f();A",
-			"const fn f(n){if n==0{1}else{f(n-1)+f(n-1)}} const A=[f(14),f(14),f(14),f(14),f(14)];A",
+			"const fn f(n){if n==0{1}else{f(n-1)+f(n-1)}} const A=f(30);A",
 			"const fn f(){A} const A=f();A",
 			"const fn f(){B} const fn g(){A} const A=f();const B=g();A",
 		] {
@@ -1065,15 +1079,11 @@ mod tests {
 	}
 
 	#[test]
-	fn constant_function_cross_input_refusals() {
-		for (definition, call, construct) in [
-			(
-				"const fn f(n){if n==0{1}else{f(n-1)+f(n-1)}}",
-				"const A=f(17);A",
-				"work",
-			),
-			("const fn f(){loop{}}", "const A=f();A", "work"),
-			("const fn f(){f()}", "const A=f();A", "live-call"),
+	fn constant_functions_without_an_end_are_errors() {
+		for definition in [
+			"const fn f(n){if n==0{1}else{f(n-1)+f(n-1)}}",
+			"const fn f(n){loop{}}",
+			"const fn f(n){f(n)}",
 		] {
 			let mut session = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
 			let limits = crate::format::Limits::default();
@@ -1081,25 +1091,15 @@ mod tests {
 				.eval_rendered("let keep=[7];const OLD=9;0", &limits)
 				.unwrap();
 			session.eval(definition).unwrap();
-			let Err(Failure::Refused(message)) = session.eval(call) else {
-				panic!("expected cross-input refusal: {construct}");
+			let call = "const A=f(30);A";
+			let Err(Failure::Compile { message, origin }) = session.eval(call) else {
+				panic!("expected an error: {definition}");
 			};
-			assert!(message.contains(construct), "{message}");
-			assert!(
-				message.contains("use the legacy session engine"),
-				"{message}"
-			);
-			let mut single = DomainSession::new(context(), DEFAULT_CEILING).unwrap();
-			let Err(Failure::Refused(same)) = single.eval(&format!("{definition} {call}")) else {
-				panic!("expected single-input refusal");
-			};
-			let detail = |s: &str| s.split(" (input ").next().unwrap().to_owned();
-			assert_eq!(detail(&message), detail(&same));
+			assert!(origin.is_some(), "{message}");
 			assert_eq!(
 				session.eval_rendered("(keep,OLD)", &limits).unwrap(),
 				Some("([7], 9)".into())
 			);
-			single.close().unwrap();
 			session.close().unwrap();
 		}
 	}
@@ -1164,7 +1164,7 @@ mod tests {
 		}
 		source.push_str("A4");
 		let message = match s.eval(&source) {
-			Err(Failure::Refused(message)) => message,
+			Err(Failure::Compile { message, .. }) => message,
 			Err(e) => panic!("unexpected failure: {e:?}"),
 			Ok(_) => panic!("expected expansion bound"),
 		};
