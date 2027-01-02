@@ -65,6 +65,27 @@ fn host_policy() -> Vec<HostPolicy> {
 		"owned-output: consuming Result<JSON tree,String>, direct Store construction",
 	);
 	add(
+		"std::csv::parse",
+		r#""a,b""#,
+		Class::DynamicOutput,
+		"&str",
+		"Result<Vec<Vec<String>>,String>",
+	);
+	add(
+		"std::csv::numbers",
+		r#"["x"],"1""#,
+		Class::TreeInput,
+		"(OwnedTreeInput,&str)",
+		"Result<Object<Vec<f64>>,String>",
+	);
+	add(
+		"std::csv::stringify",
+		r#"[["a","b"]]"#,
+		Class::TreeInput,
+		"OwnedTreeInput",
+		"Result<String,String>",
+	);
+	add(
 		"io::stdin",
 		"",
 		Class::Typed,
@@ -1282,7 +1303,8 @@ pub(crate) fn session_parity_hosts(remove: bool) -> Result<Json> {
 					life.close()?;
 					continue;
 				}
-				let safe = p.path.starts_with("path::")
+				let safe = p.path.starts_with("std::csv::")
+					|| p.path.starts_with("path::")
 					|| p.path.starts_with("text::")
 					|| matches!(
 						p.path,

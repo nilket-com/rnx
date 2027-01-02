@@ -139,6 +139,9 @@ impl Scan {
 	}
 	fn prefix(&self) -> Option<&str> {
 		let p = self.file.strip_prefix("src/")?.strip_suffix(".rs")?;
+		if p == "csv" {
+			return Some("std::csv");
+		}
 		[
 			"json",
 			"io",

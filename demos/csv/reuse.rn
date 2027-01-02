@@ -1,0 +1,20 @@
+use plot::chart::*;
+
+fn make(data) {
+	let chart = figure(
+		[
+			title("Two frequencies, one signal"),
+			x_axis().label("Time (s)").bounds(0, 10).tick_step(1),
+			y_axis().label("Amplitude").bounds(-2, 2).tick_step(0.5),
+			palette(["#00777b"]),
+			line("t", "y").stroke_width(2),
+		]
+	);
+	sheet(960, 540, "#ffffff", data, chart)
+}
+
+pub fn main(_) {
+	let page = make(std::csv::numbers(["t", "y"], fs::read("data/signal.csv")?)?);
+	fs::write("signal.svg", plot::svg(page)?)?;
+	fs::write("signal.png", plot::png(page, "1x")?)
+}

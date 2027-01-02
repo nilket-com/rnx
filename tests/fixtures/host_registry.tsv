@@ -6356,6 +6356,9 @@ postgres::query	postgres	function	postgres-query
 process::exit	rnx	function	rnx-and-plot-builtins
 process::run	rnx	function	rnx-and-plot-builtins
 process::run_bytes	rnx	function	rnx-and-plot-builtins
+std::csv::numbers	rnx	function	rnx-and-plot-builtins
+std::csv::parse	rnx	function	rnx-and-plot-builtins
+std::csv::stringify	rnx	function	rnx-and-plot-builtins
 text::find	rnx	function	rnx-and-plot-builtins
 text::group_digits	rnx	function	rnx-and-plot-builtins
 text::split_max	rnx	function	rnx-and-plot-builtins

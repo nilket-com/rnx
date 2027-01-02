@@ -353,6 +353,38 @@ serde_json's recursion guard. The writer and value renderer share Rune’s
 This keeps recursive work bounded on worker stacks too. A deeply nested parsed
 document can therefore exceed the writing limit. Neither bound is disabled.
 
+Use `std::csv` in rnx scripts, sessions and adapters. A plot can take its
+data directly from two numeric columns in a headerless file.
+
+```rune
+let data = std::csv::numbers(["t", "y"], fs::read("data/signal.csv")?)?;
+```
+
+Pass `[]` to take names from the first record. Explicit names keep the first
+record as data. Names must be distinct strings with at least one non-space
+character each. The result is an object with a vector of finite `f64` values
+per name. Conversion trims whitespace and refuses missing or invalid numbers.
+A file with only a header gives empty columns. An empty file needs explicit
+names. For exact identifiers and mixed data, keep the fields as strings.
+
+```rune
+let rows = std::csv::parse("id,city\n001,\"Portland, OR\"")?;
+let text = std::csv::stringify(rows)?;
+```
+
+`parse` keeps the header, spaces, empty fields and embedded line breaks.
+It accepts LF, CRLF and CR, skips an initial UTF-8 signature and reads two
+double quotes inside a quoted field as one. A quote can open a field only
+at its start. Only a comma, record ending or end of input may follow the
+closing quote. A blank record contains one empty field. Empty input gives
+no rows. `stringify` takes rows of strings, quotes fields when needed,
+and ends each record with CRLF.
+
+All three functions return a `Result` with string errors. Records must have
+the same positive width. Limits are 8 MiB of CSV text on input or output,
+8 MiB of explicit names, 16,384 fields per record and 1,000,000 fields total.
+Diagnostics count logical records and fields from one, including a header.
+
 HTTP is available as `http::get(url).await?` and `http::get_bytes(url).await?`.
 Both return an object with `status`, `headers`, `body`, and the final `url`.
 Headers have lowercase names and lists of values, so

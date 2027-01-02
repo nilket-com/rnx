@@ -20,5 +20,5 @@ polars-callbacks	87	No	No	No	Script may escape
 polars-read-csv	1	Keep	Keep	Keep	Schema and grant
 postgres-query	1	No	No	No	Deferred reads
 raw-convolutions	6	No	No	No	Unverified raw slots
-rnx-and-plot-builtins	57	Keep	Keep	Keep	Checked inputs
+rnx-and-plot-builtins	60	Keep	Keep	Keep	Checked inputs
 wrapper-string-takes	17	Plan	Plan	Plan	Track inner take
