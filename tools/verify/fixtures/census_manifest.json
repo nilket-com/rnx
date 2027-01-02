@@ -3,7 +3,7 @@
   "baseline_rnx": "9bb28ebbde9abee7fbc83912df851cba0dacfc9c",
   "baseline_rune": "f0baf933382039f2b8c44b84a04532ba5703b459",
   "count": 244,
-  "registry_rows": 63,
+  "registry_rows": 66,
   "rows": [
     {
       "id": "0000",
@@ -1485,6 +1485,7 @@
   },
   "registration_policy": {
     "whole_files_sha256": {
+      "src/csv.rs": "132211134dfbc39c5fdf428ceb5fa6357e46386fae6135ab80ddd0ff3afd38e5",
       "src/fs.rs": "d345776f9cb8c336d3fdeade4c9960159df9d3f72b5d293ad30b80764c17a587",
       "src/io.rs": "3171fff7c5077c5862a27152978164bbb383b1dcb20d832a9bb4310852cf5c3d",
       "src/json.rs": "ac34a6bbf4d2e7263812272b5f9b48c03d1a48cd1529e544c436782ad8aac3f6",
@@ -1497,7 +1498,7 @@
       "path": "src/lib.rs",
       "start": "fn install_core(",
       "end": "\nfn compile(",
-      "sha256": "02cb9a09edadf46a52ffcb6f7f73024b4d0bf25496afd0e7af83d343d97f64f0"
+      "sha256": "545b39b7026dfadd7e033123829af65cc64d9b5c30f8c615c747605b41e39e60"
     },
     "test_only_root_change": "ADR 0322 pins install_core and install_core_with_dense together. Stock keeps its installer order and includes interchange; the provider entry supplies its own Dense."
   }

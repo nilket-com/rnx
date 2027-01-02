@@ -306,12 +306,12 @@ mod host_source_tests {
 			.into_iter()
 			.map(|f| f.path)
 			.collect();
-		// Seven core functions in domain modules and the four interchange
+		// Ten core functions in domain modules and the four interchange
 		// entries of 0129, six web helpers, plus seven test-support probes (four fixtures and
 		// the three presented values of 0068).
 		assert_eq!(
 			registered.len(),
-			17 + 7 * usize::from(cfg!(feature = "test-support"))
+			20 + 7 * usize::from(cfg!(feature = "test-support"))
 		);
 		let names = super::Names {
 			host: registered.clone(),
@@ -319,6 +319,17 @@ mod host_source_tests {
 		};
 		let listed = super::complete("json::", 6, &names).unwrap().candidates;
 		assert_eq!(listed, ["json::parse", "json::stringify"]);
+		let listed = super::complete("std::csv::", 10, &names)
+			.unwrap()
+			.candidates;
+		assert_eq!(
+			listed,
+			[
+				"std::csv::parse",
+				"std::csv::numbers",
+				"std::csv::stringify"
+			]
+		);
 		assert!(
 			super::complete("host::", 6, &names)
 				.unwrap()

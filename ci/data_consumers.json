@@ -89,6 +89,11 @@
       "max_bytes": 1048576,
       "reason": "ADR 0241 reviewed rewritten commit identities and provenance; no measurement data."
     },
+    "demos/csv/data/signal.csv": {
+      "class": "reviewed-retention",
+      "max_bytes": 22366,
+      "reason": "Input of the plot examples, read by chart.rn and reuse.rn beside it and by examples/csv of rnx-utils."
+    },
     "demos/notebooks/04_polars_sales.ipynb": {
       "class": "reviewed-retention",
       "max_bytes": 16668,
@@ -1163,7 +1168,7 @@
         "expression": "include_str!(\"../../tests/fixtures/host_registry.tsv\")",
         "path": "src/verification/host_registry.rs"
       },
-      "max_bytes": 485323,
+      "max_bytes": 485482,
       "reason": "Reviewed handler names, profiles, kinds and groups for comparison with the serving modules."
     },
     "tests/fixtures/session_parity.json": {
@@ -1430,7 +1435,7 @@
         "expression": "const MANIFEST: &str = include_str!(\"../../tools/verify/fixtures/census_manifest.json\");",
         "path": "src/verification/census.rs"
       },
-      "max_bytes": 48609,
+      "max_bytes": 48677,
       "reason": "Test/build fixture family; generated alternatives require equivalence and offline proof."
     },
     "tools/verify/fixtures/enrollment/manifest.json": {

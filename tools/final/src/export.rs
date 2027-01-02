@@ -284,7 +284,8 @@ enum Step {
 	ModuleRoots,
 }
 
-const STEPS: [Step; 14] = [
+const STEPS: [Step; 15] = [
+	Step::Sources(&CSV),
 	Step::Sources(&CONSTANTS),
 	Step::Sources(&HOST_BRIDGE),
 	Step::Sources(&SCRIPTS),
@@ -378,6 +379,10 @@ struct Sources {
 	removed: &'static [&'static str],
 }
 
+const CSV: Sources = Sources {
+	added: &["src/csv.rs"],
+	removed: &[],
+};
 const CONSTANTS: Sources = Sources {
 	added: &["execution/constant_program.rs", "execution/lower/spine.rs"],
 	removed: &[
@@ -936,7 +941,9 @@ mod tests {
 		use crate::module_paths::{REPO, rows};
 		let map = rows().map_err(anyhow::Error::msg)?;
 		let newest = include_str!("../../identity/inputs.tsv");
-		let bridge_bytes = CONSTANTS.undo(newest.as_bytes(), map[0][1])?;
+		let constants_bytes = CSV.undo(newest.as_bytes(), map[0][1])?;
+		let constants_layout = std::str::from_utf8(&constants_bytes)?;
+		let bridge_bytes = CONSTANTS.undo(&constants_bytes, map[0][1])?;
 		let bridge_layout = std::str::from_utf8(&bridge_bytes)?;
 		let scripts_bytes = HOST_BRIDGE.undo(&bridge_bytes, map[0][1])?;
 		let scripts_layout = std::str::from_utf8(&scripts_bytes)?;
@@ -978,6 +985,7 @@ mod tests {
 			let layout = approve(expected)?;
 			let layouts = [
 				newest,
+				constants_layout,
 				bridge_layout,
 				scripts_layout,
 				packed_layout,
@@ -1002,6 +1010,7 @@ mod tests {
 			}
 			let (image, wrong_image, watcher, wrong_watcher, runner, wrong_runner) = if [
 				newest,
+				constants_layout,
 				bridge_layout,
 				scripts_layout,
 				packed_layout,
@@ -1399,7 +1408,7 @@ mod tests {
 		let scripts = add_sources(&SCRIPTS, packed_layout, scripts_layout)?;
 		let bridge = add_sources(&HOST_BRIDGE, scripts_layout, bridge_layout)?;
 		// A record that replaces files: every mix of the two is refused.
-		let mixed = || approve(bridge_layout).is_err() && approve(newest).is_err();
+		let mixed = || approve(bridge_layout).is_err() && approve(constants_layout).is_err();
 		let mut programs = Vec::new();
 		for leaf in CONSTANTS.added {
 			let path = root.0.join(Sources::path(map[0][1], leaf));
@@ -1412,7 +1421,10 @@ mod tests {
 			assert!(mixed());
 			fs::remove_file(core.join(leaf))?;
 		}
-		only(newest)?;
+		only(constants_layout)?;
+		let csv = add_sources(&CSV, constants_layout, newest)?;
+		csv.iter().try_for_each(fs::remove_file)?;
+		only(constants_layout)?;
 		for path in &programs {
 			fs::remove_file(path)?;
 			assert!(mixed());

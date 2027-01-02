@@ -63,7 +63,7 @@ fn expected(profiles: &[&str]) -> BTreeMap<&'static str, &'static str> {
 	assert_eq!(used, groups);
 	assert_eq!(
 		names.len(),
-		6375,
+		6378,
 		"review the production union when it changes"
 	);
 	selected

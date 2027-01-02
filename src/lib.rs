@@ -44,6 +44,7 @@ use rune::{Context, Source, Sources, Vm};
 use std::sync::Arc;
 mod complete;
 mod config;
+mod csv;
 mod declared;
 #[cfg(all(windows, feature = "test-support"))]
 mod delivery_control;
@@ -130,6 +131,7 @@ fn install_core_with_dense(
 ) -> Result<Vec<host::HostFunction>> {
 	platform::watch_for_interrupt();
 	let mut functions = json::install(context)?;
+	functions.extend(csv::install(context)?);
 	functions.extend(io::install(context)?);
 	// record 0129: the neutral block adapters exchange numbers through
 	if include_dense {
@@ -921,6 +923,9 @@ mod namespace_tests {
 			"web::response",
 			"web::html",
 			"web::text",
+			"std::csv::parse",
+			"std::csv::numbers",
+			"std::csv::stringify",
 			"json::parse",
 			"json::stringify",
 			"io::stdin",

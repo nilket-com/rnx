@@ -707,6 +707,7 @@ RE	source	100644	src/column/views.rs
 RE	source	100644	src/complete.rs
 RE	source	100644	src/config.rs
 RE	source	100644	src/config/execution.rs
+RE	source	100644	src/csv.rs
 RE	source	100644	src/declared.rs
 RE	source	100644	src/dep_startup.rs
 RE	source	100644	src/dep_transition.rs
